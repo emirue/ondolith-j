@@ -329,6 +329,8 @@ function scripts(ctx: BrowserContext) {
 
 // 편집기 표지(스펙 8절): prosemirror-view 가 편집 DOM 에 다는 클래스 이름, Tiptap 의 오류·경고 문구
 const hasEditor = (js: string) => js.includes("ProseMirror") || /tiptap/i.test(js);
+// 사진 올리기 표지(1-C3 스펙 10절): openapi-fetch 경로 문자열. 올리기 코드는 RichEditor.tsx 안에만 있다
+const hasUpload = (js: string) => js.includes("/api/admin/pages/media");
 
 test("공개 화면 JS 에는 편집기 표지가 없고 관리 편집 화면에는 있다", async ({ page, browser }) => {
   const publicJs = scripts(page.context());
@@ -344,6 +346,7 @@ test("공개 화면 JS 에는 편집기 표지가 없고 관리 편집 화면에
   const visitor = await publicJs();
   expect(visitor.length, "내려받은 JS").toBeGreaterThan(0);
   expect(visitor.filter(hasEditor).length, "표지가 든 공개 JS").toBe(0);
+  expect(visitor.filter(hasUpload).length, "올리기 표지가 든 공개 JS").toBe(0);
 
   // 반대 단언: 표지가 압축 뒤에도 남아 있어야 위의 0 이 뜻이 있다
   const admin = await browser.newContext();
@@ -354,7 +357,9 @@ test("공개 화면 JS 에는 편집기 표지가 없고 관리 편집 화면에
   await editor.goto("/admin/pages/new");
   await expect(editor.getByRole("heading", { name: "새 페이지" })).toBeVisible();
   await editor.waitForLoadState("networkidle");
-  expect((await adminJs()).filter(hasEditor).length, "표지가 든 관리 JS").toBeGreaterThan(0);
+  const adminScripts = await adminJs();
+  expect(adminScripts.filter(hasEditor).length, "표지가 든 관리 JS").toBeGreaterThan(0);
+  expect(adminScripts.filter(hasUpload).length, "올리기 표지가 든 관리 JS").toBeGreaterThan(0);
   seen.check();
   await admin.close();
 });
@@ -399,7 +404,8 @@ async function link(page: Page, href: string) {
   await page.keyboard.press("Shift+ArrowLeft");
   await expect.poll(() => selection(page).then((s) => s.to - s.from)).toBe(1);
   await page.getByLabel("링크 주소").fill(href);
-  await page.getByRole("button", { name: "적용" }).click();
+  // exact — 전권 관리자 화면에는 「대체 글 적용」도 있다(부분 일치면 둘이 걸린다)
+  await page.getByRole("button", { name: "적용", exact: true }).click();
   await expect(page.locator(".ProseMirror")).toBeFocused();
   await page.keyboard.press("ArrowRight"); // End 는 macOS 에서 캐럿을 옮기지 않는다(I-4)
   await expect.poll(() => selection(page).then((s) => s.to - s.from)).toBe(0);

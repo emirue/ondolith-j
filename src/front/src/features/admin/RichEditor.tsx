@@ -1,9 +1,13 @@
 import { Image } from "@tiptap/extension-image";
 import { Link } from "@tiptap/extension-link";
 import { OrderedList } from "@tiptap/extension-list";
+import { NodeSelection } from "@tiptap/pm/state";
 import { EditorContent, useEditor, useEditorState, type Attributes, type Editor, type Extensions } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
+import { useLocation } from "react-router";
+import { api } from "@/shared/api/client";
+import { SaveAlert, type SaveFailure } from "@/shared/api/useSave";
 import { linkHref } from "@/shared/lib/linkHref";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
@@ -81,13 +85,23 @@ export const EXTENSIONS: Extensions = [
   MediaImage,
 ];
 
+// 올리기 편의 검사(1-C3 스펙 8.2) — 방어는 서버다. 문구는 서버 3.1 표와 같다
+const PHOTO_TYPES = ["image/jpeg", "image/png"];
+const PHOTO_MAX = 10_485_760;
+const TOO_BIG = "사진이 너무 큽니다 (한 장에 10MB 까지)";
+const UPLOAD_FAILED = "사진을 올리지 못했습니다. 다시 시도하세요";
+
 /** 편집기를 만든다. content 는 처음 한 번만 싣는다. */
 export function useRichEditor(content: string, onChange?: () => void): Editor | null {
   return useEditor({ extensions: EXTENSIONS, content, onUpdate: onChange });
 }
 
-/** 본문 편집기: 라벨, 도구 막대(스펙 3.3), 링크 입력 칸, 편집 영역. 라벨을 누르면 편집기에 초점. */
-export function RichEditor({ editor, label, labelId, error, errorId }: { editor: Editor | null; label: string; labelId: string; error?: string; errorId?: string }) {
+/**
+ * 본문 편집기: 라벨, 도구 막대(스펙 3.3), 링크 입력 칸, 편집 영역. 라벨을 누르면 편집기에 초점.
+ * canUpload 면 「사진」 단추와 대체 글 칸(1-C3 스펙 8.2·8.3). 올리는 동안 편집기를 잠그지 않는다 — 쓰던 글이 남는다(1-C2 I-2).
+ * 올리기 코드는 이 파일에만 둔다 — 공개 묶음에 올리기 경로가 실리지 않게(스펙 10절).
+ */
+export function RichEditor({ editor, label, labelId, error, errorId, canUpload = false }: { editor: Editor | null; label: string; labelId: string; error?: string; errorId?: string; canUpload?: boolean }) {
   const state = useEditorState({
     editor,
     selector: ({ editor: e }) => e && {
@@ -106,6 +120,15 @@ export function RichEditor({ editor, label, labelId, error, errorId }: { editor:
   const [url, setUrl] = useState("");
   // 매번 새 객체 — 같은 문구로 다시 실패해도 초점 effect 가 돈다
   const [linkError, setLinkError] = useState<{ message: string } | null>(null);
+  const location = useLocation();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const altId = useId();
+  const altInput = useRef<HTMLInputElement>(null);
+  const [altError, setAltError] = useState<{ message: string } | null>(null);
+  // 같은 틱의 두 번째 고름은 다시 그리기 전이라 상태로 막지 못한다 — 동기 잠금(useSave 와 같은 꼴)
+  const uploading = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [photoFailure, setPhotoFailure] = useState<SaveFailure | null>(null);
 
   // 편집 영역 속성(role="textbox" 는 Tiptap 이 늘 단다)
   useEffect(() => {
@@ -124,6 +147,9 @@ export function RichEditor({ editor, label, labelId, error, errorId }: { editor:
   useEffect(() => {
     if (linkError) linkInput.current?.focus();
   }, [linkError]);
+  useEffect(() => {
+    if (altError) altInput.current?.focus();
+  }, [altError]);
 
   if (!editor || !state) return null;
 
@@ -146,6 +172,65 @@ export function RichEditor({ editor, label, labelId, error, errorId }: { editor:
     editor.chain().focus().extendMarkRange("link").setLink({ href: url }).run();
   };
 
+  // 대체 글 칸의 지금 값. < 나 > 가 있으면 칸 오류이고 false — 서버가 그런 alt 를 지운다(스펙 7절). 빈 값은 null(alt 를 내지 않는다)
+  const altValue = (): string | null | false => {
+    const v = altInput.current?.value ?? "";
+    if (/[<>]/.test(v)) {
+      setAltError({ message: "대체 글에는 < 와 > 를 쓸 수 없습니다" });
+      return false;
+    }
+    setAltError(null);
+    return v || null;
+  };
+
+  const applyAlt = () => {
+    // 고른 사진 하나만 — 글자 범위 선택이면 updateAttributes 가 범위 안의 사진을 모두 바꾼다
+    const { selection } = editor.state;
+    if (!(selection instanceof NodeSelection && selection.node.type.name === "image")) return setAltError({ message: "대체 글을 넣을 사진을 먼저 고르세요" });
+    const alt = altValue();
+    if (alt === false) return;
+    editor.chain().focus().updateAttributes("image", { alt }).run();
+  };
+
+  const upload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    // 바로 비운다 — 값이 남으면 같은 파일을 다시 골라도 change 가 나지 않는다(Review Focus 3)
+    e.target.value = "";
+    if (!file || uploading.current) return;
+    setPhotoFailure(null);
+    if (!PHOTO_TYPES.includes(file.type)) return setPhotoFailure({ message: "jpg·png 사진만 올릴 수 있습니다" });
+    if (file.size > PHOTO_MAX) return setPhotoFailure({ message: TOO_BIG });
+    if (altValue() === false) return;
+    uploading.current = true;
+    setBusy(true);
+    try {
+      // 몸통은 파일 바이트 그대로(생성 형은 string — binary). CSRF 헤더는 api 클라이언트가 붙인다
+      const { data, error: problem, response } = await api.POST("/api/admin/pages/media", {
+        body: file as unknown as string,
+        bodySerializer: (b) => b,
+        headers: { "Content-Type": file.type },
+      });
+      const src = data?.url ?? "";
+      if (response.ok && MEDIA.test(src)) {
+        // 서버가 준 주소만 넣는다. 대체 글은 응답 때의 칸 값
+        const alt = altValue();
+        editor.chain().focus().setImage({ src, alt: alt || undefined }).run();
+      } else if (response.status === 401) {
+        // useSave 의 401 과 같은 값 — 새 탭 로그인 링크, 이 탭의 글이 남는다
+        setPhotoFailure({ message: "로그인이 끝났습니다", login: `/login?next=${encodeURIComponent(location.pathname + location.search)}` });
+      } else {
+        // 서버 detail 은 코드 상수 문구다. 413 은 필터 문구가 섞여 화면 문구로 바꾼다
+        const detail = (problem as { detail?: unknown } | undefined)?.detail;
+        setPhotoFailure({ message: response.status === 413 ? TOO_BIG : typeof detail === "string" && detail ? detail : UPLOAD_FAILED });
+      }
+    } catch {
+      setPhotoFailure({ message: UPLOAD_FAILED });
+    } finally {
+      uploading.current = false;
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-2">
       <Label id={labelId} onClick={() => editor.commands.focus()}>{label}</Label>
@@ -153,6 +238,11 @@ export function RichEditor({ editor, label, labelId, error, errorId }: { editor:
         {tools.map(([name, pressed, run]) => (
           <Button key={name} type="button" variant={pressed ? "default" : "outline"} size="sm" aria-pressed={pressed} onClick={run}>{name}</Button>
         ))}
+        {canUpload && (
+          <Button type="button" variant="outline" size="sm" aria-disabled={busy || undefined} className="aria-disabled:opacity-50" onClick={() => uploading.current || fileInput.current?.click()}>
+            {busy ? "올리는 중…" : "사진"}
+          </Button>
+        )}
       </div>
       <div className="flex items-end gap-2">
         <div className="flex-1 space-y-1">
@@ -178,6 +268,33 @@ export function RichEditor({ editor, label, labelId, error, errorId }: { editor:
         <Button type="button" variant="outline" size="sm" onClick={() => editor.chain().focus().extendMarkRange("link").unsetLink().run()}>링크 빼기</Button>
       </div>
       {linkError && <p id={`${linkId}-error`} className="text-sm text-destructive">{linkError.message}</p>}
+      {canUpload && (
+        <>
+          <input ref={fileInput} type="file" accept="image/jpeg,image/png" aria-label="사진 파일" hidden onChange={upload} />
+          <div className="flex items-end gap-2">
+            <div className="flex-1 space-y-1">
+              <Label htmlFor={altId}>대체 글</Label>
+              <Input
+                id={altId}
+                ref={altInput}
+                autoComplete="off"
+                aria-invalid={altError ? true : undefined}
+                aria-describedby={altError ? `${altId}-error` : undefined}
+                // 칸이 페이지 폼 안이다 — Enter 가 페이지를 저장하지 않고 대체 글을 적용하게
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    applyAlt();
+                  }
+                }}
+              />
+            </div>
+            <Button type="button" variant="outline" size="sm" onClick={applyAlt}>대체 글 적용</Button>
+          </div>
+          {altError && <p id={`${altId}-error`} className="text-sm text-destructive">{altError.message}</p>}
+          <SaveAlert failure={photoFailure} />
+        </>
+      )}
       <EditorContent editor={editor} className="rounded-lg border border-input p-3 [&_.ProseMirror]:min-h-40 [&_.ProseMirror]:outline-none" />
       {error && <p id={errorId} className="text-sm text-destructive">{error}</p>}
     </div>

@@ -89,6 +89,20 @@ const loadedEditor = async () => {
 };
 const publishButton = () => screen.getByRole("button", { name: "발행" });
 
+describe("사진 단추", () => {
+  it("page_update_가_없으면_사진_단추가_없다", async () => {
+    renderEdit({ can: ALL, route: "/admin/pages/new" });
+    expect(await screen.findByRole("button", { name: "사진" })).toBeInTheDocument();
+    cleanup();
+    renderEdit({ can: { "page.view": true, "page.create": true }, route: "/admin/pages/new" });
+    expect(await screen.findByRole("textbox", { name: "본문" })).toBeInTheDocument();
+    // can 이 실린 뒤에 본다 — 처음 그림에서는 can 이 없어 단추가 늘 없다
+    await settle();
+    expect(screen.queryByRole("button", { name: "사진" })).toBeNull();
+    expect(screen.queryByLabelText("사진 파일")).toBeNull();
+  });
+});
+
 describe("렌더러 — 저장할 수 없으면 편집기 대신 RichHtml", () => {
   it("저장_단추가_없으면_role_textbox_가_없고_img_가_그려진다", async () => {
     renderEdit({ can: APPROVER, initial: page({ body_html: `<p>사진</p><p>${IMG}</p>` }) });
@@ -533,6 +547,16 @@ describe("떠날 때 (1-C2 최종 검토 I-4)", () => {
       editor.commands.insertContent("더함");
     });
     expect(asks()).toBe(true);
+  });
+
+  it("사진을_넣으면_dirty_가_된다", async () => {
+    renderEdit({ post: (path) => (path === "/api/admin/pages/media" ? json(201, { id: U, url: `/api/media/${U}` }) : NO_CONTENT()) });
+    const editor = await loadedEditor();
+    expect(asks()).toBe(false);
+    await userEvent.setup().upload(screen.getByLabelText("사진 파일"), new File([new Uint8Array([1])], "a.png", { type: "image/png" }));
+    await waitFor(() => expect(editor.getHTML()).toContain(IMG));
+    expect(asks()).toBe(true);
+    expect(publishButton()).toHaveAttribute("aria-disabled", "true");
   });
 });
 
