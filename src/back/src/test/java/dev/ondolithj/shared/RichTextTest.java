@@ -59,10 +59,17 @@ class RichTextTest {
 
 	@Test
 	void 벡터_표의_모든_줄이_server_와_바이트까지_같다() {
-		assertThat(VECTORS).hasSize(96);
+		assertThat(VECTORS).hasSize(102);
 		for (Vector v : VECTORS) {
 			assertThat(RichText.clean(v.input())).as(v.id()).isEqualTo(v.server());
 		}
+	}
+
+	@Test
+	void alt_에_꺾쇠가_하나만_있어도_alt_를_지운다() {
+		// 벡터 I13·I14 는 > 만, I12·I15 는 둘 다라 > 만 보는 변이를 표가 못 잡는다. </style 은 스펙 7절의 DOMPurify 갈래다
+		String img = "<img src=\"/api/media/" + U + "\"";
+		assertThat(RichText.clean(img + " alt=\"</style\">")).isEqualTo(img + ">");
 	}
 
 	@Test

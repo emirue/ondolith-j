@@ -218,7 +218,7 @@ const summary = (vs: CspViolation[]): Report[] =>
 test("붙여넣기: 오염 HTML 을 붙여도 스크립트가 돌지 않는다", async ({ page, guard }) => {
   test.setTimeout(300_000);
   const rows = vectors.map((v) => ({ id: v.id, html: xss(v.input) }));
-  expect(rows, "vectors 줄 수").toHaveLength(96);
+  expect(rows, "vectors 줄 수").toHaveLength(102);
   expect(rows.filter((r) => r.html.includes("alert")).map((r) => r.id), "바꾸지 못한 alert").toEqual([]);
   // 페이지 안 위반 셈 — guard 는 exposeFunction 을 거쳐 늦게 받는다. 이 수에 닿을 때까지 기다려 줄마다 가른다
   await page.addInitScript(() => {

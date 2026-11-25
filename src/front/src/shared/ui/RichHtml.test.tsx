@@ -19,7 +19,7 @@ describe("RichHtml", () => {
   });
 
   it("모든_입력에서_프런트_불변식이_성립한다", () => {
-    expect(vectors.length).toBe(96);
+    expect(vectors.length).toBe(102);
     const bad = vectors.flatMap((v) => frontInvariant(rich(v.input)).map((b) => `${v.id}: ${b}`));
     expect(bad).toEqual([]);
   });

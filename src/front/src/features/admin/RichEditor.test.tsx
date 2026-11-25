@@ -139,7 +139,7 @@ describe("RichEditor", () => {
   });
 
   it("vectors_입력을_실은_편집기_출력의_불변식", () => {
-    expect(vectors).toHaveLength(96);
+    expect(vectors).toHaveLength(102);
     const bad = vectors.flatMap((v) => {
       const body = new DOMParser().parseFromString(load(v.input), "text/html").body;
       const hrefs = [...body.querySelectorAll("[href]")].map((a) => a.getAttribute("href")!);
