@@ -225,9 +225,11 @@ export function RichEditor({ editor, label, labelId, error, errorId, canUpload =
       if (response.ok && MEDIA.test(src)) {
         // 서버가 준 주소만 넣는다. 대체 글은 응답 때의 칸 값
         const alt = altValue();
-        // 올리는 동안 다른 칸(제목 등)에서 치던 입력을 끌어오지 않게 — 초점이 「사진」 단추(고르기 창이 닫히면 돌아온다)나
-        // 편집기에 있을 때만 편집기로(최종 검토 I-3. 편집기에 이미 있으면 focus 는 아무 일도 하지 않는다)
-        const refocus = document.activeElement === photoButton.current || editor.view.hasFocus();
+        // 올리는 동안 다른 칸(제목 등)에서 치던 입력을 끌어오지 않게 — 초점이 「사진」 단추(Chrome 은 고르기 창이 닫히면 돌아온다)·
+        // 어디에도 없음(macOS Safari·Firefox 는 단추에 초점을 주지 않는다)·편집기일 때만 편집기로(최종 검토 I-3. 편집기에 이미
+        // 있으면 focus 는 아무 일도 하지 않는다)
+        const active = document.activeElement;
+        const refocus = !active || active === document.body || active === photoButton.current || editor.view.hasFocus();
         // 고른 글을 사진으로 바꾸지 않게 선택을 접어 그 뒤에 넣는다(m-2). 넣은 사진이 노드 선택으로 남으면 다음 사진·글자가
         // 그 사진을 바꾼다(C-1) — 커서를 사진 뒤로. 뒤가 글 블록이면 그 첫머리, 문서 끝·사진이면 gap cursor(본문은 바꾸지 않는다)
         editor.chain()

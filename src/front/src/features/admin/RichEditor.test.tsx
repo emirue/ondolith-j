@@ -480,7 +480,12 @@ describe("RichEditor 사진", () => {
     }
   });
 
-  it("사진_단추에_초점이_있던_채_201_이면_편집기에_초점", async () => {
+  // Chrome 은 파일 고르기 창이 닫히면 누른 단추로 초점이 돌아온다. macOS 의 Safari·Firefox 는 단추를 눌러도 초점을 주지
+  // 않아 초점이 어디에도 없다(body)
+  it.each([
+    ["사진 단추", () => photoButton().focus()],
+    ["어디에도 없음(body)", () => (document.activeElement as HTMLElement | null)?.blur()],
+  ])("초점이_%s_에_있던_채_201_이면_편집기에_초점", async (_name, place) => {
     let release = () => {};
     const gate = new Promise<void>((r) => (release = r));
     mockApi(async () => {
@@ -489,8 +494,8 @@ describe("RichEditor 사진", () => {
     });
     const { user, editor } = setup(undefined, { canUpload: true });
     await user.upload(fileInput(), png());
-    // 실제 브라우저는 파일 고르기 창이 닫히면 누른 단추로 초점이 돌아온다
-    act(() => photoButton().focus());
+    act(place);
+    expect(editor.view.dom).not.toHaveFocus();
     await act(async () => release());
     await waitFor(() => expect(editor.getHTML()).toContain(`<img src="${SRC}">`));
     await frame();
