@@ -264,6 +264,23 @@ class PhotoTest {
 	}
 
 	@Test
+	void 길이_2_미만_세그먼트로_훑기를_멈춘_파일은_처리되지_않는다() throws IOException {
+		// 훑기가 멈추면 SOS 상한과 계수 버퍼 셈이 꺼진다. 스캔 사이의 FF FE 00 00 은 libjpeg 가 넘기고 계속 읽어 101 스캔이 Ok 였다
+		// (고치기 전) — 길이 2 미만은 자리와 무관하게 거부
+		byte[] over = repeatLastScan(progressive(64, 32), 91);
+		int first = indexOfMarker(over, 0xDA), second = first + 2;
+		while ((over[second] & 255) != 0xFF || (over[second + 1] & 255) != 0xDA)
+			second++;
+		for (byte[] seg : new byte[][] { { (byte) 0xFF, (byte) 0xFE, 0, 0 }, { (byte) 0xFF, (byte) 0xFE, 0, 1 },
+				{ (byte) 0xFF, (byte) 0xE5, 0, 0 } })
+			for (int at : new int[] { 2, first, second }) {
+				byte[] in = concat(Arrays.copyOf(over, at), seg, Arrays.copyOfRange(over, at, over.length));
+				assertThat(run(in, "image/jpeg", () -> PLENTY)).as("%d 자리 %s", at, Arrays.toString(seg))
+					.isEqualTo(bad(UNREADABLE));
+			}
+	}
+
+	@Test
 	void 표지_훑기는_잘린_파일과_파일_밖_길이에_안전하다() throws IOException {
 		byte[] j = progressive(64, 32);
 		int sos = Photo.jpegScan(j).scans();
@@ -273,10 +290,10 @@ class PhotoTest {
 		// 세그먼트 길이가 파일 밖을 가리키면 거기서 멈춘다 — 그 뒤의 SOS 를 세지 않는다
 		byte[] far = insertAfterSoi(j, new byte[] { (byte) 0xFF, (byte) 0xE1, (byte) 0xFF, (byte) 0xFF });
 		assertThat(Photo.jpegScan(far)).isEqualTo(new Photo.JpegScan(0, 0));
-		// 길이 0·1 도 멈춘다(제자리 돌기 없음)
+		// 길이 0·1 은 스캔 수 -1(거부 — 아래 길이_2_미만…)
 		for (int len : new int[] { 0, 1 })
 			assertThat(Photo.jpegScan(insertAfterSoi(j, new byte[] { (byte) 0xFF, (byte) 0xE1, 0, (byte) len })))
-				.isEqualTo(new Photo.JpegScan(0, 0));
+				.isEqualTo(new Photo.JpegScan(0, -1));
 		// EXIF 안의 작은 그림(자기 SOF·SOS)은 세그먼트 길이로 건너뛰고, 첫 EOI 뒤의 덧붙은 JPEG 도 세지 않는다
 		byte[] inner = segment(0xE1, concat("Exif\0\0".getBytes(StandardCharsets.US_ASCII), progressive(16, 16)));
 		assertThat(Photo.jpegScan(concat(insertAfterSoi(j, inner), progressive(16, 16)))).isEqualTo(Photo.jpegScan(j));

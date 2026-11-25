@@ -113,7 +113,7 @@ public final class Photo {
 			if ((long) w * h > MAX_PIXELS)
 				return bad(Reason.PIXELS);
 			JpegScan scan = jpeg ? jpegScan(in) : null;
-			if (jpeg && scan.scans() > MAX_SCANS)
+			if (jpeg && (scan.scans() < 0 || scan.scans() > MAX_SCANS))
 				return bad(Reason.UNREADABLE);
 
 			int s = Math.max(1, Math.max(w, h) / LONG_EDGE);
@@ -191,14 +191,18 @@ public final class Photo {
 		return raw != null && raw.getNumBands() == 3 && raw.getColorModel().getColorSpace().isCS_sRGB() ? 1 : 2;
 	}
 
-	/** JPEG 표지를 훑은 값 — 디코더가 원본 크기로 잡는 계수 버퍼 바이트와 SOS(스캔) 수(상한 {@link #MAX_SCANS}). */
+	/**
+	 * JPEG 표지를 훑은 값 — 디코더가 원본 크기로 잡는 계수 버퍼 바이트와 SOS(스캔) 수(상한 {@link #MAX_SCANS}). 스캔 수 -1 은 길이
+	 * 2 미만 세그먼트 — 거부한다.
+	 */
 	record JpegScan(long coefficients, int scans) {
 	}
 
 	/**
 	 * 디코드 전에 표지를 한 번 훑는다(최종 검토 I-1·I-2). 세그먼트는 길이로 건너뛰고(APP1 안 EXIF 작은 그림의 SOF·SOS 를 세지 않는다)
 	 * SOS 뒤 엔트로피 구간만 바이트로 훑는다({@code FF00}·채움은 표지가 아니고 SOI·RST·TEM 에는 길이가 없다). 첫 EOI, 잘린 끝,
-	 * 길이가 2 미만이거나 파일 밖이면 거기서 멈춘다 — 읽을 수 있는지는 디코더가 판정한다.
+	 * 길이가 파일 밖이면 거기서 멈춘다(뒤에 스캔이 올 수 없다 — 읽을 수 있는지는 디코더가 판정한다). 길이 2 미만은 멈추지 않고 스캔
+	 * 수 -1 — libjpeg 는 COM·APPn 의 그런 길이를 넘기고 계속 읽어(시험으로 확인) 멈추면 뒤의 스캔을 세지 못한다.
 	 * <p>
 	 * 계수 버퍼: JDK 의 libjpeg 는 점진식이거나 첫 스캔의 성분이 SOF 보다 적으면(jdinput.c has_multiple_scans) 성분마다
 	 * 블록(표본 계수 배수로 올림) × 128 바이트를 힙 밖에 잡는다(jdcoefct.c jinit_d_coef_controller) — 축소 샘플링과 무관하게 원본
@@ -222,7 +226,9 @@ public final class Photo {
 			if (m == 0xD9 || i + 4 > j.length)
 				break;
 			int len = u16(j, i + 2);
-			if (len < 2 || i + 2 + len > j.length)
+			if (len < 2)
+				return new JpegScan(0, -1);
+			if (i + 2 + len > j.length)
 				break;
 			boolean sof = m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC;
 			if (sof && hs == null && len >= 8 && len >= 8 + 3 * (j[i + 9] & 255)) {
