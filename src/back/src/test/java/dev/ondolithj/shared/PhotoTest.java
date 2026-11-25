@@ -94,9 +94,12 @@ class PhotoTest {
 
 	@Test
 	void 방향_없음_0_9_깨진_EXIF_는_1로_본다() throws IOException {
+		// 잘린 IFD 는 TIFFReader 가 「항목 없음」으로 읽는다, 바이트 순서 표지 XX 는 IIOException 을 낸다(예외 갈래)
 		byte[] broken = insertAfterSoi(quadrants(), segment(0xE1, concat("Exif\0\0".getBytes(StandardCharsets.US_ASCII),
 				new byte[] { 'M', 'M', 0, 42, 0, 0, 0, 8, 0 })));
-		for (byte[] in : List.of(quadrants(), withExif(quadrants(), 0), withExif(quadrants(), 9), broken)) {
+		byte[] badOrder = insertAfterSoi(quadrants(), segment(0xE1, concat("Exif\0\0".getBytes(StandardCharsets.US_ASCII),
+				new byte[] { 'X', 'X', 0, 42, 0, 0, 0, 8, 0, 0 })));
+		for (byte[] in : List.of(quadrants(), withExif(quadrants(), 0), withExif(quadrants(), 9), broken, badOrder)) {
 			BufferedImage back = processQuadrants(in);
 			assertThat(back.getWidth()).isEqualTo(64);
 			assertThat(back.getHeight()).isEqualTo(32);
