@@ -234,6 +234,22 @@ class PhotoTest {
 	}
 
 	@Test
+	void SOS_가_100_개를_넘으면_디코드_전에_UNREADABLE() throws IOException {
+		byte[] j = progressive(64, 32);
+		// JDK 쓰개는 libjpeg jpeg_simple_progression 의 YCbCr 스캔 순서 — 10 개
+		assertThat(Photo.jpegScan(j).scans()).isEqualTo(10);
+		byte[] at = repeatLastScan(j, 90), over = repeatLastScan(j, 91);
+		assertThat(Photo.jpegScan(at).scans()).isEqualTo(100);
+		assertThat(Photo.jpegScan(over).scans()).isEqualTo(101);
+		// 상한 안이면 디코더가 받는다(같은 스캔 되풀이는 libjpeg 경고일 뿐) — 거부는 셈이 한다
+		assertThat(run(at, "image/jpeg", () -> PLENTY)).isInstanceOf(Photo.Ok.class);
+		// 디코드 전: 가용량이 모자라도 넘친 스캔이 먼저다
+		assertThat(run(at, "image/jpeg", () -> 1)).extracting(r -> ((Photo.Bad) r).reason()).isEqualTo(MEMORY);
+		assertThat(run(over, "image/jpeg", () -> 1)).isEqualTo(bad(UNREADABLE));
+		assertThat(run(over, "image/jpeg", () -> PLENTY)).isEqualTo(bad(UNREADABLE));
+	}
+
+	@Test
 	void 표지_훑기는_잘린_파일과_파일_밖_길이에_안전하다() throws IOException {
 		byte[] j = progressive(64, 32);
 		int sos = Photo.jpegScan(j).scans();
@@ -427,6 +443,21 @@ class PhotoTest {
 		finally {
 			wr.dispose();
 		}
+		return bo.toByteArray();
+	}
+
+	/** 마지막 스캔(마지막 SOS 부터 EOI 앞까지)을 n 번 더 붙인다(최종 검토 I-2 의 입력 꼴). */
+	static byte[] repeatLastScan(byte[] j, int n) {
+		int last = j.length - 2;
+		while ((j[last] & 255) != 0xFF || (j[last + 1] & 255) != 0xDA)
+			last--;
+		byte[] scan = Arrays.copyOfRange(j, last, j.length - 2);
+		ByteArrayOutputStream bo = new ByteArrayOutputStream();
+		bo.write(j, 0, j.length - 2);
+		for (int i = 0; i < n; i++)
+			bo.writeBytes(scan);
+		bo.write(0xFF);
+		bo.write(0xD9);
 		return bo.toByteArray();
 	}
 

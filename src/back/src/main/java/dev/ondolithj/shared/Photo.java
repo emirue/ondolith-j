@@ -50,6 +50,16 @@ public final class Photo {
 
 	static final long SLACK = 8_388_608L;
 
+	/**
+	 * JPEG SOS(스캔) 상한(최종 검토 I-2). JDK 리더는 점진식이면 스캔마다 그림 전체를 다시 내보내(imageioJPEG.c 의 buffered_image
+	 * 고리) 스캔 수만큼 시간이 든다 — 마지막 스캔을 1000 번 되풀이한 295 KB 가 88 초 걸렸다. 쓰개가 내는 수는 libjpeg
+	 * jpeg_simple_progression(jcparam.c) 이 YCbCr 10, 성분 4 개 이하 2 + 4 × 성분 수(최대 18)이고, libjpeg-turbo 의 퍼저가
+	 * TJPARAM_SCANLIMIT 로 100 을 쓴다(fuzz/decompress.cc). 넘으면 「읽을 수 없음」.
+	 * <p>
+	 * ponytail: 상한 안의 스캔으로도 큰 그림이면 수 초는 처리 자리를 쥔다 — 보이면 감시 스레드에서 {@link ImageReader#abort()}.
+	 */
+	static final int MAX_SCANS = 100;
+
 	public sealed interface Result permits Ok, Bad {
 
 	}
@@ -98,6 +108,9 @@ public final class Photo {
 			int w = reader.getWidth(0), h = reader.getHeight(0);
 			if ((long) w * h > MAX_PIXELS)
 				return bad(Reason.PIXELS);
+			JpegScan scan = jpeg ? jpegScan(in) : null;
+			if (jpeg && scan.scans() > MAX_SCANS)
+				return bad(Reason.UNREADABLE);
 
 			int s = Math.max(1, Math.max(w, h) / LONG_EDGE);
 			int dw = Math.ceilDiv(w, s), dh = Math.ceilDiv(h, s);
@@ -109,7 +122,7 @@ public final class Photo {
 			for (int i = 0; i < type.getNumBands(); i++)
 				bits += type.getBitsPerBand(i);
 			long need = need((long) dw * dh, Math.max(1, Math.ceilDiv(bits, 8)), (long) rw * rh,
-					jpeg ? jpegCopies(reader) : 1, jpeg ? jpegScan(in).coefficients() : 0);
+					jpeg ? jpegCopies(reader) : 1, jpeg ? scan.coefficients() : 0);
 			long before = available.getAsLong();
 			if (need * 5 > before * 4) {
 				System.gc();
@@ -169,12 +182,12 @@ public final class Photo {
 		return raw != null && raw.getNumBands() == 3 && raw.getColorModel().getColorSpace().isCS_sRGB() ? 1 : 2;
 	}
 
-	/** JPEG 표지를 훑은 값 — 디코더가 원본 크기로 잡는 계수 버퍼 바이트와 SOS(스캔) 수. */
+	/** JPEG 표지를 훑은 값 — 디코더가 원본 크기로 잡는 계수 버퍼 바이트와 SOS(스캔) 수(상한 {@link #MAX_SCANS}). */
 	record JpegScan(long coefficients, int scans) {
 	}
 
 	/**
-	 * 디코드 전에 표지를 한 번 훑는다(최종 검토 I-1). 세그먼트는 길이로 건너뛰고(APP1 안 EXIF 작은 그림의 SOF·SOS 를 세지 않는다)
+	 * 디코드 전에 표지를 한 번 훑는다(최종 검토 I-1·I-2). 세그먼트는 길이로 건너뛰고(APP1 안 EXIF 작은 그림의 SOF·SOS 를 세지 않는다)
 	 * SOS 뒤 엔트로피 구간만 바이트로 훑는다({@code FF00}·채움은 표지가 아니고 SOI·RST·TEM 에는 길이가 없다). 첫 EOI, 잘린 끝,
 	 * 길이가 2 미만이거나 파일 밖이면 거기서 멈춘다 — 읽을 수 있는지는 디코더가 판정한다.
 	 * <p>
