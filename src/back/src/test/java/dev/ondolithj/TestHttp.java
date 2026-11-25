@@ -48,6 +48,12 @@ public final class TestHttp {
 				HttpResponse.BodyHandlers.ofString());
 	}
 
+	/** 본문 없이 보내고 본문을 바이트로 받는다(사진 서빙 — GET·HEAD 등). CSRF 헤더를 붙이지 않는다. */
+	public HttpResponse<byte[]> bytes(String method, String path) throws IOException, InterruptedException {
+		return client.send(HttpRequest.newBuilder(URI.create(base + path)).method(method, HttpRequest.BodyPublishers.noBody())
+			.build(), HttpResponse.BodyHandlers.ofByteArray());
+	}
+
 	/** CSRF 없이 보낸다. */
 	public HttpResponse<String> postRaw(String path, String json) throws IOException, InterruptedException {
 		return client.send(json(path, json).build(), HttpResponse.BodyHandlers.ofString());

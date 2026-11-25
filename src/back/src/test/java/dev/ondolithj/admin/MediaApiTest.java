@@ -346,6 +346,159 @@ class MediaApiTest {
 		assertThat(done.statusCode()).as(done.body()).isEqualTo(201);
 	}
 
+	// --- 서빙 GET /api/media/{id}(스펙 6절, 13.2 서빙 몫) ---
+
+	static final String GONE = "사진을 찾을 수 없습니다";
+
+	static final String CACHE = "no-cache, no-store, max-age=0, must-revalidate";
+
+	record Stored(UUID id, Path file) {
+	}
+
+	/** 편집자가 올린 사진 하나. 파일 경로는 행의 stored_path 에서 만든다. */
+	static Stored stored(String type, byte[] img) throws Exception {
+		HttpResponse<String> r = upload(login(f, "editor").http(), type, img);
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(201);
+		UUID id = UUID.fromString(json.readTree(r.body()).get("id").asString());
+		try (Connection c = f.db(); var s = c.prepareStatement("SELECT stored_path FROM media WHERE id = ?")) {
+			s.setObject(1, id);
+			try (ResultSet rs = s.executeQuery()) {
+				assertThat(rs.next()).isTrue();
+				return new Stored(id, f.uploads.resolve(rs.getString(1)));
+			}
+		}
+	}
+
+	static String header(HttpResponse<?> r, String name) {
+		return r.headers().firstValue(name).orElse(null);
+	}
+
+	static void gone(HttpResponse<byte[]> r, String detail) throws Exception {
+		assertThat(r.statusCode()).as(new String(r.body())).isEqualTo(404);
+		assertThat(json.readTree(r.body()).path("detail").asString()).isEqualTo(detail);
+	}
+
+	@Test
+	void 서빙은_200_이고_바이트가_파일과_같고_헤더가_스펙_6절과_같다() throws Exception {
+		for (String type : List.of("image/jpeg", "image/png")) {
+			Stored s = stored(type, type.equals("image/png") ? png(40, 30) : jpeg(400, 300));
+			HttpResponse<byte[]> r = f.http().bytes("GET", "/api/media/" + s.id());
+			assertThat(r.statusCode()).as(type).isEqualTo(200);
+			assertThat(r.body()).isEqualTo(Files.readAllBytes(s.file()));
+			assertThat(header(r, "Content-Type")).isEqualTo(type);
+			assertThat(header(r, "Content-Length")).isEqualTo(String.valueOf(Files.size(s.file())));
+			assertThat(header(r, "Content-Disposition")).isEqualTo("inline");
+			assertThat(header(r, "Cross-Origin-Resource-Policy")).isEqualTo("same-origin");
+			assertThat(header(r, "X-Content-Type-Options")).isEqualTo("nosniff");
+			assertThat(header(r, "Content-Security-Policy")).isEqualTo(dev.ondolithj.shared.SecurityConfig.API_CSP);
+			assertThat(header(r, "X-Frame-Options")).isEqualTo("DENY");
+			assertThat(header(r, "Referrer-Policy")).isEqualTo("strict-origin-when-cross-origin");
+			// 덮어쓰지 않는다 — 사용자 답 Q22(스펙 18절 1)
+			assertThat(header(r, "Cache-Control")).isEqualTo(CACHE);
+		}
+	}
+
+	/**
+	 * 공개 응답은 세션·권한을 읽지 않는다(스펙 6절). 익명 쪽도 토큰 쿠키를 먼저 받아 둔다 — 체인이 토큰 쿠키 없는 요청에는 XSRF-TOKEN 을
+	 * 심기 때문이다(모든 경로 공통). 세션 쿠키는 어느 쪽에도 생기지 않는다.
+	 */
+	@Test
+	void 로그인_쿠키가_있어도_없어도_상태_헤더_이름_집합_바이트가_같고_Set_Cookie_가_없다() throws Exception {
+		Stored s = stored("image/jpeg", jpeg(40, 30));
+		String path = "/api/media/" + s.id();
+		TestHttp anon = f.http();
+		anon.get("/api/health");
+		TestHttp editor = login(f, "editor").http();
+		editor.get("/api/health");
+		HttpResponse<byte[]> a = anon.bytes("GET", path), e = editor.bytes("GET", path);
+		assertThat(a.statusCode()).isEqualTo(200);
+		assertThat(e.statusCode()).isEqualTo(a.statusCode());
+		assertThat(e.headers().map().keySet()).isEqualTo(a.headers().map().keySet());
+		assertThat(e.body()).isEqualTo(a.body());
+		assertThat(a.headers().allValues("Set-Cookie")).isEmpty();
+		assertThat(e.headers().allValues("Set-Cookie")).isEmpty();
+		HttpResponse<byte[]> fresh = f.http().bytes("GET", path);
+		assertThat(fresh.statusCode()).isEqualTo(200);
+		assertThat(fresh.headers().allValues("Set-Cookie")).noneMatch(v -> v.startsWith("SESSION="))
+			.anyMatch(v -> v.startsWith("XSRF-TOKEN="));
+	}
+
+	@Test
+	void HEAD_는_200_이고_본문이_없다() throws Exception {
+		Stored s = stored("image/jpeg", jpeg(40, 30));
+		HttpResponse<byte[]> r = f.http().bytes("HEAD", "/api/media/" + s.id());
+		assertThat(r.statusCode()).isEqualTo(200);
+		assertThat(header(r, "Content-Type")).isEqualTo("image/jpeg");
+		assertThat(r.body()).isEmpty();
+	}
+
+	@Test
+	void 없는_id_UUID_아님_thumb_는_404() throws Exception {
+		Stored s = stored("image/jpeg", jpeg(40, 30));
+		TestHttp anon = f.http();
+		gone(anon.bytes("GET", "/api/media/" + UUID.randomUUID()), GONE);
+		// 형식이 틀린 경로 변수는 ApiErrors 의 기존 404(계획 「다르게 정한 것」 12)
+		gone(anon.bytes("GET", "/api/media/x"), "찾을 수 없습니다");
+		// 매핑이 없다 — 구현 전후가 같아 Red 를 보지 않는다
+		assertThat(anon.bytes("GET", "/api/media/" + s.id() + "/thumb").statusCode()).isEqualTo(404);
+	}
+
+	@Test
+	void 대문자_uuid_도_같은_사진() throws Exception {
+		Stored s = stored("image/jpeg", jpeg(40, 30));
+		HttpResponse<byte[]> r = f.http().bytes("GET", "/api/media/" + s.id().toString().toUpperCase(java.util.Locale.ROOT));
+		assertThat(r.statusCode()).isEqualTo(200);
+		assertThat(r.body()).isEqualTo(Files.readAllBytes(s.file()));
+	}
+
+	@Test
+	void 행은_있고_파일이_없으면_404() throws Exception {
+		Stored s = stored("image/jpeg", jpeg(40, 30));
+		Files.delete(s.file());
+		gone(f.http().bytes("GET", "/api/media/" + s.id()), GONE);
+	}
+
+	/** 요청 id 는 SQL 인자로만 쓴다 — 경로는 행의 stored_path 로만 만든다. 행 없이 놓인 파일은 보이지 않는다. */
+	@Test
+	void 행이_없으면_그_이름의_파일이_있어도_404() throws Exception {
+		Stored s = stored("image/jpeg", jpeg(40, 30));
+		UUID stray = UUID.randomUUID();
+		Path file = s.file().resolveSibling(stray.toString());
+		Files.copy(s.file(), file);
+		try {
+			gone(f.http().bytes("GET", "/api/media/" + stray), GONE);
+		}
+		finally {
+			Files.delete(file);
+		}
+	}
+
+	/** 원시 소켓 — 클라이언트가 경로를 정리하지 않는다. 어느 것도 처리기에 닿지 않는다(본 값). */
+	@Test
+	void 경로_조작은_파일_시스템_경로가_되지_않는다() throws Exception {
+		TestHttp anon = f.http();
+		assertThat(anon.headersOnly("GET", "/api/media/..%2F..%2Fetc%2Fpasswd")).isEqualTo(400);
+		assertThat(anon.headersOnly("GET", "/api/media/%2e%2e%2f%2e%2e%2fetc%2fpasswd")).isEqualTo(400);
+		assertThat(anon.headersOnly("GET", "/api/media/../../etc/passwd")).isEqualTo(400);
+		assertThat(anon.headersOnly("GET", "/api/media/..;/..;/etc/passwd")).isEqualTo(400);
+	}
+
+	@Test
+	void GET_이_아닌_메서드는_막히고_파일과_행이_그대로다() throws Exception {
+		Stored s = stored("image/jpeg", jpeg(40, 30));
+		String path = "/api/media/" + s.id();
+		long rows = rows(f);
+		TestHttp anon = f.http();
+		for (String method : List.of("POST", "PUT", "PATCH", "DELETE")) {
+			assertThat(anon.send(method, path, "image/jpeg", jpeg(40, 30), false, false).statusCode()).as(method + " CSRF 없음")
+				.isEqualTo(403);
+			assertThat(anon.send(method, path, "image/jpeg", jpeg(40, 30), false, true).statusCode()).as(method + " CSRF 있음")
+				.isEqualTo(405);
+		}
+		assertThat(rows(f)).isEqualTo(rows);
+		assertThat(f.http().bytes("GET", path).body()).isEqualTo(Files.readAllBytes(s.file()));
+	}
+
 	/** 남은 디스크가 min-free 보다 적으면 읽기 전에 503 — min-free 를 Long.MAX_VALUE 로 띄운 문맥. */
 	@Test
 	void 남은_공간이_모자라면_503_이고_행도_파일도_없다() throws Exception {
