@@ -146,7 +146,7 @@ class PhotoTest {
 	void 디코더_예외는_클래스_이름만_WARN_한_줄로_남는다(CapturedOutput out) throws IOException {
 		assertThat(run(brokenPng(400, 300), "image/png", () -> PLENTY)).isEqualTo(bad(UNREADABLE));
 		// 예외 메시지·스택은 남기지 않는다(입력에서 온 값이 섞일 수 있다)
-		assertThat(out.getAll()).containsPattern("WARN.*사진을 읽지 못했습니다: javax\\.imageio\\.IIOException\\R")
+		assertThat(out.getAll()).containsPattern("WARN.*사진 거부\\(읽기\\): javax\\.imageio\\.IIOException\\R")
 			.doesNotContain("\tat ");
 	}
 

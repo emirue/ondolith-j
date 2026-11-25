@@ -161,8 +161,9 @@ public final class Photo {
 		}
 		catch (IOException | RuntimeException e) {
 			// 망가진 입력에서 디코더가 IOException 밖의 런타임 예외를 내기도 한다 — 500 이 아니라 「읽을 수 없음」.
-			// 클래스 이름만 남긴다 — 메시지·스택에 입력에서 온 값이 섞일 수 있다(최종 검토 m-4)
-			log.warn("사진을 읽지 못했습니다: {}", e.getClass().getName());
+			// 클래스 이름만 남긴다 — 메시지·스택에 입력에서 온 값이 섞일 수 있다(최종 검토 m-4). 「사진 거부」 꼴이라 M7 의
+			// photo-log.txt(measure.sh 의 grep)에 함께 잡힌다
+			log.warn("사진 거부(읽기): {}", e.getClass().getName());
 			return bad(Reason.UNREADABLE);
 		}
 		finally {
