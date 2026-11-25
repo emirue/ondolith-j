@@ -413,6 +413,7 @@ describe("RichEditor 사진", () => {
     return mockApi(() => json(201, { id: U, url: nth(++n) }));
   };
   const imgs = (e: Editor) => [...e.getHTML().matchAll(/<img src="([^"]+)"/g)].map((m) => m[1]);
+  const frame = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
 
   it.each([
     ["빈 새 페이지", "", 1],
@@ -447,6 +448,49 @@ describe("RichEditor 사진", () => {
     act(() => void editor.commands.selectAll());
     await user.upload(fileInput(), png());
     await waitFor(() => expect(editor.getHTML()).toBe(`<p>가나</p><img src="${nth(1)}"><p>다라</p><img src="${nth(2)}">`));
+  });
+
+  it("올리는_동안_제목에_친_글자는_201_뒤에도_제목에_남는다", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    mockApi(async () => {
+      await gate;
+      return created();
+    });
+    const title = document.body.appendChild(Object.assign(document.createElement("input"), { "aria-label": "제목" }));
+    try {
+      const { user, editor } = setup(undefined, { canUpload: true });
+      await user.upload(fileInput(), png());
+      await screen.findByRole("button", { name: "올리는 중…" });
+      await user.click(title);
+      await user.keyboard("가");
+      await act(async () => release());
+      await waitFor(() => expect(editor.getHTML()).toContain(`<img src="${SRC}">`));
+      // Tiptap 의 focus 는 다음 프레임에 일어난다
+      await frame();
+      expect(title).toHaveFocus();
+      await user.keyboard("나");
+      expect(title).toHaveValue("가나");
+    } finally {
+      title.remove();
+    }
+  });
+
+  it("사진_단추에_초점이_있던_채_201_이면_편집기에_초점", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    mockApi(async () => {
+      await gate;
+      return created();
+    });
+    const { user, editor } = setup(undefined, { canUpload: true });
+    await user.upload(fileInput(), png());
+    // 실제 브라우저는 파일 고르기 창이 닫히면 누른 단추로 초점이 돌아온다
+    act(() => photoButton().focus());
+    await act(async () => release());
+    await waitFor(() => expect(editor.getHTML()).toContain(`<img src="${SRC}">`));
+    await frame();
+    expect(editor.view.dom).toHaveFocus();
   });
 
   it("파일만_든_drop_과_paste_는_막고_안내", () => {
