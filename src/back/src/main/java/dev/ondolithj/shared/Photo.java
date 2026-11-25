@@ -1,0 +1,234 @@
+package dev.ondolithj.shared;
+
+import java.awt.AlphaComposite;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.geom.AffineTransform;
+import java.awt.image.BufferedImage;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.LongSupplier;
+import javax.imageio.IIOImage;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
+import javax.imageio.ImageReader;
+import javax.imageio.ImageTypeSpecifier;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.stream.FileImageOutputStream;
+import javax.imageio.stream.ImageInputStream;
+
+import com.twelvemonkeys.imageio.metadata.Entry;
+import com.twelvemonkeys.imageio.metadata.jpeg.JPEG;
+import com.twelvemonkeys.imageio.metadata.jpeg.JPEGSegment;
+import com.twelvemonkeys.imageio.metadata.jpeg.JPEGSegmentUtil;
+import com.twelvemonkeys.imageio.metadata.tiff.TIFF;
+import com.twelvemonkeys.imageio.metadata.tiff.TIFFReader;
+import com.twelvemonkeys.imageio.stream.ByteArrayImageInputStream;
+
+/**
+ * 사진 처리(1-C3 스펙 4절). 형식·화소·메모리 검사는 디코드 전, 축소, EXIF 방향, 메타데이터 없이 다시 인코딩. 순수 함수 — Spring·HTTP 를
+ * 모르고 가용 메모리는 호출자가 공급자로 넘긴다.
+ * <p>
+ * ponytail: 점 샘플링(축소 샘플링) 뒤 이중선형이라 잔무늬가 생길 수 있다 — 화질이 모자라면 띠 단위 면적 평균으로(결정 4.2).
+ * <p>
+ * ponytail: 처리 시간 상한이 없다(화소 상한과 한 번에 하나가 일의 양을 묶는다) — 오래 걸리는 입력이 보이면 감시 스레드에서
+ * {@link ImageReader#abort()}.
+ */
+public final class Photo {
+
+	static final long MAX_PIXELS = 40_000_000L;
+
+	static final int LONG_EDGE = 1920;
+
+	static final long SLACK = 8_388_608L;
+
+	public sealed interface Result permits Ok, Bad {
+
+	}
+
+	/** {@code bytes} 는 {@code out} 에 쓴 크기다. */
+	public record Ok(String mime, int width, int height, long bytes) implements Result {
+	}
+
+	/** 스펙 3.1 의 422 네 문구와 차례로 짝이다. */
+	public enum Reason {
+
+		MISMATCH, PIXELS, MEMORY, UNREADABLE
+
+	}
+
+	/** 숫자 셋은 {@code MEMORY} 일 때만 채운다 — 필요량, gc 앞·뒤 가용량(처리기의 WARN 줄). */
+	public record Bad(Reason reason, long need, long before, long after) implements Result {
+	}
+
+	private Photo() {
+	}
+
+	/**
+	 * @param declared 처리기가 이미 거른 {@code image/jpeg}·{@code image/png}
+	 * @param available 가용 힙 공급자. 검사가 실패하면 {@code System.gc()} 뒤 한 번 더 부른다
+	 * @param out 이미 있는 0600 파일. 그 위에 덮어 쓴다
+	 */
+	public static Result process(byte[] in, String declared, LongSupplier available, Path out) {
+		ImageReader reader = null;
+		// ImageIO.createImageInputStream 을 쓰지 않는다 — useCache 면 원본(EXIF 포함)을 임시 폴더 파일로 쓴다(스펙 4.1)
+		try (ImageInputStream iis = new ByteArrayImageInputStream(in)) {
+			Iterator<ImageReader> readers = ImageIO.getImageReaders(iis);
+			if (!readers.hasNext())
+				return bad(Reason.UNREADABLE);
+			reader = readers.next();
+			String mime = switch (reader.getFormatName().toLowerCase(Locale.ROOT)) {
+				case "jpeg", "jpg" -> "image/jpeg";
+				case "png" -> "image/png";
+				default -> null;
+			};
+			if (!declared.equals(mime))
+				return bad(Reason.MISMATCH);
+			boolean jpeg = mime.equals("image/jpeg");
+			// 메타데이터 무시 — PNG zTXt·iCCP 를 펼치지 않는다
+			reader.setInput(iis, true, true);
+			int w = reader.getWidth(0), h = reader.getHeight(0);
+			if ((long) w * h > MAX_PIXELS)
+				return bad(Reason.PIXELS);
+
+			int s = Math.max(1, Math.max(w, h) / LONG_EDGE);
+			int dw = Math.ceilDiv(w, s), dh = Math.ceilDiv(h, s);
+			double k = Math.min(1.0, (double) LONG_EDGE / Math.max(dw, dh));
+			int rw = Math.max(1, (int) Math.round(dw * k)), rh = Math.max(1, (int) Math.round(dh * k));
+
+			ImageTypeSpecifier type = reader.getImageTypes(0).next();
+			int bits = 0;
+			for (int i = 0; i < type.getNumBands(); i++)
+				bits += type.getBitsPerBand(i);
+			long need = need((long) dw * dh, Math.max(1, Math.ceilDiv(bits, 8)), (long) rw * rh,
+					jpeg ? jpegCopies(reader) : 1);
+			long before = available.getAsLong();
+			if (need * 5 > before * 4) {
+				System.gc();
+				long after = available.getAsLong();
+				if (need * 5 > after * 4)
+					return new Bad(Reason.MEMORY, need, before, after);
+			}
+
+			ImageReadParam param = reader.getDefaultReadParam();
+			param.setSourceSubsampling(s, s, 0, 0);
+			BufferedImage src = reader.read(0, param);
+			int o = jpeg ? orientation(in) : 1;
+			BufferedImage dst = new BufferedImage(o >= 5 ? rh : rw, o >= 5 ? rw : rh,
+					jpeg ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB);
+			AffineTransform t = orient(o, rw, rh);
+			t.scale((double) rw / src.getWidth(), (double) rh / src.getHeight());
+			Graphics2D g = dst.createGraphics();
+			try {
+				g.setComposite(AlphaComposite.Src);
+				g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+				g.drawImage(src, t, null);
+			}
+			finally {
+				g.dispose();
+			}
+			src = null; // 인코딩 동안 펼친 그림을 거둘 수 있게
+			write(dst, jpeg, out);
+			return new Ok(mime, dst.getWidth(), dst.getHeight(), Files.size(out));
+		}
+		catch (IOException | RuntimeException e) {
+			// 망가진 입력에서 디코더가 IOException 밖의 런타임 예외를 내기도 한다 — 500 이 아니라 「읽을 수 없음」
+			return bad(Reason.UNREADABLE);
+		}
+		finally {
+			if (reader != null)
+				reader.dispose();
+		}
+	}
+
+	/**
+	 * 필요량(스펙 4.3) = 펼칠 화소 × 화소당 바이트 × 펼친 벌 수 + 결과 화소 × 4 × 2(축소 결과·방향 반영 결과) + 8 MiB. 검사는
+	 * {@code need * 5 <= available * 4}.
+	 */
+	static long need(long decodedPixels, int bytesPerPixel, long resultPixels, int decodedCopies) {
+		return decodedPixels * bytesPerPixel * decodedCopies + resultPixels * 8 + SLACK;
+	}
+
+	/**
+	 * TwelveMonkeys 가 대상 그림과 원 래스터를 따로 잡는 갈래(JPEGImageReader 3.15.3 339~348·417·498행)면 2. 원 형이 3밴드
+	 * sRGB 면 위임 갈래라 1, 그 밖(회색·4성분·비 sRGB ICC·PhotoYCC)은 2.
+	 * <p>
+	 * ponytail: 성분 수가 안 맞는 ICC·잘못된 Adobe APP14·비표준 component id YCbCr 도 그 갈래를 타지만 1 로 센다(드묾) — 보이면
+	 * 원 래스터 크기를 따로 센다.
+	 */
+	private static int jpegCopies(ImageReader reader) throws IOException {
+		ImageTypeSpecifier raw = reader.getRawImageType(0);
+		return raw != null && raw.getNumBands() == 3 && raw.getColorModel().getColorSpace().isCS_sRGB() ? 1 : 2;
+	}
+
+	/** EXIF 방향(1~8). 없거나 범위 밖이거나 읽다가 실패하면 1 — 방향을 버릴 뿐 거부하지 않는다. */
+	private static int orientation(byte[] in) {
+		try (ImageInputStream iis = new ByteArrayImageInputStream(in)) {
+			List<JPEGSegment> exif = JPEGSegmentUtil.readSegments(iis, JPEG.APP1, "Exif");
+			if (exif.isEmpty())
+				return 1;
+			DataInputStream data = new DataInputStream(exif.get(0).data());
+			data.skipNBytes(1); // "Exif\0" 뒤 채움 1바이트
+			try (ImageInputStream tiff = new ByteArrayImageInputStream(data.readAllBytes())) {
+				Entry e = new TIFFReader().read(tiff).getEntryById(TIFF.TAG_ORIENTATION);
+				if (e != null && e.getValue() instanceof Number n && n.intValue() >= 1 && n.intValue() <= 8)
+					return n.intValue();
+			}
+		}
+		catch (IOException | RuntimeException e) {
+			// 깨진 EXIF — 1
+		}
+		return 1;
+	}
+
+	/** 축소한 w×h 그림을 방향 o 로 보이게 놓는 변환(원점 왼쪽 위, 화면 좌표). */
+	private static AffineTransform orient(int o, int w, int h) {
+		return switch (o) {
+			case 2 -> new AffineTransform(-1, 0, 0, 1, w, 0);
+			case 3 -> new AffineTransform(-1, 0, 0, -1, w, h);
+			case 4 -> new AffineTransform(1, 0, 0, -1, 0, h);
+			case 5 -> new AffineTransform(0, 1, 1, 0, 0, 0);
+			case 6 -> new AffineTransform(0, 1, -1, 0, h, 0);
+			case 7 -> new AffineTransform(0, -1, -1, 0, h, w);
+			case 8 -> new AffineTransform(0, -1, 1, 0, 0, w);
+			default -> new AffineTransform();
+		};
+	}
+
+	/** 메타데이터 없이(IIOImage 의 메타데이터 null) {@code out} 파일에 바로 쓴다 — 결과가 힙의 바이트 배열로 머물지 않는다. */
+	private static void write(BufferedImage img, boolean jpeg, Path out) throws IOException {
+		ImageWriter w = ImageIO.getImageWritersByFormatName(jpeg ? "jpeg" : "png").next();
+		try (RandomAccessFile f = new RandomAccessFile(out.toFile(), "rw")) {
+			f.setLength(0);
+			try (FileImageOutputStream o = new FileImageOutputStream(f)) {
+				ImageWriteParam p = w.getDefaultWriteParam();
+				if (jpeg) {
+					p.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+					p.setCompressionQuality(0.85f);
+				}
+				w.setOutput(o);
+				w.write(null, new IIOImage(img, null, null), p);
+			}
+		}
+		finally {
+			w.dispose();
+		}
+	}
+
+	private static Bad bad(Reason r) {
+		return new Bad(r, 0, 0, 0);
+	}
+
+	/** ImageIO 가 고른 JPEG 리더의 클래스 이름(처리기 INFO 줄과 시험). */
+	public static String jpegReaderName() {
+		return ImageIO.getImageReadersByFormatName("jpeg").next().getClass().getName();
+	}
+
+}

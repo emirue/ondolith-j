@@ -1,0 +1,481 @@
+package dev.ondolithj.shared;
+
+import static dev.ondolithj.shared.Photo.Reason.MEMORY;
+import static dev.ondolithj.shared.Photo.Reason.MISMATCH;
+import static dev.ondolithj.shared.Photo.Reason.PIXELS;
+import static dev.ondolithj.shared.Photo.Reason.UNREADABLE;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.awt.Color;
+import java.awt.Transparency;
+import java.awt.color.ColorSpace;
+import java.awt.color.ICC_ColorSpace;
+import java.awt.color.ICC_Profile;
+import java.awt.image.BufferedImage;
+import java.awt.image.ComponentColorModel;
+import java.awt.image.DataBuffer;
+import java.awt.image.DataBufferByte;
+import java.awt.image.WritableRaster;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Random;
+import java.util.UUID;
+import java.util.function.LongSupplier;
+import java.util.zip.CRC32;
+import java.util.zip.Deflater;
+import javax.imageio.ImageIO;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/** 사진 처리(1-C3 스펙 4절, 13.1). Spring 없음 — 입력은 시험이 코드로 만든다(고정 바이너리를 커밋하지 않는다). */
+class PhotoTest {
+
+	static final long PLENTY = 1L << 40;
+
+	@TempDir
+	Path dir;
+
+	@Test
+	void JPEG_4000x3000_은_1920x1440_JPEG_이고_APP1_이_없다() throws IOException {
+		Path out = out();
+		var r = Photo.process(withExif(jpeg(4000, 3000), 1), "image/jpeg", () -> PLENTY, out);
+		assertThat(r).isEqualTo(new Photo.Ok("image/jpeg", 1920, 1440, Files.size(out)));
+		byte[] got = Files.readAllBytes(out);
+		assertThat(markers(got)).isNotEmpty().doesNotContain(0xE1);
+		assertThat(read(got).getWidth()).isEqualTo(1920);
+	}
+
+	@Test
+	void 작은_PNG_는_크기가_같고_바이트가_다르며_투명이_남는다() throws IOException {
+		BufferedImage img = new BufferedImage(1000, 800, BufferedImage.TYPE_INT_ARGB);
+		for (int y = 0; y < 800; y++)
+			for (int x = 0; x < 1000; x++)
+				img.setRGB(x, y, 0xFF336699);
+		img.setRGB(10, 20, 0x00000000);
+		// JDK 인코더는 같은 화소를 같은 바이트로 낸다 — 입력에 tEXt 를 끼워 「그대로 복사」와 「다시 인코딩」이 갈리게 한다
+		byte[] png = encode(img, "png");
+		byte[] in = concat(Arrays.copyOf(png, 33), chunk("tEXt", "Comment\0x".getBytes(StandardCharsets.US_ASCII)),
+				Arrays.copyOfRange(png, 33, png.length));
+		Path out = out();
+		var r = Photo.process(in, "image/png", () -> PLENTY, out);
+		assertThat(r).isEqualTo(new Photo.Ok("image/png", 1000, 800, Files.size(out)));
+		byte[] got = Files.readAllBytes(out);
+		assertThat(got).isNotEqualTo(in);
+		BufferedImage back = read(got);
+		assertThat(back.getRGB(10, 20) >>> 24).isZero();
+		assertThat(back.getRGB(11, 20) >>> 24).isEqualTo(0xFF);
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = { 1, 2, 3, 4, 5, 6, 7, 8 })
+	void 방향_여덟_가지가_픽셀과_크기에_반영된다(int o) throws IOException {
+		BufferedImage back = processQuadrants(withExif(quadrants(), o));
+		int w = o >= 5 ? 32 : 64, h = o >= 5 ? 64 : 32;
+		assertThat(back.getWidth()).as("폭").isEqualTo(w);
+		assertThat(back.getHeight()).as("높이").isEqualTo(h);
+		for (int[] c : new int[][] { { 4, 4 }, { w - 5, 4 }, { 4, h - 5 }, { w - 5, h - 5 } }) {
+			int[] s = stored(o, c[0], c[1]);
+			assertClose(back.getRGB(c[0], c[1]), quadrant(s[0], s[1]), "방향 " + o + " 화면 " + c[0] + "," + c[1]);
+		}
+	}
+
+	@Test
+	void 방향_없음_0_9_깨진_EXIF_는_1로_본다() throws IOException {
+		byte[] broken = insertAfterSoi(quadrants(), segment(0xE1, concat("Exif\0\0".getBytes(StandardCharsets.US_ASCII),
+				new byte[] { 'M', 'M', 0, 42, 0, 0, 0, 8, 0 })));
+		for (byte[] in : List.of(quadrants(), withExif(quadrants(), 0), withExif(quadrants(), 9), broken)) {
+			BufferedImage back = processQuadrants(in);
+			assertThat(back.getWidth()).isEqualTo(64);
+			assertThat(back.getHeight()).isEqualTo(32);
+			assertClose(back.getRGB(4, 4), Color.RED, "왼쪽 위");
+			assertClose(back.getRGB(59, 27), Color.WHITE, "오른쪽 아래");
+		}
+	}
+
+	@Test
+	void 입력의_COM_APPn_꼬리_표지가_결과에_없다() throws IOException {
+		byte[] mark = "<script>x</script>".getBytes(StandardCharsets.US_ASCII);
+		byte[] in = concat(insertAfterSoi(jpeg(300, 200), segment(0xFE, mark), segment(0xEC, mark)), mark);
+		assertThat(new String(in, StandardCharsets.ISO_8859_1)).contains("<script");
+		Path out = out();
+		assertThat(Photo.process(in, "image/jpeg", () -> PLENTY, out)).isInstanceOf(Photo.Ok.class);
+		assertThat(new String(Files.readAllBytes(out), StandardCharsets.ISO_8859_1)).doesNotContain("<script");
+	}
+
+	@Test
+	void 선언과_내용이_다르면_MISMATCH() throws IOException {
+		BufferedImage img = new BufferedImage(40, 30, BufferedImage.TYPE_INT_RGB);
+		assertThat(run(jpeg(40, 30), "image/png", () -> PLENTY)).isEqualTo(bad(MISMATCH));
+		assertThat(run(encode(img, "png"), "image/jpeg", () -> PLENTY)).isEqualTo(bad(MISMATCH));
+		assertThat(run(encode(img, "gif"), "image/png", () -> PLENTY)).isEqualTo(bad(MISMATCH));
+	}
+
+	@Test
+	void 빈_바이트와_잡음은_UNREADABLE() throws IOException {
+		byte[] noise = new byte[1000];
+		new Random(7).nextBytes(noise);
+		assertThat(run(new byte[0], "image/jpeg", () -> PLENTY)).isEqualTo(bad(UNREADABLE));
+		assertThat(run(noise, "image/png", () -> PLENTY)).isEqualTo(bad(UNREADABLE));
+	}
+
+	@Test
+	void 화소_상한은_디코드_전이다() throws IOException {
+		assertThat(run(brokenPng(8000, 6000), "image/png", () -> PLENTY)).isEqualTo(bad(PIXELS));
+		// 같은 망가진 본문이라도 화소가 상한 안이면 디코드해서 UNREADABLE 이다(위 PIXELS 가 디코드 전이라는 대조)
+		assertThat(run(brokenPng(400, 300), "image/png", () -> PLENTY)).isEqualTo(bad(UNREADABLE));
+
+		byte[] j = jpeg(64, 32);
+		int sof = indexOfMarker(j, 0xC0);
+		ByteBuffer.wrap(j, sof + 5, 4).putShort((short) 6000).putShort((short) 8000);
+		byte[] cut = Arrays.copyOf(j, indexOfMarker(j, 0xDA) + 20);
+		assertThat(run(cut, "image/jpeg", () -> PLENTY)).isEqualTo(bad(PIXELS));
+	}
+
+	@Test
+	void 메모리_거부는_디코드_전이다() throws IOException {
+		assertThat(run(brokenPng(2000, 1500), "image/png", () -> 1)).extracting(r -> ((Photo.Bad) r).reason())
+			.isEqualTo(MEMORY);
+	}
+
+	@Test
+	void 첫_값이_넉넉하면_공급자를_한_번만_부른다() throws IOException {
+		var av = new Seq(PLENTY);
+		var r = run(jpeg(2000, 1500), "image/jpeg", av);
+		assertThat(r).isInstanceOf(Photo.Ok.class).extracting(x -> ((Photo.Ok) x).width()).isEqualTo(1920);
+		assertThat(av.calls).isEqualTo(1);
+	}
+
+	@Test
+	void 첫_값이_모자라고_둘째가_넉넉하면_1920_으로_Ok_공급자_두_번() throws IOException {
+		var av = new Seq(1, PLENTY);
+		var r = (Photo.Ok) run(jpeg(2000, 1500), "image/jpeg", av);
+		assertThat(r.width()).isEqualTo(1920);
+		assertThat(r.height()).isEqualTo(1440);
+		assertThat(av.calls).isEqualTo(2);
+	}
+
+	@Test
+	void 두_값이_모두_모자라면_MEMORY_공급자_두_번_숫자를_싣는다() throws IOException {
+		var av = new Seq(10, 20);
+		var r = run(brokenPng(2000, 1500), "image/png", av);
+		assertThat(r).isEqualTo(new Photo.Bad(MEMORY, Photo.need(2000L * 1500, 4, 1920L * 1440, 1), 10, 20));
+		assertThat(av.calls).isEqualTo(2);
+	}
+
+	@Test
+	void 경계는_필요량의_5_4_배면_통과_1_작으면_거부() throws IOException {
+		// 색 JPEG 의 첫 형은 TYPE_3BYTE_BGR 이라 화소당 3 바이트, 2000×1500 은 s=1 이라 원본을 다 펼친다
+		long need = Photo.need(2000L * 1500, 3, 1920L * 1440, 1);
+		assertThat(need % 4).isZero();
+		long edge = need * 5 / 4;
+		assertThat(run(jpeg(2000, 1500), "image/jpeg", new Seq(edge - 1, edge))).isInstanceOf(Photo.Ok.class);
+		assertThat(run(jpeg(2000, 1500), "image/jpeg", new Seq(edge - 1, edge - 1)))
+			.isEqualTo(new Photo.Bad(MEMORY, need, edge - 1, edge - 1));
+	}
+
+	@Test
+	void 필요량은_펼칠_화소_화소당_바이트_벌_수_결과_두_벌_여유_8MiB() {
+		assertThat(Photo.need(3_000_000, 3, 2_764_800, 1)).isEqualTo(3_000_000L * 3 + 2_764_800L * 8 + 8_388_608);
+		assertThat(Photo.need(3_000_000, 3, 2_764_800, 2)).isEqualTo(3_000_000L * 6 + 2_764_800L * 8 + 8_388_608);
+	}
+
+	@Test
+	void _16비트_RGBA_PNG_는_화소당_8바이트로_센다() throws IOException {
+		ComponentColorModel cm = new ComponentColorModel(ColorSpace.getInstance(ColorSpace.CS_sRGB), true, false,
+				Transparency.TRANSLUCENT, DataBuffer.TYPE_USHORT);
+		WritableRaster r = cm.createCompatibleWritableRaster(400, 300);
+		int[] px = { 40000, 20000, 10000, 65535 };
+		for (int y = 0; y < 300; y++)
+			for (int x = 0; x < 400; x++)
+				r.setPixel(x, y, px);
+		byte[] in = encode(new BufferedImage(cm, r, false, null), "png");
+		long as4 = Photo.need(120_000, 4, 120_000, 1) * 5 / 4;
+		long as8 = Photo.need(120_000, 8, 120_000, 1) * 5 / 4;
+		assertThat(run(in, "image/png", () -> as4)).extracting(x -> ((Photo.Bad) x).reason()).isEqualTo(MEMORY);
+		assertThat(run(in, "image/png", () -> as8)).isInstanceOf(Photo.Ok.class);
+	}
+
+	@Test
+	void 큰_zTXt_를_단_PNG_도_처리되고_결과에_그_덩어리가_없다() throws IOException {
+		byte[] png = encode(new BufferedImage(400, 300, BufferedImage.TYPE_INT_ARGB), "png");
+		Deflater d = new Deflater();
+		d.setInput(new byte[20_000_000]);
+		d.finish();
+		byte[] buf = new byte[1 << 20];
+		int n = d.deflate(buf);
+		d.end();
+		byte[] text = concat("Comment\0\0".getBytes(StandardCharsets.US_ASCII), Arrays.copyOf(buf, n));
+		byte[] in = concat(Arrays.copyOf(png, 33), chunk("zTXt", text), Arrays.copyOfRange(png, 33, png.length));
+		Path out = out();
+		assertThat(Photo.process(in, "image/png", () -> PLENTY, out)).isInstanceOf(Photo.Ok.class);
+		assertThat(new String(Files.readAllBytes(out), StandardCharsets.ISO_8859_1)).doesNotContain("zTXt");
+	}
+
+	@Test
+	void 비_sRGB_ICC_JPEG_는_변환되어_1920_이고_ICC_없는_같은_픽셀과_값이_다르다() throws IOException {
+		Path a = out(), b = out();
+		assertThat(Photo.process(iccJpeg(4000, 3000), "image/jpeg", () -> PLENTY, a))
+			.isEqualTo(new Photo.Ok("image/jpeg", 1920, 1440, Files.size(a)));
+		assertThat(Photo.process(jpeg(4000, 3000), "image/jpeg", () -> PLENTY, b)).isInstanceOf(Photo.Ok.class);
+		int icc = read(Files.readAllBytes(a)).getRGB(960, 720) & 0xFF;
+		int plain = read(Files.readAllBytes(b)).getRGB(960, 720) & 0xFF;
+		assertThat(Math.abs(plain - 128)).as("ICC 없음").isLessThanOrEqualTo(3);
+		assertThat(icc - plain).as("LINEAR_RGB → sRGB 변환").isGreaterThan(30);
+	}
+
+	@Test
+	void 비_sRGB_ICC_JPEG_의_필요량은_펼친_크기를_두_번_센다() throws IOException {
+		long two = Photo.need(2000L * 1500, 3, 1920L * 1440, 2) * 5 / 4;
+		long one = Photo.need(2000L * 1500, 3, 1920L * 1440, 1) * 5 / 4;
+		assertThat(run(iccJpeg(2000, 1500), "image/jpeg", () -> two)).isInstanceOf(Photo.Ok.class);
+		assertThat(run(iccJpeg(2000, 1500), "image/jpeg", () -> two - 1)).extracting(x -> ((Photo.Bad) x).reason())
+			.isEqualTo(MEMORY);
+		assertThat(run(jpeg(2000, 1500), "image/jpeg", () -> one)).isInstanceOf(Photo.Ok.class);
+	}
+
+	@Test
+	void 원본이_임시_폴더에_닿지_않는다() throws IOException {
+		// 캐시 파일은 DELETE_ON_CLOSE 라 유닉스에서는 열자마자 unlink 된다 — 폴더의 파일 수로는 보이지 않는다.
+		// 그래서 캐시 폴더를 쓰기 금지로 둔다: 디스크 캐시 스트림을 만들려 하면 그 자리에서 실패해 Ok 가 아니게 된다.
+		byte[] in = withExif(jpeg(2000, 1500), 6);
+		boolean was = ImageIO.getUseCache();
+		File wasDir = ImageIO.getCacheDirectory();
+		Path ro = Files.createDirectory(dir.resolve("ro"));
+		Files.setPosixFilePermissions(ro, PosixFilePermissions.fromString("r-x------"));
+		ImageIO.setUseCache(true);
+		ImageIO.setCacheDirectory(ro.toFile());
+		try {
+			assertThat(run(in, "image/jpeg", () -> PLENTY)).isInstanceOf(Photo.Ok.class);
+			assertThat(ro.toFile().list()).isEmpty();
+		}
+		finally {
+			ImageIO.setUseCache(was);
+			ImageIO.setCacheDirectory(wasDir);
+			Files.setPosixFilePermissions(ro, PosixFilePermissions.fromString("rwx------"));
+		}
+	}
+
+	@Test
+	void JPEG_리더는_TwelveMonkeys_것이다() {
+		assertThat(Photo.jpegReaderName()).startsWith("com.twelvemonkeys.");
+	}
+
+	@Test
+	void 회색_JPEG_와_팔레트_PNG_도_다시_인코딩된다() throws IOException {
+		Path g = out(), p = out();
+		BufferedImage gray = new BufferedImage(300, 200, BufferedImage.TYPE_BYTE_GRAY);
+		assertThat(Photo.process(encode(gray, "jpg"), "image/jpeg", () -> PLENTY, g))
+			.isEqualTo(new Photo.Ok("image/jpeg", 300, 200, Files.size(g)));
+		assertThat(read(Files.readAllBytes(g)).getRaster().getNumBands()).isEqualTo(3);
+		BufferedImage indexed = new BufferedImage(300, 200, BufferedImage.TYPE_BYTE_INDEXED);
+		assertThat(Photo.process(encode(indexed, "png"), "image/png", () -> PLENTY, p))
+			.isEqualTo(new Photo.Ok("image/png", 300, 200, Files.size(p)));
+		assertThat(read(Files.readAllBytes(p)).getRaster().getNumBands()).isEqualTo(4);
+	}
+
+	@Test
+	void 길쭉한_사진은_짧은_변이_1_이상이다() throws IOException {
+		for (int[] c : new int[][] { { 20000, 3, 1920, 1 }, { 3, 20000, 1, 1920 } }) {
+			Path out = out();
+			byte[] in = encode(new BufferedImage(c[0], c[1], BufferedImage.TYPE_INT_ARGB), "png");
+			assertThat(Photo.process(in, "image/png", () -> PLENTY, out))
+				.isEqualTo(new Photo.Ok("image/png", c[2], c[3], Files.size(out)));
+			BufferedImage back = read(Files.readAllBytes(out));
+			assertThat(new int[] { back.getWidth(), back.getHeight() }).containsExactly(c[2], c[3]);
+		}
+	}
+
+	// ---- 도우미
+
+	static final class Seq implements LongSupplier {
+
+		final long[] values;
+
+		int calls;
+
+		Seq(long... values) {
+			this.values = values;
+		}
+
+		@Override
+		public long getAsLong() {
+			return values[Math.min(calls++, values.length - 1)];
+		}
+
+	}
+
+	static Photo.Bad bad(Photo.Reason r) {
+		return new Photo.Bad(r, 0, 0, 0);
+	}
+
+	Path out() throws IOException {
+		return Files.createFile(dir.resolve(UUID.randomUUID().toString()));
+	}
+
+	Photo.Result run(byte[] in, String declared, LongSupplier av) throws IOException {
+		return Photo.process(in, declared, av, out());
+	}
+
+	BufferedImage processQuadrants(byte[] in) throws IOException {
+		Path out = out();
+		assertThat(Photo.process(in, "image/jpeg", () -> PLENTY, out)).isInstanceOf(Photo.Ok.class);
+		return read(Files.readAllBytes(out));
+	}
+
+	static BufferedImage read(byte[] b) throws IOException {
+		return ImageIO.read(new ByteArrayInputStream(b));
+	}
+
+	static byte[] encode(BufferedImage img, String format) throws IOException {
+		ByteArrayOutputStream bo = new ByteArrayOutputStream();
+		assertThat(ImageIO.write(img, format, bo)).as(format).isTrue();
+		return bo.toByteArray();
+	}
+
+	/** 회색 128 한 색 JPEG(sRGB, ICC 없음). */
+	static byte[] jpeg(int w, int h) throws IOException {
+		BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_3BYTE_BGR);
+		Arrays.fill(((DataBufferByte) img.getRaster().getDataBuffer()).getData(), (byte) 128);
+		return encode(img, "jpg");
+	}
+
+	/**
+	 * 같은 회색 128 을 CS_LINEAR_RGB ICC 로 내장한 JPEG(Task 1 탐침 — 메타데이터 노드가 아니라 그림의 색 모델이 APP2 ICC 를
+	 * 정한다).
+	 */
+	static byte[] iccJpeg(int w, int h) throws IOException {
+		ComponentColorModel cm = new ComponentColorModel(
+				new ICC_ColorSpace(ICC_Profile.getInstance(ColorSpace.CS_LINEAR_RGB)), false, false,
+				Transparency.OPAQUE, DataBuffer.TYPE_BYTE);
+		WritableRaster r = cm.createCompatibleWritableRaster(w, h);
+		Arrays.fill(((DataBufferByte) r.getDataBuffer()).getData(), (byte) 128);
+		byte[] j = encode(new BufferedImage(cm, r, false, null), "jpg");
+		assertThat(new String(j, StandardCharsets.ISO_8859_1)).contains("ICC_PROFILE");
+		return j;
+	}
+
+	/** 64×32, 사분면이 왼쪽 위 빨강·오른쪽 위 초록·왼쪽 아래 파랑·오른쪽 아래 흰색. */
+	static byte[] quadrants() throws IOException {
+		BufferedImage img = new BufferedImage(64, 32, BufferedImage.TYPE_INT_RGB);
+		for (int y = 0; y < 32; y++)
+			for (int x = 0; x < 64; x++)
+				img.setRGB(x, y, quadrant(x, y).getRGB());
+		return encode(img, "jpg");
+	}
+
+	static Color quadrant(int x, int y) {
+		return y < 16 ? (x < 32 ? Color.RED : Color.GREEN) : (x < 32 ? Color.BLUE : Color.WHITE);
+	}
+
+	/** EXIF 방향 o 로 보이는 화면 좌표 (x, y) 가 저장된 64×32 그림의 어느 좌표인가. */
+	static int[] stored(int o, int x, int y) {
+		int w = 64, h = 32;
+		return switch (o) {
+			case 1 -> new int[] { x, y };
+			case 2 -> new int[] { w - 1 - x, y };
+			case 3 -> new int[] { w - 1 - x, h - 1 - y };
+			case 4 -> new int[] { x, h - 1 - y };
+			case 5 -> new int[] { y, x };
+			case 6 -> new int[] { y, h - 1 - x };
+			case 7 -> new int[] { w - 1 - y, h - 1 - x };
+			case 8 -> new int[] { w - 1 - y, x };
+			default -> throw new IllegalArgumentException();
+		};
+	}
+
+	static void assertClose(int rgb, Color want, String as) {
+		int[] got = { (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255 };
+		int[] exp = { want.getRed(), want.getGreen(), want.getBlue() };
+		for (int i = 0; i < 3; i++)
+			assertThat(Math.abs(got[i] - exp[i])).as("%s 채널 %d %s≠%s", as, i, Arrays.toString(got),
+					Arrays.toString(exp))
+				.isLessThanOrEqualTo(40);
+	}
+
+	/** SOI 뒤에 APP1 Exif(TIFF 머리 + 방향 태그 하나)를 끼운다. */
+	static byte[] withExif(byte[] jpeg, int orientation) {
+		ByteBuffer t = ByteBuffer.allocate(26);
+		t.put((byte) 'M').put((byte) 'M').putShort((short) 42).putInt(8);
+		t.putShort((short) 1).putShort((short) 0x0112).putShort((short) 3).putInt(1);
+		t.putShort((short) orientation).putShort((short) 0).putInt(0);
+		return insertAfterSoi(jpeg, segment(0xE1, concat("Exif\0\0".getBytes(StandardCharsets.US_ASCII), t.array())));
+	}
+
+	static byte[] segment(int marker, byte[] payload) {
+		int len = payload.length + 2;
+		return concat(new byte[] { (byte) 0xFF, (byte) marker, (byte) (len >> 8), (byte) len }, payload);
+	}
+
+	static byte[] insertAfterSoi(byte[] jpeg, byte[]... segments) {
+		byte[] r = Arrays.copyOf(jpeg, 2);
+		for (byte[] s : segments)
+			r = concat(r, s);
+		return concat(r, Arrays.copyOfRange(jpeg, 2, jpeg.length));
+	}
+
+	/** SOS 까지의 표지를 차례로(마커 단위로 걷는다). */
+	static List<Integer> markers(byte[] j) {
+		List<Integer> m = new ArrayList<>();
+		assertThat(j[0] & 255).isEqualTo(0xFF);
+		assertThat(j[1] & 255).isEqualTo(0xD8);
+		int i = 2;
+		while (i + 4 <= j.length && (j[i] & 255) == 0xFF) {
+			int k = j[i + 1] & 255;
+			m.add(k);
+			if (k == 0xDA)
+				break;
+			i += 2 + (((j[i + 2] & 255) << 8) | (j[i + 3] & 255));
+		}
+		return m;
+	}
+
+	static int indexOfMarker(byte[] j, int marker) {
+		int i = 2;
+		while ((j[i + 1] & 255) != marker)
+			i += 2 + (((j[i + 2] & 255) << 8) | (j[i + 3] & 255));
+		return i;
+	}
+
+	/** IHDR 은 맞고 IDAT 은 zlib 이 아닌 8비트 RGBA PNG. */
+	static byte[] brokenPng(int w, int h) {
+		byte[] ihdr = ByteBuffer.allocate(13).putInt(w).putInt(h).put(new byte[] { 8, 6, 0, 0, 0 }).array();
+		byte[] junk = new byte[100];
+		new Random(3).nextBytes(junk);
+		return concat(new byte[] { (byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' }, chunk("IHDR", ihdr),
+				chunk("IDAT", junk), chunk("IEND", new byte[0]));
+	}
+
+	static byte[] chunk(String type, byte[] data) {
+		byte[] t = type.getBytes(StandardCharsets.US_ASCII);
+		CRC32 crc = new CRC32();
+		crc.update(t);
+		crc.update(data);
+		return ByteBuffer.allocate(12 + data.length)
+			.putInt(data.length)
+			.put(t)
+			.put(data)
+			.putInt((int) crc.getValue())
+			.array();
+	}
+
+	static byte[] concat(byte[]... parts) {
+		ByteArrayOutputStream bo = new ByteArrayOutputStream();
+		for (byte[] p : parts)
+			bo.writeBytes(p);
+		return bo.toByteArray();
+	}
+
+}
