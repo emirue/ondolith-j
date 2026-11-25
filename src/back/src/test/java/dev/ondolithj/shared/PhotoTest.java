@@ -33,7 +33,11 @@ import java.util.UUID;
 import java.util.function.LongSupplier;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageOutputStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -174,14 +178,14 @@ class PhotoTest {
 	void 두_값이_모두_모자라면_MEMORY_공급자_두_번_숫자를_싣는다() throws IOException {
 		var av = new Seq(10, 20);
 		var r = run(brokenPng(2000, 1500), "image/png", av);
-		assertThat(r).isEqualTo(new Photo.Bad(MEMORY, Photo.need(2000L * 1500, 4, 1920L * 1440, 1), 10, 20));
+		assertThat(r).isEqualTo(new Photo.Bad(MEMORY, Photo.need(2000L * 1500, 4, 1920L * 1440, 1, 0), 10, 20));
 		assertThat(av.calls).isEqualTo(2);
 	}
 
 	@Test
 	void 경계는_필요량의_5_4_배면_통과_1_작으면_거부() throws IOException {
 		// 색 JPEG 의 첫 형은 TYPE_3BYTE_BGR 이라 화소당 3 바이트, 2000×1500 은 s=1 이라 원본을 다 펼친다
-		long need = Photo.need(2000L * 1500, 3, 1920L * 1440, 1);
+		long need = Photo.need(2000L * 1500, 3, 1920L * 1440, 1, 0);
 		assertThat(need % 4).isZero();
 		long edge = need * 5 / 4;
 		assertThat(run(jpeg(2000, 1500), "image/jpeg", new Seq(edge - 1, edge))).isInstanceOf(Photo.Ok.class);
@@ -191,8 +195,61 @@ class PhotoTest {
 
 	@Test
 	void 필요량은_펼칠_화소_화소당_바이트_벌_수_결과_두_벌_여유_8MiB() {
-		assertThat(Photo.need(3_000_000, 3, 2_764_800, 1)).isEqualTo(3_000_000L * 3 + 2_764_800L * 8 + 8_388_608);
-		assertThat(Photo.need(3_000_000, 3, 2_764_800, 2)).isEqualTo(3_000_000L * 6 + 2_764_800L * 8 + 8_388_608);
+		assertThat(Photo.need(3_000_000, 3, 2_764_800, 1, 0)).isEqualTo(3_000_000L * 3 + 2_764_800L * 8 + 8_388_608);
+		assertThat(Photo.need(3_000_000, 3, 2_764_800, 2, 0)).isEqualTo(3_000_000L * 6 + 2_764_800L * 8 + 8_388_608);
+		assertThat(Photo.need(3_000_000, 3, 2_764_800, 1, 1234)).isEqualTo(3_000_000L * 3 + 2_764_800L * 8 + 1234 + 8_388_608);
+	}
+
+	@Test
+	void 점진식_JPEG_는_원본_계수_버퍼를_필요량에_더한다() throws IOException {
+		byte[] in = progressive(2000, 1500);
+		assertThat(markers(in)).contains(0xC2);
+		// JDK 쓰개는 4:2:0 — Y 250×188 블록, Cb·Cr 125×94 블록, 블록마다 128 바이트(원본 화소 × 약 3). s=1 이라 펼칠 크기는 원본
+		long coef = (250L * 188 + 2 * 125L * 94) * 128;
+		long need = Photo.need(2000L * 1500, 3, 1920L * 1440, 1, coef);
+		assertThat(need % 4).isZero();
+		long edge = need * 5 / 4;
+		assertThat(run(in, "image/jpeg", new Seq(edge - 1, edge - 1)))
+			.isEqualTo(new Photo.Bad(MEMORY, need, edge - 1, edge - 1));
+		assertThat(run(in, "image/jpeg", new Seq(edge))).isInstanceOf(Photo.Ok.class);
+	}
+
+	@Test
+	void 계수_버퍼는_SOF_의_성분_표본으로_센다() {
+		// 16×16 은 성분마다 2×2 블록. 4:4:4 점진식은 원본 화소 × 6, 회색 점진식은 × 2
+		assertThat(Photo.jpegScan(header(0xC2, new int[] { 0x11, 0x11, 0x11 }, 3)))
+			.isEqualTo(new Photo.JpegScan(3 * 4 * 128, 1));
+		assertThat(Photo.jpegScan(header(0xC2, new int[] { 0x11 }, 1))).isEqualTo(new Photo.JpegScan(4 * 128, 1));
+		// 4:2:0 점진식: Y 2×2 블록, Cb·Cr 은 표본 계수만큼 올림해 1×1
+		assertThat(Photo.jpegScan(header(0xC2, new int[] { 0x22, 0x11, 0x11 }, 3)))
+			.isEqualTo(new Photo.JpegScan((4 + 1 + 1) * 128, 1));
+		// 8×8 4:2:0: Y 는 1×1 블록이지만 표본 계수 2 의 배수로 올려 2×2
+		assertThat(Photo.jpegScan(header(0xC2, 8, new int[] { 0x22, 0x11, 0x11 }, 3)))
+			.isEqualTo(new Photo.JpegScan((4 + 1 + 1) * 128, 1));
+		// 기본식이라도 첫 스캔의 성분이 SOF 보다 적으면(비 인터리브) libjpeg 가 같은 버퍼를 잡는다
+		assertThat(Photo.jpegScan(header(0xC0, new int[] { 0x11, 0x11, 0x11 }, 1)))
+			.isEqualTo(new Photo.JpegScan(3 * 4 * 128, 1));
+		// 기본식 인터리브는 버퍼가 없다
+		assertThat(Photo.jpegScan(header(0xC0, new int[] { 0x11, 0x11, 0x11 }, 3))).isEqualTo(new Photo.JpegScan(0, 1));
+	}
+
+	@Test
+	void 표지_훑기는_잘린_파일과_파일_밖_길이에_안전하다() throws IOException {
+		byte[] j = progressive(64, 32);
+		int sos = Photo.jpegScan(j).scans();
+		assertThat(sos).isGreaterThan(1);
+		for (int n = 0; n <= j.length; n++)
+			assertThat(Photo.jpegScan(Arrays.copyOf(j, n)).scans()).as("앞 %d 바이트", n).isBetween(0, sos);
+		// 세그먼트 길이가 파일 밖을 가리키면 거기서 멈춘다 — 그 뒤의 SOS 를 세지 않는다
+		byte[] far = insertAfterSoi(j, new byte[] { (byte) 0xFF, (byte) 0xE1, (byte) 0xFF, (byte) 0xFF });
+		assertThat(Photo.jpegScan(far)).isEqualTo(new Photo.JpegScan(0, 0));
+		// 길이 0·1 도 멈춘다(제자리 돌기 없음)
+		for (int len : new int[] { 0, 1 })
+			assertThat(Photo.jpegScan(insertAfterSoi(j, new byte[] { (byte) 0xFF, (byte) 0xE1, 0, (byte) len })))
+				.isEqualTo(new Photo.JpegScan(0, 0));
+		// EXIF 안의 작은 그림(자기 SOF·SOS)은 세그먼트 길이로 건너뛰고, 첫 EOI 뒤의 덧붙은 JPEG 도 세지 않는다
+		byte[] inner = segment(0xE1, concat("Exif\0\0".getBytes(StandardCharsets.US_ASCII), progressive(16, 16)));
+		assertThat(Photo.jpegScan(concat(insertAfterSoi(j, inner), progressive(16, 16)))).isEqualTo(Photo.jpegScan(j));
 	}
 
 	@Test
@@ -205,8 +262,8 @@ class PhotoTest {
 			for (int x = 0; x < 400; x++)
 				r.setPixel(x, y, px);
 		byte[] in = encode(new BufferedImage(cm, r, false, null), "png");
-		long as4 = Photo.need(120_000, 4, 120_000, 1) * 5 / 4;
-		long as8 = Photo.need(120_000, 8, 120_000, 1) * 5 / 4;
+		long as4 = Photo.need(120_000, 4, 120_000, 1, 0) * 5 / 4;
+		long as8 = Photo.need(120_000, 8, 120_000, 1, 0) * 5 / 4;
 		assertThat(run(in, "image/png", () -> as4)).extracting(x -> ((Photo.Bad) x).reason()).isEqualTo(MEMORY);
 		assertThat(run(in, "image/png", () -> as8)).isInstanceOf(Photo.Ok.class);
 	}
@@ -241,8 +298,8 @@ class PhotoTest {
 
 	@Test
 	void 비_sRGB_ICC_JPEG_의_필요량은_펼친_크기를_두_번_센다() throws IOException {
-		long two = Photo.need(2000L * 1500, 3, 1920L * 1440, 2) * 5 / 4;
-		long one = Photo.need(2000L * 1500, 3, 1920L * 1440, 1) * 5 / 4;
+		long two = Photo.need(2000L * 1500, 3, 1920L * 1440, 2, 0) * 5 / 4;
+		long one = Photo.need(2000L * 1500, 3, 1920L * 1440, 1, 0) * 5 / 4;
 		assertThat(run(iccJpeg(2000, 1500), "image/jpeg", () -> two)).isInstanceOf(Photo.Ok.class);
 		assertThat(run(iccJpeg(2000, 1500), "image/jpeg", () -> two - 1)).extracting(x -> ((Photo.Bad) x).reason())
 			.isEqualTo(MEMORY);
@@ -353,6 +410,46 @@ class PhotoTest {
 		BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_3BYTE_BGR);
 		Arrays.fill(((DataBufferByte) img.getRaster().getDataBuffer()).getData(), (byte) 128);
 		return encode(img, "jpg");
+	}
+
+	/** 회색 128 한 색 점진식 JPEG(JDK 쓰개의 점진식 스캔 순서). */
+	static byte[] progressive(int w, int h) throws IOException {
+		BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_3BYTE_BGR);
+		Arrays.fill(((DataBufferByte) img.getRaster().getDataBuffer()).getData(), (byte) 128);
+		ImageWriter wr = ImageIO.getImageWritersByFormatName("jpeg").next();
+		ByteArrayOutputStream bo = new ByteArrayOutputStream();
+		try (ImageOutputStream o = ImageIO.createImageOutputStream(bo)) {
+			ImageWriteParam p = wr.getDefaultWriteParam();
+			p.setProgressiveMode(ImageWriteParam.MODE_DEFAULT);
+			wr.setOutput(o);
+			wr.write(null, new IIOImage(img, null, null), p);
+		}
+		finally {
+			wr.dispose();
+		}
+		return bo.toByteArray();
+	}
+
+	/**
+	 * 16×16 JPEG 머리: SOI, SOF(표지 sof, 성분마다 표본 계수 hv), 첫 성분 sosComps 개의 SOS, 엔트로피 몇 바이트(채움·RST
+	 * 포함), EOI.
+	 */
+	static byte[] header(int sof, int[] hv, int sosComps) {
+		return header(sof, 16, hv, sosComps);
+	}
+
+	/** 같은 머리, 폭·높이 size. */
+	static byte[] header(int sof, int size, int[] hv, int sosComps) {
+		ByteBuffer f = ByteBuffer.allocate(6 + 3 * hv.length).put((byte) 8).putShort((short) size).putShort((short) size)
+			.put((byte) hv.length);
+		for (int c = 0; c < hv.length; c++)
+			f.put((byte) (c + 1)).put((byte) hv[c]).put((byte) 0);
+		ByteBuffer s = ByteBuffer.allocate(4 + 2 * sosComps).put((byte) sosComps);
+		for (int c = 0; c < sosComps; c++)
+			s.put((byte) (c + 1)).put((byte) 0);
+		s.put((byte) 0).put((byte) 63).put((byte) 0);
+		return concat(new byte[] { (byte) 0xFF, (byte) 0xD8 }, segment(sof, f.array()), segment(0xDA, s.array()),
+				new byte[] { 0x12, (byte) 0xFF, 0x00, 0x34, (byte) 0xFF, (byte) 0xD0, 0x56, (byte) 0xFF, (byte) 0xD9 });
 	}
 
 	/**

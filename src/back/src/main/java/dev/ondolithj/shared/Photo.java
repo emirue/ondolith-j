@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -108,7 +109,7 @@ public final class Photo {
 			for (int i = 0; i < type.getNumBands(); i++)
 				bits += type.getBitsPerBand(i);
 			long need = need((long) dw * dh, Math.max(1, Math.ceilDiv(bits, 8)), (long) rw * rh,
-					jpeg ? jpegCopies(reader) : 1);
+					jpeg ? jpegCopies(reader) : 1, jpeg ? jpegScan(in).coefficients() : 0);
 			long before = available.getAsLong();
 			if (need * 5 > before * 4) {
 				System.gc();
@@ -149,11 +150,11 @@ public final class Photo {
 	}
 
 	/**
-	 * 필요량(스펙 4.3) = 펼칠 화소 × 화소당 바이트 × 펼친 벌 수 + 결과 화소 × 4 × 2(축소 결과·방향 반영 결과) + 8 MiB. 검사는
-	 * {@code need * 5 <= available * 4}.
+	 * 필요량(스펙 4.3) = 펼칠 화소 × 화소당 바이트 × 펼친 벌 수 + 결과 화소 × 4 × 2(축소 결과·방향 반영 결과) + 디코더가 원본 크기로
+	 * 잡는 바이트 + 8 MiB. 검사는 {@code need * 5 <= available * 4}.
 	 */
-	static long need(long decodedPixels, int bytesPerPixel, long resultPixels, int decodedCopies) {
-		return decodedPixels * bytesPerPixel * decodedCopies + resultPixels * 8 + SLACK;
+	static long need(long decodedPixels, int bytesPerPixel, long resultPixels, int decodedCopies, long decoder) {
+		return decodedPixels * bytesPerPixel * decodedCopies + resultPixels * 8 + decoder + SLACK;
 	}
 
 	/**
@@ -166,6 +167,75 @@ public final class Photo {
 	private static int jpegCopies(ImageReader reader) throws IOException {
 		ImageTypeSpecifier raw = reader.getRawImageType(0);
 		return raw != null && raw.getNumBands() == 3 && raw.getColorModel().getColorSpace().isCS_sRGB() ? 1 : 2;
+	}
+
+	/** JPEG 표지를 훑은 값 — 디코더가 원본 크기로 잡는 계수 버퍼 바이트와 SOS(스캔) 수. */
+	record JpegScan(long coefficients, int scans) {
+	}
+
+	/**
+	 * 디코드 전에 표지를 한 번 훑는다(최종 검토 I-1). 세그먼트는 길이로 건너뛰고(APP1 안 EXIF 작은 그림의 SOF·SOS 를 세지 않는다)
+	 * SOS 뒤 엔트로피 구간만 바이트로 훑는다({@code FF00}·채움은 표지가 아니고 SOI·RST·TEM 에는 길이가 없다). 첫 EOI, 잘린 끝,
+	 * 길이가 2 미만이거나 파일 밖이면 거기서 멈춘다 — 읽을 수 있는지는 디코더가 판정한다.
+	 * <p>
+	 * 계수 버퍼: JDK 의 libjpeg 는 점진식이거나 첫 스캔의 성분이 SOF 보다 적으면(jdinput.c has_multiple_scans) 성분마다
+	 * 블록(표본 계수 배수로 올림) × 128 바이트를 힙 밖에 잡는다(jdcoefct.c jinit_d_coef_controller) — 축소 샘플링과 무관하게 원본
+	 * 크기다. 4:2:0 이면 원본 화소 × 약 3, 4:4:4 면 × 6.
+	 */
+	static JpegScan jpegScan(byte[] j) {
+		int scans = 0, firstScanComps = 0, w = 0, h = 0;
+		boolean progressive = false;
+		int[] hs = null, vs = null;
+		int i = 2;
+		while (i + 1 < j.length) {
+			int m = j[i + 1] & 255;
+			if ((j[i] & 255) != 0xFF || m == 0xFF) {
+				i++;
+				continue;
+			}
+			if (m == 0x00 || m == 0x01 || (m >= 0xD0 && m <= 0xD8)) {
+				i += 2;
+				continue;
+			}
+			if (m == 0xD9 || i + 4 > j.length)
+				break;
+			int len = u16(j, i + 2);
+			if (len < 2 || i + 2 + len > j.length)
+				break;
+			boolean sof = m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC;
+			if (sof && hs == null && len >= 8 && len >= 8 + 3 * (j[i + 9] & 255)) {
+				progressive = m == 0xC2 || m == 0xC6 || m == 0xCA || m == 0xCE;
+				h = u16(j, i + 5);
+				w = u16(j, i + 7);
+				hs = new int[j[i + 9] & 255];
+				vs = new int[hs.length];
+				for (int c = 0; c < hs.length; c++) {
+					hs[c] = (j[i + 11 + 3 * c] & 255) >> 4;
+					vs[c] = j[i + 11 + 3 * c] & 15;
+				}
+			}
+			if (m == 0xDA && scans++ == 0 && len >= 3)
+				firstScanComps = j[i + 4] & 255;
+			i += 2 + len;
+		}
+		long coef = 0;
+		if (hs != null && hs.length > 0 && (progressive || firstScanComps < hs.length)) {
+			int hmax = Arrays.stream(hs).max().getAsInt(), vmax = Arrays.stream(vs).max().getAsInt();
+			// 표본 계수 0 은 libjpeg 가 거부한다(JERR_BAD_SAMPLING) — 세지 않는다
+			if (Arrays.stream(hs).min().getAsInt() > 0 && Arrays.stream(vs).min().getAsInt() > 0)
+				for (int c = 0; c < hs.length; c++)
+					coef += roundUp(Math.ceilDiv((long) w * hs[c], hmax * 8L), hs[c])
+							* roundUp(Math.ceilDiv((long) h * vs[c], vmax * 8L), vs[c]) * 128;
+		}
+		return new JpegScan(coef, scans);
+	}
+
+	private static int u16(byte[] b, int i) {
+		return ((b[i] & 255) << 8) | (b[i + 1] & 255);
+	}
+
+	private static long roundUp(long v, int k) {
+		return Math.ceilDiv(v, k) * k;
 	}
 
 	/** EXIF 방향(1~8). 없거나 범위 밖이거나 읽다가 실패하면 1 — 방향을 버릴 뿐 거부하지 않는다. */
