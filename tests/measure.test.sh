@@ -130,10 +130,12 @@ chk "measure M7 은 TARGET=core 만" "하네스 실패: M7 은 TARGET=core 만" 
 	"$(export TARGET=bench JAR=/nonexistent/p.jar; docker() { echo "docker 호출됨" >&2; return 1; }; measure M7 1 2>&1 >/dev/null)"
 
 # --- photo_inputs_ok <photos.txt 내용>: "이름 형식 폭 높이 바이트", 11.2 표의 순서·꼴, 0 < 바이트 ≤ 10 MiB
-PH=$'main jpeg 4000 3000 4100000\nicc jpeg 4000 3000 4100500\np8m jpeg 3264 2448 2800000\np5m jpeg 2560 1920 2000000\nbig jpeg 6000 4000 8200000\nw43j jpeg 3839 2879 3700000\nw11j jpeg 3839 3839 4900000\nw43p png 3839 2879 300000\nw11p png 3839 3839 400000\nw11p16 png 3839 3839 10485760'
-chk "맞는 열 줄은 통과(10 MiB 정확히도)" "0" "$(run photo_inputs_ok "$PH" | cut -d'|' -f1)"
+PH=$'main jpeg 4000 3000 4100000\nicc jpeg 4000 3000 4100500\np8m jpeg 3264 2448 2800000\np5m jpeg 2560 1920 2000000\nbig jpeg 6000 4000 8200000\nw43j jpeg 3839 2879 3700000\nw11j jpeg 3839 3839 4900000\nw43p png 3839 2879 300000\nw11p png 3839 3839 400000\nw11p16 png 3839 3839 10485760\nprog jpeg 4000 3000 3900000'
+chk "맞는 열한 줄은 통과(10 MiB 정확히도)" "0" "$(run photo_inputs_ok "$PH" | cut -d'|' -f1)"
 chk "한 장 10485761 바이트는 실패" "1" "$(run photo_inputs_ok "${PH/10485760/10485761}" | cut -d'|' -f1)"
 chk "icc 줄이 없으면 실패" "1" "$(run photo_inputs_ok "$(grep -v '^icc ' <<<"$PH")" | cut -d'|' -f1)"
+chk "prog(점진식, 최종 검토 I-1) 줄이 없으면 실패" "1" "$(run photo_inputs_ok "$(grep -v '^prog ' <<<"$PH")" | cut -d'|' -f1)"
+chk "prog 가 3999 폭이면 실패" "1" "$(run photo_inputs_ok "${PH/prog jpeg 4000/prog jpeg 3999}" | cut -d'|' -f1)"
 chk "순서가 바뀌면 실패" "1" "$(run photo_inputs_ok "$(sed -e '1{h;d;}' -e '2{G;}' <<<"$PH")" | cut -d'|' -f1)"
 chk "main 폭 3999 는 실패" "1" "$(run photo_inputs_ok "${PH/main jpeg 4000/main jpeg 3999}" | cut -d'|' -f1)"
 chk "바이트가 숫자가 아니면 실패" "1" "$(run photo_inputs_ok "${PH/4100000/x}" | cut -d'|' -f1)"
@@ -143,7 +145,7 @@ chk "빈 입력은 실패" "1" "$(run photo_inputs_ok '' | cut -d'|' -f1)"
 chk "실패 사유는 stderr 에" "1" "$(photo_inputs_ok "${PH/4100000/x}" 2>&1 >/dev/null | grep -c main)"
 
 # --- photo_judge <사진 뒤 상태> <OOM 건수> <health 상태> <이름=상태:폭x높이 …> (스펙 11.3 고정 입력 표)
-R='main=201:1440x1920 icc=201:1440x1920 p8m=201:1440x1920 p5m=201:1920x1440 big=201:1281x1920 w43j=422:- w11j=422:- w43p=422:- w11p=422:- w11p16=422:-'
+R='main=201:1440x1920 icc=201:1440x1920 p8m=201:1440x1920 p5m=201:1920x1440 big=201:1281x1920 w43j=422:- w11j=422:- w43p=422:- w11p=422:- w11p16=422:- prog=422:-'
 # rep <이름> <값>: R 에서 그 사진의 값만 바꾼다
 rep() { local i o=""; for i in $R; do case $i in "$1="*) o="$o $1=$2" ;; *) o="$o $i" ;; esac; done; echo "${o# }"; }
 # pjchk <이름> <기대 종료> <출력에 있어야 할 글> <없어야 할 글> <photo_judge 인자...>
@@ -160,6 +162,11 @@ pjchk() {
 {
 pjchk "모두 정상이면 PASS" 0 PASS "" 'true false' 0 200 $R
 pjchk "big 422 도 PASS" 0 PASS "" 'true false' 0 200 $(rep big 422:-)
+# 점진식은 계수 버퍼를 힙 밖에 잡아 180m 에서 422 일 수 있다 — 필수가 아니다(201 또는 422, 죽지 않음)
+pjchk "prog 201(긴 변 1920)도 PASS" 0 PASS "" 'true false' 0 200 $(rep prog 201:1440x1920)
+pjchk "prog 500 은 실패, 7.2 아님" 1 "prog 이 500" "7.2" 'true false' 0 200 $(rep prog 500:-)
+pjchk "prog 201 축소 안 됨은 실패" 1 "prog 결과 3000x4000 — 긴 변 1920 아님" "" 'true false' 0 200 $(rep prog 201:3000x4000)
+pjchk "prog 를 빼면 사진이 모자람" 1 "사진이 모자람(prog)" "" 'true false' 0 200 $(rep prog x | sed 's/ prog=x//')
 pjchk "OOMKilled" 1 "FAIL:" "7.2" 'true true' 0 200 $R
 pjchk "OOMKilled 사유" 1 "OOMKilled" "" 'true true' 0 200 $R
 pjchk "죽음" 1 "죽음" "7.2" 'false false' 0 200 $R

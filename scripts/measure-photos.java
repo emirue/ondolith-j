@@ -23,7 +23,7 @@ import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
 
 /**
- * M7 입력 사진(1-C3 스펙 11.2). JDK 만 쓴다: {@code java measure-photos.java <폴더>} → {@code <이름>.jpg|.png} 열 장,
+ * M7 입력 사진(1-C3 스펙 11.2). JDK 만 쓴다: {@code java measure-photos.java <폴더>} → {@code <이름>.jpg|.png} 열한 장,
  * stdout 에 {@code 이름 형식 폭 높이 바이트}(measure.sh 의 photo_inputs_ok 가 본다). 씨앗이 고정이라 회차마다 같은 바이트다.
  */
 class MeasurePhotos {
@@ -36,16 +36,18 @@ class MeasurePhotos {
 	public static void main(String[] args) throws IOException {
 		Path dir = Path.of(args[0]);
 		WritableRaster main = field(4000, 3000, 1);
-		jpeg(dir, "main", main, false, 6);
-		jpeg(dir, "icc", main, true, 6);
-		jpeg(dir, "p8m", field(3264, 2448, 2), false, 6);
-		jpeg(dir, "p5m", field(2560, 1920, 3), false, 0);
-		jpeg(dir, "big", field(6000, 4000, 4), false, 6);
-		jpeg(dir, "w43j", field(3839, 2879, 5), false, 6);
-		jpeg(dir, "w11j", field(3839, 3839, 6), false, 6);
+		jpeg(dir, "main", main, false, false, 6);
+		jpeg(dir, "icc", main, true, false, 6);
+		jpeg(dir, "p8m", field(3264, 2448, 2), false, false, 6);
+		jpeg(dir, "p5m", field(2560, 1920, 3), false, false, 0);
+		jpeg(dir, "big", field(6000, 4000, 4), false, false, 6);
+		jpeg(dir, "w43j", field(3839, 2879, 5), false, false, 6);
+		jpeg(dir, "w11j", field(3839, 3839, 6), false, false, 6);
 		png(dir, "w43p", 3839, 2879, 8);
 		png(dir, "w11p", 3839, 3839, 8);
 		png(dir, "w11p16", 3839, 3839, 16);
+		// 점진식(최종 검토 I-1): main 과 같은 픽셀, JDK 쓰개의 점진식 스캔 순서
+		jpeg(dir, "prog", main, false, true, 6);
 	}
 
 	/** 매끈한 색면 + 고정 씨앗 잡음, 화소 순서 RGB. */
@@ -67,9 +69,11 @@ class MeasurePhotos {
 
 	/**
 	 * icc 면 색 모델이 CS_LINEAR_RGB ICC 인 그림을 메타데이터 없이 쓴다 — 그래야 APP2 에 비 sRGB 프로파일이 들어간다(Task 1 탐침:
-	 * sRGB 그림에 app2ICC 노드를 달면 sRGB 가 써진다). orientation 이 0 이 아니면 EXIF 방향을 SOI 뒤에 넣는다(PhotoTest.withExif 꼴).
+	 * sRGB 그림에 app2ICC 노드를 달면 sRGB 가 써진다). progressive 면 점진식(SOF2). orientation 이 0 이 아니면 EXIF 방향을 SOI 뒤에
+	 * 넣는다(PhotoTest.withExif 꼴).
 	 */
-	static void jpeg(Path dir, String name, WritableRaster r, boolean icc, int orientation) throws IOException {
+	static void jpeg(Path dir, String name, WritableRaster r, boolean icc, boolean progressive, int orientation)
+			throws IOException {
 		ColorSpace cs = icc ? new ICC_ColorSpace(ICC_Profile.getInstance(ColorSpace.CS_LINEAR_RGB))
 				: ColorSpace.getInstance(ColorSpace.CS_sRGB);
 		BufferedImage img = new BufferedImage(
@@ -78,6 +82,9 @@ class MeasurePhotos {
 		ImageWriteParam p = w.getDefaultWriteParam();
 		p.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
 		p.setCompressionQuality(QUALITY);
+		if (progressive) {
+			p.setProgressiveMode(ImageWriteParam.MODE_DEFAULT);
+		}
 		ByteArrayOutputStream bo = new ByteArrayOutputStream();
 		try (ImageOutputStream o = ImageIO.createImageOutputStream(bo)) {
 			w.setOutput(o);
@@ -88,6 +95,10 @@ class MeasurePhotos {
 		// 조용히 sRGB 로 써지면 icc 줄이 가짜로 통과한다 — 여기서 멈춘다
 		if (new String(j, StandardCharsets.ISO_8859_1).contains("ICC_PROFILE") != icc) {
 			throw new IllegalStateException(name + ": ICC_PROFILE 있음 ≠ " + icc);
+		}
+		// 점진식 줄도 조용히 기본식으로 써지면 가짜로 통과한다 — SOF2(FFC2) 유무를 본다
+		if (sof2(j) != progressive) {
+			throw new IllegalStateException(name + ": SOF2 있음 ≠ " + progressive);
 		}
 		if (orientation != 0) {
 			j = withExif(j, orientation);
@@ -127,6 +138,20 @@ class MeasurePhotos {
 	static void write(Path dir, String name, String format, int w, int h, byte[] b) throws IOException {
 		Files.write(dir.resolve(name + (format.equals("jpeg") ? ".jpg" : ".png")), b);
 		System.out.println(name + " " + format + " " + w + " " + h + " " + b.length);
+	}
+
+	/** SOI 뒤 세그먼트를 길이로 걸어 SOS 전에 SOF2 가 있으면 참. */
+	static boolean sof2(byte[] j) {
+		for (int i = 2; i + 4 <= j.length && (j[i] & 255) == 0xFF; i += 2 + (((j[i + 2] & 255) << 8) | (j[i + 3] & 255))) {
+			int m = j[i + 1] & 255;
+			if (m == 0xC2) {
+				return true;
+			}
+			if (m == 0xDA) {
+				return false;
+			}
+		}
+		return false;
 	}
 
 	static byte[] withExif(byte[] jpeg, int orientation) {

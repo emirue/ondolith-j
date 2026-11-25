@@ -164,13 +164,14 @@ judge() {
 m7_target_ok() { [ "${TARGET:-bench}" = core ]; }
 
 # 11.2 표의 순서 = 보내는 순서. 필수 넷은 201·긴 변 1920 이어야 한다
-PHOTOS="main icc p8m p5m big w43j w11j w43p w11p w11p16"
+# prog(점진식)은 최종 검토 I-1 — 계수 버퍼를 필요량에 더해 180m 에서 422 일 수 있다. 필수가 아니다
+PHOTOS="main icc p8m p5m big w43j w11j w43p w11p w11p16 prog"
 PHOTO_MUST="main icc p8m p5m"
 
 # 11.2 표: <이름> → "형식 폭 높이"
 photo_spec() {
 	case $1 in
-		main | icc) echo "jpeg 4000 3000" ;;
+		main | icc | prog) echo "jpeg 4000 3000" ;;
 		p8m) echo "jpeg 3264 2448" ;;
 		p5m) echo "jpeg 2560 1920" ;;
 		big) echo "jpeg 6000 4000" ;;
