@@ -133,10 +133,10 @@ export function RichEditor({ editor, label, labelId, error, errorId, canUpload =
   // 편집 영역 속성(role="textbox" 는 Tiptap 이 늘 단다)
   useEffect(() => {
     // 파일만 든 끌어 놓기·붙여넣기(스크린숏 등)는 막는다(1-C3 스펙 8.4). 막지 않으면 Chrome 이 붙여넣기 받이(붙은 div)에
-    // data: 사진을 넣어 img-src 위반이 난다(E2E). 「사진」 단추가 없는 화면도 막고 안내만 뺀다
+    // data: 사진을 넣어 img-src 위반이 난다(E2E). 「사진」 단추가 없는 화면도 막는다 — 안내 자리는 canUpload 일 때만 그려진다
     const onlyFiles = (dt: DataTransfer | null | undefined) => {
       if (!dt?.files.length || dt.getData("text/html") || dt.getData("text/plain")) return false;
-      if (canUpload) setPhotoFailure({ message: "사진은 「사진」 단추로 넣으세요" });
+      setPhotoFailure({ message: "사진은 「사진」 단추로 넣으세요" });
       return true;
     };
     editor?.setOptions({
@@ -150,7 +150,7 @@ export function RichEditor({ editor, label, labelId, error, errorId, canUpload =
         handlePaste: (_view, event) => onlyFiles(event.clipboardData),
       },
     });
-  }, [editor, labelId, error, errorId, canUpload]);
+  }, [editor, labelId, error, errorId]);
 
   // 오류를 그린 뒤에 초점을 옮긴다 — 칸에 aria-describedby 가 붙은 다음이라야 오류를 읽는다
   useEffect(() => {

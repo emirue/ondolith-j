@@ -407,7 +407,7 @@ describe("RichEditor 사진", () => {
 
   it("파일만_든_drop_과_paste_는_막고_안내", () => {
     // jsdom 에는 DragEvent·DataTransfer·posAtCoords 가 없다 — 처리기를 바로 부른다(배선은 E2E 「파일 끌어 놓기·붙여넣기」)
-    const transfer = (html = "") => ({ files: [png()], getData: (t: string) => (t === "text/html" ? html : "") }) as unknown as DataTransfer;
+    const transfer = (type = "", value = "") => ({ files: [png()], getData: (t: string) => (t === type ? value : "") }) as unknown as DataTransfer;
     const drop = (e: Editor, dt: DataTransfer) => e.view.someProp("handleDrop", (f) => f(e.view, { dataTransfer: dt } as unknown as DragEvent, Slice.empty, false));
     const paste = (e: Editor, dt: DataTransfer) => e.view.someProp("handlePaste", (f) => f(e.view, { clipboardData: dt } as unknown as ClipboardEvent, Slice.empty));
     // 안내 상태가 바뀌므로 act 안에서 부르고 결과를 꺼낸다
@@ -420,11 +420,12 @@ describe("RichEditor 사진", () => {
     expect(run(() => drop(editor, transfer()))).toBe(true);
     expect(screen.getByRole("alert")).toHaveTextContent("사진은 「사진」 단추로 넣으세요");
     expect(run(() => paste(editor, transfer()))).toBe(true);
-    // 웹에서 복사한 사진(파일 + HTML)은 막지 않는다 — HTML 길(parseHTML)이 서버 꼴만 남긴다
-    expect(drop(editor, transfer("<img src=\"https://evil.example/x.png\">"))).toBeFalsy();
-    expect(paste(editor, transfer("<p>a</p>"))).toBeFalsy();
+    // 웹에서 복사한 사진(파일 + HTML·글자)은 막지 않는다 — HTML 길(parseHTML)이 서버 꼴만 남긴다
+    expect(drop(editor, transfer("text/html", "<img src=\"https://evil.example/x.png\">"))).toBeFalsy();
+    expect(paste(editor, transfer("text/html", "<p>a</p>"))).toBeFalsy();
+    expect(paste(editor, transfer("text/plain", "a"))).toBeFalsy();
     cleanup();
-    // 「사진」 단추가 없는 화면도 막는다(쓰던 글을 지킨다). 안내는 없다
+    // 「사진」 단추가 없는 화면도 막는다(쓰던 글을 지킨다). 안내 자리가 없다
     const other = setup().editor;
     expect(run(() => drop(other, transfer()))).toBe(true);
     expect(run(() => paste(other, transfer()))).toBe(true);
