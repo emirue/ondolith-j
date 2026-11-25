@@ -3,6 +3,7 @@ package dev.ondolithj;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.InputStream;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -17,6 +18,8 @@ import org.junit.jupiter.api.Test;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 @Testcontainers
 class MigrationTest {
@@ -68,7 +71,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "7");
 	}
 
 	@Test
@@ -136,7 +139,8 @@ class MigrationTest {
 		f.migrate();
 		List<String> pagePerms = List.of("page.view", "page.create", "page.update", "page.delete", "page.publish");
 		assertThat(rows("SELECT key FROM permissions WHERE key LIKE 'page.%'")).containsExactlyInAnyOrderElementsOf(pagePerms);
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("15");
+		// V7 의 menu.manage 까지 16
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("16");
 		for (String role : List.of("editor", "operator")) {
 			assertThat(rows(permsOf(role) + " AND p.key LIKE 'page.%'")).as(role).containsExactlyInAnyOrderElementsOf(pagePerms);
 		}
@@ -157,6 +161,55 @@ class MigrationTest {
 				.as("%s", bad[0]).isInstanceOf(SQLException.class);
 		}
 		assertThat(rows("SELECT count(*) FROM pages")).containsExactly("2");
+	}
+
+	/** 1-C4 스펙 6.2: DB CHECK 가 못 막는 값(점 마디 다섯·포트 둘). 앱(LinkCheck)만 막는다. */
+	static final List<String> APP_ONLY = List.of("/.//evil.example", "/a/..//evil.example", "/%2e//evil.example",
+			"/%2E%2E//evil.example", "/a/./b", "http://a.example:99999/", "http://a.example:0/");
+
+	@Test
+	void V7_이_menus_표와_CHECK_둑을_만든다() throws Exception {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		JsonNode links;
+		try (InputStream in = MigrationTest.class.getResourceAsStream("/richtext/links.json")) {
+			links = JsonMapper.builder().build().readTree(in);
+		}
+		List<String> allow = new ArrayList<>();
+		links.get("allow").forEach(v -> allow.add(v.asString()));
+		List<String> reject = new ArrayList<>();
+		links.get("reject").forEach(v -> reject.add(v.asString()));
+		assertThat(allow).hasSize(9);
+		for (String url : allow) {
+			exec("INSERT INTO menus (title, url) VALUES ('t', ?)", url);
+		}
+		assertThat(reject).containsAll(APP_ONLY);
+		List<String> dbRejects = reject.stream().filter(v -> !APP_ONLY.contains(v)).toList();
+		assertThat(dbRejects).hasSize(33);
+		for (String url : dbRejects) {
+			assertThatThrownBy(() -> exec("INSERT INTO menus (title, url) VALUES ('t', ?)", url)).as("[%s]", url)
+				.isInstanceOf(SQLException.class);
+		}
+		for (String url : APP_ONLY) {
+			exec("INSERT INTO menus (title, url) VALUES ('t', ?)", url);
+		}
+		assertThat(rows("SELECT count(*) FROM menus")).containsExactly("16");
+
+		UUID parent = UUID.fromString(rows("INSERT INTO menus (title, url) VALUES ('p', '/') RETURNING id").get(0));
+		assertThatThrownBy(() -> exec("UPDATE menus SET parent_id = id WHERE id = ?", parent)).isInstanceOf(SQLException.class);
+		for (String title : List.of("", "가".repeat(51))) {
+			assertThatThrownBy(() -> exec("INSERT INTO menus (title, url) VALUES (?, '/')", title)).as("[%s]", title)
+				.isInstanceOf(SQLException.class);
+		}
+		exec("INSERT INTO menus (title, url) VALUES (?, '/')", "가".repeat(50));
+		exec("INSERT INTO menus (title, url, parent_id) VALUES ('c', '/c', ?)", parent);
+		exec("DELETE FROM menus WHERE id = ?", parent);
+		assertThat(rows("SELECT count(*) FROM menus WHERE title IN ('p', 'c')")).containsExactly("0");
+
+		assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
+				+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = 'menu.manage'")).containsExactly("operator");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("16");
 	}
 
 	@Test
