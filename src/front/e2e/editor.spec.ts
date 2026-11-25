@@ -802,6 +802,39 @@ test("사진 마크다운 입력은 사진을 만들지 않는다", async ({ pag
   expect(errors).toEqual([]);
 });
 
+// 최종 검토 C-1: 넣은 사진이 노드 선택으로 남으면 다음 사진·글자가 그 사진을 바꾼다. 실제 키 입력(한글 조합 + 글쇠)으로 본다
+test("사진 두 장을 연달아 올리고 이어 글자를 치면 두 장과 글자가 모두 저장된다", async ({ page }) => {
+  const { cdp, comp, errors, saved } = await open(page, { ...EDITOR_CAN, "page.update": true });
+  const urls: string[] = [];
+  await page.route("**/api/admin/pages/media", (r) => {
+    const id = `00000000-0000-4000-8000-00000000000${urls.length + 1}`;
+    urls.push(`/api/media/${id}`);
+    return r.fulfill({ status: 201, json: { id, url: urls.at(-1) } });
+  });
+  await page.getByLabel("제목").fill("두 장");
+  await page.getByLabel("주소", { exact: true }).fill("two");
+  const area = page.locator(".ProseMirror");
+  // 초점만 준다 — 편집 영역을 누르면 선택을 새로 잡아 결함을 가린다
+  await area.focus();
+  const buffer = await photoBytes(page, 40, 30);
+  for (const n of [1, 2]) {
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "사진", exact: true }).click();
+    await (await chooser).setFiles({ name: `p${n}.jpg`, mimeType: "image/jpeg", buffer });
+    await expect(area.locator("img")).toHaveCount(n);
+    await expect(area, `${n}장째 뒤 초점`).toBeFocused();
+    expect(await selectedNode(page), `${n}장째 뒤 선택`).toBeNull();
+  }
+  await typeHangul(cdp);
+  await page.keyboard.type(" ok");
+  await page.getByRole("button", { name: "만들기" }).click();
+  await expect.poll(() => saved.length).toBe(1);
+  console.log("두 장 뒤 글자 보낸 본문", JSON.stringify(saved[0]));
+  expect(saved[0]).toBe(`<img src="${urls[0]}"><img src="${urls[1]}"><p>한글 입력 ok</p>`);
+  expect((await comp()).end).toBe(4);
+  expect(errors).toEqual([]);
+});
+
 test("파일 끌어 놓기·붙여넣기는 주소를 옮기지 않고 사진을 넣지 않는다", async ({ page, context, guard }) => {
   await countCsp(page);
   // 안내는 「사진」 단추가 있는 화면에서만 뜬다

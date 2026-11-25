@@ -1,4 +1,5 @@
 import { Slice } from "@tiptap/pm/model";
+import { NodeSelection } from "@tiptap/pm/state";
 import { Editor } from "@tiptap/react";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -403,6 +404,49 @@ describe("RichEditor 사진", () => {
     expect(photoButton()).toHaveTextContent("사진");
     expect(photoButton()).not.toHaveAttribute("aria-disabled");
     expect(editor.getHTML()).not.toContain("<img");
+  });
+
+  // 최종 검토 C-1·m-2: 넣은 사진이 노드 선택으로 남으면 다음 사진·글자가 그 사진을 바꾼다. 장마다 다른 주소로 순서를 본다
+  const nth = (n: number) => `/api/media/00000000-0000-4000-8000-00000000000${n}`;
+  const numbered = () => {
+    let n = 0;
+    return mockApi(() => json(201, { id: U, url: nth(++n) }));
+  };
+  const imgs = (e: Editor) => [...e.getHTML().matchAll(/<img src="([^"]+)"/g)].map((m) => m[1]);
+
+  it.each([
+    ["빈 새 페이지", "", 1],
+    ["글 끝", "<p>가나다</p>", 4],
+    ["글 뒤 빈 문단", "<p>가나다</p><p></p>", 6],
+    ["두 문단 중 앞 문단 끝", "<p>가나</p><p>다라</p>", 3],
+    ["문서 맨 앞", "<p>가나다</p>", 1],
+  ])("%s: 두 장 연달아 넣으면 두 장 다 순서대로 남고 이어 친 글자는 사진 뒤", async (_name, content, at) => {
+    numbered();
+    const { user, editor } = setup(content, { canUpload: true });
+    act(() => void editor.commands.setTextSelection(at));
+    await user.upload(fileInput(), png());
+    await waitFor(() => expect(imgs(editor)).toEqual([nth(1)]));
+    expect(editor.state.selection).not.toBeInstanceOf(NodeSelection);
+    await user.upload(fileInput(), png());
+    await waitFor(() => expect(imgs(editor)).toEqual([nth(1), nth(2)]));
+    expect(editor.state.selection).not.toBeInstanceOf(NodeSelection);
+    act(() => void editor.commands.insertContent("마"));
+    const html = editor.getHTML();
+    expect(imgs(editor)).toEqual([nth(1), nth(2)]);
+    expect(html.indexOf("마")).toBeGreaterThan(html.indexOf(nth(2)));
+    // 원래 글은 그대로
+    for (const t of ["가나다", "가나", "다라"].filter((t) => content.includes(t))) expect(html).toContain(t);
+  });
+
+  it("범위를_고른_채_201_이면_고른_글은_남고_사진은_범위_뒤", async () => {
+    numbered();
+    const { user, editor } = setup("<p>가나</p><p>다라</p>", { canUpload: true });
+    act(() => void editor.commands.setTextSelection({ from: 1, to: 3 }));
+    await user.upload(fileInput(), png());
+    await waitFor(() => expect(editor.getHTML()).toBe(`<p>가나</p><img src="${nth(1)}"><p>다라</p>`));
+    act(() => void editor.commands.selectAll());
+    await user.upload(fileInput(), png());
+    await waitFor(() => expect(editor.getHTML()).toBe(`<p>가나</p><img src="${nth(1)}"><p>다라</p><img src="${nth(2)}">`));
   });
 
   it("파일만_든_drop_과_paste_는_막고_안내", () => {

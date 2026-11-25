@@ -1,7 +1,8 @@
 import { Image } from "@tiptap/extension-image";
 import { Link } from "@tiptap/extension-link";
 import { OrderedList } from "@tiptap/extension-list";
-import { NodeSelection } from "@tiptap/pm/state";
+import { GapCursor } from "@tiptap/pm/gapcursor";
+import { NodeSelection, Selection } from "@tiptap/pm/state";
 import { EditorContent, useEditor, useEditorState, type Attributes, type Editor, type Extensions } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
@@ -223,7 +224,20 @@ export function RichEditor({ editor, label, labelId, error, errorId, canUpload =
       if (response.ok && MEDIA.test(src)) {
         // 서버가 준 주소만 넣는다. 대체 글은 응답 때의 칸 값
         const alt = altValue();
-        editor.chain().focus().setImage({ src, alt: alt || undefined }).run();
+        // 고른 글을 사진으로 바꾸지 않게 선택을 접어 그 뒤에 넣는다(m-2). 넣은 사진이 노드 선택으로 남으면 다음 사진·글자가
+        // 그 사진을 바꾼다(C-1) — 커서를 사진 뒤로. 뒤가 글 블록이면 그 첫머리, 문서 끝·사진이면 gap cursor(본문은 바꾸지 않는다)
+        editor.chain()
+          .focus()
+          .insertContentAt(editor.state.selection.to, { type: "image", attrs: { src, alt: alt || null } })
+          .command(({ tr }) => {
+            if (tr.selection instanceof NodeSelection) {
+              const $after = tr.doc.resolve(tr.selection.to);
+              const next = $after.nodeAfter;
+              tr.setSelection(!next || next.isAtom ? new GapCursor($after) : Selection.near($after, 1));
+            }
+            return true;
+          })
+          .run();
       } else if (response.status === 401) {
         // useSave 의 401 과 같은 값 — 새 탭 로그인 링크, 이 탭의 글이 남는다
         setPhotoFailure({ message: "로그인이 끝났습니다", login: `/login?next=${encodeURIComponent(location.pathname + location.search)}` });
