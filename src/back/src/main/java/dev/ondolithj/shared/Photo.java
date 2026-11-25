@@ -32,6 +32,8 @@ import com.twelvemonkeys.imageio.metadata.jpeg.JPEGSegmentUtil;
 import com.twelvemonkeys.imageio.metadata.tiff.TIFF;
 import com.twelvemonkeys.imageio.metadata.tiff.TIFFReader;
 import com.twelvemonkeys.imageio.stream.ByteArrayImageInputStream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * 사진 처리(1-C3 스펙 4절). 형식·화소·메모리 검사는 디코드 전, 축소, EXIF 방향, 메타데이터 없이 다시 인코딩. 순수 함수 — Spring·HTTP 를
@@ -43,6 +45,8 @@ import com.twelvemonkeys.imageio.stream.ByteArrayImageInputStream;
  * {@link ImageReader#abort()}.
  */
 public final class Photo {
+
+	private static final Logger log = LoggerFactory.getLogger(Photo.class);
 
 	static final long MAX_PIXELS = 40_000_000L;
 
@@ -156,7 +160,9 @@ public final class Photo {
 			return new Ok(mime, dst.getWidth(), dst.getHeight(), Files.size(out));
 		}
 		catch (IOException | RuntimeException e) {
-			// 망가진 입력에서 디코더가 IOException 밖의 런타임 예외를 내기도 한다 — 500 이 아니라 「읽을 수 없음」
+			// 망가진 입력에서 디코더가 IOException 밖의 런타임 예외를 내기도 한다 — 500 이 아니라 「읽을 수 없음」.
+			// 클래스 이름만 남긴다 — 메시지·스택에 입력에서 온 값이 섞일 수 있다(최종 검토 m-4)
+			log.warn("사진을 읽지 못했습니다: {}", e.getClass().getName());
 			return bad(Reason.UNREADABLE);
 		}
 		finally {

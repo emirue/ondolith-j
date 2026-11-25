@@ -40,9 +40,12 @@ import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /** 사진 처리(1-C3 스펙 4절, 13.1). Spring 없음 — 입력은 시험이 코드로 만든다(고정 바이너리를 커밋하지 않는다). */
 class PhotoTest {
@@ -136,6 +139,15 @@ class PhotoTest {
 		new Random(7).nextBytes(noise);
 		assertThat(run(new byte[0], "image/jpeg", () -> PLENTY)).isEqualTo(bad(UNREADABLE));
 		assertThat(run(noise, "image/png", () -> PLENTY)).isEqualTo(bad(UNREADABLE));
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void 디코더_예외는_클래스_이름만_WARN_한_줄로_남는다(CapturedOutput out) throws IOException {
+		assertThat(run(brokenPng(400, 300), "image/png", () -> PLENTY)).isEqualTo(bad(UNREADABLE));
+		// 예외 메시지·스택은 남기지 않는다(입력에서 온 값이 섞일 수 있다)
+		assertThat(out.getAll()).containsPattern("WARN.*사진을 읽지 못했습니다: javax\\.imageio\\.IIOException\\R")
+			.doesNotContain("\tat ");
 	}
 
 	@Test
