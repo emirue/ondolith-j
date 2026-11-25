@@ -1,4 +1,5 @@
 import type { BrowserContext, CDPSession, Locator, Page } from "@playwright/test";
+import { writeFileSync } from "node:fs";
 import { ALLOWED_TAGS, editorInvariant, vectors } from "../src/test-vectors";
 import { ADMIN_EMAIL, ADMIN_PASSWORD, expect, installSite, loginAdmin, offline, test, watch, type CspViolation } from "./stack";
 
@@ -28,7 +29,7 @@ async function typeHangul(cdp: CDPSession) {
 }
 
 /** 새 작성 화면을 연다. 조합 이벤트 셈·pageerror 수집·저장 가로채기를 건다. */
-async function open(page: Page) {
+async function open(page: Page, can: Record<string, boolean> = EDITOR_CAN) {
   await page.addInitScript(() => {
     const comp = { start: 0, update: 0, end: 0 };
     Reflect.set(window, "__comp", comp);
@@ -38,7 +39,7 @@ async function open(page: Page) {
   });
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await offline(page, EDITOR_CAN);
+  await offline(page, can);
   const saved: string[] = [];
   await page.route("**/api/admin/pages", (r) => {
     if (r.request().method() !== "POST") return r.fallback();
@@ -654,5 +655,196 @@ test("I-3: 편집 영역에서도 제목·목록·인용이 서식대로 보인�
   expect(ul.listStyleType, "ul 글머리").not.toBe("none");
   expect(quote.borderLeftStyle, "blockquote 왼쪽 테두리").not.toBe("none");
   expect(quote.borderLeftWidth, "blockquote 왼쪽 테두리 두께").toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
+
+// 사진(1-C3 스펙 8.4·13.4). 시험 사진은 문서 안 캔버스로 만든다 — 고정 파일을 커밋하지 않는다
+
+/** 캔버스에 그린 w×h 를 toBlob("image/jpeg") 로 만든 바이트. */
+async function photoBytes(page: Page, w: number, h: number): Promise<Buffer> {
+  const bytes = await page.evaluate(async ([w, h]) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const g = canvas.getContext("2d")!;
+    g.fillStyle = "#c33";
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = "#3c3";
+    g.fillRect(w / 4, h / 4, w / 2, h / 2);
+    const blob = await new Promise<Blob>((r) => canvas.toBlob((b) => r(b!), "image/jpeg"));
+    return [...new Uint8Array(await blob.arrayBuffer())];
+  }, [w, h]);
+  return Buffer.from(bytes);
+}
+
+const MEDIA_URL = /^\/api\/media\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** 사진이 다 받아졌으면 naturalWidth, 아니면 0. */
+const loadedWidth = (img: Locator) => img.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0));
+
+/** 편집기 선택이 노드 선택이면 그 노드 이름. */
+const selectedNode = (page: Page) =>
+  page.locator(".ProseMirror").evaluate((el) =>
+    (Reflect.get(el, "editor") as { state: { selection: { node?: { type: { name: string } } } } }).state.selection.node?.type.name ?? null);
+
+/** 위반 보고는 늦게 온다 — 요청이 끝난 뒤 페이지 안 셈(countCsp)까지 Node 쪽 수집을 기다린다. */
+const countCsp = (page: Page) => page.addInitScript(() => {
+  Reflect.set(window, "__csp", 0);
+  document.addEventListener("securitypolicyviolation", () => Reflect.set(window, "__csp", Reflect.get(window, "__csp") + 1));
+});
+async function settled(page: Page, w: { violations: CspViolation[] }) {
+  await page.waitForLoadState("networkidle");
+  const seen = await page.evaluate(() => new Promise<number>((r) => setTimeout(() => r(Reflect.get(window, "__csp")), 100)));
+  await expect.poll(() => w.violations.length).toBe(seen);
+}
+
+// 응답 헤더(1-C3 스펙 6절 표). vite preview 프록시를 거치므로 표 밖 헤더는 보지 않는다
+const SERVED = {
+  "content-type": "image/jpeg",
+  "content-disposition": "inline",
+  "cross-origin-resource-policy": "same-origin",
+  "x-content-type-options": "nosniff",
+  "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+  "x-frame-options": "DENY",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "cache-control": "no-cache, no-store, max-age=0, must-revalidate",
+};
+
+test("사진: 올려서 공개까지 — 편집기·미리보기·방문자 화면에 사진이 뜨고 응답 헤더가 스펙 6절과 같다", async ({ page, stack, browser, guard }) => {
+  await installSite(page, stack);
+  await loginAdmin(page);
+  await page.goto("/admin/pages/new");
+  await expect(page.getByRole("heading", { name: "새 페이지" })).toBeVisible();
+  await page.getByLabel("제목").fill("사진");
+  await page.getByLabel("주소", { exact: true }).fill("photo");
+
+  const buffer = await photoBytes(page, 2400, 1800);
+  const uploaded = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/admin/pages/media");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "사진", exact: true }).click();
+  await (await chooser).setFiles({ name: "p.jpg", mimeType: "image/jpeg", buffer });
+  const res = await uploaded;
+  expect(res.status()).toBe(201);
+  const { url } = await res.json();
+  expect(url).toMatch(MEDIA_URL);
+  const img = page.locator(".ProseMirror img");
+  await expect(img).toHaveAttribute("src", url);
+  await expect.poll(() => loadedWidth(img), "편집기 사진").toBe(1920);
+
+  await img.click();
+  await expect.poll(() => selectedNode(page)).toBe("image");
+  await page.getByLabel("대체 글").fill("시험 사진");
+  await page.getByRole("button", { name: "대체 글 적용" }).click();
+  await expect(img).toHaveAttribute("alt", "시험 사진");
+
+  const sent = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/api/admin/pages", { timeout: 10_000 });
+  const read = page.waitForResponse((r) => r.request().method() === "GET" && /^\/api\/admin\/pages\/[0-9a-f-]{36}$/.test(new URL(r.url()).pathname),
+    { timeout: 10_000 });
+  await page.getByRole("button", { name: "만들기" }).click();
+  const saved = (await sent).postDataJSON().body_html;
+  expect(saved, "저장 요청 body_html").toBe(`<img src="${url}" alt="시험 사진">`);
+  const detail = await read;
+  expect(detail.status()).toBe(200);
+  expect((await detail.json()).body_html, "상세 응답 body_html — 저장 요청과 바이트까지 같다").toBe(saved);
+  await expect(page.getByRole("heading", { name: "페이지 편집" })).toBeVisible();
+  await expect.poll(() => loadedWidth(page.locator(".ProseMirror img")), "수정 화면 사진").toBe(1920);
+
+  await page.getByRole("button", { name: "발행", exact: true }).click();
+  const publish = page.getByRole("alertdialog", { name: "발행할까요?" });
+  const preview = publish.getByLabel("발행할 본문").locator("img");
+  await expect(preview).toHaveAttribute("alt", "시험 사진");
+  await expect.poll(() => loadedWidth(preview), "미리보기 사진").toBe(1920);
+  await publish.getByRole("button", { name: "확인" }).click();
+  await expect(page.getByRole("status")).toHaveText("발행했습니다");
+
+  const visitor = await browser.newContext();
+  const seen = await watch(visitor);
+  const guest = await visitor.newPage();
+  const served = guest.waitForResponse((r) => new URL(r.url()).pathname === url);
+  await guest.goto("/photo");
+  await expect(guest.getByRole("heading", { level: 1, name: "사진" })).toBeVisible();
+  const photo = await served;
+  expect(photo.status()).toBe(200);
+  const headers = await photo.allHeaders();
+  expect(Object.fromEntries(Object.keys(SERVED).map((k) => [k, headers[k]])), "사진 응답 헤더").toEqual(SERVED);
+  expect(headers["content-length"], "Content-Length = 받은 바이트").toBe(String((await photo.body()).length));
+  const shown = guest.locator(".rich img");
+  await expect(shown).toHaveAttribute("alt", "시험 사진");
+  await expect.poll(() => loadedWidth(shown), "방문자 사진").toBe(1920);
+
+  for (const p of [page, guest]) await p.waitForLoadState("networkidle");
+  console.log("사진 흐름 CSP 위반", JSON.stringify({ admin: guard.violations, visitor: seen.violations }));
+  seen.check();
+  await visitor.close();
+});
+
+test("사진 붙여넣기: data·외부·없는 uuid 가운데 서버 꼴만 남고 img-src 위반 0", async ({ page, guard }) => {
+  await countCsp(page);
+  const { errors } = await open(page);
+  const missing = "/api/media/00000000-0000-4000-8000-0000000000ff";
+  await page.locator(".ProseMirror").focus();
+  expect(await paste(page, `<img src="data:image/png;base64,iVBORw0KGgo="><img src="https://evil.example/x.png"><img src="${missing}">`)).toBe(true);
+  expect(await editorHtml(page)).toBe(`<img src="${missing}">`);
+  await settled(page, guard);
+  expect(guard.violations.filter((v) => v.directive === "img-src"), "img-src 위반").toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("사진 마크다운 입력은 사진을 만들지 않는다", async ({ page, guard }) => {
+  await countCsp(page);
+  const { errors } = await open(page);
+  await page.locator(".ProseMirror").click();
+  await page.keyboard.type("![a](https://evil.example/x.png) ");
+  await expect(page.locator(".ProseMirror img")).toHaveCount(0);
+  expect(await editorHtml(page)).not.toContain("<img");
+  await settled(page, guard);
+  expect(guard.violations, "CSP 위반").toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("파일 끌어 놓기·붙여넣기는 주소를 옮기지 않고 사진을 넣지 않는다", async ({ page, context, guard }) => {
+  await countCsp(page);
+  // 안내는 「사진」 단추가 있는 화면에서만 뜬다
+  const { errors } = await open(page, { ...EDITOR_CAN, "page.update": true });
+  const area = page.locator(".ProseMirror");
+  const before = page.url();
+  // 합성 이벤트는 브라우저 기본 동작을 일으키지 않는다 — 신뢰된 입력으로 본다. 편집기 뒤(window 거품)에서 막혔는지 적는다
+  await page.evaluate(() => {
+    const seen: Record<string, boolean> = {};
+    Reflect.set(window, "__prevented", seen);
+    for (const t of ["drop", "paste"]) window.addEventListener(t, (e) => void (seen[t] = e.defaultPrevented));
+  });
+  const prevented = () => page.evaluate(() => Reflect.get(window, "__prevented") as Record<string, boolean>);
+
+  // 붙여넣기: 클립보드에 PNG 파일만. 막지 않으면 Chrome 이 prosemirror-view 의 붙은 임시 div(capturePaste)에
+  // data: 사진을 넣어 img-src 위반이 난다(2026-11-25 탐침)
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(before).origin });
+  await page.evaluate(async () => {
+    const c = document.createElement("canvas");
+    c.width = 40;
+    c.height = 30;
+    c.getContext("2d")!.fillRect(0, 0, 40, 30);
+    const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+  });
+  await area.click();
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect.poll(prevented).toEqual({ paste: true });
+
+  // 끌어 놓기: CDP 의 신뢰된 끌기에 파일 하나(경로는 시험 출력 폴더)
+  const file = test.info().outputPath("drop.jpg");
+  writeFileSync(file, await photoBytes(page, 40, 30));
+  const box = (await area.boundingBox())!;
+  const cdp = await context.newCDPSession(page);
+  const data = { items: [], files: [file], dragOperationsMask: 1 };
+  for (const type of ["dragEnter", "dragOver", "drop"] as const) await cdp.send("Input.dispatchDragEvent", { type, x: box.x + 10, y: box.y + 10, data });
+  await expect.poll(prevented).toEqual({ paste: true, drop: true });
+
+  await expect(page.getByRole("alert")).toHaveText("사진은 「사진」 단추로 넣으세요");
+  await settled(page, guard);
+  expect(page.url()).toBe(before);
+  await expect(area.locator("img")).toHaveCount(0);
+  expect(await editorHtml(page)).not.toMatch(/<img|file:|blob:|data:/);
+  expect(guard.violations, "CSP 위반").toEqual([]);
   expect(errors).toEqual([]);
 });
