@@ -65,7 +65,7 @@ class OpenApiFileTest {
 		Files.writeString(OUT, json.writeValueAsString(sorted(merged)) + "\n");
 
 		JsonNode written = json.readTree(Files.readString(OUT));
-		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/admin", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/system", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/auth/login", "/api/auth/logout", "/api/health", "/api/install", "/api/me", "/api/pages/{slug}", "/api/site");
+		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/admin", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/system", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/auth/login", "/api/auth/logout", "/api/health", "/api/install", "/api/me", "/api/pages/{slug}", "/api/site");
 		assertThat(fieldNames(written.at("/components/schemas/InstallRequest/properties"))).contains("db_host",
 				"admin_password_confirm");
 		// 프런트가 응답을 캐스팅하지 않게, 실제로 내는 상태 코드와 Problem Details 본문을 문서에 담는다
@@ -240,6 +240,32 @@ class OpenApiFileTest {
 				"title", "body_html");
 		assertThat(fieldNames(written.at("/components/schemas/PublicPage/properties"))).containsExactlyInAnyOrder("slug",
 				"title", "body_html");
+		// A-204 메뉴(1-C4 스펙 5.1). 목록은 평면, 추가의 422 에 100개 상한
+		JsonNode listMenus = written.at("/paths/~1api~1admin~1menus/get/responses");
+		assertThat(fieldNames(listMenus)).containsExactlyInAnyOrder("200", "401", "403", "429");
+		JsonNode createMenu = written.at("/paths/~1api~1admin~1menus/post/responses");
+		assertThat(fieldNames(createMenu)).containsExactlyInAnyOrder("201", "400", "401", "403", "422", "429");
+		assertThat(createMenu.at("/422/description").asString()).contains("100개 상한");
+		JsonNode updateMenu = written.at("/paths/~1api~1admin~1menus~1{id}/post/responses");
+		assertThat(fieldNames(updateMenu)).containsExactlyInAnyOrder("204", "400", "401", "403", "404", "422", "429");
+		JsonNode deleteMenu = written.at("/paths/~1api~1admin~1menus~1{id}~1delete/post/responses");
+		assertThat(fieldNames(deleteMenu)).containsExactlyInAnyOrder("204", "401", "403", "404", "429");
+		for (JsonNode r : java.util.List.of(updateMenu, deleteMenu)) {
+			assertThat(r.at("/204/content").isMissingNode()).isTrue();
+		}
+		for (JsonNode r : java.util.List.of(listMenus.get("403"), createMenu.get("400"), createMenu.get("422"),
+				updateMenu.get("404"), updateMenu.get("422"), deleteMenu.get("404"))) {
+			assertThat(r.at("/content/application~1problem+json/schema/$ref").asString())
+				.isEqualTo("#/components/schemas/ProblemDetail");
+		}
+		assertThat(written.at("/paths/~1api~1admin~1menus/post/requestBody/content/application~1json/schema/$ref")
+			.asString()).isEqualTo("#/components/schemas/MenuInput");
+		assertThat(fieldNames(written.at("/components/schemas/MenuInput/properties"))).containsExactlyInAnyOrder("title",
+				"url", "parent_id", "sort_order");
+		assertThat(written.at("/components/schemas/MenuInput/properties/sort_order/type").asString()).isEqualTo("integer");
+		assertThat(fieldNames(written.at("/components/schemas/MenuList/properties"))).containsExactly("items");
+		assertThat(fieldNames(written.at("/components/schemas/MenuItem/properties"))).containsExactlyInAnyOrder("id",
+				"title", "url", "parent_id", "sort_order");
 		JsonNode problem = written.at("/components/schemas/ProblemDetail/properties");
 		assertThat(fieldNames(problem)).contains("detail", "errors").doesNotContain("properties");
 		assertThat(problem.at("/errors/additionalProperties/type").asString()).isEqualTo("string");

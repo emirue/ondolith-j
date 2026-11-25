@@ -37,13 +37,17 @@ class ReauthTargetsTest {
 			"POST /api/admin/roles/{id}/permissions", "POST /api/admin/roles/{id}/permissions/revoke",
 			"POST /api/admin/users/{id}/roles", "POST /api/admin/users/{id}/roles/revoke");
 
-	/** 페이지 저장·발행은 일상 편집이다(1-C1 스펙 5절, D15:545). */
+	/** 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이다(1-C1 스펙 5절, 1-C4 스펙 5.4, D15:545). */
 	static final Set<String> NOT_TARGETS = Set.of("POST /api/admin/settings", "POST /api/admin/reauth",
 			"POST /api/admin/users", "POST /api/admin/pages", "POST /api/admin/pages/{id}/publish",
-			"POST /api/admin/pages/{id}/unpublish", "POST /api/admin/pages/{id}", "POST /api/admin/pages/{id}/delete");
+			"POST /api/admin/pages/{id}/unpublish", "POST /api/admin/pages/{id}", "POST /api/admin/pages/{id}/delete",
+			"POST /api/admin/menus", "POST /api/admin/menus/{id}", "POST /api/admin/menus/{id}/delete");
 
-	/** role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다). */
-	record Ids(UUID user, UUID role, UUID operator, UUID page, UUID doomed) {
+	/**
+	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
+	 * menu·doomedMenu 는 @BeforeAll 이 만든 메뉴(doomedMenu 는 삭제만 쓴다).
+	 */
+	record Ids(UUID user, UUID role, UUID operator, UUID page, UUID doomed, UUID menu, UUID doomedMenu) {
 	}
 
 	record Call(String path, String body) {
@@ -60,6 +64,7 @@ class ReauthTargetsTest {
 		f = new AuthFixture().start(false);
 		f.sql("INSERT INTO pages (slug, title, body_html) VALUES ('rt-page', '시험', '<p>a</p>'), "
 				+ "('rt-doomed', '시험', '<p>a</p>')");
+		f.sql("INSERT INTO menus (title, url) VALUES ('rt-menu', '/rt'), ('rt-doomed-menu', '/rt')");
 	}
 
 	@AfterAll
@@ -119,6 +124,11 @@ class ReauthTargetsTest {
 			case "POST /api/admin/pages/{id}" -> new Call("/api/admin/pages/" + ids.page(),
 					"{\"slug\": \"rt-page\", \"title\": \"시험\", \"body_html\": \"<p>a</p>\"}");
 			case "POST /api/admin/pages/{id}/delete" -> new Call("/api/admin/pages/" + ids.doomed() + "/delete", "");
+			case "POST /api/admin/menus" -> new Call("/api/admin/menus", "{\"title\": \"시험\", \"url\": \"/rt\"}");
+			// 페이지 수정과 같이 같은 값으로 고친다
+			case "POST /api/admin/menus/{id}" -> new Call("/api/admin/menus/" + ids.menu(),
+					"{\"title\": \"rt-menu\", \"url\": \"/rt\"}");
+			case "POST /api/admin/menus/{id}/delete" -> new Call("/api/admin/menus/" + ids.doomedMenu() + "/delete", "");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
@@ -148,11 +158,12 @@ class ReauthTargetsTest {
 		try (Connection c = f.db();
 				PreparedStatement s = c.prepareStatement(
 						"SELECT (SELECT id FROM roles WHERE key = 'editor'), (SELECT id FROM roles WHERE key = 'operator'), "
-								+ "(SELECT id FROM pages WHERE slug = 'rt-page'), (SELECT id FROM pages WHERE slug = 'rt-doomed')");
+								+ "(SELECT id FROM pages WHERE slug = 'rt-page'), (SELECT id FROM pages WHERE slug = 'rt-doomed'), "
+								+ "(SELECT id FROM menus WHERE title = 'rt-menu'), (SELECT id FROM menus WHERE title = 'rt-doomed-menu')");
 				ResultSet r = s.executeQuery()) {
 			r.next();
 			return new Ids(user, r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getObject(3, UUID.class),
-					r.getObject(4, UUID.class));
+					r.getObject(4, UUID.class), r.getObject(5, UUID.class), r.getObject(6, UUID.class));
 		}
 	}
 

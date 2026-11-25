@@ -26,7 +26,8 @@ public class OperationLog {
 		ROLE_GRANT_PERMISSION("role.grant_permission", "role"), ROLE_REVOKE_PERMISSION("role.revoke_permission", "role"),
 		ROLE_DENIED("role.denied", "role"),
 		PAGE_CREATE("page.create", "page"), PAGE_UPDATE("page.update", "page"), PAGE_DELETE("page.delete", "page"),
-		PAGE_PUBLISH("page.publish", "page"), PAGE_UNPUBLISH("page.unpublish", "page");
+		PAGE_PUBLISH("page.publish", "page"), PAGE_UNPUBLISH("page.unpublish", "page"),
+		MENU_CREATE("menu.create", "menu"), MENU_UPDATE("menu.update", "menu"), MENU_DELETE("menu.delete", "menu");
 
 		private final String key;
 
