@@ -120,5 +120,76 @@ chk "PLATFORM 이 비면 실패" "1|" "$(run platform_ok linux/arm64 '')"
 # Docker 서버가 꺼져 있으면 기본 PLATFORM 과 서버 값이 함께 빈다 — 같아도 실패
 chk "둘 다 비면 실패" "1|" "$(run platform_ok '' '')"
 
+# --- M7: 코어 jar 사진 측정(1-C3 스펙 11절). 자원은 S7 과 같고 코어만 잰다
+chk "M7 은 S7 과 같은 자원" "$(run scenario S7)" "$(run scenario M7)"
+chk "M7 대상 core 는 통과" "0" "$(TARGET=core run m7_target_ok | cut -d'|' -f1)"
+chk "M7 대상 bench 는 실패" "1" "$(TARGET=bench run m7_target_ok | cut -d'|' -f1)"
+chk "M7 대상 빈 값(기본 bench)은 실패" "1" "$(TARGET='' run m7_target_ok | cut -d'|' -f1)"
+# measure 가 실제로 막는지: Docker 를 부르기 전에 멈춘다(docker 는 가짜)
+chk "measure M7 은 TARGET=core 만" "하네스 실패: M7 은 TARGET=core 만" \
+	"$(export TARGET=bench JAR=/nonexistent/p.jar; docker() { echo "docker 호출됨" >&2; return 1; }; measure M7 1 2>&1 >/dev/null)"
+
+# --- photo_inputs_ok <photos.txt 내용>: "이름 형식 폭 높이 바이트", 11.2 표의 순서·꼴, 0 < 바이트 ≤ 10 MiB
+PH=$'main jpeg 4000 3000 4100000\nicc jpeg 4000 3000 4100500\np8m jpeg 3264 2448 2800000\np5m jpeg 2560 1920 2000000\nbig jpeg 6000 4000 8200000\nw43j jpeg 3839 2879 3700000\nw11j jpeg 3839 3839 4900000\nw43p png 3839 2879 300000\nw11p png 3839 3839 400000\nw11p16 png 3839 3839 10485760'
+chk "맞는 열 줄은 통과(10 MiB 정확히도)" "0" "$(run photo_inputs_ok "$PH" | cut -d'|' -f1)"
+chk "한 장 10485761 바이트는 실패" "1" "$(run photo_inputs_ok "${PH/10485760/10485761}" | cut -d'|' -f1)"
+chk "icc 줄이 없으면 실패" "1" "$(run photo_inputs_ok "$(grep -v '^icc ' <<<"$PH")" | cut -d'|' -f1)"
+chk "순서가 바뀌면 실패" "1" "$(run photo_inputs_ok "$(sed -e '1{h;d;}' -e '2{G;}' <<<"$PH")" | cut -d'|' -f1)"
+chk "main 폭 3999 는 실패" "1" "$(run photo_inputs_ok "${PH/main jpeg 4000/main jpeg 3999}" | cut -d'|' -f1)"
+chk "바이트가 숫자가 아니면 실패" "1" "$(run photo_inputs_ok "${PH/4100000/x}" | cut -d'|' -f1)"
+chk "바이트 0 은 실패" "1" "$(run photo_inputs_ok "${PH/4100000/0}" | cut -d'|' -f1)"
+chk "icc 가 png 면 실패" "1" "$(run photo_inputs_ok "${PH/icc jpeg/icc png}" | cut -d'|' -f1)"
+chk "빈 입력은 실패" "1" "$(run photo_inputs_ok '' | cut -d'|' -f1)"
+chk "실패 사유는 stderr 에" "1" "$(photo_inputs_ok "${PH/4100000/x}" 2>&1 >/dev/null | grep -c main)"
+
+# --- photo_judge <사진 뒤 상태> <OOM 건수> <health 상태> <이름=상태:폭x높이 …> (스펙 11.3 고정 입력 표)
+R='main=201:1440x1920 icc=201:1440x1920 p8m=201:1440x1920 p5m=201:1920x1440 big=201:1281x1920 w43j=422:- w11j=422:- w43p=422:- w11p=422:- w11p16=422:-'
+# rep <이름> <값>: R 에서 그 사진의 값만 바꾼다
+rep() { local i o=""; for i in $R; do case $i in "$1="*) o="$o $1=$2" ;; *) o="$o $i" ;; esac; done; echo "${o# }"; }
+# pjchk <이름> <기대 종료> <출력에 있어야 할 글> <없어야 할 글> <photo_judge 인자...>
+pjchk() {
+	local n=$1 code=$2 has=$3 hasnt=$4 o c
+	shift 4
+	o=$(photo_judge "$@" 2>/dev/null); c=$?
+	if [ "$c" = "$code" ] && case $o in *"$has"*) true ;; *) false ;; esac \
+		&& { [ -z "$hasnt" ] || case $o in *"$hasnt"*) false ;; *) true ;; esac; }; then
+		pass=$((pass+1))
+	else fail=$((fail+1)); echo "FAIL: $n (종료 $c, 출력 [$o])"; fi
+}
+# shellcheck disable=SC2086
+{
+pjchk "모두 정상이면 PASS" 0 PASS "" 'true false' 0 200 $R
+pjchk "big 422 도 PASS" 0 PASS "" 'true false' 0 200 $(rep big 422:-)
+pjchk "OOMKilled" 1 "FAIL:" "7.2" 'true true' 0 200 $R
+pjchk "OOMKilled 사유" 1 "OOMKilled" "" 'true true' 0 200 $R
+pjchk "죽음" 1 "죽음" "7.2" 'false false' 0 200 $R
+pjchk "OOM 1건" 1 "OutOfMemoryError" "" 'true false' 1 200 $R
+pjchk "OOM 빈 값은 비숫자" 1 "비숫자" "" 'true false' '' 200 $R
+pjchk "OOM x 는 비숫자" 1 "비숫자" "" 'true false' x 200 $R
+pjchk "health 000" 1 "health 000" "" 'true false' 0 000 $R
+pjchk "health 503" 1 "health 503" "" 'true false' 0 503 $R
+pjchk "health 빈 값" 1 "health" "" 'true false' 0 '' $R
+for p in main icc p8m p5m; do
+	pjchk "필수 $p 422 는 7.2" 1 "$p 이 422 — 7.2" "" 'true false' 0 200 $(rep $p 422:-)
+	pjchk "필수 $p 빈 상태는 7.2 아님" 1 "$p 이 빈 상태" "7.2" 'true false' 0 200 $(rep $p :)
+	pjchk "필수 $p 500 은 7.2 아님" 1 "$p 이 500" "7.2" 'true false' 0 200 $(rep $p 500:-)
+done
+for v in 1440x1919 1440x1921 - x '' 1440x 1440x1920x1; do
+	pjchk "필수 main 201:$v 는 긴 변 1920 아님" 1 "main 결과 $v — 긴 변 1920 아님" "7.2" 'true false' 0 200 $(rep main "201:$v")
+done
+pjchk "나머지 201:3839x2879(축소 안 됨)" 1 "w43j 결과 3839x2879 — 긴 변 1920 아님" "7.2" 'true false' 0 200 $(rep w43j 201:3839x2879)
+pjchk "나머지 201:1920x1440 은 PASS" 0 PASS "" 'true false' 0 200 $(rep w43j 201:1920x1440)
+for s in 500 413 503 ''; do
+	pjchk "나머지 상태 [$s]" 1 "w11p 이 ${s:-빈 상태}" "7.2" 'true false' 0 200 $(rep w11p "$s:-")
+done
+pjchk "icc 를 빼면 사진이 모자람" 1 "사진이 모자람(icc)" "" 'true false' 0 200 $(rep icc x | sed 's/icc=x //')
+pjchk "같은 이름 둘" 1 "같은 이름 둘(big)" "" 'true false' 0 200 $R big=422:-
+pjchk "모르는 이름" 1 "모르는 사진(foo)" "" 'true false' 0 200 $R foo=422:-
+pjchk "= 가 없는 인자" 1 "사진 인자 꼴 이상(main)" "" 'true false' 0 200 $(rep w43j 422:-) main
+pjchk "사진 인자가 하나도 없음" 1 "사진이 모자람(main" "" 'true false' 0 200
+}
+pjchk "사유가 모두 나온다" 1 "OutOfMemoryError" "" 'true false' 2 503 $(rep main 422:-)
+case $(photo_judge 'true false' 2 503 $(rep main 422:-)) in *health\ 503*main\ 이\ 422*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: 사유가 모두 나와야 한다" ;; esac
+
 echo "measure: 통과 $pass / 실패 $fail"
 [ "$fail" -eq 0 ]

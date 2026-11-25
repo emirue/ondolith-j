@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 시나리오 하나를 한 번 측정하고 판정한다.
-#   ./measure.sh <S1..S7> [회차=1]   측정. 판정 실패 exit 1, 하네스 실패 exit 2
+#   ./measure.sh <S1..S7|M7> [회차=1]   측정. 판정 실패 exit 1, 하네스 실패 exit 2
+#                                     M7 은 TARGET=core 사진 측정(1-C3 스펙 11절), M7_DIAG=1 이면 진단 회차
 #   ./measure.sh env                 측정 머신의 os/arch·이미지 참조·java·DB 판 기록
 #   ./measure.sh clean               bench-* 컨테이너·네트워크·gradle 볼륨 삭제
 # 위쪽 함수는 tests/measure.test.sh 가 source 해서 검증한다(Docker 불필요).
@@ -82,7 +83,7 @@ scenario() {
 		S4) echo "256m 64MB 256m J2 512" ;;
 		S5) echo "512m 256MB 512m J1 1024" ;;
 		S6) echo "384m 128MB 180m J1 512" ;;
-		S7) echo "384m 128MB 180m J2 512" ;;
+		S7 | M7) echo "384m 128MB 180m J2 512" ;;
 		*) return 1 ;;
 	esac
 }
@@ -134,22 +135,97 @@ judge() {
 	if [ -z "$r" ]; then echo PASS; else echo "FAIL:${r#,}"; return 1; fi
 }
 
+# --- M7: 코어 jar 사진 측정(1-C3 스펙 11절). 자원은 S7, 대상은 코어만
+m7_target_ok() { [ "${TARGET:-bench}" = core ]; }
+
+# 11.2 표의 순서 = 보내는 순서. 필수 넷은 201·긴 변 1920 이어야 한다
+PHOTOS="main icc p8m p5m big w43j w11j w43p w11p w11p16"
+PHOTO_MUST="main icc p8m p5m"
+
+# 11.2 표: <이름> → "형식 폭 높이"
+photo_spec() {
+	case $1 in
+		main | icc) echo "jpeg 4000 3000" ;;
+		p8m) echo "jpeg 3264 2448" ;;
+		p5m) echo "jpeg 2560 1920" ;;
+		big) echo "jpeg 6000 4000" ;;
+		w43j) echo "jpeg 3839 2879" ;;
+		w11j) echo "jpeg 3839 3839" ;;
+		w43p) echo "png 3839 2879" ;;
+		w11p | w11p16) echo "png 3839 3839" ;;
+		*) return 1 ;;
+	esac
+}
+
+# photo_inputs_ok <photos.txt 내용>: 줄 "이름 형식 폭 높이 바이트" 가 11.2 표와 순서까지 같고, 장마다 0 < 바이트 ≤ 10 MiB.
+# 넘으면 413 이라 처리 경로를 재지 못한다 — 호출자가 하네스 실패로 본다.
+photo_inputs_ok() {
+	local n f w h b want names=""
+	while read -r n f w h b; do
+		names="${names:+$names }$n"
+		want=$(photo_spec "$n") || { echo "모르는 사진: $n" >&2; return 1; }
+		[ "$f $w $h" = "$want" ] || { echo "$n 꼴 [$f $w $h] ≠ [$want]" >&2; return 1; }
+		case $b in '' | *[!0-9]*) echo "$n 바이트가 숫자가 아님: [$b]" >&2; return 1 ;; esac
+		{ [ "$b" -gt 0 ] && [ "$b" -le 10485760 ]; } || { echo "$n 바이트 $b 가 1..10485760 밖" >&2; return 1; }
+	done <<<"$1"
+	[ "$names" = "$PHOTOS" ] || { echo "사진 목록 [$names] ≠ [$PHOTOS]" >&2; return 1; }
+}
+
+# "폭x높이" 가 양의 숫자 둘이고 긴 변이 1920 이면 참
+long_1920() {
+	local w=${1%%x*} h=${1#*x}
+	case $1 in *x*) ;; *) return 1 ;; esac
+	case "$w,$h" in *[!0-9,]* | ,* | *,) return 1 ;; esac
+	[ "$w" -le 1920 ] && [ "$h" -le 1920 ] && { [ "$w" -eq 1920 ] || [ "$h" -eq 1920 ]; }
+}
+
+# 11.3 판정: photo_judge <사진 뒤 상태> <OOM 건수> <health 상태> <이름=상태:폭x높이 …> → PASS 또는 FAIL:<사유>(return 1).
+# 필수 사진의 422 만 「7.2 질문」이다. 그 밖의 값(빈 상태·500·긴 변 1920 아닌 201)은 결함이라 7.2 로 묻지 않는다.
+photo_judge() {
+	local r="" seen="" i n v st wh p
+	case $1 in "true false") ;; *" true") r="$r, OOMKilled($1)" ;; *) r="$r, 죽음($1)" ;; esac
+	case $2 in '' | *[!0-9]*) r="$r, OutOfMemoryError 건수 비숫자($2)" ;; *) [ "$2" -eq 0 ] || r="$r, OutOfMemoryError($2건)" ;; esac
+	[ "$3" = 200 ] || r="$r, health ${3:-빈 값}"
+	shift 3
+	for i in "$@"; do
+		case $i in *=*) ;; *) r="$r, 사진 인자 꼴 이상($i)"; continue ;; esac
+		n=${i%%=*} v=${i#*=}
+		case " $PHOTOS " in *" $n "*) ;; *) r="$r, 모르는 사진($n)"; continue ;; esac
+		case " $seen " in *" $n "*) r="$r, 같은 이름 둘($n)"; continue ;; esac
+		seen="$seen $n"
+		st=${v%%:*} wh=""
+		case $v in *:*) wh=${v#*:} ;; esac
+		if [ "$st" = 201 ]; then
+			long_1920 "$wh" || r="$r, $n 결과 $wh — 긴 변 1920 아님"
+		elif [ "$st" = 422 ]; then
+			case " $PHOTO_MUST " in *" $n "*) r="$r, $n 이 422 — 7.2 질문" ;; esac
+		else
+			r="$r, $n 이 ${st:-빈 상태}"
+		fi
+	done
+	for p in $PHOTOS; do
+		case " $seen " in *" $p "*) ;; *) r="$r, 사진이 모자람($p)" ;; esac
+	done
+	if [ -z "$r" ]; then echo PASS; else echo "FAIL:${r#,}"; return 1; fi
+}
+
 # 공개 저장소에 남는 로그에서 Spring Security 가 찍는 생성 비밀번호를 지운다.
 redact() { sed -E 's/(Using generated security passwor[d]: ).*/\1[제거됨]/'; }
 
 # ---------------------------------------------------------------- 실행부 (Docker 필요)
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-NET=bench-net DB=bench-db APP=bench-app
+NET=bench-net DB=bench-db APP=bench-app CLIENT=bench-client
 # 측정 이미지는 태그@인덱스(멀티 아키텍처 목록) 다이제스트로 고정한다. 판은 --platform 이 목록에서 고른다.
 # 확인·갱신: docker buildx imagetools inspect <태그> 의 첫 Digest 줄(docs/measure-lightsail.md)
 DB_IMAGE=postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
 JRE_IMAGE=eclipse-temurin:25-jre@sha256:4ed132f6832e9804b123e89a849a7b4502756ae64a4ee08ebab939d9d5d0a9fa
 HTTPD=httpd:2.4-alpine@sha256:32bd0639bcc4917ef1fd9363a1d9dd2dd9c498565118b062a10d51e43a5c3a24  # ab·wget 용
+JDK_IMAGE=eclipse-temurin:25-jdk@sha256:ce2ef9d2d67a68de5e196d4de9d743327c44a10b57fe02ec39f572c652cacfd3  # M7 입력 사진 생성
 
 hf() { echo "하네스 실패: $*" >&2; exit 2; }
 cleanup() {
-	docker rm -f "$APP" "$DB" >/dev/null 2>&1; docker network rm "$NET" >/dev/null 2>&1
+	docker rm -f "$APP" "$DB" "$CLIENT" >/dev/null 2>&1; docker network rm "$NET" >/dev/null 2>&1
 	[ -n "${CORE_DIR:-}" ] && rm -rf "$CORE_DIR"
 	return 0
 }
@@ -160,7 +236,7 @@ check_platform() {
 	local i
 	platform_ok "$(docker version -f '{{.Server.Os}}/{{.Server.Arch}}' 2>/dev/null)" "$PLATFORM" \
 		|| hf "PLATFORM($PLATFORM)이 Docker 서버와 다르다 — 에뮬레이션 값은 남기지 않는다"
-	for i in "$DB_IMAGE" "$JRE_IMAGE" "$HTTPD"; do
+	for i in "$DB_IMAGE" "$JRE_IMAGE" "$HTTPD" "$JDK_IMAGE"; do
 		docker pull -q --platform "$PLATFORM" "$i" >/dev/null || hf "$i 를 받지 못했다"
 		platform_ok "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$i" 2>/dev/null)" "$PLATFORM" \
 			|| hf "$i 가 $PLATFORM 이 아니다"
@@ -185,11 +261,138 @@ run_ab() {
 # peak_of <컨테이너> <표본 파일>...: 표본 중 최댓값(MiB), 없으면 "재지 못함"
 peak_of() { local n=$1; shift; cat "$@" | grep "^$n " | sed "s/^$n //" | max_mib || echo "재지 못함"; }
 
+# --- M7 실행부. 보내는 쪽은 장수 컨테이너 bench-client(httpd 이미지의 busybox wget·ab). 쿠키·토큰은 -e 로 넘기고 결과 폴더에 쓰지 않는다.
+# wget -S 의 응답 머리(stderr)에서 마지막 상태 코드. 연결 실패면 빈 값
+WGET_STATUS='sed -n "s/^  HTTP\/[0-9.]* \([0-9]*\).*/\1/p" | tail -n 1'
+
+# client_token [SESSION]: GET /api/health 가 심는 XSRF-TOKEN 값(없으면 빈 값)
+client_token() {
+	docker exec -e S="$1" "$CLIENT" sh -c 'if [ -n "$S" ]; then c="Cookie: SESSION=$S"; else c="X-None: x"; fi
+		wget -S -T 10 -O /dev/null --header "$c" http://bench-app:8080/api/health 2>&1 \
+			| sed -n "s/^  Set-Cookie: XSRF-TOKEN=\([^;]*\).*/\1/p" | grep . | tail -n 1'
+}
+
+# client_login <XSRF>: "<상태> <SESSION 값>"
+client_login() {
+	docker exec -e X="$1" -e P="$WGET_STATUS" "$CLIENT" sh -c 'h=$(wget -S -T 30 -O /dev/null \
+		--header "Content-Type: application/json" --header "Cookie: XSRF-TOKEN=$X" --header "X-XSRF-TOKEN: $X" \
+		--post-data "{\"email\":\"measure@ondolith.test\",\"password\":\"measure-only-0000\"}" \
+		http://bench-app:8080/api/auth/login 2>&1)
+		echo "$(echo "$h" | eval "$P") $(echo "$h" | sed -n "s/^  Set-Cookie: SESSION=\([^;]*\).*/\1/p" | grep . | tail -n 1)"'
+}
+
+client_health() { docker exec -e P="$WGET_STATUS" "$CLIENT" sh -c 'wget -S -T 10 -O /dev/null http://bench-app:8080/api/health 2>&1 | eval "$P"'; }
+
+# photo_one <이름> <SESSION> <XSRF>: 한 장을 보내며 앱·DB 표본을 뜨고 "이름 상태 폭 높이 초" 를 낸다.
+# 상태가 없으면(연결 실패) "-". 크기는 201 일 때 media 행에서 읽고, 못 읽거나 201 이 아니면 "-".
+# 보내기는 wget 이 아니라 ab 다 — busybox wget 의 --post-file 은 첫 NUL 바이트에서 본문을 자른다(탐침: 5바이트 → Content-Length 2).
+# ab -v 4 는 응답 상태 줄·머리·본문을 낸다(「Response code =」 줄은 2xx 일 때만이라 상태 줄에서 읽는다). 초는 /proc/uptime(busybox date 에 %N 이 없다).
+photo_one() {
+	local fmt st sec id wh="" w h pid tmp="$CORE_DIR/send.txt"
+	read -r fmt _ <<<"$(photo_spec "$1")"
+	docker exec -e F="/photos/$1.${fmt/jpeg/jpg}" -e T="image/$fmt" -e S="$2" -e X="$3" "$CLIENT" sh -c '
+		read a _ </proc/uptime
+		ab -n 1 -c 1 -s 120 -v 4 -p "$F" -T "$T" -H "Cookie: SESSION=$S; XSRF-TOKEN=$X" -H "X-XSRF-TOKEN: $X" \
+			http://bench-app:8080/api/admin/pages/media >/tmp/out 2>&1
+		read b _ </proc/uptime
+		st=$(sed -n "s/^HTTP\/1\.[01] \([0-9][0-9][0-9]\).*/\1/p" /tmp/out | head -n 1)
+		id=$(sed -n "s/.*\"id\":\"\([0-9a-f-]\{36\}\)\".*/\1/p" /tmp/out | head -n 1)
+		rm -f /tmp/out
+		echo "${st:--} $(awk -v a="$a" -v b="$b" "BEGIN { printf \"%.2f\", b - a }") $id"' \
+		>"$tmp" 2>/dev/null &
+	pid=$!
+	while kill -0 "$pid" 2>/dev/null; do
+		docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' "$APP" "$DB" >>"$OUT/samples-photos.txt" 2>/dev/null || sleep 1
+	done
+	wait "$pid"
+	read -r st sec id <"$tmp"
+	case $st:$id in
+		201:????????-????-????-????-????????????)
+			wh=$(docker exec "$DB" psql -h 127.0.0.1 -U m -d m -At -c "SELECT width || ' ' || height FROM media WHERE id = '$id'" 2>/dev/null) ;;
+	esac
+	read -r w h <<<"$wh"
+	echo "$1 ${st:--} ${w:--} ${h:--} ${sec:--}"
+}
+
+# photo_run <회차> <기동s> <유휴 상태> <앱유휴> <DB유휴>: M7 의 7·8단계(스펙 11.1 의 2~5). summary.txt 를 쓰고 PASS 가 아니면 1.
+photo_run() {
+	local hash free x st sess n r w h args="" after oom health cg_raw cg peak verdict diag=아니오
+	# 관리자 한 명. 비밀번호는 누가 봐도 가짜인 상수, DB 는 일회용
+	hash=$(docker run --rm --platform "$PLATFORM" "$HTTPD" htpasswd -nbBC 10 x measure-only-0000) || hf "BCrypt 해시"
+	hash=${hash#x:}
+	case $hash in '$2y$10$'*) ;; *) hf "BCrypt 해시 꼴이 다르다" ;; esac
+	docker exec "$DB" psql -h 127.0.0.1 -U m -d m -v ON_ERROR_STOP=1 -q \
+		-c "INSERT INTO users (email, password_hash) VALUES ('measure@ondolith.test', '$hash')" \
+		-c "INSERT INTO user_roles (user_id, role_id) SELECT u.id, r.id FROM users u, roles r WHERE u.email = 'measure@ondolith.test' AND r.key = 'admin'" \
+		|| hf "관리자 넣기"
+	docker run -d --platform "$PLATFORM" --name "$CLIENT" --network "$NET" -v "$CORE_DIR/photos":/photos:ro "$HTTPD" sleep 3600 >/dev/null \
+		|| hf "보내는 쪽 컨테이너 시작"
+	# 남은 디스크가 min-free(1 GiB) 밑이면 사진이 모두 503 이다 — 7.2 가 아니라 환경 결함이라 여기서 멈춘다
+	free=$(docker exec "$APP" df -Pk /tmp 2>/dev/null | awk 'NR == 2 { print $4 }')
+	case $free in '' | *[!0-9]*) hf "앱 컨테이너 /tmp 여유를 읽지 못했다" ;; esac
+	[ "$free" -ge 1048576 ] || hf "앱 컨테이너 /tmp 여유 ${free}KiB 가 1 GiB 미만 — 사진이 503 이 된다"
+	# 로그인: 토큰 → 로그인(204 + SESSION) → 로그인하면 토큰이 바뀌므로 한 번 더
+	x=$(client_token "")
+	[ -n "$x" ] || hf "XSRF-TOKEN 을 받지 못했다"
+	read -r st sess <<<"$(client_login "$x")"
+	{ [ "$st" = 204 ] && [ -n "$sess" ]; } || hf "로그인 실패(상태 ${st:-없음})"
+	x=$(client_token "$sess")
+	[ -n "$x" ] || hf "로그인 뒤 XSRF-TOKEN 을 받지 못했다"
+	log "앱 /tmp 여유 $((free / 1024)) MiB, 로그인 204"
+
+	: >"$OUT/samples-photos.txt"
+	# 진단: w11j 는 필요량이 늘 최대 힙의 4/5 를 넘어 System.gc() 를 부른다 — 그 Full GC 로 유휴 힙을 읽는다(스펙 11.5)
+	if [ "${M7_DIAG:-}" = 1 ]; then
+		diag=예
+		photo_one w11j "$sess" "$x" | tee "$OUT/gc-probe.txt" | tee -a "$OUT/run.log"
+	fi
+	: >"$OUT/photos-result.txt"
+	for n in $PHOTOS; do
+		r=$(photo_one "$n" "$sess" "$x")
+		echo "$r" >>"$OUT/photos-result.txt"
+		log "사진 $r"
+		read -r _ st w h _ <<<"$r"
+		if [ "$w" = - ] || [ "$h" = - ]; then r=-; else r="${w}x$h"; fi
+		args="$args $n=${st#-}:$r"
+	done
+
+	# 뒤: 생사, OOM, health, cgroup 최고(커널 기록)
+	after=$(state "$APP")
+	oom=$(docker logs "$APP" 2>&1 | grep -c OutOfMemoryError); oom=${oom:-0}
+	health=$(client_health)
+	cg_raw=$(docker exec "$APP" cat /sys/fs/cgroup/memory.peak 2>&1)
+	cg=$(bytes_to_mib "$cg_raw") || cg="읽지 못함"
+	peak=$(peak_of "$APP" "$OUT/samples-photos.txt")
+	log "사진 뒤 상태: $after | OOM ${oom}건 | health ${health:-없음} | cgroup 최고 [$cg]"
+	docker logs "$APP" 2>&1 | redact | tail -n 40 >"$OUT/app-log-tail.txt"
+	docker logs "$APP" 2>&1 | grep -E 'JPEG 리더:|사진 거부' | redact >"$OUT/photo-log.txt"
+	[ "$diag" = 예 ] && docker logs "$APP" 2>&1 | grep 'Pause Full' >"$OUT/gc-full.txt"
+
+	# shellcheck disable=SC2086
+	verdict=$(photo_judge "$after" "$oom" "$health" $args)
+	# 유휴 값을 숫자로 못 읽거나 유휴 때 이상이면 통과로 두지 않는다(7절 6번 항목)
+	if [ "$4" = "재지 못함" ] || [ "$5" = "재지 못함" ] || ! container_ok "$3"; then
+		case $verdict in PASS) verdict="FAIL: 유휴 이상($3) 또는 유휴 메모리 재지 못함" ;; *) verdict="$verdict, 유휴 이상($3) 또는 유휴 메모리 재지 못함" ;; esac
+	fi
+	{
+		echo "시나리오=M7 회차=$1 판정=$verdict 진단=$diag"
+		echo "기동(s)=$2 앱유휴(MiB)=$4 DB유휴(MiB)=$5"
+		echo "앱cgroup최고(MiB)=$cg 사진중앱최고표본(MiB)=$peak"
+		echo "사진=${args# }"
+	} | tee "$OUT/summary.txt"
+	case $verdict in PASS) return 0 ;; *) return 1 ;; esac
+}
+
 measure() {
 	local id=$1 run=${2:-1} cfg DB_MEM SB APP_MEM J TIER JOPTS jar paths BOOT_PATH LOAD_LIST LOAD_ONE
+	if [ "$id" = M7 ]; then
+		m7_target_ok || hf "M7 은 TARGET=core 만"
+		# 진단 회차(계획 「다르게 정한 것」 6): gc 로그를 앱 stdout 으로
+		[ "${M7_DIAG:-}" = 1 ] && EXTRA_JOPTS="-Xlog:gc:stdout${EXTRA_JOPTS:+ $EXTRA_JOPTS}"
+	fi
 	paths=$(target_paths) || hf "TARGET 은 bench 또는 core"
 	read -r BOOT_PATH LOAD_LIST LOAD_ONE <<<"$paths"
-	cfg=$(scenario "$id") || hf "알 수 없는 시나리오: $id (S1~S7)"
+	cfg=$(scenario "$id") || hf "알 수 없는 시나리오: $id (S1~S7·M7)"
 	read -r DB_MEM SB APP_MEM J TIER <<<"$cfg"
 	JOPTS=$(jvm_opts "$J")
 	jar=$(app_jar "$ROOT")
@@ -199,6 +402,15 @@ measure() {
 	check_platform
 	rm -rf "$OUT"; mkdir -p "$OUT"
 	cleanup
+	[ "${TARGET:-bench}" != core ] || CORE_DIR=$(mktemp -d) || hf "임시 폴더"
+	# M7 입력 사진: DB·앱보다 먼저 만든다(CPU 가 겹치지 않게). 고정 씨앗이라 회차마다 같은 바이트, 커밋하지 않는다
+	if [ "$id" = M7 ]; then
+		mkdir "$CORE_DIR/photos" || hf "사진 폴더"
+		docker run --rm --platform "$PLATFORM" --cpus=2 --user "$(id -u):$(id -g)" \
+			-v "$ROOT/scripts":/s:ro -v "$CORE_DIR/photos":/out "$JDK_IMAGE" java /s/measure-photos.java /out >"$OUT/photos.txt" \
+			|| hf "입력 사진 생성"
+		photo_inputs_ok "$(cat "$OUT/photos.txt")" || hf "입력 사진이 11.2 표와 다르다(photos.txt)"
+	fi
 	log "== $id 회차 $run${LABEL:+ [$LABEL]} 대상 ${TARGET:-bench}: DB ${DB_MEM}/sb=${SB}, 앱 ${APP_MEM}, JVM ${J}${JOPTS:+ ($JOPTS)}, 티어 ${TIER}MB, jar $(basename "$jar")"
 
 	# 1. 네트워크와 DB. 준비는 TCP(-h 127.0.0.1)로 본다: 초기화 중 임시 서버는 소켓만 연다.
@@ -210,7 +422,6 @@ measure() {
 	# 2·3. 스키마·데이터와 앱. JOPTS 는 단어 분리가 필요해 따옴표를 쓰지 않는다.
 	if [ "${TARGET:-bench}" = core ]; then
 		# 코어는 빈 DB 에 스스로 마이그레이션한다. DB 접속값은 설정 파일에서만 온다(환경변수를 주지 않는다).
-		CORE_DIR=$(mktemp -d) || hf "임시 폴더"
 		core_config "$DB" "$(openssl rand -base64 32)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$CORE_DIR/ondolith-j.properties" \
 			|| hf "코어 설정 파일"
 		# shellcheck disable=SC2086
@@ -268,6 +479,8 @@ measure() {
 	app_idle=$(parse_mib "$app_raw") || app_idle="재지 못함"
 	db_idle=$(parse_mib "$db_raw") || db_idle="재지 못함"
 
+	if [ "$id" = M7 ]; then photo_run "$run" "$startup" "$idle_state" "$app_idle" "$db_idle"; return; fi
+
 	# 7. 부하: 목록·단건 차례로
 	run_ab list "http://$APP:8080$LOAD_LIST"
 	run_ab one "http://$APP:8080$LOAD_ONE"
@@ -322,7 +535,7 @@ main() {
 				echo "PLATFORM: $PLATFORM"
 				echo "docker server os/arch: $(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')"
 				echo "docker server version: $(docker version --format '{{.Server.Version}}')"
-				for i in "$DB_IMAGE" "$JRE_IMAGE" "$HTTPD"; do
+				for i in "$DB_IMAGE" "$JRE_IMAGE" "$HTTPD" "$JDK_IMAGE"; do
 					echo "image: $i -> $(docker image inspect -f '{{.Os}}/{{.Architecture}} {{index .RepoDigests 0}}' "$i")"
 				done
 				echo "--- $JRE_IMAGE"
@@ -331,8 +544,8 @@ main() {
 				docker run --rm --platform "$PLATFORM" "$DB_IMAGE" postgres --version 2>&1
 			} | tee "$ROOT/results/env.txt" ;;
 		clean) cleanup; docker volume rm bench-gradle >/dev/null 2>&1; echo "정리 완료" ;;
-		S[0-9]*) measure "$@" ;;
-		*) echo "사용: $0 <S1..S7> [회차] | env | clean" >&2; exit 2 ;;
+		S[0-9]* | M7) measure "$@" ;;
+		*) echo "사용: $0 <S1..S7|M7> [회차] | env | clean" >&2; exit 2 ;;
 	esac
 }
 
