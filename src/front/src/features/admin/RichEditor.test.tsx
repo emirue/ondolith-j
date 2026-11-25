@@ -239,6 +239,8 @@ describe("RichEditor 사진", () => {
     expect(uploads(f)[0][0].method).toBe("POST");
     expect(sent).toEqual({ type: "image/png", token: "t-1", bytes: [7, 8, 9] });
     expect(screen.queryByRole("alert")).toBeNull();
+    // 다음 사진에 같은 대체 글이 붙지 않게 넣은 뒤 칸을 비운다(최종 검토 m-1)
+    expect(screen.getByLabelText("대체 글")).toHaveValue("");
   });
 
   it("422_detail_이_알림에_413_은_고정_문구", async () => {
@@ -384,6 +386,8 @@ describe("RichEditor 사진", () => {
     await waitFor(() => expect(editor.getHTML()).toContain(`<img src="${SRC}">`));
     expect(screen.getByText("대체 글에는 < 와 > 를 쓸 수 없습니다")).toBeInTheDocument();
     expect(input).toHaveAttribute("aria-invalid", "true");
+    // 오류 문구가 가리키는 값은 비우지 않는다
+    expect(input).toHaveValue("a<b");
   });
 
   it("201_이어도_서버_꼴_주소가_아니면_넣지_않고_알림", async () => {

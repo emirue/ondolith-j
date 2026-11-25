@@ -242,6 +242,7 @@ export function RichEditor({ editor, label, labelId, error, errorId, canUpload =
           })
           .run();
         if (refocus) editor.commands.focus();
+        if (alt !== false && altInput.current) altInput.current.value = "";
       } else if (response.status === 401) {
         // useSave 의 401 과 같은 값 — 새 탭 로그인 링크, 이 탭의 글이 남는다
         setPhotoFailure({ message: "로그인이 끝났습니다", login: `/login?next=${encodeURIComponent(location.pathname + location.search)}` });
