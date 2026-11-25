@@ -33,6 +33,11 @@ class RequestSizeLimitTest {
 
 	static final String FORM = "application/x-www-form-urlencoded";
 
+	static final String MEDIA = "/api/admin/pages/media";
+
+	/** 2 MiB — 1 MiB 상한은 넘고 사진 상한(10 MiB)은 넘지 않는다. */
+	static final String LEN_2MIB = "Content-Length: 2097152";
+
 	static final JsonMapper json = JsonMapper.builder().build();
 
 	static AuthFixture f;
@@ -194,6 +199,49 @@ class RequestSizeLimitTest {
 		assertThat(names.indexOf("requestSizeLimit")).isLessThan(names.indexOf("springSessionRepositoryFilter"))
 			.isLessThan(names.indexOf("springSecurityFilterChain"))
 			.isLessThan(names.indexOf("formContentFilter"));
+	}
+
+	/** 1-C3 스펙 2.1: POST 이고 경로가 정확히 사진 경로일 때만 10 MiB. 본문은 보내지 않는다(머리만 — 연결 끊김 흔들림을 피한다). */
+	@Test
+	void 사진_경로만_10MiB_까지_받는다() throws Exception {
+		TestHttp anon = f.http();
+		// 1 MiB 를 넘어도 413 이 아니다 — CSRF 403(익명). 본문을 기다리지 않는다
+		assertThat(anon.headersOnly("POST", MEDIA, "Content-Type: image/jpeg", LEN_2MIB)).isIn(401, 403);
+		// 10 MiB + 1 은 필터가 읽기 전에 413 — 보안 헤더 넷(_413_에도_API_보안_헤더가_붙는다 와 같은 값)
+		HttpResponse<String> r = anon.send("POST", MEDIA, "image/jpeg", bytes(10_485_761), false, false);
+		tooLarge(r);
+		assertThat(r.headers().firstValue("X-Content-Type-Options")).hasValue("nosniff");
+		assertThat(r.headers().firstValue("Content-Security-Policy")).hasValue("default-src 'none'; frame-ancestors 'none'");
+		assertThat(r.headers().firstValue("X-Frame-Options")).hasValue("DENY");
+		assertThat(r.headers().firstValue("Cache-Control")).hasValue("no-cache, no-store, max-age=0, must-revalidate");
+	}
+
+	@Test
+	void 사진_경로의_변형과_다른_경로는_1MiB_그대로() throws Exception {
+		TestHttp anon = f.http();
+		assertThat(anon.headersOnly("POST", "/api/admin/pages", "Content-Type: application/json", LEN_2MIB)).isEqualTo(413);
+		// 정확히 같지 않으면 1 MiB(fail-closed). ; 와 // 는 방화벽이 400 으로 먼저 막을 수 있다 — 처리기에는 닿지 않는다
+		for (String p : List.of(MEDIA + "/", MEDIA + ";x", "/" + MEDIA, "/api/admin/pages/MEDIA", "/api/admin/pages/%6Dedia")) {
+			assertThat(anon.headersOnly("POST", p, "Content-Type: image/jpeg", LEN_2MIB)).as(p).isIn(413, 400);
+		}
+		assertThat(anon.headersOnly("GET", MEDIA, "Content-Type: image/jpeg", LEN_2MIB)).isEqualTo(413);
+	}
+
+	@Test
+	void 설치_컨텍스트의_사진_경로_2MiB_는_404_이고_본문을_읽지_않는다() throws Exception {
+		ConfigurableApplicationContext install = Launcher.startInstall(
+				Files.createTempDirectory("size").resolve("conf/ondolith-j.properties"), cfg -> {
+				}, "--server.port=0", "--server.address=127.0.0.1");
+		try {
+			TestHttp http = TestHttp.of(install);
+			http.get("/api/health");
+			String token = http.xsrf();
+			assertThat(http.headersOnly("POST", MEDIA, "Content-Type: image/jpeg", LEN_2MIB, "Cookie: XSRF-TOKEN=" + token,
+					"X-XSRF-TOKEN: " + token)).isEqualTo(404);
+		}
+		finally {
+			install.close();
+		}
 	}
 
 	@Test

@@ -1,14 +1,25 @@
 package dev.ondolithj;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.CookieManager;
 import java.net.HttpCookie;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Flow;
+import java.util.concurrent.SubmissionPublisher;
+import java.util.function.Supplier;
 import org.springframework.context.ConfigurableApplicationContext;
 
 /** 시험용 HTTP 도우미. 쿠키를 기억하고, 요청하면 XSRF-TOKEN 쿠키를 X-XSRF-TOKEN 헤더로 붙인다(프런트와 같은 방식). */
@@ -75,6 +86,39 @@ public final class TestHttp {
 		HttpRequest.BodyPublisher p = chunked
 				? HttpRequest.BodyPublishers.ofInputStream(() -> new java.io.ByteArrayInputStream(body))
 				: HttpRequest.BodyPublishers.ofByteArray(body);
+		return client.send(raw(method, path, contentType, p, csrf).build(), HttpResponse.BodyHandlers.ofString());
+	}
+
+	/**
+	 * send 의 chunked 꼴을 비동기로 — 시험이 내주는 스트림이 멈추면 요청도 그 자리에서 멈춘다(바쁨 시험). ofInputStream 은 다음 조각을
+	 * 미리 읽느라 막히면 앞 조각도 내보내지 않아서(서버가 요청을 받지 못했다), 따로 스레드가 읽은 조각마다 바로 내준다.
+	 */
+	public CompletableFuture<HttpResponse<String>> sendStream(String method, String path, String contentType,
+			Supplier<InputStream> body, boolean csrf) throws IOException, InterruptedException {
+		Flow.Publisher<ByteBuffer> chunks = subscriber -> {
+			SubmissionPublisher<ByteBuffer> p = new SubmissionPublisher<>();
+			p.subscribe(subscriber);
+			Thread.ofPlatform().daemon().start(() -> {
+				try (InputStream in = body.get()) {
+					byte[] buf = new byte[8192];
+					for (int n; (n = in.read(buf)) >= 0;) {
+						if (n > 0) {
+							p.submit(ByteBuffer.wrap(Arrays.copyOf(buf, n)));
+						}
+					}
+					p.close();
+				}
+				catch (IOException e) {
+					p.closeExceptionally(e);
+				}
+			});
+		};
+		return client.sendAsync(raw(method, path, contentType, HttpRequest.BodyPublishers.fromPublisher(chunks), csrf).build(),
+				HttpResponse.BodyHandlers.ofString());
+	}
+
+	private HttpRequest.Builder raw(String method, String path, String contentType, HttpRequest.BodyPublisher p,
+			boolean csrf) throws IOException, InterruptedException {
 		HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path)).version(HttpClient.Version.HTTP_1_1)
 			.header("Content-Type", contentType).method(method, p);
 		if (csrf) {
@@ -83,7 +127,29 @@ public final class TestHttp {
 			}
 			b.header("X-XSRF-TOKEN", xsrf());
 		}
-		return client.send(b.build(), HttpResponse.BodyHandlers.ofString());
+		return b;
+	}
+
+	/**
+	 * 원시 소켓으로 요청 줄과 머리만 보내고 본문은 한 바이트도 보내지 않는다. 5초 안에 온 응답 줄의 상태, 없으면 -1 —
+	 * 서버가 본문을 기다리면 -1 이다(1-C3 스펙 2.3). 쿠키·CSRF 는 부르는 쪽이 머리 줄로 넣는다(이 클라이언트의 쿠키를 쓰지 않는다).
+	 */
+	public int headersOnly(String method, String path, String... headerLines) throws IOException {
+		URI u = URI.create(base);
+		try (Socket s = new Socket(u.getHost(), u.getPort())) {
+			s.setSoTimeout(5000);
+			StringBuilder req = new StringBuilder(method + " " + path + " HTTP/1.1\r\nHost: " + u.getAuthority() + "\r\n");
+			for (String h : headerLines) {
+				req.append(h).append("\r\n");
+			}
+			s.getOutputStream().write(req.append("\r\n").toString().getBytes(StandardCharsets.ISO_8859_1));
+			s.getOutputStream().flush();
+			String line = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.ISO_8859_1)).readLine();
+			return line == null ? -1 : Integer.parseInt(line.split(" ")[1]);
+		}
+		catch (SocketTimeoutException e) {
+			return -1;
+		}
 	}
 
 	/** 이름이 같은 쿠키 값. 없으면 null. */
