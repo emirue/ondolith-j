@@ -178,7 +178,9 @@ class PhotoTest {
 	void 두_값이_모두_모자라면_MEMORY_공급자_두_번_숫자를_싣는다() throws IOException {
 		var av = new Seq(10, 20);
 		var r = run(brokenPng(2000, 1500), "image/png", av);
-		assertThat(r).isEqualTo(new Photo.Bad(MEMORY, Photo.need(2000L * 1500, 4, 1920L * 1440, 1, 0), 10, 20));
+		// PNG 는 원본 폭 줄 셋을 더한다(m-3)
+		assertThat(r)
+			.isEqualTo(new Photo.Bad(MEMORY, Photo.need(2000L * 1500, 4, 1920L * 1440, 1, 3L * 2000 * 4), 10, 20));
 		assertThat(av.calls).isEqualTo(2);
 	}
 
@@ -278,10 +280,25 @@ class PhotoTest {
 			for (int x = 0; x < 400; x++)
 				r.setPixel(x, y, px);
 		byte[] in = encode(new BufferedImage(cm, r, false, null), "png");
-		long as4 = Photo.need(120_000, 4, 120_000, 1, 0) * 5 / 4;
-		long as8 = Photo.need(120_000, 8, 120_000, 1, 0) * 5 / 4;
+		// 줄 버퍼(m-3)도 화소당 바이트로 센다 — 원본 폭 400 × 3 줄
+		long as4 = Photo.need(120_000, 4, 120_000, 1, 3L * 400 * 4) * 5 / 4;
+		long as8 = Photo.need(120_000, 8, 120_000, 1, 3L * 400 * 8) * 5 / 4;
 		assertThat(run(in, "image/png", () -> as4)).extracting(x -> ((Photo.Bad) x).reason()).isEqualTo(MEMORY);
 		assertThat(run(in, "image/png", () -> as8)).isInstanceOf(Photo.Ok.class);
+	}
+
+	@Test
+	void 아주_넓은_PNG_는_원본_줄_버퍼를_세어_디코드_전에_MEMORY() throws IOException {
+		// 4,000,000×10 16비트 RGBA 는 화소 상한 안이다. JDK PNG 리더(decodePass)는 원본 폭 줄 셋(curr·prior·1줄 래스터)을 힙에
+		// 잡는다 — 3 × 4,000,000 × 8 = 96 MB. s=2083 이라 펼칠 크기는 1921×1, 결과 1920×1
+		byte[] in = brokenPng(4_000_000, 10, 16);
+		long need = Photo.need(1921, 8, 1920, 1, 3L * 4_000_000 * 8);
+		assertThat(need % 4).isZero();
+		long edge = need * 5 / 4;
+		assertThat(run(in, "image/png", new Seq(edge - 1, edge - 1)))
+			.isEqualTo(new Photo.Bad(MEMORY, need, edge - 1, edge - 1));
+		// 넉넉하면 디코드해서 IDAT 가 깨진 것을 본다
+		assertThat(run(in, "image/png", new Seq(edge))).isEqualTo(bad(UNREADABLE));
 	}
 
 	@Test
@@ -582,7 +599,12 @@ class PhotoTest {
 
 	/** IHDR 은 맞고 IDAT 은 zlib 이 아닌 8비트 RGBA PNG. */
 	static byte[] brokenPng(int w, int h) {
-		byte[] ihdr = ByteBuffer.allocate(13).putInt(w).putInt(h).put(new byte[] { 8, 6, 0, 0, 0 }).array();
+		return brokenPng(w, h, 8);
+	}
+
+	/** 같은 꼴, 표본 bits 비트 RGBA. */
+	static byte[] brokenPng(int w, int h, int bits) {
+		byte[] ihdr = ByteBuffer.allocate(13).putInt(w).putInt(h).put(new byte[] { (byte) bits, 6, 0, 0, 0 }).array();
 		byte[] junk = new byte[100];
 		new Random(3).nextBytes(junk);
 		return concat(new byte[] { (byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' }, chunk("IHDR", ihdr),

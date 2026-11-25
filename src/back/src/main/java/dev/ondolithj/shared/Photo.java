@@ -121,8 +121,11 @@ public final class Photo {
 			int bits = 0;
 			for (int i = 0; i < type.getNumBands(); i++)
 				bits += type.getBitsPerBand(i);
-			long need = need((long) dw * dh, Math.max(1, Math.ceilDiv(bits, 8)), (long) rw * rh,
-					jpeg ? jpegCopies(reader) : 1, jpeg ? scan.coefficients() : 0);
+			int bpp = Math.max(1, Math.ceilDiv(bits, 8));
+			// 디코더가 원본 크기로 잡는 것: JPEG 는 계수 버퍼(힙 밖), PNG 는 JDK 리더 decodePass 의 원본 폭 줄 셋(curr·prior·1줄
+			// 래스터 — 최종 검토 m-3)
+			long need = need((long) dw * dh, bpp, (long) rw * rh, jpeg ? jpegCopies(reader) : 1,
+					jpeg ? scan.coefficients() : 3L * w * bpp);
 			long before = available.getAsLong();
 			if (need * 5 > before * 4) {
 				System.gc();
