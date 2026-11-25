@@ -366,6 +366,32 @@ describe("RichEditor 사진", () => {
     expect(editor.getHTML()).toContain("가나다라");
   });
 
+  it("올리는_동안_대체_글에_꺾쇠를_쓰면_alt_없이_들어가고_칸_오류", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    mockApi(async () => {
+      await gate;
+      return created();
+    });
+    const { user, editor } = setup(undefined, { canUpload: true });
+    await user.upload(fileInput(), png());
+    await screen.findByRole("button", { name: "올리는 중…" });
+    const input = screen.getByLabelText("대체 글");
+    await user.type(input, "a<b");
+    await act(async () => release());
+    await waitFor(() => expect(editor.getHTML()).toContain(`<img src="${SRC}">`));
+    expect(screen.getByText("대체 글에는 < 와 > 를 쓸 수 없습니다")).toBeInTheDocument();
+    expect(input).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("201_이어도_서버_꼴_주소가_아니면_넣지_않고_알림", async () => {
+    mockApi(() => json(201, { id: U, url: "https://evil.example/x.png" }));
+    const { user, editor } = setup(undefined, { canUpload: true });
+    await user.upload(fileInput(), png());
+    expect(await screen.findByRole("alert")).toHaveTextContent("사진을 올리지 못했습니다. 다시 시도하세요");
+    expect(editor.getHTML()).not.toContain("<img");
+  });
+
   it("네트워크_실패면_알림이_뜨고_단추가_다시_풀린다", async () => {
     mockApi(() => {
       throw new TypeError("Failed to fetch");
