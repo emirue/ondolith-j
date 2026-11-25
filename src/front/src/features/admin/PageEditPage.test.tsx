@@ -177,14 +177,15 @@ describe("오류", () => {
 
 describe("발행", () => {
   it("발행_미리보기는_지금_폼에_실린_응답의_본문이다", async () => {
-    // 편집기는 img 를 버린다 — 미리보기가 편집기 출력이 아니라 응답의 body_html 이어야 img 가 보인다
+    // 편집기는 문단 안 사진을 문단 밖으로 뺀다(블록 노드, 1-C3 editor.json E11) — 미리보기가 편집기 출력이 아니라
+    // 응답의 body_html 이어야 문단 안 img 가 보인다
     renderEdit({ initial: page({ body_html: `<p>본문</p><p>${IMG}</p>` }) });
-    await waitFor(() => expect(area()?.editor.getHTML()).toBe("<p>본문</p><p></p>"));
+    await waitFor(() => expect(area()?.editor.getHTML()).toBe(`<p>본문</p><p></p>${IMG}`));
     const u = userEvent.setup();
     await u.click(publishButton());
     const preview = within(screen.getByRole("alertdialog", { name: "발행할까요?" })).getByLabelText("발행할 본문");
     expect(preview).toHaveTextContent("본문");
-    expect(preview.querySelector(`img[src="/api/media/${U}"]`)).not.toBeNull();
+    expect(preview.querySelector(`p > img[src="/api/media/${U}"]`)).not.toBeNull();
   });
 
   it("dirty_면_발행이_aria_disabled_이고_안내를_읽는다", async () => {

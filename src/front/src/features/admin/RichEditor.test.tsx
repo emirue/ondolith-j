@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { linkHref } from "@/shared/lib/linkHref";
 import { RichHtml } from "@/shared/ui/RichHtml";
-import { EDITOR_TAGS, editorInvariant, editorRows, links, vectors } from "@/test-vectors";
+import { ALLOWED_TAGS, editorInvariant, editorRows, links, vectors } from "@/test-vectors";
 import { EXTENSIONS, RichEditor, useRichEditor } from "./RichEditor";
 
 // jsdom 의 Range 에는 레이아웃 API 가 없다. focus 명령의 scrollIntoView 가 prosemirror-view coordsAtPos 로 부른다
@@ -112,7 +112,7 @@ describe("RichEditor", () => {
   // ---- 편집기 ↔ 서버 짝(스펙 5절). 백엔드 RichTextTest 가 같은 editor.json 의 editor 열을 clean 한다 ----
 
   it("editor_json_의_모든_줄에서_편집기_출력이_editor_와_같다", () => {
-    expect(editorRows).toHaveLength(13);
+    expect(editorRows).toHaveLength(22);
     const diff = editorRows.filter((r) => load(r.input) !== r.editor).map((r) => `${r.id}: ${load(r.input)}`);
     expect(diff).toEqual([]);
   });
@@ -143,9 +143,26 @@ describe("RichEditor", () => {
     const bad = vectors.flatMap((v) => {
       const body = new DOMParser().parseFromString(load(v.input), "text/html").body;
       const hrefs = [...body.querySelectorAll("[href]")].map((a) => a.getAttribute("href")!);
-      return [...editorInvariant(body, EDITOR_TAGS), ...hrefs.filter((h) => linkHref(h) === null).map((h) => `linkHref 거부 ${h}`)].map((b) => `${v.id}: ${b}`);
+      return [...editorInvariant(body, ALLOWED_TAGS), ...hrefs.filter((h) => linkHref(h) === null).map((h) => `linkHref 거부 ${h}`)].map((b) => `${v.id}: ${b}`);
     });
     expect(bad).toEqual([]);
+  });
+
+  it("붙은_DOM_의_사진에_style_속성이_없다", () => {
+    // CSP style-src-attr 'none'(1-C2 m-6)은 붙은 DOM 을 본다. 브라우저 판정은 E2E
+    setup('<img src="/api/media/00000000-0000-4000-8000-000000000001" alt="a" style="color:red" width="1">');
+    const img = document.querySelector(".ProseMirror img");
+    expect(img).not.toBeNull();
+    expect(img!.hasAttribute("style")).toBe(false);
+  });
+
+  it("마크다운_사진_입력_규칙이_없다", () => {
+    // 친 글자로 아무 주소의 사진이 생기지 않게(1-C3 스펙 8.1). 끝 글자 ")" 를 입력 규칙 처리기에 넘긴다
+    const editor = new Editor({ extensions: EXTENSIONS, content: "<p>![a](https://evil.example/x.png</p>" });
+    const end = editor.state.doc.content.size - 1;
+    editor.view.someProp("handleTextInput", (f) => f(editor.view, end, end, ")", () => editor.state.tr.insertText(")", end)));
+    expect(editor.getHTML()).not.toContain("<img");
+    editor.destroy();
   });
 
   it("끝이_목록인_문서에_트랜잭션을_내도_빈_문단이_붙지_않는다", () => {

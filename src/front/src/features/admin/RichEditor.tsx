@@ -1,3 +1,4 @@
+import { Image } from "@tiptap/extension-image";
 import { Link } from "@tiptap/extension-link";
 import { OrderedList } from "@tiptap/extension-list";
 import { EditorContent, useEditor, useEditorState, type Attributes, type Editor, type Extensions } from "@tiptap/react";
@@ -7,6 +8,34 @@ import { linkHref } from "@/shared/lib/linkHref";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
+
+// 서버 RichText.MEDIA 와 같다(전체 일치, 플래그 없음)
+const MEDIA = /^\/api\/media\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// 사진(1-C3 스펙 8.1). 서버 꼴 주소만 노드가 된다 — 붙여넣은 외부 주소 사진이 관리자 브라우저에서 요청되지 않게
+const MediaImage = Image.extend({
+  // 속성을 src·alt 둘로. < 나 > 가 든 alt 는 서버가 지우므로 읽을 때 버린다(계획 「다르게 정한 것」 9)
+  addAttributes() {
+    return {
+      src: (this.parent?.() as Attributes).src,
+      alt: {
+        ...(this.parent?.() as Attributes).alt,
+        parseHTML: (el: HTMLElement) => {
+          const v = el.getAttribute("alt");
+          return v !== null && /[<>]/.test(v) ? null : v;
+        },
+      },
+    };
+  },
+  // getAttrs 가 false 면 규칙 실패, null 이면 속성은 addAttributes 가 읽는다(prosemirror-model matchTag)
+  parseHTML() {
+    return [{ tag: "img[src]", getAttrs: (el: HTMLElement) => MEDIA.test(el.getAttribute("src") ?? "") && null }];
+  },
+  // 마크다운 ![a](url) 은 아무 주소의 사진을 만든다 — 사진은 단추로만 넣는다
+  addInputRules() {
+    return [];
+  },
+}).configure({ inline: false, allowBase64: false, resize: false });
 
 /**
  * 확장 = 서버 허용 목록과 같은 노드·마크·속성만(1-C2 스펙 3.1 대조표). 짝 시험이 같은 값을 가져다 쓴다.
@@ -49,6 +78,7 @@ export const EXTENSIONS: Extensions = [
       };
     },
   }),
+  MediaImage,
 ];
 
 /** 편집기를 만든다. content 는 처음 한 번만 싣는다. */

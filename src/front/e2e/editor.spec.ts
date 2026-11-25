@@ -1,5 +1,5 @@
 import type { BrowserContext, CDPSession, Locator, Page } from "@playwright/test";
-import { EDITOR_TAGS, editorInvariant, vectors } from "../src/test-vectors";
+import { ALLOWED_TAGS, editorInvariant, vectors } from "../src/test-vectors";
 import { ADMIN_EMAIL, ADMIN_PASSWORD, expect, installSite, loginAdmin, offline, test, watch, type CspViolation } from "./stack";
 
 /**
@@ -193,7 +193,7 @@ const paste = (page: Page, html: string) =>
 async function invariant(page: Page) {
   const body = await page.locator(".ProseMirror").evaluateHandle((el) =>
     new DOMParser().parseFromString((Reflect.get(el, "editor") as { getHTML(): string }).getHTML(), "text/html").body);
-  return body.evaluate(editorInvariant, EDITOR_TAGS);
+  return body.evaluate(editorInvariant, ALLOWED_TAGS);
 }
 
 type Report = { directive: string; count: number };

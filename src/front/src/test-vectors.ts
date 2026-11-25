@@ -41,13 +41,12 @@ export function frontInvariant(root: Element, tags: string[] = ALLOWED_TAGS): st
   return bad;
 }
 
-// 편집기에는 Image 확장이 없다(1-C3)
-export const EDITOR_TAGS = ALLOWED_TAGS.filter((t) => t !== "img");
-
-// 1-C2 스펙 5.2 불변식: frontInvariant 판정 + 속성은 a[href]·ol[start] 뿐, start 는 ^[0-9]{1,6}$.
+// 1-C2 스펙 5.2·1-C3 스펙 9.1 불변식: frontInvariant 판정 + 속성은 a[href]·ol[start]·img[src]·img[alt] 뿐,
+// start 는 ^[0-9]{1,6}$, src 는 서버 RichText.MEDIA 에 전체 일치, alt 에 < 와 > 가 없다.
 // E2E 가 evaluate 로 넘기므로 frontInvariant 를 부르지 않고 안에 다 둔다. linkHref 판정은 Vitest 시험이 따로 본다
 export function editorInvariant(root: Element, tags: string[]): string[] {
   const URL_OK = /^(https?:\/\/|\/(?![\/\\]))/i;
+  const MEDIA = /^\/api\/media\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   const bad: string[] = [];
   for (const el of root.querySelectorAll("*")) {
     const tag = el.tagName.toLowerCase();
@@ -57,6 +56,10 @@ export function editorInvariant(root: Element, tags: string[]): string[] {
         if (!URL_OK.test(value)) bad.push(`a href="${value}"`);
       } else if (tag === "ol" && name === "start") {
         if (!/^[0-9]{1,6}$/.test(value)) bad.push(`ol start="${value}"`);
+      } else if (tag === "img" && name === "src") {
+        if (!MEDIA.test(value)) bad.push(`img src="${value}"`);
+      } else if (tag === "img" && name === "alt") {
+        if (/[<>]/.test(value)) bad.push(`img alt="${value}"`);
       } else bad.push(`${tag} 의 ${name}`);
     }
   }

@@ -74,7 +74,7 @@ class RichTextTest {
 
 	@Test
 	void 편집기_고정_파일의_editor_는_clean_해도_같다() {
-		assertThat(EDITOR_ROWS).hasSize(13);
+		assertThat(EDITOR_ROWS).hasSize(22);
 		for (EditorRow r : EDITOR_ROWS) {
 			assertThat(RichText.clean(r.editor())).as(r.id()).isEqualTo(r.editor());
 		}
