@@ -88,6 +88,31 @@ scenario() {
 	esac
 }
 
+# swap 조건(2026-11-25 사용자 결정: 512MB 서버는 swap 1GB 전제). 티어 512 의 앱만 1024 MiB, 그 밖은 0.
+# ponytail: 실제 서버의 swap 1GB 는 DB·앱이 나눠 쓴다 — 여기선 앱에만 1g 를 주고 DB 는 swap 없음.
+#   DB 의 swap 이 결과를 가르면 두 컨테이너를 한 cgroup 부모 아래 두고 swap 합을 1g 로 묶는다.
+tier_swap_mib() { if [ "$1" = 512 ]; then echo 1024; else echo 0; fi; }
+
+# mem_flags <상한(<n>m)> <swap MiB>: --memory 와 --memory-swap(= 상한 + swap) 을 늘 함께 낸다.
+# 주지 않으면 Docker 는 상한만큼 swap 을 더 허용한다 — 숨은 조건이 되지 않게 늘 명시한다. m 단위만 받는다.
+# 부하·보조 컨테이너(ab·wget·htpasswd·사진 생성)는 --memory 가 없어 붙이지 않는다 — Docker 는 --memory 없는 --memory-swap 을 받지 않는다.
+mem_flags() {
+	local n=${1%m}
+	case $n in '' | *[!0-9]*) return 1 ;; esac
+	[ "$1" = "${n}m" ] || return 1
+	case $2 in '' | *[!0-9]*) return 1 ;; esac
+	echo "--memory=$1 --memory-swap=$((n + $2))m"
+}
+
+# swap_free_ok <meminfo> <필요 MiB>: SwapFree 를 MiB(내림)로 낸다. 줄 없음·비숫자·필요보다 적음이면 실패(사유는 stderr).
+swap_free_ok() {
+	local kb
+	kb=$(printf '%s\n' "$1" | awk '$1 == "SwapFree:" { print $2; exit }')
+	case $kb in '' | *[!0-9]*) echo "SwapFree 를 읽지 못했다: [$kb]" >&2; return 1 ;; esac
+	[ "$kb" -ge $(($2 * 1024)) ] || { echo "VM SwapFree $((kb / 1024)) MiB 가 이번 회차 swap $2 MiB 보다 적다" >&2; return 1; }
+	echo $((kb / 1024))
+}
+
 # J1 = 옵션 없음, J2 = 스레드 스택 축소 + C2 끄기(힙 밖 메모리 절감). EXTRA_JOPTS 는 뒤에 붙인다.
 jvm_opts() {
 	local o=""
@@ -379,12 +404,14 @@ photo_run() {
 		echo "기동(s)=$2 앱유휴(MiB)=$4 DB유휴(MiB)=$5"
 		echo "앱cgroup최고(MiB)=$cg 사진중앱최고표본(MiB)=$peak"
 		echo "사진=${args# }"
+		echo "swap허용(MiB)=$SWAP_MIB VMSwapFree시작(MiB)=$VM_SWAP_FREE"
 	} | tee "$OUT/summary.txt"
 	case $verdict in PASS) return 0 ;; *) return 1 ;; esac
 }
 
 measure() {
 	local id=$1 run=${2:-1} cfg DB_MEM SB APP_MEM J TIER JOPTS jar paths BOOT_PATH LOAD_LIST LOAD_ONE
+	local SWAP_MIB DB_MF APP_MF VM_SWAP_FREE meminfo
 	if [ "$id" = M7 ]; then
 		m7_target_ok || hf "M7 은 TARGET=core 만"
 		# 진단 회차(계획 「다르게 정한 것」 6): gc 로그를 앱 stdout 으로
@@ -395,13 +422,19 @@ measure() {
 	cfg=$(scenario "$id") || hf "알 수 없는 시나리오: $id (S1~S7·M7)"
 	read -r DB_MEM SB APP_MEM J TIER <<<"$cfg"
 	JOPTS=$(jvm_opts "$J")
+	SWAP_MIB=$(tier_swap_mib "$TIER")
+	DB_MF=$(mem_flags "$DB_MEM" 0) || hf "DB 상한 꼴: $DB_MEM"
+	APP_MF=$(mem_flags "$APP_MEM" "$SWAP_MIB") || hf "앱 상한 꼴: $APP_MEM"
 	jar=$(app_jar "$ROOT")
 	[ -f "$jar" ] || hf "jar 가 없다: $jar (측정 앱은 bench 의 bootJar, CLAUDE.md 참고)"
 	OUT=$(out_dir "$ROOT" "$id" "$run") || hf "LABEL 은 영숫자·-·_ 만"
 	# 입력 검사(Docker 없음) 뒤, 결과 폴더 비우기·cleanup 보다 먼저
 	check_platform
-	rm -rf "$OUT"; mkdir -p "$OUT"
+	# 시작 전 VM 의 남은 swap(Docker Desktop 은 컨테이너의 /proc/meminfo 가 VM 값). 결과 폴더를 비우기 전에 멈춘다
 	cleanup
+	meminfo=$(docker run --rm --platform "$PLATFORM" "$HTTPD" cat /proc/meminfo) || hf "VM /proc/meminfo 를 읽지 못했다"
+	VM_SWAP_FREE=$(swap_free_ok "$meminfo" "$SWAP_MIB" 2>&1) || hf "$VM_SWAP_FREE — 숨은 swap 에 기대지 않는다"
+	rm -rf "$OUT"; mkdir -p "$OUT"
 	[ "${TARGET:-bench}" != core ] || CORE_DIR=$(mktemp -d) || hf "임시 폴더"
 	# M7 입력 사진: DB·앱보다 먼저 만든다(CPU 가 겹치지 않게). 고정 씨앗이라 회차마다 같은 바이트, 커밋하지 않는다
 	if [ "$id" = M7 ]; then
@@ -411,11 +444,12 @@ measure() {
 			|| hf "입력 사진 생성"
 		photo_inputs_ok "$(cat "$OUT/photos.txt")" || hf "입력 사진이 11.2 표와 다르다(photos.txt)"
 	fi
-	log "== $id 회차 $run${LABEL:+ [$LABEL]} 대상 ${TARGET:-bench}: DB ${DB_MEM}/sb=${SB}, 앱 ${APP_MEM}, JVM ${J}${JOPTS:+ ($JOPTS)}, 티어 ${TIER}MB, jar $(basename "$jar")"
+	log "== $id 회차 $run${LABEL:+ [$LABEL]} 대상 ${TARGET:-bench}: DB ${DB_MEM}/sb=${SB}, 앱 ${APP_MEM}(swap ${SWAP_MIB} MiB, VM SwapFree ${VM_SWAP_FREE} MiB), JVM ${J}${JOPTS:+ ($JOPTS)}, 티어 ${TIER}MB, jar $(basename "$jar")"
 
 	# 1. 네트워크와 DB. 준비는 TCP(-h 127.0.0.1)로 본다: 초기화 중 임시 서버는 소켓만 연다.
 	docker network create "$NET" >/dev/null || hf "네트워크 생성"
-	docker run -d --platform "$PLATFORM" --name "$DB" --network "$NET" --cpus=1 --memory="$DB_MEM" \
+	# shellcheck disable=SC2086
+	docker run -d --platform "$PLATFORM" --name "$DB" --network "$NET" --cpus=1 $DB_MF \
 		-e POSTGRES_USER=m -e POSTGRES_PASSWORD=m -e POSTGRES_DB=m \
 		"$DB_IMAGE" -c shared_buffers="$SB" >/dev/null || hf "DB 컨테이너 시작"
 	wait_for 60 docker exec "$DB" pg_isready -h 127.0.0.1 -U m || hf "DB 가 60초 안에 준비되지 않음"
@@ -425,14 +459,14 @@ measure() {
 		core_config "$DB" "$(openssl rand -base64 32)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$CORE_DIR/ondolith-j.properties" \
 			|| hf "코어 설정 파일"
 		# shellcheck disable=SC2086
-		docker run -d --platform "$PLATFORM" --name "$APP" --network "$NET" --cpus=1 --memory="$APP_MEM" \
+		docker run -d --platform "$PLATFORM" --name "$APP" --network "$NET" --cpus=1 $APP_MF \
 			-v "$jar":/app.jar:ro -v "$CORE_DIR":/conf:ro \
 			"$JRE_IMAGE" java $JOPTS -jar /app.jar --config=/conf/ondolith-j.properties >/dev/null \
 			|| hf "앱 컨테이너 시작"
 	else
 		docker exec -i "$DB" psql -h 127.0.0.1 -U m -d m -v ON_ERROR_STOP=1 -q <"$ROOT/bench/seed.sql" >/dev/null || hf "seed.sql 적용"
 		# shellcheck disable=SC2086
-		docker run -d --platform "$PLATFORM" --name "$APP" --network "$NET" --cpus=1 --memory="$APP_MEM" \
+		docker run -d --platform "$PLATFORM" --name "$APP" --network "$NET" --cpus=1 $APP_MF \
 			-e SPRING_DATASOURCE_URL="jdbc:postgresql://$DB:5432/m" \
 			-e SPRING_DATASOURCE_USERNAME=m -e SPRING_DATASOURCE_PASSWORD=m \
 			-v "$jar":/app.jar:ro \
@@ -516,6 +550,7 @@ finish() {
 		echo "기동(s)=$4 앱유휴(MiB)=$5 DB유휴(MiB)=$6 티어(MB)=$7"
 		echo "부하중앱최고표본(MiB)=$8 앱cgroup최고(MiB)=$9 부하중DB최고(MiB)=${10}"
 		echo "처리량(req/s)=${11} 요청=${12}"
+		echo "swap허용(MiB)=$SWAP_MIB VMSwapFree시작(MiB)=$VM_SWAP_FREE"
 	} | tee "$OUT/summary.txt"
 	case $3 in PASS) return 0 ;; *) return 1 ;; esac
 }

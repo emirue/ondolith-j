@@ -33,6 +33,7 @@
 | 부하 도구 | `httpd:2.4-alpine`(`measure.sh` 의 고정 참조, `--platform` 호스트) 안의 `ab` (`-n 5000 -c 20`, 목록 `/api/posts?page=3`·단건 `/api/posts/500` 차례로) |
 | 가상 스레드 / 커넥션 풀 | 끔(기본값) / HikariCP 기본값 |
 | CPU | 앱·DB 컨테이너 모두 `--cpus=1` |
+| swap (2026-11-25 부터) | `measure.sh` 가 `--memory-swap` 을 늘 명시한다(사용자 결정: 512MB 서버는 swap 1GB 전제). 티어 512 시나리오(S1~S4·S6·S7·M7)의 앱 컨테이너는 앱 상한 + 1g(예: 180m → `--memory-swap=1204m`), 그 밖(티어 1024 의 S5 앱, 모든 DB 컨테이너)은 `--memory` 와 같은 값(swap 없음). 부하·보조 컨테이너(`ab`·기동 확인·데우기·사진 보내기)는 메모리 상한이 없어 그대로다 — Docker 는 `--memory` 없는 `--memory-swap` 을 받지 않는다. 시작 전에 Docker VM 의 `SwapFree`(`/proc/meminfo`)가 이번 회차 swap(1024 MiB)보다 적으면 하네스 실패(exit 2). 회차마다 `summary.txt` 다섯째 줄에 `swap허용(MiB)`·`VMSwapFree시작(MiB)` 을 남긴다. 실제 서버의 swap 1GB 는 DB·앱이 나눠 쓰는데 여기선 앱에만 준 근사다. **이 조건 이전 결과는 swap 이 기록되지 않았다 — 2026-11-25 이후 다시 잰 결과와 비교하지 않는다.** |
 | 데이터 | `posts` 1000행 ([`bench/seed.sql`](../bench/seed.sql)) |
 
 ### 시나리오

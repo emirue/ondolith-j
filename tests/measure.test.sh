@@ -191,5 +191,82 @@ pjchk "사진 인자가 하나도 없음" 1 "사진이 모자람(main" "" 'true 
 pjchk "사유가 모두 나온다" 1 "OutOfMemoryError" "" 'true false' 2 503 $(rep main 422:-)
 case $(photo_judge 'true false' 2 503 $(rep main 422:-)) in *health\ 503*main\ 이\ 422*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: 사유가 모두 나와야 한다" ;; esac
 
+# --- swap 조건(2026-11-25 사용자 결정: 512MB 서버는 swap 1GB 전제)
+chk "티어 512 는 swap 1024 MiB" "0|1024" "$(run tier_swap_mib 512)"
+chk "티어 1024 는 swap 없음"     "0|0" "$(run tier_swap_mib 1024)"
+# mem_flags <상한> <swap MiB>: --memory 와 --memory-swap(= 상한 + swap) 을 늘 함께
+chk "180m + 1024 → 1204m" "0|--memory=180m --memory-swap=1204m" "$(run mem_flags 180m 1024)"
+chk "128m + 1024 → 1152m" "0|--memory=128m --memory-swap=1152m" "$(run mem_flags 128m 1024)"
+chk "swap 0 이면 같은 값"  "0|--memory=384m --memory-swap=384m" "$(run mem_flags 384m 0)"
+chk "S5 앱 512m 은 swap 없음" "0|--memory=512m --memory-swap=512m" "$(run mem_flags 512m "$(tier_swap_mib 1024)")"
+for v in 1g 180 '' abc 180M m 1.5m; do chk "상한 [$v] 는 거부" "1|" "$(run mem_flags "$v" 0)"; done
+chk "swap 이 숫자가 아니면 거부" "1|" "$(run mem_flags 180m x)"
+chk "swap 빈 값은 거부" "1|" "$(run mem_flags 180m '')"
+# 배선: 날것의 --memory= 는 mem_flags 안 한 곳뿐, DB 한 곳·앱 두 곳(코어·측정 앱)이 그 값을 쓴다
+chk "--memory= 는 mem_flags 안에만" "1" "$(grep -c -- '--memory=' measure.sh)"
+chk "DB 는 DB_MF" "1" "$(grep -c 'docker run .*--cpus=1 \$DB_MF' measure.sh)"
+chk "앱 둘은 APP_MF" "2" "$(grep -c 'docker run .*--cpus=1 \$APP_MF' measure.sh)"
+
+# swap_free_ok <meminfo> <필요 MiB>: 시작 때 VM SwapFree(MiB) 를 내고, 줄 없음·비숫자·부족이면 실패
+MI=$'MemTotal:        8000000 kB\nSwapTotal:       2097148 kB\nSwapFree:        1126400 kB\nZswap:  0 kB'
+chk "넉넉하면 MiB 를 낸다" "0|1100" "$(run swap_free_ok "$MI" 1024)"
+chk "정확히 같으면 통과" "0|1024" "$(run swap_free_ok "${MI/1126400/1048576}" 1024)"
+chk "1 MiB 모자라면 실패" "1|" "$(run swap_free_ok "${MI/1126400/1047552}" 1024)"
+chk "1 KiB 모자라도 실패" "1|" "$(run swap_free_ok "${MI/1126400/1048575}" 1024)"
+chk "SwapFree 줄 없음은 실패" "1|" "$(run swap_free_ok "$(grep -v '^SwapFree' <<<"$MI")" 0)"
+chk "비숫자는 실패" "1|" "$(run swap_free_ok "${MI/1126400/abc}" 0)"
+chk "빈 값은 실패" "1|" "$(run swap_free_ok "${MI/1126400 kB/}" 0)"
+chk "빈 입력은 실패" "1|" "$(run swap_free_ok '' 0)"
+chk "필요 0 이면 SwapFree 0 도 통과" "0|0" "$(run swap_free_ok "${MI/1126400/0}" 0)"
+chk "부족 사유는 stderr 에" "1" "$(swap_free_ok "${MI/1126400/1000}" 1024 2>&1 >/dev/null | grep -c 1024)"
+chk "비숫자 사유는 읽지 못함" "1" "$(swap_free_ok "${MI/1126400/abc}" 0 2>&1 >/dev/null | grep -c '읽지 못했다')"
+# measure 가 실제로 막는지: 부족하면 결과 폴더를 지우기 전에 exit 2(docker 는 가짜, 진짜로 새지 않는다)
+T=$(mktemp -d); mkdir -p "$T/results/S6-1"; : >"$T/results/S6-1/keep"; : >"$T/p.jar"
+fake_docker() {
+	case $1 in
+		version | image) echo linux/arm64 ;;
+		pull) ;;
+		run) case " $* " in *" cat /proc/meminfo "*) printf 'SwapTotal: 1024000 kB\nSwapFree: 1023000 kB\n' ;; *) echo "docker 호출됨: $*" >&2; return 1 ;; esac ;;
+		*) echo "docker 호출됨: $*" >&2; return 1 ;;
+	esac
+}
+o=$(export JAR=$T/p.jar PLATFORM=linux/arm64; ROOT=$T; docker() { fake_docker "$@"; }; measure S6 1 2>&1 >/dev/null); c=$?
+chk "SwapFree 부족은 하네스 실패(exit 2)" "2" "$c"
+case $o in "하네스 실패: "*SwapFree*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: SwapFree 부족 사유 ($o)" ;; esac
+chk "옛 결과 폴더는 그대로" "yes" "$([ -f "$T/results/S6-1/keep" ] && echo yes)"
+# 실제로 넘기는 인자: SwapFree 가 넉넉하면 DB·앱 docker run 에 --memory-swap 이 붙는다(기동 확인에서 끊고 finish 로 끝난다)
+mkdir -p "$T/bench"; : >"$T/bench/seed.sql"
+args_of() { # args_of <시나리오>: 이 회차의 DB·앱 docker run -d 인자 중 메모리 칸, 그리고 summary 다섯째 줄
+	: >"$T/args"
+	( export JAR=$T/p.jar PLATFORM=linux/arm64; ROOT=$T
+	docker() {
+		case $1 in
+			version | image) echo linux/arm64 ;;
+			pull | rm | network | exec | logs | inspect) ;;
+			run) case " $* " in
+				*" cat /proc/meminfo "*) printf 'SwapFree: 1126400 kB\n' ;;
+				*" -d "*) echo "$*" | grep -o -- '--name [^ ]*\|--memory[^ ]*' | tr '\n' ' ' >>"$T/args"; echo >>"$T/args" ;;
+				*) return 1 ;;
+			esac ;;
+			*) echo "docker 호출됨: $*" >&2; return 1 ;;
+		esac
+	}
+	measure "$1" 1 >/dev/null 2>&1 )
+	cat "$T/args"; sed -n 5p "$T/results/$1-1/summary.txt"
+}
+chk "S6: DB swap 없음, 앱 1204m" $'--name bench-db --memory=384m --memory-swap=384m \n--name bench-app --memory=180m --memory-swap=1204m \nswap허용(MiB)=1024 VMSwapFree시작(MiB)=1100' "$(args_of S6)"
+chk "S5: 티어 1024 는 앱도 swap 없음" $'--name bench-db --memory=512m --memory-swap=512m \n--name bench-app --memory=512m --memory-swap=512m \nswap허용(MiB)=0 VMSwapFree시작(MiB)=1100' "$(args_of S5)"
+# summary 다섯째 줄: swap 허용·시작 때 VM SwapFree. 앞 네 줄은 그대로, summarize 표도 그대로
+OUT=$T/r/S6-1; mkdir -p "$OUT"
+( SWAP_MIB=1024 VM_SWAP_FREE=1100; finish S6 1 PASS 5.0 150.0 50.0 512 170.0 178.0 60.0 "300.00 / 900.00" "목록 5000/0/0 단건 5000/0/0" >/dev/null )
+# photo_run(M7) 은 Docker 호출이 많아 행동 시험 대신: summary 를 쓰는 두 곳(finish·photo_run)이 같은 줄을 낸다
+chk "summary 를 쓰는 두 곳 모두 swap 줄" "2" "$(grep -c 'echo "swap허용(MiB)=$SWAP_MIB VMSwapFree시작(MiB)=$VM_SWAP_FREE"' measure.sh)"
+chk "summary 다섯째 줄" "swap허용(MiB)=1024 VMSwapFree시작(MiB)=1100" "$(sed -n 5p "$OUT/summary.txt")"
+chk "summary 첫 줄 그대로" "시나리오=S6 회차=1 판정=PASS" "$(sed -n 1p "$OUT/summary.txt")"
+chk "summary 넷째 줄 그대로" "처리량(req/s)=300.00 / 900.00 요청=목록 5000/0/0 단건 5000/0/0" "$(sed -n 4p "$OUT/summary.txt")"
+with=$(bash scripts/summarize.sh "$T/r"); sed 5d "$OUT/summary.txt" >"$T/s4" && mv "$T/s4" "$OUT/summary.txt"
+chk "새 줄이 있어도 summarize 표가 같다" "$(bash scripts/summarize.sh "$T/r")" "$with"
+rm -rf "$T"
+
 echo "measure: 통과 $pass / 실패 $fail"
 [ "$fail" -eq 0 ]
