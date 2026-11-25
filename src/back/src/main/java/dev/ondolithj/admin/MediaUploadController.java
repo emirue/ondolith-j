@@ -172,10 +172,15 @@ class MediaUploadController {
 			return ResponseEntity.status(HttpStatus.CREATED).body(new MediaCreated(id, "/api/media/" + id));
 		}
 		finally {
-			if (tmp != null) {
-				Files.deleteIfExists(tmp);
+			// 지우기가 던져도 자리는 돌려준다 — 자리가 하나라 새면 재시작까지 모든 올리기가 503 이다
+			try {
+				if (tmp != null) {
+					Files.deleteIfExists(tmp);
+				}
 			}
-			slot.release();
+			finally {
+				slot.release();
+			}
 		}
 	}
 
