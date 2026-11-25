@@ -865,7 +865,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.title·errors.url, 없는 상위 메뉴는 errors.parent_id, 100개 상한은 errors.title */
+            /** @description 입력 오류. errors.title·errors.url·errors.sort_order(정수가 아니거나 int 밖), 없는 상위 메뉴는 errors.parent_id, 100개 상한은 errors.title */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -943,7 +943,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류(대상 조회보다 앞). errors.title·errors.url, 없는 상위 메뉴는 errors.parent_id */
+            /** @description 입력 오류(대상 조회보다 앞). errors.title·errors.url·errors.sort_order(정수가 아니거나 int 밖), 없는 상위 메뉴는 errors.parent_id */
             422: {
                 headers: {
                     [name: string]: unknown;

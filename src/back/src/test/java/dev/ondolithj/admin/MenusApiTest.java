@@ -341,6 +341,7 @@ class MenusApiTest {
 		same.put("1.0", "1");
 		same.put("1e2", "100");
 		same.put("\"-7\"", "-7");
+		same.put("\"\"", "0"); // 빈 문자열은 null 과 같이 0
 		for (Map.Entry<String, String> e : same.entrySet()) {
 			UUID id = created(op.post("/api/admin/menus",
 					"{\"title\": \"메뉴\", \"url\": \"/about\", \"sort_order\": " + e.getKey() + "}"));

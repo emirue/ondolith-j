@@ -245,9 +245,10 @@ class OpenApiFileTest {
 		assertThat(fieldNames(listMenus)).containsExactlyInAnyOrder("200", "401", "403", "429");
 		JsonNode createMenu = written.at("/paths/~1api~1admin~1menus/post/responses");
 		assertThat(fieldNames(createMenu)).containsExactlyInAnyOrder("201", "400", "401", "403", "422", "429");
-		assertThat(createMenu.at("/422/description").asString()).contains("100개 상한");
+		assertThat(createMenu.at("/422/description").asString()).contains("100개 상한").contains("errors.sort_order");
 		JsonNode updateMenu = written.at("/paths/~1api~1admin~1menus~1{id}/post/responses");
 		assertThat(fieldNames(updateMenu)).containsExactlyInAnyOrder("204", "400", "401", "403", "404", "422", "429");
+		assertThat(updateMenu.at("/422/description").asString()).contains("errors.sort_order");
 		JsonNode deleteMenu = written.at("/paths/~1api~1admin~1menus~1{id}~1delete/post/responses");
 		assertThat(fieldNames(deleteMenu)).containsExactlyInAnyOrder("204", "401", "403", "404", "429");
 		for (JsonNode r : java.util.List.of(updateMenu, deleteMenu)) {
