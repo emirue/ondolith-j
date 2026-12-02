@@ -18,7 +18,7 @@ export function SiteMenu() {
   });
   const items = menus.data?.items ?? [];
   if (items.length === 0) return null;
-  return <nav aria-label="사이트 메뉴"><Items items={items} /></nav>;
+  return <nav aria-label="사이트 메뉴" className="break-all"><Items items={items} /></nav>;
 }
 
 function Items({ items }: { items: MenuNode[] }) {
