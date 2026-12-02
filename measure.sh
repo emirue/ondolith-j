@@ -265,7 +265,7 @@ cleanup() {
 	return 0
 }
 log() { echo "$*" | tee -a "$OUT/run.log"; }
-# Docker 서버와 세 이미지가 모두 PLATFORM 이어야 한다. 에뮬레이션으로 잰 값은 남기지 않는다.
+# Docker 서버와 네 이미지가 모두 PLATFORM 이어야 한다. 에뮬레이션으로 잰 값은 남기지 않는다.
 # 서버 검사가 pull 보다 먼저다(다른 판을 받아 로컬 이미지를 덮지 않게).
 check_platform() {
 	local i
