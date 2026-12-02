@@ -325,6 +325,17 @@ class PhotoTest {
 		assertThat(run(in, "image/png", () -> as8)).isInstanceOf(Photo.Ok.class);
 	}
 
+	/** 직접 변환되지 않는 형은 띠를 int 화소(4바이트) 한 벌 더 센다(최종 검토 I-1). 줄 버퍼(디코더 항)는 원본 화소당 바이트 그대로. */
+	@ParameterizedTest
+	@CsvSource({ "1,0,1", "2,3,1", "8,4,2", "16,0,2" })
+	void 직접_그려지지_않는_형은_띠를_int_화소_한_벌_더_센다(int bits, int colorType, int bpp) throws IOException {
+		// 3801 — 3839 는 4 MiB 가 화소당 2 와 6 바이트에서 같은 줄 수 곱이 되어 변이를 가리지 못한다
+		byte[] in = zeroPng(3801, 3801, bits, colorType);
+		Photo.Result r = run(in, "image/png", new Seq(0, 0));
+		assertThat(r).isEqualTo(new Photo.Bad(MEMORY,
+				Photo.need(band(3801, 3801, bpp + 4), 1, 1920L * 1920, 3L * 3801 * bpp), 0, 0));
+	}
+
 	@Test
 	void 아주_넓은_PNG_는_원본_줄_버퍼를_세어_디코드_전에_MEMORY() throws IOException {
 		// 4,000,000×10 16비트 RGBA 는 화소 상한 안이다. JDK PNG 리더(decodePass)는 원본 폭 줄 셋(curr·prior·1줄 래스터)을 힙에
@@ -831,6 +842,30 @@ class PhotoTest {
 			.put(data)
 			.putInt((int) crc.getValue())
 			.array();
+	}
+
+	/** 0 으로 찬 PNG(작은 파일 — 줄 필터 0 만). colorType 0 회색·3 팔레트·4 회색+알파. */
+	static byte[] zeroPng(int w, int h, int bits, int colorType) {
+		int channels = colorType == 4 ? 2 : 1;
+		ByteArrayOutputStream raw = new ByteArrayOutputStream();
+		byte[] row = new byte[1 + (int) (((long) w * channels * bits + 7) / 8)];
+		Deflater d = new Deflater(9);
+		byte[] buf = new byte[65536];
+		for (int y = 0; y < h; y++) {
+			d.setInput(row);
+			while (!d.needsInput()) {
+				raw.write(buf, 0, d.deflate(buf));
+			}
+		}
+		d.finish();
+		while (!d.finished()) {
+			raw.write(buf, 0, d.deflate(buf));
+		}
+		d.end();
+		byte[] ihdr = ByteBuffer.allocate(13).putInt(w).putInt(h).put(new byte[] { (byte) bits, (byte) colorType, 0, 0, 0 }).array();
+		byte[] plte = colorType == 3 ? chunk("PLTE", new byte[3 << bits]) : new byte[0];
+		return concat(new byte[] { (byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' }, chunk("IHDR", ihdr), plte,
+				chunk("IDAT", raw.toByteArray()), chunk("IEND", new byte[0]));
 	}
 
 	static byte[] concat(byte[]... parts) {

@@ -124,7 +124,7 @@ public final class Photo {
 			// 디코더가 원본 크기로 잡는 것: JPEG 는 계수 버퍼(힙 밖), PNG 는 JDK 리더 decodePass 의 원본 폭 줄 셋(curr·prior·1줄
 			// 래스터 — 최종 검토 m-3). 계수 버퍼가 있는 JPEG 는 한 띠(전체)로 읽는다 — render 와 같은 bandRows
 			long coefficients = jpeg ? scan.coefficients() : 0;
-			long need = need((long) dw * bandRows(dw, dh, bpp, coefficients, BAND_BYTES) * bpp,
+			long need = need((long) dw * bandRows(dw, dh, g.bandBpp(), coefficients, BAND_BYTES) * g.bandBpp(),
 					jpeg ? jpegCopies(reader) : 1, (long) rw * rh, jpeg ? coefficients : 3L * w * bpp);
 			long before = available.getAsLong();
 			if (need * 5 > before * 4) {
@@ -138,8 +138,10 @@ public final class Photo {
 			write(dst, jpeg, out);
 			return new Ok(mime, dst.getWidth(), dst.getHeight(), Files.size(out));
 		}
-		catch (IOException | RuntimeException e) {
+		catch (IOException | RuntimeException | OutOfMemoryError e) {
 			// 망가진 입력에서 디코더가 IOException 밖의 런타임 예외를 내기도 한다 — 500 이 아니라 「읽을 수 없음」.
+			// ponytail: 힙 고갈(식이 모자라게 센 형)이 처리기 밖으로 나가 500 이 되지 않게 하는 방어 한 겹 — 식을 대신하지 못한다
+			// (같은 힙의 다른 요청이 함께 OOM 을 맞을 수 있다). 모자라게 센 형이 보이면 필요량 식을 고친다
 			// 클래스 이름만 남긴다 — 메시지·스택에 입력에서 온 값이 섞일 수 있다(최종 검토 m-4). 「사진 거부」 꼴이라 M7 의
 			// photo-log.txt(measure.sh 의 grep)에 함께 잡힌다
 			log.warn("사진 거부(읽기): {}", e.getClass().getName());
@@ -160,6 +162,18 @@ public final class Photo {
 
 	/** 축소 샘플링 {@code s}, 줄여 읽은 크기, 결과 크기, 화소당 바이트. */
 	private record Geo(int s, int dw, int dh, int rw, int rh, int bpp) {
+
+		/**
+		 * 띠 줄 수·필요량이 세는 화소당 바이트. Java2D 가 직접 변환하지 못하는 형(저비트 회색·팔레트·회색+알파·16비트 회색 — 화소당
+		 * 2바이트 이하)의 띠는 {@code drawImage} 가 띠 전체를 int 화소(4바이트)로 한 벌 더 만든다(최종 검토 I-1).
+		 * <p>
+		 * ponytail: 화소당 3바이트 이상은 그대로 센다(RGB·RGBA 의 한 벌 더는 여유 8 MiB 안) — 16비트 RGB 띠가 힙을 넘기는 입력이
+		 * 보이면 그 형도 +4.
+		 */
+		int bandBpp() {
+			return bpp <= 2 ? bpp + 4 : bpp;
+		}
+
 	}
 
 	private static Geo geo(ImageReader reader, int w, int h) throws IOException {
@@ -190,7 +204,7 @@ public final class Photo {
 		BufferedImage dst = new BufferedImage(o >= 5 ? rh : rw, o >= 5 ? rw : rh,
 				jpeg ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB);
 		double fy = (double) dh / rh;
-		int rowsPer = Math.max(1, (int) Math.round(bandRows(g.dw(), dh, g.bpp(), coefficients, bandBytes) / fy));
+		int rowsPer = Math.max(1, (int) Math.round(bandRows(g.dw(), dh, g.bandBpp(), coefficients, bandBytes) / fy));
 		AffineTransform base = orient(o, rw, rh);
 		ImageReadParam param = reader.getDefaultReadParam();
 		param.setSourceSubsampling(s, s, 0, 0);

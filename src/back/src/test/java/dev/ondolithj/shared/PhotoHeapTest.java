@@ -4,6 +4,7 @@ import static dev.ondolithj.shared.PhotoTest.encode;
 import static dev.ondolithj.shared.PhotoTest.iccJpeg;
 import static dev.ondolithj.shared.PhotoTest.jpeg;
 import static dev.ondolithj.shared.PhotoTest.withExif;
+import static dev.ondolithj.shared.PhotoTest.zeroPng;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.awt.image.BufferedImage;
@@ -11,10 +12,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * 띠 읽기가 작은 힙에서 실제로 이득인지 본다(스펙 4.4.6-6) — 「전체를 읽은 뒤 띠만 그리는」 변이처럼 화소는 같고 메모리만 다른 변이는
@@ -46,17 +51,36 @@ class PhotoHeapTest {
 		run(iccJpeg(4000, 3000), "edge", "OK 1920 1440");
 	}
 
-	/** 자식 JVM 을 띄워 마지막 줄(결과)이 expected 인지 본다. 실패 메시지에는 자식의 모든 출력이 붙는다. */
-	private void run(byte[] in, String held, String expected) throws IOException, InterruptedException {
+	/**
+	 * Java2D 가 직접 변환하지 못하는 형(저비트 회색·팔레트·회색+알파·16비트 회색)은 drawImage 가 띠를 int 화소로 한 벌 더 만든다
+	 * (최종 검토 I-1) — 식이 띠를 화소당 바이트로만 세면 통과한 뒤 힙이 모자란다.
+	 */
+	@ParameterizedTest
+	@CsvSource({ "1,0", "2,3", "8,4", "16,0" })
+	void 저비트_회색_PNG_도_가용량이_필요량_5_4_바로_위면_처리된다(int bits, int colorType) throws Exception {
+		run(zeroPng(3839, 3839, bits, colorType), "edge", "OK 1920 1920");
+	}
+
+	/**
+	 * 처리 중 힙이 바닥나면 {@code OutOfMemoryError} 가 처리기 밖으로 나가 500 이 되지 않고 「읽을 수 없음」이며, 리더가 정리돼 이어서
+	 * 처리된다(최종 검토 I-1 의 방어 한 겹). 붙잡는 양이 입력(4000×3000 ICC)에 모자랄 만큼 크다.
+	 */
+	@Test
+	void 힙이_바닥나면_UNREADABLE_이고_이어서_처리된다() throws Exception {
+		String all = run(iccJpeg(4000, 3000), "38000000", "OK 64 64", "again");
+		assertThat(all).as("첫 처리").contains("\nFAIL UNREADABLE\n");
+	}
+
+	/** 자식 JVM 을 띄워 마지막 줄(결과)이 expected 인지 본다. 실패 메시지에는 자식의 모든 출력이 붙고, 그 출력 전체(앞에 줄바꿈 하나)를 돌려준다. */
+	private String run(byte[] in, String held, String expected, String... more) throws IOException, InterruptedException {
 		Path input = Files.write(dir.resolve("in-" + System.nanoTime()), in, StandardOpenOption.CREATE_NEW);
 		Path output = dir.resolve("out-" + System.nanoTime());
 		Path log = dir.resolve("log-" + System.nanoTime());
-		Process p = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx64m",
-				"-Xms8m", "-XX:+UseSerialGC", "-cp", System.getProperty("java.class.path"),
-				PhotoHeapChild.class.getName(), input.toString(), output.toString(), held)
-			.redirectErrorStream(true)
-			.redirectOutput(log.toFile())
-			.start();
+		List<String> cmd = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+				"-Xmx64m", "-Xms8m", "-XX:+UseSerialGC", "-cp", System.getProperty("java.class.path"),
+				PhotoHeapChild.class.getName(), input.toString(), output.toString(), held));
+		cmd.addAll(List.of(more));
+		Process p = new ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(log.toFile()).start();
 		if (!p.waitFor(60, TimeUnit.SECONDS)) {
 			p.destroyForcibly();
 			throw new AssertionError("자식 JVM 이 60초 안에 끝나지 않았다");
@@ -65,6 +89,7 @@ class PhotoHeapTest {
 		assertThat(p.exitValue()).as("자식 종료 코드, 출력:%n%s", all).isZero();
 		String[] lines = all.strip().split("\\R");
 		assertThat(lines[lines.length - 1]).as("자식 출력:%n%s", all).isEqualTo(expected);
+		return "\n" + all;
 	}
 
 }

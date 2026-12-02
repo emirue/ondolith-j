@@ -13,7 +13,8 @@ import javax.imageio.ImageIO;
  * {@link PhotoHeapTest} 가 작은 힙으로 띄우는 자식 JVM 의 {@code main}. 인자: 입력 파일, 출력 파일, 붙잡을 바이트 또는
  * {@code edge}. 숫자면 그만큼 붙잡고 가용량 공급자로 사전 검사를 우회해(디코더만 본다) 처리한다. {@code edge} 면 가용량 공급자가
  * 처리기와 같은 {@code Runtime} 식이고, 붙잡는 양은 가용량이 필요량의 5/4 바로 위가 되게 역산한다(식이 통과시킨 직후의 힙). 마지막
- * 줄은 {@code OK 폭 높이}·{@code FAIL 이유}·{@code OOM} 중 하나다.
+ * 줄은 {@code OK 폭 높이}·{@code FAIL 이유}·{@code OOM} 중 하나다. 네 번째 인자가 있으면 붙잡은 것을 놓고 작은 JPEG 를 한 번 더
+ * 처리해 그 결과를 마지막 줄로 쓴다(처리 뒤에 리더·힙이 정리됐는지).
  */
 public final class PhotoHeapChild {
 
@@ -78,6 +79,14 @@ public final class PhotoHeapChild {
 		}
 		Reference.reachabilityFence(held);
 		System.out.println(result);
+		if (args.length > 3) {
+			held = null;
+			System.gc();
+			ByteArrayOutputStream bo = new ByteArrayOutputStream();
+			ImageIO.write(new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB), "jpg", bo);
+			Photo.Result again = Photo.process(bo.toByteArray(), "image/jpeg", () -> 1L << 40, out);
+			System.out.println(again instanceof Photo.Ok ok ? "OK " + ok.width() + " " + ok.height() : "FAIL " + again);
+		}
 	}
 
 }
