@@ -944,8 +944,9 @@ class MenusApiTest {
 	void Cache_Control_에_no_store() throws Exception {
 		insert("가", "/a", null, 0);
 		for (TestHttp http : List.of(f.http(), login("operator").http())) {
-			assertThat(pub(http).headers().firstValue("Cache-Control"))
-				.hasValueSatisfying(v -> assertThat(v).contains("no-store"));
+			HttpResponse<String> r = pub(http);
+			assertThat(r.statusCode()).isEqualTo(200); // 404 의 no-store 로 헛통과하지 않는다
+			assertThat(r.headers().firstValue("Cache-Control")).hasValueSatisfying(v -> assertThat(v).contains("no-store"));
 		}
 	}
 
