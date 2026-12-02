@@ -220,6 +220,9 @@ public final class Photo {
 				int b = Math.min(dh - 1, (int) Math.floor((r1 - 0.5) * fy - 0.5) + 1);
 				param.setSourceRegion(new Rectangle(0, a * s, w, (b - a) * s + 1));
 				BufferedImage band = reader.read(0, param);
+				// 리더가 영역·축소 샘플링을 무시하면(무손실 JPEG 는 그림 전체를 돌려준다) 틀린 그림이 저장된다(최종 검토 I-2)
+				if (band.getWidth() != g.dw() || band.getHeight() != b - a + 1)
+					throw new IOException("띠 크기가 요청과 다르다");
 				AffineTransform t = new AffineTransform(base);
 				t.scale((double) rw / band.getWidth(), (double) rh / dh);
 				t.translate(0, a);

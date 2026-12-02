@@ -5,6 +5,7 @@ import static dev.ondolithj.shared.Photo.Reason.MISMATCH;
 import static dev.ondolithj.shared.Photo.Reason.PIXELS;
 import static dev.ondolithj.shared.Photo.Reason.UNREADABLE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.awt.Color;
 import java.awt.Transparency;
@@ -530,6 +531,19 @@ class PhotoTest {
 		assertThat(render(in, true, 1, 1000).bands()).isEqualTo(1);
 	}
 
+	/**
+	 * 무손실(SOF3) JPEG 는 TwelveMonkeys 리더가 영역·축소 샘플링을 무시하고 그림 전체를 돌려준다 — 한 띠로 끝나는 s>1 입력은 늘어난
+	 * 그림이 조용히 저장된다(최종 검토 I-2). 띠 크기가 요청과 다르면 읽을 수 없음이다.
+	 */
+	@Test
+	void 리더가_축소_샘플링을_무시하면_틀린_그림을_저장하지_않고_UNREADABLE() throws IOException {
+		byte[] in = losslessJpeg(4000, 100); // s=2, 한 띠 — 리더는 4000×100 전체를 돌려준다
+		assertThatThrownBy(() -> render(in, true, 1, Long.MAX_VALUE)).isInstanceOf(IOException.class);
+		assertThat(run(in, "image/jpeg", () -> PLENTY)).isEqualTo(bad(UNREADABLE));
+		// 리더가 요청대로 줄 필요가 없는 s=1 한 띠는 그대로 처리된다
+		assertThat(run(losslessJpeg(60, 200), "image/jpeg", () -> PLENTY)).isInstanceOf(Photo.Ok.class);
+	}
+
 	// ---- 도우미
 
 	/** 한 띠의 바이트(줄여 읽은 폭 × {@code bandRows} × 화소당 바이트, 계수 버퍼 없음). */
@@ -866,6 +880,19 @@ class PhotoTest {
 		byte[] plte = colorType == 3 ? chunk("PLTE", new byte[3 << bits]) : new byte[0];
 		return concat(new byte[] { (byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' }, chunk("IHDR", ihdr), plte,
 				chunk("IDAT", raw.toByteArray()), chunk("IEND", new byte[0]));
+	}
+
+	/**
+	 * 무손실(SOF3) 1성분 JPEG — 허프만 부호 하나(비트 0 = 차분 0)에 예측기 1 이라 모든 표본이 128 이다. TwelveMonkeys 리더는 이 형이면
+	 * 영역·축소 샘플링을 무시하고 그림 전체를 돌려준다(3.15.3).
+	 */
+	static byte[] losslessJpeg(int w, int h) {
+		byte[] dht = new byte[17 + 1];
+		dht[1] = 1; // 길이 1 부호 한 개, 기호 0
+		return concat(new byte[] { (byte) 0xFF, (byte) 0xD8 }, segment(0xC4, dht),
+				segment(0xC3, new byte[] { 8, (byte) (h >> 8), (byte) h, (byte) (w >> 8), (byte) w, 1, 1, 0x11, 0 }),
+				segment(0xDA, new byte[] { 1, 1, 0x00, 1, 0, 0 }), new byte[(int) (((long) w * h + 7) / 8)],
+				new byte[] { (byte) 0xFF, (byte) 0xD9 });
 	}
 
 	static byte[] concat(byte[]... parts) {
