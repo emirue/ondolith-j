@@ -1,0 +1,15 @@
+== M7 회차 2 [core-1c3-band] 대상 core: DB 384m/sb=128MB, 앱 180m(swap 900 MiB 재정의(SWAP_MIB_OVERRIDE, 기본 1024), VM SwapFree 928 MiB), JVM J2 (-Xss512k -XX:TieredStopAtLevel=1), 티어 512MB, jar ondolith-j-0.0.1-SNAPSHOT.jar
+유휴 상태: true false | 앱 [174.8MiB / 180MiB] DB [49.21MiB / 384MiB]
+앱 /tmp 여유 772146 MiB, 로그인 204
+사진 main 201 1440 1920 0.38
+사진 icc 201 1440 1920 0.49
+사진 p8m 201 1440 1920 0.40
+사진 p5m 201 1920 1440 0.23
+사진 big 201 1281 1920 0.41
+사진 w43j 201 1440 1920 0.55
+사진 w11j 201 1920 1920 0.89
+사진 w43p 201 1920 1440 0.63
+사진 w11p 201 1920 1920 1.34
+사진 w11p16 201 1920 1920 4.90
+사진 prog 422 - - 0.13
+사진 뒤 상태: true false | OOM 0건 | health 200 | cgroup 최고 [180.6]

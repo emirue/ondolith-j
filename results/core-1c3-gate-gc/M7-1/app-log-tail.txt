@@ -1,0 +1,40 @@
+[3.395s][info][gc] GC(191) Pause Young (Allocation Failure) 44M->28M(58M) 7.607ms
+[3.534s][info][gc] GC(192) Pause Young (Allocation Failure) 45M->29M(58M) 2.747ms
+2026-12-02T08:57:01.222Z  INFO 1 --- [ondolith-j] [           main] o.s.boot.tomcat.TomcatWebServer          : Tomcat started on port 8080 (http) with context path '/'
+2026-12-02T08:57:01.231Z  INFO 1 --- [ondolith-j] [           main] dev.ondolithj.Launcher                   : Started Launcher in 3.249 seconds (process running for 3.638)
+[4.264s][info][gc] GC(193) Pause Young (Allocation Failure) 45M->30M(58M) 8.237ms
+2026-12-02T08:57:01.903Z  INFO 1 --- [ondolith-j] [nio-8080-exec-1] o.a.c.c.C.[Tomcat].[localhost].[/]       : Initializing Spring DispatcherServlet 'dispatcherServlet'
+2026-12-02T08:57:01.903Z  INFO 1 --- [ondolith-j] [nio-8080-exec-1] o.s.web.servlet.DispatcherServlet        : Initializing Servlet 'dispatcherServlet'
+2026-12-02T08:57:01.904Z  INFO 1 --- [ondolith-j] [nio-8080-exec-1] o.s.web.servlet.DispatcherServlet        : Completed initialization in 1 ms
+[4.351s][info][gc] GC(194) Pause Young (Allocation Failure) 46M->30M(58M) 3.457ms
+[4.819s][info][gc] GC(195) Pause Young (Allocation Failure) 46M->31M(58M) 4.208ms
+[14.249s][info][gc] GC(196) Pause Young (Allocation Failure) 47M->31M(58M) 5.326ms
+2026-12-02T08:57:11.857Z  INFO 1 --- [ondolith-j] [nio-8080-exec-3] dev.ondolithj.auth.LoginController       : 로그인 성공: 사용자 76a5f6bc-fc81-4c67-9af1-23521da9c1c5
+[14.633s][info][gc] GC(197) Pause Full (System.gc()) 45M->31M(75M) 116.981ms
+2026-12-02T08:57:12.227Z  WARN 1 --- [ondolith-j] [nio-8080-exec-5] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=82093571 before=43864936 after=58473488 maxMemory=91226112
+[16.642s][info][gc] GC(198) Pause Young (Allocation Failure) 52M->43M(75M) 18.497ms
+[16.753s][info][gc] GC(199) Pause Young (Allocation Failure) 64M->53M(83M) 14.300ms
+[16.850s][info][gc] GC(200) Pause Full (Allocation Failure) 74M->53M(87M) 61.711ms
+[18.690s][info][gc] GC(201) Pause Full (System.gc()) 68M->33M(87M) 39.973ms
+2026-12-02T08:57:16.283Z  WARN 1 --- [ondolith-j] [nio-8080-exec-8] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=48507008 before=19763480 after=55698136 maxMemory=91226112
+[20.615s][info][gc] GC(202) Pause Full (System.gc()) 38M->32M(87M) 39.165ms
+2026-12-02T08:57:18.208Z  WARN 1 --- [ondolith-j] [nio-8080-exec-9] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=54477824 before=50766056 after=56783960 maxMemory=91226112
+[22.644s][info][gc] GC(203) Pause Full (System.gc()) 36M->30M(87M) 49.031ms
+[22.673s][info][gc] GC(204) Pause Young (Allocation Failure) 54M->45M(87M) 1.734ms
+[22.720s][info][gc] GC(205) Pause Young (Allocation Failure) 69M->55M(87M) 3.051ms
+[24.651s][info][gc] GC(206) Pause Full (Allocation Failure) 79M->30M(87M) 36.525ms
+[24.737s][info][gc] GC(207) Pause Young (Allocation Failure) 54M->51M(87M) 1.699ms
+[24.886s][info][gc] GC(208) Pause Full (Allocation Failure) 75M->53M(87M) 32.185ms
+[26.745s][info][gc] GC(209) Pause Full (Allocation Failure) 75M->38M(87M) 34.787ms
+[26.777s][info][gc] GC(210) Pause Full (System.gc()) 41M->30M(87M) 29.074ms
+2026-12-02T08:57:24.369Z  WARN 1 --- [ondolith-j] [nio-8080-exec-1] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=63664451 before=47401240 after=59256152 maxMemory=91226112
+[28.690s][info][gc] GC(211) Pause Full (System.gc()) 38M->34M(87M) 34.798ms
+2026-12-02T08:57:26.283Z  WARN 1 --- [ondolith-j] [nio-8080-exec-2] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=82093571 before=50653456 after=54968280 maxMemory=91226112
+[30.694s][info][gc] GC(212) Pause Full (System.gc()) 38M->36M(87M) 38.258ms
+2026-12-02T08:57:28.286Z  WARN 1 --- [ondolith-j] [nio-8080-exec-3] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=74763000 before=50492584 after=53411728 maxMemory=91226112
+[32.685s][info][gc] GC(213) Pause Full (System.gc()) 41M->34M(87M) 37.572ms
+2026-12-02T08:57:30.278Z  WARN 1 --- [ondolith-j] [nio-8080-exec-4] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=96877560 before=47396568 after=54741944 maxMemory=91226112
+[34.760s][info][gc] GC(214) Pause Full (System.gc()) 41M->33M(87M) 44.703ms
+2026-12-02T08:57:32.353Z  WARN 1 --- [ondolith-j] [nio-8080-exec-5] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=155875312 before=47339328 after=56296248 maxMemory=91226112
+[36.763s][info][gc] GC(215) Pause Full (System.gc()) 39M->36M(87M) 37.694ms
+2026-12-02T08:57:34.355Z  WARN 1 --- [ondolith-j] [nio-8080-exec-7] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=75603008 before=49846632 after=53223816 maxMemory=91226112

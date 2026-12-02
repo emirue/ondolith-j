@@ -78,6 +78,14 @@ public final class RichText {
 				a.removeAttr("href");
 			}
 		}
+		// m-2(1-C3 스펙 7절): DOMPurify 는 값이 태그를 끊을 꼴(ATTR_VALUE_BREAKOUT)이면 속성째 지운다. 그 갈래는 모두 < 나 > 를
+		// 품으니 그 위집합으로 alt 만 지우고 사진은 남긴다. 값은 엔티티를 푼 것이다(&lt; 는 <)
+		for (Element img : doc.select("img[alt]")) {
+			String alt = img.attr("alt");
+			if (alt.indexOf('<') >= 0 || alt.indexOf('>') >= 0) {
+				img.removeAttr("alt");
+			}
+		}
 		for (Element ol : doc.select("ol[start]")) {
 			if (!START.matcher(ol.attr("start")).matches()) {
 				ol.removeAttr("start");

@@ -1,5 +1,6 @@
 import type { BrowserContext, CDPSession, Locator, Page } from "@playwright/test";
-import { EDITOR_TAGS, editorInvariant, vectors } from "../src/test-vectors";
+import { writeFileSync } from "node:fs";
+import { ALLOWED_TAGS, editorInvariant, vectors } from "../src/test-vectors";
 import { ADMIN_EMAIL, ADMIN_PASSWORD, expect, installSite, loginAdmin, offline, test, watch, type CspViolation } from "./stack";
 
 /**
@@ -28,7 +29,7 @@ async function typeHangul(cdp: CDPSession) {
 }
 
 /** 새 작성 화면을 연다. 조합 이벤트 셈·pageerror 수집·저장 가로채기를 건다. */
-async function open(page: Page) {
+async function open(page: Page, can: Record<string, boolean> = EDITOR_CAN) {
   await page.addInitScript(() => {
     const comp = { start: 0, update: 0, end: 0 };
     Reflect.set(window, "__comp", comp);
@@ -38,7 +39,7 @@ async function open(page: Page) {
   });
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await offline(page, EDITOR_CAN);
+  await offline(page, can);
   const saved: string[] = [];
   await page.route("**/api/admin/pages", (r) => {
     if (r.request().method() !== "POST") return r.fallback();
@@ -193,7 +194,7 @@ const paste = (page: Page, html: string) =>
 async function invariant(page: Page) {
   const body = await page.locator(".ProseMirror").evaluateHandle((el) =>
     new DOMParser().parseFromString((Reflect.get(el, "editor") as { getHTML(): string }).getHTML(), "text/html").body);
-  return body.evaluate(editorInvariant, EDITOR_TAGS);
+  return body.evaluate(editorInvariant, ALLOWED_TAGS);
 }
 
 type Report = { directive: string; count: number };
@@ -218,7 +219,7 @@ const summary = (vs: CspViolation[]): Report[] =>
 test("붙여넣기: 오염 HTML 을 붙여도 스크립트가 돌지 않는다", async ({ page, guard }) => {
   test.setTimeout(300_000);
   const rows = vectors.map((v) => ({ id: v.id, html: xss(v.input) }));
-  expect(rows, "vectors 줄 수").toHaveLength(96);
+  expect(rows, "vectors 줄 수").toHaveLength(102);
   expect(rows.filter((r) => r.html.includes("alert")).map((r) => r.id), "바꾸지 못한 alert").toEqual([]);
   // 페이지 안 위반 셈 — guard 는 exposeFunction 을 거쳐 늦게 받는다. 이 수에 닿을 때까지 기다려 줄마다 가른다
   await page.addInitScript(() => {
@@ -329,6 +330,8 @@ function scripts(ctx: BrowserContext) {
 
 // 편집기 표지(스펙 8절): prosemirror-view 가 편집 DOM 에 다는 클래스 이름, Tiptap 의 오류·경고 문구
 const hasEditor = (js: string) => js.includes("ProseMirror") || /tiptap/i.test(js);
+// 사진 올리기 표지(1-C3 스펙 10절): openapi-fetch 경로 문자열. 올리기 코드는 RichEditor.tsx 안에만 있다
+const hasUpload = (js: string) => js.includes("/api/admin/pages/media");
 
 test("공개 화면 JS 에는 편집기 표지가 없고 관리 편집 화면에는 있다", async ({ page, browser }) => {
   const publicJs = scripts(page.context());
@@ -344,6 +347,7 @@ test("공개 화면 JS 에는 편집기 표지가 없고 관리 편집 화면에
   const visitor = await publicJs();
   expect(visitor.length, "내려받은 JS").toBeGreaterThan(0);
   expect(visitor.filter(hasEditor).length, "표지가 든 공개 JS").toBe(0);
+  expect(visitor.filter(hasUpload).length, "올리기 표지가 든 공개 JS").toBe(0);
 
   // 반대 단언: 표지가 압축 뒤에도 남아 있어야 위의 0 이 뜻이 있다
   const admin = await browser.newContext();
@@ -354,7 +358,9 @@ test("공개 화면 JS 에는 편집기 표지가 없고 관리 편집 화면에
   await editor.goto("/admin/pages/new");
   await expect(editor.getByRole("heading", { name: "새 페이지" })).toBeVisible();
   await editor.waitForLoadState("networkidle");
-  expect((await adminJs()).filter(hasEditor).length, "표지가 든 관리 JS").toBeGreaterThan(0);
+  const adminScripts = await adminJs();
+  expect(adminScripts.filter(hasEditor).length, "표지가 든 관리 JS").toBeGreaterThan(0);
+  expect(adminScripts.filter(hasUpload).length, "올리기 표지가 든 관리 JS").toBeGreaterThan(0);
   seen.check();
   await admin.close();
 });
@@ -399,7 +405,8 @@ async function link(page: Page, href: string) {
   await page.keyboard.press("Shift+ArrowLeft");
   await expect.poll(() => selection(page).then((s) => s.to - s.from)).toBe(1);
   await page.getByLabel("링크 주소").fill(href);
-  await page.getByRole("button", { name: "적용" }).click();
+  // exact — 전권 관리자 화면에는 「대체 글 적용」도 있다(부분 일치면 둘이 걸린다)
+  await page.getByRole("button", { name: "적용", exact: true }).click();
   await expect(page.locator(".ProseMirror")).toBeFocused();
   await page.keyboard.press("ArrowRight"); // End 는 macOS 에서 캐럿을 옮기지 않는다(I-4)
   await expect.poll(() => selection(page).then((s) => s.to - s.from)).toBe(0);
@@ -648,5 +655,229 @@ test("I-3: 편집 영역에서도 제목·목록·인용이 서식대로 보인�
   expect(ul.listStyleType, "ul 글머리").not.toBe("none");
   expect(quote.borderLeftStyle, "blockquote 왼쪽 테두리").not.toBe("none");
   expect(quote.borderLeftWidth, "blockquote 왼쪽 테두리 두께").toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
+
+// 사진(1-C3 스펙 8.4·13.4). 시험 사진은 문서 안 캔버스로 만든다 — 고정 파일을 커밋하지 않는다
+
+/** 캔버스에 그린 w×h 를 toBlob("image/jpeg") 로 만든 바이트. */
+async function photoBytes(page: Page, w: number, h: number): Promise<Buffer> {
+  const bytes = await page.evaluate(async ([w, h]) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const g = canvas.getContext("2d")!;
+    g.fillStyle = "#c33";
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = "#3c3";
+    g.fillRect(w / 4, h / 4, w / 2, h / 2);
+    const blob = await new Promise<Blob>((r) => canvas.toBlob((b) => r(b!), "image/jpeg"));
+    return [...new Uint8Array(await blob.arrayBuffer())];
+  }, [w, h]);
+  return Buffer.from(bytes);
+}
+
+const MEDIA_URL = /^\/api\/media\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** 사진이 다 받아졌으면 naturalWidth, 아니면 0. */
+const loadedWidth = (img: Locator) => img.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0));
+
+/** 편집기 선택이 노드 선택이면 그 노드 이름. */
+const selectedNode = (page: Page) =>
+  page.locator(".ProseMirror").evaluate((el) =>
+    (Reflect.get(el, "editor") as { state: { selection: { node?: { type: { name: string } } } } }).state.selection.node?.type.name ?? null);
+
+/** 위반 보고는 늦게 온다 — 요청이 끝난 뒤 페이지 안 셈(countCsp)까지 Node 쪽 수집을 기다린다. */
+const countCsp = (page: Page) => page.addInitScript(() => {
+  Reflect.set(window, "__csp", 0);
+  document.addEventListener("securitypolicyviolation", () => Reflect.set(window, "__csp", Reflect.get(window, "__csp") + 1));
+});
+async function settled(page: Page, w: { violations: CspViolation[] }) {
+  await page.waitForLoadState("networkidle");
+  const seen = await page.evaluate(() => new Promise<number>((r) => setTimeout(() => r(Reflect.get(window, "__csp")), 100)));
+  await expect.poll(() => w.violations.length).toBe(seen);
+}
+
+// 응답 헤더(1-C3 스펙 6절 표). vite preview 프록시를 거치므로 표 밖 헤더는 보지 않는다
+const SERVED = {
+  "content-type": "image/jpeg",
+  "content-disposition": "inline",
+  "cross-origin-resource-policy": "same-origin",
+  "x-content-type-options": "nosniff",
+  "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+  "x-frame-options": "DENY",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "cache-control": "no-cache, no-store, max-age=0, must-revalidate",
+};
+
+test("사진: 올려서 공개까지 — 편집기·미리보기·방문자 화면에 사진이 뜨고 응답 헤더가 스펙 6절과 같다", async ({ page, stack, browser, guard }) => {
+  await installSite(page, stack);
+  await loginAdmin(page);
+  await page.goto("/admin/pages/new");
+  await expect(page.getByRole("heading", { name: "새 페이지" })).toBeVisible();
+  await page.getByLabel("제목").fill("사진");
+  await page.getByLabel("주소", { exact: true }).fill("photo");
+
+  const buffer = await photoBytes(page, 2400, 1800);
+  const uploaded = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/admin/pages/media");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "사진", exact: true }).click();
+  await (await chooser).setFiles({ name: "p.jpg", mimeType: "image/jpeg", buffer });
+  const res = await uploaded;
+  expect(res.status()).toBe(201);
+  const { url } = await res.json();
+  expect(url).toMatch(MEDIA_URL);
+  const img = page.locator(".ProseMirror img");
+  await expect(img).toHaveAttribute("src", url);
+  await expect.poll(() => loadedWidth(img), "편집기 사진").toBe(1920);
+
+  await img.click();
+  await expect.poll(() => selectedNode(page)).toBe("image");
+  await page.getByLabel("대체 글").fill("시험 사진");
+  await page.getByRole("button", { name: "대체 글 적용" }).click();
+  await expect(img).toHaveAttribute("alt", "시험 사진");
+
+  const sent = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/api/admin/pages", { timeout: 10_000 });
+  const read = page.waitForResponse((r) => r.request().method() === "GET" && /^\/api\/admin\/pages\/[0-9a-f-]{36}$/.test(new URL(r.url()).pathname),
+    { timeout: 10_000 });
+  await page.getByRole("button", { name: "만들기" }).click();
+  const saved = (await sent).postDataJSON().body_html;
+  expect(saved, "저장 요청 body_html").toBe(`<img src="${url}" alt="시험 사진">`);
+  const detail = await read;
+  expect(detail.status()).toBe(200);
+  expect((await detail.json()).body_html, "상세 응답 body_html — 저장 요청과 바이트까지 같다").toBe(saved);
+  await expect(page.getByRole("heading", { name: "페이지 편집" })).toBeVisible();
+  await expect.poll(() => loadedWidth(page.locator(".ProseMirror img")), "수정 화면 사진").toBe(1920);
+
+  await page.getByRole("button", { name: "발행", exact: true }).click();
+  const publish = page.getByRole("alertdialog", { name: "발행할까요?" });
+  const preview = publish.getByLabel("발행할 본문").locator("img");
+  await expect(preview).toHaveAttribute("alt", "시험 사진");
+  await expect.poll(() => loadedWidth(preview), "미리보기 사진").toBe(1920);
+  await publish.getByRole("button", { name: "확인" }).click();
+  await expect(page.getByRole("status")).toHaveText("발행했습니다");
+
+  const visitor = await browser.newContext();
+  const seen = await watch(visitor);
+  const guest = await visitor.newPage();
+  const served = guest.waitForResponse((r) => new URL(r.url()).pathname === url);
+  await guest.goto("/photo");
+  await expect(guest.getByRole("heading", { level: 1, name: "사진" })).toBeVisible();
+  const photo = await served;
+  expect(photo.status()).toBe(200);
+  const headers = await photo.allHeaders();
+  expect(Object.fromEntries(Object.keys(SERVED).map((k) => [k, headers[k]])), "사진 응답 헤더").toEqual(SERVED);
+  expect(headers["content-length"], "Content-Length = 받은 바이트").toBe(String((await photo.body()).length));
+  const shown = guest.locator(".rich img");
+  await expect(shown).toHaveAttribute("alt", "시험 사진");
+  await expect.poll(() => loadedWidth(shown), "방문자 사진").toBe(1920);
+
+  for (const p of [page, guest]) await p.waitForLoadState("networkidle");
+  console.log("사진 흐름 CSP 위반", JSON.stringify({ admin: guard.violations, visitor: seen.violations }));
+  seen.check();
+  await visitor.close();
+});
+
+test("사진 붙여넣기: data·외부·없는 uuid 가운데 서버 꼴만 남고 img-src 위반 0", async ({ page, guard }) => {
+  await countCsp(page);
+  const { errors } = await open(page);
+  const missing = "/api/media/00000000-0000-4000-8000-0000000000ff";
+  await page.locator(".ProseMirror").focus();
+  expect(await paste(page, `<img src="data:image/png;base64,iVBORw0KGgo="><img src="https://evil.example/x.png"><img src="${missing}">`)).toBe(true);
+  expect(await editorHtml(page)).toBe(`<img src="${missing}">`);
+  await settled(page, guard);
+  expect(guard.violations.filter((v) => v.directive === "img-src"), "img-src 위반").toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("사진 마크다운 입력은 사진을 만들지 않는다", async ({ page, guard }) => {
+  await countCsp(page);
+  const { errors } = await open(page);
+  await page.locator(".ProseMirror").click();
+  await page.keyboard.type("![a](https://evil.example/x.png) ");
+  await expect(page.locator(".ProseMirror img")).toHaveCount(0);
+  expect(await editorHtml(page)).not.toContain("<img");
+  await settled(page, guard);
+  expect(guard.violations, "CSP 위반").toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+// 최종 검토 C-1: 넣은 사진이 노드 선택으로 남으면 다음 사진·글자가 그 사진을 바꾼다. 실제 키 입력(한글 조합 + 글쇠)으로 본다
+test("사진 두 장을 연달아 올리고 이어 글자를 치면 두 장과 글자가 모두 저장된다", async ({ page }) => {
+  const { cdp, comp, errors, saved } = await open(page, { ...EDITOR_CAN, "page.update": true });
+  const urls: string[] = [];
+  await page.route("**/api/admin/pages/media", (r) => {
+    const id = `00000000-0000-4000-8000-00000000000${urls.length + 1}`;
+    urls.push(`/api/media/${id}`);
+    return r.fulfill({ status: 201, json: { id, url: urls.at(-1) } });
+  });
+  await page.getByLabel("제목").fill("두 장");
+  await page.getByLabel("주소", { exact: true }).fill("two");
+  const area = page.locator(".ProseMirror");
+  // 초점만 준다 — 편집 영역을 누르면 선택을 새로 잡아 결함을 가린다
+  await area.focus();
+  const buffer = await photoBytes(page, 40, 30);
+  for (const n of [1, 2]) {
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "사진", exact: true }).click();
+    await (await chooser).setFiles({ name: `p${n}.jpg`, mimeType: "image/jpeg", buffer });
+    await expect(area.locator("img")).toHaveCount(n);
+    await expect(area, `${n}장째 뒤 초점`).toBeFocused();
+    expect(await selectedNode(page), `${n}장째 뒤 선택`).toBeNull();
+  }
+  await typeHangul(cdp);
+  await page.keyboard.type(" ok");
+  await page.getByRole("button", { name: "만들기" }).click();
+  await expect.poll(() => saved.length).toBe(1);
+  console.log("두 장 뒤 글자 보낸 본문", JSON.stringify(saved[0]));
+  expect(saved[0]).toBe(`<img src="${urls[0]}"><img src="${urls[1]}"><p>한글 입력 ok</p>`);
+  expect((await comp()).end).toBe(4);
+  expect(errors).toEqual([]);
+});
+
+test("파일 끌어 놓기·붙여넣기는 주소를 옮기지 않고 사진을 넣지 않는다", async ({ page, context, guard }) => {
+  await countCsp(page);
+  // 안내는 「사진」 단추가 있는 화면에서만 뜬다
+  const { errors } = await open(page, { ...EDITOR_CAN, "page.update": true });
+  const area = page.locator(".ProseMirror");
+  const before = page.url();
+  // 합성 이벤트는 브라우저 기본 동작을 일으키지 않는다 — 신뢰된 입력으로 본다. 편집기 뒤(window 거품)에서 막혔는지 적는다
+  await page.evaluate(() => {
+    const seen: Record<string, boolean> = {};
+    Reflect.set(window, "__prevented", seen);
+    for (const t of ["drop", "paste"]) window.addEventListener(t, (e) => void (seen[t] = e.defaultPrevented));
+  });
+  const prevented = () => page.evaluate(() => Reflect.get(window, "__prevented") as Record<string, boolean>);
+
+  // 붙여넣기: 클립보드에 PNG 파일만. 막지 않으면 Chrome 이 prosemirror-view 의 붙은 임시 div(capturePaste)에
+  // data: 사진을 넣어 img-src 위반이 난다(2026-11-25 탐침)
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(before).origin });
+  await page.evaluate(async () => {
+    const c = document.createElement("canvas");
+    c.width = 40;
+    c.height = 30;
+    c.getContext("2d")!.fillRect(0, 0, 40, 30);
+    const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+  });
+  await area.click();
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect.poll(prevented).toEqual({ paste: true });
+
+  // 끌어 놓기: CDP 의 신뢰된 끌기에 파일 하나(경로는 시험 출력 폴더)
+  const file = test.info().outputPath("drop.jpg");
+  writeFileSync(file, await photoBytes(page, 40, 30));
+  const box = (await area.boundingBox())!;
+  const cdp = await context.newCDPSession(page);
+  const data = { items: [], files: [file], dragOperationsMask: 1 };
+  for (const type of ["dragEnter", "dragOver", "drop"] as const) await cdp.send("Input.dispatchDragEvent", { type, x: box.x + 10, y: box.y + 10, data });
+  await expect.poll(prevented).toEqual({ paste: true, drop: true });
+
+  await expect(page.getByRole("alert")).toHaveText("사진은 「사진」 단추로 넣으세요");
+  await settled(page, guard);
+  expect(page.url()).toBe(before);
+  await expect(area.locator("img")).toHaveCount(0);
+  expect(await editorHtml(page)).not.toMatch(/<img|file:|blob:|data:/);
+  expect(guard.violations, "CSP 위반").toEqual([]);
   expect(errors).toEqual([]);
 });

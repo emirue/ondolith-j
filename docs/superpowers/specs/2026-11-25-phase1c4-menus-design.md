@@ -373,8 +373,8 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 
 ## 12. 다른 문서에서 고친 것
 
-- **이 커밋은 이 문서 하나만 더한다.** `docs/decisions.md` 는 1-C3 브랜치가 같은 파일에 절을 더하는 중이다(미머지). 충돌을 피하려고 여기서 고치지 않는다.
-- **1-C3 머지 뒤 `docs/decisions.md` 에 옮길 것**: 새 절 「Phase 1-C4 스펙」
+- **(처리됨 — 1-C3 머지 뒤 main 합침 커밋에서 `docs/decisions.md` 에 새 절 「Phase 1-C4 스펙」을 더했다.)** 아래는 그때 옮긴 내용이다.
+- **옮긴 것**: 새 절 「Phase 1-C4 스펙」
   - 정한 것: V7·권한, A-204 API 넷과 평면 목록, 공개 API 응답 꼴과 내보낼 때 검사, 잠금·서브트리 높이, 로그 없는 공개 조립, 공개 셸 범위, `/login` lazy·zod 설정·대체 화면 문구
   - 11절 표
   - 18절 결정 셋(역할 에이전트 결정 — 사용자 확인 전, 사용자 확인 목록에 올린다)

@@ -1,0 +1,40 @@
+2026-12-02T08:56:06.024Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "1 - init"
+2026-12-02T08:56:06.041Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "2 - auth"
+2026-12-02T08:56:06.053Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "3 - admin shell"
+2026-12-02T08:56:06.063Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "4 - users roles"
+2026-12-02T08:56:06.067Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "5 - pages"
+2026-12-02T08:56:06.074Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "6 - media"
+2026-12-02T08:56:06.078Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 6 migrations to schema "public", now at version v6 (execution time 00:00.029s)
+2026-12-02T08:56:06.127Z  INFO 1 --- [ondolith-j] [           main] org.hibernate.orm.jpa                    : HHH008540: Processing PersistenceUnitInfo [name: default]
+2026-12-02T08:56:06.166Z  INFO 1 --- [ondolith-j] [           main] org.hibernate.orm.core                   : HHH000001: Hibernate ORM core version 7.4.13.Final
+2026-12-02T08:56:06.385Z  INFO 1 --- [ondolith-j] [           main] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-12-02T08:56:06.436Z  INFO 1 --- [ondolith-j] [           main] org.hibernate.orm.connections.pooling    : HHH10001005: Database info:
+	Database JDBC URL [jdbc:postgresql://bench-db:5432/m]
+	Database driver: PostgreSQL JDBC Driver
+	Database dialect: PostgreSQLDialect
+	Database version: 18.7
+	Default catalog/schema: m/public
+	Autocommit mode: undefined/unknown
+	Isolation level: READ_COMMITTED [default READ_COMMITTED]
+	JDBC fetch size: none
+	Pool: DataSourceConnectionProvider
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-12-02T08:56:07.104Z  INFO 1 --- [ondolith-j] [           main] org.hibernate.orm.core                   : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-12-02T08:56:07.138Z  INFO 1 --- [ondolith-j] [           main] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-12-02T08:56:07.223Z  INFO 1 --- [ondolith-j] [           main] d.ondolithj.admin.MediaUploadController  : JPEG 리더: com.twelvemonkeys.imageio.plugins.jpeg.JPEGImageReader
+2026-12-02T08:56:07.359Z  INFO 1 --- [ondolith-j] [           main] o.s.d.j.r.query.QueryEnhancerFactories   : Hibernate is in classpath; If applicable, HQL parser will be used.
+2026-12-02T08:56:08.047Z  INFO 1 --- [ondolith-j] [           main] o.s.boot.tomcat.TomcatWebServer          : Tomcat started on port 8080 (http) with context path '/'
+2026-12-02T08:56:08.073Z  INFO 1 --- [ondolith-j] [           main] dev.ondolithj.Launcher                   : Started Launcher in 3.793 seconds (process running for 4.239)
+2026-12-02T08:56:08.125Z  INFO 1 --- [ondolith-j] [nio-8080-exec-1] o.a.c.c.C.[Tomcat].[localhost].[/]       : Initializing Spring DispatcherServlet 'dispatcherServlet'
+2026-12-02T08:56:08.125Z  INFO 1 --- [ondolith-j] [nio-8080-exec-1] o.s.web.servlet.DispatcherServlet        : Initializing Servlet 'dispatcherServlet'
+2026-12-02T08:56:08.126Z  INFO 1 --- [ondolith-j] [nio-8080-exec-1] o.s.web.servlet.DispatcherServlet        : Completed initialization in 1 ms
+2026-12-02T08:56:18.498Z  INFO 1 --- [ondolith-j] [nio-8080-exec-3] dev.ondolithj.auth.LoginController       : 로그인 성공: 사용자 3019cf70-f1ee-4433-b651-95ec4e3ea7cc
+2026-12-02T08:56:21.107Z  WARN 1 --- [ondolith-j] [nio-8080-exec-4] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=48507008 before=28201248 after=55520736 maxMemory=91226112
+2026-12-02T08:56:22.989Z  WARN 1 --- [ondolith-j] [nio-8080-exec-8] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=54477824 before=49482528 after=56786784 maxMemory=91226112
+2026-12-02T08:56:29.120Z  WARN 1 --- [ondolith-j] [nio-8080-exec-7] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=63664451 before=14297992 after=51323552 maxMemory=91226112
+2026-12-02T08:56:31.069Z  WARN 1 --- [ondolith-j] [nio-8080-exec-1] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=82093571 before=42684048 after=53837792 maxMemory=91226112
+2026-12-02T08:56:33.070Z  WARN 1 --- [ondolith-j] [nio-8080-exec-2] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=74763000 before=49311112 after=56445976 maxMemory=91226112
+2026-12-02T08:56:35.108Z  WARN 1 --- [ondolith-j] [nio-8080-exec-3] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=96877560 before=50688816 after=57776040 maxMemory=91226112
+2026-12-02T08:56:37.205Z  WARN 1 --- [ondolith-j] [nio-8080-exec-5] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=155875312 before=50098240 after=54219672 maxMemory=91226112
+2026-12-02T08:56:39.109Z  WARN 1 --- [ondolith-j] [nio-8080-exec-6] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=75603008 before=47867344 after=53861120 maxMemory=91226112

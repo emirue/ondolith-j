@@ -91,6 +91,8 @@ public final class Launcher {
 		current = new SpringApplicationBuilder(RunningApplication.class)
 			.properties(Map.of("spring.datasource.url", config.dbUrl(), "spring.datasource.username", config.dbUser(),
 					"spring.datasource.password", config.dbPassword(),
+					// 사진 저장 폴더(1-C3 스펙 5.1). 설치처마다 설정 파일의 upload.dir 로 바꾼다
+					"ondolithj.upload-dir", config.uploadDir().toString(),
 					// 세션 쿠키(스펙 3절). 세션은 Phase 1 에서 생긴다
 					"server.servlet.session.cookie.http-only", "true", "server.servlet.session.cookie.same-site", "lax",
 					"server.servlet.session.cookie.secure", Boolean.toString(config.secureCookies())))

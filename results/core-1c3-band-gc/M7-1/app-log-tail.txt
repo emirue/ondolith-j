@@ -1,0 +1,40 @@
+[22.024s][info][gc] GC(217) Pause Full (Allocation Failure) 69M->43M(87M) 32.115ms
+[23.888s][info][gc] GC(218) Pause Full (Allocation Failure) 67M->30M(87M) 30.793ms
+[23.897s][info][gc] GC(219) Pause Young (Allocation Failure) 53M->46M(87M) 1.033ms
+[24.201s][info][gc] GC(220) Pause Full (Allocation Failure) 70M->49M(87M) 33.624ms
+[25.989s][info][gc] GC(221) Pause Full (Allocation Failure) 73M->36M(87M) 37.879ms
+[26.008s][info][gc] GC(222) Pause Young (Allocation Failure) 58M->54M(87M) 1.467ms
+[26.127s][info][gc] GC(223) Pause Full (Allocation Failure) 78M->45M(87M) 29.601ms
+[26.327s][info][gc] GC(224) Pause Full (Allocation Failure) 69M->45M(87M) 30.087ms
+[26.456s][info][gc] GC(225) Pause Full (Allocation Failure) 69M->44M(87M) 28.156ms
+[27.941s][info][gc] GC(226) Pause Full (Allocation Failure) 65M->34M(87M) 33.412ms
+[27.954s][info][gc] GC(227) Pause Young (Allocation Failure) 58M->56M(87M) 2.799ms
+[28.075s][info][gc] GC(228) Pause Full (Allocation Failure) 80M->52M(87M) 29.456ms
+[28.273s][info][gc] GC(229) Pause Full (Allocation Failure) 76M->52M(87M) 28.879ms
+[28.548s][info][gc] GC(230) Pause Full (Allocation Failure) 76M->52M(87M) 28.347ms
+[28.706s][info][gc] GC(231) Pause Full (Allocation Failure) 76M->48M(87M) 28.804ms
+[28.773s][info][gc] GC(232) Pause Full (Allocation Failure) 72M->48M(87M) 30.606ms
+[30.000s][info][gc] GC(233) Pause Full (Allocation Failure) 72M->48M(87M) 30.725ms
+[30.139s][info][gc] GC(234) Pause Full (Allocation Failure) 72M->44M(87M) 30.509ms
+[30.263s][info][gc] GC(235) Pause Full (Allocation Failure) 65M->44M(87M) 31.373ms
+[30.386s][info][gc] GC(236) Pause Full (Allocation Failure) 68M->44M(87M) 28.590ms
+[32.040s][info][gc] GC(237) Pause Full (System.gc()) 65M->32M(87M) 34.050ms
+[32.086s][info][gc] GC(238) Pause Young (Allocation Failure) 55M->50M(87M) 1.079ms
+[32.224s][info][gc] GC(239) Pause Full (Allocation Failure) 74M->50M(87M) 33.253ms
+[32.392s][info][gc] GC(240) Pause Full (Allocation Failure) 70M->48M(87M) 37.166ms
+[32.542s][info][gc] GC(241) Pause Full (Allocation Failure) 72M->48M(87M) 34.027ms
+[32.683s][info][gc] GC(242) Pause Full (Allocation Failure) 68M->48M(87M) 31.340ms
+[32.849s][info][gc] GC(243) Pause Full (Allocation Failure) 72M->48M(87M) 36.910ms
+[34.113s][info][gc] GC(244) Pause Full (System.gc()) 59M->33M(87M) 40.423ms
+[34.270s][info][gc] GC(245) Pause Young (Allocation Failure) 55M->51M(87M) 1.287ms
+[34.751s][info][gc] GC(246) Pause Full (Allocation Failure) 72M->51M(87M) 39.765ms
+[35.238s][info][gc] GC(247) Pause Full (Allocation Failure) 72M->51M(87M) 38.089ms
+[35.728s][info][gc] GC(248) Pause Full (Allocation Failure) 72M->51M(87M) 38.035ms
+[36.929s][info][gc] GC(249) Pause Full (Allocation Failure) 72M->49M(87M) 739.209ms
+[37.527s][info][gc] GC(250) Pause Full (Allocation Failure) 70M->49M(87M) 62.913ms
+[37.998s][info][gc] GC(251) Pause Full (Allocation Failure) 70M->49M(87M) 37.264ms
+[38.454s][info][gc] GC(252) Pause Full (Allocation Failure) 70M->49M(87M) 36.575ms
+[39.196s][info][gc] GC(253) Pause Full (Allocation Failure) 70M->49M(87M) 329.059ms
+[42.339s][info][gc] GC(254) Pause Full (Allocation Failure) 73M->31M(87M) 329.520ms
+[42.398s][info][gc] GC(255) Pause Full (System.gc()) 36M->30M(87M) 41.446ms
+2026-12-02T11:06:52.393Z  WARN 1 --- [ondolith-j] [nio-8080-exec-7] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=64543808 before=52643144 after=59199360 maxMemory=91226112

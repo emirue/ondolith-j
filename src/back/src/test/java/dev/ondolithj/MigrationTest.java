@@ -71,7 +71,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "7");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7");
 	}
 
 	@Test
@@ -210,6 +210,23 @@ class MigrationTest {
 		assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
 				+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = 'menu.manage'")).containsExactly("operator");
 		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("16");
+	}
+
+	@Test
+	void V6_이_media_표와_CHECK_둑을_만든다() throws SQLException {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		String insert = "INSERT INTO media (id, stored_path, mime_type, width, height, byte_size) VALUES (?, ?, ?, 1, 1, 1)";
+		UUID ok = UUID.randomUUID();
+		exec(insert, ok, "media/2026/11/" + ok, "image/jpeg");
+		// stored_path CHECK 가 서빙 경로 조작의 마지막 둑이다(1-C3 스펙 5.4)
+		for (String bad : List.of("media/../../etc/passwd", "/abs", "media/2026/11/X")) {
+			assertThatThrownBy(() -> exec(insert, UUID.randomUUID(), bad, "image/jpeg")).as(bad).isInstanceOf(SQLException.class);
+		}
+		UUID svg = UUID.randomUUID();
+		assertThatThrownBy(() -> exec(insert, svg, "media/2026/11/" + svg, "image/svg+xml")).isInstanceOf(SQLException.class);
+		assertThat(rows("SELECT count(*) FROM media")).containsExactly("1");
 	}
 
 	@Test

@@ -139,3 +139,5 @@
 :is(.rich, .ProseMirror) blockquote { border-left: 3px solid var(--border); padding-left: 1em; color: var(--muted-foreground); }
 :is(.rich, .ProseMirror) a { text-decoration: underline; }
 :is(.rich, .ProseMirror) img { max-width: 100%; height: auto; }
+/* 고른 사진(1-C3 스펙 8.5). --ring 은 흰 바탕에서 3:1 에 못 미쳐 글자색으로 */
+.ProseMirror .ProseMirror-selectednode { outline: 2px solid var(--foreground); outline-offset: 2px; }

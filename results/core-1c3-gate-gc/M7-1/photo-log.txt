@@ -1,0 +1,10 @@
+2026-12-02T08:57:00.573Z  INFO 1 --- [ondolith-j] [           main] d.ondolithj.admin.MediaUploadController  : JPEG 리더: com.twelvemonkeys.imageio.plugins.jpeg.JPEGImageReader
+2026-12-02T08:57:12.227Z  WARN 1 --- [ondolith-j] [nio-8080-exec-5] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=82093571 before=43864936 after=58473488 maxMemory=91226112
+2026-12-02T08:57:16.283Z  WARN 1 --- [ondolith-j] [nio-8080-exec-8] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=48507008 before=19763480 after=55698136 maxMemory=91226112
+2026-12-02T08:57:18.208Z  WARN 1 --- [ondolith-j] [nio-8080-exec-9] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=54477824 before=50766056 after=56783960 maxMemory=91226112
+2026-12-02T08:57:24.369Z  WARN 1 --- [ondolith-j] [nio-8080-exec-1] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=63664451 before=47401240 after=59256152 maxMemory=91226112
+2026-12-02T08:57:26.283Z  WARN 1 --- [ondolith-j] [nio-8080-exec-2] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=82093571 before=50653456 after=54968280 maxMemory=91226112
+2026-12-02T08:57:28.286Z  WARN 1 --- [ondolith-j] [nio-8080-exec-3] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=74763000 before=50492584 after=53411728 maxMemory=91226112
+2026-12-02T08:57:30.278Z  WARN 1 --- [ondolith-j] [nio-8080-exec-4] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=96877560 before=47396568 after=54741944 maxMemory=91226112
+2026-12-02T08:57:32.353Z  WARN 1 --- [ondolith-j] [nio-8080-exec-5] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=155875312 before=47339328 after=56296248 maxMemory=91226112
+2026-12-02T08:57:34.355Z  WARN 1 --- [ondolith-j] [nio-8080-exec-7] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=75603008 before=49846632 after=53223816 maxMemory=91226112

@@ -89,6 +89,20 @@ const loadedEditor = async () => {
 };
 const publishButton = () => screen.getByRole("button", { name: "발행" });
 
+describe("사진 단추", () => {
+  it("page_update_가_없으면_사진_단추가_없다", async () => {
+    renderEdit({ can: ALL, route: "/admin/pages/new" });
+    expect(await screen.findByRole("button", { name: "사진" })).toBeInTheDocument();
+    cleanup();
+    renderEdit({ can: { "page.view": true, "page.create": true }, route: "/admin/pages/new" });
+    expect(await screen.findByRole("textbox", { name: "본문" })).toBeInTheDocument();
+    // can 이 실린 뒤에 본다 — 처음 그림에서는 can 이 없어 단추가 늘 없다
+    await settle();
+    expect(screen.queryByRole("button", { name: "사진" })).toBeNull();
+    expect(screen.queryByLabelText("사진 파일")).toBeNull();
+  });
+});
+
 describe("렌더러 — 저장할 수 없으면 편집기 대신 RichHtml", () => {
   it("저장_단추가_없으면_role_textbox_가_없고_img_가_그려진다", async () => {
     renderEdit({ can: APPROVER, initial: page({ body_html: `<p>사진</p><p>${IMG}</p>` }) });
@@ -177,14 +191,15 @@ describe("오류", () => {
 
 describe("발행", () => {
   it("발행_미리보기는_지금_폼에_실린_응답의_본문이다", async () => {
-    // 편집기는 img 를 버린다 — 미리보기가 편집기 출력이 아니라 응답의 body_html 이어야 img 가 보인다
+    // 편집기는 문단 안 사진을 문단 밖으로 뺀다(블록 노드, 1-C3 editor.json E11) — 미리보기가 편집기 출력이 아니라
+    // 응답의 body_html 이어야 문단 안 img 가 보인다
     renderEdit({ initial: page({ body_html: `<p>본문</p><p>${IMG}</p>` }) });
-    await waitFor(() => expect(area()?.editor.getHTML()).toBe("<p>본문</p><p></p>"));
+    await waitFor(() => expect(area()?.editor.getHTML()).toBe(`<p>본문</p><p></p>${IMG}`));
     const u = userEvent.setup();
     await u.click(publishButton());
     const preview = within(screen.getByRole("alertdialog", { name: "발행할까요?" })).getByLabelText("발행할 본문");
     expect(preview).toHaveTextContent("본문");
-    expect(preview.querySelector(`img[src="/api/media/${U}"]`)).not.toBeNull();
+    expect(preview.querySelector(`p > img[src="/api/media/${U}"]`)).not.toBeNull();
   });
 
   it("dirty_면_발행이_aria_disabled_이고_안내를_읽는다", async () => {
@@ -532,6 +547,16 @@ describe("떠날 때 (1-C2 최종 검토 I-4)", () => {
       editor.commands.insertContent("더함");
     });
     expect(asks()).toBe(true);
+  });
+
+  it("사진을_넣으면_dirty_가_된다", async () => {
+    renderEdit({ post: (path) => (path === "/api/admin/pages/media" ? json(201, { id: U, url: `/api/media/${U}` }) : NO_CONTENT()) });
+    const editor = await loadedEditor();
+    expect(asks()).toBe(false);
+    await userEvent.setup().upload(screen.getByLabelText("사진 파일"), new File([new Uint8Array([1])], "a.png", { type: "image/png" }));
+    await waitFor(() => expect(editor.getHTML()).toContain(IMG));
+    expect(asks()).toBe(true);
+    expect(publishButton()).toHaveAttribute("aria-disabled", "true");
   });
 });
 

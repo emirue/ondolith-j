@@ -1,0 +1,3 @@
+== S7 회차 2 [core-1c3] 대상 core: DB 384m/sb=128MB, 앱 180m(swap 900 MiB 재정의(SWAP_MIB_OVERRIDE, 기본 1024), VM SwapFree 913 MiB), JVM J2 (-Xss512k -XX:TieredStopAtLevel=1), 티어 512MB, jar ondolith-j-0.0.1-SNAPSHOT.jar
+유휴 상태: true false | 앱 [178MiB / 180MiB] DB [49.37MiB / 384MiB]
+부하 뒤 상태: true false | OOM 0건 | cgroup 최고 [180.0]
