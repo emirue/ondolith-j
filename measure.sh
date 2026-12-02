@@ -165,6 +165,17 @@ size_gt() {
 	[ "$1" -gt "$2" ]
 }
 
+# seed_floors <시드 출력> <프로필>: 부하 앞 점검의 하한 "<목록 하한> <단건 하한>". 목록 = 메뉴 제목 바이트 합(menus 줄 넷째 칸),
+# 단건 = measure-<크기> 줄 본문 바이트(셋째 칸)의 90%(내림). 줄이 없거나 숫자가 아니면 실패. 정확한 JSON 바이트 식은 쓰지 않는다(스펙 결정 13).
+seed_floors() {
+	local mt want
+	mt=$(printf '%s\n' "$1" | awk -F'|' '$1 == "menus" { print $4; exit }')
+	want=$(printf '%s\n' "$1" | awk -F'|' -v s="measure-${2#public-}" '$1 == s { print ($3 ~ /^[0-9]+$/) ? int($3 * 9 / 10) : ""; exit }')
+	case $mt in '' | *[!0-9]*) return 1 ;; esac
+	case $want in '' | *[!0-9]*) return 1 ;; esac
+	echo "$mt $want"
+}
+
 # core_config <DB 호스트> <seal.key> <installed.at>: 코어를 운영 모드로 띄울 설정 파일.
 # 계정 m/m 은 일회용 측정 DB 용이다. 파일은 results/ 밖 임시 폴더에 두고 끝나면 지운다.
 core_config() {
@@ -296,6 +307,17 @@ state() { docker inspect -f '{{.State.Running}} {{.State.OOMKilled}}' "$1" 2>/de
 
 # wait_for <초> <명령...>: 1초 간격으로 성공할 때까지.
 wait_for() { local n=$1 i=0; shift; while [ "$i" -lt "$n" ]; do "$@" >/dev/null 2>&1 && return 0; i=$((i + 1)); sleep 1; done; return 1; }
+
+# preflight <경로> <하한>: 부하 앞 점검(스펙 2절). 한 번 받아 200 과 응답 바이트(하한 초과)를 본다 — 시드 오류가 제품 FAIL 로 읽히지 않게 hf 로 멈춘다.
+# 정확한 JSON 바이트 식은 쓰지 않는다(Jackson 이스케이프는 확인 안 된 가정). 실제 바이트는 기록만 한다.
+preflight() {
+	local n
+	n=$(docker run --rm --platform "$PLATFORM" --network "$NET" -e U="http://$APP:8080$1" "$HTTPD" sh -c 'wget -q -O /tmp/b "$U" && wc -c </tmp/b') \
+		|| hf "부하 앞 점검: $1 이 200 이 아니다"
+	n=${n//[[:space:]]/}
+	size_gt "$n" "$2" || hf "부하 앞 점검: $1 응답 ${n:-없음}바이트 (하한 ${2:-없음} 초과여야 한다)"
+	log "점검 $1: ${n}바이트 (하한 $2 초과)"
+}
 
 # run_ab <이름> <URL>: ab 를 돌리며 앱·DB 메모리 표본을 뜬다.
 run_ab() {
@@ -436,7 +458,7 @@ photo_run() {
 
 measure() {
 	local id=$1 run=${2:-1} cfg DB_MEM SB APP_MEM J TIER JOPTS jar paths BOOT_PATH LOAD_LIST LOAD_ONE
-	local SWAP_MIB SWAP_NOTE DB_MF APP_MF VM_SWAP_FREE meminfo swp_raw SWAP_PEAK
+	local SWAP_MIB SWAP_NOTE DB_MF APP_MF VM_SWAP_FREE meminfo swp_raw SWAP_PEAK PUBLIC_SEED floors
 	if [ "$id" = M7 ]; then
 		m7_target_ok || hf "M7 은 TARGET=core 만"
 		# 진단 회차(계획 「다르게 정한 것」 6): gc 로그를 앱 stdout 으로
@@ -519,9 +541,19 @@ measure() {
 		docker exec "$DB" psql -h 127.0.0.1 -U m -d m -v ON_ERROR_STOP=1 -q \
 			-c "INSERT INTO settings (key, value) VALUES ('site.name', '측정 사이트'), ('site.type', 'cms')" \
 			|| hf "사이트 설정 넣기"
+		if [ -n "${LOAD_PROFILE:-}" ]; then
+			PUBLIC_SEED=$(docker exec -i "$DB" psql -h 127.0.0.1 -U m -d m -v ON_ERROR_STOP=1 -q -At <"$ROOT/scripts/measure-public-seed.sql") \
+				|| hf "공개 시드 적용"
+			log "공개 시드 $LOAD_PROFILE (slug|글자수|본문바이트, menus|전체|뿌리|제목바이트합): $(printf '%s' "$PUBLIC_SEED" | tr '\n' ' ')"
+			floors=$(seed_floors "$PUBLIC_SEED" "$LOAD_PROFILE") || hf "공개 시드 출력에서 점검 하한을 읽지 못했다: $(printf '%s' "$PUBLIC_SEED" | tr '\n' ' ')"
+		fi
 		docker run --rm --platform "$PLATFORM" --network "$NET" -e A="$LOAD_LIST" -e B="$LOAD_ONE" "$HTTPD" sh -c \
 			'for i in 1 2 3 4 5 6 7 8 9 10; do wget -q -O /dev/null "http://bench-app:8080$A"; wget -q -O /dev/null "http://bench-app:8080$B"; done' \
 			|| log "데우기 중 오류"
+		if [ -n "${LOAD_PROFILE:-}" ]; then
+			preflight "$LOAD_LIST" "${floors% *}"   # 메뉴 제목 바이트 합보다 커야 100개가 트리로 나왔다
+			preflight "$LOAD_ONE" "${floors#* }"    # 시드 본문 바이트의 90% 보다 커야 404·빈 본문·통째로 지워진 본문이 아니다
+		fi
 	else
 		docker run --rm --platform "$PLATFORM" --network "$NET" "$HTTPD" sh -c \
 			'for p in 0 1 2 3 4 5 6 7 8 9; do wget -q -O /dev/null "http://bench-app:8080/api/posts?page=$p"; done

@@ -331,6 +331,27 @@ chk "새 줄이 있어도 summarize 표가 같다" "$(bash scripts/summarize.sh 
 # --- cleanup: postgres 이미지는 VOLUME 을 선언한다 — -v 없이 지우면 익명 볼륨이 남는다(1-C 끝 측정 스펙 2.1절)
 ( APP=a DB=d CLIENT=c NET=n; unset CORE_DIR; docker() { echo "$*" >>"$T/dk"; }; cleanup )
 chk "cleanup 은 컨테이너를 -v 로 지운다(익명 볼륨 누수 방지)" "rm -fv a d c" "$(sed -n 1p "$T/dk")"
+# --- seed_floors <시드 출력> <프로필>: 부하 앞 점검의 하한 "<목록 하한> <단건 하한>"(스펙 2절 — 목록=메뉴 제목 바이트 합, 단건=본문 바이트의 90%)
+SEED=$'measure-l|190000|450000\nmeasure-m|20000|45001\nmeasure-s|2000|4500\nmenus|100|10|3000'
+chk "s 프로필 하한" "0|3000 4050" "$(run seed_floors "$SEED" public-s)"
+chk "m 프로필 하한(내림)" "0|3000 40500" "$(run seed_floors "$SEED" public-m)"
+chk "l 프로필 하한" "0|3000 405000" "$(run seed_floors "$SEED" public-l)"
+chk "프로필에 맞는 줄이 없으면 실패" "1|" "$(run seed_floors $'menus|100|10|3000' public-s)"
+chk "menus 줄이 없으면 실패" "1|" "$(run seed_floors $'measure-s|2000|4500' public-s)"
+chk "숫자가 아니면 실패" "1|" "$(run seed_floors $'measure-s|2000|x\nmenus|100|10|3000' public-s)"
+chk "모르는 프로필은 실패" "1|" "$(run seed_floors "$SEED" public-x)"
+# --- preflight <경로> <하한>: 부하 앞 점검. docker 를 스텁으로 갈아 응답 바이트를 고정한다(wget 이 200 이 아니면 docker 가 실패한다)
+pf() { ( NET=n APP=a HTTPD=h PLATFORM=p OUT=$T/pf; mkdir -p "$OUT"; docker() { [ "$PF_BYTES" != FAIL ] && echo "$PF_BYTES"; }; preflight "$@" ) 2>&1; echo "exit=$?"; }
+chk "하한보다 크면 통과하고 실제 바이트를 run.log 에 남긴다" "점검 /api/menus: 500바이트 (하한 400 초과)
+exit=0" "$(PF_BYTES=500 pf /api/menus 400)"
+chk "run.log 에 점검 줄" "1" "$(grep -c '점검 /api/menus: 500바이트' "$T/pf/run.log")"
+chk "공백이 섞인 바이트도 읽는다" "1" "$(PF_BYTES='  500 ' pf /api/menus 400 | grep -c 'exit=0')"
+chk "하한과 같으면 하네스 실패(exit 2)" "하네스 실패: 부하 앞 점검: /api/pages/measure-s 응답 400바이트 (하한 400 초과여야 한다)
+exit=2" "$(PF_BYTES=400 pf /api/pages/measure-s 400)"
+chk "200 이 아니면 하네스 실패(exit 2)" "하네스 실패: 부하 앞 점검: /api/menus 이 200 이 아니다
+exit=2" "$(PF_BYTES=FAIL pf /api/menus 400)"
+chk "바이트가 비면 하네스 실패(exit 2)" "1" "$(PF_BYTES='' pf /api/menus 400 | grep -c 'exit=2')"
+chk "하한이 비면 하네스 실패(exit 2)" "1" "$(PF_BYTES=500 pf /api/menus '' | grep -c 'exit=2')"
 rm -rf "$T"
 
 echo "measure: 통과 $pass / 실패 $fail"
