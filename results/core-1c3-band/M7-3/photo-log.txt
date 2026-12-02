@@ -1,0 +1,2 @@
+2026-12-02T11:05:17.460Z  INFO 1 --- [ondolith-j] [           main] d.ondolithj.admin.MediaUploadController  : JPEG 리더: com.twelvemonkeys.imageio.plugins.jpeg.JPEGImageReader
+2026-12-02T11:05:53.229Z  WARN 1 --- [ondolith-j] [nio-8080-exec-6] d.ondolithj.admin.MediaUploadController  : 사진 거부(메모리): need=64543808 before=52526840 after=59183200 maxMemory=91226112
