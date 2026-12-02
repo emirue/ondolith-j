@@ -4,6 +4,7 @@
 #                                     M7 은 TARGET=core 사진 측정(1-C3 스펙 11절), M7_DIAG=1 이면 진단 회차
 #   ./measure.sh env                 측정 머신의 os/arch·이미지 참조·java·DB 판 기록
 #   ./measure.sh clean               bench-* 컨테이너·네트워크·gradle 볼륨 삭제
+#   LOAD_PROFILE=public-s|m|l        코어의 부하 경로를 공개 API 로(스펙 1-C 끝 측정 1.2)
 # 위쪽 함수는 tests/measure.test.sh 가 source 해서 검증한다(Docker 불필요).
 
 AB_N=5000  # ab 요청 수. 판정 기준이기도 하다
@@ -143,12 +144,25 @@ out_dir() {
 
 # 대상(TARGET=bench|core)별 "<기동 확인> <부하 목록 칸> <부하 단건 칸>" 경로.
 # 코어는 설치 모드도 /api/health 가 200 이라, 운영 모드에만 있는 /api/site 로 떴는지 본다.
+# LOAD_PROFILE(코어만, 1-C 끝 측정 스펙 1.2): public-<s|m|l> 이면 목록 칸이 /api/menus, 단건 칸이 /api/pages/measure-<s|m|l>.
 target_paths() {
 	case ${TARGET:-bench} in
-		bench) echo "/api/posts/1 /api/posts?page=3 /api/posts/500" ;;
-		core) echo "/api/site /api/site /api/health" ;;
+		bench) [ -z "${LOAD_PROFILE:-}" ] || return 1; echo "/api/posts/1 /api/posts?page=3 /api/posts/500" ;;
+		core)
+			case ${LOAD_PROFILE:-} in
+				'') echo "/api/site /api/site /api/health" ;;
+				public-[sml]) echo "/api/site /api/menus /api/pages/measure-${LOAD_PROFILE#public-}" ;;
+				*) return 1 ;;
+			esac ;;
 		*) return 1 ;;
 	esac
+}
+
+# size_gt <실제 바이트> <하한>: 부하 앞 점검(스펙 2절). 둘 다 숫자여야 하고, 실제가 하한보다 커야 한다.
+size_gt() {
+	case $1 in '' | *[!0-9]*) return 1 ;; esac
+	case $2 in '' | *[!0-9]*) return 1 ;; esac
+	[ "$1" -gt "$2" ]
 }
 
 # core_config <DB 호스트> <seal.key> <installed.at>: 코어를 운영 모드로 띄울 설정 파일.
@@ -428,7 +442,7 @@ measure() {
 		# 진단 회차(계획 「다르게 정한 것」 6): gc 로그를 앱 stdout 으로
 		[ "${M7_DIAG:-}" = 1 ] && EXTRA_JOPTS="-Xlog:gc:stdout${EXTRA_JOPTS:+ $EXTRA_JOPTS}"
 	fi
-	paths=$(target_paths) || hf "TARGET 은 bench 또는 core"
+	paths=$(target_paths) || hf "TARGET·LOAD_PROFILE 조합이 틀리다 (TARGET=bench|core, LOAD_PROFILE 은 core 에서 public-s|public-m|public-l)"
 	read -r BOOT_PATH LOAD_LIST LOAD_ONE <<<"$paths"
 	cfg=$(scenario "$id") || hf "알 수 없는 시나리오: $id (S1~S7·M7)"
 	read -r DB_MEM SB APP_MEM J TIER <<<"$cfg"

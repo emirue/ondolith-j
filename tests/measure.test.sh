@@ -109,6 +109,31 @@ chk "대상 기본은 측정 앱" "0|/api/posts/1 /api/posts?page=3 /api/posts/5
 # 설치 모드도 /api/health 는 200 이라, 운영 모드에만 있는 /api/site 로 떴는지 본다
 chk "코어는 /api/site 로 기동 확인" "0|/api/site /api/site /api/health" "$(TARGET=core run target_paths)"
 chk "모르는 대상은 거부" "1|" "$(TARGET=x run target_paths)"
+# --- LOAD_PROFILE: 코어의 부하 칸만 공개 경로로(1-C 끝 측정 스펙 2절). 프로필이 없으면 위 기본 그대로
+chk "프로필 s" "0|/api/site /api/menus /api/pages/measure-s" "$(TARGET=core LOAD_PROFILE=public-s run target_paths)"
+chk "프로필 m" "0|/api/site /api/menus /api/pages/measure-m" "$(TARGET=core LOAD_PROFILE=public-m run target_paths)"
+chk "프로필 l" "0|/api/site /api/menus /api/pages/measure-l" "$(TARGET=core LOAD_PROFILE=public-l run target_paths)"
+chk "프로필 빈 값은 기존 경로" "0|/api/site /api/site /api/health" "$(TARGET=core LOAD_PROFILE= run target_paths)"
+chk "모르는 프로필은 거부" "1|" "$(TARGET=core LOAD_PROFILE=public-x run target_paths)"
+chk "측정 앱에 프로필은 거부" "1|" "$(TARGET=bench LOAD_PROFILE=public-s run target_paths)"
+chk "TARGET 미지정(측정 앱)에 프로필은 거부" "1|" "$(LOAD_PROFILE=public-s run target_paths)"
+chk "measure 는 프로필 오류를 docker 전에 하네스 실패로" "하네스 실패: TARGET·LOAD_PROFILE 조합이 틀리다 (TARGET=bench|core, LOAD_PROFILE 은 core 에서 public-s|public-m|public-l)" \
+	"$(export TARGET=bench LOAD_PROFILE=public-s JAR=/nonexistent/p.jar; docker() { echo "docker 호출됨" >&2; return 1; }; measure S6 1 2>&1 >/dev/null)"
+
+# --- size_gt <실제> <하한>: 부하 앞 점검의 응답 바이트 판정(하한만 본다 — 정확한 JSON 바이트 식은 쓰지 않는다)
+chk "하한보다 크면 성공"     "0" "$(run size_gt 13 12 | cut -d'|' -f1)"
+chk "하한과 같으면 실패"     "1" "$(run size_gt 12 12 | cut -d'|' -f1)"
+chk "하한보다 작으면 실패"   "1" "$(run size_gt 11 12 | cut -d'|' -f1)"
+chk "실제가 비숫자면 실패"   "1" "$(run size_gt 'abc' 5 | cut -d'|' -f1)"
+chk "실제가 빈 값이면 실패"  "1" "$(run size_gt '' 5 | cut -d'|' -f1)"
+chk "하한이 비숫자면 실패"   "1" "$(run size_gt 5 'x' | cut -d'|' -f1)"
+chk "하한이 빈 값이면 실패"  "1" "$(run size_gt 5 '' | cut -d'|' -f1)"
+
+# --- judge: 요청이 500(Non-2xx)으로 끝나면 처리량이 높아도 FAIL. OOM 이 로그 대신 500 으로 나오는 경우를 잡는다(스펙 1.4).
+# 이미 구현된 동작의 특성화 단언이라 Red 가 없다 — ab_ok 의 Non-2xx 조건을 지우는 변이로 깨져야 한다
+chk "목록이 Non-2xx 면 FAIL(OOM 로그 0·컨테이너 정상이어도)" "1|FAIL: ab 목록 실패" "$(run judge 'true false' 'true false' 0 "$NON2XX_AB" "$OK_AB")"
+chk "단건이 Non-2xx 면 FAIL" "1|FAIL: ab 단건 실패" "$(run judge 'true false' 'true false' 0 "$OK_AB" "$NON2XX_AB")"
+chk "둘 다 Non-2xx 면 사유 둘" "1|FAIL: ab 목록 실패, ab 단건 실패" "$(run judge 'true false' 'true false' 0 "$NON2XX_AB" "$NON2XX_AB")"
 CORE_CFG=$'db.url=jdbc:postgresql://bench-db:5432/m\ndb.user=m\ndb.password=m\nsite.url=http://measure.ondolith.test\ncookies.secure=false\nseal.key=KEY\nupload.dir=/tmp/uploads\nbackup.dir=/tmp/backups\ninstalled.at=2026-11-14T00:00:00Z'
 chk "코어 설정 파일" "0|$CORE_CFG" "$(run core_config bench-db KEY 2026-11-14T00:00:00Z)"
 
