@@ -51,7 +51,10 @@ public enum Permission {
 	PAGE_DELETE("page.delete", false),
 
 	/** 페이지 발행·발행 취소(A-303). 발행된 페이지의 수정에도 요구한다(1-C1 스펙 17절 1). */
-	PAGE_PUBLISH("page.publish", false);
+	PAGE_PUBLISH("page.publish", false),
+
+	/** 메뉴 추가·수정·삭제(A-204). */
+	MENU_MANAGE("menu.manage", false);
 
 	private final String key;
 

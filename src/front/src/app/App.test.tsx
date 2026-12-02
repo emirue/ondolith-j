@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { json, mockApi, renderWithQuery } from "@/test-api";
 import { App } from "./App";
@@ -18,6 +18,36 @@ describe("첫 진입 분기", () => {
     );
     renderWithQuery(<App />);
     expect(await screen.findByRole("heading", { name: "내 사이트" })).toBeInTheDocument();
+  });
+
+  it("홈의_문서_제목이_사이트_이름", async () => {
+    onTestFinished(() => document.head.querySelectorAll("title").forEach((t) => t.remove()));
+    mockApi((req) =>
+      req.url.endsWith("/api/site") ? json(200, { name: "내 사이트", type: "cms" }) : json(200, { state: "running", version: "t" }),
+    );
+    renderWithQuery(<App />);
+    await waitFor(() => expect(document.title).toBe("내 사이트"));
+  });
+
+  it("사이트_정보가_실패하면_홈에_문서_제목을_그리지_않는다", async () => {
+    mockApi((req) => (req.url.endsWith("/api/site") ? json(500, { status: 500 }) : json(200, { state: "running", version: "t" })));
+    renderWithQuery(<App />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("사이트 정보를 불러오지 못했습니다");
+    expect(document.head.querySelectorAll("title")).toHaveLength(0);
+  });
+
+  it("관리자_화면에는_사이트_메뉴와_바닥글이_없고_메뉴를_부르지_않는다", async () => {
+    const f = mockApi((req) => {
+      if (req.url.endsWith("/api/admin")) return json(403, { status: 403, detail: "권한이 없습니다" });
+      if (req.url.endsWith("/api/me")) return json(200, { user: null, can: {} });
+      if (req.url.endsWith("/api/menus")) return json(200, { items: [{ title: "소개", url: "/about", children: [] }] });
+      return json(200, { state: "running", version: "t" });
+    });
+    renderWithQuery(<App />, "/admin/oplog");
+    expect(await screen.findByRole("heading", { name: "권한이 없습니다" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "사이트 메뉴" })).toBeNull();
+    expect(screen.queryByRole("contentinfo")).toBeNull();
+    expect(f.mock.calls.some(([r]) => r.url.endsWith("/api/menus"))).toBe(false);
   });
 
   it("운영 상태에서 /login 이면 로그인 화면", async () => {
@@ -70,6 +100,33 @@ describe("첫 진입 분기", () => {
     mockApi((req) => (req.url.endsWith("/api/me") ? json(200, { user: null, can: {} }) : json(200, { state: "running", version: "t" })));
     renderWithQuery(<Fresh />, "/admin/pages/new");
     const heading = await screen.findByRole("heading", { level: 1, name: "관리자 화면을 불러오지 못했습니다. 새로 고침하세요" });
+    expect(heading).toHaveFocus();
+  });
+
+  it("설치_chunk_를_받지_못하면_대체_문구", async () => {
+    // 설치 중 재배포로 옛 chunk 가 404 인 꼴: 지금은 빈 화면(M-4). App 을 새로 읽어 lazy 캐시를 피한다
+    vi.resetModules();
+    vi.doMock("@/features/install/InstallPage", () => {
+      throw new Error("chunk 없음");
+    });
+    onTestFinished(() => vi.doUnmock("@/features/install/InstallPage"));
+    const { App: Fresh } = await import("./App");
+    mockApi(() => json(200, { state: "install", version: "t" }));
+    renderWithQuery(<Fresh />);
+    const heading = await screen.findByRole("heading", { level: 1, name: "설치 화면을 불러오지 못했습니다. 새로 고침하세요" });
+    expect(heading).toHaveFocus();
+  });
+
+  it("로그인_chunk_를_받지_못하면_대체_문구", async () => {
+    vi.resetModules();
+    vi.doMock("@/features/auth/LoginPage", () => {
+      throw new Error("chunk 없음");
+    });
+    onTestFinished(() => vi.doUnmock("@/features/auth/LoginPage"));
+    const { App: Fresh } = await import("./App");
+    mockApi((req) => (req.url.endsWith("/api/me") ? json(200, { user: null, can: {} }) : json(200, { state: "running", version: "t" })));
+    renderWithQuery(<Fresh />, "/login");
+    const heading = await screen.findByRole("heading", { level: 1, name: "로그인 화면을 불러오지 못했습니다. 새로 고침하세요" });
     expect(heading).toHaveFocus();
   });
 

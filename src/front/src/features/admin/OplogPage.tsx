@@ -25,6 +25,9 @@ const ACTIONS: Record<string, string> = {
   "page.delete": "페이지 삭제",
   "page.publish": "페이지 발행",
   "page.unpublish": "페이지 발행 취소",
+  "menu.create": "메뉴 추가",
+  "menu.update": "메뉴 수정",
+  "menu.delete": "메뉴 삭제",
 };
 
 function actor(item: OplogItem) {

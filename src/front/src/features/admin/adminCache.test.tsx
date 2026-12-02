@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { NoticeProvider } from "@/shared/ui/notice";
 import { json, mockApi } from "@/test-api";
+import { MenusPage } from "./MenusPage";
 import { OplogPage } from "./OplogPage";
 import { PageEditPage } from "./PageEditPage";
 import { PagesPage } from "./PagesPage";
@@ -47,7 +48,7 @@ it("관리자 화면의 쿼리는 모두 admin 키 아래에 있어 로그아웃
       <MemoryRouter initialEntries={[`/admin/users/${ID}`]}>
         <NoticeProvider>
           <Routes>
-            <Route path="/admin/users/:id" element={<><OplogPage /><SystemPage /><UsersPage /><UserDetailPage /><RolesPage /><PagesPage /><PageEditPage /></>} />
+            <Route path="/admin/users/:id" element={<><OplogPage /><SystemPage /><UsersPage /><UserDetailPage /><RolesPage /><PagesPage /><PageEditPage /><MenusPage /></>} />
           </Routes>
         </NoticeProvider>
       </MemoryRouter>
@@ -61,10 +62,12 @@ it("관리자 화면의 쿼리는 모두 admin 키 아래에 있어 로그아웃
   await screen.findByRole("region", { name: "편집자" });
   await screen.findAllByRole("button", { name: "빼기" });
   await screen.findByText("상세 본문");
+  await screen.findByRole("heading", { name: "메뉴" });
   const keys = client.getQueryCache().findAll().map((q) => q.queryKey);
-  expect(keys.filter((k) => k[0] === "admin").length).toBeGreaterThanOrEqual(7);
+  expect(keys.filter((k) => k[0] === "admin").length).toBeGreaterThanOrEqual(8);
   expect(keys).toContainEqual(["admin", "pages", 1]);
   expect(keys).toContainEqual(["admin", "page", ID]);
+  expect(keys).toContainEqual(["admin", "menus"]);
   // 사용자 목록은 can 을 읽으려고 /api/me 를 쓴다 — ["me"] 는 관리자 데이터가 아니고, 로그인·로그아웃이 ["admin"] 과 함께 지운다
   expect(keys.filter((k) => k[0] !== "admin")).toEqual([["me"]]);
   client.removeQueries({ queryKey: ["admin"] });

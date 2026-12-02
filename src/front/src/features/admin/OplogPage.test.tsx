@@ -97,6 +97,14 @@ describe("작업 로그", () => {
     expect(cells).toEqual(Object.values(labels));
   });
 
+  it("메뉴 동작 셋의 이름표(1-C4 스펙 5.4)", async () => {
+    const labels = { "menu.create": "메뉴 추가", "menu.update": "메뉴 수정", "menu.delete": "메뉴 삭제" };
+    renderOplog(() => json(200, { items: Object.keys(labels).map((action) => row({ action })), page: 1, page_size: 100, total: 3 }));
+    const table = await screen.findByRole("table", { name: "작업 로그" });
+    const cells = within(table).getAllByRole("row").slice(1).map((tr) => within(tr).getAllByRole("cell")[2]!.textContent);
+    expect(cells).toEqual(Object.values(labels));
+  });
+
   it("total 101, 1쪽 →「다음」은 ?page=2, 「이전」 없음. 누르면 page=2 를 부르고 「이전」이 생긴다", async () => {
     const f = renderOplog((page) => json(200, { items: [row({})], page: Number(page), page_size: 100, total: 101 }));
     const next = await screen.findByRole("link", { name: "다음" });

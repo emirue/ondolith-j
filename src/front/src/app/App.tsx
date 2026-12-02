@@ -2,11 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useState } from "react";
 import { Route, Routes } from "react-router";
 import { fetchHealth } from "@/shared/api/health";
-import { LoginPage } from "@/features/auth/LoginPage";
 import { UserMenu } from "@/features/auth/UserMenu";
 import { HomePage } from "@/features/home/HomePage";
 import { WaitingScreen } from "@/features/install/WaitingScreen";
 import { PageView } from "@/features/page/PageView";
+import { PublicShell } from "@/features/site/PublicShell";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { NoticeProvider } from "@/shared/ui/notice";
 import { NotFound } from "@/shared/ui/NotFound";
@@ -14,17 +14,21 @@ import { NotFound } from "@/shared/ui/NotFound";
 type Screen = "install" | "waiting" | "home";
 
 // 관리자 트리는 따로 받는다 — 방문자 묶음에 편집기가 없게(1-C2 스펙 8절). 배포 뒤 옛 chunk 가 404 면 오류 경계 대신 대체 화면
-const AdminTree = lazy(() => import("@/features/auth/AdminGate").catch(() => ({ default: AdminLoadFailed })));
+const AdminTree = lazy(() => import("@/features/auth/AdminGate").catch(() => ({ default: () => <LoadFailed name="관리자" /> })));
 
-// 설치 화면도 따로 받는다 — 공개 묶음이 500 kB 경고를 넘지 않게(Task 7 Ruling).
-// ponytail: 설치 chunk 를 받지 못하면 빈 화면(대체 화면 없음). 설치 중 재배포가 생기면 AdminLoadFailed 같은 대체를 둔다
-const InstallPage = lazy(() => import("@/features/install/InstallPage").then((m) => ({ default: m.InstallPage })));
+// 설치·로그인 화면도 따로 받는다 — 공개 묶음이 500 kB 경고를 넘지 않게(1-C2 Task 7 Ruling, 1-C4 스펙 8.2). 실패하면 같은 대체 화면(스펙 8.3)
+const InstallPage = lazy(() =>
+  import("@/features/install/InstallPage").then((m) => ({ default: m.InstallPage })).catch(() => ({ default: () => <LoadFailed name="설치" /> })),
+);
+const LoginPage = lazy(() =>
+  import("@/features/auth/LoginPage").then((m) => ({ default: m.LoginPage })).catch(() => ({ default: () => <LoadFailed name="로그인" /> })),
+);
 
-function AdminLoadFailed() {
+function LoadFailed({ name }: { name: string }) {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   return (
     <main className="mx-auto max-w-lg p-6">
-      <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold outline-none">관리자 화면을 불러오지 못했습니다. 새로 고침하세요</h1>
+      <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold outline-none">{name} 화면을 불러오지 못했습니다. 새로 고침하세요</h1>
     </main>
   );
 }
@@ -46,19 +50,19 @@ export function App() {
   return null;
 }
 
-/** 운영 상태의 화면. 주소로 고른다(1-A 스펙 7절). 저장 알림 칸은 머리글보다 위(FR-724). */
+// ponytail: 렌더 오류 경계는 없다(버그 하나로 공개 화면 전체가 빈다). 설정값으로 화면을 고르는 부품이 생기면(1-D 레이아웃 변형) Running 에 경계 하나
+/** 운영 상태의 화면. 주소로 고른다(1-A 스펙 7절). 저장 알림 칸은 머리글보다 위(FR-724). 공개 화면만 사이트 메뉴·바닥글 셸 안이다(1-C4 스펙 7.1). */
 function Running() {
   return (
     <NoticeProvider>
-      <header className="flex justify-end p-4">
-        <UserMenu />
-      </header>
       <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/admin/*" element={<Suspense fallback={null}><AdminTree /></Suspense>} />
-        <Route path="/:slug" element={<PageView />} />
-        <Route path="*" element={<NotFound />} />
+        <Route path="/admin/*" element={<><header className="flex justify-end p-4"><UserMenu /></header><Suspense fallback={null}><AdminTree /></Suspense></>} />
+        <Route element={<PublicShell />}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/login" element={<Suspense fallback={null}><LoginPage /></Suspense>} />
+          <Route path="/:slug" element={<PageView />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
       </Routes>
     </NoticeProvider>
   );

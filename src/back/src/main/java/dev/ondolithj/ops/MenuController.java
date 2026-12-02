@@ -1,0 +1,71 @@
+package dev.ondolithj.ops;
+
+import dev.ondolithj.auth.PublicApi;
+import dev.ondolithj.shared.LinkCheck;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 공개 메뉴 GET /api/menus(1-C4 스펙 4.5·5.3). 세션·권한·요청을 읽지 않는다 — 쿠키가 있든 없든 같은 바이트다.
+ * 로그를 남기지 않는다(익명 요청이 로그를 키우지 않게).
+ */
+@RestController
+class MenuController {
+
+	/** 깊이 10(뿌리 = 1단계). admin 패키지의 MenusController 와 같은 값이다(그쪽 상수는 패키지 전용). */
+	private static final int MAX_DEPTH = 10;
+
+	record MenuNode(String title, @Schema(nullable = true) String url, List<MenuNode> children) {
+	}
+
+	record Menus(List<MenuNode> items) {
+	}
+
+	private record Row(UUID id, UUID parentId, String title, String url) {
+	}
+
+	private final JdbcClient jdbc;
+
+	MenuController(JdbcClient jdbc) {
+		this.jdbc = jdbc;
+	}
+
+	@PublicApi
+	@GetMapping("/api/menus")
+	@ApiResponse(responseCode = "200", description = "중첩 트리. 메뉴가 없으면 빈 items. url 은 내보낼 때 다시 검사해 어긋나면 null")
+	Menus menus() {
+		// 질의 하나 — 행 수가 늘어도 질의는 늘지 않는다
+		List<Row> rows = jdbc.sql("SELECT id, parent_id, title, url FROM menus ORDER BY sort_order, created_at, id")
+			.query((rs, n) -> new Row(rs.getObject("id", UUID.class), rs.getObject("parent_id", UUID.class),
+					rs.getString("title"), rs.getString("url")))
+			.list();
+		Map<UUID, List<Row>> children = new HashMap<>(); // 부모 id(뿌리는 null 키) → 응답 순서의 자식
+		for (Row r : rows) {
+			children.computeIfAbsent(r.parentId(), k -> new ArrayList<>()).add(r);
+		}
+		return new Menus(nodes(children, null, 1));
+	}
+
+	/**
+	 * 뿌리에서 아래로만 내려가므로 뿌리에 닿지 않는 행(DB 를 직접 고쳐 만든 순환과 그 자손)은 저절로 빠진다. 깊이 10 에서 멈춰 끝이
+	 * 보장된다. ponytail: 방문 집합은 두지 않는다 — 부모가 하나뿐이라 순환은 뿌리에서 닿을 수 없다(시험이 고정).
+	 */
+	private static List<MenuNode> nodes(Map<UUID, List<Row>> children, UUID parent, int depth) {
+		List<MenuNode> out = new ArrayList<>();
+		if (depth > MAX_DEPTH) {
+			return out;
+		}
+		for (Row r : children.getOrDefault(parent, List.of())) {
+			out.add(new MenuNode(r.title(), LinkCheck.ok(r.url()) ? r.url() : null, nodes(children, r.id(), depth + 1)));
+		}
+		return out;
+	}
+}
