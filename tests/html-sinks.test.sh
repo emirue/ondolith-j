@@ -10,6 +10,7 @@ NAMES=(dangerouslySetInnerHTML innerHTML outerHTML insertAdjacentHTML document.w
 # 예외 표 — 이 한 곳에만 더한다(PR 에서 보이게). 경로는 src 기준|이름|최대 횟수|사유
 EXCEPTIONS=(
   "shared/ui/RichHtml.tsx|dangerouslySetInnerHTML|1|서버 정화 두 번 + DOMPurify(1-C1 스펙 8.1)"
+  "features/site/SiteMenu.tsx|href={|1|linkHref 가 통과시킨 외부 주소만(1-C4 스펙 6절)"
 )
 
 RICH=shared/ui/RichHtml.tsx
@@ -99,6 +100,15 @@ for name in "${RICH_FORBIDDEN[@]}"; do
   fresh; printf '%s\n' "DOMPurify.$name;" >> "$tmp/src/shared/ui/RichHtml.tsx"
   expect "RichHtml 의 $name 은 실패" 1 "RichHtml.tsx:4: $name"
 done
+
+fresh; printf '%s\n' 'export const M = () => <a href={t}>x</a>;' > "$tmp/src/features/A.tsx"
+expect "SiteMenu 밖의 href={ 는 실패" 1 "A.tsx:1: href={"
+
+fresh; mkdir -p "$tmp/src/features/site"; printf '%s\n' 'export const M = () => <a href={t}>x</a>;' > "$tmp/src/features/site/SiteMenu.tsx"
+expect "SiteMenu 의 첫 href={ 는 통과" 0
+
+fresh; mkdir -p "$tmp/src/features/site"; printf '%s\n' 'export const M = () => <a href={t}>x</a>;' 'export const N = () => <a href={u}>y</a>;' > "$tmp/src/features/site/SiteMenu.tsx"
+expect "SiteMenu 의 둘째 href={ 는 실패" 1 "SiteMenu.tsx:2: href={"
 
 # 지금 쓰는 ADD_URI_SAFE_ATTR 는 ADD_ATTR 과 글자가 달라 걸리지 않는다
 fresh; printf '%s\n' 'const C = { ADD_URI_SAFE_ATTR: ["start"] };' >> "$tmp/src/shared/ui/RichHtml.tsx"
