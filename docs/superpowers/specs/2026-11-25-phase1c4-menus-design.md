@@ -303,7 +303,7 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 - 빌드 산출물에서 zod 문구 `Invalid input` 은 공개 chunk 에 10번, 관리 chunk 에 18번 나온다. `jitless` 는 공개 chunk 에 4번 나온다(확인: grep). 그래서 zod 본체는 공개 chunk 에 있다.
 - 1-C2 기록의 「zod 83k·react-hook-form 35k·resolvers 약 121 kB」은 sourcemap 집계다. 압축 뒤 실제로 빠지는 양은 구현 때 빌드 출력으로 본다(추정).
 - 1-C4 가 공개 chunk 에 더하는 것(공개 셸·`SiteMenu`·홈 한 줄·대체 화면)은 2.2 kB 를 넘을 것으로 본다(추정, 재지 않았다).
-- 기준 497.83 kB 는 1-C3 머지 전 값이다. 구현을 시작할 때 1-C3 을 merge 한 트리에서 다시 재고, 그 값으로 바꿔 쓴다.
+- 기준 497.83 kB 는 1-C3 머지 전 값이다. 구현을 시작할 때 1-C3 을 merge 한 트리에서 다시 재고, 그 값으로 바꿔 쓴다. **→ 결과(Task 9 에서 `4857bc5` 를 `vite build` 로 다시 잼): 497.83 kB(`index-C46wT3rd.js`), 1-C3 은 공개 chunk 를 바꾸지 않았다. 최종 공개 chunk 는 321.65 kB.**
 
 ### 8.2 안 — `/login` 을 lazy 로, zod 설정을 core 에서 (18절 결정 1)
 1. `LoginPage` 를 `InstallPage` 와 같은 꼴의 lazy 로 뗀다(`lazy(() => import(…).then(m => ({ default: m.LoginPage })).catch(…))`).
@@ -459,7 +459,7 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 - `App`: lazy 실패 대체 화면 셋(관리자 그대로·설치·로그인, `import` 를 거절하는 모의).
 - `AdminLayout`: `menu.manage` 가 있으면 「메뉴」가 「페이지」 뒤에 보이고, 없으면 없다.
 - `reservedSlugs.test.ts` 는 그대로 지나야 한다(7.1).
-- `PageView.test` 「형식이_틀린_슬러그는_요청이_0」은 부품 시험이라 그대로다. 앱 수준에서는 `/api/pages/*` 요청이 0 이고 셸의 `/api/site`·`/api/menus` 만 나간다 — `PublicShell` 시험에 한 줄(형식이 틀린 주소에서 요청 경로가 그 둘뿐).
+- `PageView.test` 「형식이_틀린_슬러그는_요청이_0」은 부품 시험이라 그대로다. 앱 수준에서는 `/api/pages/*` 요청이 0 이고 셸의 `/api/site`·`/api/menus` 만 나간다 — `PublicShell` 시험에 한 줄(형식이 틀린 주소에서 요청 경로가 그 둘뿐). **→ 구현 결과: 셋이다 — 머리글의 `UserMenu` 가 `/api/me` 도 부른다. 시험 `PublicShell.test` 「형식이_틀린_주소에서_요청은_site_menus_me_뿐」(`/api/pages/*` 는 0).**
 
 ### 13.4 E2E (빌드 산출물 + CSP, 새 파일 `e2e/menus.spec.ts`)
 1. **메뉴에서 머리글까지**
@@ -529,14 +529,23 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 ## 17. 구현 때 확인
 
 1. Jackson 3 의 `1.5`·`2147483648`·`"1"` → `Integer` 처리(5.2). `1.5` 를 자르거나 `2147483648` 이 넘치면 칸 형을 바꿔 422 로 막는다. `"1"` → 1 은 받아들이고 결과를 시험으로 고정한다.
+   - **결과(Task 2, Jackson 3.1.7, `Integer` 칸 탐침)**: `1.5`·`1.0` 은 201 로 1 이 저장된다(**자른다**). `2147483648`·`-2147483649`·`1e100` 은 400, `1e2` 는 100, `"1"` 은 1, `""` 은 0, `"1.5"`·`"abc"`·`true`·`[1]`·`{}` 는 400 이다. 자르므로 칸을 `BigDecimal` 로 받아 `intValueExact()` 가 실패하면 422 `errors.sort_order` 「정수로 입력하세요」다. 그래서 넘침도 400 이 아니라 422 다(5.2 의 「`2147483648` 은 400」 문장과 다르다). `"1"`·`1.0`·`1e2` 는 받아들이고 `"abc"`·`true`·`[1]`·`{}` 는 400 이다(`MenusApiTest.값이_바뀌는_변환은_422_이고_행이_늘지_않는다`·`문자열_숫자는_탐침_결과대로`). 큰 지수 `1e999999999` 는 JDK 25 `BigDecimal` 이 계산 전에 거른다(소스 확인).
 2. PostgreSQL 정규식의 `$` 와 끝 개행(6.2) — 벡터 두 줄이 본다.
+   - **결과(Task 1)**: `$` 는 끝 개행 앞에서 맞지 않는다 — `/about\n`·`https://example.com\n` 은 CHECK 에서 막혔다. 부정형으로 바꾸지 않았다(`MigrationTest.V7_이_menus_표와_CHECK_둑을_만든다`).
 3. 4.4 동시 시험의 대기 판정(`pg_locks` 의 `granted = false` 둘)과 `LOCK TABLE … IN EXCLUSIVE MODE` 가 SELECT 를 막지 않는지.
+   - **결과(Task 3)**: 막지 않는다. UPDATE·DELETE·INSERT 만 막는다. 잠금 없는 코드에서는 두 요청이 모두 지도를 읽고 UPDATE 에서 기다려 `pg_locks` 의 `granted = false` 서로 다른 pid 가 둘이 되고, 풀면 둘 다 204 로 순환이 생긴다(Red 로 확인). 잠금을 넣으면 {204, 422} 다.
 4. Flyway 의 advisory 잠금 키 값(4.2). 겹쳐도 기동 때 잠시 줄을 설 뿐이다.
+   - **결과(Task 3)**: Flyway 12.4.0 의 advisory 키는 `PostgreSQLAdvisoryLockTemplate` 의 상수 77431708279161 에 int 를 더한 값이다(`javap -c` 로 확인). 고른 `TREE_LOCK` = 4160283911507 은 겹치지 않는다.
 5. `zod/v4/core` 의 `config` 로 바꾸면 공개 chunk 에서 zod classic 층이 빠지는지(8.2). 빌드 산출물 grep 과 chunk 크기로 본다. 이것은 기록이다. 판정은 500 kB 경고 유무다(18절 결정 1).
+   - **결과(Task 7)**: 공개 `index-*.js` 의 `Invalid input` 이 10 → 0, `jitless` 가 4 → 1 로 줄었다(classic 층이 빠졌다). 판정 빌드 공개 chunk 321.63 kB, 경고 0, 대체 경로는 타지 않았다(`docs/decisions.md` 「Phase 1-C4 구현 중 결정과 보안 점검」의 묶음 크기 표).
 6. lazy chunk 이름 꼴(`LoginPage-<hash>.js`, `InstallPage-<hash>.js`)과 공유 chunk 의 수(8.2, 13.4-3).
+   - **결과(Task 7·9)**: `LoginPage-<hash>.js`(1.98 kB)·`InstallPage-<hash>.js`(5.00 kB)·`AdminGate-<hash>.js`(494.37 kB)이고, 공유 chunk 는 셋이다 — `useFocusOnMount-*.js`(63.16 kB, 진입 HTML 이 `modulepreload`)·`label-*.js`(113.53 kB)·`password-*.js`(0.51 kB). E2E 의 `**/assets/LoginPage-*.js`·`InstallPage-*.js` 가로채기가 요청을 잡았다.
 7. `NoticeProvider` 가 레이아웃 라우트 구조에서도 머리글보다 위에 알림 칸을 그리는지(7.1).
+   - **결과(Task 5·9)**: 그린다. `NoticeProvider` 는 `Running` 의 `<Routes>` 밖에서 `role="status"` 칸을 먼저 그린다(`App.tsx`·`notice.tsx` 를 읽어 확인). 위치를 직접 단언하는 시험은 없다.
 8. 판: 구현 시작 때 이 worktree 의 `npm ci` 뒤 1절의 판이 같은지. 새 의존성은 없다.
+   - **결과(시작 전 Step 3)**: `npm ci` 뒤 react 19.3.1·react-router 8.5.1·vite 8.3.8·@tanstack/react-query 5.107.1·react-hook-form 7.92.0·@hookform/resolvers 7.0.6·zod 4.6.7·dompurify 3.5.0 으로 1절과 같았다. `pom.xml`·`package.json`·`package-lock.json` 은 이 브랜치에서 바뀌지 않았다(`git diff main...HEAD --stat`).
 9. 1-C3 머지 뒤 바뀐 기존 시험의 실제 꼴(`MigrationTest`·`ReauthTargetsTest`·`OpenApiFileTest`·`AuthFixture`). 13.2 「바뀌는 기존 시험」을 그 트리에서 다시 센다.
+   - **결과(Task 1·2·4, 머지 뒤)**: 실제로 바뀐 것 — `MigrationTest`(버전 목록 "1".."7", V5 시험의 권한 수 15 → 16)·`SystemApiTest` 의 A-602 버전 목록(계획·스펙이 세지 않은 단언)·`ReauthTargetsTest`(일상 편집 POST 셋, `call()` 셋, `Ids`·`@BeforeAll` 메뉴 두 행)·`OpenApiFileTest`(경로 목록)·`MeTest`(`can` 키에 `menu.manage`, operator true·editor false). 계획이 말한 `RolesApiTest` 의 operator `containsExactly` 줄은 이 트리에 없어 바꾸지 않았다(목록 수는 `Permission.values().length`). 프런트·E2E: `AdminLayout.test`·`adminCache.test`·`OplogPage.test`·`App.test`, `e2e/admin.spec.ts`·`e2e/users.spec.ts` 의 관리자 메뉴 단언(여섯 → 일곱).
 
 ## 18. 결정 — 결정 원본이 정하지 않은 것 (역할 에이전트 결정, 2026-11-25)
 
