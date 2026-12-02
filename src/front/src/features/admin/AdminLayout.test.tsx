@@ -84,6 +84,19 @@ describe("관리자 셸 메뉴", () => {
     expect(within(after).queryByRole("link", { name: "페이지" })).toBeNull();
   });
 
+  it("can['menu.manage'] 가 true 일 때만 메뉴에 「메뉴」, 자리는 「페이지」 바로 뒤", async () => {
+    renderLayout({ "role.view": true, "page.view": true, "menu.manage": true });
+    const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    expect(await within(nav).findByRole("link", { name: "메뉴" })).toHaveAttribute("href", "/admin/menus");
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["역할", "페이지", "메뉴"]);
+    cleanup();
+    vi.unstubAllGlobals();
+    renderLayout({ "role.view": true, "page.view": true, "menu.manage": false });
+    const after = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    await within(after).findByRole("link", { name: "페이지" });
+    expect(within(after).queryByRole("link", { name: "메뉴" })).toBeNull();
+  });
+
   it("메뉴 아닌 항목(새 사용자·사용자 상세)은 can 이 모두 true 여도 메뉴에 없다", async () => {
     renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "user.create": true, "user.update": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
