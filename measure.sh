@@ -91,7 +91,16 @@ scenario() {
 # swap 조건(2026-11-25 사용자 결정: 512MB 서버는 swap 1GB 전제). 티어 512 의 앱만 1024 MiB, 그 밖은 0.
 # ponytail: 실제 서버의 swap 1GB 는 DB·앱이 나눠 쓴다 — 여기선 앱에만 1g 를 주고 DB 는 swap 없음.
 #   DB 의 swap 이 결과를 가르면 두 컨테이너를 한 cgroup 부모 아래 두고 swap 합을 1g 로 묶는다.
-tier_swap_mib() { if [ "$1" = 512 ]; then echo 1024; else echo 0; fi; }
+# SWAP_MIB_OVERRIDE(2026-12-02 사용자 결정): 남은 VM swap 이 1024 MiB 에 못 미칠 때 티어 512 앱의 허용치를 낮춘다.
+# 1~1024 의 양의 정수만(앞 0·부호·소수 거부 — 상한을 넘겨 전제보다 느슨해지지 못한다). 티어 1024 는 무시한다.
+# 변수 이름이 SWAP_MIB 가 아닌 것은 measure() 의 지역 변수 SWAP_MIB(실제 허용치)와 겹치지 않게다.
+tier_swap_mib() {
+	[ "$1" = 512 ] || { echo 0; return 0; }
+	[ "${SWAP_MIB_OVERRIDE+x}" ] || { echo 1024; return 0; }
+	case $SWAP_MIB_OVERRIDE in [1-9] | [1-9][0-9] | [1-9][0-9][0-9] | [1-9][0-9][0-9][0-9]) ;; *) echo "SWAP_MIB_OVERRIDE 는 1~1024 의 양의 정수: [$SWAP_MIB_OVERRIDE]" >&2; return 1 ;; esac
+	[ "$SWAP_MIB_OVERRIDE" -le 1024 ] || { echo "SWAP_MIB_OVERRIDE 는 1024 를 넘길 수 없다: [$SWAP_MIB_OVERRIDE]" >&2; return 1; }
+	echo "$SWAP_MIB_OVERRIDE"
+}
 
 # mem_flags <상한(<n>m)> <swap MiB>: --memory 와 --memory-swap(= 상한 + swap) 을 늘 함께 낸다.
 # 주지 않으면 Docker 는 상한만큼 swap 을 더 허용한다 — 숨은 조건이 되지 않게 늘 명시한다. m 단위만 받는다.
@@ -412,7 +421,7 @@ photo_run() {
 
 measure() {
 	local id=$1 run=${2:-1} cfg DB_MEM SB APP_MEM J TIER JOPTS jar paths BOOT_PATH LOAD_LIST LOAD_ONE
-	local SWAP_MIB DB_MF APP_MF VM_SWAP_FREE meminfo
+	local SWAP_MIB SWAP_NOTE DB_MF APP_MF VM_SWAP_FREE meminfo
 	if [ "$id" = M7 ]; then
 		m7_target_ok || hf "M7 은 TARGET=core 만"
 		# 진단 회차(계획 「다르게 정한 것」 6): gc 로그를 앱 stdout 으로
@@ -423,7 +432,8 @@ measure() {
 	cfg=$(scenario "$id") || hf "알 수 없는 시나리오: $id (S1~S7·M7)"
 	read -r DB_MEM SB APP_MEM J TIER <<<"$cfg"
 	JOPTS=$(jvm_opts "$J")
-	SWAP_MIB=$(tier_swap_mib "$TIER")
+	SWAP_MIB=$(tier_swap_mib "$TIER" 2>&1) || hf "$SWAP_MIB"
+	SWAP_NOTE=; [ "$TIER" = 512 ] && [ "${SWAP_MIB_OVERRIDE+x}" ] && SWAP_NOTE=" 재정의(SWAP_MIB_OVERRIDE, 기본 1024)"
 	DB_MF=$(mem_flags "$DB_MEM" 0) || hf "DB 상한 꼴: $DB_MEM"
 	APP_MF=$(mem_flags "$APP_MEM" "$SWAP_MIB") || hf "앱 상한 꼴: $APP_MEM"
 	jar=$(app_jar "$ROOT")
@@ -445,7 +455,7 @@ measure() {
 			|| hf "입력 사진 생성"
 		photo_inputs_ok "$(cat "$OUT/photos.txt")" || hf "입력 사진이 11.2 표와 다르다(photos.txt)"
 	fi
-	log "== $id 회차 $run${LABEL:+ [$LABEL]} 대상 ${TARGET:-bench}: DB ${DB_MEM}/sb=${SB}, 앱 ${APP_MEM}(swap ${SWAP_MIB} MiB, VM SwapFree ${VM_SWAP_FREE} MiB), JVM ${J}${JOPTS:+ ($JOPTS)}, 티어 ${TIER}MB, jar $(basename "$jar")"
+	log "== $id 회차 $run${LABEL:+ [$LABEL]} 대상 ${TARGET:-bench}: DB ${DB_MEM}/sb=${SB}, 앱 ${APP_MEM}(swap ${SWAP_MIB} MiB${SWAP_NOTE}, VM SwapFree ${VM_SWAP_FREE} MiB), JVM ${J}${JOPTS:+ ($JOPTS)}, 티어 ${TIER}MB, jar $(basename "$jar")"
 
 	# 1. 네트워크와 DB. 준비는 TCP(-h 127.0.0.1)로 본다: 초기화 중 임시 서버는 소켓만 연다.
 	docker network create "$NET" >/dev/null || hf "네트워크 생성"

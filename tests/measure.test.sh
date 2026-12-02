@@ -209,6 +209,20 @@ chk "S5 앱 512m 은 swap 없음" "0|--memory=512m --memory-swap=512m" "$(run me
 for v in 1g 180 '' abc 180M m 1.5m; do chk "상한 [$v] 는 거부" "1|" "$(run mem_flags "$v" 0)"; done
 chk "swap 이 숫자가 아니면 거부" "1|" "$(run mem_flags 180m x)"
 chk "swap 빈 값은 거부" "1|" "$(run mem_flags 180m '')"
+# SWAP_MIB_OVERRIDE: 티어 512 앱의 swap 허용치 재정의(2026-12-02 사용자 결정). 기본 1024, 상한 1024
+chk "재정의 900"                 "0|900"  "$(SWAP_MIB_OVERRIDE=900 run tier_swap_mib 512)"
+chk "재정의 상한 1024 는 통과"     "0|1024" "$(SWAP_MIB_OVERRIDE=1024 run tier_swap_mib 512)"
+chk "재정의 1 은 통과"            "0|1"    "$(SWAP_MIB_OVERRIDE=1 run tier_swap_mib 512)"
+chk "재정의 1025 는 거부"         "1|"     "$(SWAP_MIB_OVERRIDE=1025 run tier_swap_mib 512)"
+chk "재정의 0 은 거부"            "1|"     "$(SWAP_MIB_OVERRIDE=0 run tier_swap_mib 512)"
+chk "재정의 비숫자는 거부"         "1|"     "$(SWAP_MIB_OVERRIDE=abc run tier_swap_mib 512)"
+chk "재정의 음수는 거부"           "1|"     "$(SWAP_MIB_OVERRIDE=-5 run tier_swap_mib 512)"
+chk "재정의 앞 0 은 거부(8진수 함정)" "1|"  "$(SWAP_MIB_OVERRIDE=0900 run tier_swap_mib 512)"
+chk "재정의 소수·지수는 거부"       "1|"     "$(SWAP_MIB_OVERRIDE=1e3 run tier_swap_mib 512)"
+chk "재정의 아주 긴 숫자는 거부"    "1|"     "$(SWAP_MIB_OVERRIDE=99999999999999999999 run tier_swap_mib 512)"
+chk "재정의가 빈 값이면 거부"       "1|"     "$(SWAP_MIB_OVERRIDE= run tier_swap_mib 512)"
+chk "티어 1024 는 재정의를 무시"    "0|0"    "$(SWAP_MIB_OVERRIDE=900 run tier_swap_mib 1024)"
+chk "재정의 없으면 그대로 1024"     "0|1024" "$(unset SWAP_MIB_OVERRIDE; run tier_swap_mib 512)"
 # 배선: 날것의 --memory= 는 mem_flags 안 한 곳뿐, DB 한 곳·앱 두 곳(코어·측정 앱)이 그 값을 쓴다
 chk "--memory= 는 mem_flags 안에만" "1" "$(grep -c -- '--memory=' measure.sh)"
 chk "DB 는 DB_MF" "1" "$(grep -c 'docker run .*--cpus=1 \$DB_MF' measure.sh)"
@@ -263,6 +277,16 @@ args_of() { # args_of <시나리오>: 이 회차의 DB·앱 docker run -d 인자
 }
 chk "S6: DB swap 없음, 앱 1204m" $'--name bench-db --memory=384m --memory-swap=384m \n--name bench-app --memory=180m --memory-swap=1204m \nswap허용(MiB)=1024 VMSwapFree시작(MiB)=1100' "$(args_of S6)"
 chk "S5: 티어 1024 는 앱도 swap 없음" $'--name bench-db --memory=512m --memory-swap=512m \n--name bench-app --memory=512m --memory-swap=512m \nswap허용(MiB)=0 VMSwapFree시작(MiB)=1100' "$(args_of S5)"
+# 재정의: 앱 swap 이 900 → --memory-swap=1080m, summary 와 run.log 머리 줄에 남는다. 기본 회차의 머리 줄에는 「재정의」가 없다
+chk "재정의 900: 앱 1080m·summary 900" $'--name bench-db --memory=384m --memory-swap=384m \n--name bench-app --memory=180m --memory-swap=1080m \nswap허용(MiB)=900 VMSwapFree시작(MiB)=1100' "$(SWAP_MIB_OVERRIDE=900 args_of S6)"
+chk "재정의 run.log 머리 줄에 재정의" "1" "$(sed -n 1p "$T/results/S6-1/run.log" | grep -c '재정의')"
+chk "재정의 머리 줄에 실제 값" "1" "$(sed -n 1p "$T/results/S6-1/run.log" | grep -c 'swap 900 MiB')"
+args_of S6 >/dev/null
+chk "기본 회차 머리 줄에는 재정의 없음" "0" "$(sed -n 1p "$T/results/S6-1/run.log" | grep -c '재정의')"
+# 잘못된 재정의는 docker 에 닿기 전에 하네스 실패
+o=$(export JAR=$T/p.jar PLATFORM=linux/arm64 SWAP_MIB_OVERRIDE=1025; ROOT=$T; docker() { echo "docker 호출됨: $*" >&2; return 1; }; measure S6 1 2>&1 >/dev/null); c=$?
+chk "재정의 1025 는 exit 2" "2" "$c"
+case $o in "하네스 실패: "*SWAP_MIB_OVERRIDE*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: 재정의 거부 사유 ($o)" ;; esac
 # summary 다섯째 줄: swap 허용·시작 때 VM SwapFree. 앞 네 줄은 그대로, summarize 표도 그대로
 OUT=$T/r/S6-1; mkdir -p "$OUT"
 ( SWAP_MIB=1024 VM_SWAP_FREE=1100; finish S6 1 PASS 5.0 150.0 50.0 512 170.0 178.0 60.0 "300.00 / 900.00" "목록 5000/0/0 단건 5000/0/0" >/dev/null )
