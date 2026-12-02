@@ -12,16 +12,21 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -60,7 +65,8 @@ class MenusApiTest {
 		f = new AuthFixture();
 		// 질의 수를 세려고 pg_stat_statements 를 올린다(UsersApiTest 와 같다, Task 4 가 쓴다)
 		f.pg.withCommand("postgres", "-c", "fsync=off", "-c", "shared_preload_libraries=pg_stat_statements");
-		f.start(false);
+		// 앱 연결의 잠금 대기에 상한을 둔다 — 잠금이 잘못되면 멈추지 않고 실패한다(LastAdminTest 와 같다)
+		f.start(false, "--spring.datasource.hikari.connection-init-sql=SET lock_timeout = '20s'");
 		f.sql("CREATE EXTENSION pg_stat_statements");
 	}
 
@@ -590,5 +596,224 @@ class MenusApiTest {
 		seed(100);
 		fieldError(create(op, fields("   ", "/about", null, 0)), "title", "필수입니다");
 		assertThat(count()).isEqualTo(100);
+	}
+
+	// ---- 트리 불변식(스펙 4.1~4.4) ----
+
+	static final String CYCLE = "자기 자신이나 하위 메뉴를 상위 메뉴로 지정할 수 없습니다";
+
+	static final String DEPTH = "메뉴는 10단계까지 둘 수 있습니다";
+
+	/** n 단계 사슬을 DB 로 만든다. 뿌리부터 순서대로 돌려준다. */
+	static List<UUID> chain(int n) throws SQLException {
+		List<UUID> ids = new ArrayList<>();
+		UUID parent = null;
+		for (int i = 1; i <= n; i++) {
+			parent = insert("깊이" + i, "/d" + i, parent, 0);
+			ids.add(parent);
+		}
+		return ids;
+	}
+
+	static Map<String, Object> under(UUID parent) {
+		return fields("메뉴", "/about", parent == null ? null : parent.toString(), 0);
+	}
+
+	@Test
+	void 자기_자신을_부모로_지정하면_422() throws Exception {
+		Login op = login("operator");
+		UUID m = insert("원래", "/orig", null, 0);
+		String before = row(m);
+		fieldError(update(op.http(), m, under(m)), "parent_id", CYCLE);
+		assertThat(row(m)).isEqualTo(before);
+		assertThat(logs(op.id())).isEmpty();
+	}
+
+	@Test
+	void 자손을_부모로_지정하면_422() throws Exception {
+		Login op = login("operator");
+		List<UUID> c = chain(3);
+		String before = row(c.get(0));
+		fieldError(update(op.http(), c.get(0), under(c.get(2))), "parent_id", CYCLE);
+		fieldError(update(op.http(), c.get(0), under(c.get(1))), "parent_id", CYCLE);
+		assertThat(row(c.get(0))).isEqualTo(before);
+		assertThat(logs(op.id())).isEmpty();
+	}
+
+	@Test
+	void 십_단계_사슬은_201_십일_단계째는_422() throws Exception {
+		Login op = login("operator");
+		List<UUID> c = chain(9);
+		UUID tenth = created(create(op.http(), under(c.get(8))));
+		assertThat(count()).isEqualTo(10);
+		fieldError(create(op.http(), under(tenth)), "parent_id", DEPTH);
+		assertThat(count()).isEqualTo(10);
+		assertThat(logs(op.id())).containsExactly("menu.create|menu|" + tenth + "|");
+	}
+
+	@Test
+	void 하위를_가진_항목을_깊은_곳으로_옮기면_422() throws Exception {
+		Login op = login("operator");
+		UUID x = insert("옮길 것", "/x", null, 0);
+		UUID y = insert("둘째", "/y", x, 0);
+		insert("셋째", "/z", y, 0); // 서브트리 높이 3
+		List<UUID> deep = chain(8);
+		String before = row(x);
+		fieldError(update(op.http(), x, under(deep.get(7))), "parent_id", DEPTH); // 8 + 3 = 11
+		assertThat(row(x)).isEqualTo(before);
+		assertThat(logs(op.id())).isEmpty();
+		noContent(update(op.http(), x, under(deep.get(6)))); // 7 + 3 = 10
+		assertThat(stored(x, "parent_id")).isEqualTo(deep.get(6).toString());
+	}
+
+	@Test
+	void 맨_위로_옮기면_204() throws Exception {
+		TestHttp op = login("operator").http();
+		List<UUID> c = chain(3);
+		noContent(update(op, c.get(2), under(null)));
+		assertThat(stored(c.get(2), "parent_id")).isNull();
+	}
+
+	@Test
+	void DB_의_순환과_무관한_항목은_고칠_수_있고_순환_항목을_맨_위로_고치면_204() throws Exception {
+		TestHttp op = login("operator").http();
+		UUID a = insert("가", "/a", null, 0);
+		UUID b = insert("나", "/b", a, 0);
+		f.sql("UPDATE menus SET parent_id = ? WHERE id = ?", b, a); // A↔B
+		UUID c = insert("무관", "/c", null, 0);
+		noContent(update(op, c, fields("무관 고침", "/c2", null, 3)));
+		assertThat(stored(c, "title")).isEqualTo("무관 고침");
+		noContent(update(op, a, under(null)));
+		assertThat(stored(a, "parent_id")).isNull();
+		assertThat(stored(b, "parent_id")).isEqualTo(a.toString());
+	}
+
+	@Test
+	void 순환_아래로_옮기면_깊이_거부() throws Exception {
+		Login op = login("operator");
+		UUID a = insert("가", "/a", null, 0);
+		UUID b = insert("나", "/b", a, 0);
+		f.sql("UPDATE menus SET parent_id = ? WHERE id = ?", b, a); // A↔B
+		UUID c = insert("무관", "/c", null, 0);
+		fieldError(update(op.http(), c, under(a)), "parent_id", DEPTH);
+		fieldError(create(op.http(), under(b)), "parent_id", DEPTH);
+		assertThat(stored(c, "parent_id")).isNull();
+		assertThat(logs(op.id())).isEmpty();
+	}
+
+	// ---- 동시 쓰기(스펙 4.4) — 모든 대기에 상한이 있다 ----
+
+	static CompletableFuture<HttpResponse<String>> async(TestHttp http, String path, String body) {
+		try {
+			return http.postAsync(path, body, Duration.ofSeconds(30));
+		}
+		catch (Exception e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	static CompletableFuture<HttpResponse<String>> updateAsync(TestHttp http, UUID id, Map<String, Object> body) {
+		return async(http, "/api/admin/menus/" + id, json.writeValueAsString(body));
+	}
+
+	static CompletableFuture<HttpResponse<String>> deleteAsync(TestHttp http, UUID id) {
+		return async(http, "/api/admin/menus/" + id + "/delete", "");
+	}
+
+	/** 잠금을 기다리는 연결이 n 개 이상이 될 때까지 100ms 마다 본다. 10초를 넘기면 실패 — 헛통과가 아니다. */
+	static void awaitWaiters(int n) throws Exception {
+		try (Connection o = f.db(); Statement s = o.createStatement()) {
+			s.execute("SET statement_timeout = '5s'");
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			while (true) {
+				try (ResultSet r = s.executeQuery("SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted")) {
+					r.next();
+					if (r.getLong(1) >= n) {
+						return;
+					}
+				}
+				if (System.nanoTime() > deadline) {
+					throw new AssertionError("앱 연결 " + n + "개가 10초 안에 잠금을 기다리지 않았다");
+				}
+				Thread.sleep(100);
+			}
+		}
+	}
+
+	static int code(CompletableFuture<HttpResponse<String>> r) throws Exception {
+		return r.get(30, TimeUnit.SECONDS).statusCode();
+	}
+
+	/**
+	 * 시험 연결이 menus 를 EXCLUSIVE 로 잡는다 — SELECT 는 막지 않고 UPDATE·DELETE·INSERT 는 막는다. 두 요청을 보내고 기다리는
+	 * 연결이 둘이 될 때까지 기다린 뒤 푼다. 잠금이 없는 코드는 둘 다 검사를 지나 UPDATE 에서 기다리고(풀면 순환), 잠금이 있는 코드는
+	 * 하나가 UPDATE 에서, 다른 하나가 advisory 잠금에서 기다린다(풀면 뒤가 새 상태를 읽어 422).
+	 */
+	@Test
+	@Timeout(90)
+	void 동시에_A_를_B_아래로_B_를_A_아래로_보내면_하나만_204_이고_순환이_없다() throws Exception {
+		Login op = login("operator");
+		UUID a = insert("가", "/a", null, 0);
+		UUID b = insert("나", "/b", null, 0);
+		List<CompletableFuture<HttpResponse<String>>> sent;
+		try (Connection c = f.db()) {
+			c.setAutoCommit(false);
+			try {
+				try (Statement s = c.createStatement()) {
+					s.execute("SET lock_timeout = '5s'");
+					s.execute("LOCK TABLE menus IN EXCLUSIVE MODE");
+				}
+				sent = List.of(updateAsync(op.http(), a, under(b)), updateAsync(op.http(), b, under(a)));
+				awaitWaiters(2);
+			}
+			finally {
+				c.rollback();
+			}
+		}
+		List<Integer> codes = new ArrayList<>();
+		for (CompletableFuture<HttpResponse<String>> r : sent) {
+			codes.add(code(r));
+		}
+		codes.sort(null);
+		assertThat(codes).isEqualTo(List.of(204, 422));
+		assertThat(one("SELECT count(*) FROM menus WHERE parent_id IS NOT NULL")).isEqualTo(1);
+		assertThat(logs(op.id())).hasSize(1).allMatch(l -> l.startsWith("menu.update|menu|"));
+	}
+
+	/**
+	 * 지우는 요청이 먼저 서고 고치는 요청이 뒤에 선다. 지우기가 커밋한 뒤의 고치기는 404 여야 한다. 잠금이 없으면 고치기가 지도에서
+	 * 항목을 본 채 UPDATE 0행으로 지나가 204 와 기록이 남는다. 시험 연결이 그 행의 행 잠금을 잡아 둘을 같은 자리에 세운다(먼저 선 쪽이
+	 * 먼저 간다).
+	 */
+	@Test
+	@Timeout(90)
+	void 지운_뒤에_서_있던_수정은_404_이고_기록이_남지_않는다() throws Exception {
+		Login op = login("operator");
+		UUID m = insert("원래", "/orig", null, 0);
+		CompletableFuture<HttpResponse<String>> del;
+		CompletableFuture<HttpResponse<String>> upd;
+		try (Connection c = f.db()) {
+			c.setAutoCommit(false);
+			try {
+				try (Statement s = c.createStatement()) {
+					s.execute("SET lock_timeout = '5s'");
+				}
+				try (PreparedStatement s = c.prepareStatement("SELECT 1 FROM menus WHERE id = ? FOR UPDATE")) {
+					s.setObject(1, m);
+					s.executeQuery().close();
+				}
+				del = deleteAsync(op.http(), m);
+				awaitWaiters(1);
+				upd = updateAsync(op.http(), m, fields("고침", "/new", null, 1));
+				awaitWaiters(2);
+			}
+			finally {
+				c.rollback();
+			}
+		}
+		assertThat(code(del)).isEqualTo(204);
+		assertThat(code(upd)).isEqualTo(404);
+		assertThat(count()).isZero();
+		assertThat(logs(op.id())).containsExactly("menu.delete|menu|" + m + "|");
 	}
 }
