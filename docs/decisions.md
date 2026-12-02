@@ -619,11 +619,11 @@ D86(ondolith 보안 점검 목록) 대조 — 1-C1 범위(스펙 14절):
 | 항목 | 갈 곳 |
 |---|---|
 | m-1 공개 조회가 익명 요청마다 `clean` 을 (이제 고정점까지) 돈다 — 시간은 재지 않았다 | 1-C 끝 메모리 측정 때 함께 잰다 |
-| m-2 `alt` 에 `</style>` 같은 닫는 꼴이 있으면 DOMPurify 가 속성째 지운다(서버는 남김) — 짝 시험 밖 | 1-C3(`alt` 칸이 사진 단추와 함께 생긴다 — 1-C2 스펙 10절) |
+| m-2 `alt` 에 `</style>` 같은 닫는 꼴이 있으면 DOMPurify 가 속성째 지운다(서버는 남김) — 짝 시험 밖 | 1-C3(`alt` 칸이 사진 단추와 함께 생긴다 — 1-C2 스펙 10절) — **1-C3 에서 고침(Task 6, 스펙 7절)** |
 | m-3 `RichHtml` 이 렌더마다 `sanitize` 를 다시 부른다 — `useMemo` | 1-C2 — 1-C2 에서 고침(Task 8) |
 | m-4 E2E 일곱 줄 예외가 건수를 고정하지 않는다(줄마다 2건은 재렌더 — 검토자가 실행으로 확인) | 1-C2 — 1-C2 에서 고침(Task 8, 경로마다 1건. 「줄마다 2건」은 지금 트리에서 재현되지 않았다) |
 | m-5 싱크 검사의 금지 이름 보강(`ADD_ATTR`·`ALLOW_UNKNOWN_PROTOCOLS`·`setHTMLUnsafe` 등) | 1-C2 — 1-C2 에서 고침(Task 8) |
-| m-6 `style-src-attr 'none'` 으로 더 좁히기(미실행) | 1-C2(편집기가 인라인 스타일을 쓰는지 본 뒤) — 1-C2 에서 판정: 더했다(Task 8, Task 9 흐름에서 유지) |
+| m-6 `style-src-attr 'none'` 으로 더 좁히기(미실행) | 1-C2(편집기가 인라인 스타일을 쓰는지 본 뒤) — 1-C2 에서 판정: 더했다(Task 8, Task 9 흐름에서 유지). 1-C3 사진 판정: 사진이 든 모든 문맥에서 `style-src-attr` 위반 0 — 유지(Task 9) |
 | m-7 413 응답에 보안 헤더가 붙지 않을 것(추정) | 1-C2 — 1-C2 에서 고침(Task 4, 추정대로 없었다) |
 | m-8 발행본 수정 403 을 기록하지 않는다 | 1-C2(I-2 와 함께) — 그대로 둔다 — 1-C2 스펙 6.2 |
 | m-9 `body_html` 에 숫자·불리언을 보내면 문자열로 저장(201) | 한계로 둔다 — 정화를 지난다 |
@@ -1025,4 +1025,209 @@ D86(ondolith 보안 점검 목록) 대조 — 1-C1 범위(스펙 14절):
 
 띠 읽기(Task 12~14)를 넣은 jar(`b4fbe1b`)로 `M7` 을 판정 세 회차 + 진단 한 회차 다시 쟀다(180m·swap 900 MiB 허용 — 시작 때 VM SwapFree 915~928 MiB 라 1024 를 줄 수 없었다). **세 회차 모두 PASS**: 필수 넷(`main`·`icc`·`p8m`·`p5m`)이 `201`·긴 변 1920, 리더 TwelveMonkeys, OOM 0건, health 200, `OOMKilled=false`. 지난 관문에서 422 였던 `icc`·`p8m` 과 `w43j`·`w11j`·`w43p`·`w11p`·`w11p16` 이 201 이 되었고 `prog`(점진식 4000×3000)만 422 로 남았다(사전 검사 `need` 64.5 MB, 메모리 사유, `IIOException` 아님 — 계산 예상과 같다). 컨테이너 시간은 필수 넷이 0.23–0.49 초, 가장 긴 `w11p16` 이 4.26–4.90 초(진단 5.93 초)로 환산 9~14 초를 넘지 않았다. cgroup 최고 180.6–181.7 MiB·앱 유휴 175 MiB·기동 3.0–3.2 초는 지난 관문과 같은 수준이고, 따로 읽은 한 회차의 swap 사용은 `memory.swap.peak` 90.3 MiB(허용 900 의 약 10%)였다. 진단은 `w11j` 가 새 식에서 `System.gc()` 를 부르지 않아 지난 방식의 `H` 를 읽지 못했다(숫자는 `docs/measure-lightsail.md` 「띠 읽기 뒤 관문 재판정」). 실제 Lightsail 에서는 재지 않았다. 원본은 `results/core-1c3-band/`·`results/core-1c3-band-gc/`.
 
-**남은 사용자 몫**: 점진식 JPEG 4000×3000 은 계속 422 다(이번 측정에서 확인함. 극단 폭 PNG 는 `M7` 입력에 없어 이번에 재지 않았고 스펙의 계산상 거부다. 점진식은 힙 밖 계수 버퍼가 식을 지배한다 — 스펙 4.4.4·4.4.8). 「512MB: 올릴 수 있다」 결론 문장의 정정은 Task 11 몫이다.
+**남은 사용자 몫**: 점진식 JPEG 4000×3000 은 계속 422 다(이번 측정에서 확인함. 극단 폭 PNG 는 `M7` 입력에 없어 이번에 재지 않았고 스펙의 계산상 거부다. 점진식은 힙 밖 계수 버퍼가 식을 지배한다 — 스펙 4.4.4·4.4.8). 「512MB: 올릴 수 있다」 결론 문장의 정정은 Task 11 에서 `docs/measure-lightsail.md` 맨 위 「결론」에 했다.
+
+## Phase 1-C3 구현 중 결정과 보안 점검 (2026-12-02)
+
+스펙 `docs/superpowers/specs/2026-11-25-phase1c3-media-design.md`, 계획 `docs/superpowers/plans/2026-11-25-phase1c3-media.md`(Task 1~9·최종 검토 수정은 2026-11-25, 측정 관문·띠 읽기·마지막 측정·이 문서는 2026-12-02). Task 마다 개발 에이전트가 순서대로 맡았다. 아래 「확인」은 이 브랜치의 시험·측정·소스에서 직접 본 것이고, 「추정」·「확인 못 함」은 그렇게 적는다. 실행 환경은 코드 시험·E2E 가 macOS 로컬, 측정이 로컬 Docker(linux/arm64)다 — **Linux(CI) 실행은 이 브랜치에서 한 번도 없다**(`PhotoHeapTest` 컨테이너 한 번만 예외, 아래). **실제 Lightsail 은 미실행.** 스펙에는 아래 「구현 때 확인」의 결과와 코드와 달랐던 문장의 정정을 반영했다(1·4.1·4.3·6·8.2·11.2·11.3·13.1·13.2·16절).
+
+### 스펙 17절이 말한 「정한 것」 — 구현 결과
+
+| 정한 것 | 결과 |
+|---|---|
+| 2.3 순서(권한이 본문보다 먼저, 본문을 읽는 곳은 권한 뒤 한 곳) | 지켰다. `consumes` 를 쓰지 않고 처리기가 `Content-Type` 을 직접 본다(`consumes` 불일치는 핸들러 고르기에서 나 권한보다 앞이 된다). 시험 `권한이_먼저_본문을_보내지_않아도_5초_안에_401_403`·`익명_multipart_는_415_가_아니라_401` |
+| 4.3 처리 자리·버퍼 | 처리 자리 `Semaphore(1, true)`, 본문 읽기 전에 `tryAcquire`(`wait` 기본 10초). 본문은 `byte[]` 한 벌. 결과는 `out`(0600 임시 파일)에 바로 쓴다. 필요량 식은 7.2 의 띠 읽기가 바꿨다(아래 「띠 읽기 구현에서 확인한 것」. 가용량 식·검사 순서(gc 뒤 다시 재기)·5분의 4·8 MiB·`floor` 샘플링은 그대로) |
+| 6절 `no-store` | 체인 기본 `no-cache, no-store, max-age=0, must-revalidate` 를 덮어쓰지 않는다(`서빙은_200_이고_바이트가_파일과_같고_헤더가_스펙_6절과_같다`, E2E 흐름이 헤더 여덟을 값까지 본다). **사진 캐시를 결정 원본 4.7 로 바꿀지는 사용자 몫 — Q22 를 다시 묻는다** |
+| 7절 `alt` | 서버 `clean` 이 `<`·`>` 가 든 `alt` 를 지운다(Task 6). 편집기 `Image` 의 `alt` 읽기도 같은 규칙(Task 7) |
+| 11절 `M7` | `measure.sh M7`(코어 jar 전용, 앱 180m·J2), 사진 열한 장, `photo_judge`, 진단 회차 `M7_DIAG=1`. 결과는 아래 「측정」 |
+| 원문 대조 | 스펙 14절 표대로(아래 D86 대조) |
+
+### ICC 탐침 보고 (Task 1 Step 1)
+
+TwelveMonkeys 3.15.3 여섯 jar(sha1 대조), JDK Temurin 25.0.5+8, 400×300(빨강 바탕 + 회색 128 사각형). context7 도구가 이 세션에 없어 배포 소스(`-sources.jar`)와 JDK `src.zip` 으로 확인했다.
+
+- **(a) 만들 수 있다 — 계획의 방법으로는 아니다.** 보통 sRGB 그림 + `app2ICC` 노드(`CS_LINEAR_RGB`)는 APP2 에 **sRGB** 프로파일(6876 B)을 쓴다 — writer 는 노드 값이 아니라 그림의 색 공간 프로파일을 쓴다(JDK `JPEGImageWriter.java` 764~770·`ImageUtil.isNonStandardICCColorSpace` 1169~1175행). 통한 방법은 색 모델이 `new ComponentColorModel(new ICC_ColorSpace(ICC_Profile.getInstance(CS_LINEAR_RGB)), false, false, OPAQUE, TYPE_BYTE)` 인 그림을 메타데이터 없이 쓰는 것이다(APP2 `ICC_PROFILE` 488 B, `isCS_sRGB` false. 노드를 더한 꼴과 바이트가 같다). 시험·생성기(`scripts/measure-photos.java`)가 이 꼴이다. 실제 ICC 파일은 저장소에 없다.
+- **(b) 변환 갈래를 탔다.** TwelveMonkeys 리더로 읽은 중간 회색 영역 채널 평균: ICC 없음 128.00, LINEAR_RGB ICC 188.00(차 60.00, ICC 없는 쪽 JPEG 오차 0.00). 시험 `비_sRGB_ICC_JPEG_는_변환되어_1920_이고_ICC_없는_같은_픽셀과_값이_다르다`.
+- **(c) 한 벌 더 잡는다.** 갈래 조건은 소스 339~342행(`profile != null && !isCS_sRGB`·`delegateCSTypeMismatch` 등)이고, 대상 그림(417행)과 원 래스터(498행)를 **따로** 잡는다. 이것이 필요량 식의 `copies`(ICC·회색·CMYK 등 2) 규칙이다(`jpegCopies`). 띠 읽기 이후에는 두 벌이 펼친 크기가 아니라 띠 크기다(조사에서 소스·실험으로 확인).
+- 라이선스: `imageio-jpeg`·`imageio` POM 에 `<licenses>` 가 없고 parent `com.twelvemonkeys:twelvemonkeys:3.15.3` POM 에 `The BSD License` 로 적혀 있다(스펙의 「BSD-3-Clause(추정)」는 확인으로 바뀐다. 문서 이름은 parent POM 표기 그대로).
+- 판정: 탐침은 성공이라 멈춤 규칙(Task 1 Step 1 실패)에 걸리지 않았다.
+
+### 측정
+
+측정은 로컬 Docker(Docker Desktop VM, linux/arm64, Docker 29.3.1)에서 `measure.sh` 로 했고 이미지는 `docs/measure-lightsail.md` 「이미지 고정」 다이제스트 그대로다. 숫자·원본은 그 문서 「Phase 1-C3 코어 jar 사진 측정」과 `results/core-1c3-gate*`·`results/core-1c3-band*`·`results/core-1c3`.
+
+1. **swap 조건(2026-11-25 사용자 결정)** — 1-C3 관문 준비 중 180m 에서 코어 jar·측정 앱이 swap 없이는 기동 중 OOMKilled 인 것을 찾았다(위 「180m 측정 환경의 swap」 절). 사용자가 「512MB 서버는 swap 1GB 전제」로 정했고 하네스가 앱에 `--memory-swap` 을 명시한다(티어 512 시나리오: 앱 상한 + 1g, 그 밖: 없음, 시작 전 VM SwapFree 검사, `summary.txt` 다섯째 줄 `swap허용(MiB)`·`VMSwapFree시작(MiB)`). 2026-12-02 사용자 결정으로 남은 swap 이 1024 MiB 에 못 미치면 약 900 MiB 로 재도 된다(`SWAP_MIB_OVERRIDE`, 티어 512 만, 1~1024 정수) — **이번 측정은 모두 900 MiB 로 쟀다**(VM SwapFree 913~929 MiB).
+2. **첫 관문(Task 4, jar 트리 `daedc02`)** — 판정 세 회차 모두 `FAIL: icc 이 422 — 7.2 질문, p8m 이 422 — 7.2 질문`. 앱은 죽지 않았다(OOM 0·health 200·`OOMKilled=false`). 거부는 처리기의 메모리 검사였다: `icc` need 48,507,008·gc 뒤 가용량 55.5 MB(필요 60.6 MB), `p8m` need 54,477,824·gc 뒤 56.8 MB(필요 68.1 MB). `maxMemory` 91,226,112(스펙 계산 94,371,840 보다 3 MiB 낮음). 진단 회차의 유휴 Full GC 뒤 힙 `H` = 28,747,237 B(27.4 MiB), 첫 Full GC 116.981 ms. 멈춤 시간·swap 사용(5초 표본 하한 74~81 MiB) 포함 숫자는 측정 문서에 있다.
+3. **사용자 결정 7.2(2026-12-02)** — 줄 단위(띠)로 읽는 방식으로 다시 만든다. 선택지는 거부 수용·1920 미만으로 낮춰 저장·띠 읽기였고 **띠 읽기를 골랐다.** 조사(위 「조사 결과」)가 먼저 가능함을 확인했다.
+4. **띠 읽기 뒤 재판정(Task 15, jar 트리 `b4fbe1b`)** — 판정 세 회차 모두 **PASS**: 필수 넷(`main`·`icc`·`p8m`·`p5m`) 201·긴 변 1920, OOM 0, health 200, `OOMKilled=false`. `w43j`·`w11j`·`w43p`·`w11p`·`w11p16` 도 201 이 되었고 `prog`(점진식 4000×3000)만 422(`need` 64,543,808, 메모리 사유). 컨테이너 시간: 필수 넷 0.23~0.49 초, 최장 `w11p16` 4.26~4.90 초(진단 5.93 초 — 스펙 4.4.5 의 환산 9~14 초 안). 한 회차를 따로 감시해 읽은 `memory.swap.peak` 90.3 MiB(900 의 약 10%, 판정 회차 자체의 swap 은 재지 못했다). 진단 회차는 `w11j` 가 새 식에서 `System.gc()` 를 부르지 않아 옛 방식의 `H` 를 읽지 못했다(스펙 11.5-3 「가르지 못함」).
+5. **마지막 jar(Task 10)** — Task 15 와 같은 jar(`b4fbe1b` 뒤 `src/` 차이 없음)로 유휴 S6·S7 각 3회: **6/6 PASS**, OOM 0, 실패 요청 0, 앱 cgroup 최고 180.0 MiB(상한에 닿음 — 「여유 없음」 그대로), 앱 유휴 S6 177.2~179.7·S7 176.3~178.0 MiB. 1-B 코어의 S6(179.2~179.9 MiB)과 같은 범위지만 세션·swap 조건이 달라 차이를 원인으로 읽지 않는다. M7 은 Task 15 가 같은 jar 라 다시 재지 않았다. 이 회차들의 swap 사용량은 재지 않았다. **1-C 끝(1-C4 뒤) 전체 측정은 따로 남는다.**
+6. **`docs/measure-lightsail.md` 맨 위 「결론」의 「512MB: 올릴 수 있다」를 정정했다**(이 커밋). 「swap 1GB 가 있는 서버에서, 로컬 Docker 근사로 쟀을 때 올릴 수 있다, swap 이 없으면 올릴 수 없다」 — 2026-11-11 의 S6·S7 3/3 은 swap 을 기록하지 않은 조건이었고(swap 덕으로 보임 — 추정), 숫자(3/3, 여유 없음)는 유지하되 조건을 문장에 넣었다. 다른 절의 측정 결과·원본은 바꾸지 않았다.
+7. 측정이 끝난 뒤 `bench-*` 컨테이너·네트워크·볼륨은 `./measure.sh clean` 으로 지웠다(이 문서를 쓸 때 다시 확인한 결과는 아래 「공개 점검」).
+
+### 구현하며 찾아 고친 것(시험이 잡았다)
+
+1. **ICC JPEG 를 계획의 방법으로 만들면 sRGB 가 써진다**(위 탐침). 색 모델 방법으로 바꿨다 — 시험이 변환 갈래를 탔는지 픽셀로 본다.
+2. **`원본이_임시_폴더에_닿지_않는다` 가 변이를 못 잡았다.** `ImageIO.createImageInputStream` 변이를 걸고도 29/29 통과 — TwelveMonkeys `FileCache` 는 `DELETE_ON_CLOSE` 로 열고 JDK 가 유닉스에서 열자마자 unlink 해서 폴더 목록에 안 보인다(원본은 이름 없는 inode 로 디스크에 써진다). 시험을 `ImageIO.setCacheDirectory` 를 0500 폴더로 두고 「Can't create cache file」 실패를 보는 꼴로 고쳤다(변이 → `Bad[UNREADABLE]` 로 실패). **윈도에서는 확인하지 않았다.**
+3. **JDK PNG 인코더는 같은 화소를 같은 바이트로 낸다** — 「다시 인코딩해 바이트가 다르다」 시험이 서지 않아 입력에 `tEXt` 덩어리 하나를 끼웠다.
+4. **잘린 EXIF IFD 는 `TIFFReader` 가 예외 없이 「항목 없음」으로 읽는다.** 예외 갈래를 타는 입력(바이트 순서 표지 `XX`)을 시험에 더했다(`catch` 에서 다시 던지는 변이가 처음엔 통과했다).
+5. **임시 파일 지우기가 던지면 처리 자리를 돌려주지 못했다**(`finally` 순서). 자리가 하나라 새면 재시작까지 모든 올리기가 503 이다. `try/finally` 를 겹쳐 고쳤다(69ed606). Red 는 **미실행** — 지우기 실패를 값싸게 일으킬 이음매가 없다.
+6. **Spring 7 은 `consumes` 불일치를 404 로 낸다**(415 가 아니다) — 어차피 `consumes` 를 쓰지 않는다(2.3).
+7. **busybox `wget --post-file` 은 첫 NUL 바이트에서 본문을 자른다.** 5바이트 파일이 `Content-Length: 2` 로 갔다(첫 시운전에서 열 장이 0.01초에 422). 보내기를 같은 httpd 이미지의 `ab -n 1 -c 1 -s 120 -v 4 -p` 로 바꿨고 상태는 응답 상태 줄에서 읽는다. 걸린 시간은 busybox `date +%N` 이 비어 `/proc/uptime`(0.01초)으로 잰다.
+8. **곧은 16비트 기울기 PNG 는 36.9 MB 라 10 MiB 상한을 넘었다** — 생성기가 8비트 값 × 257 로 3.5 MB 에 맞췄다.
+9. **익명 사진 GET 에도 체인이 `Set-Cookie: XSRF-TOKEN` 을 심는다**(스펙 6절과 다름, 아래 「스펙과 다르게 한 것」). 시험이 토큰 쿠키를 먼저 받고 비교하도록 고쳤다.
+10. **`alt="</style"` 처럼 꺾쇠가 한쪽뿐인 값**은 벡터 표 I12~I17 만으로는 「`>` 만 검사」 변이를 못 잡는다(변이로 확인). `RichTextTest.alt_에_꺾쇠가_하나만_있어도_alt_를_지운다` 를 더했다. DOMPurify 3.5.0(jsdom)은 I12~I14 의 `alt` 는 지우고 **I15(`alt="&lt;b&gt;"`)와 `alt="a<b"` 는 남긴다** — 서버가 더 좁아 짝은 서지만 편집기 쪽 `alt` 거름이 없으면 불변식 단언만 잡는다.
+11. **편집기 사진은 블록 노드라 `<p><img></p>` 가 `<p></p><img>` 가 된다**(앞에 빈 문단, 뒤에는 없다). 1-C1 꼴로 저장된 옛 본문을 편집기로 열고 저장하면 빈 문단이 하나 붙는다 — 아래 「넘길 것」. `PageEditPage.test` 의 미리보기 출처 구분이 「편집기는 img 를 버린다」 전제를 써서 표지를 `p > img` 로 옮겼다.
+12. **대체 글 꺾쇠 검사는 `setImage` 경로에도 필요하다**(Tiptap `setImage` 는 `parseHTML` 거름을 지나지 않는다). 201 때 칸 값을 다시 검사한다. 서버가 201 로 준 `url` 도 `MEDIA` 꼴이 아니면 넣지 않는다.
+13. **합성 `drop`·`paste` 이벤트로는 8.4 를 판정할 수 없다** — 신뢰되지 않은 이벤트는 브라우저 기본 동작을 일으키지 않아 막기와 무관하게 통과한다(첫 실행에서 `defaultPrevented` 가 둘 다 false 인데 나머지 단언은 성립). 클립보드 API 로 PNG 만 쓴 뒤 `ControlOrMeta+v`, CDP `Input.dispatchDragEvent` 로 바꿨다. **신뢰된 사진 붙여넣기는 Chrome 이 `data:image/png` 사진을 붙은 임시 div 에 넣어 `img-src` 위반 1건이 났다**(편집기에는 사진이 남지 않았다) → 8.4 의 막기를 넣었다.
+14. 최종 검토가 찾은 것은 아래 별도 절.
+15. **관문 측정이 찾은 것**: 코어 jar 가 swap 없이는 180m 에서 기동 중 죽는다(위 swap 절), `maxMemory` 가 스펙 계산보다 3 MiB 낮다, 사전 검사가 실측보다 컸다(조사: 실측 필요량 `icc` 36.9 MB·`p8m` 39.1 MB·`p5m` 39.9 MB 에 지금 식은 60.6·68.1·56.6 MB 를 요구).
+
+### 계획의 「스펙과 다르게 정한 것」 1~16 — 실제 결과
+
+1. 올리기 OpenAPI 를 Task 2 에 둠 — 그대로. 서빙(Task 5)은 서빙 몫만 더했다(`OpenApiFileTest`).
+2. 관문 앞 최소 올리기 API = `M7` 이 지나는 길 전부 — 그대로. 관문 측정이 그 길(읽기 전 처리 자리·메모리 버퍼·gc 뒤 다시 재기·리더 INFO·거부 WARN·임시 파일 → 이동 → INSERT)을 탔다.
+3. 의존성은 Task 1, V6·`upload-dir` 은 Task 2 — 그대로. 추가로 **`Launcher.startRunning` 이 `ondolithj.upload-dir` 을 넘기도록 두 줄을 더했다**(스펙 1절 「운영 컨텍스트에 닿지 않는다」 — 시험 고정물은 `--` 인자로 넘기지만 운영은 설정 파일 `upload.dir` 이 닿아야 한다).
+4. ICC 탐침 셋 — 위 보고.
+5. 측정 라벨 — 관문 `core-1c3-gate`·`core-1c3-gate-gc`, 띠 읽기 뒤 M7 `core-1c3-band`·`core-1c3-band-gc`, 마지막 jar 의 S6·S7 은 `core-1c3`(계획의 `core-1c3-gc` 는 M7 을 Task 15 가 대신해 쓰지 않았다).
+6. 진단 스위치 `M7_DIAG=1` — 구현(`w11j` 한 장을 앞에 더해 `gc-probe.txt` 에 적고 `photos-result.txt` 에는 넣지 않는다). 띠 읽기 뒤에는 `w11j` 가 gc 를 부르지 않아 쓸모가 줄었다.
+7. `photo_inputs_ok` — 구현, 셸 시험(`tests/measure.test.sh`).
+8. 보내는 쪽 장수 컨테이너 `bench-client` — 그대로이나 보내기는 `ab -p`(위 고친 것 7).
+9. 편집기 `alt` 거름 — 구현·시험(`RichEditor.test` 불변식 I12~I15). 스펙 8.1 표의 보충이다.
+10. 처리기 `admin/MediaUploadController.java` — 그대로.
+11. 필터 시험 `RequestSizeLimitTest`, 처리기 시험 `MediaApiTest` — 그대로(본문 크기 시험은 헤더만 보내는 원시 소켓 도우미).
+12. 서빙 404 `detail` 「사진을 찾을 수 없습니다」 — 그대로(UUID 가 아닌 경로는 기존 404).
+13. `MediaApiTest` 주 고정물 `--ondolithj.media.wait=PT0S`, 디스크 부족은 `min-free` 를 `Long.MAX_VALUE` 로 띄운 둘째 고정물 — 그대로. **바쁨 시험 `바쁘면_503_이고_첫_요청은_마저_보내면_201` 은 전체 실행에서 한 번 실패했다**(아래 「시험」).
+14. `EDITOR_TAGS` 삭제 — 구현(불변식 대상이 `ALLOWED_TAGS`). `RichEditor.test`·`e2e/editor.spec.ts` 가 import 를 바꿨다.
+15. 네트워크 실패 문구 「사진을 올리지 못했습니다. 다시 시도하세요」 — 구현. 서버 응답에 `detail` 문자열이 없을 때(프록시 502 HTML 등)도 같은 문구다. 시험 `네트워크_실패면_알림이_뜨고_단추가_다시_풀린다`·`detail_이_없는_오류_응답은_올리지_못했다는_문구`.
+16. `ReauthTargetsTest.NOT_TARGETS` 에 `POST /api/admin/pages/media` — 구현. 그 시험이 모든 대상에 JSON 을 보내므로 사진 줄만 PNG 바이트를 보내도록 분기를 더했다.
+
+### 「구현 때 확인」의 결과 (스펙 16절)
+
+- **openapi-fetch 요청별 `bodySerializer`**: 확인(0.17.0 `dist/index.mjs` 32·50·59~67행). 옵션의 `bodySerializer: (b) => b` 와 요청 `headers` 의 `Content-Type` 이 기본 JSON 을 덮는다. `client.ts` 는 안 바꿨다. 몸통 형이 `string`(binary)이라 `file as unknown as string` 단언 한 곳이다. 시험이 몸통 바이트 `[7,8,9]`·`X-XSRF-TOKEN` 까지 본다.
+- **Tiptap 3 `parseHTML` `getAttrs`**: 확인(배포 소스). `false` 면 규칙 실패(`continue`), `null` 이면 맞고 속성은 `addAttributes` 의 `parseHTML` 이 채운다. **`Image.extend({ addAttributes })`**: 부모 정의(`default: null`)를 펼치고 `src`·`alt` 둘에 `parseHTML` 만 더한 꼴이다. `alt` 는 원 문자열을 돌려줘 Tiptap `fromString`(숫자·불리언 변환)을 타지 않는다. 판·API 는 context7 이 아니라 `npm view` 와 설치된 배포 소스(`node_modules/@tiptap/extension-image/src`)로 확인했다.
+- **`createDirectories` 0700**: 확인 — 새로 만든 `media`·`YYYY`·`MM` 세 단계가 `rwx------`(`편집자가_JPEG_를_올리면_201_과_행과_0600_파일`), 속성을 빼는 변이는 `rwxr-xr-x` 로 실패. **umask**: 로컬 umask 한 가지에서만 봤다 — 다른 umask, uploads 루트, 이미 있는 폴더의 권한은 **확인 못 함**(코드 주석대로 이미 있는 폴더의 권한은 바꾸지 않는다).
+- **MVC `InputStream` 인자가 본문을 읽지 않는다**: 확인 — 원시 소켓으로 머리만 보내 5초 안에 401·403(`권한이_먼저…`). 인자를 `@RequestBody byte[]` 로 바꾸는 변이는 익명 `-1`(응답 없음)로 실패, 처리기 첫 줄 읽기 변이는 머리만 보내는 415 시험 둘이 잡는다. **`HEAD`**: 확인 — 200·본문 없음(`HEAD_는_200_이고_본문이_없다`). **`StrictHttpFirewall` 상태**: 경로 조작 넷(`..%2F`·`%2e%2e%2f`·`../`·`..;/`)은 400(원시 소켓, **구현 전에도 400 이라 어느 층이 막는지는 가르지 않았다**). `MEDIA + ";x"`·`//api/admin/pages/media` 는 `RequestSizeLimitTest` 가 413 또는 400 둘 다 받아 어느 쪽인지 **확인 못 함**(어느 쪽이든 처리기에 닿지 않는다).
+- **실행 jar 의 ImageIO 플러그인**: 확인 — 코어 jar 의 기동 로그에 `JPEG 리더: com.twelvemonkeys.imageio.plugins.jpeg.JPEGImageReader`(측정 로그 모든 회차). **비 sRGB ICC 변환의 메모리**: 확인 — 위 탐침 (c)와 조사(띠 크기만큼만). **TwelveMonkeys 라이선스**: 위(parent POM BSD).
+- **`-Xlog:gc` 의 `Pause Full (System.gc())` 줄 꼴**: 확인 — `45M->31M(75M) 116.981ms` 꼴(관문 진단 `gc-full.txt`). **응답 본문에서 `id` 를 셸로 뽑아 `media` 행 크기 읽기**: 확인 — `sed` 로 `id` 를 뽑고 `psql` 로 `width`·`height` 를 읽는다(`photos-result.txt`).
+- **busybox wget 로그인·CSRF**: 로그인·health 는 JSON 이라 wget 으로 된다(시운전 로그인 204), 사진 보내기만 `ab -p`(위 7). **`XSRF-TOKEN` 을 심는 경로**: 체인이 토큰 쿠키 없는 모든 요청에 심는다(`csrf.spa()`, 실측). **`$2y$` BCrypt**: Spring 이 받는다(로그인 204, `$2a$` 로 바꾸지 않았다). **busybox `date` 해상도**: `%N` 이 비어 `/proc/uptime`.
+- **8.4 파일 끌어 놓기·붙여넣기 기본 동작**: 확인(headless shell) — 붙여넣기는 위 「고친 것 13」, 끌어 놓기는 1초 뒤 주소 그대로·사진 없음·위반 0 이라 유해한 기본 동작을 보지 못했으나 스펙이 둘을 한 갈래로 묶었고 prosemirror-view 원문상 파일만 든 drop 은 `preventDefault` 없이 돌아오므로 둘 다 막았다. **headful Chrome 의 파일 이동(쓰던 글을 잃는지)은 확인 못 함.**
+- **9.1 실제 편집기 출력**: 확인 — E8·E11·E1-사진은 `<p></p><img …>`(앞 빈 문단), E12 `<p>앞</p><img …><p>뒤</p>`, E13 `src`·`alt` 둘, E14-1·2·3 `<p></p>`, E15 `alt=""` 그대로. 서버 `clean` 이 22줄 모두 같은 값을 낸다. 스펙 8.1 설정을 고치지 않았다.
+- **공개 chunk 크기**: 확인 — 공개 `index-*.js` 497.83 kB(gzip 161.13~161.14, 1-C2 와 같음, 500 kB 경고까지 약 2.2 kB), 관리 `AdminGate-*.js` 488.23 kB(gzip 153.85). 사진 정규식·업로드 경로 문자열은 `AdminGate` 에만 있다(E2E 표지 검사).
+- **스펙이 코드와 달랐던 것(스펙에 반영)**: EXIF 는 `EXIFReader` 가 아니라 `TIFFReader`(3.15.3 에서 `EXIFReader` 는 `@Deprecated`), 서빙 SELECT 는 `stored_path, mime_type` 둘(`Content-Length` 는 `FileSystemResource` 의 파일 크기), 색 JPEG 화소당 3바이트, 6절 쿠키 문장, 13.1 임시 폴더 시험 문장, 13.2 `ReauthTargetsTest` 문장.
+
+### 띠 읽기 구현에서 확인한 것 (Task 12~15)
+
+- **시험 높이**: 띠 시험 입력은 2000×1537 이다(Task 12 Ruling) — 1500 은 띠 경계에 걸침·클립 변이를 가렸다.
+- **`PhotoHeapTest`(자식 JVM)**: `-Xmx64m -Xms8m -XX:+UseSerialGC`, 붙잡는 배열 28,747,237 바이트에서 ImageIO 클래스 몫(약 2 MB)을 뺀 값 — 「시작 사용 힙 = `H` + 입력」이 되도록(Task 14 메모). 빼지 않으면 64m 에서 띠도 3/4 이 실패하고 72m 에서야 통과한다(맥 JDK 는 힙을 8 MiB 단위로 맞춘다). 맥 64m 에서 띠 OK 4/4, 띠를 끄는 변이(`BAND_BYTES = MAX`) 0/4. 띠는 56m 까지도 처리됐다. 필수 넷은 사전 검사 가용량 55,500,000 에서 `Ok`(`관문의_필수_넷은_gc_뒤_가용량_55MB_로_통과한다`), 경계는 gc 뒤 가용량이 `need × 5/4` 보다 0.1~0.5 MB 위에서 통과(`가용량이_필요량_5_4_바로_위여도_처리된다`).
+- **Linux 는 컨테이너 한 번만**: `eclipse-temurin:25-jdk` 컨테이너(다이제스트 `sha256:ce2ef9d2…`)에서 `maxMemory` 64,880,640 로 한 번 돌렸다 — 띠 OK 4/4 + 경계 2/2, 변이 0/4. **CI 안정성은 확인하지 못했다.** CI 에서 흔들리면 `-Xmx` 를 키우지 말고 입력·붙잡는 양을 본다.
+- **「`setSourceRegion` 을 빼고 전체를 읽은 뒤 띠만 그리는」 변이는 화소가 같아 `PhotoTest` 로는 못 잡고 `PhotoHeapTest` 와 `M7` 만 잡는다**(스펙 4.4.6-7).
+- 점진식 JPEG 는 한 띠로 읽는다. 점진식 4000×3000(`prog`)은 `need` 64.5 MB 로 **422 로 남는다**(`M7` 에서 확인). 4:4:4 점진식 4000×3000 은 계수 버퍼 72 MB 를 세어 늘 422 다(계산). **극단 폭 PNG(4,000,000×10)도 422 로 남는다**(줄 버퍼 48 MB — 스펙의 계산·조사 탐침, `M7` 입력에는 없다). **둘 다 사용자 몫이다.**
+- **지금 방식으로도 필수 넷은 실제로 처리됐다**(조사 결과): 관문의 422 는 식이 실측 필요량보다 컸기 때문이다. 식만 실측에 맞추면 필수 넷은 가용 약 55~57 MB 에서 여유 5~8 MB 로 통과할 수 있다(추정 — 컨테이너에서는 확인하지 않았다). 사용자가 「식만 고치는」 선택지를 보지 못한 채 띠 읽기를 골랐다 — PR 에서 알린다.
+- 새 최악 시간은 16비트 RGBA PNG 3839×3839(3.5 MB)가 컨테이너에서 4.26~4.90 초(진단 5.93 초)다. 새 상한은 두지 않았고 `process` 머리의 `ponytail:`(감시 스레드 `ImageReader.abort()`)에 한 줄을 더했다. CMYK·YCCK JPEG 의 띠 읽기는 재지 않았다(벌 수 2 로 1바이트 덜 센다).
+
+### 판·OSV·lock
+
+- **TwelveMonkeys**: Maven Central `maven-metadata.xml` 의 `<release>` 3.15.3(`lastUpdated` 20261006202412, Task 1 시점 2026-11-25). OSV querybatch 여섯 이름(`imageio-jpeg`·`imageio-core`·`imageio-metadata`·`common-lang`·`common-io`·`common-image`) × 3.15.3 → 모두 0건. `pom.xml` 직접 의존 하나(판 명시), 전이 다섯도 3.15.3. 로컬 `~/.m2` 에 `imageio-core`·`imageio-jpeg`·`imageio-metadata`·`common-image`·`common-io`·`common-lang` 여섯과 parent POM 이 있다. Maven 은 lock 파일이 없고 판을 `pom.xml` 에 적는다.
+- **`@tiptap/extension-image`**: `npm view` latest 3.35.0(Task 7 시점 2026-11-25), peer `@tiptap/core` 3.35.0 뿐. 스크래치 `npm install --package-lock-only --ignore-scripts` 로 새 패키지 1(바뀜·빠짐 0), OSV(판 3.35.0·판 없음) 둘 다 0건. `package.json` 에 `3.35.0` 고정, `package-lock.json` +14줄(패키지 1).
+- 새 서버·프런트 의존은 이 둘뿐이다. 이 문서를 쓰는 날(2026-12-02)에 판·OSV 를 다시 조회하지는 않았다.
+
+### 1-C3 최종 검토의 수정 (2026-11-25, fable 검토자) — Critical 1 · Important 3 · Minor 8
+
+수정 11 커밋: `6ea3c6b`(C-1·m-2)·`84d07f5`(I-3)·`7c98d7b`(m-1)·`afc8810`·`428928c`(I-1 + M7 `prog` 입력)·`eef9c64`(I-2)·`29213ee`(m-3)·`f231b95`(m-4), 그리고 advisor 검토 뒤 보강 `fc6a197`(I-2 우회)·`45035a7`(m-4 문구)·`daedc02`(I-3 조건).
+
+| 지적 | 처리 |
+|---|---|
+| **C-1** 사진을 넣은 뒤 선택이 사진 노드라 다음 사진·글자가 앞 사진을 지운다 | **고침**. 삽입 뒤 선택이 `NodeSelection` 이면 사진 뒤로 옮긴다(뒤가 원자거나 문서 끝이면 `GapCursor`, 아니면 `Selection.near`). 시험 `%s: 두 장 연달아 넣으면…`(다섯 장면, 구현 전 4/5 실패), E2E `사진 두 장을 연달아 올리고 이어 글자를 치면…`. gap cursor 위 한글 조합은 prosemirror-gapcursor 의 `beforeinput` 우회로가 문단을 만든다(E2E 로 확인) — **실제 입력기에서 gap cursor 위 첫 조합은 확인 못 함** |
+| **I-1** 점진식·비 인터리브 JPEG 의 힙 밖 계수 버퍼가 필요량에 없다(4000×3000 점진식 +36 MB, 검토 측정) | **고침**. 디코드 전 표지 훑기로 SOF 성분 표본에서 계수 버퍼를 세어 필요량에 더한다(JDK libjpeg `jdcoefct.c` 의 식 그대로). 점진식이 아니어도 첫 SOS 성분이 SOF 보다 적으면 센다. `M7` 에 `prog` 를 더했다(판정 「201 또는 422」, 필수 넷은 그대로) |
+| **I-2** 스캔(SOS)을 되풀이한 JPEG 가 처리 자리를 오래 쥔다 | **고침**. 디코드 전 SOS 가 100 개를 넘으면 422 「읽을 수 없습니다」(libjpeg-turbo 퍼저의 `TJPARAM_SCANLIMIT` 100, 쓰개가 내는 수는 최대 18·JDK 실측 10). 보강: 길이 2 미만 세그먼트로 훑기를 멈추게 한 파일(스캔 101 개가 통과하던 우회)은 거부. 감시 스레드 abort 는 넣지 않았다 — 상한 안의 큰 점진식은 수 초~수십 초 자리를 쥘 수 있다(재지 않음, `ponytail:`) |
+| **I-3** 201 뒤 `focus()` 가 올리는 동안 다른 칸에 치던 글자를 끌어온다 | **고침**(스펙과 다르게 — 아래) |
+| m-1 사진을 넣은 뒤 대체 글 칸이 남는다 | 고침(꺾쇠 오류일 때는 그대로) |
+| m-2 범위 선택 위에 사진을 넣으면 고른 글이 사진으로 바뀐다 | 고침(C-1 의 접기가 막는다. 시험 `범위를_고른_채_201_이면…`) |
+| m-3 아주 넓은 16비트 PNG 가 디코더 안에서 힙 OOM | 고침 — JDK 리더의 원본 폭 줄 버퍼 셋을 필요량에(`PNGImageReader.decodePass` 소스) |
+| m-4 `Photo` 가 삼킨 예외가 로그에 없다 | 고침 — 클래스 이름만 WARN 한 줄 「사진 거부(읽기): <예외 클래스>」(스택·메시지 없음, 처리기의 「사진 거부(메모리)」 관례, `measure.sh` 의 `grep` 이 함께 잡는다) |
+| **m-5** 올리는 중 「만들기」를 누르면 사진이 말없이 사라진다 | **미룸 — 고치지 않았다** |
+| **m-6** 사진 아닌 파일 끌어 놓기에도 「사진은 「사진」 단추로 넣으세요」 안내 | **미룸 — 고치지 않았다** |
+| m-7 스펙 6절 XSRF 문장·4.3 표·13.1 문장 | 이 커밋에서 스펙을 정정(아래) |
+| **m-8** 시험 빈틈 — `setInput` 메타데이터 변이, `finally` 순서 Red, INSERT 실패 뒤 파일 지우기, MEMORY 422 의 API 수준 | **미룸**(아래 「넘길 것」) |
+
+**스펙과 다르게 한 것 — 201 뒤 초점(스펙 8.2-3 과 다름)**: 스펙은 늘 `chain().focus()` 였다. 지금 규칙은 「201 때 초점이 「사진」 단추·어디에도 없음(body)·편집기일 때만 `focus()`」다. 제목·대체 글·링크 칸에 초점이 있으면 건드리지 않는다. 이유: Tiptap `focus()` 는 이미 초점이 있으면 아무 일도 하지 않으므로 「편집기 안일 때만」은 사실상 제거이고, 단추 → 파일 고르기 흐름에서는 초점이 단추에 있어 넣은 뒤 바로 칠 수 없다. **macOS Safari·Firefox 는 단추를 눌러도 단추에 초점을 주지 않는다는 것은 추정이다(이 저장소에서 확인하지 않았다)**(그래서 body 도 조건에 넣었다). E2E 는 Chromium 만이다. 대가: 올리는 동안 대체 글·링크 칸으로 옮긴 사람은 넣은 뒤 직접 편집기를 눌러야 한다.
+
+**스펙과 다르게 한 것 — 6절 쿠키**: 체인이 토큰 쿠키 없는 모든 요청에 `XSRF-TOKEN` 을 심으므로 사진 응답도 쿠키 없는 첫 요청에는 그것을 심는다(`SESSION` 은 심지 않는다, 공개 페이지 API 와 같다). `SecurityConfig` 를 건드리지 않았다. 막으려면 체인 변경이라 사용자·조율자 몫이다.
+
+### D86 대조 — 1-C3 범위(스펙 14절)
+
+| D86 | 결과 |
+|---|---|
+| **1.12 프록시 뒤 IP** | **미해결 그대로 — Phase 4 배포 전 필수.** 새 쓰기 경로(`POST /api/admin/pages/media`)가 생겼다. 관리자 횟수 제한이 IP 로 세는데 프록시 뒤면 모두 같은 IP 다. 올리기에는 처리 자리 하나(10초 대기 뒤 503)와 남은 디스크 1 GiB 검사가 더 있으나 IP 문제를 풀지는 않는다 |
+| 2.1 처리기 권한·기동 점검 | ✓ 올리기 `@AdminPermission(PAGE_UPDATE)`: `권한이_먼저_본문을_보내지_않아도_5초_안에_401_403`(익명 401·`page.create` 만 403·`admin.access` 없이 `page.update` 만 403·CSRF 없음 403, 행·파일 0), `GuardCheckTest`(새 처리기 둘 기동), 서빙 `@PublicApi`(`서빙은_200_…`). 화면의 `can` 숨김은 편의다(`RichEditor.test` 「canUpload_가_없으면_사진_단추가_없다」·`PageEditPage.test` 「page_update_가_없으면_사진_단추가_없다」) |
+| 2.5 대량 할당 | ✓ 몸통은 바이트뿐, 이름·경로·크기를 받지 않는다. 디코드 전 거부: `화소_상한은_디코드_전이다`·`메모리_거부는_디코드_전이다`·`점진식_JPEG_는_원본_계수_버퍼를_필요량에_더한다`·`SOS_가_100_개를_넘으면_디코드_전에_UNREADABLE`·`아주_넓은_PNG_는_원본_줄_버퍼를_세어_디코드_전에_MEMORY`. 한계: 디코더가 네이티브 libjpeg 라 방어는 디코드 전 상한·한 번에 하나·JDK 패치 판(mise)뿐이다. 점진식 상한 100 안의 스캔은 수 초 자리를 쥘 수 있다(재지 않음) |
+| 2.7 `{id}` 는 uuid 만 | ✓ 서빙 경로 변수 `UUID` — `없는_id_UUID_아님_thumb_는_404`·`경로_조작은_파일_시스템_경로가_되지_않는다`(넷 다 400)·`행이_없으면_그_이름의_파일이_있어도_404`(경로는 행의 `stored_path` 로만 만든다). `normalize` 아래 검사를 뺀 변이는 **통과**했다 — V6 CHECK 가 막아 앱으로는 그 갈래에 닿지 못한다(겹 둘) |
+| 2.8 관리자 60/분 | 그대로(`/api/admin/**`). 사진 경로를 직접 친 시험은 없다(429 는 `AdminRateLimitFilter` 가 `detail` 을 싣는 것을 코드로만 확인) |
+| 3.1 CSRF | ✓ 올리기: `권한이_먼저…` 의 「CSRF 없음」 403, 화면은 `api` 클라이언트의 `X-XSRF-TOKEN`(`201_이면_서버_url_의_img_가_들어가고…` 가 헤더를 본다). 서빙은 GET: `GET_이_아닌_메서드는_막히고_파일과_행이_그대로다`(CSRF 없음 403·있음 405) |
+| 3.6 리치 텍스트 정화 | ✓ 서버: `RichTextTest.벡터_표의_모든_줄이_server_와_바이트까지_같다`(102줄)·`alt_에_꺾쇠가_하나만_있어도_alt_를_지운다`·`편집기_고정_파일의_editor_는_clean_해도_같다`(22줄). 프런트: `RichEditor.test` 「editor_json_의_모든_줄에서…」·「편집기_출력은_DOMPurify_가_바꾸지_않는다」·「vectors_입력을_실은_편집기_출력의_불변식」, E2E `pages.spec` DOMPurify 줄(`/v-i12`~`/v-i17`). 한계: 서버 두 겹은 같은 구현(jsoup), DOMPurify 가 I15·`alt="a<b"` 의 `alt` 를 남기는 것은 node+jsdom 탐침으로만 봤다 |
+| 3.7 보안 헤더 | ✓ 서빙: `서빙은_200_…`(`Content-Disposition: inline`·CORP·`nosniff`·API CSP·`X-Frame-Options`·`Referrer-Policy`·`no-store`), E2E 흐름이 방문자 응답 헤더 여덟을 값까지 본다(vite preview 프록시를 거쳐도 같았다). 413: 필터 갈래 `사진_경로만_10MiB_까지_받는다`(헤더 넷). **한계: 처리기 안 413(chunked) 갈래 `chunked_10MiB_초과는_413_이고_500_이_아니다` 는 상태·`detail` 만 보고 보안 헤더 넷은 단언하지 않는다** |
+| 3.8 CSP | ✓ `img-src 'self'` 를 넓히지 않았다(`blob:`·`data:` 없음). 사진이 든 편집기(작성)·수정 화면·발행 미리보기·공개 화면 모든 문맥이 받지 않은 위반 0(E2E 「사진: 올려서 공개까지…」 `{"admin":[],"visitor":[]}`), 붙여넣기 「사진 붙여넣기…」·마크다운 「사진 마크다운 입력은…」·끌어 놓기도 위반 0. 새 CSP 예외·`PASTE_REPORTS` 변경 없음. 한계: E2E 는 Chromium(headless shell)뿐 |
+| 3.10 오류가 내부를 말하지 않는다 | ✓ 거부 문구는 코드 상수 — `MediaApiTest.refused()` 가 `detail` 정확 일치·`errors` 없음을 본다(형식·화소·디스크·바쁨·chunked 413·읽을 수 없음 422). 읽기 실패 예외는 클래스 이름만 서버 로그에 남는다(`디코더_예외는_클래스_이름만_WARN_한_줄로_남는다`) |
+| 4.1 SQL 바인딩 | `INSERT`·`SELECT` 모두 `JdbcClient` 인자. 직접 친 주입 시험은 없다 |
+| 4.5 업로드 | ✓ 선언 MIME 허용 목록(415 `text_plain_과_매개변수가_붙은_image_jpeg_는_415`) + 내용으로 고른 리더(`선언과_내용이_다르면_MISMATCH`) + 다시 인코딩(`입력의_COM_APPn_꼬리_표지가_결과에_없다`·`JPEG_4000x3000_은_1920x1440_JPEG_이고_APP1_이_없다`), `media/YYYY/MM/<uuid>`·DB 둑 `MigrationTest.V6_이_media_표와_CHECK_둑을_만든다`. 사진은 `inline` 이다(사용자 답) |
+| 4.8 본문 상한 | ✓ `RequestSizeLimitTest` `사진_경로만_10MiB_까지_받는다`·`사진_경로의_변형과_다른_경로는_1MiB_그대로`·`설치_컨텍스트의_사진_경로_2MiB_는_404_이고_본문을_읽지_않는다`, `MediaApiTest` `정확히_10MiB_잡음은_422_읽을_수_없음`·`폼_10MiB_는_CSRF_헤더가_없으면_413_있으면_415` |
+| 4.14 0600·0700 | ✓ `편집자가_JPEG_를_올리면_201_과_행과_0600_파일`(파일 `rw-------`, `media`·`YYYY`·`MM` `rwx------`, 임시 `.up-*` 없음). 한계: uploads 루트·이미 있는 폴더·다른 umask 는 보지 않았다 |
+| 4.17 S3 | 해당 없음(FR-717, Phase 6) |
+| 7.1 요청당 고정 질의 수 | 올리기 `INSERT` 1(세션·권한 읽기는 다른 관리자 요청과 같다), 서빙 `SELECT` 1 — 코드대로. 직접 센 시험은 없다 |
+
+### 넘어온 것의 처리
+
+- **「1-C1 최종 검토」 m-2**(`alt` 에 `</style>` 같은 닫는 꼴이면 DOMPurify 가 속성째 지운다): **1-C3 에서 고침(Task 6, 스펙 7절).** 서버 `clean` 이 `<`·`>` 가 든 `alt` 를 지운다. 위 「고친 것」 10 의 한계(I15 등)를 함께 본다.
+- **1-C2 m-6 의 사진 판정**(`style-src-attr 'none'` 유지 — 편집기 확장이 `renderHTML` 로 `style` 속성을 내면 붙은 DOM 에서 막힐 수 있다는 추정): **막히지 않았다.** `Image` 의 `renderHTML` 은 `style` 을 내지 않고(소스 확인), 사진이 든 편집기·수정 화면·발행 미리보기·공개 화면 모든 문맥이 받지 않은 `style-src-attr` 위반 0 이다(Task 9). 시험 `RichEditor.test` 「붙은_DOM_의_사진에_style_속성이_없다」(`HTMLAttributes: { style }` 변이로 Red 확인). 새 CSP 예외는 없다.
+- 1-C2 의 `IME 사용자 수동 확인(맥 한글 입력기, Chrome·Safari, I-1~I-5)`: **미실행 — 사용자 확인 요청**(1-C3 에서 도구 막대에 단추가 늘었으나 IME 시험은 `EDITOR_CAN` 이라 사진 단추를 그리지 않는다).
+
+### 공개 점검
+
+- `bash scripts/check-public.sh $(git diff --name-only main)`(작업 트리 대 `main`, 144 파일) → 출력 없음, exit 0. 커밋 뒤 `main...HEAD` 로 한 번 더 돌린다(보고에 결과).
+- `git config user.email` 이 GitHub noreply 꼴이다. `.githooks/pre-commit` 이 켜져 있다(`core.hooksPath`).
+- 측정 뒤 정리: `docker ps -a --filter name=bench-` 0개, `bench-*` 네트워크·볼륨 0개(이 문서를 쓸 때 확인). 다른 프로젝트의 컨테이너·이미지는 건드리지 않았다. 작업 중 만든 임시 로그는 스크래치(저장소 밖)에만 두었고 저장소에 커밋하지 않았다.
+- `results/` 원본은 각 측정 Task 가 눈으로 훑은 뒤 커밋했다(이 문서 커밋은 `results/` 를 바꾸지 않는다).
+
+### 시험
+
+시험 트리는 `78d0d8f`(이 커밋은 문서만 바꾼다 — 시험은 `docs/` 를 읽지 않는다), macOS 로컬(Apple Silicon, 같은 날 2026-12-02), `nice -n 19`, 한 번에 하나씩 돌렸다.
+
+- **`nice -n 19 mise run test`(첫 실행) → exit 1, 3분 1초(`time`)**: 셸 266 통과(check-public 17·html-sinks 39·measure 189·pre-commit 4·summarize 17, 실패 0), 백엔드 425 중 **실패 1**: `MediaApiTest.바쁘면_503_이고_첫_요청은_마저_보내면_201`(`refused:153`, 둘째 요청이 50번 되풀이해도 503 이 아니라 422 「사진을 읽을 수 없습니다」 — 첫 요청이 처리 자리를 5초 넘게 쥐지 못했다). 백엔드가 실패해 프런트 시험은 이 실행에서 돌지 않았다.
+  - **고치지 않았다.** 원인은 확인하지 못했다. 같은 클래스를 단독으로 3번 돌려(`-Dtest=MediaApiTest`) 3번 모두 통과했고, 같은 전체 실행을 한 번 더 돌려 통과했다. 이 시험은 Task 2 에서 3회 반복, Task 9·최종 검토의 전체 실행(394·400·401)에서 통과했고 이번이 첫 실패다. 이 시험은 스트림으로 보낸 첫 요청이 서버에 닿아 자리를 쥘 때까지 둘째 요청을 최대 50번(약 5초) 되풀이하는 구조라, 기계가 바쁘면(실패 직후 재 본 load average 가 4.9·5.9·5.4 였고 시험은 `nice 19`) 그 5초 안에 첫 요청이 자리를 쥐지 못할 수 있다 — **이것은 추정이고 확인하지 못했다.** 기존 시험의 흔들림인지(코드 결함이 아니라 시험의 시간 가정) 이 브랜치의 변경이 만든 문제인지는 이 한 번의 실패로 가를 수 없다. PR CI(Linux)에서 다시 나면 최종 검토 몫이다.
+- **`nice -n 19 mise run test`(둘째 실행) → exit 0, 3분 3.7초(`time`)**: 셸 266 통과·실패 0, 백엔드 **425 통과·실패 0·오류 0·skip 0**(42 클래스, surefire XML 합), 프런트 **287 통과**(27 파일, Vitest), `tsc --noEmit` 오류 0.
+- **`nice -n 19 mise run e2e` → exit 0, 36 통과·실패 0, Playwright 4.2분, 명령 전체 255.7초(`time`, jar 빌드 포함)**: admin 3·editor 21·install 2·login 2·pages 3·users 5. editor 21 은 IME 6(대조군 포함)·붙여넣기 2·링크 입력 1·갈리는 꼴 1·코드 분할·표지 2·쓰기에서 공개까지 1·I-2·I-3·I-4 각 1·사진 5(올려서 공개까지·붙여넣기·마크다운·두 장 연달아·끌어 놓기)다.
+- 1-C2 최종 검토 때(백엔드 340·프런트 257·E2E 31)와 비교: 백엔드 +85, 프런트 +30, E2E +5. 백엔드 `PhotoHeapTest` 둘은 자식 JVM 을 띄운다.
+- **Linux(CI) 실행: 미실행.** 위는 모두 macOS 로컬이다. 이 PR 의 CI 가 처음이다(`timeout-minutes: 20` 은 그대로, PR CI 의 단계 시간은 보지 못했다).
+- IME 사용자 수동 확인: **미실행 — 사용자 확인 요청**.
+
+### 최종 검토에 넘길 것(고치지 않았다 / Red 를 따로 보지 못했다 / 확인 못 했다)
+
+- **고치지 않은 것**
+  - m-5 올리는 중 「만들기」를 누르면 사진이 말없이 사라진다. m-6 사진 아닌 파일 끌어 놓기에도 「사진은 …」 안내가 뜬다.
+  - 1-C1 꼴 옛 본문(`<p><img></p>`)을 편집기로 열고 저장하면 빈 문단이 하나 붙는다(보이는 빈 줄인지, 두 번째 저장이 안정한지 확인하지 않았다).
+  - 점진식 JPEG 4000×3000 과 극단 폭 PNG 는 422 로 남는다(사용자 몫). 점진식 상한 100 안의 큰 입력이 처리 자리를 수 초 쥘 수 있다.
+  - 체인이 익명 사진 GET 에도 `XSRF-TOKEN` 을 심는다(위).
+  - 올리는 중 진행 알림은 단추 글자(「올리는 중…」·`aria-disabled`)뿐이고 `aria-live` 영역이 없다(화면 읽기 사용자는 시작을 바로 듣지 못한다). `canUpload` 가 없는 역할의 끌어 놓기·붙여넣기는 안내 없이 막힌다.
+  - 사진 캐시는 `no-store`(Q22 글자대로)라 사진이 든 페이지를 볼 때마다 다시 내려받는다.
+- **Red 를 따로 보지 못한 시험 / 변이가 통과한 곳(m-8 포함)**
+  - `JPEG_리더는_TwelveMonkeys_것이다` — 의존성을 빼야 Red 가 나온다. 보지 않았다.
+  - `큰_zTXt_를_단_PNG_도_처리되고_결과에_그_덩어리가_없다` — `setInput(iis, true, false)`(메타데이터 무시 뺌) 변이가 **통과**했다(다시 인코딩이 메타데이터를 넘기지 않으므로 결과에는 늘 없다). 펼침을 막는 효과는 이 시험으로 보이지 않는다. 방향 0 은 범위 검사 없이도 1 과 같아 구분되지 않는다.
+  - 임시 파일 지우기 실패 뒤 처리 자리 반환(`finally`) — Red 미실행. INSERT 실패 뒤 파일 지우기 — 시험 없음(코드 읽기). MEMORY 422 를 API 수준에서 실행으로 본 적 없다(`PhotoTest` 만).
+  - 서빙: `normalize` 아래 검사 변이 통과(V6 CHECK 와 겹 둘), `/thumb` 404·경로 조작 400 은 구현 전에도 같아 Red 가 없다.
+  - Task 8: `NodeSelection` 검사를 `isActive("image")` 로 바꾸는 변이가 통과(이 범위 선택에서는 둘이 같게 동작). Task 9: `text/plain` 검사·`canUpload` 조건 변이는 보충하기 전 통과했다(보충·조건 제거로 고침, 동작 같음). 처음 건 「`now()` 첫 호출 값 고정」 변이는 뜻이 없었다.
+  - SOS 훑기의 「첫 EOI 에서 멈춤」 변이는 통과(파일 밖에서 멈춰 결과가 같다). 표지 훑기의 나머지 변이는 Red 를 봤다.
+  - `Photo` 가 CMYK·YCCK 를 대상 3 + 원 래스터 4 = 7 로 세지 않고 6 으로 센다(1바이트 덜, Task 1 기록). `Photo` 의 `ponytail:` 주석은 성분 수가 안 맞는 ICC·잘못된 Adobe APP14 등을 1 로 세는 것에 있다.
+- **확인 못 한 것**
+  - Linux(CI): 이 브랜치의 코드 시험·E2E 는 전부 macOS 로컬이다. 특히 `PhotoHeapTest` 는 컨테이너 한 번(maxMemory 64,880,640)만 봤고, E2E 의 클립보드 권한·CDP 끌기는 macOS headless shell 에서만 봤다. PR CI 가 처음이다.
+  - 실제 Lightsail(미실행). 측정은 로컬 Docker 이고 swap 은 900 MiB 허용이었다. 판정 회차·마지막 S6·S7 의 swap 사용량은 재지 않았다(한 회차만 따로 90.3 MiB).
+  - Docker VM 이 `--memory-swap` 을 실제로 적용하는지는 `HostConfig.MemorySwap`·cgroup `memory.swap.max` 로 확인했다(관문). 부하·보조 컨테이너는 swap 상한이 없다.
+  - 실제 입력기(한글 IME)에서 gap cursor 위 첫 조합, 사용자 수동 IME 확인.
+  - macOS Safari·Firefox 의 단추 초점(위), headful Chrome 의 파일 이동.
+  - 윈도에서 임시 폴더 시험의 의미.
+
+### 사용자 몫
+
+1. 사진 캐시를 결정 원본 4.7(`private, max-age=31536000, immutable`)로 바꿀지 — Q22 를 다시 묻는다(스펙 18절 1).
+2. 7.2 는 사용자가 띠 읽기로 닫았다. 점진식 4000×3000·극단 폭 PNG 가 422 로 남는 것을 받아들일지, 「식만 고치는」 선택지를 사용자가 보지 못한 채 골랐다는 점(조사에서 지금 방식도 필수 넷을 처리했으나 여유가 5~8 MB 로 얇았다)을 확인한다.
+3. 「512MB 서버는 swap 1GB 전제」(2026-11-25 사용자 결정)와 측정의 swap 900 MiB 허용(2026-12-02 사용자 결정).
+4. 스펙 18절 결정 다섯은 모두 「역할 에이전트 결정 — 사용자 확인 전」이다(캐시 `no-store`, 메모리 검사 (가)+(나), `icc` 완료 기준, 흔한 휴대폰 사진 둘 필수·7.2 조건 넓힘, 측정 앞당김). (2)·(4)의 메모리 검사 식과 판정은 7.2 의 띠 읽기가 바꿨다.

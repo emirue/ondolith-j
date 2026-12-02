@@ -36,7 +36,7 @@ context7 은 이 세션에 도구가 없어 쓰지 못했다. 판은 Maven Centr
 
 | 항목 | 선택 | 근거(확인) |
 |---|---|---|
-| JPEG 리더·EXIF | **`com.twelvemonkeys.imageio:imageio-jpeg` 3.15.3** 하나를 `pom.xml` 에 판 고정으로 더한다 | Maven Central `maven-metadata.xml` 의 `<latest>`·`<release>` 가 3.15.3(`lastUpdated` 2026-10-06), 결정 원본의 판 그대로 최신 GA 다. 스크래치 POM 으로 푼 의존 나무: `imageio-core`·`imageio-metadata`·`common-lang`·`common-io`·`common-image` 다섯(모두 3.15.3, compile). 라이선스는 BSD-3-Clause(추정 — 구현 때 POM 의 `<licenses>` 로 확인) |
+| JPEG 리더·EXIF | **`com.twelvemonkeys.imageio:imageio-jpeg` 3.15.3** 하나를 `pom.xml` 에 판 고정으로 더한다 | Maven Central `maven-metadata.xml` 의 `<latest>`·`<release>` 가 3.15.3(`lastUpdated` 2026-10-06), 결정 원본의 판 그대로 최신 GA 다. 스크래치 POM 으로 푼 의존 나무: `imageio-core`·`imageio-metadata`·`common-lang`·`common-io`·`common-image` 다섯(모두 3.15.3, compile). 라이선스: `imageio-jpeg`·`imageio` POM 에 `<licenses>` 가 없고 parent POM 에 `The BSD License` 로 적혀 있다(구현 Task 1 에서 확인) |
 | PNG | JDK ImageIO(새 의존 없음) | 받아 본 세 jar(`imageio-core`·`metadata`·`jpeg`)에 `png` 가 든 항목이 0이고, `imageio-jpeg` 의 리더 SPI 는 `JPEGImageReaderSpi` 하나다(`unzip -l` 확인). `common-*` 셋은 받지 않았다 — 그쪽에 PNG 리더가 없다는 것은 추정 |
 | 편집기 사진 | **`@tiptap/extension-image` 3.35.0**(`package-lock.json`, 판 고정) | npm `latest` 3.35.0(2026-11-20), peer `@tiptap/core` 3.35.0 뿐 — 이미 있는 Tiptap 다섯과 같은 판. 새로 드는 패키지는 이것 하나(추정 — 넣을 때 lock 차이로 센다) |
 | 새 서버·프런트 의존 그 밖 | 없음 | |
@@ -48,8 +48,8 @@ context7 은 이 세션에 도구가 없어 쓰지 못했다. 판은 Maven Centr
 - **180m 컨테이너의 기본 최대 힙**: 측정 이미지(`eclipse-temurin:25-jre`, `measure.sh` 의 다이제스트, `openjdk 25.0.5.1`, linux/arm64)를 `--memory=180m --cpus=1` 로 띄워 `-XX:+PrintFlagsFinal` → `MaxHeapSize = 94371840`(90 MiB, ergonomic), `MinRAMPercentage = 50`, `UseSerialGC = true`. J2 옵션(`-Xss512k -XX:TieredStopAtLevel=1`)을 더해도 같다. 결정 4.4 의 「약 90 MB(추정)」가 맞았다.
 - **ImageIO 캐시**: JDK 25 의 `ImageIO.getUseCache()` 기본값은 `true`(jshell 확인). TwelveMonkeys `imageio-core` 는 `META-INF/services/javax.imageio.spi.ImageInputStreamSpi` 에 `BufferedInputStreamImageInputStreamSpi` 를 올리고, 이것은 `useCacheFile` 이면 `FileCache`(임시 폴더의 파일)로 되감기 캐시를 만든다(소스 46~56행). 즉 **`ImageIO.createImageInputStream(InputStream)` 은 원본 바이트(EXIF 포함)를 임시 폴더에 쓴다.**
 - `ByteArrayImageInputStream`(`com.twelvemonkeys.imageio.stream`, `public final`, 생성자 `(byte[])`)은 있지만 그 SPI(`ByteArrayImageInputStreamSpi`)는 services 파일에 **없다** — `ImageIO.createImageInputStream(byte[])` 로는 얻지 못하고 직접 만든다.
-- EXIF: `JPEGSegmentUtil.readSegments(ImageInputStream, int marker, String identifier)`, `EXIFReader.read(ImageInputStream)` → `Directory`, `TIFF.TAG_ORIENTATION = 274`(모두 `public`).
-- TwelveMonkeys `JPEGImageReader` 는 JDK 의 JPEG 리더를 `delegate` 로 감싼다(128~138행). 내장 ICC 가 sRGB 가 아니면 `ColorConvertOp` 로 바꾼다(340·423~453행) — 휴대폰의 Display P3 가 sRGB 로 바뀐다는 결정 4.2 의 「구현 때 확인」은 소스로는 닫혔다(동작은 추정, 13.1 시험). 이 변환이 펼친 크기만큼 한 벌 더 잡는지는 **구현 때 확인**(4.3).
+- EXIF: `JPEGSegmentUtil.readSegments(ImageInputStream, int marker, String identifier)`, `EXIFReader.read(ImageInputStream)` → `Directory`, `TIFF.TAG_ORIENTATION = 274`(모두 `public`). **구현은 `EXIFReader` 가 아니라 `TIFFReader` 로 읽는다** — 3.15.3 에서 `EXIFReader` 는 `@Deprecated` 이고 TwelveMonkeys 자신도 `parseExif` 에서 `TIFFReader` 를 쓴다(APP1 `data()` 는 `Exif\0` 뒤라 채움 1바이트를 건너뛴다).
+- TwelveMonkeys `JPEGImageReader` 는 JDK 의 JPEG 리더를 `delegate` 로 감싼다(128~138행). 내장 ICC 가 sRGB 가 아니면 `ColorConvertOp` 로 바꾼다(340·423~453행) — 휴대폰의 Display P3 가 sRGB 로 바뀐다는 결정 4.2 의 「구현 때 확인」은 소스로는 닫혔다(동작은 추정, 13.1 시험). 이 변환이 펼친 크기만큼 한 벌 더 잡는지는 **구현 때 확인**(4.3) → 확인함: 대상 그림과 원 래스터 두 벌이 함께 산다(소스 417·498행). 띠 읽기에서는 띠 크기만큼이다(4.4.3).
 - Tiptap `Image`(3.35.0 `src/image.ts`): 기본 `inline: false`·`allowBase64: false`·`resize: false`. 노드는 `draggable: true`, 속성은 `src`·`alt`·`title`·`width`·`height` 다섯(기본 `null`). `parseHTML` 은 `img[src]:not([src^="data:"])` — **`data:` 가 아니면 외부 주소도 받는다.** `renderHTML` 은 `['img', mergeAttributes(...)]` 로 **`style` 을 내지 않는다.** `style` 을 쓰는 곳은 `resize` 노드 뷰뿐이고 그것도 CSSOM(`el.style.width`, 249·282~287행)이다. 마크다운 입력 규칙 `![alt](src "title")` 이 있다(76·317~328행) — 친 글자로 **아무 주소의** 사진 노드를 만든다.
 - DOMPurify 3.5.0: `SAFE_FOR_XML` 기본 `true` 이고, 속성 값이 `ATTR_VALUE_BREAKOUT = /((--!?|])>)|<\/(style|script|title|xmp|textarea|noscript|iframe|noembed|noframes)/i` 에 맞으면 속성째 지운다(`_isUnsafeAttributeValue`, `purify.es.mjs:985·2302`). m-2 의 원인이다.
 - 측정 이미지의 도구: `httpd:2.4-alpine`(측정 다이제스트)에 `curl` 없음, busybox `wget`(`--header`·`--post-file`·`-S` 있음, 쿠키 저장 없음), `htpasswd`(`-nbB` 가 `$2y$` BCrypt 를 낸다) 있음. `eclipse-temurin:25-jre`(Ubuntu 26.04)에는 `curl`·`wget` 둘 다 없다.
@@ -136,12 +136,14 @@ context7 은 이 세션에 도구가 없어 쓰지 못했다. 판은 Maven Centr
 
 ### 4.1 단계
 
+> 구현 결과(2026-12-02, 1-C3 최종 검토 I-1·I-2·m-3·m-4): 메모리 검사 앞, 디코드 전에 JPEG 표지를 훑는다 — SOS 가 100 개를 넘으면 「읽을 수 없음」(길이 2 미만 세그먼트가 있으면 훑기가 멈춰 셈이 꺼지므로 그런 파일도 거부한다), 점진식·비 인터리브면 힙 밖 계수 버퍼(SOF 성분 표본으로 센 값)를 필요량에 더한다. PNG 는 JDK 리더의 원본 폭 줄 버퍼 셋을 필요량에 더한다. 디코더가 삼킨 예외는 클래스 이름만 WARN 「사진 거부(읽기): <예외 클래스>」 한 줄로 남긴다.
+
 > 2026-12-02(사용자 결정 7.2): **3단계의 `setInput(iis, true, true)` 는 `(iis, false, true)` 로, 5~8단계는 4.4 가 대체한다**(띠로 읽는다). 아래 문장은 그 전의 판이다.
 
 1. 입력 스트림: `new ByteArrayImageInputStream(in)`(TwelveMonkeys). **`ImageIO.createImageInputStream` 을 쓰지 않는다** — 기본 `useCache=true` 라 원본(EXIF 포함)이 임시 폴더 파일로 써진다(1절 확인). 그 경로를 다른 곳이 열지 않게 `ImageIO.setUseCache(false)` 도 처리기 빈 생성자에서 한 번 부른다(겹 둘).
 2. 리더 고르기: `ImageIO.getImageReaders(iis)` 의 첫 리더(**내용으로** 고른다). 없으면 「읽을 수 없음」. 리더의 `getFormatName()` 을 소문자로 `jpeg`·`png` 로 보고, 선언 형식과 다르면 「형식 불일치」. 둘 다 아니면(GIF·BMP 등) 「형식 불일치」.
 3. 헤더만: `reader.setInput(iis, true, true)`(메타데이터 무시 — PNG `zTXt`·`iCCP` 폭탄을 펼치지 않는다). `getWidth(0)`·`getHeight(0)` 의 곱(long)이 40,000,000 을 넘으면 「화소」.
-4. JPEG 만: EXIF 방향값. `JPEGSegmentUtil.readSegments(별도 ByteArrayImageInputStream, JPEG.APP1, "Exif")` → `EXIFReader.read` → `TAG_ORIENTATION`. 없거나 1~8 밖이면 1. 읽다가 예외가 나면 1(방향을 버릴 뿐 거부하지 않는다 — 깨진 EXIF 의 휴대폰 사진, 추정).
+4. JPEG 만: EXIF 방향값. `JPEGSegmentUtil.readSegments(별도 ByteArrayImageInputStream, JPEG.APP1, "Exif")` → `TIFFReader`(1절 — 구현은 `EXIFReader` 가 아니다) → `TAG_ORIENTATION`. 없거나 1~8 밖이면 1. 읽다가 예외가 나면 1(방향을 버릴 뿐 거부하지 않는다 — 깨진 EXIF 의 휴대폰 사진, 추정).
 5. 축소 샘플링 `s = max(1, floor(긴 변 / 1920))`(결정 4.2 그대로), 펼칠 크기 `ceil(w/s) × ceil(h/s)`.
 6. 메모리 검사(4.3) → 통과하면 `ImageReadParam.setSourceSubsampling(s, s, 0, 0)` 로 디코드.
 7. 긴 변이 1920 을 넘으면 `Graphics2D`(`RenderingHints.VALUE_INTERPOLATION_BILINEAR`)로 긴 변 1920 에 맞춘다. 결과 형은 JPEG `TYPE_INT_RGB`, PNG `TYPE_INT_ARGB`(투명도 유지) — 1920 이하라 축소가 없어도 이 형으로 한 번 그린다(팔레트·회색·16비트를 한 꼴로).
@@ -190,6 +192,7 @@ context7 은 이 세션에 도구가 없어 쓰지 못했다. 판은 Maven Centr
 | JPEG·PNG 3839×2879 | 1 | 원본 | 44,209,924 | 1920×1440 → 22,118,400 | 8,388,608 | 74,716,932 | 93,396,165 |
 | JPEG·PNG 3839×3839 | 1 | 원본 | 58,951,684 | 1920×1920 → 29,491,200 | 8,388,608 | 96,831,492 | 121,039,365 |
 
+  - > 구현 결과(2026-12-02): 이 표는 색 JPEG 도 화소당 4바이트로 센 값이다. 실제 코드는 위 규칙대로 `getImageTypes(0)` 첫 형에서 잰다 — TwelveMonkeys 의 색 JPEG 첫 형이 `TYPE_3BYTE_BGR` 라 **3** 이다(4000×3000 의 필요량이 표보다 3,000,000 바이트 작다). 표에 맞춰 4 로 바꾸지 않았다. 표 전체는 4.4.3 이 대체했다.
   - 4000×3000 이 통과하려면 검사 순간의 사용 중 힙(입력 버퍼와 **아직 거두지 않은 쓰레기** 포함)이 94,371,840 − 53,133,760 = **41,238,080 바이트(약 39.3 MiB) 이하**여야 한다. 첫 검사에서 넘으면 gc 뒤 다시 잰다 — 그때의 사용 중은 살아 있는 양(입력 버퍼 포함)에 가깝다(추정).
   - **gc 뒤 통과의 문턱 — 계산**(문턱 = 94,371,840 − 통과에 필요한 가용량, Full GC 뒤 사용 중 힙 `H` 가 이 이하면 2 에서 통과한다. `H` 에는 그 사진의 입력 버퍼가 든다)
     - 6000×4000: 94,371,840 − 48,420,960 = 45,950,880(약 43.8 MiB)
@@ -386,7 +389,7 @@ CREATE TABLE media (
 ## 6. 서빙 `GET /api/media/{id}` (`ops/MediaController.java`)
 
 - `@PublicApi`. 원문 P-213 처럼 **uuid 를 아는 누구에게나**다(사용자 답). `/api` 아래라 CloudFront 경로 규칙(`/api/*` → Lightsail)과 정화기의 `img src` 꼴(`^/api/media/<소문자 uuid>$`)과 CSP `img-src 'self'` 가 함께 맞는다.
-- 처리: 경로 변수 `UUID id`(형식이 틀리면 `ApiErrors` 가 404) → `SELECT stored_path, mime_type, byte_size FROM media WHERE id = ?`(한 문장) → 없으면 404 → `upload.dir.resolve(stored_path).normalize()` 가 `upload.dir` 아래인지 한 번 더 보고(CHECK 와 겹 둘) → 파일이 없으면 404(WARN 로그) → 본문.
+- 처리: 경로 변수 `UUID id`(형식이 틀리면 `ApiErrors` 가 404) → `SELECT stored_path, mime_type FROM media WHERE id = ?`(한 문장 — 구현은 `byte_size` 를 읽지 않는다, 아래 `Content-Length`) → 없으면 404 → `upload.dir.resolve(stored_path).normalize()` 가 `upload.dir` 아래인지 한 번 더 보고(CHECK 와 겹 둘) → 파일이 없으면 404(WARN 로그) → 본문.
   - 대문자 uuid 경로도 같은 행을 찾는다(`UUID` 변환이 받는다). 정화기는 대문자 `src` 를 지우므로 본문에 실리지는 않는다 — 막을 이유가 없다.
   - `/api/media/{id}/thumb`·`/api/media/` 는 매핑이 없어 404, `?x` 는 무시된다.
   - `HEAD` 는 MVC 가 `GET` 으로 받는다(추정 — 시험 한 줄).
@@ -395,7 +398,7 @@ CREATE TABLE media (
 | 헤더 | 값 | 출처 |
 |---|---|---|
 | `Content-Type` | 행의 `mime_type`(다시 인코딩한 결과) | 처리기 |
-| `Content-Length` | 행의 `byte_size` 아니면 파일 크기 | 처리기(`Resource`) |
+| `Content-Length` | 파일 크기(`FileSystemResource` 가 낸다. 구현은 `byte_size` 를 읽지 않는다) | 처리기(`Resource`) |
 | `Content-Disposition` | `inline` | 처리기(원문 D12:189) |
 | `Cross-Origin-Resource-Policy` | `same-origin` | 처리기(결정 4.7) |
 | `X-Content-Type-Options` | `nosniff` | 보안 체인 그대로 |
@@ -403,7 +406,7 @@ CREATE TABLE media (
 | `X-Frame-Options`·`Referrer-Policy` | 기존 | 보안 체인 그대로 |
 | `Cache-Control` | **`no-cache, no-store, max-age=0, must-revalidate`**(체인 기본값) | **덮어쓰지 않는다** — 사용자 답 Q22 「캐시 없음(`no-store` 그대로)」. 결정 4.7 의 `private, max-age=31536000, immutable` 과 다르다(12절, **18절 1 결정 — 바꾸려면 사용자에게 다시 묻는다**) |
 
-- 공개 응답은 세션·권한을 읽지 않는다(1-C 결정 Q10·Q16·Q22 의 시험 꼴): 같은 요청을 로그인 쿠키가 있을 때와 없을 때 보내 상태·헤더 집합·본문 바이트가 같다. `XSRF-TOKEN`·세션 쿠키를 새로 심지 않는다.
+- 공개 응답은 세션·권한을 읽지 않는다(1-C 결정 Q10·Q16·Q22 의 시험 꼴): 같은 요청을 로그인 쿠키가 있을 때와 없을 때 보내 상태·헤더 이름 집합·본문 바이트가 같다(익명 쪽도 토큰 쿠키를 먼저 받아 둔 뒤 비교한다). 세션 쿠키는 어느 쪽에도 생기지 않는다. **`XSRF-TOKEN` 쿠키는 쿠키 없는 첫 요청에 보안 체인이 심는다 — 모든 경로 공통 동작(`csrf.spa()`)이고 사진 응답도 같다**(구현에서 실측, 시험이 `anyMatch(XSRF-TOKEN=)` 로 박았다. 이 문장의 앞 판은 「새로 심지 않는다」였다).
 - 다른 출처로 두지 않는다(결정 4.7 — 다시 인코딩한 JPEG·PNG + `nosniff` + `default-src 'none'`).
 - 질의 하나. 횟수 제한은 없다(다른 공개 API 와 같다). `no-store` 라 사진이 든 페이지를 볼 때마다 사진을 다시 내려받는다 — 15절.
 
@@ -440,7 +443,7 @@ CREATE TABLE media (
 - 단추 → 숨긴 `<input type="file" accept="image/jpeg,image/png">`(라벨 「사진 파일」) → 고르면
   1. 편의 검사(방어 아님): `file.type` 이 `image/jpeg`·`image/png` 가 아니면 「jpg·png 사진만 올릴 수 있습니다」, `file.size` > 10,485,760 이면 「사진이 너무 큽니다 (한 장에 10MB 까지)」 — 요청을 보내지 않는다.
   2. `POST /api/admin/pages/media`(몸통 `file`, `Content-Type: file.type`, CSRF 헤더는 `api` 클라이언트). 보내는 동안 단추 `aria-disabled`·「올리는 중…」.
-  3. 201 → `editor.chain().focus().setImage({ src: url, alt: 대체 글 칸 값 || undefined }).run()`. 서버가 준 `url` 만 넣는다(결정 3.2).
+  3. 201 → `editor.chain().focus().setImage({ src: url, alt: 대체 글 칸 값 || undefined }).run()`. 서버가 준 `url` 만 넣는다(결정 3.2). **구현은 다르다**(2026-12-02, 최종 검토 C-1·I-3·m-1·m-2): 늘 `focus()` 하지 않고 201 때 초점이 「사진」 단추·어디에도 없음(body)·편집기에 있을 때만 한다(제목·대체 글·링크 칸에 있으면 건드리지 않는다. macOS Safari·Firefox 가 단추에 초점을 주지 않는다는 것은 추정이라 body 도 넣었고, E2E 는 Chromium 만이다). 삽입은 `insertContentAt(selection.to, image)` 로 선택을 접은 뒤 하고, 선택이 사진 노드가 되면 사진 뒤로 옮긴다(뒤가 사진이거나 문서 끝이면 `GapCursor`). 넣은 뒤 대체 글 칸을 비우고(꺾쇠 오류일 때는 그대로), `url` 이 `MEDIA` 꼴이 아니면 넣지 않고 실패 문구를 보인다.
   4. 오류 → 칸 아래 알림(`role="alert"`): 서버 `detail`(413 은 1 의 문구, 401 은 1-C2 I-4 의 새 탭 로그인 링크 — `SaveAlert` 와 같은 꼴을 쓴다).
 - 올리기는 본문을 바꾸지 않으므로 저장이 아니다. 사진을 넣는 순간 `onUpdate` 가 나 dirty 가 된다(1-C2 7.3 규칙 그대로).
 
@@ -456,7 +459,7 @@ CREATE TABLE media (
 ### 8.4 붙여넣기·끌어 놓기
 
 - HTML 붙여넣기의 `data:` 사진은 `allowBase64: false` 가 버린다(소스 확인). 외부 주소 사진은 8.1 의 `parseHTML` 이 버린다. 어느 쪽이든 서버도 지운다(1-C1 I7·I1·I2).
-- 파일 붙여넣기(스크린숏)·파일 끌어 놓기로 **올리기는 하지 않는다**(요청받지 않았다). 그때 브라우저 기본 동작(파일로 이동해 쓰던 글을 잃음, `file:`·`blob:` 사진 삽입)이 나는지는 **구현 때 E2E 로 먼저 본다**(13.4-4). 나면 `editorProps.handleDrop`·`handlePaste` 가 파일만 든 전달을 받아 막고 「사진은 「사진」 단추로 넣으세요」를 보인다(몇 줄). 안 나면 넣지 않는다.
+- 파일 붙여넣기(스크린숏)·파일 끌어 놓기로 **올리기는 하지 않는다**(요청받지 않았다). 그때 브라우저 기본 동작(파일로 이동해 쓰던 글을 잃음, `file:`·`blob:` 사진 삽입)이 나는지는 **구현 때 E2E 로 먼저 본다**(13.4-4). 나면 `editorProps.handleDrop`·`handlePaste` 가 파일만 든 전달을 받아 막고 「사진은 「사진」 단추로 넣으세요」를 보인다(몇 줄). 안 나면 넣지 않는다. **구현 결과: 막기를 넣었다**(Task 9) — 파일만 든 `drop`·`paste`(`text/html`·`text/plain` 이 비고 파일이 하나 이상)를 막고, 안내는 `canUpload` 일 때만 보인다. 신뢰된 사진 붙여넣기에서 `data:image` 사진이 붙은 임시 div 에 들어가 `img-src` 위반이 났다.
 
 ### 8.5 화면 모양
 
@@ -530,15 +533,16 @@ CREATE TABLE media (
 | `w43j`·`w11j` | JPEG 3839×2879·3839×3839 | 같은 꼴 | 201(긴 변 1920) 또는 422(4.3 계산으로는 422) |
 | `w43p`·`w11p` | PNG 3839×2879·3839×3839, 8비트 RGBA | 10 MiB 안에 들게 매끈한 색면(압축이 잘 되게) | 201(긴 변 1920) 또는 422 |
 | `w11p16` | PNG 3839×3839, 16비트 RGBA | 같은 꼴 | 201(긴 변 1920) 또는 422 |
+| `prog` | 점진식 JPEG 4000×3000 *(구현이 더한 열한째 장 — 최종 검토 I-1)* | `main` 과 같은 꼴, SOF2·SOS 10 | 201(긴 변 1920) 또는 422(계수 버퍼를 세어 180m 에서는 늘 422 — 계산·측정. 필수 아님) |
 
-- 표의 순서가 보내는 순서다(필수 넷이 먼저). 「긴 변 1920」은 `max(폭, 높이) = 1920` 이다 — 방향 6 은 1440×1920 이 된다. 결과는 늘 긴 변 1920 아니면 422 다(4.3 — 이 표의 사진은 모두 긴 변이 1920 보다 크다).
+- 표의 순서가 보내는 순서다(필수 넷이 먼저, 열한 장). 「긴 변 1920」은 `max(폭, 높이) = 1920` 이다 — 방향 6 은 1440×1920 이 된다. 결과는 늘 긴 변 1920 아니면 422 다(4.3 — 이 표의 사진은 모두 긴 변이 1920 보다 크다).
 - 하네스가 보내기 전에 장마다 `≤ 10,485,760` 바이트인지 본다. 넘으면 그 사진은 413 이라 처리 경로를 재지 못한다 — **하네스 실패**(exit 2, 생성기를 고친다).
 - 생성기는 측정 앱 `bench/` 와 무관하다(새 파일). 시험 대상이 아니라 입력 도구이고, 맞게 만들었는지는 `photos.txt`(폭·높이·바이트)로 본다.
 
 ### 11.3 판정 — `photo_judge`(셸 함수, `tests/measure.test.sh` 가 source)
 
 `photo_judge <부하 뒤 상태> <OOM 건수> <health 상태> <이름=상태:폭x높이 …>` → `PASS` 또는 `FAIL:<사유>`(exit 1). 사진 인자는 `photos-result.txt` 의 줄에서 만든다(422 는 `422:-`).
-- 모두 성립해야 PASS: `container_ok`(`true false`), `no_oom`(숫자 0), health `200`, 사진 이름이 11.2 표의 열과 정확히 같다(빠짐·겹침·모르는 이름 없음), **필수 넷(`main`·`icc`·`p8m`·`p5m`)이 `201` 이고 긴 변 1920**, 나머지 여섯이 `201`(긴 변 1920) 또는 `422`.
+- 모두 성립해야 PASS: `container_ok`(`true false`), `no_oom`(숫자 0), health `200`, 사진 이름이 11.2 표의 열과 정확히 같다(빠짐·겹침·모르는 이름 없음), **필수 넷(`main`·`icc`·`p8m`·`p5m`)이 `201` 이고 긴 변 1920**, 나머지(구현은 일곱 — `prog` 가 더해졌다)가 `201`(긴 변 1920) 또는 `422`.
 - 사유: 필수 사진이 `422` 면 「<이름> 이 422 — 7.2 질문」(하네스 실패가 아니라 판정 실패다 — 18절 4). 필수 사진이 다른 값이면 「<이름> 이 <값>」. `201` 인데 폭·높이가 비었거나 숫자가 아니거나 긴 변이 1920 이 아니면 「<이름> 결과 <폭x높이> — 긴 변 1920 아님」(4.3 의 불변식이 깨진 것이라 7.2 가 아니라 결함이다). `icc` 를 만들지 못해 보내지 않았으면 이름이 빠져 FAIL 이다(PASS 로 두지 않는다 — 11.2).
 - 유휴 값을 숫자로 못 읽으면 통과로 두지 않는다(기존 7절 6번 꼴 그대로).
 - **첫 Red — 고정 입력**(Docker 없음, 함수가 없어 실패부터 본다). 아래 `R` = `main=201:1440x1920 icc=201:1440x1920 p8m=201:1440x1920 p5m=201:1920x1440 big=201:1281x1920 w43j=422:- w11j=422:- w43p=422:- w11p=422:- w11p16=422:-`
@@ -627,7 +631,7 @@ CREATE TABLE media (
   - 2·3 에서 `Photo` 는 실제로 `System.gc()` 를 부르지만 단언은 공급자 값에만 기댄다 — **`System.gc()` 의 실제 결과(힙이 얼마나 비는지)에 기대는 시험은 쓰지 않는다.**
 - 메타데이터 무시: 큰 `zTXt` 덩어리를 단 PNG 가 처리되고 결과에 그 덩어리가 없다.
 - 비 sRGB ICC JPEG(입력은 첫 관문 탐침과 같은 방법 — 11.2 `icc`)가 처리되어 긴 변 1920 이고, 같은 픽셀을 ICC 없이 넣은 결과와 픽셀 값이 다르다(변환 갈래를 탔다는 증거). 탐침에서 만들지 못했으면 이 시험도 쓰지 못한다 — 11.2 의 처분을 따른다. `ColorConvertOp` 의 메모리는 구현 때 확인(4.3).
-- 원본이 디스크에 닿지 않는다: 처리 전후 `java.io.tmpdir` 의 `imageio*` 파일 수가 같다(`setUseCache(false)` 와 `ByteArrayImageInputStream` 둘 다 빼는 변이면 실패 — 하나만 빼면 통과할 수 있다, 겹 둘이라서).
+- 원본이 디스크에 닿지 않는다: `ImageIO.setCacheDirectory` 를 쓸 수 없는 폴더(0500)로 두고 처리가 `Ok` 이며 그 폴더가 비어 있다(디스크 캐시를 만들려 하면 「Can't create cache file」로 실패한다 — `ImageIO.createImageInputStream` 으로 바꾸는 변이는 `Bad[UNREADABLE]` 로 실패한다). **폴더 목록의 `imageio*` 수는 못 쓴다**: TwelveMonkeys `FileCache` 가 `DELETE_ON_CLOSE` 로 열고 JDK 가 유닉스에서 열자마자 unlink 해 목록에 안 보인다(그 방식은 같은 변이를 못 잡았다). 윈도에서는 확인하지 않았다.
 - 플러그인: JPEG 리더 클래스가 TwelveMonkeys 것이다.
 
 ### 13.2 API `MediaApiTest`(Testcontainers, `AuthFixture` — `--ondolithj.media.min-free`·`--ondolithj.media.wait` 는 이 클래스만 바꾼다)
@@ -638,9 +642,9 @@ CREATE TABLE media (
 - 크기: 익명·편집자 모두 `Content-Length` 10 MiB + 1 → 413·보안 헤더 넷(1-C2 m-7 함수), chunked 10 MiB + 1 → 413(2.2 — 500 아님), 정확히 10 MiB 의 잡음 → 422 「읽을 수 없음」(상한이 정상 최대를 막지 않는다). 폼 `application/x-www-form-urlencoded` 10 MiB 를 CSRF 헤더 **없이** → 413(Tomcat 1 MB 폼 상한 — 2.3 의 2), CSRF 헤더 **있게** → 415(해석되지 않는다).
 - 다른 경로는 1 MiB 그대로: `POST /api/admin/pages` 2 MiB → 413, `POST /api/admin/pages/media/`·`/api/admin/pages/media;x`·`//api/admin/pages/media` 2 MiB → 413 또는 400(처리기 안 됨), `GET /api/admin/pages/media` 2 MiB 몸통 → 413. 설치 컨텍스트의 같은 경로 2 MiB → 404·본문 안 읽음(`RequestSizeLimitTest` 에).
 - 거부(각각 독립): 형식 불일치 422, 화소 422, 디스크 — `min-free` 를 `Long.MAX_VALUE` 로 띄운 문맥에서 503·행 0·파일 0, 바쁨 — `wait=0` 문맥에서 첫 요청이 chunked 본문을 반쯤 보내고 멈춘 사이 둘째 요청이 503, 첫 요청을 마저 보내면 201. 메모리는 13.1(순수 함수 — 처리기가 넘기는 공급자만 다르다).
-- 서빙: 200·바이트가 파일과 같다·헤더 표(6절) 모두·`Cache-Control` 에 `no-store`, 로그인 쿠키 유무로 상태·헤더 이름 집합·바이트가 같고 `Set-Cookie` 없음, `HEAD` 200 본문 없음, 없는 id 404, UUID 아님 404, 대문자 uuid 200, 행은 있고 파일이 없으면 404, `/api/media/{id}/thumb` 404.
+- 서빙: 200·바이트가 파일과 같다·헤더 표(6절) 모두·`Cache-Control` 에 `no-store`, 로그인 쿠키 유무로 상태·헤더 이름 집합·바이트가 같고 `Set-Cookie` 없음(익명도 토큰 쿠키를 먼저 받은 뒤 — 6절), `HEAD` 200 본문 없음, 없는 id 404, UUID 아님 404, 대문자 uuid 200, 행은 있고 파일이 없으면 404, `/api/media/{id}/thumb` 404.
 - DB 둑: `stored_path` 에 `media/../../etc/passwd`·`/abs`·`media/2026/11/X` 를 직접 넣으면 CHECK 위반, `mime_type` `image/svg+xml` 도.
-- 기동 점검: 새 처리기 둘이 표시를 가진다(`GuardCheckTest` 그대로 통과), `ReauthTargetsTest` 의 목록에 없다.
+- 기동 점검: 새 처리기 둘이 표시를 가진다(`GuardCheckTest` 그대로 통과), `ReauthTargetsTest` 의 `NOT_TARGETS`(재인증 대상 아님, D15:545 일상 편집)에 `POST /api/admin/pages/media` 를 더했다 — 그 시험이 `/api/admin` 의 GET 이 아닌 처리기를 두 표 중 하나로 분류하게 강제한다(계획 「다르게 정한 것」 16).
 - `OpenApiFileTest`: 새 경로 둘·요청 몸통 두 미디어 형.
 
 ### 13.3 정화기 `RichTextTest`
@@ -722,6 +726,8 @@ CREATE TABLE media (
 - 파일 끌어 놓기·붙여넣기의 브라우저 기본 동작(8.4).
 - 9.1 의 실제 편집기 출력(E8·E11·E12·E14·E15·E1-사진).
 - 공개 chunk 크기(10절).
+
+> 결과(2026-12-02): `docs/decisions.md` 「Phase 1-C3 구현 중 결정과 보안 점검」의 「구현 때 확인의 결과」. 이 절의 항목 가운데 **확인 못 한 것**: umask 가 다른 환경·uploads 루트의 권한, `;x`·`//` 경로의 정확한 상태(시험이 413·400 둘 다 받는다), headful Chrome 의 파일 끌어 놓기 기본 동작, Linux(CI) 실행.
 
 ## 17. 다른 문서에서 고칠 것 (이 커밋은 스펙 파일 하나만 더한다)
 
