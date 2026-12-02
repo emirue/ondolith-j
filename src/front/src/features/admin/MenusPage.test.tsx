@@ -25,12 +25,17 @@ type Sent = { path: string; body: unknown };
 type State = { items: Item[]; sent: Sent[] };
 
 /** GET 은 state.items 를 낸다. POST 는 sent 에 쌓고 post 가 답한다(기본 204). */
-function renderMenus({ items = [] as Item[], post = (_s: Sent, _st: State): Response => new Response(null, { status: 204 }), publicMenu = false } = {}) {
+function renderMenus({
+  items = [] as Item[],
+  post = (_s: Sent, _st: State): Response => new Response(null, { status: 204 }),
+  get = (st: State): Response | Promise<Response> => json(200, { items: st.items }),
+  publicMenu = false,
+} = {}) {
   const state: State = { items, sent: [] };
   const f = mockApi(async (req) => {
     const path = new URL(req.url).pathname;
     if (path === "/api/menus") return json(200, { items: [] });
-    if (req.method === "GET") return json(200, { items: state.items });
+    if (req.method === "GET") return get(state);
     const text = await req.text();
     const sent = { path, body: text ? JSON.parse(text) : null };
     state.sent.push(sent);
@@ -222,6 +227,57 @@ describe("MenusPage", () => {
     expect(state.sent[0]!.path).toBe(`/api/admin/menus/${U(3)}/delete`);
     expect(await screen.findByText("메뉴를 지웠습니다")).toBeInTheDocument();
     await waitFor(() => expect(h2()).toHaveFocus());
+  });
+
+  it("추가_뒤_목록_응답이_늦은_동안_제목_칸에_둔_초점과_입력은_응답이_와도_그대로", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const { state } = renderMenus({
+      post: (_s, st) => {
+        st.items = [item(1, "소개")];
+        return new Response(null, { status: 204 });
+      },
+      get: async (st) => {
+        if (st.sent.length > 0) await gate;
+        return json(200, { items: st.items });
+      },
+    });
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("제목"), "소개");
+    await user.type(screen.getByLabelText("링크"), "/about");
+    await user.click(screen.getByRole("button", { name: "추가" }));
+    expect(await screen.findByText("메뉴를 추가했습니다")).toBeInTheDocument();
+    // 다시 읽는 응답이 아직 없다 — 사용자는 다음 항목을 치기 시작한다
+    await user.click(screen.getByLabelText("제목"));
+    await user.type(screen.getByLabelText("제목"), "셋");
+    release();
+    await (await list()).findByText("소개");
+    // 칸을 다시 누르지 않고 이어 친다 — 초점이 옮겨졌으면 입력이 칸에 들어가지 않는다
+    await user.type(screen.getByLabelText("제목"), "넷", { skipClick: true });
+    expect(screen.getByLabelText("제목")).toHaveFocus();
+    expect(screen.getByLabelText("제목")).toHaveValue("셋넷");
+    expect(state.sent).toHaveLength(1);
+  });
+
+  it("삭제_뒤_다시_읽기가_실패하고_나중에_성공해도_그_사이_옮긴_초점은_그대로", async () => {
+    let reads = 0;
+    renderMenus({
+      items: [item(1, "소개"), item(2, "처음")],
+      post: (s, st) => {
+        st.items = st.items.filter((i) => !s.path.includes(i.id));
+        return new Response(null, { status: 204 });
+      },
+      get: (st) => (++reads === 2 ? json(500, {}) : json(200, { items: st.items })),
+    });
+    const user = userEvent.setup();
+    await user.click((await rowOf("소개")).getByRole("button", { name: "삭제" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "확인" }));
+    await screen.findByText("메뉴를 지웠습니다");
+    await waitFor(() => expect(reads).toBe(2));
+    await user.click(screen.getByLabelText("제목"));
+    await client.invalidateQueries({ queryKey: ["admin", "menus"] });
+    await waitFor(() => expect(screen.queryByText("소개")).toBeNull());
+    expect(screen.getByLabelText("제목")).toHaveFocus();
   });
 
   it.each([

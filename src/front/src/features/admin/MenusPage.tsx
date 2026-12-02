@@ -106,12 +106,13 @@ export function MenusPage() {
   });
   const items = menus.data?.items;
   const rows = items ? menuRows(items) : [];
-  // 폼이 새로 마운트되거나 줄이 사라지면 초점이 갈 곳이 없다 — h2 로 옮긴다(UserDetailPage 와 같다). 다시 읽는 동안 줄이 남아 있을 수 있어 삭제는 다시 읽은 뒤에도 옮긴다
+  // 폼이 새로 마운트되거나 줄이 사라지면 초점이 갈 곳이 없다 — h2 로 옮긴다(UserDetailPage 와 같다). 추가·저장·취소는 reset() 이 바로 옮긴다.
+  // 삭제는 Radix 가 닫히며 줄 단추로 돌리는 초점을 덮으려고 다시 읽은 뒤에도 옮기되, 초점이 body(사라진 줄)일 때만이다 — 그사이 사용자가 둔 초점은 건드리지 않는다
   const lost = useRef(false);
   useEffect(() => {
     if (!lost.current) return;
     lost.current = false;
-    heading.current?.focus();
+    if (document.activeElement === document.body) heading.current?.focus();
   }, [menus.dataUpdatedAt]);
   // 그사이 다른 사람이 지웠다(404). 그 줄은 다시 읽으면 사라지므로 알림은 줄 밖에 둔다
   const [missing, setMissing] = useState("");
@@ -119,10 +120,6 @@ export function MenusPage() {
     setEditing(null);
     setFresh((n) => n + 1);
     heading.current?.focus();
-  };
-  const saved = () => {
-    lost.current = true;
-    reset();
   };
   const changed = () => {
     setMissing("");
@@ -140,7 +137,7 @@ export function MenusPage() {
       {items && (
         <>
           <Tree nodes={nest(rows)} label="메뉴 목록" items={items} edit={setEditing} changed={changed} deleted={deleted} missing={setMissing} />
-          <MenuForm key={editing?.id ?? `new-${fresh}`} editing={editing} rows={rows} items={items} changed={changed} done={saved} cancel={reset} />
+          <MenuForm key={editing?.id ?? `new-${fresh}`} editing={editing} rows={rows} items={items} changed={changed} done={reset} cancel={reset} />
         </>
       )}
     </>
