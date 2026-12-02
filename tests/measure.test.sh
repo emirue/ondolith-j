@@ -320,7 +320,13 @@ chk "summary 를 쓰는 두 곳 모두 swap 줄" "2" "$(grep -c 'echo "swap허�
 chk "summary 다섯째 줄" "swap허용(MiB)=1024 VMSwapFree시작(MiB)=1100" "$(sed -n 5p "$OUT/summary.txt")"
 chk "summary 첫 줄 그대로" "시나리오=S6 회차=1 판정=PASS" "$(sed -n 1p "$OUT/summary.txt")"
 chk "summary 넷째 줄 그대로" "처리량(req/s)=300.00 / 900.00 요청=목록 5000/0/0 단건 5000/0/0" "$(sed -n 4p "$OUT/summary.txt")"
-with=$(bash scripts/summarize.sh "$T/r"); sed 5d "$OUT/summary.txt" >"$T/s4" && mv "$T/s4" "$OUT/summary.txt"
+( SWAP_MIB=900 VM_SWAP_FREE=1100 SWAP_PEAK=74.3; OUT=$T/r/S6-1; finish S6 1 PASS 5.0 150.0 50.0 512 170.0 178.0 60.0 "300.00 / 900.00" "목록 5000/0/0 단건 5000/0/0" >/dev/null )
+chk "summary 여섯째 줄: swap 최고" "앱swap최고(MiB)=74.3" "$(sed -n 6p "$OUT/summary.txt")"
+chk "swap 최고가 있어도 다섯째 줄 그대로" "swap허용(MiB)=900 VMSwapFree시작(MiB)=1100" "$(sed -n 5p "$OUT/summary.txt")"
+( SWAP_MIB=1024 VM_SWAP_FREE=1100; unset SWAP_PEAK; finish S6 1 PASS 5.0 150.0 50.0 512 170.0 178.0 60.0 "300.00 / 900.00" "목록 5000/0/0 단건 5000/0/0" >/dev/null )
+chk "swap 최고를 못 읽으면 읽지 못함" "앱swap최고(MiB)=읽지 못함" "$(sed -n 6p "$OUT/summary.txt")"
+chk "measure 가 memory.swap.peak 를 읽는다" "1" "$(grep -c 'memory.swap.peak' measure.sh)"
+with=$(bash scripts/summarize.sh "$T/r"); sed '5,6d' "$OUT/summary.txt" >"$T/s4" && mv "$T/s4" "$OUT/summary.txt"
 chk "새 줄이 있어도 summarize 표가 같다" "$(bash scripts/summarize.sh "$T/r")" "$with"
 # --- cleanup: postgres 이미지는 VOLUME 을 선언한다 — -v 없이 지우면 익명 볼륨이 남는다(1-C 끝 측정 스펙 2.1절)
 ( APP=a DB=d CLIENT=c NET=n; unset CORE_DIR; docker() { echo "$*" >>"$T/dk"; }; cleanup )

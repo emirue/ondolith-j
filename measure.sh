@@ -436,7 +436,7 @@ photo_run() {
 
 measure() {
 	local id=$1 run=${2:-1} cfg DB_MEM SB APP_MEM J TIER JOPTS jar paths BOOT_PATH LOAD_LIST LOAD_ONE
-	local SWAP_MIB SWAP_NOTE DB_MF APP_MF VM_SWAP_FREE meminfo
+	local SWAP_MIB SWAP_NOTE DB_MF APP_MF VM_SWAP_FREE meminfo swp_raw SWAP_PEAK
 	if [ "$id" = M7 ]; then
 		m7_target_ok || hf "M7 은 TARGET=core 만"
 		# 진단 회차(계획 「다르게 정한 것」 6): gc 로그를 앱 stdout 으로
@@ -555,6 +555,9 @@ measure() {
 	oom=$(docker logs "$APP" 2>&1 | grep -c OutOfMemoryError); oom=${oom:-0}
 	cg_raw=$(docker exec "$APP" cat /sys/fs/cgroup/memory.peak 2>&1)
 	cg=$(bytes_to_mib "$cg_raw") || cg="읽지 못함"
+	# 기동 때부터의 최고(커널 기록). swap 을 못 쓰는 S5 는 0 이다
+	swp_raw=$(docker exec "$APP" cat /sys/fs/cgroup/memory.swap.peak 2>&1)
+	SWAP_PEAK=$(bytes_to_mib "$swp_raw") || SWAP_PEAK="읽지 못함"
 	log "부하 뒤 상태: $after_state | OOM ${oom}건 | cgroup 최고 [$cg]"
 	docker logs "$APP" 2>&1 | redact | tail -n 40 >"$OUT/app-log-tail.txt"
 
@@ -577,6 +580,7 @@ finish() {
 		echo "부하중앱최고표본(MiB)=$8 앱cgroup최고(MiB)=$9 부하중DB최고(MiB)=${10}"
 		echo "처리량(req/s)=${11} 요청=${12}"
 		echo "swap허용(MiB)=$SWAP_MIB VMSwapFree시작(MiB)=$VM_SWAP_FREE"
+		echo "앱swap최고(MiB)=${SWAP_PEAK:-읽지 못함}"
 	} | tee "$OUT/summary.txt"
 	case $3 in PASS) return 0 ;; *) return 1 ;; esac
 }
