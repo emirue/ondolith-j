@@ -816,4 +816,178 @@ class MenusApiTest {
 		assertThat(count()).isZero();
 		assertThat(logs(op.id())).containsExactly("menu.delete|menu|" + m + "|");
 	}
+
+	// ---- 공개 GET /api/menus(스펙 4.5·5.3·9) ----
+
+	/** 앱만 막는 일곱 값(MigrationTest.APP_ONLY 와 같다) — DB CHECK 는 지나가고 LinkCheck 만 막는다. */
+	static final List<String> APP_ONLY = List.of("/.//evil.example", "/a/..//evil.example", "/%2e//evil.example",
+			"/%2E%2E//evil.example", "/a/./b", "http://a.example:99999/", "http://a.example:0/");
+
+	static HttpResponse<String> pub(TestHttp http) throws Exception {
+		return http.get("/api/menus");
+	}
+
+	static JsonNode published(TestHttp http) throws Exception {
+		HttpResponse<String> r = pub(http);
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+		return json.readTree(r.body());
+	}
+
+	/** 앱이 보낸 질의 중 like 에 맞는 것의 수(이 시험의 통계 질의는 뺀다). */
+	static long queries(String like) throws SQLException {
+		return one("SELECT coalesce(sum(calls), 0) FROM pg_stat_statements WHERE query ILIKE ? "
+				+ "AND query NOT ILIKE '%pg_stat_statements%'", like);
+	}
+
+	static List<String> titles(JsonNode nodes) {
+		List<String> out = new ArrayList<>();
+		nodes.forEach(n -> out.add(n.get("title").asString()));
+		return out;
+	}
+
+	@Test
+	void 내보낼_때_앱만_막는_일곱_값은_url_null_이고_목록은_저장값() throws Exception {
+		for (int i = 0; i < APP_ONLY.size(); i++) {
+			insert("앱만" + i, APP_ONLY.get(i), null, i);
+		}
+		JsonNode items = published(f.http()).get("items");
+		assertThat(items).hasSize(7);
+		items.forEach(n -> assertThat(n.get("url").isNull()).as(n.get("title").asString()).isTrue());
+		JsonNode admin = list(login("operator").http()).get("items");
+		List<String> urls = new ArrayList<>();
+		admin.forEach(n -> urls.add(n.get("url").asString()));
+		assertThat(urls).containsExactlyElementsOf(APP_ONLY);
+	}
+
+	@Test
+	void 메뉴가_없으면_items_는_빈_배열() throws Exception {
+		HttpResponse<String> r = pub(f.http());
+		assertThat(r.statusCode()).isEqualTo(200);
+		assertThat(r.body()).isEqualTo("{\"items\":[]}");
+	}
+
+	@Test
+	void 공개_메뉴는_중첩이고_children_는_늘_배열이며_id_와_순서는_없다() throws Exception {
+		UUID a = insert("가", "/a", null, 0);
+		insert("가-1", "/a/1", a, 0);
+		insert("나", "https://example.com/", null, 1);
+		JsonNode items = published(f.http()).get("items");
+		assertThat(items).hasSize(2);
+		assertThat(json.writeValueAsString(items.get(0)))
+			.isEqualTo("{\"title\":\"가\",\"url\":\"/a\",\"children\":[{\"title\":\"가-1\",\"url\":\"/a/1\",\"children\":[]}]}");
+		assertThat(json.writeValueAsString(items.get(1)))
+			.isEqualTo("{\"title\":\"나\",\"url\":\"https://example.com/\",\"children\":[]}");
+	}
+
+	@Test
+	void 같은_sort_order_는_먼저_만든_것이_앞() throws Exception {
+		insert("둘째", "/b", null, 5);
+		insert("셋째", "/c", null, 5);
+		insert("첫째", "/a", null, -1);
+		UUID p = insert("부모", "/p", null, 9);
+		insert("자식둘", "/p2", p, 2);
+		insert("자식하나", "/p1", p, 1);
+		JsonNode items = published(f.http()).get("items");
+		assertThat(titles(items)).containsExactly("첫째", "둘째", "셋째", "부모");
+		assertThat(titles(items.get(3).get("children"))).containsExactly("자식하나", "자식둘");
+	}
+
+	@Test
+	void 깊이_11_행은_빠진다() throws Exception {
+		chain(11);
+		JsonNode node = published(f.http()).get("items");
+		int depth = 0;
+		while (node.size() == 1) {
+			depth++;
+			node = node.get(0).get("children");
+		}
+		assertThat(depth).isEqualTo(10);
+		assertThat(node).isEmpty();
+	}
+
+	@Test
+	void DB_의_순환은_공개에서_빠지고_나머지는_그대로이며_목록에는_보인다() throws Exception {
+		UUID a = insert("가", "/a", null, 0);
+		UUID b = insert("나", "/b", a, 0);
+		f.sql("UPDATE menus SET parent_id = ? WHERE id = ?", b, a); // A↔B
+		UUID c = insert("순환의_자식", "/c", a, 0);
+		UUID r = insert("뿌리", "/r", null, 0);
+		insert("뿌리의_자식", "/r1", r, 0);
+		HttpResponse<String> res = pub(f.http());
+		assertThat(res.statusCode()).as(res.body()).isEqualTo(200);
+		JsonNode items = json.readTree(res.body()).get("items");
+		assertThat(titles(items)).containsExactly("뿌리");
+		assertThat(titles(items.get(0).get("children"))).containsExactly("뿌리의_자식");
+		List<String> ids = new ArrayList<>();
+		list(login("operator").http()).get("items").forEach(i -> ids.add(i.get("id").asString()));
+		assertThat(ids).contains(a.toString(), b.toString(), c.toString(), r.toString());
+	}
+
+	@Test
+	void 쿠키가_있어도_없어도_본문이_바이트까지_같다() throws Exception {
+		TestHttp editor = login("editor").http();
+		TestHttp operator = login("operator").http();
+		TestHttp member = login().http();
+		UUID a = insert("가", "/a", null, 0);
+		insert("가-1", "https://example.com/x", a, 0);
+		insert("앱만", "/a/./b", null, 1);
+		HttpResponse<String> anon = pub(f.http());
+		assertThat(anon.statusCode()).isEqualTo(200);
+		for (TestHttp http : List.of(editor, operator, member)) {
+			HttpResponse<String> r = pub(http);
+			assertThat(r.statusCode()).isEqualTo(200);
+			assertThat(r.body()).isEqualTo(anon.body());
+		}
+	}
+
+	@Test
+	void Cache_Control_에_no_store() throws Exception {
+		insert("가", "/a", null, 0);
+		for (TestHttp http : List.of(f.http(), login("operator").http())) {
+			assertThat(pub(http).headers().firstValue("Cache-Control"))
+				.hasValueSatisfying(v -> assertThat(v).contains("no-store"));
+		}
+	}
+
+	@Test
+	void 질의_수는_공개_1_목록_1_행_수와_무관() throws Exception {
+		TestHttp anon = f.http();
+		TestHttp op = login("operator").http();
+		for (int rows : new int[] { 3, 30 }) {
+			f.sql("DELETE FROM menus");
+			seed(rows);
+			// 연결이 데워진 뒤에 센다
+			assertThat(pub(anon).statusCode()).isEqualTo(200);
+			assertThat(published(anon).get("items")).hasSize(rows);
+			long before = queries("%menus%");
+			assertThat(pub(anon).statusCode()).isEqualTo(200);
+			assertThat(queries("%menus%") - before).as("공개 %d행", rows).isEqualTo(1);
+			before = queries("%menus%");
+			assertThat(list(op).get("items")).hasSize(rows);
+			assertThat(queries("%menus%") - before).as("목록 %d행", rows).isEqualTo(1);
+		}
+	}
+
+	@Test
+	void 페이지를_지우거나_슬러그를_바꿔도_메뉴_행이_그대로이고_menu_기록이_없다() throws Exception {
+		Login editor = login("editor");
+		long menuLogs = one("SELECT count(*) FROM operation_logs WHERE action LIKE 'menu.%'");
+		UUID menu = insert("소개", "/mn-x", null, 0);
+		UUID menuNew = insert("새 주소", "/mn-y", null, 1); // 바꾼 슬러그를 가리키는 메뉴 — 지울 때 걸린다
+		String before = row(menu);
+		String beforeNew = row(menuNew);
+		HttpResponse<String> made = editor.http().post("/api/admin/pages", PagesApiTest.body("mn-x", "소개", "<p>a</p>"));
+		assertThat(made.statusCode()).as(made.body()).isEqualTo(201);
+		UUID page = UUID.fromString(json.readTree(made.body()).get("id").asString());
+		HttpResponse<String> renamed = editor.http().post("/api/admin/pages/" + page,
+				PagesApiTest.body("mn-y", "소개", "<p>a</p>"));
+		assertThat(renamed.statusCode()).as(renamed.body()).isEqualTo(204);
+		assertThat(row(menu)).isEqualTo(before);
+		HttpResponse<String> deleted = editor.http().post("/api/admin/pages/" + page + "/delete", "");
+		assertThat(deleted.statusCode()).as(deleted.body()).isEqualTo(204);
+		assertThat(row(menu)).isEqualTo(before);
+		assertThat(row(menuNew)).isEqualTo(beforeNew);
+		assertThat(one("SELECT count(*) FROM operation_logs WHERE action LIKE 'menu.%'")).isEqualTo(menuLogs);
+		assertThat(published(f.http()).get("items").get(0).get("url").asString()).isEqualTo("/mn-x");
+	}
 }

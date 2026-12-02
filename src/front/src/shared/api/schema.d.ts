@@ -436,6 +436,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/menus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["menus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pages/{slug}": {
         parameters: {
             query?: never;
@@ -539,6 +555,14 @@ export interface components {
         };
         MenuList: {
             items?: components["schemas"]["MenuItem"][];
+        };
+        MenuNode: {
+            children?: components["schemas"]["MenuNode"][];
+            title?: string;
+            url?: string | null;
+        };
+        Menus: {
+            items?: components["schemas"]["MenuNode"][];
         };
         MigrationRow: {
             description?: string;
@@ -2637,6 +2661,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["Me"];
+                };
+            };
+        };
+    };
+    menus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 중첩 트리. 메뉴가 없으면 빈 items. url 은 내보낼 때 다시 검사해 어긋나면 null */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Menus"];
                 };
             };
         };

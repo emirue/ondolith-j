@@ -205,6 +205,34 @@
         },
         "type" : "object"
       },
+      "MenuNode" : {
+        "properties" : {
+          "children" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MenuNode"
+            },
+            "type" : "array"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "url" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "type" : "object"
+      },
+      "Menus" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MenuNode"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "MigrationRow" : {
         "properties" : {
           "description" : {
@@ -2788,6 +2816,24 @@
           }
         },
         "tags" : [ "me-controller" ]
+      }
+    },
+    "/api/menus" : {
+      "get" : {
+        "operationId" : "menus",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Menus"
+                }
+              }
+            },
+            "description" : "중첩 트리. 메뉴가 없으면 빈 items. url 은 내보낼 때 다시 검사해 어긋나면 null"
+          }
+        },
+        "tags" : [ "menu-controller" ]
       }
     },
     "/api/pages/{slug}" : {

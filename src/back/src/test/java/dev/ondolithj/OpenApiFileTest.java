@@ -65,7 +65,7 @@ class OpenApiFileTest {
 		Files.writeString(OUT, json.writeValueAsString(sorted(merged)) + "\n");
 
 		JsonNode written = json.readTree(Files.readString(OUT));
-		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/admin", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/system", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/auth/login", "/api/auth/logout", "/api/health", "/api/install", "/api/me", "/api/pages/{slug}", "/api/site");
+		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/admin", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/system", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/auth/login", "/api/auth/logout", "/api/health", "/api/install", "/api/me", "/api/menus", "/api/pages/{slug}", "/api/site");
 		assertThat(fieldNames(written.at("/components/schemas/InstallRequest/properties"))).contains("db_host",
 				"admin_password_confirm");
 		// 프런트가 응답을 캐스팅하지 않게, 실제로 내는 상태 코드와 Problem Details 본문을 문서에 담는다
@@ -240,6 +240,16 @@ class OpenApiFileTest {
 				"title", "body_html");
 		assertThat(fieldNames(written.at("/components/schemas/PublicPage/properties"))).containsExactlyInAnyOrder("slug",
 				"title", "body_html");
+		// 공개 메뉴(1-C4 스펙 5.3). 인자가 없고 200 하나, url 은 null 일 수 있다
+		JsonNode publicMenus = written.at("/paths/~1api~1menus/get");
+		assertThat(fieldNames(publicMenus.get("responses"))).containsExactly("200");
+		assertThat(publicMenus.at("/parameters").isMissingNode()).isTrue();
+		assertThat(fieldNames(written.at("/components/schemas/Menus/properties"))).containsExactly("items");
+		assertThat(fieldNames(written.at("/components/schemas/MenuNode/properties"))).containsExactlyInAnyOrder("title",
+				"url", "children");
+		assertThat(written.at("/components/schemas/MenuNode/properties/url").toString()).contains("null");
+		assertThat(written.at("/components/schemas/MenuNode/properties/children/items/$ref").asString())
+			.isEqualTo("#/components/schemas/MenuNode");
 		// A-204 메뉴(1-C4 스펙 5.1). 목록은 평면, 추가의 422 에 100개 상한
 		JsonNode listMenus = written.at("/paths/~1api~1admin~1menus/get/responses");
 		assertThat(fieldNames(listMenus)).containsExactlyInAnyOrder("200", "401", "403", "429");
