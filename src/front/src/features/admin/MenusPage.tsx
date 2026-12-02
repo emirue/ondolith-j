@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useForm, type FieldPath } from "react-hook-form";
 import { z } from "zod";
 import { api } from "@/shared/api/client";
@@ -106,35 +106,55 @@ export function MenusPage() {
   });
   const items = menus.data?.items;
   const rows = items ? menuRows(items) : [];
+  // 폼이 새로 마운트되거나 줄이 사라지면 초점이 갈 곳이 없다 — h2 로 옮긴다(UserDetailPage 와 같다). 다시 읽는 동안 줄이 남아 있을 수 있어 삭제는 다시 읽은 뒤에도 옮긴다
+  const lost = useRef(false);
+  useEffect(() => {
+    if (!lost.current) return;
+    lost.current = false;
+    heading.current?.focus();
+  }, [menus.dataUpdatedAt]);
+  // 그사이 다른 사람이 지웠다(404). 그 줄은 다시 읽으면 사라지므로 알림은 줄 밖에 둔다
+  const [missing, setMissing] = useState("");
   const reset = () => {
     setEditing(null);
     setFresh((n) => n + 1);
+    heading.current?.focus();
   };
-  const changed = () => Promise.all([queries.invalidateQueries({ queryKey: ["admin", "menus"] }), queries.invalidateQueries({ queryKey: ["menus"] })]);
+  const saved = () => {
+    lost.current = true;
+    reset();
+  };
+  const changed = () => {
+    setMissing("");
+    return Promise.all([queries.invalidateQueries({ queryKey: ["admin", "menus"] }), queries.invalidateQueries({ queryKey: ["menus"] })]);
+  };
   const deleted = (id: string, below: Set<string>) => {
+    lost.current = true;
     if (editing?.id !== undefined && (editing.id === id || below.has(editing.id))) reset();
   };
   return (
     <>
       <h2 ref={heading} tabIndex={-1} className="mb-4 text-xl font-semibold outline-none">메뉴</h2>
       {menus.isError && <LoadFailure error={menus.error} failed="메뉴를 불러오지 못했습니다" />}
+      {missing && <p role="alert" className="my-4 rounded-md border border-destructive p-3 text-sm text-destructive">{missing}</p>}
       {items && (
         <>
-          <Tree nodes={nest(rows)} label="메뉴 목록" items={items} edit={setEditing} changed={changed} deleted={deleted} />
-          <MenuForm key={editing?.id ?? `new-${fresh}`} editing={editing} rows={rows} items={items} changed={changed} done={reset} />
+          <Tree nodes={nest(rows)} label="메뉴 목록" items={items} edit={setEditing} changed={changed} deleted={deleted} missing={setMissing} />
+          <MenuForm key={editing?.id ?? `new-${fresh}`} editing={editing} rows={rows} items={items} changed={changed} done={saved} cancel={reset} />
         </>
       )}
     </>
   );
 }
 
-function Tree({ nodes, label, items, edit, changed, deleted }: {
+function Tree({ nodes, label, items, edit, changed, deleted, missing }: {
   nodes: Node[];
   label?: string;
   items: MenuItem[];
   edit: (item: MenuItem) => void;
   changed: () => Promise<unknown>;
   deleted: (id: string, below: Set<string>) => void;
+  missing: (detail: string) => void;
 }) {
   return (
     <ul aria-label={label} className={label ? "my-4" : "ml-6"}>
@@ -143,13 +163,13 @@ function Tree({ nodes, label, items, edit, changed, deleted }: {
         return (
           <li key={item.id}>
             <div className="flex flex-wrap items-center gap-2 py-1">
-              <span className="font-medium break-words">{item.title}</span>
+              <span className="min-w-0 font-medium break-words">{item.title}</span>
               <code className="text-sm break-all">{item.url}</code>
               <span className="text-sm">순서 {item.sort_order}</span>
               <Button type="button" variant="outline" size="sm" onClick={() => edit(item)}>고치기</Button>
-              <DeleteButton item={item} below={below} changed={changed} deleted={deleted} />
+              <DeleteButton item={item} below={below} changed={changed} deleted={deleted} missing={missing} />
             </div>
-            {kids.length > 0 && <Tree nodes={kids} items={items} edit={edit} changed={changed} deleted={deleted} />}
+            {kids.length > 0 && <Tree nodes={kids} items={items} edit={edit} changed={changed} deleted={deleted} missing={missing} />}
           </li>
         );
       })}
@@ -158,14 +178,18 @@ function Tree({ nodes, label, items, edit, changed, deleted }: {
 }
 
 /** 줄마다 확인 단추와 useSave 를 따로 둔다(ConfirmButton 하나에 useSave 하나) */
-function DeleteButton({ item, below, changed, deleted }: { item: MenuItem; below: Set<string>; changed: () => Promise<unknown>; deleted: (id: string, below: Set<string>) => void }) {
+function DeleteButton({ item, below, changed, deleted, missing }: { item: MenuItem; below: Set<string>; changed: () => Promise<unknown>; deleted: (id: string, below: Set<string>) => void; missing: (detail: string) => void }) {
   const queries = useQueryClient();
   const id = item.id ?? "";
   const save = useSave({
     send: async () => {
       const r = await api.POST("/api/admin/menus/{id}/delete", { params: { path: { id } } });
-      // 그사이 지워졌다 — 목록을 다시 읽는다
-      if (r.response.status === 404) await queries.invalidateQueries({ queryKey: ["admin", "menus"] });
+      // 그사이 지워졌다 — 서버 detail 을 줄 밖에 보이고(그 줄은 다시 읽으면 사라진다) 목록을 다시 읽는다
+      if (r.response.status === 404) {
+        const detail = (r.error as { detail?: unknown } | undefined)?.detail;
+        missing(typeof detail === "string" ? detail : "메뉴를 찾을 수 없습니다");
+        await queries.invalidateQueries({ queryKey: ["admin", "menus"] });
+      }
       return r;
     },
     success: "메뉴를 지웠습니다",
@@ -178,12 +202,13 @@ function DeleteButton({ item, below, changed, deleted }: { item: MenuItem; below
   return <ConfirmButton label="삭제" title="메뉴를 지울까요?" description={description} destructive save={save} values={null} />;
 }
 
-function MenuForm({ editing, rows, items, changed, done }: {
+function MenuForm({ editing, rows, items, changed, done, cancel }: {
   editing: MenuItem | null;
   rows: { item: MenuItem; depth: number }[];
   items: MenuItem[];
   changed: () => Promise<unknown>;
   done: () => void;
+  cancel: () => void;
 }) {
   const queries = useQueryClient();
   const hint = useId();
@@ -254,7 +279,7 @@ function MenuForm({ editing, rows, items, changed, done }: {
         <Button type="submit" aria-disabled={save.pending || undefined} className="aria-disabled:opacity-50">
           {save.pending ? "처리 중…" : editing ? "저장" : "추가"}
         </Button>
-        {editing && <Button type="button" variant="outline" onClick={done}>취소</Button>}
+        {editing && <Button type="button" variant="outline" onClick={cancel}>취소</Button>}
       </div>
     </form>
   );

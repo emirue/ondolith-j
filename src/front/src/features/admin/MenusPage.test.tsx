@@ -51,6 +51,7 @@ function renderMenus({ items = [] as Item[], post = (_s: Sent, _st: State): Resp
 const list = async () => within(await screen.findByRole("list", { name: "메뉴 목록" }));
 const titlesOf = (l: ReturnType<typeof within>) => l.getAllByRole("listitem").map((li: HTMLElement) => li.querySelector(":scope > div > span")?.textContent);
 const parentOptions = () => within(screen.getByRole("combobox", { name: "상위 메뉴" })).getAllByRole("option").map((o) => o.textContent);
+const h2 = () => screen.getByRole("heading", { name: "메뉴", level: 2 });
 const rowOf = async (title: string) => within((await list()).getByText(title).closest("li")!);
 
 describe("MenusPage", () => {
@@ -112,6 +113,8 @@ describe("MenusPage", () => {
     expect(screen.getByLabelText("제목")).toHaveValue("예시");
     expect(screen.getByRole("combobox", { name: "상위 메뉴" })).toHaveValue(U(1));
     await user.click(screen.getByRole("button", { name: "취소" }));
+    // 누른 단추가 사라지므로 초점은 h2 로
+    expect(h2()).toHaveFocus();
     expect(screen.getByRole("button", { name: "추가" })).toBeInTheDocument();
     expect(screen.getByLabelText("제목")).toHaveValue("");
     expect(parentOptions()).toHaveLength(5);
@@ -196,7 +199,13 @@ describe("MenusPage", () => {
   });
 
   it("삭제_설명에_자손_수", async () => {
-    const { state } = renderMenus({ items: [item(1, "소개"), item(2, "예시", { parent_id: U(1) }), item(3, "하위", { parent_id: U(2) })] });
+    const { state } = renderMenus({
+      items: [item(1, "소개"), item(2, "예시", { parent_id: U(1) }), item(3, "하위", { parent_id: U(2) })],
+      post: (s, st) => {
+        st.items = st.items.filter((i) => !s.path.includes(i.id));
+        return new Response(null, { status: 204 });
+      },
+    });
     const user = userEvent.setup();
     await user.click((await rowOf("소개")).getAllByRole("button", { name: "삭제" })[0]!);
     const dialog = await screen.findByRole("alertdialog");
@@ -212,6 +221,7 @@ describe("MenusPage", () => {
     await waitFor(() => expect(state.sent).toHaveLength(1));
     expect(state.sent[0]!.path).toBe(`/api/admin/menus/${U(3)}/delete`);
     expect(await screen.findByText("메뉴를 지웠습니다")).toBeInTheDocument();
+    await waitFor(() => expect(h2()).toHaveFocus());
   });
 
   it.each([
@@ -257,7 +267,10 @@ describe("MenusPage", () => {
   it("404_는_서버_detail_을_보이고_목록을_다시_읽는다", async () => {
     const { f } = renderMenus({
       items: [item(1, "소개")],
-      post: () => problem(404, { status: 404, detail: "메뉴를 찾을 수 없습니다" }),
+      post: (_s, st) => {
+        st.items = [];
+        return problem(404, { status: 404, detail: "메뉴를 찾을 수 없습니다" });
+      },
     });
     const user = userEvent.setup();
     await user.click((await rowOf("소개")).getByRole("button", { name: "고치기" }));
@@ -268,7 +281,14 @@ describe("MenusPage", () => {
   });
 
   it("삭제_404_도_서버_detail_을_보이고_목록을_다시_읽는다", async () => {
-    const { f } = renderMenus({ items: [item(1, "소개")], post: () => problem(404, { status: 404, detail: "메뉴를 찾을 수 없습니다" }) });
+    // 실제 404 는 그사이 지워졌다는 뜻이다 — 다시 읽은 목록에서 그 줄이 빠져도 알림은 남는다
+    const { f } = renderMenus({
+      items: [item(1, "소개")],
+      post: (_s, st) => {
+        st.items = [];
+        return problem(404, { status: 404, detail: "메뉴를 찾을 수 없습니다" });
+      },
+    });
     const user = userEvent.setup();
     await user.click((await rowOf("소개")).getByRole("button", { name: "삭제" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "확인" }));
@@ -288,6 +308,7 @@ describe("MenusPage", () => {
     await waitFor(() => expect(publicReads()).toBe(1));
     await user.click(screen.getByRole("button", { name: "추가" }));
     expect(await screen.findByText("메뉴를 추가했습니다")).toBeInTheDocument();
+    await waitFor(() => expect(h2()).toHaveFocus());
     expect(state.sent[0]).toEqual({ path: "/api/admin/menus", body: { title: "소개", url: "/about", parent_id: U(1), sort_order: -3 } });
     await waitFor(() => expect(publicReads()).toBe(2));
     expect(screen.getByLabelText("제목")).toHaveValue("");
@@ -297,6 +318,7 @@ describe("MenusPage", () => {
     await user.click((await rowOf("상위")).getByRole("button", { name: "고치기" }));
     await user.click(screen.getByRole("button", { name: "저장" }));
     expect(await screen.findByText("메뉴를 저장했습니다")).toBeInTheDocument();
+    await waitFor(() => expect(h2()).toHaveFocus());
     expect(state.sent[1]).toEqual({ path: `/api/admin/menus/${U(1)}`, body: { title: "상위", url: "/m1", sort_order: 0 } });
     await waitFor(() => expect(publicReads()).toBe(3));
     expect(screen.getByRole("button", { name: "추가" })).toBeInTheDocument();
