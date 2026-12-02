@@ -122,9 +122,10 @@ public final class Photo {
 			int rw = g.rw(), rh = g.rh();
 
 			// 디코더가 원본 크기로 잡는 것: JPEG 는 계수 버퍼(힙 밖), PNG 는 JDK 리더 decodePass 의 원본 폭 줄 셋(curr·prior·1줄
-			// 래스터 — 최종 검토 m-3)
-			long need = need((long) dw * dh, bpp, (long) rw * rh, jpeg ? jpegCopies(reader) : 1,
-					jpeg ? scan.coefficients() : 3L * w * bpp);
+			// 래스터 — 최종 검토 m-3). 계수 버퍼가 있는 JPEG 는 한 띠(전체)로 읽는다 — render 와 같은 bandRows
+			long coefficients = jpeg ? scan.coefficients() : 0;
+			long need = need((long) dw * bandRows(dw, dh, bpp, coefficients, BAND_BYTES) * bpp,
+					jpeg ? jpegCopies(reader) : 1, (long) rw * rh, jpeg ? coefficients : 3L * w * bpp);
 			long before = available.getAsLong();
 			if (need * 5 > before * 4) {
 				System.gc();
@@ -133,8 +134,7 @@ public final class Photo {
 					return new Bad(Reason.MEMORY, need, before, after);
 			}
 
-			BufferedImage dst = render(reader, jpeg, jpeg ? orientation(in) : 1, jpeg ? scan.coefficients() : 0,
-					BAND_BYTES).image();
+			BufferedImage dst = render(reader, jpeg, jpeg ? orientation(in) : 1, coefficients, BAND_BYTES).image();
 			write(dst, jpeg, out);
 			return new Ok(mime, dst.getWidth(), dst.getHeight(), Files.size(out));
 		}
@@ -221,11 +221,11 @@ public final class Photo {
 	}
 
 	/**
-	 * 필요량(스펙 4.3) = 펼칠 화소 × 화소당 바이트 × 펼친 벌 수 + 결과 화소 × 4 × 2(축소 결과·방향 반영 결과) + 디코더가 원본 크기로
-	 * 잡는 바이트 + 8 MiB. 검사는 {@code need * 5 <= available * 4}.
+	 * 필요량(스펙 4.4.3) = 띠 바이트 × 벌 수 + 결과 화소 × 4(결과 한 벌) + 디코더가 원본 크기로 잡는 바이트 + 8 MiB. 검사는
+	 * {@code need * 5 <= available * 4}.
 	 */
-	static long need(long decodedPixels, int bytesPerPixel, long resultPixels, int decodedCopies, long decoder) {
-		return decodedPixels * bytesPerPixel * decodedCopies + resultPixels * 8 + decoder + SLACK;
+	static long need(long bandBytes, int copies, long resultPixels, long decoder) {
+		return bandBytes * copies + resultPixels * 4 + decoder + SLACK;
 	}
 
 	/**

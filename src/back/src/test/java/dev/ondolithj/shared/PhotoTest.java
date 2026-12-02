@@ -195,16 +195,16 @@ class PhotoTest {
 	void 두_값이_모두_모자라면_MEMORY_공급자_두_번_숫자를_싣는다() throws IOException {
 		var av = new Seq(10, 20);
 		var r = run(brokenPng(2000, 1500), "image/png", av);
-		// PNG 는 원본 폭 줄 셋을 더한다(m-3)
-		assertThat(r)
-			.isEqualTo(new Photo.Bad(MEMORY, Photo.need(2000L * 1500, 4, 1920L * 1440, 1, 3L * 2000 * 4), 10, 20));
+		// PNG 는 원본 폭 줄 셋을 더한다(m-3). 띠 524줄(4 MiB / (2000 × 4))
+		assertThat(r).isEqualTo(
+				new Photo.Bad(MEMORY, Photo.need(band(2000, 1500, 4), 1, 1920L * 1440, 3L * 2000 * 4), 10, 20));
 		assertThat(av.calls).isEqualTo(2);
 	}
 
 	@Test
 	void 경계는_필요량의_5_4_배면_통과_1_작으면_거부() throws IOException {
-		// 색 JPEG 의 첫 형은 TYPE_3BYTE_BGR 이라 화소당 3 바이트, 2000×1500 은 s=1 이라 원본을 다 펼친다
-		long need = Photo.need(2000L * 1500, 3, 1920L * 1440, 1, 0);
+		// 색 JPEG 의 첫 형은 TYPE_3BYTE_BGR 이라 화소당 3 바이트, 2000×1500 은 s=1 — 띠 699줄 × 2000 × 3
+		long need = Photo.need(band(2000, 1500, 3), 1, 1920L * 1440, 0);
 		assertThat(need % 4).isZero();
 		long edge = need * 5 / 4;
 		assertThat(run(jpeg(2000, 1500), "image/jpeg", new Seq(edge - 1, edge))).isInstanceOf(Photo.Ok.class);
@@ -213,10 +213,12 @@ class PhotoTest {
 	}
 
 	@Test
-	void 필요량은_펼칠_화소_화소당_바이트_벌_수_결과_두_벌_여유_8MiB() {
-		assertThat(Photo.need(3_000_000, 3, 2_764_800, 1, 0)).isEqualTo(3_000_000L * 3 + 2_764_800L * 8 + 8_388_608);
-		assertThat(Photo.need(3_000_000, 3, 2_764_800, 2, 0)).isEqualTo(3_000_000L * 6 + 2_764_800L * 8 + 8_388_608);
-		assertThat(Photo.need(3_000_000, 3, 2_764_800, 1, 1234)).isEqualTo(3_000_000L * 3 + 2_764_800L * 8 + 1234 + 8_388_608);
+	void 필요량은_띠_벌_수_결과_한_벌_디코더_여유_8MiB() {
+		assertThat(Photo.need(4_000_000, 1, 2_764_800, 0)).isEqualTo(4_000_000L + 2_764_800L * 4 + 8_388_608);
+		assertThat(Photo.need(4_000_000, 2, 2_764_800, 0)).isEqualTo(4_000_000L * 2 + 2_764_800L * 4 + 8_388_608);
+		assertThat(Photo.need(4_000_000, 1, 2_764_800, 1234)).isEqualTo(4_000_000L + 2_764_800L * 4 + 1234 + 8_388_608);
+		// 스펙 4.4.3 표의 한 줄: JPEG 4000×3000 sRGB — 띠 699줄(2000 × 699 × 3), 결과 1920×1440
+		assertThat(Photo.need(4_194_000, 1, 1920L * 1440, 0)).isEqualTo(23_641_808L);
 	}
 
 	@Test
@@ -225,7 +227,8 @@ class PhotoTest {
 		assertThat(markers(in)).contains(0xC2);
 		// JDK 쓰개는 4:2:0 — Y 250×188 블록, Cb·Cr 125×94 블록, 블록마다 128 바이트(원본 화소 × 약 3). s=1 이라 펼칠 크기는 원본
 		long coef = (250L * 188 + 2 * 125L * 94) * 128;
-		long need = Photo.need(2000L * 1500, 3, 1920L * 1440, 1, coef);
+		// 점진식은 한 띠 = 전체(2000 × 1500 × 3)
+		long need = Photo.need(2000L * 1500 * 3, 1, 1920L * 1440, coef);
 		assertThat(need % 4).isZero();
 		long edge = need * 5 / 4;
 		assertThat(run(in, "image/jpeg", new Seq(edge - 1, edge - 1)))
@@ -315,8 +318,9 @@ class PhotoTest {
 				r.setPixel(x, y, px);
 		byte[] in = encode(new BufferedImage(cm, r, false, null), "png");
 		// 줄 버퍼(m-3)도 화소당 바이트로 센다 — 원본 폭 400 × 3 줄
-		long as4 = Photo.need(120_000, 4, 120_000, 1, 3L * 400 * 4) * 5 / 4;
-		long as8 = Photo.need(120_000, 8, 120_000, 1, 3L * 400 * 8) * 5 / 4;
+		// 400×300 은 s=1 이고 4 MiB 띠에 다 들어가 한 띠다
+		long as4 = Photo.need(120_000L * 4, 1, 120_000, 3L * 400 * 4) * 5 / 4;
+		long as8 = Photo.need(120_000L * 8, 1, 120_000, 3L * 400 * 8) * 5 / 4;
 		assertThat(run(in, "image/png", () -> as4)).extracting(x -> ((Photo.Bad) x).reason()).isEqualTo(MEMORY);
 		assertThat(run(in, "image/png", () -> as8)).isInstanceOf(Photo.Ok.class);
 	}
@@ -324,9 +328,9 @@ class PhotoTest {
 	@Test
 	void 아주_넓은_PNG_는_원본_줄_버퍼를_세어_디코드_전에_MEMORY() throws IOException {
 		// 4,000,000×10 16비트 RGBA 는 화소 상한 안이다. JDK PNG 리더(decodePass)는 원본 폭 줄 셋(curr·prior·1줄 래스터)을 힙에
-		// 잡는다 — 3 × 4,000,000 × 8 = 96 MB. s=2083 이라 펼칠 크기는 1921×1, 결과 1920×1
+		// 잡는다 — 3 × 4,000,000 × 8 = 96 MB. s=2083 이라 펼칠 크기는 1921×1(한 띠 = 1921 × 8), 결과 1920×1
 		byte[] in = brokenPng(4_000_000, 10, 16);
-		long need = Photo.need(1921, 8, 1920, 1, 3L * 4_000_000 * 8);
+		long need = Photo.need(1921L * 8, 1, 1920, 3L * 4_000_000 * 8);
 		assertThat(need % 4).isZero();
 		long edge = need * 5 / 4;
 		assertThat(run(in, "image/png", new Seq(edge - 1, edge - 1)))
@@ -364,9 +368,9 @@ class PhotoTest {
 	}
 
 	@Test
-	void 비_sRGB_ICC_JPEG_의_필요량은_펼친_크기를_두_번_센다() throws IOException {
-		long two = Photo.need(2000L * 1500, 3, 1920L * 1440, 2, 0) * 5 / 4;
-		long one = Photo.need(2000L * 1500, 3, 1920L * 1440, 1, 0) * 5 / 4;
+	void 비_sRGB_ICC_JPEG_의_필요량은_띠_바이트를_두_번_센다() throws IOException {
+		long two = Photo.need(band(2000, 1500, 3), 2, 1920L * 1440, 0) * 5 / 4;
+		long one = Photo.need(band(2000, 1500, 3), 1, 1920L * 1440, 0) * 5 / 4;
 		assertThat(run(iccJpeg(2000, 1500), "image/jpeg", () -> two)).isInstanceOf(Photo.Ok.class);
 		assertThat(run(iccJpeg(2000, 1500), "image/jpeg", () -> two - 1)).extracting(x -> ((Photo.Bad) x).reason())
 			.isEqualTo(MEMORY);
@@ -492,6 +496,22 @@ class PhotoTest {
 		assertThat(Photo.bandRows(2000, 1500, 3, 36_000_000, 1000)).as("계수 버퍼가 있으면 전체").isEqualTo(1500);
 	}
 
+	/**
+	 * 관문의 필수 넷(스펙 4.4.3 표) — 관문 {@code icc} 의 gc 뒤 가용량 55.5 MB 로 통과한다. 입력은 실제 크기다. 기대 필요량은 표의 값이다.
+	 */
+	@ParameterizedTest
+	@CsvSource({ "main,4000,3000,23641808", "icc,4000,3000,27835808", "p8m,3264,2448,23638784",
+			"p5m,2560,1920,23641088" })
+	void 관문의_필수_넷은_gc_뒤_가용량_55MB_로_통과한다(String kind, int w, int h, long need) throws IOException {
+		byte[] in = kind.equals("icc") ? iccJpeg(w, h) : jpeg(w, h);
+		assertThat(need % 4).isZero();
+		long edge = need * 5 / 4;
+		assertThat(edge).as("55.5 MB 안").isLessThanOrEqualTo(55_500_000L);
+		assertThat(run(in, "image/jpeg", () -> 55_500_000L)).isInstanceOf(Photo.Ok.class);
+		assertThat(run(in, "image/jpeg", new Seq(edge - 1, edge - 1)))
+			.isEqualTo(new Photo.Bad(MEMORY, need, edge - 1, edge - 1));
+	}
+
 	@Test
 	void 점진식은_한_띠로_읽는다() throws IOException {
 		byte[] in = progressive(2000, 1500);
@@ -500,6 +520,11 @@ class PhotoTest {
 	}
 
 	// ---- 도우미
+
+	/** 한 띠의 바이트(줄여 읽은 폭 × {@code bandRows} × 화소당 바이트, 계수 버퍼 없음). */
+	static long band(int dw, int dh, int bytesPerPixel) {
+		return (long) dw * Photo.bandRows(dw, dh, bytesPerPixel, 0, Photo.BAND_BYTES) * bytesPerPixel;
+	}
 
 	static final class Seq implements LongSupplier {
 
