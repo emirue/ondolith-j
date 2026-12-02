@@ -449,12 +449,14 @@ class PhotoTest {
 	}
 
 	@ParameterizedTest
-	@CsvSource({ "jpeg-srgb,3", "jpeg-icc,3", "jpeg-gray,1", "png,4", "png-interlaced,4", "png-16bit,8",
-			"png-palette,1" })
-	void 띠로_읽은_결과는_한_번에_읽은_결과와_화소가_같다(String kind, int bpp) throws IOException {
+	@CsvSource({ "jpeg-srgb,3,2000,1537", "jpeg-icc,3,2000,1537", "jpeg-gray,1,2000,1537", "png,4,2000,1537",
+			"png-interlaced,4,2000,1537", "png-16bit,8,2000,1537", "png-palette,1,2000,1537",
+			"jpeg-srgb,3,4001,3001" })
+	void 띠로_읽은_결과는_한_번에_읽은_결과와_화소가_같다(String kind, int bpp, int w, int h) throws IOException {
 		boolean jpeg = kind.startsWith("jpeg");
-		// 1537 줄 — 띠 경계가 줄여 읽은 줄 위에서 정수에 딱 맞지 않아야 걸침을 빼는 변이가 드러난다
-		byte[] in = stripes(kind, 2000, 1537);
+		// 1537 줄 — 띠 경계가 줄여 읽은 줄 위에서 정수에 딱 맞지 않아야 걸침을 빼는 변이가 드러난다.
+		// 4001×3001 은 축소 샘플링 s=2(긴 변 ≥ 3840) — 영역의 `a * s` 가 맞는지 본다
+		byte[] in = stripes(kind, w, h);
 		Photo.Rendered banded = render(in, jpeg, 1, bandBytes(bpp));
 		Photo.Rendered whole = render(in, jpeg, 1, Long.MAX_VALUE);
 		assertThat(banded.bands()).as("띠 수").isGreaterThanOrEqualTo(4);

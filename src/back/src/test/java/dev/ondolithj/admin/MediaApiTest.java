@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
@@ -29,6 +30,8 @@ import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -287,8 +290,10 @@ class MediaApiTest {
 	}
 
 	/**
-	 * 처리 자리는 하나다. 첫 요청이 본문을 반쯤 보내고 멈춘 사이(자리를 쥔 채 읽는 중) 둘째는 503. 둘째 본문은 잡음이라 첫 요청이 자리를
-	 * 잡기 전이면 422 다 — 503 이 올 때까지 다시 보낸다.
+	 * 처리 자리는 하나다. 첫 요청이 본문을 반쯤 보내고 멈춘 사이(자리를 쥔 채 읽는 중) 둘째는 503. 서버가 첫 요청의 자리를 쥔 것을 보고 나서
+	 * 둘째를 보낸다 — 이 시험의 서버는 대기 0(PT0S)이라 둘째가 먼저 자리를 쥐면 첫 요청이 503 으로 끝난다(최종 검토 m: 전체 실행에서 1회
+	 * 「503 기대, 422 수신」). 클라이언트 쪽 스트림이 반쯤 읽혔다는 사실은 서버가 요청을 받았다는 뜻이 아니라 신호가 못 된다(래치로 시험해
+	 * 같은 실패가 났다).
 	 */
 	@Test
 	void 바쁘면_503_이고_첫_요청은_마저_보내면_201() throws Exception {
@@ -329,15 +334,13 @@ class MediaApiTest {
 		};
 		CompletableFuture<HttpResponse<String>> pending = first.sendStream("POST", MEDIA, "image/jpeg", () -> slow, true);
 		try {
-			HttpResponse<String> busy = null;
-			for (int t = 0; t < 50 && (busy == null || busy.statusCode() != 503); t++) {
-				busy = upload(second, "image/jpeg", noise(100));
-				assertThat(busy.statusCode()).as(busy.body()).isIn(422, 503);
-				if (busy.statusCode() != 503) {
-					Thread.sleep(100);
-				}
+			Object controller = AopTestUtils.getUltimateTargetObject(f.ctx.getBean(MediaUploadController.class));
+			Semaphore slot = (Semaphore) ReflectionTestUtils.getField(controller, "slot");
+			for (int t = 0; t < 2000 && slot.availablePermits() > 0; t++) {
+				Thread.sleep(10);
 			}
-			refused(busy, 503, "잠시 뒤 다시 시도하세요");
+			assertThat(slot.availablePermits()).as("첫 요청이 자리를 쥠").isZero();
+			refused(upload(second, "image/jpeg", noise(100)), 503, "잠시 뒤 다시 시도하세요");
 		}
 		finally {
 			go.countDown();
