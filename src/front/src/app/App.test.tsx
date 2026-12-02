@@ -103,6 +103,33 @@ describe("첫 진입 분기", () => {
     expect(heading).toHaveFocus();
   });
 
+  it("설치_chunk_를_받지_못하면_대체_문구", async () => {
+    // 설치 중 재배포로 옛 chunk 가 404 인 꼴: 지금은 빈 화면(M-4). App 을 새로 읽어 lazy 캐시를 피한다
+    vi.resetModules();
+    vi.doMock("@/features/install/InstallPage", () => {
+      throw new Error("chunk 없음");
+    });
+    onTestFinished(() => vi.doUnmock("@/features/install/InstallPage"));
+    const { App: Fresh } = await import("./App");
+    mockApi(() => json(200, { state: "install", version: "t" }));
+    renderWithQuery(<Fresh />);
+    const heading = await screen.findByRole("heading", { level: 1, name: "설치 화면을 불러오지 못했습니다. 새로 고침하세요" });
+    expect(heading).toHaveFocus();
+  });
+
+  it("로그인_chunk_를_받지_못하면_대체_문구", async () => {
+    vi.resetModules();
+    vi.doMock("@/features/auth/LoginPage", () => {
+      throw new Error("chunk 없음");
+    });
+    onTestFinished(() => vi.doUnmock("@/features/auth/LoginPage"));
+    const { App: Fresh } = await import("./App");
+    mockApi((req) => (req.url.endsWith("/api/me") ? json(200, { user: null, can: {} }) : json(200, { state: "running", version: "t" })));
+    renderWithQuery(<Fresh />, "/login");
+    const heading = await screen.findByRole("heading", { level: 1, name: "로그인 화면을 불러오지 못했습니다. 새로 고침하세요" });
+    expect(heading).toHaveFocus();
+  });
+
   it("응답이 없으면(전환 중 새로고침) 대기 화면", async () => {
     mockApi(() => {
       throw new TypeError("연결 실패");
