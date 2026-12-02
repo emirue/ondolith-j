@@ -23,14 +23,19 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * 모든 요청 본문을 1 MiB 로 묶는다(1-C1 스펙 17절 2). 서블릿 필터의 맨 앞이라 세션·보안 체인보다 먼저 돈다 —
  * URL 층이 permitAll 이라 @RequestBody 해석이 권한 검사보다 앞이기 때문이다. 운영은 shared 스캔, 설치는 @Import 로 얻는다.
- * Content-Length 초과는 읽기 전에 413, 길이가 없으면(chunked) 읽는 바이트를 세어 MAX + 1 바이트째에 끊는다.
- * ponytail: 1-C3 업로드는 「POST 이고 원본 getRequestURI() 가 정확히 /api/admin/pages/media 일 때만 10 MiB」 한 행을 더한다.
+ * Content-Length 초과는 읽기 전에 413, 길이가 없으면(chunked) 읽는 바이트를 세어 상한 + 1 바이트째에 끊는다.
+ * 사진 올리기 한 행(1-C3 스펙 2.1): 메서드가 POST 이고 원본 getRequestURI() 가 정확히 MEDIA_PATH 일 때만 상한이 MEDIA_MAX(10 MiB)다.
+ * 변형(끝 /, ;x, //, 대소문자, 퍼센트 인코딩)은 정확히 같지 않으니 1 MiB 다(fail-closed). 두 상한이 같은 두 갈래를 지난다.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class RequestSizeLimit extends OncePerRequestFilter {
 
 	public static final long MAX = 1_048_576;
+
+	public static final long MEDIA_MAX = 10_485_760;
+
+	static final String MEDIA_PATH = "/api/admin/pages/media";
 
 	/** 세는 스트림이 상한을 넘었다. */
 	public static class TooLarge extends IOException {
@@ -49,12 +54,13 @@ public class RequestSizeLimit extends OncePerRequestFilter {
 	@Override
 	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
 			throws ServletException, IOException {
-		if (request.getContentLengthLong() > MAX) {
+		long limit = limit(request);
+		if (request.getContentLengthLong() > limit) {
 			refuse(response);
 			return;
 		}
 		try {
-			chain.doFilter(new Counted(request), response);
+			chain.doFilter(new Counted(request, limit), response);
 		}
 		catch (IOException | ServletException | RuntimeException e) {
 			// MVC 밖에서 본문을 읽는 곳의 초과는 여기까지 올라온다 — 500·컨테이너 오류 본문이 아니라 413 Problem Details.
@@ -80,6 +86,10 @@ public class RequestSizeLimit extends OncePerRequestFilter {
 		SecurityConfig.problem(response, json, HttpStatus.CONTENT_TOO_LARGE, "요청 본문이 너무 큽니다");
 	}
 
+	static long limit(HttpServletRequest r) {
+		return "POST".equals(r.getMethod()) && MEDIA_PATH.equals(r.getRequestURI()) ? MEDIA_MAX : MAX;
+	}
+
 	private static boolean tooLarge(Throwable e) {
 		for (Throwable t = e; t != null; t = t.getCause()) {
 			if (t instanceof TooLarge || t instanceof InvalidParameterException p && p.getErrorCode() == 413) {
@@ -91,12 +101,15 @@ public class RequestSizeLimit extends OncePerRequestFilter {
 
 	private static final class Counted extends HttpServletRequestWrapper {
 
+		private final long limit;
+
 		private ServletInputStream in;
 
 		private BufferedReader reader;
 
-		Counted(HttpServletRequest request) {
+		Counted(HttpServletRequest request, long limit) {
 			super(request);
+			this.limit = limit;
 		}
 
 		@Override
@@ -117,7 +130,7 @@ public class RequestSizeLimit extends OncePerRequestFilter {
 
 		private ServletInputStream stream() throws IOException {
 			if (in == null) {
-				in = new CountingStream(super.getInputStream());
+				in = new CountingStream(super.getInputStream(), limit);
 			}
 			return in;
 		}
@@ -127,14 +140,17 @@ public class RequestSizeLimit extends OncePerRequestFilter {
 
 		private final ServletInputStream in;
 
+		private final long limit;
+
 		private long count;
 
-		CountingStream(ServletInputStream in) {
+		CountingStream(ServletInputStream in, long limit) {
 			this.in = in;
+			this.limit = limit;
 		}
 
 		private int counted(int n) throws TooLarge {
-			if (n > 0 && (count += n) > MAX) {
+			if (n > 0 && (count += n) > limit) {
 				throw new TooLarge();
 			}
 			return n;

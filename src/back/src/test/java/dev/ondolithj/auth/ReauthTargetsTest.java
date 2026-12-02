@@ -40,7 +40,8 @@ class ReauthTargetsTest {
 	/** 페이지 저장·발행은 일상 편집이다(1-C1 스펙 5절, D15:545). */
 	static final Set<String> NOT_TARGETS = Set.of("POST /api/admin/settings", "POST /api/admin/reauth",
 			"POST /api/admin/users", "POST /api/admin/pages", "POST /api/admin/pages/{id}/publish",
-			"POST /api/admin/pages/{id}/unpublish", "POST /api/admin/pages/{id}", "POST /api/admin/pages/{id}/delete");
+			"POST /api/admin/pages/{id}/unpublish", "POST /api/admin/pages/{id}", "POST /api/admin/pages/{id}/delete",
+			"POST /api/admin/pages/media");
 
 	/** role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다). */
 	record Ids(UUID user, UUID role, UUID operator, UUID page, UUID doomed) {
@@ -137,6 +138,12 @@ class ReauthTargetsTest {
 		}
 	}
 
+	static byte[] png() throws java.io.IOException {
+		java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+		javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(4, 3, java.awt.image.BufferedImage.TYPE_INT_ARGB), "png", out);
+		return out.toByteArray();
+	}
+
 	static TestHttp admin() throws Exception {
 		String email = "targets" + SEQ.incrementAndGet() + "@ondolith.test";
 		f.user(email, "admin");
@@ -196,8 +203,15 @@ class ReauthTargetsTest {
 		for (String key : NOT_TARGETS) {
 			TestHttp http = admin();
 			f.reauthAt(http, null);
-			Call c = call(key, ids(), http);
-			HttpResponse<String> r = http.post(c.path(), c.body());
+			HttpResponse<String> r;
+			if (key.equals("POST /api/admin/pages/media")) {
+				// 몸통이 JSON 이 아니라 사진 바이트다(1-C3 스펙 3.1)
+				r = http.send("POST", "/api/admin/pages/media", "image/png", png(), false, true);
+			}
+			else {
+				Call c = call(key, ids(), http);
+				r = http.post(c.path(), c.body());
+			}
 			assertThat(r.statusCode()).as(key).isBetween(200, 299);
 			assertThat(r.body()).as(key).doesNotContain(ReauthApiTest.URN);
 		}

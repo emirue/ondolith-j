@@ -201,7 +201,7 @@ function PageEdit({ id }: { id?: string }) {
           <SaveAlert failure={save.failure} />
           {field("title", "제목")}
           {field("slug", "주소")}
-          <RichEditor editor={editor} label="본문" labelId="body_html-label" error={save.fieldErrors.body_html} errorId="body_html-error" />
+          <RichEditor editor={editor} label="본문" labelId="body_html-label" error={save.fieldErrors.body_html} errorId="body_html-error" canUpload={can?.["page.update"] === true} />
           <Button type="submit" aria-disabled={save.pending || undefined} className="aria-disabled:opacity-50">
             {save.pending ? "처리 중…" : id === undefined ? "만들기" : "저장"}
           </Button>

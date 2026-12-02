@@ -1,0 +1,17 @@
+[1.533s][info][gc] GC(152) Pause Full (Metadata GC Threshold) 14M->13M(33M) 17.227ms
+[2.015s][info][gc] GC(167) Pause Full (Metadata GC Threshold) 22M->18M(45M) 23.623ms
+[2.764s][info][gc] GC(181) Pause Full (Metadata GC Threshold) 24M->23M(58M) 24.612ms
+[14.633s][info][gc] GC(197) Pause Full (System.gc()) 45M->31M(75M) 116.981ms
+[16.850s][info][gc] GC(200) Pause Full (Allocation Failure) 74M->53M(87M) 61.711ms
+[18.690s][info][gc] GC(201) Pause Full (System.gc()) 68M->33M(87M) 39.973ms
+[20.615s][info][gc] GC(202) Pause Full (System.gc()) 38M->32M(87M) 39.165ms
+[22.644s][info][gc] GC(203) Pause Full (System.gc()) 36M->30M(87M) 49.031ms
+[24.651s][info][gc] GC(206) Pause Full (Allocation Failure) 79M->30M(87M) 36.525ms
+[24.886s][info][gc] GC(208) Pause Full (Allocation Failure) 75M->53M(87M) 32.185ms
+[26.745s][info][gc] GC(209) Pause Full (Allocation Failure) 75M->38M(87M) 34.787ms
+[26.777s][info][gc] GC(210) Pause Full (System.gc()) 41M->30M(87M) 29.074ms
+[28.690s][info][gc] GC(211) Pause Full (System.gc()) 38M->34M(87M) 34.798ms
+[30.694s][info][gc] GC(212) Pause Full (System.gc()) 38M->36M(87M) 38.258ms
+[32.685s][info][gc] GC(213) Pause Full (System.gc()) 41M->34M(87M) 37.572ms
+[34.760s][info][gc] GC(214) Pause Full (System.gc()) 41M->33M(87M) 44.703ms
+[36.763s][info][gc] GC(215) Pause Full (System.gc()) 39M->36M(87M) 37.694ms

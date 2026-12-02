@@ -37,6 +37,9 @@ public final class AuthFixture implements AutoCloseable {
 
 	public ConfigurableApplicationContext ctx;
 
+	/** 설정 파일의 upload.dir(startWith 가 만든 임시 폴더 아래 u — 처음에는 없다). */
+	public Path uploads;
+
 	private final BCryptPasswordEncoder bcrypt = new BCryptPasswordEncoder();
 
 	/** 횟수 제한을 보지 않는 시험용: 한도를 크게 준다(같은 계정으로 1분에 여러 번 로그인한다). extra 는 그 뒤에 붙인다. */
@@ -51,8 +54,9 @@ public final class AuthFixture implements AutoCloseable {
 	AuthFixture startWith(boolean secureCookies, String... args) throws Exception {
 		pg.start();
 		Path dir = Files.createTempDirectory("auth");
+		uploads = dir.resolve("u");
 		ConfigFile config = new ConfigFile(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword(),
-				URI.create("http://site.ondolith.test"), secureCookies, ConfigFile.newSealKey(), dir.resolve("u"),
+				URI.create("http://site.ondolith.test"), secureCookies, ConfigFile.newSealKey(), uploads,
 				dir.resolve("b"), Instant.now());
 		List<String> all = new ArrayList<>(List.of("--server.port=0", "--server.address=127.0.0.1"));
 		all.addAll(List.of(args));
