@@ -160,6 +160,17 @@ describe("MenusPage", () => {
     expect(state.sent[0]).toEqual({ path: "/api/admin/menus", body: { title: "소개", url: "/about", sort_order: 0 } });
   });
 
+  it.each([["-"], ["1e"], ["."]])("순서_칸의_불완전한_숫자_%s_는_0_으로_저장하지_않고_정수로_입력하세요", async (typed) => {
+    const { state } = renderMenus();
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("제목"), "소개");
+    await user.type(screen.getByLabelText("링크"), "/about");
+    await user.type(screen.getByLabelText("순서"), typed);
+    await user.click(screen.getByRole("button", { name: "추가" }));
+    expect(await screen.findByText("정수로 입력하세요")).toBeInTheDocument();
+    expect(state.sent).toEqual([]);
+  });
+
   it("422_는_칸_옆_오류와_첫_칸_초점", async () => {
     renderMenus({ post: () => problem(422, { status: 422, errors: { url: "사용할 수 없는 링크입니다", title: "필수입니다" } }) });
     const user = userEvent.setup();
@@ -334,6 +345,30 @@ describe("MenusPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("메뉴를 찾을 수 없습니다");
     const gets = () => f.mock.calls.filter(([r]) => r.method === "GET" && new URL(r.url).pathname === "/api/admin/menus").length;
     await waitFor(() => expect(gets()).toBe(2));
+  });
+
+  it("고치는_중_다른_사람이_지운_항목을_저장하면_404_알림과_함께_추가_상태로_돌아간다", async () => {
+    const { state } = renderMenus({
+      items: [item(1, "소개")],
+      post: (_s, st) => {
+        st.items = [];
+        return problem(404, { status: 404, detail: "메뉴를 찾을 수 없습니다" });
+      },
+    });
+    const user = userEvent.setup();
+    await user.click((await rowOf("소개")).getByRole("button", { name: "고치기" }));
+    await user.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("메뉴를 찾을 수 없습니다");
+    expect(await screen.findByRole("button", { name: "추가" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "취소" })).toBeNull();
+    expect(screen.getByLabelText("제목")).toHaveValue("");
+    // 지워진 id 로 다시 저장 요청이 나가지 않는다
+    await user.type(screen.getByLabelText("제목"), "새것");
+    await user.type(screen.getByLabelText("링크"), "/new");
+    await user.click(screen.getByRole("button", { name: "추가" }));
+    await waitFor(() => expect(state.sent).toHaveLength(2));
+    expect(state.sent.map((s) => s.path)).toEqual([`/api/admin/menus/${U(1)}`, "/api/admin/menus"]);
   });
 
   it("삭제_404_도_서버_detail_을_보이고_목록을_다시_읽는다", async () => {

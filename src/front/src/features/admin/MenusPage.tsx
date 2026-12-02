@@ -23,12 +23,18 @@ const menuSchema = z.object({
   title: nameSchema(50),
   url: z.string().min(1, "필수입니다").refine((v) => linkHref(v) !== null, "사용할 수 없는 링크입니다"),
   parent_id: z.string(),
-  // 칸은 글자로 둔다. 빈 값은 Number("") 가 0 이다. 서버가 같은 규칙으로 다시 본다
+  // 칸은 글자(type=text)로 둔다 — type=number 는 「-」「1e」 같은 불완전한 입력의 value 가 "" 라 0 으로 저장됐다. 빈 값은 Number("") 가 0 이다. 서버가 같은 규칙으로 다시 본다
   sort_order: z.string().refine((v) => v === "" || (/^[+-]?\d+$/.test(v) && Math.abs(Number(v)) <= INT32), "정수로 입력하세요"),
 });
 type MenuValues = z.infer<typeof menuSchema>;
 
 const MAX_DEPTH = 10;
+
+/** 404 의 서버 detail(코드 상수 문구). 없으면 기본 문구 */
+const notFound = (error: unknown) => {
+  const detail = (error as { detail?: unknown } | undefined)?.detail;
+  return typeof detail === "string" ? detail : "메뉴를 찾을 수 없습니다";
+};
 
 const childMap = (items: MenuItem[]) => {
   const kids = new Map<string | null, MenuItem[]>();
@@ -137,7 +143,7 @@ export function MenusPage() {
       {items && (
         <>
           <Tree nodes={nest(rows)} label="메뉴 목록" items={items} edit={setEditing} changed={changed} deleted={deleted} missing={setMissing} />
-          <MenuForm key={editing?.id ?? `new-${fresh}`} editing={editing} rows={rows} items={items} changed={changed} done={reset} cancel={reset} />
+          <MenuForm key={editing?.id ?? `new-${fresh}`} editing={editing} rows={rows} items={items} changed={changed} done={reset} cancel={reset} missing={setMissing} />
         </>
       )}
     </>
@@ -183,8 +189,7 @@ function DeleteButton({ item, below, changed, deleted, missing }: { item: MenuIt
       const r = await api.POST("/api/admin/menus/{id}/delete", { params: { path: { id } } });
       // 그사이 지워졌다 — 서버 detail 을 줄 밖에 보이고(그 줄은 다시 읽으면 사라진다) 목록을 다시 읽는다
       if (r.response.status === 404) {
-        const detail = (r.error as { detail?: unknown } | undefined)?.detail;
-        missing(typeof detail === "string" ? detail : "메뉴를 찾을 수 없습니다");
+        missing(notFound(r.error));
         await queries.invalidateQueries({ queryKey: ["admin", "menus"] });
       }
       return r;
@@ -199,13 +204,14 @@ function DeleteButton({ item, below, changed, deleted, missing }: { item: MenuIt
   return <ConfirmButton label="삭제" title="메뉴를 지울까요?" description={description} destructive save={save} values={null} />;
 }
 
-function MenuForm({ editing, rows, items, changed, done, cancel }: {
+function MenuForm({ editing, rows, items, changed, done, cancel, missing }: {
   editing: MenuItem | null;
   rows: { item: MenuItem; depth: number }[];
   items: MenuItem[];
   changed: () => Promise<unknown>;
   done: () => void;
   cancel: () => void;
+  missing: (detail: string) => void;
 }) {
   const queries = useQueryClient();
   const hint = useId();
@@ -225,8 +231,14 @@ function MenuForm({ editing, rows, items, changed, done, cancel }: {
       const r = editing?.id === undefined
         ? await api.POST("/api/admin/menus", { body })
         : await api.POST("/api/admin/menus/{id}", { params: { path: { id: editing.id } }, body });
-      // 그사이 지워졌다 — 서버 detail 은 useSave 가 보이고, 목록은 다시 읽는다
-      if (r.response.status === 404) await queries.invalidateQueries({ queryKey: ["admin", "menus"] });
+      // 그사이 지워졌다 — 목록을 다시 읽는다. 고치던 항목이면 폼을 추가 상태로 돌린다(다시 저장해도 404 만 반복). 폼이 새로 마운트되어 폼 안 알림이 사라지므로 서버 detail 은 줄 밖에 보인다
+      if (r.response.status === 404) {
+        await queries.invalidateQueries({ queryKey: ["admin", "menus"] });
+        if (editing) {
+          missing(notFound(r.error));
+          cancel();
+        }
+      }
       return r;
     },
     success: editing ? "메뉴를 저장했습니다" : "메뉴를 추가했습니다",
@@ -269,7 +281,7 @@ function MenuForm({ editing, rows, items, changed, done, cancel }: {
       </div>
       <div className="space-y-1">
         <Label htmlFor="sort_order">순서</Label>
-        <Input id="sort_order" type="number" step="1" {...described("sort_order")} {...form.register("sort_order")} />
+        <Input id="sort_order" {...described("sort_order")} {...form.register("sort_order")} />
         {message("sort_order")}
       </div>
       <div className="flex gap-2">
