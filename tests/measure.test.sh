@@ -297,6 +297,9 @@ chk "summary 첫 줄 그대로" "시나리오=S6 회차=1 판정=PASS" "$(sed -n
 chk "summary 넷째 줄 그대로" "처리량(req/s)=300.00 / 900.00 요청=목록 5000/0/0 단건 5000/0/0" "$(sed -n 4p "$OUT/summary.txt")"
 with=$(bash scripts/summarize.sh "$T/r"); sed 5d "$OUT/summary.txt" >"$T/s4" && mv "$T/s4" "$OUT/summary.txt"
 chk "새 줄이 있어도 summarize 표가 같다" "$(bash scripts/summarize.sh "$T/r")" "$with"
+# --- cleanup: postgres 이미지는 VOLUME 을 선언한다 — -v 없이 지우면 익명 볼륨이 남는다(1-C 끝 측정 스펙 2.1절)
+( APP=a DB=d CLIENT=c NET=n; unset CORE_DIR; docker() { echo "$*" >>"$T/dk"; }; cleanup )
+chk "cleanup 은 컨테이너를 -v 로 지운다(익명 볼륨 누수 방지)" "rm -fv a d c" "$(sed -n 1p "$T/dk")"
 rm -rf "$T"
 
 echo "measure: 통과 $pass / 실패 $fail"

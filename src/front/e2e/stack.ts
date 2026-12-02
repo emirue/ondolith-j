@@ -117,7 +117,7 @@ export const test = base.extend<{ stack: Stack; guard: Watch }>({
         await exited;
       }
       try {
-        docker("rm", "-f", name);
+        docker("rm", "-fv", name);
       } catch {
         // 이미 없음
       }

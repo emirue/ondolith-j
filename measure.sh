@@ -259,8 +259,9 @@ HTTPD=httpd:2.4-alpine@sha256:32bd0639bcc4917ef1fd9363a1d9dd2dd9c498565118b062a1
 JDK_IMAGE=eclipse-temurin:25-jdk@sha256:ce2ef9d2d67a68de5e196d4de9d743327c44a10b57fe02ec39f572c652cacfd3  # M7 입력 사진 생성
 
 hf() { echo "하네스 실패: $*" >&2; exit 2; }
+# -v: postgres 이미지의 익명 볼륨(VOLUME /var/lib/postgresql)까지 지운다(스펙 2.1절)
 cleanup() {
-	docker rm -f "$APP" "$DB" "$CLIENT" >/dev/null 2>&1; docker network rm "$NET" >/dev/null 2>&1
+	docker rm -fv "$APP" "$DB" "$CLIENT" >/dev/null 2>&1; docker network rm "$NET" >/dev/null 2>&1
 	[ -n "${CORE_DIR:-}" ] && rm -rf "$CORE_DIR"
 	return 0
 }
