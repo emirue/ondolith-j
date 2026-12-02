@@ -35,14 +35,19 @@ import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
+
+import com.twelvemonkeys.imageio.stream.ByteArrayImageInputStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -420,6 +425,80 @@ class PhotoTest {
 		}
 	}
 
+	// ---- 띠 읽기(스펙 4.4.6)
+
+	/** 가로 2000 폭 그림에서 띠 하나가 대략 150 줄이 되는 {@code bandBytes}. */
+	static long bandBytes(int bytesPerPixel) {
+		return 2000L * bytesPerPixel * 150;
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "jpeg-srgb,3", "jpeg-icc,3", "jpeg-gray,1", "png,4", "png-interlaced,4", "png-16bit,8",
+			"png-palette,1" })
+	void 띠로_읽은_결과는_한_번에_읽은_결과와_화소가_같다(String kind, int bpp) throws IOException {
+		boolean jpeg = kind.startsWith("jpeg");
+		// 1537 줄 — 띠 경계가 줄여 읽은 줄 위에서 정수에 딱 맞지 않아야 걸침을 빼는 변이가 드러난다
+		byte[] in = stripes(kind, 2000, 1537);
+		Photo.Rendered banded = render(in, jpeg, 1, bandBytes(bpp));
+		Photo.Rendered whole = render(in, jpeg, 1, Long.MAX_VALUE);
+		assertThat(banded.bands()).as("띠 수").isGreaterThanOrEqualTo(4);
+		assertThat(whole.bands()).as("한 번에 읽기").isEqualTo(1);
+		assertThat(maxDiff(banded.image(), whole.image())).isLessThanOrEqualTo(1);
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = { 1, 2, 3, 4, 5, 6, 7, 8 })
+	void 방향_여덟_가지는_띠_둘_이상에서도_같다(int o) throws IOException {
+		BufferedImage big = new BufferedImage(2560, 1920, BufferedImage.TYPE_INT_RGB);
+		for (int y = 0; y < 1920; y++)
+			for (int x = 0; x < 2560; x++)
+				big.setRGB(x, y, quadrant(x * 64 / 2560, y * 32 / 1920).getRGB());
+		Photo.Rendered r = render(encode(big, "jpg"), true, o, 2_000_000);
+		assertThat(r.bands()).isGreaterThanOrEqualTo(4);
+		BufferedImage back = r.image();
+		assertThat(back.getWidth()).as("폭").isEqualTo(o >= 5 ? 1440 : 1920);
+		assertThat(back.getHeight()).as("높이").isEqualTo(o >= 5 ? 1920 : 1440);
+		int w = o >= 5 ? 32 : 64, h = o >= 5 ? 64 : 32;
+		int[][] corners = { { 4, 4 }, { back.getWidth() - 5, 4 }, { 4, back.getHeight() - 5 },
+				{ back.getWidth() - 5, back.getHeight() - 5 } };
+		int[][] small = { { 4, 4 }, { w - 5, 4 }, { 4, h - 5 }, { w - 5, h - 5 } };
+		for (int i = 0; i < 4; i++) {
+			int[] s = stored(o, small[i][0], small[i][1]);
+			assertClose(back.getRGB(corners[i][0], corners[i][1]), quadrant(s[0], s[1]), "방향 " + o + " 모서리 " + i);
+		}
+	}
+
+	@Test
+	void 띠_경계를_넘는_알파가_남는다() throws IOException {
+		BufferedImage img = new BufferedImage(2000, 1537, BufferedImage.TYPE_INT_ARGB);
+		for (int y = 0; y < 1537; y++)
+			for (int x = 0; x < 2000; x++)
+				img.setRGB(x, y, ((y * 37 + 20) % 255 + 1) << 24 | (y * 91 % 256) << 16 | (y * 53 % 256) << 8 | x % 256);
+		byte[] in = encode(img, "png");
+		Photo.Rendered banded = render(in, false, 1, bandBytes(4));
+		Photo.Rendered whole = render(in, false, 1, Long.MAX_VALUE);
+		assertThat(banded.bands()).isGreaterThanOrEqualTo(4);
+		assertThat(maxDiff(banded.image(), whole.image())).isLessThanOrEqualTo(1);
+		assertThat(banded.image().getRGB(700, 700) >>> 24).as("반투명이 남는다").isBetween(1, 254);
+	}
+
+	@Test
+	void bandRows_는_폭_화소당_바이트로_줄_수를_정한다() {
+		long four = 4L * 1024 * 1024;
+		assertThat(Photo.bandRows(2000, 1500, 3, 0, four)).isEqualTo(699);
+		assertThat(Photo.bandRows(2000, 100, 3, 0, four)).as("dh 로 막힌다").isEqualTo(100);
+		assertThat(Photo.bandRows(4_000_000, 10, 8, 0, four)).as("최소 1").isEqualTo(1);
+		assertThat(Photo.bandRows(1, 1921, 4, 0, four)).as("세로로 긴 그림은 한 띠").isEqualTo(1921);
+		assertThat(Photo.bandRows(2000, 1500, 3, 36_000_000, 1000)).as("계수 버퍼가 있으면 전체").isEqualTo(1500);
+	}
+
+	@Test
+	void 점진식은_한_띠로_읽는다() throws IOException {
+		byte[] in = progressive(2000, 1500);
+		assertThat(Photo.jpegScan(in).coefficients()).isPositive();
+		assertThat(render(in, true, 1, 1000).bands()).isEqualTo(1);
+	}
+
 	// ---- 도우미
 
 	static final class Seq implements LongSupplier {
@@ -437,6 +516,82 @@ class PhotoTest {
 			return values[Math.min(calls++, values.length - 1)];
 		}
 
+	}
+
+	/** 띠 시험의 읽기·그리기 호출 — 공개 {@code process} 가 하는 일(리더 열기)을 그대로 하고 띠 크기만 바꾼다. */
+	static Photo.Rendered render(byte[] in, boolean jpeg, int o, long bandBytes) throws IOException {
+		try (ImageInputStream iis = new ByteArrayImageInputStream(in)) {
+			ImageReader reader = ImageIO.getImageReaders(iis).next();
+			try {
+				reader.setInput(iis, false, true);
+				return Photo.render(reader, jpeg, o, jpeg ? Photo.jpegScan(in).coefficients() : 0, bandBytes);
+			}
+			finally {
+				reader.dispose();
+			}
+		}
+	}
+
+	/** 두 그림(같은 크기)의 알파 포함 채널별 최대 차이. */
+	static int maxDiff(BufferedImage a, BufferedImage b) {
+		assertThat(new int[] { a.getWidth(), a.getHeight() }).containsExactly(b.getWidth(), b.getHeight());
+		int max = 0;
+		for (int y = 0; y < a.getHeight(); y++)
+			for (int x = 0; x < a.getWidth(); x++) {
+				int p = a.getRGB(x, y), q = b.getRGB(x, y);
+				for (int sh = 0; sh < 32; sh += 8)
+					max = Math.max(max, Math.abs(((p >>> sh) & 255) - ((q >>> sh) & 255)));
+			}
+		return max;
+	}
+
+	/** 줄마다 색이 확 다른 w×h 그림 — 띠 경계에서 이웃 줄이 빠지면 채널 차가 1 을 넘는다. */
+	static byte[] stripes(String kind, int w, int h) throws IOException {
+		ColorSpace srgb = ColorSpace.getInstance(ColorSpace.CS_sRGB);
+		BufferedImage img = switch (kind) {
+			case "jpeg-gray" -> new BufferedImage(w, h, BufferedImage.TYPE_BYTE_GRAY);
+			case "jpeg-icc" -> {
+				ComponentColorModel cm = new ComponentColorModel(
+						new ICC_ColorSpace(ICC_Profile.getInstance(ColorSpace.CS_LINEAR_RGB)), false, false,
+						Transparency.OPAQUE, DataBuffer.TYPE_BYTE);
+				yield new BufferedImage(cm, cm.createCompatibleWritableRaster(w, h), false, null);
+			}
+			case "png-16bit" -> {
+				ComponentColorModel cm = new ComponentColorModel(srgb, true, false, Transparency.TRANSLUCENT,
+						DataBuffer.TYPE_USHORT);
+				yield new BufferedImage(cm, cm.createCompatibleWritableRaster(w, h), false, null);
+			}
+			case "png-palette" -> new BufferedImage(w, h, BufferedImage.TYPE_BYTE_INDEXED);
+			case "png", "png-interlaced" -> new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+			default -> new BufferedImage(w, h, BufferedImage.TYPE_3BYTE_BGR);
+		};
+		WritableRaster r = img.getRaster();
+		int bands = r.getNumBands(), max = r.getSampleModel().getSampleSize(0) == 16 ? 65535 : 255;
+		int[] px = new int[bands];
+		for (int y = 0; y < h; y++)
+			for (int x = 0; x < w; x++) {
+				for (int c = 0; c < bands; c++)
+					px[c] = ((y * (37 + 54 * c) + x / 8) % 256) * max / 255;
+				if (kind.equals("png") || kind.equals("png-interlaced") || kind.equals("png-16bit"))
+					px[bands - 1] = max; // 알파 불투명(알파 시험은 따로)
+				if (kind.equals("png-palette"))
+					px[0] = (y * 7 + x / 8) % 216;
+				r.setPixel(x, y, px);
+			}
+		if (!kind.equals("png-interlaced"))
+			return encode(img, kind.startsWith("jpeg") ? "jpg" : "png");
+		ImageWriter wr = ImageIO.getImageWritersByFormatName("png").next();
+		ByteArrayOutputStream bo = new ByteArrayOutputStream();
+		try (ImageOutputStream o = ImageIO.createImageOutputStream(bo)) {
+			ImageWriteParam p = wr.getDefaultWriteParam();
+			p.setProgressiveMode(ImageWriteParam.MODE_DEFAULT);
+			wr.setOutput(o);
+			wr.write(null, new IIOImage(img, null, null), p);
+		}
+		finally {
+			wr.dispose();
+		}
+		return bo.toByteArray();
 	}
 
 	static Photo.Bad bad(Photo.Reason r) {

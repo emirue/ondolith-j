@@ -2,6 +2,7 @@ package dev.ondolithj.shared;
 
 import java.awt.AlphaComposite;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
@@ -42,7 +43,7 @@ import org.slf4j.LoggerFactory;
  * ponytail: 점 샘플링(축소 샘플링) 뒤 이중선형이라 잔무늬가 생길 수 있다 — 화질이 모자라면 띠 단위 면적 평균으로(결정 4.2).
  * <p>
  * ponytail: 처리 시간 상한이 없다(화소 상한과 한 번에 하나가 일의 양을 묶는다) — 오래 걸리는 입력이 보이면 감시 스레드에서
- * {@link ImageReader#abort()}.
+ * {@link ImageReader#abort()}. 띠 읽기의 최악은 16비트 PNG 3839×3839(탐침 4.3–4.7초, 컨테이너 추정 9~14초).
  */
 public final class Photo {
 
@@ -108,7 +109,7 @@ public final class Photo {
 				return bad(Reason.MISMATCH);
 			boolean jpeg = mime.equals("image/jpeg");
 			// 메타데이터 무시 — PNG zTXt·iCCP 를 펼치지 않는다
-			reader.setInput(iis, true, true);
+			reader.setInput(iis, false, true);
 			int w = reader.getWidth(0), h = reader.getHeight(0);
 			if ((long) w * h > MAX_PIXELS)
 				return bad(Reason.PIXELS);
@@ -116,16 +117,10 @@ public final class Photo {
 			if (jpeg && (scan.scans() < 0 || scan.scans() > MAX_SCANS))
 				return bad(Reason.UNREADABLE);
 
-			int s = Math.max(1, Math.max(w, h) / LONG_EDGE);
-			int dw = Math.ceilDiv(w, s), dh = Math.ceilDiv(h, s);
-			double k = Math.min(1.0, (double) LONG_EDGE / Math.max(dw, dh));
-			int rw = Math.max(1, (int) Math.round(dw * k)), rh = Math.max(1, (int) Math.round(dh * k));
+			Geo g = geo(reader, w, h);
+			int dw = g.dw(), dh = g.dh(), bpp = g.bpp();
+			int rw = g.rw(), rh = g.rh();
 
-			ImageTypeSpecifier type = reader.getImageTypes(0).next();
-			int bits = 0;
-			for (int i = 0; i < type.getNumBands(); i++)
-				bits += type.getBitsPerBand(i);
-			int bpp = Math.max(1, Math.ceilDiv(bits, 8));
 			// 디코더가 원본 크기로 잡는 것: JPEG 는 계수 버퍼(힙 밖), PNG 는 JDK 리더 decodePass 의 원본 폭 줄 셋(curr·prior·1줄
 			// 래스터 — 최종 검토 m-3)
 			long need = need((long) dw * dh, bpp, (long) rw * rh, jpeg ? jpegCopies(reader) : 1,
@@ -138,24 +133,8 @@ public final class Photo {
 					return new Bad(Reason.MEMORY, need, before, after);
 			}
 
-			ImageReadParam param = reader.getDefaultReadParam();
-			param.setSourceSubsampling(s, s, 0, 0);
-			BufferedImage src = reader.read(0, param);
-			int o = jpeg ? orientation(in) : 1;
-			BufferedImage dst = new BufferedImage(o >= 5 ? rh : rw, o >= 5 ? rw : rh,
-					jpeg ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB);
-			AffineTransform t = orient(o, rw, rh);
-			t.scale((double) rw / src.getWidth(), (double) rh / src.getHeight());
-			Graphics2D g = dst.createGraphics();
-			try {
-				g.setComposite(AlphaComposite.Src);
-				g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-				g.drawImage(src, t, null);
-			}
-			finally {
-				g.dispose();
-			}
-			src = null; // 인코딩 동안 펼친 그림을 거둘 수 있게
+			BufferedImage dst = render(reader, jpeg, jpeg ? orientation(in) : 1, jpeg ? scan.coefficients() : 0,
+					BAND_BYTES).image();
 			write(dst, jpeg, out);
 			return new Ok(mime, dst.getWidth(), dst.getHeight(), Files.size(out));
 		}
@@ -170,6 +149,75 @@ public final class Photo {
 			if (reader != null)
 				reader.dispose();
 		}
+	}
+
+	/** 띠 한 벌(화소당 바이트 × 폭 × 줄). */
+	static final long BAND_BYTES = 4L * 1024 * 1024;
+
+	/** 읽기·그리기 결과와 읽은 띠 수(시험이 띠가 켜졌음을 본다). */
+	record Rendered(BufferedImage image, int bands) {
+	}
+
+	/** 축소 샘플링 {@code s}, 줄여 읽은 크기, 결과 크기, 화소당 바이트. */
+	private record Geo(int s, int dw, int dh, int rw, int rh, int bpp) {
+	}
+
+	private static Geo geo(ImageReader reader, int w, int h) throws IOException {
+		int s = Math.max(1, Math.max(w, h) / LONG_EDGE);
+		int dw = Math.ceilDiv(w, s), dh = Math.ceilDiv(h, s);
+		double k = Math.min(1.0, (double) LONG_EDGE / Math.max(dw, dh));
+		ImageTypeSpecifier type = reader.getImageTypes(0).next();
+		int bits = 0;
+		for (int i = 0; i < type.getNumBands(); i++)
+			bits += type.getBitsPerBand(i);
+		return new Geo(s, dw, dh, Math.max(1, (int) Math.round(dw * k)), Math.max(1, (int) Math.round(dh * k)),
+				Math.max(1, Math.ceilDiv(bits, 8)));
+	}
+
+	/** 줄여 읽은 영역 기준 띠 줄 수(1..dh). 계수 버퍼가 있는 JPEG 는 한 띠. */
+	static int bandRows(int dw, int dh, int bytesPerPixel, long coefficients, long bandBytes) {
+		return coefficients > 0 ? dh : (int) Math.clamp(bandBytes / ((long) dw * bytesPerPixel), 1, dh);
+	}
+
+	/**
+	 * 줄여 읽은 그림을 띠로 읽어 결과 한 벌(처음부터 최종 방향의 크기)에 누적한다(스펙 4.4.1). 방향은 띠마다 변환과 클립으로 넣는다.
+	 */
+	static Rendered render(ImageReader reader, boolean jpeg, int o, long coefficients, long bandBytes)
+			throws IOException {
+		int w = reader.getWidth(0), h = reader.getHeight(0);
+		Geo g = geo(reader, w, h);
+		int s = g.s(), dh = g.dh(), rw = g.rw(), rh = g.rh();
+		BufferedImage dst = new BufferedImage(o >= 5 ? rh : rw, o >= 5 ? rw : rh,
+				jpeg ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB);
+		double fy = (double) dh / rh;
+		int rowsPer = Math.max(1, (int) Math.round(bandRows(g.dw(), dh, g.bpp(), coefficients, bandBytes) / fy));
+		AffineTransform base = orient(o, rw, rh);
+		ImageReadParam param = reader.getDefaultReadParam();
+		param.setSourceSubsampling(s, s, 0, 0);
+		int bands = 0;
+		Graphics2D g2 = dst.createGraphics();
+		try {
+			g2.setComposite(AlphaComposite.Src);
+			g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+			for (int r0 = 0; r0 < rh; r0 += rowsPer) {
+				int r1 = Math.min(rh, r0 + rowsPer);
+				// 이중선형이 이웃 한 줄을 쓰므로 위아래로 한 줄씩 걸쳐 읽는다 — 안 걸치면 띠 경계에 줄무늬가 생긴다
+				int a = Math.max(0, (int) Math.floor((r0 + 0.5) * fy - 0.5));
+				int b = Math.min(dh - 1, (int) Math.floor((r1 - 0.5) * fy - 0.5) + 1);
+				param.setSourceRegion(new Rectangle(0, a * s, w, (b - a) * s + 1));
+				BufferedImage band = reader.read(0, param);
+				AffineTransform t = new AffineTransform(base);
+				t.scale((double) rw / band.getWidth(), (double) rh / dh);
+				t.translate(0, a);
+				g2.setClip(base.createTransformedShape(new Rectangle(0, r0, rw, r1 - r0)));
+				g2.drawImage(band, t, null);
+				bands++;
+			}
+		}
+		finally {
+			g2.dispose();
+		}
+		return new Rendered(dst, bands);
 	}
 
 	/**
