@@ -113,6 +113,8 @@ Task 1~4 가 스펙 0절 ①~⑥ 이다. **멈춤 규칙은 둘이다.**
 
 Task 5 이후는 관문 통과(Task 4 의 「통과」)를 전제로 한다.
 
+**2026-12-02: Task 4 가 갈래 2(FAIL 「7.2」)로 멈췄고 사용자가 줄 단위(띠) 읽기로 정했다(결정 7.2). Task 12~15(이 파일 끝)를 Task 5 앞에 한다 — 번호만 뒤에 붙였을 뿐 순서는 4 → 12 → 13 → 14 → 15 → 5 다. Task 15(관문 재판정)의 통과가 새 관문이다.**
+
 ### Task 1: ICC 탐침과 처리 `Photo` (스펙 1·4절, 13.1) — 관문 ①②③
 
 **Files:**
@@ -739,3 +741,133 @@ Task 5 이후는 관문 통과(Task 4 의 「통과」)를 전제로 한다.
 | 14절 D86 | 결정 문서 D86 표 | 11 |
 | Review Focus 1·2 | `회색_JPEG_와_팔레트_PNG_도_다시_인코딩된다`, `길쭉한_사진은_짧은_변이_1_이상이다` | 1 |
 | Review Focus 3·4·5 | `같은_파일을_다시_골라도_다시_올린다`, `올리는_중에는_다시_눌러도_요청이_하나`, `네트워크_실패면_알림이_뜨고_단추가_다시_풀린다` | 8 |
+
+---
+
+## 줄 단위(띠) 읽기 — 사용자 결정 7.2 (2026-12-02): Task 12~15
+
+**순서: Task 4 → 12 → 13 → 14 → 15 → 5 → … → 10 → 11.** 번호는 뒤에 붙였을 뿐이다. Task 15 가 통과해야 Task 5 로 간다(「관문」 절의 갈래 1). Task 10(마지막 jar)은 이 네 Task 가 바꾼 `Photo` 를 잰다 — 관문 숫자(Task 4)·Task 15 숫자와 나란히 적는다.
+
+- **설계는 스펙 4.4**(근거 숫자: `docs/decisions.md` 「조사 결과 — 줄 단위(띠) 읽기가 되는가」). 이 절은 순서·시험·명령만 적고 식과 코드 꼴은 스펙을 가리킨다.
+- **Global Constraints 와의 관계.** 「판정을 초록으로 만들려고 바꾸지 않는 것」 가운데 **메모리 검사식의 펼친 크기·결과 두 벌 항**이 이번에 바뀐다 — 7.2 의 결정(띠 읽기)이 곧 그 항을 바꾸는 것이라 이 Task 들이 한다(스펙 4.4.3). 여유 5분의 4·8 MiB·가용량 식·검사 순서·축소 샘플링 `floor`·JVM 옵션·컨테이너 메모리·swap(900 MiB)·`M7` 사진 목록·`photo_judge` 는 **그대로다**. 결과는 늘 「긴 변 1920(원본이 더 작으면 원본) 아니면 422」다(1920 미만 저장 금지 그대로).
+- 만들지 않는 것: 새 의존성, 새 상한(시간), 점진식의 띠 읽기, 인터페이스·설정. 쓰는 곳이 하나인 것은 함수로 빼지 않는다(시험 이음매 둘만 예외 — Task 12).
+- 이 구현에서 `Photo.java` 밖을 바꾸지 않는다(`MediaUploadController`·처리기는 `Photo.process` 의 공개 서명이 그대로라 그대로다).
+
+### Task 12: 띠 읽기·그리기 — 결과 한 벌에 누적, 방향 포함 (스펙 4.4.1·4.4.2, 13.1) — 7.2 ①
+
+**이 Task 는 메모리 검사식을 건드리지 않는다**(Task 13). 읽는 방식만 바꾸므로 기존 `PhotoTest` 가 모두 그대로 통과해야 한다 — 사전 검사는 이전 식이라 더 보수적이다.
+
+**Files:**
+- Modify: `src/back/src/main/java/dev/ondolithj/shared/Photo.java`, `src/back/src/test/java/dev/ondolithj/shared/PhotoTest.java`
+- 스크래치(커밋하지 않음): 조사에 쓴 탐침이 필요하면 세션 스크래치 아래 새 폴더(코드는 스펙 4.4.1 이 전부다)
+
+**Interfaces:**
+- Produces(`Photo.java`)
+  - `static final long BAND_BYTES = 4L * 1024 * 1024`
+  - `static int bandRows(int dw, int dh, int bytesPerPixel, long coefficients, long bandBytes)` — 스펙 4.4.2 의 식 그대로(`coefficients > 0` 이면 `dh`, 아니면 `clamp(bandBytes / (dw × bytesPerPixel), 1, dh)`)
+  - **시험 이음매(둘뿐)**: 띠 수를 시험이 보고 메모리 그림을 인코딩 잡음 없이 맞대려고 읽기·그리기를 `static Rendered render(…, long bandBytes)` 로 뺀다. `record Rendered(BufferedImage image, int bands)`. 인자는 구현이 정하되 `process` 가 이미 가진 값(리더·`jpeg`·방향·계수 버퍼)을 넘긴다. 공개 `process(in, declared, available, out)` 의 서명·동작은 그대로이고 `render(…, BAND_BYTES)` 를 부른다.
+  - `reader.setInput(iis, false, true)`(스펙 4.4 의 대체 표 첫 줄)
+- Consumes: Task 1 의 `process`·`orient`·`orientation`·`jpegScan`·`write`·시험 도우미(`jpeg`·`iccJpeg`·`progressive`·`withExif`·`encode`·`read`·`quadrants` 계열)
+
+- [ ] **Step 1: 실패하는 시험**(`PhotoTest`, 스펙 4.4.6 의 새 시험 1~5)
+  - 도우미: 위아래로 줄마다 색이 확 다른 줄무늬 그림(띠 경계에서 이웃 줄이 빠지면 채널 차가 1 을 넘게 — 매끈한 그림은 변이를 못 잡는다), 두 그림의 최대 채널 차를 재는 `maxDiff(a, b)`, 화소 메모리 그림을 만드는 입력 만들기(`BufferedImage` → `encode`).
+  - `띠로_읽은_결과는_한_번에_읽은_결과와_화소가_같다`(매개변수: JPEG sRGB·비 sRGB ICC·회색, PNG 일반·인터레이스·16비트·팔레트 — 입력은 2000×1500 안팎, `bandBytes` 는 띠 4개 이상이 되게)
+    - `Photo.render(…, 작은 bandBytes)` 와 `Photo.render(…, Long.MAX_VALUE)` 의 `image` 를 맞대 `maxDiff ≤ 1`, **그리고 작은 쪽 `bands ≥ 4`, 큰 쪽 `bands == 1`**(띠가 실제로 켜졌음 — 이것이 없으면 두 쪽이 같은 코드라 늘 통과한다).
+  - `방향_여덟_가지는_띠_둘_이상에서도_같다`(1~8): 2560×1920 네 사분면 그림(`s=1`)에 `withExif`, 띠 4개 이상으로 모서리 색·폭·높이를 기존 `방향_여덟_가지가…` 와 같은 기준으로 본다(`bands ≥ 4` 도 단언).
+  - `띠_경계를_넘는_알파가_남는다`: PNG ARGB 에 띠 경계를 가로지르는 반투명 가로줄 → 띠 하나로 읽은 결과와 같다(`maxDiff ≤ 1`, 알파 채널 포함).
+  - `bandRows_는_폭_화소당_바이트로_줄_수를_정한다`: `(2000, 1500, 3, 0, 4 MiB) = 699`, `dh` 보다 크면 `dh`, 최소 1, `(1, 1921, 4, 0, 4 MiB) = 1921`(세로로 긴 그림이 한 띠), `coefficients > 0` 이면 `dh`.
+  - `점진식은_한_띠로_읽는다`: 점진식 JPEG 에 아주 작은 `bandBytes` 를 주어도 `bands == 1`(Red 의 이유: 계수 버퍼를 한 띠로 두지 않으면 띠 수 배의 시간 — 스펙 4.4.4).
+- [ ] **Step 2: Red** — `cd src/back && nice -n 19 mise x -- ./mvnw -q -B test -Dtest=PhotoTest`
+  - 먼저 컴파일 실패(`render`·`bandRows`·`Rendered` 없음)를 본다.
+  - 그다음 **껍데기**로 돌린다: `render` 가 지금 코드 그대로(한 번 읽기, `bands = 1`)를 돌려주게만 한다. Expected: 실패는 `bands ≥ 4` 단언을 가진 시험들(`띠로_읽은_결과는…` 일곱, `방향_여덟_가지는_띠_둘_이상에서도_같다` 여덟, `띠_경계를_넘는_알파가_남는다`)과 `bandRows` 시험이고, `점진식은_한_띠로_읽는다` 는 통과한다(껍데기도 한 띠). 화소 맞대기는 두 쪽이 같은 코드라 통과한다 — **그래서 `bands` 단언이 Red 의 이유다.**
+- [ ] **Step 3: 구현** — 스펙 4.4.1·4.4.2 그대로.
+  - 결과 그림을 처음부터 최종 방향의 크기로 만들고, `rowsPer`·`a`·`b`·`setSourceRegion`·변환(`orient ∘ scale ∘ translate`)·클립·`drawImage` 를 띠마다 한다.
+  - 지금의 「`reader.read` 한 번 → `drawImage` 한 번」을 이 반복으로 바꾼다. `process` 의 사전 검사는 **손대지 않는다**(Task 13).
+  - `ponytail:` 주석: 클래스 머리의 「처리 시간 상한이 없다」 줄에 「띠 읽기의 최악은 16비트 PNG 3839×3839(탐침 4.3–4.7초, 컨테이너 추정 9~14초)」를 더한다. 점 샘플링 주석은 그대로다.
+- [ ] **Step 4: Green + 변이 Red**
+  - `-Dtest=PhotoTest` Expected: exit 0, 실패·오류·skip 0. 시험 수는 `src/back/target/surefire-reports/*PhotoTest.txt` 의 `Tests run:` 줄로 적는다(이 Task 전 36건에 새 시험만큼 더한 값).
+  - 변이를 하나씩 걸고 되돌린다. 각각 Red 를 본다(스펙 4.4.6-7).
+    - `a`·`b` 의 걸침(`+ 1`·`- 0.5` 항)을 뺀다 → 줄무늬 시험이 실패한다.
+    - `setClip` 을 뺀다 → 줄무늬·알파 시험이 실패한다.
+    - `translate(0, a)` 를 뺀다 → 줄무늬·방향 시험이 실패한다.
+    - `coefficients > 0` 분기를 뺀다 → `점진식은_한_띠로_읽는다` 가 실패한다.
+    - **`setSourceRegion` 을 빼고 전체를 읽는 변이는 화소가 달라지니 위 시험이 잡는다. 「전체를 읽은 뒤 띠만 그리는」 변이(화소는 같고 메모리만 같다)는 여기서 잡히지 않는다 — Task 14 의 힙 시험과 Task 15 만 잡는다.** 이 사실을 보고에 적는다.
+- [ ] **Step 5: 커밋** `사진 12: 띠 읽기 — 결과 한 벌에 띠를 누적(EXIF 방향 포함), 시험 이음매 render·bandRows`
+
+### Task 13: 필요량 식을 새 모델로 (스펙 4.4.3, 13.1) — 7.2 ②
+
+**Files:**
+- Modify: `src/back/src/main/java/dev/ondolithj/shared/Photo.java`, `src/back/src/test/java/dev/ondolithj/shared/PhotoTest.java`
+
+**Interfaces:**
+- Produces: `static long need(long bandBytes, int copies, long resultPixels, long decoder)` = `bandBytes × copies + resultPixels × 4 + decoder + SLACK`(스펙 4.4.3). **지금의 5인자 `need(decodedPixels, bytesPerPixel, resultPixels, decodedCopies, decoder)` 는 없앤다.**
+- `process` 의 사전 검사가 `bandBytes = (long) dw × bandRows(…) × bpp`(점진식은 `rows = dh`)로 새 `need` 를 부른다. 검사식 `need * 5 > before * 4`·gc 뒤 다시 재기·`Bad(MEMORY, need, before, after)` 는 그대로다. `jpegCopies`·`jpegScan`·PNG `3 × w × bpp` 도 그대로다.
+
+- [ ] **Step 1: 기대값이 바뀌는 기존 시험을 새 식으로 다시 쓴다**(Red 를 보려면 구현 전에). **단언을 느슨하게 하지 않는다 — 기대값을 `Photo.need(띠 바이트, 벌 수, 결과 화소, 디코더)` 로 다시 계산한다.**
+  - `필요량은_펼칠_화소_화소당_바이트_벌_수_결과_두_벌_여유_8MiB` → `필요량은_띠_벌_수_결과_한_벌_디코더_여유_8MiB`: `need(B, c, R, D) = B×c + R×4 + D + 8_388_608`, 스펙 4.4.3 표의 한 줄(JPEG 4000×3000 sRGB: 띠 699줄 → `23,641,808`)을 상수로 못 박는다.
+  - `경계는_필요량의_5_4_배면_통과_1_작으면_거부`: 2000×1500 JPEG(`s=1`, 띠 699줄 × 2000 × 3 바이트)의 새 `need` 로 경계.
+  - `두_값이_모두_모자라면_MEMORY_공급자_두_번_숫자를_싣는다`·`점진식_JPEG_는_원본_계수_버퍼를_필요량에_더한다`(한 띠 = `dw × dh × bpp` + 계수)·`_16비트_RGBA_PNG_는_화소당_8바이트로_센다`·`아주_넓은_PNG_는_원본_줄_버퍼를_세어_디코드_전에_MEMORY`(`3 × 4,000,000 × 8` 그대로)·`비_sRGB_ICC_JPEG_의_필요량은_펼친_크기를_두_번_센다`(→ `띠_바이트를_두_번_센다`)
+  - 새 시험 `관문의_필수_넷은_gc_뒤_가용량_55MB_로_통과한다`: 4000×3000 sRGB·ICC, 3264×2448, 2560×1920 JPEG 입력(작은 줄무늬 말고 실제 크기, 시험이 만든다)에 `available = 55_500_000`(관문 `icc` 의 gc 뒤 가용량 55.5 MB)을 주어 `Ok` 가 나오고, 같은 입력에 `need × 5 / 4 − 1` 을 주면 `MEMORY`(경계). 관문의 두 422 가 풀렸다는 것을 시험이 못 박는다.
+- [ ] **Step 2: Red** — `-Dtest=PhotoTest`
+  - 새 `need`(4인자)가 없어 컴파일 실패를 본다 → 새 `need` 를 **추가만** 하고(지금 `process` 는 옛 식을 그대로 부른다) 다시 돌린다. Expected: 실패는 위에서 다시 쓴 시험 일곱과 `관문의_필수_넷…`(옛 식이라 `MEMORY`) — 기대한 숫자 불일치·`MEMORY` 다. 다른 시험이 실패하면 멈추고 원인을 본다.
+- [ ] **Step 3: 구현** — `process` 가 새 `need` 를 부르게 하고 옛 5인자 `need` 를 지운다. `Photo` 머리·`need` 의 javadoc 를 새 식으로 고친다. 스펙 4.3 의 「결과 두 벌」 문장이 코드에 남아 있지 않은지 `grep -n "두 벌\|× 2\|\* 8" src/back/src/main/java/dev/ondolithj/shared/Photo.java` 로 본다.
+- [ ] **Step 4: Green** — `-Dtest=PhotoTest` Expected: exit 0, 실패·오류·skip 0(시험 수는 surefire 보고서의 `Tests run:` 줄). 이어서 `-Dtest=MediaApiTest`(Task 2 에서 만들었다면)도 돌려 통과를 확인한다 — `process` 서명이 그대로라 영향이 없어야 한다.
+- [ ] **Step 5: 변이 Red**(하나씩) — 결과를 `× 8` 로 되돌린다 → `필요량은_…`·`관문의_필수_넷…` 이 실패한다. 벌 수를 1 로 고정한다 → ICC 시험이 실패한다. 점진식의 계수 항을 뺀다 → 점진식 시험이 실패한다. 띠 바이트 대신 펼친 전체를 센다 → `필요량은_…`·`관문의_필수_넷…` 이 실패한다.
+- [ ] **Step 6: 커밋** `사진 13: 필요량 식을 띠 + 결과 한 벌로(스펙 4.4.3), 필수 넷 통과 시험`
+
+### Task 14: 작은 힙 시험 — 띠 읽기가 힙에서 이득임을 못 박기 (스펙 4.4.6-6) — 7.2 ③
+
+단위 시험이 못 잡는 변이(「전체를 읽은 뒤 띠만 그리는」)를 잡는 유일한 시험이다. 자식 JVM 이라 느리다(수 초) — 시험 하나만 둔다.
+
+**Files:**
+- Create: `src/back/src/test/java/dev/ondolithj/shared/PhotoHeapTest.java`, `src/back/src/test/java/dev/ondolithj/shared/PhotoHeapChild.java`
+
+**Interfaces:**
+- `PhotoHeapChild`(시험 폴더의 `main` 클래스): 인자 `<입력 파일> <출력 파일> <붙잡을 바이트>`. 배열을 만들어 만지고(JIT 가 지우지 못하게 끝에서 읽는다), 입력을 읽어 `Photo.process(in, declared, () -> 1L << 40, out)` 를 부르고 `OK <폭> <높이>`·`FAIL <Reason 이름>`·`OOM` 중 하나를 stdout 에 한 줄로 쓴다. **힙이 모자라면 디코더가 `OutOfMemoryError` 를 `IIOException` 으로 감싸고 `Photo.process` 가 `UNREADABLE` 로 돌리므로**(탐침: 「Unable to allocate destination image, out of memory」·「Caught exception during read」) 실패는 `FAIL UNREADABLE` 로 오는 것이 보통이고 `OOM` 은 `Error` 가 그대로 나올 때다(잡는다 — 자식이라 시험 도구일 뿐이다). 가용량 공급자는 사전 검사를 우회한다(`1L << 40`; `Long.MAX_VALUE` 는 `× 4` 가 넘쳐 쓰지 않는다).
+- `PhotoHeapTest`: 입력을 시험이 만들어 임시 폴더에 쓰고 `ProcessBuilder(<java.home>/bin/java, "-Xmx64m", "-Xms8m", "-XX:+UseSerialGC", "-cp", System.getProperty("java.class.path"), PhotoHeapChild, …)` 로 띄워 stdout 을 읽는다(시한 60초). 입력과 기대: 3264×2448 비 sRGB ICC(EXIF 방향 6), 3264×2448 sRGB, 4000×3000 비 sRGB ICC, 3839×3839 RGBA PNG — 모두 `OK`(방향 6 은 1440×1920, 나머지는 긴 변 1920). 붙잡는 양은 `28_747_237`(관문 진단의 유휴 Full GC 뒤 힙 `H`).
+
+- [ ] **Step 1: 시험을 쓴다.** 힙 숫자는 탐침(맥 JDK 25)에서 `-Xmx64m` 가 `maxMemory` 64.9 MB 였고 지금 방식이 앞 셋을 죽였으며(`OutOfMemoryError`·`IIOException`), 띠는 `-Xmx56m` 에서도 `p8mi`·3839² PNG 를 처리했다 — 이 값을 출발점으로 쓰되 **구현 때 이 머신에서 먼저 맞춘다**(Linux 는 `maxMemory` 가 몇 MB 작다). 기대를 느슨하게 하려고 `-Xmx` 를 키우지 않는다 — `-Xmx64m` 에서 지금 방식(`BAND_BYTES = Long.MAX_VALUE`)이 실패하는 것이 시험의 존재 이유다.
+- [ ] **Step 2: Red** — `BAND_BYTES` 를 `Long.MAX_VALUE` 로 바꾼다(한 띠 = 지금 방식과 같은 메모리). `cd src/back && nice -n 19 mise x -- ./mvnw -q -B test -Dtest=PhotoHeapTest` Expected: 실패 — 자식이 `OK` 가 아닌 줄(`FAIL UNREADABLE` 또는 `OOM`)을 출력(앞 셋 — 지금 방식이 `-Xmx64m` 에서 죽던 입력). **`FAIL UNREADABLE` 도 올바른 Red 다 — 시험을 고치지 않는다.** 시험을 고쳐야 하는 경우는 자식이 안 뜸·시한 초과·출력 없음뿐이다.
+  - **대조군(커밋하지 않는 수동 한 번)**: 같은 변이(`BAND_BYTES = Long.MAX_VALUE`)로 같은 입력을 `-Xmx256m` 에서 돌려 모두 `OK` 가 나오는 것을 본다 — 그래야 실패 원인이 입력이 아니라 힙임이 증명된다. 대조군 결과를 보고에 적는다.
+- [ ] **Step 3: Green** — `BAND_BYTES` 를 `4L * 1024 * 1024` 로 되돌린다. 같은 명령 Expected: exit 0, 네 입력 모두 `OK`. 실행 시간을 적는다.
+- [ ] **Step 4: 전체 `Photo` 시험** — `-Dtest='PhotoTest,PhotoHeapTest'` 통과(실패·오류·skip 0, 시험 수는 surefire 보고서). `nice -n 19 mise run test` 의 백엔드 몫이 느리면 이번 Task 는 이 두 클래스만 돌리고, 전체는 Task 11 에서 돌린다.
+- [ ] **Step 5: 이 시험이 Linux CI 에서 안정적인지는 모른다**는 사실과 `-Xmx` 를 맞춘 값을 결정 문서 메모(Task 11 몫)로 적어 둔다. 스크래치를 정리한다.
+- [ ] **Step 6: 커밋** `사진 14: 작은 힙 시험 PhotoHeapTest(자식 JVM -Xmx64m, 띠 읽기가 힙을 지킨다)`
+
+### Task 15: M7 다시 재기(관문 재판정) (스펙 4.4.7, 11.4·11.5) — 7.2 ④
+
+Task 4 와 같은 방법·같은 갈래다. 달라진 것은 코드(Task 12~14)뿐이다. **필수 넷이 `201` + 긴 변 1920 이면 새 관문 통과, Task 5 로 간다.**
+
+**Files:**
+- Create: `results/core-1c3-band/`, `results/core-1c3-band-gc/`(원본)
+- Modify: `docs/measure-lightsail.md`(「Phase 1-C3 코어 jar 사진 측정」 절에 「띠 읽기 뒤 관문 재판정」 소절), `docs/decisions.md`(7.2 절 끝에 결과 한 문단)
+
+- [ ] **Step 1: jar** — Task 14 커밋 트리에서 `cd src/back && nice -n 19 mise x -- ./mvnw -q -B -DskipTests package`. 커밋 해시를 적는다.
+- [ ] **Step 2: swap 확인** — 시작 때 Docker VM 의 SwapFree 를 본다. 1024 MiB 에 못 미치면 사용자 결정(2026-12-02)대로 `SWAP_MIB_OVERRIDE=900` 을 붙인다(그 값과 VM SwapFree 를 결과에 남긴다). 다른 컨테이너가 swap 을 쓰고 있어 달라질 수 있다.
+- [ ] **Step 3: 판정 3회**(각각 새 컨테이너, 하나씩) — `[SWAP_MIB_OVERRIDE=900] TARGET=core JAR="$PWD/src/back/target/ondolith-j-0.0.1-SNAPSHOT.jar" LABEL=core-1c3-band ./measure.sh M7 1`, 이어서 `2`·`3`. 앞 회차가 FAIL 이어도 세 회차를 다 돌린다.
+- [ ] **Step 4: 진단 1회** — `M7_DIAG=1 …(같은 환경) LABEL=core-1c3-band-gc ./measure.sh M7 1` → `./measure.sh clean`.
+- [ ] **Step 5: 읽기 — 관문 숫자(`docs/measure-lightsail.md` 「관문」)와 나란히**
+  - 회차마다 판정, 사진마다 상태·초·결과 크기, `memory.peak`·`memory.swap.peak`, OOM 건수, `OOMKilled`, health.
+  - 필수 넷의 상태(201·1920)와 초 — 탐침 환산(스펙 4.4.5: 흔한 사진은 지금의 1.0~1.7배, 컨테이너는 탐침의 2~3배)과 대조. 나머지 여섯(`big`·`w43j`·`w11j`·`w43p`·`w11p`·`w11p16`)과 `prog` 의 상태·초. 예상(계산, 판정 아님): `w43j`·`w11j`·`w43p`·`w11p`·`w11p16`·`big` 201, `prog` 422. **w11p16 의 초가 환산(9~14초)을 크게 넘으면 사용자에게 보고한다.**
+  - 거부가 남았다면 WARN 줄(필요량·gc 앞·뒤 가용량·최대 힙)을 적는다. **WARN 이 `사진 거부(읽기): …IIOException` 이면 디코더 안의 할당 실패일 수 있다 — 결함(갈래 3)이 아니라 메모리(갈래 2)로 다룬다**(`photo_judge` 가 422 를 모두 「7.2」로 묶으므로 WARN 사유로 가른다, 스펙 4.4.7). 진단의 Full GC 뒤 힙·멈춘 시간(`H`)도 관문과 대조한다.
+- [ ] **Step 6: 판정 — Task 4 Step 5 의 갈래 넷을 그대로 쓴다**
+  1. 세 회차 PASS(필수 넷 201·1920, 리더가 TwelveMonkeys, OOM 0, health 200) → 새 관문 통과. Task 5 로 간다.
+  2. 필수 사진이 또 422 이거나 OOMKilled·죽음 → **여기서 멈추고 주 세션에 보고한다(사용자 질문).** 숫자(WARN 줄·진단 `H`)와 어느 쪽이 났는지, 그리고 스펙 4.4.8 의 얇은 여유 위험이 현실이 된 것인지를 함께 적는다. 식의 `SLACK`·띠 크기를 판정을 초록으로 만들려고 고치지 않는다 — 그것은 사용자와 정한다.
+  3. 그 밖의 FAIL(500·빈 상태·긴 변이 1920 이 아닌 201 — 예: 띠 경계 줄무늬로 크기가 틀림) → 결함. 재현하는 실패 시험을 `PhotoTest` 에 먼저 쓰고(Red) 고치고 Task 12~14 의 해당 시험과 이 Task 를 다시 돌린다. 앞 원본은 지우고 그 사실을 적는다.
+  4. 하네스 실패(exit 2) → 하네스를 고치고(셸 시험이 닿는 곳이면 Red 먼저) 다시 돌린다.
+- [ ] **Step 7: 기록과 커밋**(갈래 1 일 때. 갈래 2 면 원본과 기록만 커밋하고 멈춘다)
+  - 원본을 눈으로 훑고 `bash scripts/check-public.sh $(git ls-files -o --exclude-standard results/)` 를 돌린다(출력 없음, exit 0).
+  - `docs/measure-lightsail.md` 「띠 읽기 뒤 관문 재판정」 소절: jar 커밋, 회차 표(판정·기동·앱 유휴·cgroup 최고·swap 허용·VM SwapFree), 사진 표(이름·상태·크기·초 — 세 회차 최소–최대, 관문 열과 나란히), 진단 `H`·멈춤 시간, 탐침 환산과의 대조, 판정.
+  - `docs/decisions.md` 7.2 절 끝에 결과 한 문단(7.2 가 어떻게 닫혔는지, 남은 사용자 몫: 점진식 4000×3000·극단 폭 PNG 가 422 로 남음).
+  - 커밋 `사진 15: 띠 읽기 뒤 M7 다시 재기 — 관문 재판정, 결과 원본과 측정 문서`
+
+### 스펙 4.4 대조표 (4.4 시험·측정 → Task)
+
+| 스펙 | 시험·확인 | Task |
+|---|---|---|
+| 4.4.1 띠 반복·방향·클립 | `띠로_읽은_결과는_한_번에_읽은_결과와_화소가_같다`, `방향_여덟_가지는_띠_둘_이상에서도_같다`, `띠_경계를_넘는_알파가_남는다` | 12 |
+| 4.4.2 띠 높이 `bandRows` | `bandRows_는_폭_화소당_바이트로_줄_수를_정한다`, `점진식은_한_띠로_읽는다` | 12 |
+| 4.4.3 필요량 | `필요량은_띠_벌_수_결과_한_벌_디코더_여유_8MiB`, 경계·MEMORY·점진식·16비트·넓은 PNG·ICC 벌 수, `관문의_필수_넷은_gc_뒤_가용량_55MB_로_통과한다` | 13 |
+| 4.4.6-6 힙 | `PhotoHeapTest` | 14 |
+| 4.4.7 측정 | `M7` 3회 + 진단 1회, 필수 넷 201·1920 | 15 |
+| 4.4.5 시간 | `M7` 사진별 초(w11p16 환산 9~14초와 대조) | 15 |
