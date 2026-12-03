@@ -1,0 +1,6 @@
+== S5 회차 2 [core-1c-pub-s] 대상 core: DB 512m/sb=256MB, 앱 512m(swap 0 MiB, VM SwapFree 656 MiB), JVM J1, 티어 1024MB, jar ondolith-j-0.0.1-SNAPSHOT.jar
+공개 시드 public-s (slug|글자수|본문바이트, menus|전체|뿌리|제목바이트합): measure-l|189986|320900 measure-m|19997|33921 measure-s|1963|3367 menus|100|10|990
+점검 /api/menus: 6591바이트 (하한 990 초과)
+점검 /api/pages/measure-s: 3439바이트 (하한 3030 초과)
+유휴 상태: true false | 앱 [224.5MiB / 512MiB] DB [56.95MiB / 512MiB]
+부하 뒤 상태: true false | OOM 0건 | cgroup 최고 [265.0]
