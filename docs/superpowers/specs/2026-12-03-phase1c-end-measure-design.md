@@ -244,3 +244,7 @@
 **확인한 것과 못 한 것**
 - 확인(이 작업에서 읽음): `judge`·`ab_ok` 의 `Non-2xx` 처리, `tests/measure.test.sh` 에 `judge` 수준 Non-2xx 단언이 없음, `RichText.forSave`·`clean`(고정점 반복, 상한 8), `editor.json` 의 편집기 꼴, `ApiErrors` 의 `Exception.class` 핸들러(`log.error`·500)와 Jackson `SNAKE_CASE` 설정, `postgres:18-alpine` 의 `Config.Volumes`, `dangling=true` 볼륨 913개, `rm -f` 두 자리의 줄 번호, 사진·메뉴·페이지 컨트롤러와 `V5`·`V7` 스키마, `LinkCheck` 패턴.
 - 확인 못 함(구현 때·Task 0 에서 확인): `DispatcherServlet` 이 `Error` 를 감싸 `Exception.class` 핸들러에 넘기는지(기억), VM `SwapFree` 913~928 MiB(보고받은 값), 시드 생성물의 실제 크기·요소 수·밀도, Jackson 응답 바이트와 `Document Length` 의 일치, `-v` 없는 `rm` 이 실제로 볼륨을 남기는 정도(E2E 전후 차이), E2E 한 번의 볼륨 약 19개(보고받은 값), Testcontainers 의 누수 여부, 요청 스레드 OOM 이 500 으로 나오는지, 생성기 코드가 컴파일되는지.
+
+## 실행 결과 요약(2026-12-03)
+
+계획한 33회 중 **S5 15회(Phase A 짝 6 + Phase B 공개 프로필 9)만 돌렸고 모두 PASS** 했다. **S6·S7 짝 12회와 공개 프로필 `l` 의 S6·S7 6회는 미실행**이다 — 그룹 시작 때 VM `SwapFree` 656 MiB 가 이전 결정의 900 MiB 허용에 못 미쳐 4절·결정 14 의 규칙대로 멈췄고, 사용자가 건너뛰기로 했다(사용자 결정). 그래서 1.2 절의 핵심 질문(S6·S7 의 `l` 동시 20건)은 답이 나오지 않았다. 그 밖의 결정은 계획대로 적용됐다(결정 8 의 `memory.swap.peak` 는 S5 에서 전부 0.0). 숫자와 한계는 `docs/measure-lightsail.md` 「Phase 1-C 끝 코어 jar 측정」, 결정·사용자 확인 목록은 `docs/decisions.md` 「1-C 끝 메모리 측정 결과」.
