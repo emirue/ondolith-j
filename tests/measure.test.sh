@@ -109,6 +109,31 @@ chk "대상 기본은 측정 앱" "0|/api/posts/1 /api/posts?page=3 /api/posts/5
 # 설치 모드도 /api/health 는 200 이라, 운영 모드에만 있는 /api/site 로 떴는지 본다
 chk "코어는 /api/site 로 기동 확인" "0|/api/site /api/site /api/health" "$(TARGET=core run target_paths)"
 chk "모르는 대상은 거부" "1|" "$(TARGET=x run target_paths)"
+# --- LOAD_PROFILE: 코어의 부하 칸만 공개 경로로(1-C 끝 측정 스펙 2절). 프로필이 없으면 위 기본 그대로
+chk "프로필 s" "0|/api/site /api/menus /api/pages/measure-s" "$(TARGET=core LOAD_PROFILE=public-s run target_paths)"
+chk "프로필 m" "0|/api/site /api/menus /api/pages/measure-m" "$(TARGET=core LOAD_PROFILE=public-m run target_paths)"
+chk "프로필 l" "0|/api/site /api/menus /api/pages/measure-l" "$(TARGET=core LOAD_PROFILE=public-l run target_paths)"
+chk "프로필 빈 값은 기존 경로" "0|/api/site /api/site /api/health" "$(TARGET=core LOAD_PROFILE= run target_paths)"
+chk "모르는 프로필은 거부" "1|" "$(TARGET=core LOAD_PROFILE=public-x run target_paths)"
+chk "측정 앱에 프로필은 거부" "1|" "$(TARGET=bench LOAD_PROFILE=public-s run target_paths)"
+chk "TARGET 미지정(측정 앱)에 프로필은 거부" "1|" "$(LOAD_PROFILE=public-s run target_paths)"
+chk "measure 는 프로필 오류를 docker 전에 하네스 실패로" "하네스 실패: TARGET·LOAD_PROFILE 조합이 틀리다 (TARGET=bench|core, LOAD_PROFILE 은 core 에서 public-s|public-m|public-l)" \
+	"$(export TARGET=bench LOAD_PROFILE=public-s JAR=/nonexistent/p.jar; docker() { echo "docker 호출됨" >&2; return 1; }; measure S6 1 2>&1 >/dev/null)"
+
+# --- size_gt <실제> <하한>: 부하 앞 점검의 응답 바이트 판정(하한만 본다 — 정확한 JSON 바이트 식은 쓰지 않는다)
+chk "하한보다 크면 성공"     "0" "$(run size_gt 13 12 | cut -d'|' -f1)"
+chk "하한과 같으면 실패"     "1" "$(run size_gt 12 12 | cut -d'|' -f1)"
+chk "하한보다 작으면 실패"   "1" "$(run size_gt 11 12 | cut -d'|' -f1)"
+chk "실제가 비숫자면 실패"   "1" "$(run size_gt 'abc' 5 | cut -d'|' -f1)"
+chk "실제가 빈 값이면 실패"  "1" "$(run size_gt '' 5 | cut -d'|' -f1)"
+chk "하한이 비숫자면 실패"   "1" "$(run size_gt 5 'x' | cut -d'|' -f1)"
+chk "하한이 빈 값이면 실패"  "1" "$(run size_gt 5 '' | cut -d'|' -f1)"
+
+# --- judge: 요청이 500(Non-2xx)으로 끝나면 처리량이 높아도 FAIL. OOM 이 로그 대신 500 으로 나오는 경우를 잡는다(스펙 1.4).
+# 이미 구현된 동작의 특성화 단언이라 Red 가 없다 — ab_ok 의 Non-2xx 조건을 지우는 변이로 깨져야 한다
+chk "목록이 Non-2xx 면 FAIL(OOM 로그 0·컨테이너 정상이어도)" "1|FAIL: ab 목록 실패" "$(run judge 'true false' 'true false' 0 "$NON2XX_AB" "$OK_AB")"
+chk "단건이 Non-2xx 면 FAIL" "1|FAIL: ab 단건 실패" "$(run judge 'true false' 'true false' 0 "$OK_AB" "$NON2XX_AB")"
+chk "둘 다 Non-2xx 면 사유 둘" "1|FAIL: ab 목록 실패, ab 단건 실패" "$(run judge 'true false' 'true false' 0 "$NON2XX_AB" "$NON2XX_AB")"
 CORE_CFG=$'db.url=jdbc:postgresql://bench-db:5432/m\ndb.user=m\ndb.password=m\nsite.url=http://measure.ondolith.test\ncookies.secure=false\nseal.key=KEY\nupload.dir=/tmp/uploads\nbackup.dir=/tmp/backups\ninstalled.at=2026-11-14T00:00:00Z'
 chk "코어 설정 파일" "0|$CORE_CFG" "$(run core_config bench-db KEY 2026-11-14T00:00:00Z)"
 
@@ -295,8 +320,38 @@ chk "summary 를 쓰는 두 곳 모두 swap 줄" "2" "$(grep -c 'echo "swap허�
 chk "summary 다섯째 줄" "swap허용(MiB)=1024 VMSwapFree시작(MiB)=1100" "$(sed -n 5p "$OUT/summary.txt")"
 chk "summary 첫 줄 그대로" "시나리오=S6 회차=1 판정=PASS" "$(sed -n 1p "$OUT/summary.txt")"
 chk "summary 넷째 줄 그대로" "처리량(req/s)=300.00 / 900.00 요청=목록 5000/0/0 단건 5000/0/0" "$(sed -n 4p "$OUT/summary.txt")"
-with=$(bash scripts/summarize.sh "$T/r"); sed 5d "$OUT/summary.txt" >"$T/s4" && mv "$T/s4" "$OUT/summary.txt"
+( SWAP_MIB=900 VM_SWAP_FREE=1100 SWAP_PEAK=74.3; OUT=$T/r/S6-1; finish S6 1 PASS 5.0 150.0 50.0 512 170.0 178.0 60.0 "300.00 / 900.00" "목록 5000/0/0 단건 5000/0/0" >/dev/null )
+chk "summary 여섯째 줄: swap 최고" "앱swap최고(MiB)=74.3" "$(sed -n 6p "$OUT/summary.txt")"
+chk "swap 최고가 있어도 다섯째 줄 그대로" "swap허용(MiB)=900 VMSwapFree시작(MiB)=1100" "$(sed -n 5p "$OUT/summary.txt")"
+( SWAP_MIB=1024 VM_SWAP_FREE=1100; unset SWAP_PEAK; finish S6 1 PASS 5.0 150.0 50.0 512 170.0 178.0 60.0 "300.00 / 900.00" "목록 5000/0/0 단건 5000/0/0" >/dev/null )
+chk "swap 최고를 못 읽으면 읽지 못함" "앱swap최고(MiB)=읽지 못함" "$(sed -n 6p "$OUT/summary.txt")"
+chk "measure 가 memory.swap.peak 를 읽는다" "1" "$(grep -c 'memory.swap.peak' measure.sh)"
+with=$(bash scripts/summarize.sh "$T/r"); sed '5,6d' "$OUT/summary.txt" >"$T/s4" && mv "$T/s4" "$OUT/summary.txt"
 chk "새 줄이 있어도 summarize 표가 같다" "$(bash scripts/summarize.sh "$T/r")" "$with"
+# --- cleanup: postgres 이미지는 VOLUME 을 선언한다 — -v 없이 지우면 익명 볼륨이 남는다(1-C 끝 측정 스펙 2.1절)
+( APP=a DB=d CLIENT=c NET=n; unset CORE_DIR; docker() { echo "$*" >>"$T/dk"; }; cleanup )
+chk "cleanup 은 컨테이너를 -v 로 지운다(익명 볼륨 누수 방지)" "rm -fv a d c" "$(sed -n 1p "$T/dk")"
+# --- seed_floors <시드 출력> <프로필>: 부하 앞 점검의 하한 "<목록 하한> <단건 하한>"(스펙 2절 — 목록=메뉴 제목 바이트 합, 단건=본문 바이트의 90%)
+SEED=$'measure-l|190000|450000\nmeasure-m|20000|45001\nmeasure-s|2000|4500\nmenus|100|10|3000'
+chk "s 프로필 하한" "0|3000 4050" "$(run seed_floors "$SEED" public-s)"
+chk "m 프로필 하한(내림)" "0|3000 40500" "$(run seed_floors "$SEED" public-m)"
+chk "l 프로필 하한" "0|3000 405000" "$(run seed_floors "$SEED" public-l)"
+chk "프로필에 맞는 줄이 없으면 실패" "1|" "$(run seed_floors $'menus|100|10|3000' public-s)"
+chk "menus 줄이 없으면 실패" "1|" "$(run seed_floors $'measure-s|2000|4500' public-s)"
+chk "숫자가 아니면 실패" "1|" "$(run seed_floors $'measure-s|2000|x\nmenus|100|10|3000' public-s)"
+chk "모르는 프로필은 실패" "1|" "$(run seed_floors "$SEED" public-x)"
+# --- preflight <경로> <하한>: 부하 앞 점검. docker 를 스텁으로 갈아 응답 바이트를 고정한다(wget 이 200 이 아니면 docker 가 실패한다)
+pf() { ( NET=n APP=a HTTPD=h PLATFORM=p OUT=$T/pf; mkdir -p "$OUT"; docker() { [ "$PF_BYTES" != FAIL ] && echo "$PF_BYTES"; }; preflight "$@" ) 2>&1; echo "exit=$?"; }
+chk "하한보다 크면 통과하고 실제 바이트를 run.log 에 남긴다" "점검 /api/menus: 500바이트 (하한 400 초과)
+exit=0" "$(PF_BYTES=500 pf /api/menus 400)"
+chk "run.log 에 점검 줄" "1" "$(grep -c '점검 /api/menus: 500바이트' "$T/pf/run.log")"
+chk "공백이 섞인 바이트도 읽는다" "1" "$(PF_BYTES='  500 ' pf /api/menus 400 | grep -c 'exit=0')"
+chk "하한과 같으면 하네스 실패(exit 2)" "하네스 실패: 부하 앞 점검: /api/pages/measure-s 응답 400바이트 (하한 400 초과여야 한다)
+exit=2" "$(PF_BYTES=400 pf /api/pages/measure-s 400)"
+chk "200 이 아니면 하네스 실패(exit 2)" "하네스 실패: 부하 앞 점검: /api/menus 이 200 이 아니다
+exit=2" "$(PF_BYTES=FAIL pf /api/menus 400)"
+chk "바이트가 비면 하네스 실패(exit 2)" "1" "$(PF_BYTES='' pf /api/menus 400 | grep -c 'exit=2')"
+chk "하한이 비면 하네스 실패(exit 2)" "1" "$(PF_BYTES=500 pf /api/menus '' | grep -c 'exit=2')"
 rm -rf "$T"
 
 echo "measure: 통과 $pass / 실패 $fail"
