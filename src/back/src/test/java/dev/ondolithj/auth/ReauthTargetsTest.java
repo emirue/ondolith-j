@@ -35,14 +35,17 @@ class ReauthTargetsTest {
 	/** 재인증 대상(D15 5.3-1 의 1-B2 행). */
 	static final Set<String> TARGETS = Set.of("POST /api/admin/users/{id}/deactivate", "POST /api/admin/users/{id}/activate",
 			"POST /api/admin/roles/{id}/permissions", "POST /api/admin/roles/{id}/permissions/revoke",
-			"POST /api/admin/users/{id}/roles", "POST /api/admin/users/{id}/roles/revoke");
+			"POST /api/admin/users/{id}/roles", "POST /api/admin/users/{id}/roles/revoke", "POST /api/admin/themes");
 
-	/** 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있다(1-C1 스펙 5절, 1-C4 스펙 5.4, 1-D 스펙 5.2, D15:544·545). */
+	/**
+	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
+	 * (1-C1 스펙 5절, 1-C4 스펙 5.4, 1-D 스펙 5.2, D15:544·545).
+	 */
 	static final Set<String> NOT_TARGETS = Set.of("POST /api/admin/settings", "POST /api/admin/reauth",
 			"POST /api/admin/users", "POST /api/admin/pages", "POST /api/admin/pages/{id}/publish",
 			"POST /api/admin/pages/{id}/unpublish", "POST /api/admin/pages/{id}", "POST /api/admin/pages/{id}/delete",
 			"POST /api/admin/pages/media", "POST /api/admin/menus", "POST /api/admin/menus/{id}", "POST /api/admin/menus/{id}/delete",
-			"POST /api/admin/themes/active");
+			"POST /api/admin/themes/active", "POST /api/admin/themes/{key}/delete");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -66,6 +69,7 @@ class ReauthTargetsTest {
 		f.sql("INSERT INTO pages (slug, title, body_html) VALUES ('rt-page', '시험', '<p>a</p>'), "
 				+ "('rt-doomed', '시험', '<p>a</p>')");
 		f.sql("INSERT INTO menus (title, url) VALUES ('rt-menu', '/rt'), ('rt-doomed-menu', '/rt')");
+		f.sql("INSERT INTO themes (key, definition) VALUES ('rt-doomed', '{\"format\": 1}'::jsonb)");
 	}
 
 	@AfterAll
@@ -132,6 +136,10 @@ class ReauthTargetsTest {
 			case "POST /api/admin/menus/{id}/delete" -> new Call("/api/admin/menus/" + ids.doomedMenu() + "/delete", "");
 			// 내장 default 는 언제나 켤 수 있다
 			case "POST /api/admin/themes/active" -> new Call("/api/admin/themes/active", "{\"key\": \"default\"}");
+			// 올리기는 대상이라 창이 닫히면 아무것도 쓰지 않는다. 삭제는 @BeforeAll 이 만든 행 하나(다시 올릴 수 있어 대상 아님)
+			case "POST /api/admin/themes" -> new Call("/api/admin/themes",
+					"{\"format\": 1, \"key\": \"rt-up\", \"name\": \"시험\", \"base\": \"light\"}");
+			case "POST /api/admin/themes/{key}/delete" -> new Call("/api/admin/themes/rt-doomed/delete", "");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}

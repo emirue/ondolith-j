@@ -17,15 +17,16 @@ import org.springframework.web.bind.annotation.RestController;
  * 세션·권한·요청을 읽지 않는다 — 쿠키가 있든 없든 같은 바이트다. 로그를 남기지 않는다.
  */
 @RestController
-class SiteController {
+public class SiteController {
 
 	record Site(String name, String type, SiteTheme theme) {
 	}
 
-	record SiteTheme(String key, String base, @Schema(nullable = true) Colors colors, String font, String density,
+	/** 관리 상세(ThemesController)도 같은 모양으로 내보낸다. */
+	public record SiteTheme(String key, String base, @Schema(nullable = true) Colors colors, String font, String density,
 			String radius, Layout layout) {
 
-		static SiteTheme of(Resolved r) {
+		public static SiteTheme of(Resolved r) {
 			return new SiteTheme(r.key(), r.base(), r.colors(), r.font(), r.density(), r.radius(), r.layout());
 		}
 	}
