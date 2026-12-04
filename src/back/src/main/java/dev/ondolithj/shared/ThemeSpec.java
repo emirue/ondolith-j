@@ -169,6 +169,11 @@ public final class ThemeSpec {
 				new Resolved(key, base, colors, font, density, radius, layout)));
 	}
 
+	/** 테마 키 형식(`^[a-z][a-z0-9-]{0,31}$`). 처리기가 DB 에 가기 전에 거른다. */
+	public static boolean validKey(String key) {
+		return key != null && KEY.matcher(key).matches();
+	}
+
 	/** 정규화한 선언을 DB 에 둘 JSON 으로. 키 순서가 고정이라 같은 입력이면 같은 문자열이다. Spring 의 mapper(snake_case)를 쓰지 않는다. */
 	public static String toJson(Declaration d) {
 		Resolved r = d.resolved();

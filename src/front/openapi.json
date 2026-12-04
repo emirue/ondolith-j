@@ -1,6 +1,14 @@
 {
   "components" : {
     "schemas" : {
+      "ActivateInput" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Colors" : {
         "properties" : {
           "background" : {
@@ -676,6 +684,49 @@
           "pending_count" : {
             "format" : "int32",
             "type" : "integer"
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ThemeList" : {
+        "properties" : {
+          "active_key" : {
+            "type" : "string"
+          },
+          "dev_build" : {
+            "type" : "boolean"
+          },
+          "effective_key" : {
+            "type" : "string"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ThemeRow"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "ThemeRow" : {
+        "properties" : {
+          "author" : {
+            "type" : "string"
+          },
+          "builtin" : {
+            "type" : "boolean"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string"
           },
           "version" : {
             "type" : "string"
@@ -2247,6 +2298,135 @@
           }
         },
         "tags" : [ "system-controller" ]
+      }
+    },
+    "/api/admin/themes" : {
+      "get" : {
+        "operationId" : "listThemes",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ThemeList"
+                }
+              }
+            },
+            "description" : "내장 둘 먼저, 사용자 정의는 키 순. state 는 ok·invalid(선언이 깨짐)·requires(코어보다 높은 요구). active_key 와 effective_key 가 다르면 선택됐지만 대체된 것. dev_build 면 requires 를 비교하지 않는다"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "theme.view 권한 없음"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "themes-controller" ]
+      }
+    },
+    "/api/admin/themes/active" : {
+      "post" : {
+        "operationId" : "activateTheme",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ActivateInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "켬(같은 값이어도). 값이 바뀔 때만 작업 로그를 남긴다"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "theme.activate 권한 없음·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 테마·형식이 틀린 키"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "선언이 깨졌거나 코어보다 높은 요구라 켤 수 없음. errors.key"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "themes-controller" ]
       }
     },
     "/api/admin/users" : {

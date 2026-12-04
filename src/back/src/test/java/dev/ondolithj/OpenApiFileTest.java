@@ -66,7 +66,7 @@ class OpenApiFileTest {
 		Files.writeString(OUT, json.writeValueAsString(sorted(merged)) + "\n");
 
 		JsonNode written = json.readTree(Files.readString(OUT));
-		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/admin", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/media", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/system", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/auth/login", "/api/auth/logout", "/api/health", "/api/install", "/api/me", "/api/media/{id}", "/api/menus", "/api/pages/{slug}", "/api/site");
+		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/admin", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/media", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/system", "/api/admin/themes", "/api/admin/themes/active", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/auth/login", "/api/auth/logout", "/api/health", "/api/install", "/api/me", "/api/media/{id}", "/api/menus", "/api/pages/{slug}", "/api/site");
 		assertThat(fieldNames(written.at("/components/schemas/InstallRequest/properties"))).contains("db_host",
 				"admin_password_confirm");
 		// 프런트가 응답을 캐스팅하지 않게, 실제로 내는 상태 코드와 Problem Details 본문을 문서에 담는다
@@ -267,6 +267,27 @@ class OpenApiFileTest {
 				"foreground", "muted", "muted-foreground", "primary", "primary-foreground", "border");
 		assertThat(fieldNames(written.at("/components/schemas/Layout/properties"))).containsExactlyInAnyOrder("header",
 				"menu");
+		// A-202 테마 목록·활성 교체(1-D 스펙 5.2)
+		JsonNode listThemes = written.at("/paths/~1api~1admin~1themes/get/responses");
+		assertThat(fieldNames(listThemes)).containsExactlyInAnyOrder("200", "401", "403", "429");
+		JsonNode activateTheme = written.at("/paths/~1api~1admin~1themes~1active/post/responses");
+		assertThat(fieldNames(activateTheme)).containsExactlyInAnyOrder("204", "400", "401", "403", "404", "422", "429");
+		assertThat(activateTheme.at("/204/content").isMissingNode()).isTrue();
+		assertThat(activateTheme.at("/422/description").asString()).contains("errors.key");
+		for (JsonNode r : java.util.List.of(listThemes.get("403"), activateTheme.get("400"), activateTheme.get("404"),
+				activateTheme.get("422"))) {
+			assertThat(r.at("/content/application~1problem+json/schema/$ref").asString())
+				.isEqualTo("#/components/schemas/ProblemDetail");
+		}
+		assertThat(written.at("/paths/~1api~1admin~1themes~1active/post/requestBody/content/application~1json/schema/$ref")
+			.asString()).isEqualTo("#/components/schemas/ActivateInput");
+		assertThat(fieldNames(written.at("/components/schemas/ActivateInput/properties"))).containsExactly("key");
+		assertThat(fieldNames(written.at("/components/schemas/ThemeList/properties"))).containsExactlyInAnyOrder("items",
+				"active_key", "effective_key", "dev_build");
+		assertThat(written.at("/components/schemas/ThemeList/properties/items/items/$ref").asString())
+			.isEqualTo("#/components/schemas/ThemeRow");
+		assertThat(fieldNames(written.at("/components/schemas/ThemeRow/properties"))).containsExactlyInAnyOrder("key",
+				"name", "author", "version", "builtin", "state");
 		// A-204 메뉴(1-C4 스펙 5.1). 목록은 평면, 추가의 422 에 100개 상한
 		JsonNode listMenus = written.at("/paths/~1api~1admin~1menus/get/responses");
 		assertThat(fieldNames(listMenus)).containsExactlyInAnyOrder("200", "401", "403", "429");

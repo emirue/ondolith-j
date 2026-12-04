@@ -44,7 +44,7 @@ public class Themes {
 	public static final String REQUIRES = "requires";
 
 	/** 관리 목록의 한 행. 깨진 선언의 이름·저자·버전은 믿지 않으므로 이름은 키, 나머지는 null 이다. */
-	public record Row(String key, String name, String author, String version, boolean builtin, String state) {
+	public record ThemeRow(String key, String name, String author, String version, boolean builtin, String state) {
 	}
 
 	private static final JsonMapper MAPPER = JsonMapper.builder().build();
@@ -84,16 +84,16 @@ public class Themes {
 	}
 
 	/** 내장 둘 먼저, 사용자 정의는 키 순. 질의 하나(정의를 같이 읽어 state 를 계산한다). */
-	public List<Row> list() {
-		List<Row> rows = new ArrayList<>();
-		rows.add(new Row(DEFAULT.key(), "기본", null, null, true, OK));
-		rows.add(new Row(DARK.key(), "어두운 테마", null, null, true, OK));
+	public List<ThemeRow> list() {
+		List<ThemeRow> rows = new ArrayList<>();
+		rows.add(new ThemeRow(DEFAULT.key(), "기본", null, null, true, OK));
+		rows.add(new ThemeRow(DARK.key(), "어두운 테마", null, null, true, OK));
 		jdbc.sql("SELECT key, definition::text FROM themes ORDER BY key").query(rs -> {
 			String key = rs.getString(1);
 			Checked c = check(key, rs.getString(2));
 			ThemeSpec.Declaration d = c.declaration();
-			rows.add(d == null ? new Row(key, key, null, null, false, c.state())
-					: new Row(key, d.name(), d.author(), d.version(), false, c.state()));
+			rows.add(d == null ? new ThemeRow(key, key, null, null, false, c.state())
+					: new ThemeRow(key, d.name(), d.author(), d.version(), false, c.state()));
 		});
 		return rows;
 	}
