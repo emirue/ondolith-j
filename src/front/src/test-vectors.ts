@@ -65,3 +65,11 @@ export function editorInvariant(root: Element, tags: string[]): string[] {
   }
   return bad;
 }
+
+// 서버 ThemeSpec 시험과 같은 파일(1-D 스펙 8.1). 프런트 applyTheme 이 hex 벡터를 본다.
+// hex.reject 에는 문자열이 아닌 값(0·null·[]·{})도 있다
+export const themeVectors: {
+  hex: { allow: string[]; reject: unknown[]; upload_only: { in: string; out: string }[] };
+  declarations: unknown[];
+  contrast: unknown[];
+} = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../back/src/test/resources/theme/themes.json"), "utf8"));

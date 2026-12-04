@@ -5,12 +5,14 @@ cd "$(dirname "$0")/.."
 
 # 시험 파일(*.test.*, test-*.ts(x))이 아닌 파일에서 세는 이름
 NAMES=(dangerouslySetInnerHTML innerHTML outerHTML insertAdjacentHTML document.write srcdoc 'eval(' 'new Function' localStorage sessionStorage 'href={'
-  setHTMLUnsafe parseHTMLUnsafe createContextualFragment)
+  setHTMLUnsafe parseHTMLUnsafe createContextualFragment
+  setProperty 'setAttribute(' cssText adoptedStyleSheets 'style={' 'style=' 'createElement(')
 
 # 예외 표 — 이 한 곳에만 더한다(PR 에서 보이게). 경로는 src 기준|이름|최대 횟수|사유
 EXCEPTIONS=(
   "shared/ui/RichHtml.tsx|dangerouslySetInnerHTML|1|서버 정화 두 번 + DOMPurify(1-C1 스펙 8.1)"
   "features/site/SiteMenu.tsx|href={|1|linkHref 가 통과시킨 외부 주소만(1-C4 스펙 6절)"
+  "features/site/applyTheme.ts|setProperty|1|색 일곱 키를 도는 for 안 한 줄, 값은 ^#[0-9a-f]{6}\$ 만(1-D 스펙 8.3)"
 )
 
 RICH=shared/ui/RichHtml.tsx
@@ -109,6 +111,21 @@ expect "SiteMenu 의 첫 href={ 는 통과" 0
 
 fresh; mkdir -p "$tmp/src/features/site"; printf '%s\n' 'export const M = () => <a href={t}>x</a>;' 'export const N = () => <a href={u}>y</a>;' > "$tmp/src/features/site/SiteMenu.tsx"
 expect "SiteMenu 의 둘째 href={ 는 실패" 1 "SiteMenu.tsx:2: href={"
+
+# 1-D 스펙 8.3: <html> 을 만지는 코드는 applyTheme.ts 한 파일, setProperty 는 거기서 한 번(색 일곱 키를 도는 for 안)
+fresh; mkdir -p "$tmp/src/features/site"; printf '%s\n' 'el.style.setProperty("--a", v);' > "$tmp/src/features/site/Other.tsx"
+expect "applyTheme 밖의 setProperty 는 실패" 1 "Other.tsx:1: setProperty"
+
+fresh; mkdir -p "$tmp/src/features/site"; printf '%s\n' 'for (const n of vars) root.style.setProperty(n, v);' > "$tmp/src/features/site/applyTheme.ts"
+expect "applyTheme 의 첫 setProperty 는 통과" 0
+
+fresh; mkdir -p "$tmp/src/features/site"; printf '%s\n' 'root.style.setProperty(a, v);' 'root.style.setProperty(b, v);' > "$tmp/src/features/site/applyTheme.ts"
+expect "applyTheme 의 둘째 setProperty 는 실패" 1 "applyTheme.ts:2: setProperty"
+
+for name in 'setAttribute(' cssText adoptedStyleSheets 'style={' 'style=' 'createElement('; do
+  fresh; mkdir -p "$tmp/src/features/site"; printf 'ok\nconst x = %s;\n' "$name" > "$tmp/src/features/site/applyTheme.ts"
+  expect "applyTheme 의 $name 도 실패(예외 없음)" 1 "applyTheme.ts:2: $name"
+done
 
 # 지금 쓰는 ADD_URI_SAFE_ATTR 는 ADD_ATTR 과 글자가 달라 걸리지 않는다
 fresh; printf '%s\n' 'const C = { ADD_URI_SAFE_ATTR: ["start"] };' >> "$tmp/src/shared/ui/RichHtml.tsx"
