@@ -253,7 +253,7 @@ class PagesApiTest {
 		assertThat(page.get("body_html").asString()).isEqualTo("<p><strong>a</strong></p>");
 		assertThat(page.get("title").asString()).isEqualTo("제목");
 		assertThat(page.get("slug").asString()).isEqualTo(s);
-		assertThat(page.propertyNames()).containsExactlyInAnyOrder("slug", "title", "body_html");
+		assertThat(page.propertyNames()).containsExactlyInAnyOrder("slug", "title", "body_html", "template");
 	}
 
 	// ---- 공개 조회 ----
@@ -1051,8 +1051,8 @@ class PagesApiTest {
 		HttpResponse<String> r = editor.get("/api/admin/pages/" + id);
 		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
 		JsonNode d = json.readTree(r.body());
-		assertThat(d.propertyNames()).containsExactlyInAnyOrder("id", "slug", "title", "body_html", "status", "created_at",
-				"updated_at");
+		assertThat(d.propertyNames()).containsExactlyInAnyOrder("id", "slug", "title", "body_html", "template", "status",
+				"created_at", "updated_at");
 		assertThat(d.get("id").asString()).isEqualTo(id.toString());
 		assertThat(d.get("slug").asString()).isEqualTo(s);
 		assertThat(d.get("title").asString()).isEqualTo("제목");
@@ -1086,7 +1086,7 @@ class PagesApiTest {
 		}
 		assertThat(slugs(first)).containsExactlyElementsOf(want);
 		JsonNode item = first.get("items").get(0);
-		assertThat(item.propertyNames()).containsExactlyInAnyOrder("id", "slug", "title", "status", "updated_at");
+		assertThat(item.propertyNames()).containsExactlyInAnyOrder("id", "slug", "title", "status", "template", "updated_at");
 		assertThat(item.get("title").asString()).isEqualTo("목록1");
 		assertThat(item.get("status").asString()).isEqualTo("draft");
 		JsonNode second = list(editor, "2");
@@ -1212,5 +1212,99 @@ class PagesApiTest {
 		assertThat(update(editor.http(), id, "Bad", "<p>b</p>").statusCode()).isEqualTo(422);
 		assertThat(logs(probe.id())).isZero();
 		assertThat(logs(editor.id())).isEqualTo(base);
+	}
+
+	// ---- 페이지 모양(1-D 스펙 5.3, FR-404) ----
+
+	static String bodyWith(String slug, Object template) {
+		Map<String, Object> m = fields(slug, "제목", "<p>a</p>");
+		m.put("template", template);
+		return json.writeValueAsString(m);
+	}
+
+	@Test
+	void template_을_고르면_저장되고_상세_목록_공개에_실린다() throws Exception {
+		TestHttp editor = login("editor").http();
+		String s = slug();
+		HttpResponse<String> r = editor.post("/api/admin/pages", bodyWith(s, "wide"));
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(201);
+		UUID id = UUID.fromString(json.readTree(r.body()).get("id").asString());
+		assertThat(text("SELECT template FROM pages WHERE id = ?", id)).isEqualTo("wide");
+		publish(editor, id);
+		assertThat(json.readTree(editor.get("/api/admin/pages/" + id).body()).get("template").asString()).isEqualTo("wide");
+		assertThat(json.readTree(view(f.http(), s).body()).get("template").asString()).isEqualTo("wide");
+		JsonNode item = list(editor, "1").get("items").get(0);
+		assertThat(item.get("slug").asString()).isEqualTo(s);
+		assertThat(item.get("template").asString()).isEqualTo("wide");
+		// 칸을 안 보내면 작성은 default
+		String s2 = slug();
+		UUID plain = create(editor, s2, "<p>a</p>");
+		assertThat(text("SELECT template FROM pages WHERE id = ?", plain)).isEqualTo("default");
+		for (String t : List.of("default", "centered")) {
+			String s3 = slug();
+			assertThat(editor.post("/api/admin/pages", bodyWith(s3, t)).statusCode()).as(t).isEqualTo(201);
+			assertThat(text("SELECT template FROM pages WHERE slug = ?", s3)).isEqualTo(t);
+		}
+	}
+
+	@Test
+	void 허용_밖_template_은_422_errors_template_이고_행이_그대로() throws Exception {
+		TestHttp editor = login("editor").http();
+		String s = slug();
+		for (Object bad : new Object[] { "future", "Wide", "", " wide", "wide\n", "w".repeat(33) }) {
+			fieldError(editor.post("/api/admin/pages", bodyWith(s, bad)), "template");
+		}
+		assertThat(rows(s)).isZero();
+		UUID id = create(editor, s, "<p>a</p>");
+		String before = row(id);
+		for (Object bad : new Object[] { "future", "Wide", "" }) {
+			fieldError(editor.post("/api/admin/pages/" + id, bodyWith(s, bad)), "template");
+		}
+		assertThat(row(id)).isEqualTo(before);
+	}
+
+	@Test
+	void 수정에서_template_칸이_없으면_유지() throws Exception {
+		TestHttp editor = login("editor").http();
+		String s = slug();
+		UUID id = UUID.fromString(json.readTree(editor.post("/api/admin/pages", bodyWith(s, "centered")).body()).get("id").asString());
+		assertThat(update(editor, id, s, "<p>b</p>").statusCode()).isEqualTo(204);
+		assertThat(text("SELECT template FROM pages WHERE id = ?", id)).isEqualTo("centered");
+		assertThat(editor.post("/api/admin/pages/" + id, bodyWith(s, "wide")).statusCode()).isEqualTo(204);
+		assertThat(text("SELECT template FROM pages WHERE id = ?", id)).isEqualTo("wide");
+	}
+
+	@Test
+	void DB_에_직접_넣은_허용_밖_template_은_공개에서_default() throws Exception {
+		String s = slug();
+		f.sql("INSERT INTO pages (slug, title, body_html, status, template) VALUES (?, '옛', '<p>a</p>', 'published', 'future')", s);
+		HttpResponse<String> r = view(f.http(), s);
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+		assertThat(json.readTree(r.body()).get("template").asString()).isEqualTo("default");
+	}
+
+	/** 1-C1 결정 ①: 발행본의 수정은 template 만 바꿔도 page.publish 가 있어야 한다(같은 UPDATE 의 status = 'draft' 조건). */
+	@Test
+	void 발행된_페이지의_template_만_바꾸는_수정은_page_publish_가_없으면_403() throws Exception {
+		Login probe = login(role("admin.access", "page.update"));
+		Login editor = login("editor");
+		String ps = slug();
+		UUID published = create(editor.http(), ps, "<p>a</p>");
+		publish(editor.http(), published);
+		String before = row(published);
+		refused(probe.http().post("/api/admin/pages/" + published, bodyWith(ps, "wide")), 403,
+				"발행된 페이지는 발행 권한이 있어야 고칠 수 있습니다");
+		assertThat(row(published)).isEqualTo(before);
+		assertThat(logs(probe.id())).isZero();
+
+		assertThat(editor.http().post("/api/admin/pages/" + published, bodyWith(ps, "wide")).statusCode()).isEqualTo(204);
+		assertThat(text("SELECT template FROM pages WHERE id = ?", published)).isEqualTo("wide");
+		assertThat(logged(editor.id(), "page.update", published)).isEqualTo(1);
+
+		String ds = slug();
+		UUID draft = create(editor.http(), ds, "<p>a</p>");
+		assertThat(probe.http().post("/api/admin/pages/" + draft, bodyWith(ds, "centered")).statusCode()).isEqualTo(204);
+		assertThat(text("SELECT template FROM pages WHERE id = ?", draft)).isEqualTo("centered");
+		assertThat(logged(probe.id(), "page.update", draft)).isEqualTo(1);
 	}
 }

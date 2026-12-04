@@ -687,6 +687,7 @@ export interface components {
             id?: string;
             slug?: string;
             status?: string;
+            template?: string;
             title?: string;
             /** Format: date-time */
             updated_at?: string;
@@ -694,6 +695,7 @@ export interface components {
         PageInput: {
             body_html?: string;
             slug?: string;
+            template?: string;
             title?: string;
         };
         PageItem: {
@@ -701,6 +703,7 @@ export interface components {
             id?: string;
             slug?: string;
             status?: string;
+            template?: string;
             title?: string;
             /** Format: date-time */
             updated_at?: string;
@@ -737,6 +740,7 @@ export interface components {
         PublicPage: {
             body_html?: string;
             slug?: string;
+            template?: string;
             title?: string;
         };
         PublishInput: {
@@ -1344,7 +1348,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.slug·errors.title·errors.body_html, 발행 상태가 실리면 errors.status */
+            /** @description 입력 오류. errors.slug·errors.title·errors.body_html·errors.template, 발행 상태가 실리면 errors.status */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1578,7 +1582,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류(대상 조회보다 앞). errors.slug·errors.title·errors.body_html, 발행 상태가 실리면 errors.status */
+            /** @description 입력 오류(대상 조회보다 앞). errors.slug·errors.title·errors.body_html·errors.template, 발행 상태가 실리면 errors.status */
             422: {
                 headers: {
                     [name: string]: unknown;

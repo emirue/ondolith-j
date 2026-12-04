@@ -1,6 +1,7 @@
 package dev.ondolithj.ops;
 
 import dev.ondolithj.auth.PublicApi;
+import dev.ondolithj.shared.PageTemplates;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.RichText;
 import dev.ondolithj.shared.Slug;
@@ -21,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class PageController {
 
-	record PublicPage(String slug, String title, String bodyHtml) {
+	record PublicPage(String slug, String title, String bodyHtml, String template) {
 	}
 
 	private final JdbcClient jdbc;
@@ -40,9 +41,9 @@ class PageController {
 			throw new Refused(HttpStatus.NOT_FOUND, "페이지를 찾을 수 없습니다");
 		}
 		// 초안은 조건으로 거른다 — 읽은 뒤 비교하지 않아 초안이 DB 밖으로 나오지 않는다
-		return jdbc.sql("SELECT slug, title, body_html FROM pages WHERE slug = ? AND status = 'published'").param(slug)
+		return jdbc.sql("SELECT slug, title, body_html, template FROM pages WHERE slug = ? AND status = 'published'").param(slug)
 			.query((rs, n) -> new PublicPage(rs.getString("slug"), rs.getString("title"),
-					RichText.clean(rs.getString("body_html"))))
+					RichText.clean(rs.getString("body_html")), PageTemplates.orDefault(rs.getString("template"))))
 			.optional()
 			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, "페이지를 찾을 수 없습니다"));
 	}

@@ -218,7 +218,7 @@ class OpenApiFileTest {
 		JsonNode updatePage = written.at("/paths/~1api~1admin~1pages~1{id}/post/responses");
 		assertThat(fieldNames(updatePage)).containsExactlyInAnyOrder("204", "400", "401", "403", "404", "409", "422", "429");
 		assertThat(updatePage.at("/403/description").asString()).contains("발행본인데 page.publish 없음");
-		assertThat(updatePage.at("/422/description").asString()).contains("errors.status");
+		assertThat(updatePage.at("/422/description").asString()).contains("errors.status", "errors.template");
 		JsonNode deletePage = written.at("/paths/~1api~1admin~1pages~1{id}~1delete/post/responses");
 		assertThat(fieldNames(deletePage)).containsExactlyInAnyOrder("204", "401", "403", "404", "429");
 		assertThat(deletePage.at("/403/description").asString()).contains("발행본인데 page.publish 없음");
@@ -234,13 +234,13 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/components/schemas/PageList/properties"))).containsExactlyInAnyOrder("items",
 				"page", "page_size", "has_next");
 		assertThat(fieldNames(written.at("/components/schemas/PageItem/properties"))).containsExactlyInAnyOrder("id",
-				"slug", "title", "status", "updated_at");
+				"slug", "title", "status", "template", "updated_at");
 		assertThat(fieldNames(written.at("/components/schemas/PageDetail/properties"))).containsExactlyInAnyOrder("id",
-				"slug", "title", "body_html", "status", "created_at", "updated_at");
+				"slug", "title", "body_html", "template", "status", "created_at", "updated_at");
 		assertThat(fieldNames(written.at("/components/schemas/PageInput/properties"))).containsExactlyInAnyOrder("slug",
-				"title", "body_html");
+				"title", "body_html", "template");
 		assertThat(fieldNames(written.at("/components/schemas/PublicPage/properties"))).containsExactlyInAnyOrder("slug",
-				"title", "body_html");
+				"title", "body_html", "template");
 		// 공개 메뉴(1-C4 스펙 5.3). 인자가 없고 200 하나, url 은 null 일 수 있다
 		JsonNode publicMenus = written.at("/paths/~1api~1menus/get");
 		assertThat(fieldNames(publicMenus.get("responses"))).containsExactly("200");
