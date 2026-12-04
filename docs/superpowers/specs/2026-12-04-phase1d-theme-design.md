@@ -450,7 +450,9 @@ applyTheme(root: HTMLElement, t: SiteTheme | undefined): () => void   // 되돌�
 ## 17. 구현 때 확인할 것
 
 1. **CSSOM 탐침**(1-D1 첫 Task): `documentElement.style.setProperty('--x', …)` 적용·위반 0, `setAttribute('style', …)` 위반 1건 이상. 틀리면 멈춰 보고(결정 7 대안).
+   - **확인(Task 1, `e2e/csp-style.spec.ts`)**: 빌드 CSP 아래 Chromium 에서 `setProperty('--probe','#123456')` 는 계산 값에 반영되고 위반 0, `setAttribute('style','color:red')` 는 `style-src-attr` 위반 1건 이상이며 색이 적용되지 않는다. 추정이 맞았다.
 2. `setProperty('--primary', 값)` 에 `;}`·`url(` 같은 값을 넣었을 때 **값이 한 선언으로 파싱되어 거부·무시되는지**(Chromium 에서 계산 값 단언). 프런트 정규식이 먼저 막으므로 방어는 이중이다.
+   - **확인(Task 1)**: `#123456;}body{display:none` 은 거부돼 계산 값이 빈 문자열이고 `body` 는 `block` 그대로, `url(//evil.example/a)` 는 사용자 정의 속성 값으로 그대로 남지만(요청 없음 — 쓰는 속성이 없다) 그 값이 쓰이는 곳은 정규식이 막아야 한다.
 3. `--spacing`·`--radius`·`--color-*` 가 **런타임 덮어쓰기에 실제로 따라가는지**(`@theme inline` 이 값을 박는지) — 계산된 패딩·`border-radius`·`background-color` 로. 안 따라가면 `index.css` 의 해당 줄을 변수 경유로 바꾼다(그 줄만).
 4. 내장 `default`·`dark` 의 대비 비율을 계산해 결정 문서에 적는다(9절 추정 확인).
 5. Tailwind 가 `[data-density="compact"] { --spacing: … }` 를 우리 CSS 가 덮을 만큼 우선순위가 같은지(`@layer` 규칙: 우리 규칙이 레이어 밖이면 이긴다고 읽는다 — 추정).
