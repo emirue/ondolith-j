@@ -6,8 +6,14 @@ import { linkHref } from "@/shared/lib/linkHref";
 
 type MenuNode = components["schemas"]["MenuNode"];
 
+// 메뉴 모양 표(1-D 스펙 6.5). top 은 최상위 ul, nested 는 하위 ul(M-8). 표 밖 값은 inline
+const MENUS = {
+  inline: { top: "flex flex-wrap gap-4", nested: "ml-4 list-none" },
+  stacked: { top: "flex flex-col gap-1", nested: "ml-4 flex flex-col gap-1" },
+} as const;
+
 /** 머리글의 사이트 메뉴(1-C4 스펙 7.2). 못 읽거나 비면 아무것도 그리지 않는다 — 본문은 그대로 보인다. 제목은 텍스트 노드로만 그린다. */
-export function SiteMenu() {
+export function SiteMenu({ layout }: { layout?: string }) {
   const menus = useQuery({
     queryKey: ["menus"],
     queryFn: async () => {
@@ -18,16 +24,17 @@ export function SiteMenu() {
   });
   const items = menus.data?.items ?? [];
   if (items.length === 0) return null;
-  return <nav aria-label="사이트 메뉴" className="break-all"><Items items={items} /></nav>;
+  const m = MENUS[layout !== undefined && Object.hasOwn(MENUS, layout) ? (layout as keyof typeof MENUS) : "inline"];
+  return <nav aria-label="사이트 메뉴" className="break-all"><Items items={items} top={m.top} nested={m.nested} depth={0} /></nav>;
 }
 
-function Items({ items }: { items: MenuNode[] }) {
+function Items({ items, top, nested, depth }: { items: MenuNode[]; top: string; nested: string; depth: number }) {
   return (
-    <ul>
+    <ul className={depth === 0 ? top : nested}>
       {items.map((m, i) => (
         <li key={i}>
           <Entry node={m} />
-          {m.children && m.children.length > 0 && <Items items={m.children} />}
+          {m.children && m.children.length > 0 && <Items items={m.children} top={top} nested={nested} depth={depth + 1} />}
         </li>
       ))}
     </ul>
