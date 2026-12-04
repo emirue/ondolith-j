@@ -174,3 +174,11 @@ export async function loginAdmin(page: Page, email = ADMIN_EMAIL, password = ADM
   await page.getByRole("button", { name: "로그인" }).click();
   await baseExpect(page.getByRole("heading", { name: "관리자", exact: true })).toBeVisible();
 }
+
+/** 관리자 세션의 쿠키로 활성 테마를 바꾼다(CSRF 는 앱처럼 XSRF-TOKEN 쿠키를 헤더로). 상태 코드를 단언한다. */
+export async function activateTheme(page: Page, key: string, status = 204) {
+  const token = (await page.context().cookies()).find((c) => c.name === "XSRF-TOKEN")?.value;
+  baseExpect(token, "XSRF-TOKEN 쿠키").toBeTruthy();
+  const res = await page.request.post("/api/admin/themes/active", { headers: { "X-XSRF-TOKEN": token! }, data: { key } });
+  baseExpect(res.status(), `테마 ${key} 켜기`).toBe(status);
+}

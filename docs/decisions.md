@@ -1593,3 +1593,20 @@ FR-301 내장은 코드 상수(재설계)·FR-302 덮어쓰기 금지·FR-303 �
 ### 구현 때 확인할 것(스펙 17절 요약)
 
 CSSOM 탐침(첫 Task)·`setProperty` 의 값 가둠·`--spacing`/`--radius` 따라감·내장 대비 비율·`[data-*]` 규칙 우선순위·Playwright 의 `opacity:0` 가시성·1-B2 재인증 부품·계획 밖으로 바뀌는 기존 시험(`MigrationTest`·`RolesApiTest`·`MeTest`·`SystemApiTest`·`ReauthTargetsTest`·`OpenApiFileTest`·`AdminLayout.test`·E2E 관리자 메뉴 수)·OpenAPI nullable·판·Linux(CI) 미실행.
+
+### 내장 테마 대비 기록 (2026-12-04, Task 8 E2E 로 계산 — 확인)
+
+`src/front/e2e/theme.spec.ts` 가 빌드 산출물(Chromium)에서 `<html>` 의 `--foreground` 등 여섯 쌍을 읽고 캔버스 2D 로 sRGB 로 바꿔 WCAG 비율을 계산한 값이다(소수 둘째 자리 반올림). 시험은 이 값을 단언하지 않고 출력만 한다(스펙 9절·U10). **기존 값은 고치지 않았다.**
+
+| 짝(서버 기준) | 기준 | `default` | `dark` |
+|---|---:|---:|---:|
+| `foreground` ↔ `background` | 4.5 | 19.80 | 18.97 |
+| `foreground` ↔ `muted` | 4.5 | 18.16 | 14.50 |
+| `muted-foreground` ↔ `background` | 4.5 | 4.74 | 7.66 |
+| `muted-foreground` ↔ `muted` | 4.5 | **4.35 (미달)** | 5.86 |
+| `primary-foreground` ↔ `primary` | 4.5 | 17.18 | 14.23 |
+| `primary` ↔ `background` | 3.0 | 17.93 | 15.72 |
+
+- 스펙 9절의 추정(「4.3~4.4」)이 맞았다: 내장 `default` 의 흐린 글자(`muted-foreground`)가 `muted` 바탕 위에서 4.35 로 기준 4.5 에 못 미친다. 나머지 열한 쌍은 기준을 넘는다.
+- 사용자 확인(U10)에 올린다: 기준을 유지하고 기본 값은 고치지 않는다는 결정 그대로인지.
+- 시험은 같은 방법으로 `ocean`(색 일곱 한 벌)의 `body` 글자/배경 비율 17.08 이 4.5 이상임을 단언한다.
