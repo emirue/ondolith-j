@@ -6,10 +6,10 @@ import { linkHref } from "@/shared/lib/linkHref";
 
 type MenuNode = components["schemas"]["MenuNode"];
 
-// 메뉴 모양 표(1-D 스펙 6.5). top 은 최상위 ul, nested 는 하위 ul(M-8). 표 밖 값은 inline
+// 메뉴 모양 표(1-D 스펙 6.5). top 은 최상위 ul, nested 는 하위 ul(M-8). 표 밖 값은 inline. stacked 는 가운데 정렬 머리글 아래에서도 들여쓰기가 보이게 왼쪽 정렬(검토 I-1)
 const MENUS = {
   inline: { top: "flex flex-wrap gap-4", nested: "ml-4 list-none" },
-  stacked: { top: "flex flex-col gap-1", nested: "ml-4 flex flex-col gap-1" },
+  stacked: { top: "flex flex-col gap-1 text-left", nested: "ml-4 flex flex-col gap-1" },
 } as const;
 
 /** 머리글의 사이트 메뉴(1-C4 스펙 7.2). 못 읽거나 비면 아무것도 그리지 않는다 — 본문은 그대로 보인다. 제목은 텍스트 노드로만 그린다. */

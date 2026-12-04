@@ -75,7 +75,7 @@ describe("SiteMenu", () => {
 
     it("stacked_는_모든_단계가_세로이고_들여쓰기만", async () => {
       const { top, nested } = lists(await renderMenu(tree(), "stacked"));
-      expect(top).toHaveClass("flex", "flex-col");
+      expect(top).toHaveClass("flex", "flex-col", "text-left");
       expect(top).not.toHaveClass("flex-wrap");
       expect(nested).toHaveLength(2);
       for (const ul of nested) expect(ul).toHaveClass("flex", "flex-col", "ml-4");

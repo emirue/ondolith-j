@@ -88,7 +88,9 @@ test("centered·stacked 테마의 머리글·메뉴·바닥글", async ({ page, 
   const child = await box(nav.getByRole("link", { name: "하위", exact: true }));
   expect(second.y, "최상위 둘째가 첫째 아래").toBeGreaterThan(first.y + first.height - 1);
   expect(child.y, "하위가 첫째 아래").toBeGreaterThan(first.y + first.height - 1);
-  expect(child.x, "하위가 들여쓰여 있다").toBeGreaterThan(first.x + 8);
+  // 가운데 정렬 머리글 아래에서도 왼쪽 정렬이라 들여쓰기(ml-4 = 16px)만큼만 오른쪽이다(검토 I-1)
+  expect(child.x - first.x, "하위가 첫째보다 16px 들여쓰여 있다").toBeGreaterThanOrEqual(12);
+  expect(child.x - first.x, "하위가 첫째보다 16px 들여쓰여 있다").toBeLessThanOrEqual(24);
   await expect(nav.locator("ul ul")).toHaveCount(1);
 
   // 바닥글: 글자가 가운데
