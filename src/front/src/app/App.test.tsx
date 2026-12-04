@@ -1,4 +1,5 @@
 import { screen, waitFor } from "@testing-library/react";
+import { Component, type ReactNode } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { json, mockApi, renderWithQuery } from "@/test-api";
 import { App } from "./App";
@@ -141,5 +142,61 @@ describe("첫 진입 분기", () => {
     });
     renderWithQuery(<App />);
     expect(await screen.findByRole("heading", { name: "사이트를 준비하고 있습니다" })).toBeInTheDocument();
+  });
+
+  describe("렌더 오류 경계(1-D2 스펙 6.6)", () => {
+    const MESSAGE = "화면을 표시하지 못했습니다. 새로 고침하세요";
+    // 경계가 없으면 오류가 바깥까지 올라간다 — 시험이 그 바깥을 잡는다
+    class Outer extends Component<{ children: ReactNode }, { failed: boolean }> {
+      state = { failed: false };
+      static getDerivedStateFromError() {
+        return { failed: true };
+      }
+      render() {
+        return this.state.failed ? <p>바깥 경계</p> : this.props.children;
+      }
+    }
+    const running = (req: Request) => {
+      if (req.url.endsWith("/api/me")) return json(200, { user: null, can: {} });
+      if (req.url.endsWith("/api/site")) return json(200, { name: "내 사이트", type: "cms" });
+      if (req.url.endsWith("/api/menus")) return json(200, { items: [] });
+      return json(200, { state: "running", version: "t" });
+    };
+
+    it("공개_화면이_던지면_고정_문구와_초점", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      onTestFinished(() => { vi.restoreAllMocks(); });
+      vi.resetModules();
+      vi.doMock("@/features/page/PageView", () => ({
+        PageView: () => {
+          throw new Error("boom");
+        },
+      }));
+      onTestFinished(() => vi.doUnmock("@/features/page/PageView"));
+      const { App: Fresh } = await import("./App");
+      mockApi(running);
+      renderWithQuery(<Outer><Fresh /></Outer>, "/about");
+      const heading = await screen.findByRole("heading", { level: 1, name: MESSAGE });
+      expect(heading).toHaveFocus();
+      expect(screen.queryByText("바깥 경계")).toBeNull();
+      expect(document.body.textContent).not.toContain("boom");
+    });
+
+    it("관리자_화면이_던지면_경계가_없다", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      onTestFinished(() => { vi.restoreAllMocks(); });
+      vi.resetModules();
+      vi.doMock("@/features/auth/AdminGate", () => ({
+        default: () => {
+          throw new Error("boom");
+        },
+      }));
+      onTestFinished(() => vi.doUnmock("@/features/auth/AdminGate"));
+      const { App: Fresh } = await import("./App");
+      mockApi(running);
+      renderWithQuery(<Outer><Fresh /></Outer>, "/admin/pages");
+      expect(await screen.findByText("바깥 경계")).toBeInTheDocument();
+      expect(screen.queryByText(MESSAGE)).toBeNull();
+    });
   });
 });
