@@ -61,11 +61,12 @@ class OpenApiFileTest {
 		merge((ObjectNode) merged.withObject("/components").withObject("/schemas"), running.at("/components/schemas"));
 		merged.remove("servers"); // 시험마다 바뀌는 임시 포트
 		snakeCase(merged.at("/components/schemas"));
+		nullableRefs(merged.at("/components/schemas"));
 		problemMembers(merged.at("/components/schemas/ProblemDetail"));
 		Files.writeString(OUT, json.writeValueAsString(sorted(merged)) + "\n");
 
 		JsonNode written = json.readTree(Files.readString(OUT));
-		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/admin", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/media", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/system", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/auth/login", "/api/auth/logout", "/api/health", "/api/install", "/api/me", "/api/media/{id}", "/api/menus", "/api/pages/{slug}", "/api/site");
+		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/admin", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/media", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/system", "/api/admin/themes", "/api/admin/themes/active", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/auth/login", "/api/auth/logout", "/api/health", "/api/install", "/api/me", "/api/media/{id}", "/api/menus", "/api/pages/{slug}", "/api/site");
 		assertThat(fieldNames(written.at("/components/schemas/InstallRequest/properties"))).contains("db_host",
 				"admin_password_confirm");
 		// 프런트가 응답을 캐스팅하지 않게, 실제로 내는 상태 코드와 Problem Details 본문을 문서에 담는다
@@ -250,6 +251,43 @@ class OpenApiFileTest {
 		assertThat(written.at("/components/schemas/MenuNode/properties/url").toString()).contains("null");
 		assertThat(written.at("/components/schemas/MenuNode/properties/children/items/$ref").asString())
 			.isEqualTo("#/components/schemas/MenuNode");
+		// 공개 /api/site 의 테마(1-D 스펙 5.1). colors 는 null 일 수 있고, 색 키는 선언과 같은 하이픈 이름이다
+		assertThat(fieldNames(written.at("/paths/~1api~1site/get/responses"))).containsExactly("200");
+		assertThat(fieldNames(written.at("/components/schemas/Site/properties"))).containsExactly("name", "theme", "type");
+		assertThat(written.at("/components/schemas/Site/properties/theme/$ref").asString())
+			.isEqualTo("#/components/schemas/SiteTheme");
+		assertThat(fieldNames(written.at("/components/schemas/SiteTheme/properties"))).containsExactlyInAnyOrder("key",
+				"base", "colors", "font", "density", "radius", "layout");
+		assertThat(written.at("/components/schemas/SiteTheme/properties/colors/oneOf/0/$ref").asString())
+			.isEqualTo("#/components/schemas/Colors");
+		assertThat(written.at("/components/schemas/SiteTheme/properties/colors/oneOf/1/type").asString()).isEqualTo("null");
+		assertThat(written.at("/components/schemas/SiteTheme/properties/layout/$ref").asString())
+			.isEqualTo("#/components/schemas/Layout");
+		assertThat(fieldNames(written.at("/components/schemas/Colors/properties"))).containsExactlyInAnyOrder("background",
+				"foreground", "muted", "muted-foreground", "primary", "primary-foreground", "border");
+		assertThat(fieldNames(written.at("/components/schemas/Layout/properties"))).containsExactlyInAnyOrder("header",
+				"menu");
+		// A-202 테마 목록·활성 교체(1-D 스펙 5.2)
+		JsonNode listThemes = written.at("/paths/~1api~1admin~1themes/get/responses");
+		assertThat(fieldNames(listThemes)).containsExactlyInAnyOrder("200", "401", "403", "429");
+		JsonNode activateTheme = written.at("/paths/~1api~1admin~1themes~1active/post/responses");
+		assertThat(fieldNames(activateTheme)).containsExactlyInAnyOrder("204", "400", "401", "403", "404", "422", "429");
+		assertThat(activateTheme.at("/204/content").isMissingNode()).isTrue();
+		assertThat(activateTheme.at("/422/description").asString()).contains("errors.key");
+		for (JsonNode r : java.util.List.of(listThemes.get("403"), activateTheme.get("400"), activateTheme.get("404"),
+				activateTheme.get("422"))) {
+			assertThat(r.at("/content/application~1problem+json/schema/$ref").asString())
+				.isEqualTo("#/components/schemas/ProblemDetail");
+		}
+		assertThat(written.at("/paths/~1api~1admin~1themes~1active/post/requestBody/content/application~1json/schema/$ref")
+			.asString()).isEqualTo("#/components/schemas/ActivateInput");
+		assertThat(fieldNames(written.at("/components/schemas/ActivateInput/properties"))).containsExactly("key");
+		assertThat(fieldNames(written.at("/components/schemas/ThemeList/properties"))).containsExactlyInAnyOrder("items",
+				"active_key", "effective_key", "dev_build");
+		assertThat(written.at("/components/schemas/ThemeList/properties/items/items/$ref").asString())
+			.isEqualTo("#/components/schemas/ThemeRow");
+		assertThat(fieldNames(written.at("/components/schemas/ThemeRow/properties"))).containsExactlyInAnyOrder("key",
+				"name", "author", "version", "builtin", "state");
 		// A-204 메뉴(1-C4 스펙 5.1). 목록은 평면, 추가의 422 에 100개 상한
 		JsonNode listMenus = written.at("/paths/~1api~1admin~1menus/get/responses");
 		assertThat(fieldNames(listMenus)).containsExactlyInAnyOrder("200", "401", "403", "429");
@@ -334,6 +372,25 @@ class OpenApiFileTest {
 				tools.jackson.databind.node.ArrayNode renamed = req.arrayNode();
 				req.forEach(r -> renamed.add(snake(r.asString())));
 				schema.set("required", renamed);
+			}
+		});
+	}
+
+	/**
+	 * springdoc 은 nullable 객체를 {$ref, type: "null"} 로 내는데 생성기(openapi-typescript)가 null 을 버려 타입이 {@code Colors} 만
+	 * 된다. {@code oneOf: [$ref, null]} 로 바꿔 {@code Colors | null} 이 되게 한다(1-D 스펙 17절 9).
+	 */
+	static void nullableRefs(JsonNode schemas) {
+		schemas.properties().forEach(s -> {
+			if (s.getValue().get("properties") instanceof ObjectNode props) {
+				props.properties().forEach(p -> {
+					if (p.getValue() instanceof ObjectNode prop && prop.has("$ref") && "null".equals(prop.path("type").asString(""))) {
+						String ref = prop.get("$ref").asString();
+						prop.removeAll();
+						prop.putArray("oneOf").addObject().put("$ref", ref);
+						prop.withArray("oneOf").addObject().put("type", "null");
+					}
+				});
 			}
 		});
 	}

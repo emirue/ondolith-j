@@ -37,11 +37,12 @@ class ReauthTargetsTest {
 			"POST /api/admin/roles/{id}/permissions", "POST /api/admin/roles/{id}/permissions/revoke",
 			"POST /api/admin/users/{id}/roles", "POST /api/admin/users/{id}/roles/revoke");
 
-	/** 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이다(1-C1 스펙 5절, 1-C4 스펙 5.4, D15:545). */
+	/** 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있다(1-C1 스펙 5절, 1-C4 스펙 5.4, 1-D 스펙 5.2, D15:544·545). */
 	static final Set<String> NOT_TARGETS = Set.of("POST /api/admin/settings", "POST /api/admin/reauth",
 			"POST /api/admin/users", "POST /api/admin/pages", "POST /api/admin/pages/{id}/publish",
 			"POST /api/admin/pages/{id}/unpublish", "POST /api/admin/pages/{id}", "POST /api/admin/pages/{id}/delete",
-			"POST /api/admin/pages/media", "POST /api/admin/menus", "POST /api/admin/menus/{id}", "POST /api/admin/menus/{id}/delete");
+			"POST /api/admin/pages/media", "POST /api/admin/menus", "POST /api/admin/menus/{id}", "POST /api/admin/menus/{id}/delete",
+			"POST /api/admin/themes/active");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -129,6 +130,8 @@ class ReauthTargetsTest {
 			case "POST /api/admin/menus/{id}" -> new Call("/api/admin/menus/" + ids.menu(),
 					"{\"title\": \"rt-menu\", \"url\": \"/rt\"}");
 			case "POST /api/admin/menus/{id}/delete" -> new Call("/api/admin/menus/" + ids.doomedMenu() + "/delete", "");
+			// 내장 default 는 언제나 켤 수 있다
+			case "POST /api/admin/themes/active" -> new Call("/api/admin/themes/active", "{\"key\": \"default\"}");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}

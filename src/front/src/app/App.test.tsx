@@ -48,6 +48,11 @@ describe("첫 진입 분기", () => {
     expect(screen.queryByRole("navigation", { name: "사이트 메뉴" })).toBeNull();
     expect(screen.queryByRole("contentinfo")).toBeNull();
     expect(f.mock.calls.some(([r]) => r.url.endsWith("/api/menus"))).toBe(false);
+    const html = document.documentElement;
+    expect(html).not.toHaveClass("dark");
+    expect(html.hasAttribute("style")).toBe(false);
+    expect(html.hasAttribute("data-theme-pending")).toBe(false);
+    expect(Object.keys(html.dataset)).toEqual([]);
   });
 
   it("운영 상태에서 /login 이면 로그인 화면", async () => {

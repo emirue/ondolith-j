@@ -1,24 +1,32 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { useQueryClient } from "@tanstack/react-query";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HomePage } from "@/features/home/HomePage";
 import { PageView } from "@/features/page/PageView";
 import { NotFound } from "@/shared/ui/NotFound";
 import { json, mockApi, renderWithQuery } from "@/test-api";
 import { PublicShell } from "./PublicShell";
+import type { ReactNode } from "react";
 import { Route, Routes } from "react-router";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
-function renderShell(route: string) {
+function renderShell(route: string, extra?: ReactNode) {
   return renderWithQuery(
-    <Routes>
-      <Route element={<PublicShell />}>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/login" element={<h1>로그인</h1>} />
-        <Route path="/:slug" element={<PageView />} />
-        <Route path="*" element={<NotFound />} />
-      </Route>
-    </Routes>,
+    <>
+      {extra}
+      <Routes>
+        <Route element={<PublicShell />}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/login" element={<h1>로그인</h1>} />
+          <Route path="/:slug" element={<PageView />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      </Routes>
+    </>,
     route,
   );
 }
@@ -98,5 +106,121 @@ describe("PublicShell", () => {
     await act(async () => release());
     await screen.findByRole("navigation", { name: "사이트 메뉴" });
     expect(h1).toHaveFocus();
+  });
+});
+
+const COLORS = {
+  background: "#fbfdff", foreground: "#0b1b2b", muted: "#e6eef7", "muted-foreground": "#3a4d63",
+  primary: "#0b5cad", "primary-foreground": "#ffffff", border: "#b8c7d9",
+};
+const OCEAN = {
+  key: "ocean", base: "dark", colors: COLORS, font: "serif", density: "compact", radius: "large",
+  layout: { header: "bar", menu: "inline" },
+};
+const withTheme = (theme: unknown) => (req: Request) =>
+  new URL(req.url).pathname === "/api/site" ? json(200, { name: "내 사이트", type: "cms", theme }) : ok(req);
+const html = () => document.documentElement;
+const pending = () => html().hasAttribute("data-theme-pending");
+
+describe("PublicShell 테마(1-D 스펙 6.3·6.4)", () => {
+  it("사이트_정보가_오면_html_에_테마가_적용된다", async () => {
+    mockApi(withTheme(OCEAN));
+    renderShell("/login");
+    await waitFor(() => expect(html()).toHaveClass("dark"));
+    expect(html().style.getPropertyValue("--primary")).toBe("#0b5cad");
+    expect(html().dataset).toMatchObject({ font: "serif", density: "compact", radius: "large" });
+  });
+
+  it("테마가_바뀌면_이전_값이_지워지고_새_값이_쓰인다", async () => {
+    let theme: unknown = OCEAN;
+    mockApi((req) => withTheme(theme)(req));
+    function Refresh() {
+      const qc = useQueryClient();
+      return <button onClick={() => qc.invalidateQueries({ queryKey: ["site"] })}>갱신</button>;
+    }
+    renderShell("/login", <Refresh />);
+    await waitFor(() => expect(html()).toHaveClass("dark"));
+    theme = { key: "default", base: "light", colors: null, font: "sans", density: "normal", radius: "medium", layout: { header: "bar", menu: "inline" } };
+    fireEvent.click(screen.getByRole("button", { name: "갱신" }));
+    await waitFor(() => expect(html()).not.toHaveClass("dark"));
+    expect(html().hasAttribute("style")).toBe(false);
+    expect(html().dataset).toMatchObject({ font: "sans", density: "normal", radius: "medium" });
+  });
+
+  it("theme_칸이_없는_응답도_기본으로_그린다", async () => {
+    mockApi(ok);
+    renderShell("/login");
+    await screen.findByRole("navigation", { name: "사이트 메뉴" });
+    await waitFor(() => expect(pending()).toBe(false));
+    expect(html()).not.toHaveClass("dark");
+    expect(html().hasAttribute("style")).toBe(false);
+    expect(Object.keys(html().dataset)).toEqual([]);
+  });
+
+  it("언마운트하면_html_에서_테마가_모두_사라진다", async () => {
+    mockApi(withTheme(OCEAN));
+    const { unmount } = renderShell("/login");
+    await waitFor(() => expect(html()).toHaveClass("dark"));
+    unmount();
+    expect(html()).not.toHaveClass("dark");
+    expect(html().hasAttribute("style")).toBe(false);
+    expect(Object.keys(html().dataset)).toEqual([]);
+  });
+
+  it("언마운트하면_표지도_사라진다", () => {
+    mockApi((req) => (new URL(req.url).pathname === "/api/site" ? new Promise<Response>(() => {}) : ok(req)));
+    const { unmount } = renderShell("/login");
+    expect(pending()).toBe(true);
+    unmount();
+    expect(pending()).toBe(false);
+  });
+
+  it("site_응답을_기다리는_동안_표지가_있고_오면_사라진다", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    mockApi(async (req) => {
+      if (new URL(req.url).pathname === "/api/site") await gate;
+      return withTheme(OCEAN)(req);
+    });
+    renderShell("/login");
+    expect(pending()).toBe(true);
+    await act(async () => release());
+    await waitFor(() => expect(pending()).toBe(false));
+    expect(html()).toHaveClass("dark");
+  });
+
+  it("site_가_실패해도_표지가_사라진다", async () => {
+    mockApi((req) => (new URL(req.url).pathname === "/api/site" ? json(500, { status: 500 }) : ok(req)));
+    renderShell("/login");
+    expect(pending()).toBe(true);
+    await waitFor(() => expect(pending()).toBe(false));
+    expect(html()).not.toHaveClass("dark");
+  });
+
+  it("2초가_지나면_표지가_사라지고_늦게_온_테마는_그때_적용된다", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    mockApi(async (req) => {
+      if (new URL(req.url).pathname === "/api/site") await gate;
+      return withTheme(OCEAN)(req);
+    });
+    renderShell("/login");
+    expect(pending()).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1999); });
+    expect(pending()).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(pending()).toBe(false);
+    expect(html()).not.toHaveClass("dark");
+    await act(async () => { release(); await vi.advanceTimersByTimeAsync(50); });
+    expect(html()).toHaveClass("dark");
+    expect(pending()).toBe(false);
+  });
+
+  it("표지_동안에도_본문_h1_이_DOM_에_있다", async () => {
+    mockApi((req) => (new URL(req.url).pathname === "/api/site" ? new Promise<Response>(() => {}) : ok(req)));
+    renderShell("/login");
+    expect(await screen.findByRole("heading", { level: 1, name: "로그인" })).toBeInTheDocument();
+    expect(pending()).toBe(true);
   });
 });

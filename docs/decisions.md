@@ -1520,3 +1520,108 @@ TwelveMonkeys 3.15.3 여섯 jar(sha1 대조), JDK Temurin 25.0.5+8, 400×300(빨
 2. **`l` 본문 공개 조회 약 26 req/s(S5 기준)와 캐시 도입 여부**: 공개 응답 캐시가 없다는 결정(Q22)을 번복할지. 지연 상한을 둘지(위 사안 1)도 같이 본다. m-1 은 상한값이라 `clean` 이 얼마를 차지하는지는 모른다 — 알아야 하면 서버 안 측정을 후속으로(사용자 승인 뒤).
 3. **본문 상한**(`RichText.MAX` 200,000자)을 줄일지: 2 와 함께 정할 선택지다(스펙 5절: 공개 조회 때 `clean` 완화·상한 낮춤·응답 캐시(Q22 번복)·티어 결정(D-4)에 반영).
 4. 익명 Docker 볼륨 약 915개의 정리(사용자 몫 — 다른 프로젝트 것이 섞였을 수 있다).
+
+## Phase 1-D 결정 (2026-12-04, 설계 담당 — 사용자 확인 전)
+
+스펙 `docs/superpowers/specs/2026-12-04-phase1d-theme-design.md`, 계획 `docs/superpowers/plans/2026-12-04-phase1d-theme.md`. 승인된 결정(D-1 (가), Q15 페이지별 템플릿은 1-D, Q22 캐시 없음, D-2 는 Phase 4)은 뒤집지 않았다. 아래는 역할 에이전트(제품·프런트엔드 설계·보안·접근성)가 정한 것이고 **사용자가 확인하면 이 제목의 「사용자 확인 전」을 고친다.** 「확인」은 파일을 직접 읽은 사실, 「추정」은 보지 않은 판단이다. 이 작업은 문서만 썼다(코드·빌드·시험·Docker 없음). **메모리 측정은 Phase 1 이 끝난 뒤 한 번에 한다**(사용자 지시 2026-12-03) — 스펙·계획에 측정 Task 가 없다.
+
+### 확인한 사실과 추정
+
+- **확인**: `pages` 에는 `template` 칸이 없다(`V5__pages.sql`, 482행과 같다). 이 작업 지시문의 「`pages.template` 칸」은 틀렸고 FR-404 는 V9 가 필요하다.
+- **확인**: 현재 `/api/site` 는 `settings` 에서 `site.name`·`site.type` 을 질의 두 번으로 읽는다. 테마를 같은 응답에 싣고 한 질의로 바꾸면 내장 테마는 질의가 1 줄어든다.
+- **확인(간접)**: `vite.config.ts` 주석 「`style-src-attr 'none'` 은 마크업의 `style=` 만 막고 React·Radix·ProseMirror 는 CSSOM 이라 대상이 아니다(E2E 전체로 확인)」. **추정(직접 미확인)**: `document.documentElement.style.setProperty('--primary', …)` 도 같은 길이라 막히지 않는다. 1-D1 첫 Task 가 빌드 산출물 + CSP 에서 작은 시험으로 확인한다(적용되고 위반 0, `setAttribute('style', …)` 변이가 위반으로 Red). 틀리면 멈추고 보고한다.
+- **추정**: `@theme inline` 이 `--spacing`·`--radius`·`--color-*` 의 런타임 덮어쓰기를 따라가게 한다(글꼴은 값을 박는 것으로 읽어 변수 대신 `data-font` 규칙). E2E 가 계산 값으로 확인한다.
+- **추정**: 내장 `default` 의 `muted-foreground` 가 `muted` 위에서 WCAG 4.5:1 에 못 미칠 수 있다(대략 4.3~4.4, 재지 않았다). 1-D1 이 계산해 기록하고 기존 값은 고치지 않는다.
+- **추정**: JS 가 뜨기 전 빈 문서가 코어 기본색(흰색)이라 어두운 테마에서 짧게 번쩍일 수 있다.
+
+### 범위 — 1-D 를 셋으로 나눈다(계획 파일 하나, PR 경계 표시)
+
+1-D1 토큰(CSSOM 탐침·V8·검증기·내장 둘·`/api/site` 확장·활성 교체 API·적용기·FOUC·E2E) → 1-D2 레이아웃·페이지 모양·오류 경계(V9·`SiteHeader`/`SiteFooter` 분리·FR-404) → 1-D3 관리 화면(`RichEditor` 경계·V10·업로드/삭제/상세 API·`ThemesPage`·미리보기·문서). 근거: 보안 겹(검증기)과 화면 겹(관리 화면·재인증)을 한 번에 검토하지 않게, 각 PR 이 시험으로 닫히게, 관리 화면이 늘어나는 PR 을 1-D3 하나로 모아 `AdminGate-*.js`(494.37 kB, 경고까지 5.63 kB)의 대비 Task 를 한곳에. 대가: PR 이 셋이고 앞 둘 끝에서는 화면 없는 API 가 main 에 있다.
+
+### 결정 요약(스펙 15절, 결정마다 역할 에이전트 결정 — 사용자 확인 전)
+
+| # | 고른 것 | 고르지 않은 것(비용) |
+|---|---|---|
+| 2 모델 | 내장 `default`·`dark`(코드, 행 없음) + 사용자 정의 `themes` 표(최대 20개, 이미 있는 키 덮어쓰기는 20개에서도 허용), 내장 키 업로드는 409 | 색 덮어쓰기 JSON 한 칸(여러 벌 불가)·내장만(테마 개발자 입구 없음)·파일 폴더(서버 셸·경로 검증 재등장) |
+| 3 토큰 | 색 7개 한 벌(`#rrggbb`) + 글꼴 4·간격 3·모서리 4 열거형 | 모든 shadcn 변수 자유 색(검증·대비 폭발)·팔레트 이름만(자유도 낮음) |
+| 4 검증 | 서버(저장·내보낼 때) + 프런트(그릴 때) | 서버만(판 어긋남·변조에 무방비)·프런트만(우회 저장 무방비) |
+| 5 저장 | `settings.theme.active` + `themes` 표(정의는 서버가 정규화한 JSON) | JSON 한 칸·활성도 새 표 |
+| 6 전달 | `/api/site` 확장 | 새 `/api/theme`(요청·시각 분리)·서버 생성 `theme.css` `<link>`(FOUC 에 강하나 D-1 문구·프런트 검증 겹과 거리)·빌드 때 굽기(D-1 위반) |
+| 7 적용 | 열거형은 `data-*` + `index.css`, 색만 `style.setProperty`(한 파일) | 색도 팔레트 이름(탐침이 추정을 부정하면 이쪽)·`<style>` 텍스트(`;}` 탈출 자리)·`adoptedStyleSheets`(미확인) |
+| 8 범위 | 공개 화면만(`PublicShell` 마운트 동안 `<html>`) | 모든 화면(복구 화면까지 깨짐)·감싸는 div(Radix 포털·바깥 여백) |
+| 9 FOUC | `html[data-theme-pending]` + `opacity:0`(상한 2 초) | 받아들임·첫 그리기 막기(기존 시험 변경)·첫 그리기 전 수단(`localStorage`: Q22 의 뜻과 부딪힘·html-sinks 금지 이름 / `theme.css`: 결정 6 과 같은 비용) |
+| 10 레이아웃 | 축 둘(`header` bar/centered, `menu` inline/stacked), 같은 DOM 클래스 전환 | 변형 없음·이름 붙은 변형 여러 개·축 넷 이상 |
+| 11 FR-404 | 코어가 만든 페이지 모양 셋(`default`·`wide`·`centered`), V9 `template` 형식 CHECK 만, `<select>` 하나, 발행본 변경은 `page.publish` | 안 함(Q15 위반)·테마가 모양 선언·모양을 DB CHECK 로 열거 |
+| 12 `admin.json` | 뺀다(선언 v1 이 `screens` 거부) — 소비자(템플릿)가 없다 | 원문 D41 전부(새 RBAC 차원·JSONB 두 표·사진 칸)·코어 소비 슬롯 먼저 설계 |
+| 13 FR-312 | 서버 대체(200 기본 테마) + 프런트 열거형 기본값 + 공개 라우트 오류 경계 하나 | 서버 검증만·`Running` 전체 경계 |
+| 14 FR-313 | `format` 정수 + `requires` 숫자 비교(내보낼 때), 개발 빌드는 건너뜀 | `requires` 만·비교 안 함 |
+| 15 관리 화면 | `/admin/themes` 한 화면 둘 섹션, `theme.view`·`theme.activate`(operator)·`theme.upload`(admin), 업로드만 재인증, 활성 교체·업로드·삭제는 상수 advisory 잠금 하나(`THEME_LOCK`) 아래(20개 상한도 잠금 아래 코드로), `RichEditor` 둘째 경계를 `ThemesPage` 전에 | 별도 화면 둘·목록만(올릴 입구 없음) |
+| 16 미리보기 | 클라이언트 상자에 선언 적용(서버 상태 없음) | `?preview=` 세션 분기(공개 응답이 세션에 따라 달라짐)·없음 |
+| 17 접근성 | 서버 WCAG 대비 계산(여섯 짝) + 시험이 독립 구현으로 단언 | `axe`(새 의존성·범위 확대)·검사 없음 |
+| 18 의존성 | 없음(경계·대비·적용기·검증기를 직접) | 오류 경계·색·접근성 라이브러리(판·OSV 확인이 늘고 공개 chunk 가 커질 수 있음) |
+
+### 사용자 확인 필요 — 승인된 결정·원문 완료 기준을 좁히거나 바꾸는 것(뒤집지 않고 보류, 임시 기본값)
+
+| # | 내용 | 임시 기본값 |
+|---|---|---|
+| U1 | **A-212·FR-311(`admin.json`)·`theme.edit_content` 를 1-D 에서 만들지 않는다**(D-1 「admin.json 같은 선언」·요청서 3.3 의 의도) | 만들지 않음. 선언 v1 은 `screens` 거부. 소비자 슬롯이 정해지면 `format: 2` |
+| U2 | FR-310 로고·파비콘을 만들지 않는다 | 후속(미디어 id 로) |
+| U3 | FR-307 zip 업로드를 **JSON 선언 한 파일**로 바꾼다(Zip Slip 조건 소멸) | JSON 한 파일, admin 만·재인증 유지 |
+| U4 | **FOUC**: JS 전 빈 문서의 기본색 번쩍임을 받아들인다(서버 첫 응답에 테마를 싣거나 `theme.css` 가 필요, Phase 4·D-2 와 함께 재검토) | 내용 번쩍임만 가림 |
+| U5 | 테마를 공개 화면에만 적용한다(관리자 화면은 코어 모양) | 공개만 |
+| U6 | FR-404 완료 기준 「테마가 제공하는 템플릿 중 선택」 → 「코어가 만든 페이지 모양 셋 중 선택」 | 셋 |
+| U7 | FR-302(디스크 테마가 내장을 덮어씀) 미사용, FR-313 을 부팅이 아니라 내보낼 때 검사(A-602 경고 없음) | 위와 같음 |
+| U8 | 비개발자 운영자는 내장 둘 고르기·JSON 올리기 외 길이 없다(색 편집 폼 없음) | 폼 없음 |
+| U9 | 공개 머리글 중첩 메뉴 모양(1-C4 M-8 이 올리라던 것) | `menu` 두 모양(점 없음·들여쓰기) |
+| U10 | 대비 기준(본문 4.5:1·단추 경계 3:1)과 내장 `default` 가 기준 미달일 수 있다는 추정 | 기준 유지, 기본 값은 고치지 않고 사실만 기록 |
+| U11 | 정책값(원문에 없음): 사용자 정의 20개, FOUC 가림 2 초, 이름·저자 50자, 색 일곱 한 벌 | 코드 상수 + `ponytail:` |
+| U12 | 업로드를 재인증 대상으로 둔다(원문은 코드 업로드라 대상, 여기는 데이터뿐) | 유지(`ReauthTargetsTest` `TARGETS` 한 줄로 완화 가능) |
+| U13 | **FR-309(테마 정적 자산 서빙)** 는 D-1 영향표가 「유지」인데 테마가 들고 오는 자산을 두지 않는다(선언은 데이터뿐, 이미지는 후속 FR-310 이 미디어 id 로) | 자산 없음 |
+
+### 원문과 달라지는 곳(스펙 12절 요약)
+
+FR-301 내장은 코드 상수(재설계)·FR-302 덮어쓰기 금지·FR-303 유지·FR-304 없음(승인)·FR-305 유지(닫힌 어휘)·FR-306 해당 없음·FR-307 JSON 한 파일·FR-308 요구 어휘 문서화 + 폴백·FR-309 테마 자산 없음(U13)·FR-310·311 후속·FR-312 기본 테마 대체 + 오류 경계·FR-313 내보낼 때 검사·FR-404 코어 모양 셋·A-202 목록·켜기(base.html 검사 대신 선언 검증기)·A-203 JSON 올리기·삭제 추가·A-212 후속. D15 시드는 `theme.view`·`theme.activate`=operator, `theme.upload`=admin 만, `theme.edit_content` 는 시드하지 않는다.
+
+### 1-C4 가 넘긴 것의 처분(스펙 2절)
+
+렌더 오류 경계 `ponytail:` 조건이 충족된다 → 1-D2 에서 경계 하나, 주석을 지운다. 공개 머리글 중첩 `ul` 모양(M-8)·바닥글 모양 → 1-D2 의 `menu`·`header` 변형(바닥글은 머리글 정렬을 따름). `AdminGate-*.js` 494.37 kB(5.63 kB 여유, `MenusPage` 하나가 +6.14 kB 였음) → 1-D3 첫 Task 에서 `RichEditor` 를 둘째 경계로 뗀 뒤 `ThemesPage`.
+
+### D86 대조 — 1-D 에 닿는 행(스펙 13절)
+
+**1.12 프록시 뒤 IP 는 미해결 그대로 — Phase 4 배포 전 필수**(새 `theme.*` 작업 로그의 `ip` 도 같은 한계). 1.13 업로드 = 재인증 대상. 2.1·2.5·3.1·3.7·3.8·3.10·4.1 은 시험으로 고정(스펙 표). 3.3~3.5 는 SPA 의 대응으로 `setProperty` 1회(`applyTheme.ts`)·`setAttribute(`·`cssText`·`adoptedStyleSheets`·`style=`·`createElement(` 0회를 html-sinks 로 강제. 4.4(테마 zip)·4.9(테마 파일 경계)는 zip·파일이 없어 해당 없음. 7.1 `/api/site` 내장 1·사용자 정의 2 질의(지금보다 1 줄어듦).
+
+### 구현 때 확인할 것(스펙 17절 요약)
+
+CSSOM 탐침(첫 Task)·`setProperty` 의 값 가둠·`--spacing`/`--radius` 따라감·내장 대비 비율·`[data-*]` 규칙 우선순위·Playwright 의 `opacity:0` 가시성·1-B2 재인증 부품·계획 밖으로 바뀌는 기존 시험(`MigrationTest`·`RolesApiTest`·`MeTest`·`SystemApiTest`·`ReauthTargetsTest`·`OpenApiFileTest`·`AdminLayout.test`·E2E 관리자 메뉴 수)·OpenAPI nullable·판·Linux(CI) 미실행.
+
+### 내장 테마 대비 기록 (2026-12-04, Task 8 E2E 로 계산 — 확인)
+
+`src/front/e2e/theme.spec.ts` 가 빌드 산출물(Chromium)에서 `<html>` 의 `--foreground` 등 여섯 쌍을 읽고 캔버스 2D 로 sRGB 로 바꿔 WCAG 비율을 계산한 값이다(소수 둘째 자리 반올림). 시험은 이 값을 단언하지 않고 출력만 한다(스펙 9절·U10). **기존 값은 고치지 않았다.**
+
+| 짝(서버 기준) | 기준 | `default` | `dark` |
+|---|---:|---:|---:|
+| `foreground` ↔ `background` | 4.5 | 19.80 | 18.97 |
+| `foreground` ↔ `muted` | 4.5 | 18.16 | 14.50 |
+| `muted-foreground` ↔ `background` | 4.5 | 4.74 | 7.66 |
+| `muted-foreground` ↔ `muted` | 4.5 | **4.35 (미달)** | 5.86 |
+| `primary-foreground` ↔ `primary` | 4.5 | 17.18 | 14.23 |
+| `primary` ↔ `background` | 3.0 | 17.93 | 15.72 |
+
+- 스펙 9절의 추정(「4.3~4.4」)이 맞았다: 내장 `default` 의 흐린 글자(`muted-foreground`)가 `muted` 바탕 위에서 4.35 로 기준 4.5 에 못 미친다. 나머지 열한 쌍은 기준을 넘는다.
+- 사용자 확인(U10)에 올린다: 기준을 유지하고 기본 값은 고치지 않는다는 결정 그대로인지.
+- 시험은 같은 방법으로 `ocean`(색 일곱 한 벌)의 `body` 글자/배경 비율 17.08 이 4.5 이상임을 단언한다.
+
+### Phase 1-D1 최종 검토 — 미룬 Minor (2026-12-04, 독립 검토자 fable)
+
+Critical 0, Important 1(CSSOM 탐침 단언 두 줄이 항상 참 → `toBe("")`·`toBe("url(…)")` 로 고침, 변이 Red 확인). 아래 Minor 는 고치지 않았다.
+
+- M-1 설정 행이 없는 설치에서 `default` 를 켜면 작업 로그가 한 줄 남는다(값이 안 바뀌는데). 
+- M-2 내장 키(`default`·`dark`)가 `themes` 표에 DB 직접 삽입으로 들어갈 수 있다 → 목록 중복. 1-D3 업로드 409 와 함께 `CHECK (key NOT IN (…))` 를 고려.
+- M-3 `requiresMet` 가 프리릴리스 꼬리(`-SNAPSHOT`)를 무시한다(스펙은 숫자 비교).
+- M-4 보이지 않는 문자만 있는 `author` 오류 문구가 「필수입니다」.
+- M-5 작업 로그 화면(`OplogPage`)에 `theme.activate` 이름표가 없다 — 1-D3 완료 기준 18.
+- M-6 `[data-font]` serif·system·mono 가 계산 값으로 검증되지 않는다(`font-heading` 은 Geist 로 남음).
+- M-7 `html-sinks` 가 `el.style[x]=`·`insertRule`·`replaceSync`·`attributeStyleMap`·`setAttributeNS` 등을 못 잡는다(스펙 8.3 한계).
+- M-8 「로그가 늘지 않는다」 단언이 같은 JVM 의 무관한 로그에 흔들릴 수 있다.
+- M-9 `dev_build=true` 갈래(`BuildProperties` 없음)는 통합 시험이 없다.
+- 시험 취약점(1-C3 이전부터): `MediaApiTest.편집자_multipart_10MiB_는_415…` 가 공유 `java.io.tmpdir` 의 파일 수를 세서 다른 프로세스가 있으면 드물게 실패한다(재실행 통과).

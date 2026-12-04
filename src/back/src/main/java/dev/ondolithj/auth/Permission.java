@@ -54,7 +54,13 @@ public enum Permission {
 	PAGE_PUBLISH("page.publish", false),
 
 	/** 메뉴 추가·수정·삭제(A-204). */
-	MENU_MANAGE("menu.manage", false);
+	MENU_MANAGE("menu.manage", false),
+
+	/** 테마 목록 조회(A-202). */
+	THEME_VIEW("theme.view", false),
+
+	/** 활성 테마 교체(A-202). */
+	THEME_ACTIVATE("theme.activate", false);
 
 	private final String key;
 

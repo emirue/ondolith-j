@@ -443,6 +443,14 @@ class RolesApiTest {
 		assertThat(admin.get("name").asString()).isEqualTo("관리자");
 		assertThat(admin.get("description").asString()).isNotEmpty();
 		assertThat(admin.get("id").asString()).isEqualTo(role("admin").toString());
+		List<String> operatorPerms = new ArrayList<>();
+		roleIn(list, "operator").get("permissions").forEach(p -> operatorPerms.add(p.get("key").asString()));
+		assertThat(operatorPerms).containsExactlyInAnyOrder("admin.access", "settings.view", "settings.update", "log.view",
+				"user.view", "role.view", "page.view", "page.create", "page.update", "page.delete", "page.publish",
+				"menu.manage", "theme.view", "theme.activate");
+		List<String> editorPerms = new ArrayList<>();
+		roleIn(list, "editor").get("permissions").forEach(p -> editorPerms.add(p.get("key").asString()));
+		assertThat(editorPerms).doesNotContain("theme.view", "theme.activate");
 		JsonNode anonymous = roleIn(list, "anonymous");
 		assertThat(anonymous.get("is_superuser").asBoolean()).isFalse();
 		assertThat(anonymous.get("is_assignable").asBoolean()).isFalse();
