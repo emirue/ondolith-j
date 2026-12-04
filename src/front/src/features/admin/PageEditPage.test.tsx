@@ -7,6 +7,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, LocationProbe, mockApi, renderWithQuery } from "@/test-api";
 import { PageEditPage } from "./PageEditPage";
 
+// 편집기 모듈이 늦게 오는 때를 만든다(1-D3 스펙 7절). 모듈은 처음 불러올 때 한 번만 만들어지므로 이 시험이 파일의 첫 시험이어야 한다
+const chunk = vi.hoisted(() => ({ wait: Promise.resolve() }));
+vi.mock("./RichEditor", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./RichEditor")>();
+  await chunk.wait;
+  return actual;
+});
+
 // jsdom 의 Range 에는 레이아웃 API 가 없다. focus 명령의 scrollIntoView 가 prosemirror-view coordsAtPos 로 부른다(RichEditor.test 와 같다)
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect = () => new DOMRect();
@@ -89,6 +97,28 @@ const loadedEditor = async () => {
   return area().editor;
 };
 const publishButton = () => screen.getByRole("button", { name: "발행" });
+
+describe("편집기 chunk 가 늦게 올 때 (1-D3 스펙 7절, 결정 15)", () => {
+  it("폼의_다른_칸이_먼저_보이고_저장은_막히며_뜬_뒤_저장이_동작한다", async () => {
+    let open!: () => void;
+    chunk.wait = new Promise<void>((r) => (open = r));
+    const { state } = renderEdit();
+    expect(await screen.findByLabelText("제목")).toHaveValue("소개");
+    expect(screen.queryByRole("textbox", { name: "본문" })).toBeNull();
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    const u = userEvent.setup();
+    // 편집기가 없는 동안 저장하면 빈 본문이 실려 원래 본문을 지운다
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await settle();
+    expect(state.sent).toHaveLength(0);
+    await act(async () => open());
+    await loadedEditor();
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(state.sent).toHaveLength(1));
+    expect(JSON.parse(state.sent[0].body).body_html).toBe("<p>본문</p>");
+  });
+});
 
 describe("사진 단추", () => {
   it("page_update_가_없으면_사진_단추가_없다", async () => {

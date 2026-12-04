@@ -1,6 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import type { Editor } from "@tiptap/react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { useForm, type FieldPath } from "react-hook-form";
 import { useNavigate, useParams } from "react-router";
 import { z } from "zod";
@@ -17,7 +18,11 @@ import { ConfirmButton } from "@/shared/ui/confirm";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { RichHtml } from "@/shared/ui/RichHtml";
-import { RichEditor, useRichEditor } from "./RichEditor";
+
+// 편집기(Tiptap)는 둘째 코드 분할 경계 — AdminGate chunk 가 500 kB 경고 아래에 남게(1-D3 스펙 7절, 결정 15). 옛 chunk 가 404 면 같은 꼴의 대체 문구(1-C4 Task 7)
+const RichEditorField = lazy(() =>
+  import("./RichEditor").then((m) => ({ default: m.RichEditorField })).catch(() => ({ default: () => <p role="alert" className="text-sm text-destructive">편집기를 불러오지 못했습니다. 새로 고침하세요</p> })),
+);
 
 // 서버 Slug.error 와 같은 규칙·문구. 예약어는 서버 422 가 알린다(목록을 프런트에 두지 않는다)
 const pageSchema = z.object({
@@ -76,7 +81,9 @@ function PageEdit({ id }: { id?: string }) {
   });
   const [loaded, setLoaded] = useState<PageDetail | null>(null);
   const [touched, setTouched] = useState(false);
-  const editor = useRichEditor("", () => setTouched(true));
+  // 편집기는 뜬 뒤에야 있다(lazy). 그동안은 null — 저장을 막고 상세 본문은 편집기가 뜰 때 실린다
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [carriedBody, setCarriedBody] = useState<string | null>(null);
   const form = useForm<PageValues>({ resolver: zodResolver(pageSchema), defaultValues: { title: "", slug: "", template: "default" } });
   // isDirty 는 렌더에서 읽어야 react-hook-form 이 구독한다
   const dirty = form.formState.isDirty || touched;
@@ -91,20 +98,29 @@ function PageEdit({ id }: { id?: string }) {
   // 다시 채우기. dirty 가 풀릴 때도 다시 본다 — 저장의 새 응답은 dirty 가 켜진 동안 온다
   const data = detail.data;
   useEffect(() => {
-    if (!data || !editor || dirty || data.updated_at === loaded?.updated_at) return;
+    if (!data || dirty || data.updated_at === loaded?.updated_at) return;
     setLoaded(data);
     form.reset({ title: data.title ?? "", slug: data.slug ?? "", template: templateOf(data.template) });
     // emitUpdate: false — 싣기는 고침이 아니다(onUpdate 를 내지 않아 dirty 가 켜지지 않는다, @tiptap/core setContent.ts)
-    editor.commands.setContent(data.body_html ?? "", { emitUpdate: false });
-    // 작성 201 을 기다리는 동안 더 쓴 것 — 고친 것으로 싣는다(dirty, onUpdate)
+    editor?.commands.setContent(data.body_html ?? "", { emitUpdate: false });
+    // 작성 201 을 기다리는 동안 더 쓴 것 — 고친 것으로 싣는다(dirty). 본문은 편집기가 뜬 뒤에 싣는다(아래 effect)
     const c = carry;
     if (!c) return;
     setCarry(null);
     form.setValue("title", c.title, { shouldDirty: true });
     form.setValue("slug", c.slug, { shouldDirty: true });
     form.setValue("template", c.template, { shouldDirty: true });
-    if (c.body !== editor.getHTML()) editor.commands.setContent(c.body);
+    setCarriedBody(c.body);
   }, [data, editor, dirty]);
+
+  // 편집기가 상세 응답보다 늦게 떴으면 그 응답의 본문을 싣는다. 응답이 늦으면 위 effect 가 싣는다
+  // ponytail: 저장 권한이 중간에 바뀌어 편집기가 내려갔다 다시 뜨면 고치던 본문이 loaded 본문으로 돌아간다. 권한이 화면 중에 바뀌는 흐름이 생기면 본문을 폼 밖에 보관한다
+  useEffect(() => {
+    if (!editor || !loaded) return;
+    editor.commands.setContent(loaded.body_html ?? "", { emitUpdate: false });
+    if (carriedBody !== null && carriedBody !== editor.getHTML()) editor.commands.setContent(carriedBody);
+    setCarriedBody(null);
+  }, [editor]);
 
   // I-4: 저장하지 않은 수정이 있으면 탭을 닫거나 새로고침할 때 묻는다. 앱 안 메뉴 이동은 묻지 않는다 — 선언형 BrowserRouter 라 useBlocker 가 없다
   useEffect(() => {
@@ -201,7 +217,7 @@ function PageEdit({ id }: { id?: string }) {
         </dl>
       )}
       {canSave ? (
-        <form onSubmit={form.handleSubmit(save.save)} noValidate className="max-w-2xl space-y-4">
+        <form onSubmit={editor ? form.handleSubmit(save.save) : (e) => e.preventDefault()} noValidate className="max-w-2xl space-y-4">
           <SaveAlert failure={save.failure} />
           {field("title", "제목")}
           {field("slug", "주소")}
@@ -220,8 +236,18 @@ function PageEdit({ id }: { id?: string }) {
             </select>
             {templateError && <p id="template-error" className="text-sm text-destructive">{templateError}</p>}
           </div>
-          <RichEditor editor={editor} label="본문" labelId="body_html-label" error={save.fieldErrors.body_html} errorId="body_html-error" canUpload={can?.["page.update"] === true} />
-          <Button type="submit" aria-disabled={save.pending || undefined} className="aria-disabled:opacity-50">
+          <Suspense fallback={<div aria-busy="true" className="min-h-64" />}>
+            <RichEditorField
+              onChange={() => setTouched(true)}
+              onEditor={setEditor}
+              label="본문"
+              labelId="body_html-label"
+              error={save.fieldErrors.body_html}
+              errorId="body_html-error"
+              canUpload={can?.["page.update"] === true}
+            />
+          </Suspense>
+          <Button type="submit" aria-disabled={save.pending || !editor || undefined} className="aria-disabled:opacity-50">
             {save.pending ? "처리 중…" : id === undefined ? "만들기" : "저장"}
           </Button>
         </form>
