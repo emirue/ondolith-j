@@ -85,4 +85,35 @@ describe("공개 페이지", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "소개" })).toBeInTheDocument();
     expect(document.head.querySelectorAll('meta[name="robots"]')).toHaveLength(0);
   });
+
+  // 페이지 모양(1-D 스펙 6.7). default 의 클래스는 변경 전 그대로여야 한다
+  const withTemplate = (template?: string) => () => json(200, { slug: "about", title: "소개", body_html: "<p>본문</p>", template });
+  const main = async () => {
+    await screen.findByRole("heading", { level: 1, name: "소개" });
+    return screen.getByRole("main");
+  };
+
+  it("default_의_main_클래스는_변경_전과_같다", async () => {
+    renderPage("/about", (req) => (req.url.endsWith("/api/site") ? site() : withTemplate("default")()));
+    expect((await main()).className).toBe("mx-auto max-w-2xl p-6");
+  });
+
+  it("wide_는_max_w_5xl", async () => {
+    renderPage("/about", (req) => (req.url.endsWith("/api/site") ? site() : withTemplate("wide")()));
+    const m = await main();
+    expect(m).toHaveClass("mx-auto", "max-w-5xl", "p-6");
+    expect(m).not.toHaveClass("max-w-2xl", "text-center");
+  });
+
+  it("centered_는_max_w_2xl_과_text_center", async () => {
+    renderPage("/about", (req) => (req.url.endsWith("/api/site") ? site() : withTemplate("centered")()));
+    const m = await main();
+    expect(m).toHaveClass("mx-auto", "max-w-2xl", "p-6", "text-center");
+    expect(m).not.toHaveClass("max-w-5xl");
+  });
+
+  it.each([["future"], ["Wide"], ["constructor"], [""], [undefined]])("모르는_값_%s_과_없는_값은_default", async (value) => {
+    renderPage("/about", (req) => (req.url.endsWith("/api/site") ? site() : withTemplate(value)()));
+    expect((await main()).className).toBe("mx-auto max-w-2xl p-6");
+  });
 });

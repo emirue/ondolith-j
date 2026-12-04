@@ -71,7 +71,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
 	}
 
 	@Test
@@ -238,6 +238,29 @@ class MigrationTest {
 					+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = '" + perm + "'")).as(perm).containsExactly("operator");
 		}
 		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("18");
+	}
+
+	/** 1-D 스펙 4절: 열 형식만 CHECK 한다(열거는 코드). 기존 행은 default. */
+	@Test
+	void V9_가_pages_template_열을_만든다() throws SQLException {
+		Flyway f = Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword())
+			.locations("classpath:db/migration").target("8").cleanDisabled(false).load();
+		f.clean();
+		f.migrate();
+		exec("INSERT INTO pages (slug, title, body_html) VALUES ('old', 't', 'b')");
+		flyway("classpath:db/migration").migrate();
+		assertThat(rows("SELECT template FROM pages WHERE slug = 'old'")).containsExactly("default");
+		exec("INSERT INTO pages (slug, title, body_html) VALUES ('new', 't', 'b')");
+		assertThat(rows("SELECT template FROM pages WHERE slug = 'new'")).containsExactly("default");
+		for (String bad : List.of("Wide", "", "1wide", "w-ide", "w".repeat(33))) {
+			assertThatThrownBy(() -> exec("INSERT INTO pages (slug, title, body_html, template) VALUES ('bad', 't', 'b', ?)", bad))
+				.as("[%s]", bad).isInstanceOf(SQLException.class);
+		}
+		assertThatThrownBy(() -> exec("INSERT INTO pages (slug, title, body_html, template) VALUES ('bad', 't', 'b', NULL)"))
+			.isInstanceOf(SQLException.class);
+		exec("INSERT INTO pages (slug, title, body_html, template) VALUES ('ok', 't', 'b', ?)", "w".repeat(32));
+		exec("INSERT INTO pages (slug, title, body_html, template) VALUES ('ok2', 't', 'b', 'future_2')");
+		assertThat(rows("SELECT count(*) FROM pages")).containsExactly("4");
 	}
 
 	@Test

@@ -1625,3 +1625,15 @@ Critical 0, Important 1(CSSOM 탐침 단언 두 줄이 항상 참 → `toBe("")`
 - M-8 「로그가 늘지 않는다」 단언이 같은 JVM 의 무관한 로그에 흔들릴 수 있다.
 - M-9 `dev_build=true` 갈래(`BuildProperties` 없음)는 통합 시험이 없다.
 - 시험 취약점(1-C3 이전부터): `MediaApiTest.편집자_multipart_10MiB_는_415…` 가 공유 `java.io.tmpdir` 의 파일 수를 세서 다른 프로세스가 있으면 드물게 실패한다(재실행 통과).
+
+### Phase 1-D2 최종 검토 — 미룬 Minor (2026-12-04, 독립 검토자 fable)
+
+Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들여쓰기가 가운데 정렬에 묻힘 — E2E 실측 368px 어긋남 → stacked 최상위 `text-left`, 단위·E2E 단언을 16px 들여쓰기로 좁힘, `ml-4` 제거 변이로 Red 확인). **U9 에 추가**: stacked 메뉴는 머리글이 가운데여도 왼쪽 정렬이다(들여쓰기로 계층을 보이려고).
+
+- M-1 승인자(`page.view`+`page.publish`)의 읽기 전용 화면에 페이지 모양이 안 보인다 — 편집자가 모양을 바꿔도 승인자는 모르고 발행하면 공개 모양이 바뀐다(스펙이 표시를 요구하진 않음).
+- M-2 허용 밖 DB 값(판 되돌림 등)이 편집 화면 저장으로 조용히 `default` 로 덮인다(select 가 「기본」으로 채워 본문에 실림).
+- M-3 `list-none` 은 preflight 가 이미 점을 지워 효과 없는 클래스(단위 시험은 클래스 문자열만 본다). Safari VoiceOver 의 목록 의미 손실은 추정.
+- M-4 E2E 좌표 비교(`toBeCloseTo(640,-1)`, 폭 완전 일치)가 스크롤바가 있는 환경에서 깨질 수 있다.
+- M-5 경계 시험에 「`/api/site` 대기 중 던짐」 경우가 없다(탐침으로 정상 확인).
+- M-6 `template` 의 명시적 `null`·비문자열 값에 대한 백엔드 시험이 없다.
+- 판단 보류: 대체 화면에 홈 링크·사용자 메뉴 없음, 캐시 오염 시 주소를 옮겨도 대체 화면, 320px 에서 `inline` 하위 `ul` 은 1-C4 E2E 가 덮는지 미확인, 관리 목록이 `template` 을 표시하지 않음, Safari·Firefox·VoiceOver 미확인.

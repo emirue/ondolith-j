@@ -385,6 +385,9 @@
           "status" : {
             "type" : "string"
           },
+          "template" : {
+            "type" : "string"
+          },
           "title" : {
             "type" : "string"
           },
@@ -403,6 +406,9 @@
           "slug" : {
             "type" : "string"
           },
+          "template" : {
+            "type" : "string"
+          },
           "title" : {
             "type" : "string"
           }
@@ -419,6 +425,9 @@
             "type" : "string"
           },
           "status" : {
+            "type" : "string"
+          },
+          "template" : {
             "type" : "string"
           },
           "title" : {
@@ -510,6 +519,9 @@
             "type" : "string"
           },
           "slug" : {
+            "type" : "string"
+          },
+          "template" : {
             "type" : "string"
           },
           "title" : {
@@ -1386,7 +1398,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.slug·errors.title·errors.body_html, 발행 상태가 실리면 errors.status"
+            "description" : "입력 오류. errors.slug·errors.title·errors.body_html·errors.template, 발행 상태가 실리면 errors.status"
           },
           "429" : {
             "content" : {
@@ -1657,7 +1669,7 @@
                 }
               }
             },
-            "description" : "입력 오류(대상 조회보다 앞). errors.slug·errors.title·errors.body_html, 발행 상태가 실리면 errors.status"
+            "description" : "입력 오류(대상 조회보다 앞). errors.slug·errors.title·errors.body_html·errors.template, 발행 상태가 실리면 errors.status"
           },
           "429" : {
             "content" : {

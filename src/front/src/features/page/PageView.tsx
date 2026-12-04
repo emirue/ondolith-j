@@ -6,6 +6,7 @@ import { LoadError } from "@/shared/api/load";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { NotFound } from "@/shared/ui/NotFound";
 import { RichHtml } from "@/shared/ui/RichHtml";
+import { PAGE_TEMPLATES, templateOf } from "./pageTemplates";
 
 // 서버 Slug.FORMAT 과 같다(1-C1 스펙 5.1). 맞는 값만 경로에 들어가므로 인코딩할 글자가 없다
 const SLUG = /^[a-z0-9][a-z0-9-]*$/;
@@ -35,7 +36,7 @@ function Page({ slug }: { slug: string }) {
   if (!page.data) return null;
   const title = page.data.title ?? "";
   return (
-    <main className="mx-auto max-w-2xl p-6">
+    <main className={PAGE_TEMPLATES[templateOf(page.data.template)].main}>
       <title>{site.data ? `${title} – ${site.data.name}` : title}</title>
       <h1 ref={heading} tabIndex={-1} className="mb-4 text-2xl font-semibold outline-none">{title}</h1>
       <RichHtml html={page.data.body_html ?? ""} />

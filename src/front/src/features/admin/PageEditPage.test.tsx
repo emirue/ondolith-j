@@ -22,13 +22,14 @@ const ALL = { "page.view": true, "page.create": true, "page.update": true, "page
 const APPROVER = { "page.view": true, "page.publish": true };
 const WRITER = { "page.view": true, "page.update": true, "page.delete": true };
 
-type Page = { id: string; slug: string; title: string; status: string; body_html: string; created_at: string; updated_at: string };
+type Page = { id: string; slug: string; title: string; status: string; body_html: string; template: string; created_at: string; updated_at: string };
 const page = (over: Partial<Page> = {}): Page => ({
   id: U,
   slug: "about",
   title: "소개",
   status: "draft",
   body_html: "<p>본문</p>",
+  template: "default",
   created_at: AT,
   updated_at: AT,
   ...over,
@@ -144,6 +145,92 @@ describe("렌더러 — 저장할 수 없으면 편집기 대신 RichHtml", () =
   });
 });
 
+describe("페이지 모양 (1-D 스펙 6.7)", () => {
+  const select = () => screen.getByLabelText("페이지 모양") as HTMLSelectElement;
+
+  it("선택_칸은_기본_넓게_가운데_셋이고_서버_값을_채운다", async () => {
+    renderEdit({ initial: page({ template: "centered" }) });
+    await loadedEditor();
+    expect(within(select()).getAllByRole("option").map((o) => [o.textContent, (o as HTMLOptionElement).value])).toEqual([
+      ["기본", "default"],
+      ["넓게", "wide"],
+      ["가운데", "centered"],
+    ]);
+    expect(select()).toHaveValue("centered");
+    expect(select()).toHaveAttribute("name", "template");
+  });
+
+  it("모르는_값은_기본으로_채운다", async () => {
+    renderEdit({ initial: page({ template: "future" }) });
+    await loadedEditor();
+    expect(select()).toHaveValue("default");
+  });
+
+  it("고른_값이_저장_본문에_실린다", async () => {
+    const { state } = renderEdit();
+    await loadedEditor();
+    const u = userEvent.setup();
+    await u.selectOptions(select(), "넓게");
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(state.sent).toHaveLength(1));
+    expect(JSON.parse(state.sent[0].body)).toEqual({ title: "소개", slug: "about", template: "wide", body_html: "<p>본문</p>" });
+  });
+
+  it("작성도_고른_값을_싣고_고르지_않으면_default", async () => {
+    const { state } = renderEdit({ route: "/admin/pages/new", post: () => json(201, { id: U }) });
+    expect(await screen.findByLabelText("페이지 모양")).toHaveValue("default");
+    const u = userEvent.setup();
+    await u.type(screen.getByLabelText("제목"), "새");
+    await u.type(screen.getByLabelText("주소"), "new-one");
+    await u.selectOptions(select(), "가운데");
+    await waitFor(() => expect(area()).not.toBeNull());
+    act(() => {
+      area().editor.commands.insertContent("본문");
+    });
+    await u.click(screen.getByRole("button", { name: "만들기" }));
+    await waitFor(() => expect(state.sent).toHaveLength(1));
+    expect(JSON.parse(state.sent[0].body)).toMatchObject({ slug: "new-one", template: "centered" });
+  });
+
+  it("저장_응답을_기다리는_동안_바꾼_모양이_응답_뒤에도_남고_발행이_막힌다", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const { state } = renderEdit({
+      post: async (_p, s) => {
+        s.page = page({ updated_at: AT2 });
+        await gate;
+        return NO_CONTENT();
+      },
+    });
+    await loadedEditor();
+    const u = userEvent.setup();
+    await u.type(screen.getByLabelText("제목"), " 고침");
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(state.sent).toHaveLength(1));
+    await u.selectOptions(select(), "wide");
+    await act(async () => release());
+    await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("저장했습니다"));
+    await settle();
+    expect(select()).toHaveValue("wide");
+    expect(publishButton()).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("422_errors_template_은_선택_칸_옆_문구와_초점", async () => {
+    renderEdit({ post: () => problem(422, { errors: { template: "사용할 수 없는 페이지 모양입니다" } }) });
+    await loadedEditor();
+    await userEvent.setup().click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(select()).toHaveFocus());
+    expect(select()).toHaveAccessibleDescription("사용할 수 없는 페이지 모양입니다");
+    expect(select()).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("저장할_수_없으면_선택_칸이_없다", async () => {
+    renderEdit({ can: APPROVER });
+    expect(await screen.findByText("본문")).toBeInTheDocument();
+    expect(screen.queryByLabelText("페이지 모양")).toBeNull();
+  });
+});
+
 describe("오류", () => {
   it("422_의_첫_칸에_초점이_가고_본문이면_편집기", async () => {
     let reply = problem(422, { errors: { slug: "이미 사용 중인 주소입니다" } });
@@ -158,7 +245,7 @@ describe("오류", () => {
     await waitFor(() => expect(area()).toHaveFocus());
     expect(area()).toHaveAccessibleDescription("본문을 입력하세요");
     expect(area()).toHaveAttribute("aria-invalid", "true");
-    expect(JSON.parse(state.sent[1].body)).toEqual({ title: "소개", slug: "about", body_html: "<p></p>" });
+    expect(JSON.parse(state.sent[1].body)).toEqual({ title: "소개", slug: "about", template: "default", body_html: "<p></p>" });
     expect(state.sent.map((s) => s.path)).toEqual([`/api/admin/pages/${U}`, `/api/admin/pages/${U}`]);
   });
 
@@ -387,7 +474,7 @@ describe("다시 읽기", () => {
     expect(publishButton()).toHaveAttribute("aria-disabled", "true");
     await u.click(screen.getByRole("button", { name: "저장" }));
     await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("저장했습니다"));
-    expect(JSON.parse(state.sent[0].body)).toEqual({ title: "소개 고침", slug: "about", body_html: "<p>본문</p>" });
+    expect(JSON.parse(state.sent[0].body)).toEqual({ title: "소개 고침", slug: "about", template: "default", body_html: "<p>본문</p>" });
     await waitFor(() => expect(publishButton()).not.toHaveAttribute("aria-disabled"));
     expect(gets(f)).toHaveLength(2);
     expect(screen.getByLabelText("제목")).toHaveValue("소개 고침");

@@ -6,6 +6,7 @@ import { UserMenu } from "@/features/auth/UserMenu";
 import { HomePage } from "@/features/home/HomePage";
 import { WaitingScreen } from "@/features/install/WaitingScreen";
 import { PageView } from "@/features/page/PageView";
+import { PublicErrorBoundary } from "@/features/site/PublicErrorBoundary";
 import { PublicShell } from "@/features/site/PublicShell";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { NoticeProvider } from "@/shared/ui/notice";
@@ -50,14 +51,13 @@ export function App() {
   return null;
 }
 
-// ponytail: 렌더 오류 경계는 없다(버그 하나로 공개 화면 전체가 빈다). 설정값으로 화면을 고르는 부품이 생기면(1-D 레이아웃 변형) Running 에 경계 하나
 /** 운영 상태의 화면. 주소로 고른다(1-A 스펙 7절). 저장 알림 칸은 머리글보다 위(FR-724). 공개 화면만 사이트 메뉴·바닥글 셸 안이다(1-C4 스펙 7.1). */
 function Running() {
   return (
     <NoticeProvider>
       <Routes>
         <Route path="/admin/*" element={<><header className="flex justify-end p-4"><UserMenu /></header><Suspense fallback={null}><AdminTree /></Suspense></>} />
-        <Route element={<PublicShell />}>
+        <Route element={<PublicErrorBoundary><PublicShell /></PublicErrorBoundary>}>
           <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<Suspense fallback={null}><LoginPage /></Suspense>} />
           <Route path="/:slug" element={<PageView />} />

@@ -6,6 +6,7 @@ import { useNavigate, useParams } from "react-router";
 import { z } from "zod";
 import { useMe } from "@/features/auth/useMe";
 import { api } from "@/shared/api/client";
+import { PAGE_TEMPLATE_KEYS, PAGE_TEMPLATES, templateOf } from "@/features/page/pageTemplates";
 import { LoadError, LoadFailure } from "@/shared/api/load";
 import type { components } from "@/shared/api/schema";
 import { SaveAlert, useSave } from "@/shared/api/useSave";
@@ -22,6 +23,7 @@ import { RichEditor, useRichEditor } from "./RichEditor";
 const pageSchema = z.object({
   title: nameSchema(200),
   slug: z.string().min(1, "필수입니다").max(100, "100자 이하").regex(/^[a-z0-9][a-z0-9-]*$/, "소문자·숫자·하이픈만 쓸 수 있습니다"),
+  template: z.enum(PAGE_TEMPLATE_KEYS),
 });
 
 type PageValues = z.infer<typeof pageSchema>;
@@ -30,7 +32,7 @@ type PageDetail = components["schemas"]["PageDetail"];
 type Refresh = () => Promise<unknown>;
 /** 칸과 본문의 지금 값. 저장을 보낸 순간의 것과 응답 뒤의 것을 견준다(I-2). */
 type Snapshot = PageValues & { body: string };
-const same = (a: Snapshot | null, b: Snapshot) => a !== null && a.title === b.title && a.slug === b.slug && a.body === b.body;
+const same = (a: Snapshot | null, b: Snapshot) => a !== null && a.title === b.title && a.slug === b.slug && a.template === b.template && a.body === b.body;
 
 /**
  * 작성 201 을 기다리는 동안 더 쓴 값 — 상세로 옮기면 다시 마운트되므로 메모리로 한 번 넘긴다(주소 state 는 새로고침에도 남는다).
@@ -75,7 +77,7 @@ function PageEdit({ id }: { id?: string }) {
   const [loaded, setLoaded] = useState<PageDetail | null>(null);
   const [touched, setTouched] = useState(false);
   const editor = useRichEditor("", () => setTouched(true));
-  const form = useForm<PageValues>({ resolver: zodResolver(pageSchema), defaultValues: { title: "", slug: "" } });
+  const form = useForm<PageValues>({ resolver: zodResolver(pageSchema), defaultValues: { title: "", slug: "", template: "default" } });
   // isDirty 는 렌더에서 읽어야 react-hook-form 이 구독한다
   const dirty = form.formState.isDirty || touched;
   const now = (): Snapshot => ({ ...form.getValues(), body: editor?.getHTML() ?? "" });
@@ -91,7 +93,7 @@ function PageEdit({ id }: { id?: string }) {
   useEffect(() => {
     if (!data || !editor || dirty || data.updated_at === loaded?.updated_at) return;
     setLoaded(data);
-    form.reset({ title: data.title ?? "", slug: data.slug ?? "" });
+    form.reset({ title: data.title ?? "", slug: data.slug ?? "", template: templateOf(data.template) });
     // emitUpdate: false — 싣기는 고침이 아니다(onUpdate 를 내지 않아 dirty 가 켜지지 않는다, @tiptap/core setContent.ts)
     editor.commands.setContent(data.body_html ?? "", { emitUpdate: false });
     // 작성 201 을 기다리는 동안 더 쓴 것 — 고친 것으로 싣는다(dirty, onUpdate)
@@ -100,6 +102,7 @@ function PageEdit({ id }: { id?: string }) {
     setCarry(null);
     form.setValue("title", c.title, { shouldDirty: true });
     form.setValue("slug", c.slug, { shouldDirty: true });
+    form.setValue("template", c.template, { shouldDirty: true });
     if (c.body !== editor.getHTML()) editor.commands.setContent(c.body);
   }, [data, editor, dirty]);
 
@@ -169,6 +172,7 @@ function PageEdit({ id }: { id?: string }) {
   const publisher = can?.["page.publish"] === true;
   const canSave = id === undefined || (can?.["page.update"] === true && (!published || publisher));
   const errors = form.formState.errors;
+  const templateError = errors.template?.message ?? save.fieldErrors.template;
   const field = (name: FieldPath<PageValues>, label: string) => {
     const error = errors[name]?.message ?? save.fieldErrors[name];
     return (
@@ -201,6 +205,21 @@ function PageEdit({ id }: { id?: string }) {
           <SaveAlert failure={save.failure} />
           {field("title", "제목")}
           {field("slug", "주소")}
+          <div className="space-y-1">
+            <Label htmlFor="template">페이지 모양</Label>
+            <select
+              id="template"
+              className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-base md:text-sm"
+              aria-invalid={templateError ? true : undefined}
+              aria-describedby={templateError ? "template-error" : undefined}
+              {...form.register("template")}
+            >
+              {PAGE_TEMPLATE_KEYS.map((key) => (
+                <option key={key} value={key}>{PAGE_TEMPLATES[key].label}</option>
+              ))}
+            </select>
+            {templateError && <p id="template-error" className="text-sm text-destructive">{templateError}</p>}
+          </div>
           <RichEditor editor={editor} label="본문" labelId="body_html-label" error={save.fieldErrors.body_html} errorId="body_html-error" canUpload={can?.["page.update"] === true} />
           <Button type="submit" aria-disabled={save.pending || undefined} className="aria-disabled:opacity-50">
             {save.pending ? "처리 중…" : id === undefined ? "만들기" : "저장"}

@@ -7,6 +7,7 @@ import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.OperationLog;
 import dev.ondolithj.shared.OperationLog.Action;
+import dev.ondolithj.shared.PageTemplates;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.RichText;
 import dev.ondolithj.shared.SiteName;
@@ -51,18 +52,18 @@ class PagesController {
 	private static final int PAGE_SIZE = 50;
 
 	// 1-B2 사용자 목록과 같다 — 전체 건수 없이 한 행 더 읽는다. 본문은 읽지 않는다(SC-4, 초안 본문이 목록 캐시에 남지 않는다)
-	private static final String LIST = "SELECT id, slug, title, status, updated_at FROM pages "
+	private static final String LIST = "SELECT id, slug, title, status, template, updated_at FROM pages "
 			+ "ORDER BY updated_at DESC, id LIMIT 51 OFFSET ?";
 
 	private static final String DELETE = "DELETE FROM pages WHERE id = ?";
 
-	private static final String UPDATE = "UPDATE pages SET slug = ?, title = ?, body_html = ?, updated_at = now() WHERE id = ?";
+	private static final String UPDATE = "UPDATE pages SET slug = ?, title = ?, body_html = ?, template = COALESCE(?, template), updated_at = now() WHERE id = ?";
 
 	/**
 	 * 고정 레코드 — 작성자·시각·id·정화 생략 칸이 없다(D86 2.5). status 는 받으려는 칸이 아니라 실리면 422 로 거절하려는 칸이다(Q8).
-	 * 그 밖의 모르는 칸은 읽지 않는다.
+	 * template 은 없으면(null) 작성은 default, 수정은 유지한다(1-D 스펙 5.3). 그 밖의 모르는 칸은 읽지 않는다.
 	 */
-	record PageInput(String slug, String title, String bodyHtml, @Schema(hidden = true) Object status) {
+	record PageInput(String slug, String title, String bodyHtml, String template, @Schema(hidden = true) Object status) {
 	}
 
 	/** 승인자가 읽은 상세의 updated_at(불투명 값 — 화면은 응답 문자열을 그대로 되돌린다, 1-C2 스펙 6.1). 다른 칸은 읽지 않는다. */
@@ -79,14 +80,14 @@ class PagesController {
 		}
 	}
 
-	record PageItem(UUID id, String slug, String title, String status, Instant updatedAt) {
+	record PageItem(UUID id, String slug, String title, String status, String template, Instant updatedAt) {
 	}
 
 	record PageList(List<PageItem> items, int page, int pageSize, boolean hasNext) {
 	}
 
-	record PageDetail(UUID id, String slug, String title, String bodyHtml, String status, Instant createdAt,
-			Instant updatedAt) {
+	record PageDetail(UUID id, String slug, String title, String bodyHtml, String template, String status,
+			Instant createdAt, Instant updatedAt) {
 	}
 
 	private final JdbcClient jdbc;
@@ -103,6 +104,9 @@ class PagesController {
 		Map<String, String> errors = new HashMap<>();
 		if (in.status() != null) {
 			errors.put("status", "발행 상태는 발행 단추로 바꿉니다");
+		}
+		if (in.template() != null && !PageTemplates.valid(in.template())) {
+			errors.put("template", "사용할 수 없는 페이지 모양입니다");
 		}
 		Slug.error(in.slug()).ifPresent(m -> errors.put("slug", m));
 		SiteName.error(in.title(), 200).ifPresent(m -> errors.put("title", m));
@@ -130,7 +134,7 @@ class PagesController {
 		}
 		List<PageItem> rows = jdbc.sql(LIST).param((page - 1L) * PAGE_SIZE) // int 곱은 큰 쪽 번호에서 넘친다
 			.query((rs, n) -> new PageItem(rs.getObject("id", UUID.class), rs.getString("slug"), rs.getString("title"),
-					rs.getString("status"), rs.getObject("updated_at", OffsetDateTime.class).toInstant()))
+					rs.getString("status"), rs.getString("template"), rs.getObject("updated_at", OffsetDateTime.class).toInstant()))
 			.list();
 		boolean hasNext = rows.size() > PAGE_SIZE;
 		return new PageList(hasNext ? rows.subList(0, PAGE_SIZE) : rows, page, PAGE_SIZE, hasNext);
@@ -145,9 +149,9 @@ class PagesController {
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	PageDetail detail(@PathVariable UUID id) {
 		// 정화 규칙이 바뀌기 전에 저장된 값도 나갈 때 다시 거른다(스펙 3.3)
-		return jdbc.sql("SELECT id, slug, title, body_html, status, created_at, updated_at FROM pages WHERE id = ?").param(id)
+		return jdbc.sql("SELECT id, slug, title, body_html, template, status, created_at, updated_at FROM pages WHERE id = ?").param(id)
 			.query((rs, n) -> new PageDetail(rs.getObject("id", UUID.class), rs.getString("slug"), rs.getString("title"),
-					RichText.clean(rs.getString("body_html")), rs.getString("status"),
+					RichText.clean(rs.getString("body_html")), rs.getString("template"), rs.getString("status"),
 					rs.getObject("created_at", OffsetDateTime.class).toInstant(),
 					rs.getObject("updated_at", OffsetDateTime.class).toInstant()))
 			.optional()
@@ -161,7 +165,7 @@ class PagesController {
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "page.create 권한 없음·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "409", description = "이미 사용 중인 주소", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.slug·errors.title·errors.body_html, 발행 상태가 실리면 errors.status", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.slug·errors.title·errors.body_html·errors.template, 발행 상태가 실리면 errors.status", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<UsersController.Created> create(@RequestBody PageInput in, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
@@ -169,8 +173,8 @@ class PagesController {
 		UUID id;
 		// 먼저 세지 않는다 — 동시 작성 둘이 다 지나간다. UNIQUE 가 막는다
 		try {
-			id = jdbc.sql("INSERT INTO pages (slug, title, body_html) VALUES (?, ?, ?) RETURNING id")
-				.params(in.slug(), SiteName.strip(in.title()), html)
+			id = jdbc.sql("INSERT INTO pages (slug, title, body_html, template) VALUES (?, ?, ?, COALESCE(?, 'default')) RETURNING id")
+				.params(in.slug(), SiteName.strip(in.title()), html, in.template())
 				.query(UUID.class)
 				.single();
 		}
@@ -189,7 +193,7 @@ class PagesController {
 	@ApiResponse(responseCode = "403", description = "page.update 권한 없음·CSRF 토큰 없음·발행본인데 page.publish 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "없는 페이지·UUID 가 아닌 경로", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "409", description = "이미 사용 중인 주소", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류(대상 조회보다 앞). errors.slug·errors.title·errors.body_html, 발행 상태가 실리면 errors.status", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류(대상 조회보다 앞). errors.slug·errors.title·errors.body_html·errors.template, 발행 상태가 실리면 errors.status", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> update(@PathVariable UUID id, @RequestBody PageInput in, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
@@ -201,7 +205,7 @@ class PagesController {
 		int n;
 		try {
 			n = jdbc.sql(publisher ? UPDATE : UPDATE + " AND status = 'draft'")
-				.params(in.slug(), SiteName.strip(in.title()), html, id)
+				.params(in.slug(), SiteName.strip(in.title()), html, in.template(), id)
 				.update();
 		}
 		catch (DuplicateKeyException e) {

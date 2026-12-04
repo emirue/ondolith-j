@@ -1,8 +1,10 @@
 import { useLayoutEffect } from "react";
-import { Link, Outlet } from "react-router";
+import { Outlet } from "react-router";
 import { UserMenu } from "@/features/auth/UserMenu";
 import { useSite } from "@/features/home/useSite";
 import { applyTheme } from "./applyTheme";
+import { SiteFooter } from "./SiteFooter";
+import { SiteHeader } from "./SiteHeader";
 import { SiteMenu } from "./SiteMenu";
 
 // ponytail: 서버가 안 대답해도 내용은 보인다. 늦게 온 테마는 그때 적용된다(1-D 스펙 6.4). 올릴 때: 서버가 첫 응답에 테마를 싣는 Phase 4(D-2)
@@ -33,13 +35,9 @@ export function PublicShell() {
 
   return (
     <>
-      <header className="site-header flex flex-wrap items-center justify-between gap-4 p-4">
-        {name && <Link to="/">{name}</Link>}
-        <SiteMenu />
-        <UserMenu />
-      </header>
+      <SiteHeader name={name} layout={theme?.layout?.header} menu={<SiteMenu layout={theme?.layout?.menu} />} user={<UserMenu />} />
       <Outlet />
-      <footer className="site-footer p-4">{name && <p>{name}</p>}</footer>
+      <SiteFooter name={name} layout={theme?.layout?.header} />
     </>
   );
 }

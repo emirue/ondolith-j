@@ -224,3 +224,59 @@ describe("PublicShell 테마(1-D 스펙 6.3·6.4)", () => {
     expect(pending()).toBe(true);
   });
 });
+
+describe("PublicShell 레이아웃(1-D2 스펙 6.5)", () => {
+  const layoutOf = (layout: unknown) => withTheme({ ...OCEAN, layout });
+
+  it("서버가_centered_stacked_를_주면_머리글_메뉴_바닥글에_반영된다", async () => {
+    mockApi(layoutOf({ header: "centered", menu: "stacked" }));
+    renderShell("/login");
+    const nav = await screen.findByRole("navigation", { name: "사이트 메뉴" });
+    expect(screen.getByRole("banner")).toHaveClass("flex-col", "items-center", "text-center");
+    expect(nav.querySelector("ul")).toHaveClass("flex-col");
+    expect(screen.getByRole("contentinfo")).toHaveClass("text-center");
+  });
+
+  it("bar_inline_은_지금_모양", async () => {
+    mockApi(layoutOf({ header: "bar", menu: "inline" }));
+    renderShell("/login");
+    const nav = await screen.findByRole("navigation", { name: "사이트 메뉴" });
+    expect(screen.getByRole("banner")).toHaveClass("justify-between");
+    expect(nav.querySelector("ul")).toHaveClass("flex-wrap");
+    expect(screen.getByRole("contentinfo")).not.toHaveClass("text-center");
+  });
+
+  it("모르는_값과_없는_layout_은_기본", async () => {
+    for (const layout of [{ header: "left", menu: "grid" }, {}, undefined]) {
+      mockApi(layoutOf(layout));
+      const { unmount } = renderShell("/login");
+      const nav = await screen.findByRole("navigation", { name: "사이트 메뉴" });
+      expect(screen.getByRole("banner")).toHaveClass("justify-between");
+      expect(nav.querySelector("ul")).toHaveClass("flex-wrap");
+      expect(screen.getByRole("contentinfo")).not.toHaveClass("text-center");
+      unmount();
+    }
+  });
+
+  it("레이아웃이_바뀌어도_링크_요소는_그대로이고_h1_초점도_유지된다", async () => {
+    let layout: unknown = { header: "bar", menu: "inline" };
+    mockApi((req) => withTheme({ ...OCEAN, layout })(req));
+    function Refresh() {
+      const qc = useQueryClient();
+      return <button onClick={() => qc.invalidateQueries({ queryKey: ["site"] })}>갱신</button>;
+    }
+    renderShell("/", <Refresh />);
+    const h1 = await screen.findByRole("heading", { level: 1, name: "내 사이트" });
+    const nav = await screen.findByRole("navigation", { name: "사이트 메뉴" });
+    await waitFor(() => expect(h1).toHaveFocus());
+    const home = within(screen.getByRole("banner")).getByRole("link", { name: "내 사이트" });
+    const about = within(nav).getByRole("link", { name: "소개" });
+    layout = { header: "centered", menu: "stacked" };
+    fireEvent.click(screen.getByRole("button", { name: "갱신" }));
+    await waitFor(() => expect(screen.getByRole("banner")).toHaveClass("flex-col"));
+    expect(within(screen.getByRole("banner")).getByRole("link", { name: "내 사이트" })).toBe(home);
+    expect(within(screen.getByRole("navigation", { name: "사이트 메뉴" })).getByRole("link", { name: "소개" })).toBe(about);
+    expect(screen.getByRole("heading", { level: 1, name: "내 사이트" })).toBe(h1);
+    expect(h1).toHaveFocus();
+  });
+});
