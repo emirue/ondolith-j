@@ -1,6 +1,32 @@
 {
   "components" : {
     "schemas" : {
+      "Colors" : {
+        "properties" : {
+          "background" : {
+            "type" : "string"
+          },
+          "border" : {
+            "type" : "string"
+          },
+          "foreground" : {
+            "type" : "string"
+          },
+          "muted" : {
+            "type" : "string"
+          },
+          "muted-foreground" : {
+            "type" : "string"
+          },
+          "primary" : {
+            "type" : "string"
+          },
+          "primary-foreground" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "CreateUser" : {
         "properties" : {
           "display_name" : {
@@ -120,6 +146,17 @@
           }
         },
         "required" : [ "admin_email", "admin_password", "admin_password_confirm", "db_host", "db_name", "db_sslmode", "db_user", "site_name", "site_url" ],
+        "type" : "object"
+      },
+      "Layout" : {
+        "properties" : {
+          "header" : {
+            "type" : "string"
+          },
+          "menu" : {
+            "type" : "string"
+          }
+        },
         "type" : "object"
       },
       "LoginRequest" : {
@@ -586,7 +623,40 @@
           "name" : {
             "type" : "string"
           },
+          "theme" : {
+            "$ref" : "#/components/schemas/SiteTheme"
+          },
           "type" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SiteTheme" : {
+        "properties" : {
+          "base" : {
+            "type" : "string"
+          },
+          "colors" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/Colors"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "density" : {
+            "type" : "string"
+          },
+          "font" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "layout" : {
+            "$ref" : "#/components/schemas/Layout"
+          },
+          "radius" : {
             "type" : "string"
           }
         },

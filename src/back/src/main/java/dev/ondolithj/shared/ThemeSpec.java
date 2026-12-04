@@ -1,5 +1,6 @@
 package dev.ondolithj.shared;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -65,8 +66,13 @@ public final class ThemeSpec {
 
 	private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
-	public record Colors(String background, String foreground, String muted, String mutedForeground, String primary,
-			String primaryForeground, String border) {
+	/**
+	 * 응답에서는 선언과 같은 하이픈 이름으로 나간다(프런트 표의 키와 같다, 스펙 6.2). 앱의 SNAKE_CASE 가 아니라 명시 이름이다 —
+	 * 프런트가 선언 그대로의 키 일곱 개로 읽는다.
+	 */
+	public record Colors(String background, String foreground, String muted,
+			@JsonProperty("muted-foreground") String mutedForeground, String primary,
+			@JsonProperty("primary-foreground") String primaryForeground, String border) {
 	}
 
 	public record Layout(String header, String menu) {

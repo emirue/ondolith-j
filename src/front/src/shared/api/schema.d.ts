@@ -520,6 +520,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Colors: {
+            background?: string;
+            border?: string;
+            foreground?: string;
+            muted?: string;
+            "muted-foreground"?: string;
+            primary?: string;
+            "primary-foreground"?: string;
+        };
         CreateUser: {
             display_name?: string;
             /** Format: email */
@@ -556,6 +565,10 @@ export interface components {
             site_name: string;
             site_type?: string;
             site_url: string;
+        };
+        Layout: {
+            header?: string;
+            menu?: string;
         };
         LoginRequest: {
             email: string;
@@ -730,7 +743,17 @@ export interface components {
         };
         Site: {
             name?: string;
+            theme?: components["schemas"]["SiteTheme"];
             type?: string;
+        };
+        SiteTheme: {
+            base?: string;
+            colors?: components["schemas"]["Colors"] | null;
+            density?: string;
+            font?: string;
+            key?: string;
+            layout?: components["schemas"]["Layout"];
+            radius?: string;
         };
         SystemInfo: {
             database?: components["schemas"]["Database"];
