@@ -71,7 +71,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
 	}
 
 	@Test
@@ -139,8 +139,8 @@ class MigrationTest {
 		f.migrate();
 		List<String> pagePerms = List.of("page.view", "page.create", "page.update", "page.delete", "page.publish");
 		assertThat(rows("SELECT key FROM permissions WHERE key LIKE 'page.%'")).containsExactlyInAnyOrderElementsOf(pagePerms);
-		// V7 의 menu.manage 까지 16
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("16");
+		// V7 의 menu.manage, V8 의 theme.view·theme.activate 까지 18
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("18");
 		for (String role : List.of("editor", "operator")) {
 			assertThat(rows(permsOf(role) + " AND p.key LIKE 'page.%'")).as(role).containsExactlyInAnyOrderElementsOf(pagePerms);
 		}
@@ -209,7 +209,35 @@ class MigrationTest {
 
 		assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
 				+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = 'menu.manage'")).containsExactly("operator");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("16");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("18");
+	}
+
+	/** 1-D 스펙 4절: definition 은 객체·4096 B 이하, 키는 소문자 형식. 선언의 의미는 DB 가 아니라 ThemeSpec 이 검사한다. */
+	@Test
+	void V8_이_themes_표와_CHECK_를_만든다() throws SQLException {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		for (String key : List.of("Ocean", "a".repeat(33), "o_cean", "", "1ocean", "-ocean")) {
+			assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES (?, '{}'::jsonb)", key)).as("[%s]", key)
+				.isInstanceOf(SQLException.class);
+		}
+		for (String definition : List.of("[]", "\"x\"", "1", "null", "{\"a\":\"" + "x".repeat(4100) + "\"}")) {
+			assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('ocean', ?::jsonb)", definition))
+				.as("[%.20s]", definition).isInstanceOf(SQLException.class);
+		}
+		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('ocean', NULL)")).isInstanceOf(SQLException.class);
+		exec("INSERT INTO themes (key, definition) VALUES (?, '{\"format\":1}'::jsonb)", "a".repeat(32));
+		exec("INSERT INTO themes (key, definition) VALUES ('ocean', '{\"format\":1}'::jsonb)");
+		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('ocean', '{}'::jsonb)"))
+			.isInstanceOf(SQLException.class);
+		assertThat(rows("SELECT count(*) FROM themes")).containsExactly("2");
+
+		for (String perm : List.of("theme.view", "theme.activate")) {
+			assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
+					+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = '" + perm + "'")).as(perm).containsExactly("operator");
+		}
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("18");
 	}
 
 	@Test
