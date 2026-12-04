@@ -1,11 +1,36 @@
+import { useLayoutEffect } from "react";
 import { Link, Outlet } from "react-router";
 import { UserMenu } from "@/features/auth/UserMenu";
 import { useSite } from "@/features/home/useSite";
+import { applyTheme } from "./applyTheme";
 import { SiteMenu } from "./SiteMenu";
 
-/** 공개 화면의 머리글·바닥글(1-C4 스펙 7.2). 관리자 화면은 이 밖이다. 사이트 이름은 읽은 뒤에만 그린다. */
+// ponytail: 서버가 안 대답해도 내용은 보인다. 늦게 온 테마는 그때 적용된다(1-D 스펙 6.4). 올릴 때: 서버가 첫 응답에 테마를 싣는 Phase 4(D-2)
+const FOUC_MAX_MS = 2000;
+
+/** 공개 화면의 머리글·바닥글(1-C4 스펙 7.2). 관리자 화면은 이 밖이다. 사이트 이름은 읽은 뒤에만 그린다. 테마는 이 셸이 떠 있는 동안만 <html> 에 있다(1-D 스펙 6.3). */
 export function PublicShell() {
-  const name = useSite().data?.name;
+  const site = useSite();
+  const name = site.data?.name;
+  const theme = site.data?.theme;
+  const settled = !site.isPending;
+
+  // 테마를 쓰고, 셸이 사라지거나 테마가 바뀌면 지운다. 첫 그리기 전에 쓰려고 layout 효과로 둔다(표지를 끄는 같은 커밋에서 적용된다)
+  useLayoutEffect(() => applyTheme(document.documentElement, theme), [theme]);
+
+  // 첫 응답(성공·실패)이나 상한까지 <html data-theme-pending> 으로 내용을 가린다(opacity 라 DOM·초점은 그대로)
+  useLayoutEffect(() => {
+    if (settled) return;
+    const html = document.documentElement;
+    html.dataset.themePending = "";
+    const off = () => delete html.dataset.themePending;
+    const timer = setTimeout(off, FOUC_MAX_MS);
+    return () => {
+      clearTimeout(timer);
+      off();
+    };
+  }, [settled]);
+
   return (
     <>
       <header className="site-header flex flex-wrap items-center justify-between gap-4 p-4">
