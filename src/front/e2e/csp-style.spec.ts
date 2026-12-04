@@ -29,8 +29,8 @@ test("setProperty_는_값을_한_선언으로_가둔다", async ({ page }) => {
     const url = getComputedStyle(root).getPropertyValue("--probe3");
     return { escape, url, bodyDisplay: getComputedStyle(document.body).display };
   });
-  expect([seen.escape, "#123456;}body{display:none"]).toContain(seen.escape);
-  expect([seen.url, "url(//evil.example/a)"]).toContain(seen.url);
+  expect(seen.escape).toBe("");
+  expect(seen.url).toBe("url(//evil.example/a)");
   expect(seen.bodyDisplay).not.toBe("none");
 });
 

@@ -1610,3 +1610,18 @@ CSSOM 탐침(첫 Task)·`setProperty` 의 값 가둠·`--spacing`/`--radius` 따
 - 스펙 9절의 추정(「4.3~4.4」)이 맞았다: 내장 `default` 의 흐린 글자(`muted-foreground`)가 `muted` 바탕 위에서 4.35 로 기준 4.5 에 못 미친다. 나머지 열한 쌍은 기준을 넘는다.
 - 사용자 확인(U10)에 올린다: 기준을 유지하고 기본 값은 고치지 않는다는 결정 그대로인지.
 - 시험은 같은 방법으로 `ocean`(색 일곱 한 벌)의 `body` 글자/배경 비율 17.08 이 4.5 이상임을 단언한다.
+
+### Phase 1-D1 최종 검토 — 미룬 Minor (2026-12-04, 독립 검토자 fable)
+
+Critical 0, Important 1(CSSOM 탐침 단언 두 줄이 항상 참 → `toBe("")`·`toBe("url(…)")` 로 고침, 변이 Red 확인). 아래 Minor 는 고치지 않았다.
+
+- M-1 설정 행이 없는 설치에서 `default` 를 켜면 작업 로그가 한 줄 남는다(값이 안 바뀌는데). 
+- M-2 내장 키(`default`·`dark`)가 `themes` 표에 DB 직접 삽입으로 들어갈 수 있다 → 목록 중복. 1-D3 업로드 409 와 함께 `CHECK (key NOT IN (…))` 를 고려.
+- M-3 `requiresMet` 가 프리릴리스 꼬리(`-SNAPSHOT`)를 무시한다(스펙은 숫자 비교).
+- M-4 보이지 않는 문자만 있는 `author` 오류 문구가 「필수입니다」.
+- M-5 작업 로그 화면(`OplogPage`)에 `theme.activate` 이름표가 없다 — 1-D3 완료 기준 18.
+- M-6 `[data-font]` serif·system·mono 가 계산 값으로 검증되지 않는다(`font-heading` 은 Geist 로 남음).
+- M-7 `html-sinks` 가 `el.style[x]=`·`insertRule`·`replaceSync`·`attributeStyleMap`·`setAttributeNS` 등을 못 잡는다(스펙 8.3 한계).
+- M-8 「로그가 늘지 않는다」 단언이 같은 JVM 의 무관한 로그에 흔들릴 수 있다.
+- M-9 `dev_build=true` 갈래(`BuildProperties` 없음)는 통합 시험이 없다.
+- 시험 취약점(1-C3 이전부터): `MediaApiTest.편집자_multipart_10MiB_는_415…` 가 공유 `java.io.tmpdir` 의 파일 수를 세서 다른 프로세스가 있으면 드물게 실패한다(재실행 통과).
