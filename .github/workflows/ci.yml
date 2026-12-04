@@ -32,6 +32,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8 (mise.lock 이 있으면 --locked)
+      - name: Maven Wrapper 배포본 받기(일시적 네트워크 실패를 세 번까지 다시 시도)
+        working-directory: src/back
+        run: |
+          for i in 1 2 3; do
+            ./mvnw -B -q -v && exit 0
+            echo "Maven Wrapper 배포본 받기 실패 ($i/3)"; sleep $((i * 10))
+          done
+          exit 1
       - name: 백엔드 시험(Testcontainers)
         working-directory: src/back
         run: ./mvnw -B test
@@ -67,6 +75,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+      - name: Maven Wrapper 배포본 받기(일시적 네트워크 실패를 세 번까지 다시 시도)
+        working-directory: src/back
+        run: |
+          for i in 1 2 3; do
+            ./mvnw -B -q -v && exit 0
+            echo "Maven Wrapper 배포본 받기 실패 ($i/3)"; sleep $((i * 10))
+          done
+          exit 1
       - name: jar 빌드
         working-directory: src/back
         run: ./mvnw -B -DskipTests package
