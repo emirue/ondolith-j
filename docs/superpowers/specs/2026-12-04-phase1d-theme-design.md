@@ -454,9 +454,13 @@ applyTheme(root: HTMLElement, t: SiteTheme | undefined): () => void   // 되돌�
 2. `setProperty('--primary', 값)` 에 `;}`·`url(` 같은 값을 넣었을 때 **값이 한 선언으로 파싱되어 거부·무시되는지**(Chromium 에서 계산 값 단언). 프런트 정규식이 먼저 막으므로 방어는 이중이다.
    - **확인(Task 1)**: `#123456;}body{display:none` 은 거부돼 계산 값이 빈 문자열이고 `body` 는 `block` 그대로, `url(//evil.example/a)` 는 사용자 정의 속성 값으로 그대로 남지만(요청 없음 — 쓰는 속성이 없다) 그 값이 쓰이는 곳은 정규식이 막아야 한다.
 3. `--spacing`·`--radius`·`--color-*` 가 **런타임 덮어쓰기에 실제로 따라가는지**(`@theme inline` 이 값을 박는지) — 계산된 패딩·`border-radius`·`background-color` 로. 안 따라가면 `index.css` 의 해당 줄을 변수 경유로 바꾼다(그 줄만).
+   - **확인(Task 8, `e2e/theme.spec.ts`)**: `/login` 단추의 `border-radius` 가 10px→16px, 좌측 패딩이 10px→8px, 배경이 `rgb(11, 92, 173)` 로 바뀐다. 런타임 덮어쓰기를 따라간다.
 4. 내장 `default`·`dark` 의 대비 비율을 계산해 결정 문서에 적는다(9절 추정 확인).
+   - **확인(Task 8, `e2e/theme.spec.ts`)**: 결정 문서 「내장 테마 대비 기록」. `default` 의 `muted-foreground`↔`muted` 가 4.35 로 4.5 미달(추정 4.3~4.4 이 맞음, U10).
 5. Tailwind 가 `[data-density="compact"] { --spacing: … }` 를 우리 CSS 가 덮을 만큼 우선순위가 같은지(`@layer` 규칙: 우리 규칙이 레이어 밖이면 이긴다고 읽는다 — 추정).
+   - **확인(Task 8, `e2e/theme.spec.ts`)**: `[data-density]` 규칙이 `:root` 뒤·레이어 밖에서 이겨 `--spacing` 이 `.2rem`→compact 값으로 바뀐다.
 6. Playwright 가 `opacity: 0` 요소를 「보임」으로 보는지(6.4 의 시험 문장 전제) — 시험 안에서 계산 `opacity` 로 직접 단언한다.
+   - **확인(Task 8, `e2e/theme.spec.ts`)**: `isVisible(h1)` 이 표지 동안 `true`(opacity 0 을 보임으로 본다). 시험은 계산 `opacity === "0"`·`toBeAttached`·`toHaveText` 로 단언한다.
 7. 1-B2 재인증 부품의 재사용 인터페이스(코드 읽기). `ReauthTargetsTest` 두 표 갱신.
 8. `MigrationTest`·`RolesApiTest`·`MeTest`·`SystemApiTest`·`ReauthTargetsTest`·`OpenApiFileTest`·`AdminLayout.test`·`App.test`·E2E `admin.spec`·`users.spec` 의 숫자(권한 수·관리자 메뉴 수 일곱 → 여덟)가 이 PR 들에서 바뀐다 — 계획이 세지 않은 시험이 더 있을 수 있다(전체 시험에서 발견, 1-C4 전례).
 9. `/api/site` 의 OpenAPI 스키마가 `theme.colors` 를 `nullable` 객체로 내는지(1-C4 의 `MenuNode.url` 전례). 생성 타입이 모든 칸 optional 이면 프런트가 없는 칸을 기본으로 읽는다.
