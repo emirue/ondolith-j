@@ -1428,7 +1428,7 @@ TwelveMonkeys 3.15.3 여섯 jar(sha1 대조), JDK Temurin 25.0.5+8, 400×300(빨
 
 ### 최종 검토 — 미룬 Minor (2026-12-02, 독립 검토)
 
-검토자가 확인한 것: 링크 퍼징 180,905개에서 서버가 거부하고 프런트가 받은 값은 0개이고(반대 방향 6개는 스펙 15절), 트리·잠금·공개 API 노출·권한·lazy 코드 읽기와 빌드 숫자가 문서와 맞았다. Critical 없음. Important 1(I-1)과 Minor M-1·M-5 는 이 수정 패스에서 고쳤다(I-1: 추가·저장 뒤 다시 읽기가 늦으면 초점이 h2 로 빼앗기던 것 — `saved()` 의 `lost` 를 뺐고 삭제 뒤 옮김은 초점이 `body` 일 때만. M-1: 저장 404 는 `missing`+`cancel()` 로 추가 상태로. M-5: 순서 칸을 `type="text"` 로 — jsdom 에서 `-`·`1e`·`.` 가 0 으로 저장되는 Red 를 재현했다). 문서만 고친 것: M-2·M-3·M-4(스펙 15절, 서버가 받고 프런트가 거부하는 6개·숫자 호스트가 파서에 바뀌는 꼴·내부 경로 `//` 접힘)와 M-10(스펙 5.2 의 「`2147483648` 은 400」을 실제 422 로). 고치지 않고 미룬 것(모두 검토자 판단 포함): **M-6** DB 순환 아래 자식 행을 그대로 저장하면 깊이 10 문구 422 가 난다(DB 를 직접 고친 상태에서만). **M-7** 운영 코드에 `lock_timeout` 이 없다 — 밖에서 `menus` 를 오래 잠그면 쓰기가 줄을 서고 풀이 차면 공개 GET 도 멈춘다(**추정**, 확인 못 함). 필요하면 트랜잭션 첫 줄 `SET LOCAL lock_timeout`. **M-8** 공개 머리글 중첩 `ul` 에 클래스가 없어 들여쓰기·점이 눈에 안 보일 것이다(모양은 1-D 몫). **M-9** 시험 빈틈: 99개에서 두 추가 동시, 추가와 부모 삭제의 FK 경쟁, 깊이 10 관리 목록의 좁은 화면, 설치 모드 `/api/menus` 404, 바이트 일치 시험은 본문만. **사용자 확인 목록에 올릴 것**: M-8 모양, M-3(숫자 호스트가 관리 목록과 실제 `href` 가 다른 것), M-7 선택(`lock_timeout` 을 넣을지).
+검토자가 확인한 것: 링크 퍼징 180,905개에서 서버가 거부하고 프런트가 받은 값은 0개이고(반대 방향 6개는 스펙 15절), 트리·잠금·공개 API 노출·권한·lazy 코드 읽기와 빌드 숫자가 문서와 맞았다. Critical 없음. Important 1(I-1)과 Minor M-1·M-5 는 이 수정 패스에서 고쳤다(I-1: 추가·저장 뒤 다시 읽기가 늦으면 초점이 h2 로 빼앗기던 것 — `saved()` 의 `lost` 를 뺐고 삭제 뒤 옮김은 초점이 `body` 일 때만. M-1: 저장 404 는 `missing`+`cancel()` 로 추가 상태로. M-5: 순서 칸을 `type="text"` 로 — jsdom 에서 `-`·`1e`·`.` 가 0 으로 저장되는 Red 를 재현했다). 문서만 고친 것: M-2·M-3·M-4(스펙 15절, 서버가 받고 프런트가 거부하는 6개·숫자 호스트가 파서에 바뀌는 꼴·내부 경로 `//` 접힘)와 M-10(스펙 5.2 의 「`2147483648` 은 400」을 실제 422 로). 고치지 않고 미룬 것(모두 검토자 판단 포함): **M-6** DB 순환 아래 자식 행을 그대로 저장하면 깊이 10 문구 422 가 난다(DB 를 직접 고친 상태에서만). **M-7** 운영 코드에 `lock_timeout` 이 없다 — 밖에서 `menus` 를 오래 잠그면 쓰기가 줄을 서고 풀이 차면 공개 GET 도 멈춘다(**추정**, 확인 못 함). 필요하면 트랜잭션 첫 줄 `SET LOCAL lock_timeout`. **M-8** 공개 머리글 중첩 `ul` 에 클래스가 없어 들여쓰기·점이 눈에 안 보일 것이다(모양은 1-D 몫 — **1-D2 에서 처분**, 「Phase 1-D 구현 중 결정과 보안 점검」). **M-9** 시험 빈틈: 99개에서 두 추가 동시, 추가와 부모 삭제의 FK 경쟁, 깊이 10 관리 목록의 좁은 화면, 설치 모드 `/api/menus` 404, 바이트 일치 시험은 본문만. **사용자 확인 목록에 올릴 것**: M-8 모양, M-3(숫자 호스트가 관리 목록과 실제 `href` 가 다른 것), M-7 선택(`lock_timeout` 을 넣을지).
 
 ### 공개 점검
 
@@ -1637,3 +1637,226 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
 - M-5 경계 시험에 「`/api/site` 대기 중 던짐」 경우가 없다(탐침으로 정상 확인).
 - M-6 `template` 의 명시적 `null`·비문자열 값에 대한 백엔드 시험이 없다.
 - 판단 보류: 대체 화면에 홈 링크·사용자 메뉴 없음, 캐시 오염 시 주소를 옮겨도 대체 화면, 320px 에서 `inline` 하위 `ul` 은 1-C4 E2E 가 덮는지 미확인, 관리 목록이 `template` 을 표시하지 않음, Safari·Firefox·VoiceOver 미확인.
+
+## Phase 1-D 구현 중 결정과 보안 점검 (2026-12-05)
+
+스펙 `docs/superpowers/specs/2026-12-04-phase1d-theme-design.md`, 계획 `docs/superpowers/plans/2026-12-04-phase1d-theme.md`(Task 1~22, PR 셋: 1-D1 #13 `3ed936c`·1-D2 #14 `352a39c` 머지, 1-D3 는 이 브랜치). 앞 절 「Phase 1-D 결정 (… 사용자 확인 전)」의 결정·U1~U13 은 그대로이고, 이 절은 구현이 끝난 뒤의 결과를 적는다. 아래 「Ruling 후보」는 개발 에이전트가 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이며 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 이 절의 숫자는 작업 기록(커밋 메시지·진행 기록)과 Task 22 의 마지막 전체 시험·빌드에서 왔고, 메모리 측정은 하지 않았다(Phase 1 끝난 뒤 한 번에 — 사용자 지시 2026-12-03).
+
+### 계획 「스펙과 다르게 정한 것」 1~5 — 실제 결과
+
+| 항목 | 결과 |
+|---|---|
+| 1. 탐침이 첫 Task | ✓ Task 1(`eb0ffdd`). 추정이 맞아 멈춤 없이 진행(`csp-style.spec` 셋). 1-D1 최종 검토가 탐침 단언 두 줄이 항상 참이던 것을 찾아 `toBe("")`·`toBe("url(…)")` 로 고쳤다(변이 Red 확인) |
+| 2. `ThemeSpec.parse` 가 `JsonNode` 를 직접 받음 | ✓ `application.properties` 에 `fail-on-unknown-properties` 설정이 없다(확인, grep) — Spring Boot 기본이 모르는 키를 무시하므로 레코드 바인딩으로는 못 거른다. 업로드 처리기는 `@RequestBody JsonNode` 를 받고 `ThemeSpec` 이 모르는 키를 경로별로 거부한다 |
+| 3. `SettingRepository`·`Setting` 고아 | ✓ Task 4 에서 사용처가 `SiteController` 뿐임을 grep 으로 보고 둘 다 지웠다. `SiteController` 는 `settings` 세 행을 한 질의로 읽는다 |
+| 4. 관리 목록이 정의를 함께 읽음 | ✓ `Themes` 가 `SELECT key, definition::text FROM themes ORDER BY key` 한 질의로 읽고 `state` 를 계산한다. 비용(≤ 21행 × ≤ 4 kB)은 재지 않았다 |
+| 5. E2E 의 테마 준비 | ✓ 1-D1·1-D2 는 SQL(`stack.sql`)로 행을 넣었다. 1-D3 의 `themes.spec` 은 화면으로 올린다 — 파일은 디스크 임시 파일이 아니라 `setInputFiles` 버퍼다(Ruling 후보 Task 21 ①) |
+
+### 구현하며 찾아 고친 것·스펙과 달라진 것
+
+- **색 키 표기**(Task 3 의문 → Task 4): 선언은 하이픈(`muted-foreground`)인데 Spring Jackson SNAKE_CASE 는 `muted_foreground` 를 낸다. `/api/site` 가 프런트 표와 같은 하이픈으로 나가도록 `@JsonProperty` 로 고정했다.
+- **OpenAPI nullable**(Task 4): `colors` 가 `null` 이 될 수 있어 `OpenApiFileTest` 후처리(`nullableRefs`)가 `oneOf` 를 만들고 생성 타입이 `Colors | null` 이 된다.
+- **코어 버전 `0.0.1-SNAPSHOT`**(Task 4): 개발 빌드는 `requires` 를 비교하지 않는다(경고 문구만). 시험·E2E 의 정상 선언은 `requires` 를 `0.0.1` 로 쓴다.
+- **FOUC 표지가 기존 두 시험을 바꾸지 않았다**(Task 7, Review Focus 2). 같은 파일의 렌더 도우미(`renderShell`)에 인자가 늘었을 뿐 두 시험 본문은 그대로다(diff 로 확인).
+- **E2E 가 보인 것**(Task 8): 깨진 선언은 켜기 API 가 422 로 막아 SQL 로 `settings` 에 직접 넣어야 시험된다. 공개 ↔ 관리자 오가기는 전체 새로 고침이 아니라 SPA 이동(`pushState` + `popstate`)으로 해야 정리 효과가 시험된다(왕복 3회).
+- **1-D1 최종 검토**(`2212afc`): Critical 0, Important 1(탐침 단언) 고침, Minor 9 미룸(앞 절).
+- **페이지 모양**(Task 10): 발행된 페이지의 `template` 만 바꾸는 수정은 기존 `UPDATE` 의 `status = 'draft'` 조건에 이미 걸려 `page.publish` 가 없으면 403 이다. 코드를 바꾸지 않고 시험으로 고정했다(`PagesApiTest`).
+- **1-D2 최종 검토**(`da5ce82`): Critical 0, Important 1(stacked 메뉴의 하위 들여쓰기가 가운데 정렬에 묻힘, E2E 실측 368 px 어긋남) → stacked 최상위 `text-left` 로 고치고 단위·E2E 단언을 16 px 들여쓰기로 좁혔다. Minor 6 미룸(앞 절).
+- **jar 가 낡을 수 있다**(Task 14): `src/back/target` 의 jar 가 V9 이전이면 E2E 가 엉뚱하게 실패한다 → 재빌드했다. `mise run e2e` 는 매번 `package` 를 먼저 하므로 이 경로로는 일어나지 않는다.
+- **`RichEditor` 분리는 컴포넌트만 lazy 로 해서는 안 된다**(Task 16): `useRichEditor` 가 같은 모듈이라 Tiptap 이 `AdminGate` 에 남는다. 편집기 생성과 그리기를 `RichEditorField` 로 묶어 lazy 로 불렀다. 편집기가 뜨기 전에는 저장을 막는다(수정 화면에서 빈 본문이 원래 본문을 지우지 않게). `useEditor` 가 효과 전에 부순 편집기를 부모에 알리지 않는다(E2E I-4 가 보인 경쟁, `RichEditorField.test`).
+- **내장 키 행**(Task 17): 1-D1 M-2 의 일부를 처리했다 — V10 이 `themes_not_builtin` CHECK 를 `NOT VALID` 로 건다(이미 넣은 행은 보지 않는다).
+- **관리자 메뉴 일곱 → 여덟, 권한 16 → 18(V8) → 19(V10)**(Task 17·18): 스펙 17절 8 이 예고한 대로 기존 시험 열둘이 바뀌었다(아래 17절 8).
+
+### 스펙 17절 「구현 때 확인」 1~15 — 결과
+
+| # | 확인할 것 | 결과 |
+|---|---|---|
+| 1 | CSSOM 탐침 | ✓ Task 1. `setProperty('--probe', …)` 는 계산 값에 반영되고 위반 0, `setAttribute('style', …)` 는 `style-src-attr` 위반 1건 이상이며 색이 적용되지 않는다(`csp-style.spec`). 추정이 맞았다 |
+| 2 | `setProperty` 의 값 가둠 | ✓ Task 1. `#123456;}body{display:none` 은 거부되어 계산 값이 빈 문자열이고 `body` 는 `block` 그대로. `url(//evil.example/a)` 는 사용자 정의 속성 값으로 남지만 쓰는 곳이 없어 요청이 나가지 않는다 — 그 값이 쓰이는 곳은 프런트 정규식 `^#[0-9a-f]{6}$` 가 막는다(`applyTheme.test` 「hex_거부_벡터는_하나도_들어가지_않는다」) |
+| 3 | `--spacing`·`--radius`·`--color-*` 가 런타임 덮어쓰기를 따라가는가 | ✓ Task 8. `/login` 단추의 `border-radius` 10→16 px, 좌측 패딩 10→8 px, 배경 `rgb(11, 92, 173)`(`theme.spec`) |
+| 4 | 내장 대비 비율 | ✓ Task 8, 위 「내장 테마 대비 기록」. `default` 의 `muted-foreground`↔`muted` 4.35 미달(U10) |
+| 5 | `[data-*]` 규칙 우선순위 | ✓ Task 8. `:root` 뒤·레이어 밖 규칙이 이겨 `--spacing` 이 `.2rem` 으로 바뀐다 |
+| 6 | Playwright 의 `opacity: 0` 가시성 | ✓ Task 8. `isVisible(h1)` 이 표지 동안 `true`(보임으로 본다). 시험은 계산 `opacity === "0"`·`toBeAttached`·`toHaveText` 로 단언한다 |
+| 7 | 1-B2 재인증 부품 | ✓ Task 19. 새 부품 없이 `useSave` + `ConfirmButton` 을 그대로 쓴다(`ask` 없이 바로 보내고 서버가 물으면 비밀번호 칸이 뜬다). `ReauthTargetsTest` 의 `TARGETS` 에 `POST /api/admin/themes`, `NOT_TARGETS` 에 `POST /api/admin/themes/active`·`POST /api/admin/themes/{key}/delete` |
+| 8 | 계획 밖으로 바뀌는 기존 시험 | ✓ 계획이 센 열둘이 모두 바뀌었다: `MigrationTest`(버전 목록, 권한 수 16→18(V8)→19(V10))·`RolesApiTest`·`MeTest`(operator 의 true 에 `theme.view`·`theme.activate`, false 에 `theme.upload`)·`SystemApiTest`(버전 1~10)·`ReauthTargetsTest`·`OpenApiFileTest`·`AdminLayout.test`·`App.test`·`adminCache.test`·`OplogPage.test`·E2E `admin.spec`·`users.spec`(메뉴 일곱→여덟). 계획이 세지 않았지만 같은 Task 안에서 바뀐 기존 시험: `PagesApiTest`·`PageEditPage.test`·`PageView.test`(`template` 칸), `PublicShell.test`·`SiteMenu.test`(렌더 도우미·표시 부품 분리), `tests/html-sinks.test.sh`(`setProperty` 규칙). 지운 줄은 숫자·칸 이름·도우미뿐이고 단언을 풀거나 skip 한 곳은 없다(diff 의 `-` 줄로 확인) |
+| 9 | `/api/site` OpenAPI 의 `theme.colors` nullable | ✓ Task 4. `oneOf` + 후처리로 생성 타입 `Colors \| null`. 프런트는 없는 칸을 기본으로 읽는다 |
+| 10 | `GET /api/admin/themes` 의 `state` 계산 비용 | 정의를 한 질의로 읽는다(≤ 21행 × ≤ 4 kB). **재지 않았다** — 상한 계산뿐 |
+| 11 | 판·새 의존성 | ✓ `git diff 61b231d..HEAD -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 이 비어 있다(1-D 시작 때 main 기준) |
+| 12 | Linux(CI) 실행 | 1-D1 #13·1-D2 #14 는 CI 네 작업 통과(Linux 첫 실행). 1-D3 는 PR CI 가 첫 실행 — 지금은 **미실행** |
+| 13 | oklch 의 계산 값 | ✓ Task 8. 캔버스 2D(`fillStyle` → `getImageData`)로 sRGB 로 바꿔 쓴다(`theme.spec`) |
+| 14 | 마이그레이션 번호 | ✓ V8(1-D1)·V9(1-D2)·V10(1-D3) 그대로 — 1-E 가 먼저 번호를 쓰지 않았다. `ls src/back/src/main/resources/db/migration` 이 V1~V10 |
+| 15 | `offline()` 모의 `/api/site` 에 `theme` 칸이 없음 | ✓ `applyTheme.test` 「theme_가_undefined_이면_기본」, `PublicShell.test` 「theme_칸이_없는_응답도_기본으로_그린다」 |
+
+### 묶음 크기 표 (공개 `index-*.js`, `AdminGate-*.js`, `RichEditor-*.js`)
+
+| 시점 | 공개 chunk | `AdminGate` | `RichEditor` | 「larger than 500 kB」 | 비고 |
+|---|---|---|---|---|---|
+| 시작 전 기준선(1-C4 머지 때) | 321.65 kB | 494.37 kB | (`AdminGate` 안) | 0줄 | 계획 시작 전 기대값 |
+| 1-D1 끝 | 323.02 kB | 494.43 kB | (`AdminGate` 안) | 기록 없음(두 chunk 모두 500 kB 미만) | 공개 +1.37 kB |
+| 1-D2 끝 | 324.76 kB | 495.18 kB | (`AdminGate` 안) | 0줄(Task 15 전체 시험 기록) | `AdminGate` 문턱까지 4.82 kB |
+| `RichEditor` 분리 뒤(Task 16) | 기록 없음 | 77.20 kB | 418.82 kB(새 chunk) | 기록 없음(두 chunk 모두 500 kB 미만) | `AdminGate` 495.18 → 77.20. 편집기 chunk 는 418.82 kB 로 따로 생겼다 |
+| Task 18 뒤(`ThemesPage` 목록) | 336.04 kB | 80.13 kB | 418.82 kB | 기록 없음 | 공개 chunk 가 324.76 → 336.04(+11.28)로 뛰었다 — 원인 미확인(아래) |
+| Task 20 뒤(미리보기) | 336.15 kB | 84.54 kB | 418.82 kB | 0줄(Task 20 Step 6 요구) | |
+| **최종 빌드(Task 22 Step 4)** | **336.15 kB**(`index-BI7bM2Qs.js`, gzip 109.57) | **84.54 kB**(gzip 24.71) | **418.82 kB**(gzip 133.07) | **0줄** | gzip·첫 화면 JS 합은 아래 |
+
+- 공개 chunk 가 Task 16~18 사이에 +11.28 kB 늘었다(Task 16·17 뒤의 값은 기록하지 않았다). Task 22 에서 1-D2 머지 커밋(`352a39c`)과 지금 트리를 같은 방법(`vite build --sourcemap`)으로 빌드해 공개 `index` 의 모듈을 견주었다: 새로 들어온 것은 **`zod/v4/core/core.js`·`util.js`(소스 약 41 kB)**·`useFocusOnMount.ts` 이고 `SiteMenu.tsx` 가 조금 늘었다(확인). 공개 `index` 의 문자열 수도 `Invalid input` 0 → 4, `jitless` 1 → 2 로 바뀌었다 — 1-C4 가 `/login` lazy·zod core 설정으로 공개 chunk 에서 뺀 zod classic 층이 다시 공개 묶음에 들어왔다는 뜻이다. 어느 Task 의 어느 import 가 끌어들였는지는 **확인하지 못했다**(`RichEditor` 를 떼며 공유 모듈의 배치가 바뀐 것으로 **추정**). 비로그인 방문자의 첫 화면 JS 는 `index` 336.15 + `modulepreload` 하는 `button-*.js` 51.94 = 388.09 kB 다(1-C4 때 약 384.8 kB). 최종 검토에 넘긴다.
+- `AdminGate` 는 이제 500 kB 문턱까지 415.46 kB 여유가 있다(1-D2 끝 4.82 kB). 편집기는 페이지 편집 화면에서만 내려받는다. `chunkSizeWarningLimit` 은 쓰지 않았다.
+
+### D86 대조 — 1-D 범위(스펙 13절)
+
+| D86 | 결과 | 시험(또는 근거)·한계 |
+|---|---|---|
+| **1.12 프록시 뒤 IP** | **미해결 그대로 — Phase 4 배포 전 필수** | 새 `theme.*` 작업 로그(`theme.activate`·`theme.upload`·`theme.delete`)의 `ip` 도 같은 한계다. 시험 없음 |
+| 1.13 재인증 15분(업로드) | ✓ | `ReauthTargetsTest` 두 표(`TARGETS`: `POST /api/admin/themes`, `NOT_TARGETS`: 활성·삭제), `ThemesApiTest` 「올리기는_재인증_창이_닫히면_재인증_전용_403_이고_지우기는_창과_무관하다」, `ThemesPage.test` 「재인증이_필요하면_비밀번호를_물어_통과하면_같은_본문을_다시_보낸다」. 한계: 데이터뿐인 선언에 과한지는 U12 |
+| 2.1 모든 처리기가 권한 표시·기동 점검 | ✓ | `GuardCheckTest`(기존 기동 점검, 「DB_의_권한과_코드의_권한이_다르면_운영_기동이_멈춘다」), `ThemesApiTest` 「올리기와_지우기와_상세는_권한_표를_따른다」·「보기_권한만으로는_목록만_되고_켜기는_403」·「켜기_권한만으로는_켜기만_되고_목록은_403」. V8↔1-D1, V10↔1-D3 처리기와 같은 PR 이라 「쓰지 않는 권한」 WARN 이 남지 않았다(Task 5 에서 사라짐 — 로그로 본 것이고 전용 시험은 없다) |
+| 2.5 대량 할당 | ✓ | `ThemesApiTest` 「업로드_본문의_모르는_칸은_거부되고_이름_값을_되비추지_않는다」, `ThemeSpecTest` 「선언_벡터는_업로드와_내보낼_때_두_모드_모두_기대대로다」(모르는 키 `screens` 포함), 「설정_API_로는_테마를_못_바꾼다」. 활성 교체는 `{key}` 하나 |
+| 2.7 `{id}` 는 uuid | 해당 없음(테마 키 정규식) | `ThemesApiTest` 「형식이_틀린_키는_DB_에_가지_않고_404」·「형식이_틀린_키의_지우기는_DB_에_가지_않는다」 |
+| 2.8 관리자 60/분 | ✓ 그대로 | `RateLimitTest` 「관리자_경로는_IP_당_60번까지이고_한_번만_센다」(기존). 새 시험 없음 |
+| 3.1 CSRF | ✓ | `ThemesApiTest` 「익명은_401_CSRF_없으면_403」(활성·올리기·삭제 모두) |
+| 3.3~3.5 이스케이프 우회 지점 | ✓ | `tests/html-sinks.test.sh`: `setProperty` 는 `applyTheme.ts` 의 `for` 안 한 줄뿐, `setAttribute(`·`cssText`·`adoptedStyleSheets`·`style=`·`style={`·`createElement(` 는 어디서도 0회, 고정 입력 셋 Red→Green. 한계: `el.style[x]=`·`insertRule`·`replaceSync`·`attributeStyleMap`·`setAttributeNS` 는 못 잡는다(1-D1 M-7) |
+| 3.7·3.8 보안 헤더·CSP | ✓ | CSP 를 넓히지 않았다. `csp-style.spec` 셋 + 모든 E2E 의 CSP 위반 0 단언(`guard`·`seen.check()`). 한계: Chromium 만, Linux 미실행 |
+| 3.10 오류가 내부를 말하지 않는다 | ✓ | `ThemeSpecTest` 「오류_경로와_문구는_입력을_되비추지_않는_상수다」, `ThemesPage.test` 「상세를_못_읽으면_고정_문구이고_응답_내용을_되비추지_않는다」, `PublicErrorBoundary.test` 「오류_문자열과_요청_주소를_DOM_에_되비추지_않는다」 |
+| 4.1 SQL 바인딩 | ✓(코드 읽기) | `ThemesController`·`Themes`·`SiteController` 의 질의는 모두 상수 문자열 + `param(s)`, 정의는 `?::jsonb`(grep 확인). 전용 시험 없음 |
+| 4.4 테마 zip·4.9 파일 경계 | 해당 없음 | zip·파일이 없다. 닫힌 어휘 + 1 MiB + 4096 B + 20개 상한이 같은 자리 |
+| 4.8 본문 상한 | ✓ | `ThemesApiTest` 「본문이_1MiB_를_넘으면_413_이고_행이_없다」(기존 전역 필터 — **Red 를 만들 수 없다**, 업로드 쪽 코드가 없다), `ThemesPage.test` 「1_MiB_를_넘으면_요청_없이_오류」 |
+| 5.x 결제·커머스 | 해당 없음 | |
+| 7.1 요청당 고정 질의 수 | ✓ | `SiteThemeApiTest` 「질의_수는_내장_1_사용자_정의_2_테마_수와_무관」. 관리 목록은 정의를 포함한 한 질의(전용 질의 수 시험 없음, 비용 미측정) |
+| 7.2 `/static/` | 해당 없음 | |
+| 8.x 캐시 | ✓ 그대로(Q22) | `SiteThemeApiTest` 「Cache_Control_에_no_store」 |
+
+### 스펙 10절 완료 기준 1~20 대조
+
+| # | 시험 | 한계 |
+|---|---|---|
+| 1 | `SiteThemeApiTest` 「테마_설정이_없으면_default」(본문 꼴), `applyTheme.test` 「색이_없는_테마는_style_속성이_없고_색이_있으면_사용자_정의_속성뿐이다」·「theme_가_undefined_이면_기본」, E2E `theme.spec` 「내장 dark 를 켜면 방문자 화면이 어두워진다」(처음 `dark` 없음) | E2E 가 기본 테마의 `<html>` 에 `style` 속성이 없음을 직접 단언하지는 않는다(단위 시험이 한다) |
+| 2 | E2E `theme.spec` 「내장 dark 를 켜면 방문자 화면이 어두워진다」(재시작 없이 `dark` 클래스·배경 휘도 < 0.2), `ThemesApiTest` 「operator_와_admin_은_목록과_켜기가_된다」·「dark_로_바꾸면_204_이고_theme_active_가_바뀌고_기록이_한_줄」 | E2E 는 admin 계정으로 켠다(operator 는 API 시험이 덮는다) |
+| 3 | E2E `theme.spec` 「사용자 정의 테마의 색·간격·모서리가 방문자 화면에 계산 값으로 나온다」·「관리자 화면에는 테마가 적용되지 않는다」(왕복 3회, `style`·`data-*`·`dark` 모두) | |
+| 4 | `SiteThemeApiTest` 「쿠키가_있어도_없어도_본문이_바이트까지_같다」·「Cache_Control_에_no_store」·「질의_수는_내장_1_사용자_정의_2_테마_수와_무관」 | 익명·operator·admin 세 쿠키를 모두 비교하는지는 이름만으로 단정하지 않는다(쿠키 유무 비교) |
+| 5 | `SiteThemeApiTest` 「깨진_선언은_모두_default_이고_200_이고_로그가_늘지_않는다」(여덟 갈래: 모르는 키·색 주입·대비 4.5 미만·`requires` 99.0.0·`format` 2·키 불일치·대문자 색·행 없는 활성 키), `ThemesApiTest` 「활성이_깨졌으면_active_key_와_effective_key_가_다르다」·「목록은_내장_둘과_사용자_정의를_보인다_상태_열이_맞다」, E2E `theme.spec` 「깨진 값은 기본 모양」 | 「로그가 늘지 않는다」 단언이 같은 JVM 의 무관한 로그에 흔들릴 수 있다(1-D1 M-8) |
+| 6 | `ThemeSpecTest` 「hex_허용_벡터는_모두_Ok_이고_값이_그대로다」·「hex_거부_벡터는_내보낼_때_모드에서_모두_colors_border_하나만_틀린다」·「선언_벡터는_업로드와_내보낼_때_두_모드_모두_기대대로다」, `applyTheme.test` 「hex_허용_벡터는_모든_파생_변수에_들어간다」·「hex_거부_벡터는_하나도_들어가지_않는다」(같은 `themes.json` 공유) | |
+| 7 | E2E `csp-style.spec` 셋(「setProperty_로_쓴_사용자_정의_속성은_적용되고_위반이_없다」·「setProperty_는_값을_한_선언으로_가둔다」·「setAttribute_style_은_CSP_에_막힌다」) + 모든 E2E 의 CSP 위반 0 | |
+| 8 | `tests/html-sinks.test.sh`(「applyTheme 밖의 setProperty 는 실패」·「applyTheme 의 첫 setProperty 는 통과」·「applyTheme 의 둘째 setProperty 는 실패」·금지 이름별 「…도 실패(예외 없음)」) | 1-D1 M-7 의 우회 |
+| 9 | `PublicShell.test` 「site_응답을_기다리는_동안_표지가_있고_오면_사라진다」·「표지_동안에도_본문_h1_이_DOM_에_있다」·「site_가_실패해도_표지가_사라진다」·「2초가_지나면_표지가_사라지고_늦게_온_테마는_그때_적용된다」·「메뉴_응답을_기다리는_동안에도_본문_h1_이_보이고_초점이_h1_에_있다」, E2E `theme.spec` 「/api/site 가 늦으면 표지 동안에도 h1 이 있고 오면 표지가 사라진다」 | |
+| 10 | 위 묶음 크기 표 | 빌드 출력 기록이며 시험이 아니다 |
+| 11 | `MigrationTest` 「V9_가_pages_template_열을_만든다」, `PagesApiTest` 「template_을_고르면_저장되고_상세_목록_공개에_실린다」·「허용_밖_template_은_422_errors_template_이고_행이_그대로」·「DB_에_직접_넣은_허용_밖_template_은_공개에서_default」 | |
+| 12 | `PagesApiTest` 「발행된_페이지의_template_만_바꾸는_수정은_page_publish_가_없으면_403」(같은 시험이 발행 권한이 있으면 204 를 본다) | |
+| 13 | `SiteHeader.test`·`SiteFooter.test`·`SiteMenu.test`(「inline_은_최상위가_가로이고_하위_ul_은_들여쓰고_점이_없다」·「stacked_는_모든_단계가_세로이고_들여쓰기만」·「children_는_중첩_목록」), `PublicShell.test` 「서버가_centered_stacked_를_주면_머리글_메뉴_바닥글에_반영된다」, E2E `layout.spec` 「centered·stacked 테마의 머리글·메뉴·바닥글」(위치·320 px 가로 넘침 없음) | Safari·Firefox 미확인 |
+| 14 | `PublicErrorBoundary.test` 「자식이_던지면_고정_문구_h1_에_초점이_간다」·「셸이_그려진_뒤_던져도_html_의_테마가_되돌려진다」·「주소를_옮기면_다시_그려진다」, `App.test` 「공개_화면이_던지면_고정_문구와_초점」·「관리자_화면이_던지면_경계가_없다」 | 시험용 던지는 훅을 운영 번들에 넣을 수 없어 E2E 는 없다(단위 시험에 맡김) |
+| 15 | `PageEditPage.test` 「고른_값이_저장_본문에_실린다」·「선택_칸은_기본_넓게_가운데_셋이고_서버_값을_채운다」, `PageView.test` 「default_의_main_클래스는_변경_전과_같다」·「wide_는_max_w_5xl」·「centered_는_max_w_2xl_과_text_center」, E2E `layout.spec` 「페이지 모양: 넓게·가운데로 바꿔 저장하면 공개 화면이 바뀌고 본문은 그대로」 | |
+| 16 | 위 묶음 크기 표(`AdminGate` 500 kB 미만·경고 0), E2E `editor.spec` 「공개 화면 JS 에는 편집기 표지가 없고 관리 편집 화면에는 있다」(공개), 1-C2 E2E `editor.spec` 전체 통과 | **`/admin/themes` 에서 편집기 chunk 를 받지 않는다는 자동 시험은 없다.** 기준 문장의 이 절반은 시험이 아니라 빌드 구조에만 근거한다: `ThemesPage.tsx` 의 import 에 `RichEditor` 가 없고, 최종 빌드의 `AdminGate-*.js` 는 `RichEditor-*.js` 를 동적 `import()` 로만 참조하며(정적 `from` 은 `button`·`index`·`password`·`schemas` 뿐) `ProseMirror` 문자열이 든 파일은 `RichEditor-*.js` 하나다(grep, 확인) |
+| 17 | `ThemesApiTest`(「업로드_정상은_정규화된_정의로_저장되고_기록이_한_줄이고_공개_응답에_그대로_나온다」·「거부_선언은_모두_422_경로별_이고_행과_기록이_그대로」·「같은_키가_활성이면_409_비활성이면_덮어쓴다」·「내장_키는_409_이고_표에_행이_생기지_않는다」·「새_키_21번째는_422_errors_key_이고_20개에서도_같은_키_덮어쓰기는_허용」·「동시에_활성_교체와_같은_키_업로드를_보내면_활성_테마가_덮어써지지_않는다_업로드가_먼저」·「…_활성_교체가_먼저」·「올리기와_지우기와_상세는_권한_표를_따른다」·「익명은_401_CSRF_없으면_403」), `ThemeSpecTest` 「대문자로_올린_색은_소문자로_저장되고_같은_값을_내보낼_때_모드로_읽으면_거부된다」, `MigrationTest` 「V10_이_theme_upload_를_심고_어떤_역할에도_주지_않고_내장_키를_막는다」 | 동시 시험은 표 `EXCLUSIVE` 잠금으로 두 순서를 고정한 결정적 시험이다(실제 경쟁을 무작위로 보지는 않는다) |
+| 18 | `ThemesApiTest` 「업로드_정상은_…기록이_한_줄…」·「dark_로_바꾸면_204_이고_theme_active_가_바뀌고_기록이_한_줄」·「지우기는_활성_409_내장과_없는_키와_틀린_형식은_404_정상은_204_와_기록」, `OplogPage.test` 「테마 동작 셋의 이름표(1-D 스펙 7.1, 1-D1 미룬 M-5)」 | |
+| 19 | `ThemesPage.test`(목록·켜기·삭제·올리기·미리보기 묶음), `ThemePreview.test`, `AdminLayout.test` 「can['theme.view'] 가 true 일 때만 메뉴에 「테마」, 자리는 「메뉴」 바로 뒤」, E2E `themes.spec` 「올리기 → 미리보기 → 켜기 → 방문자 → 되돌리고 지우기」(미리보기 중 `POST` 0, `<html>` 에 테마 없음)·「이름의 태그는 글자로 보인다」 | |
+| 20 | E2E `themes.spec` 「올리기 → 미리보기 → 켜기 → 방문자 → 되돌리고 지우기」, 이 절 아래 「시험」의 `mise run test`·`mise run e2e` | |
+
+### 계획 Review Focus 여섯의 시험
+
+| # | 시험 |
+|---|---|
+| 1 jar·프런트 판 어긋남 | `applyTheme.test` 「모르는_열거형은_기본으로_그린다」·「열거형은_data_속성으로_쓴다」, `PublicShell.test` 「모르는_값과_없는_layout_은_기본」, `SiteHeader.test`·`SiteFooter.test`·`SiteMenu.test` 의 「모르는_값과_없는_값은_…」 |
+| 2 FOUC 표지가 기존 두 시험을 바꾸지 않는다 | `PublicShell.test` 「메뉴_응답을_기다리는_동안에도_본문_h1_이_보이고_초점이_h1_에_있다」·「사이트_정보를_기다리는_동안에도_바닥글에_p_가_없다」 — 본문 수정 없이 통과(렌더 도우미만 바뀜) |
+| 3 공개 ↔ 관리자 오가기 | `PublicShell.test` 「언마운트하면_html_에서_테마가_모두_사라진다」, E2E `theme.spec` 「관리자 화면에는 테마가 적용되지 않는다」(왕복 3회·새 로드) |
+| 4 깨진 선언 | `SiteThemeApiTest` 「깨진_선언은_모두_default_이고_200_이고_로그가_늘지_않는다」(네 종 + `format` 2 + 셋 더) |
+| 5 업로드 정규화 | `ThemeSpecTest` 「대문자로_올린_색은_소문자로_저장되고_같은_값을_내보낼_때_모드로_읽으면_거부된다」, `ThemesApiTest` 「업로드_정상은_정규화된_정의로_저장되고_기록이_한_줄이고_공개_응답에_그대로_나온다」 |
+| 6 `AdminGate` 경고 | 묶음 크기 표(경고 0), Task 16 이 `ThemesPage` 보다 먼저 `RichEditor` 를 뗐다(`b114e4a` < `9577cdb`), E2E `editor.spec` 전체 |
+
+### 넘어온 것의 처리(스펙 2절)
+
+| 출처 | 내용 | 처분(PR·Task) |
+|---|---|---|
+| 7~10행 D-1 | 색·글꼴·간격 토큰·레이아웃 변형·선언 | 1-D1(Task 1~9)·1-D2·1-D3 전체. 영향표 대조는 스펙 12절 → 부록 A |
+| 101행·446행 Q15·482행 | 페이지별 템플릿 FR-404, `pages.template` 없음 | 1-D2 Task 10·11(V9, 모양 셋, `PageEditPage` 선택·`PageView` 클래스), 완료 기준 11·12·15 |
+| 1276·1394행 1-C1 8.2 `ponytail:` | 렌더 오류 경계 | 1-D2 Task 13. `PublicErrorBoundary` 가 `PublicShell` 을 감싼다. `App.tsx` 의 `ponytail:` 줄을 지웠다. 다른 스펙에 「1-D2 에서 처분」 표시(Task 22 Step 2) |
+| 1287·1407행 | 하위 메뉴 모양·바닥글 모양 | 1-D2 Task 12. `menu`(`inline`·`stacked`)가 중첩 목록 모양을, 바닥글은 머리글 정렬을 따른다 |
+| 1431행 M-8 | 중첩 `ul` 에 클래스 없음 | 1-D2 Task 12(`SiteMenu.test`). 모양은 U9 |
+| 1349행 | `AdminGate` 494.37 kB | 1-D3 Task 16. `ThemesPage` 보다 먼저 `RichEditor` 를 둘째 경계로 뗐다(위 표) |
+| 1407행 | 요청이 늘고 캐시 없음 | 테마를 `/api/site` 에 실어 요청 수 그대로, 질의 내장 1·사용자 정의 2(Task 4) |
+| 1410행 | 잠금·상수 | 해당 없음. 테마 쪽은 `THEME_LOCK`(Task 4·5·17) |
+| 1-D1 최종 검토 Minor M-1~M-9 | 앞 절 | M-2(내장 키 행)는 V10 CHECK 로 부분 처리(Task 17, 기존 행은 안 봄), M-5(`OplogPage` 이름표)는 Task 18 에서 처리. 나머지는 그대로 미룸 |
+| 1-D2 최종 검토 Minor M-1~M-6 | 앞 절 | 그대로 미룸 |
+| 1-C2 IME 사용자 수동 확인 | 맥 한글 입력기 I-1~I-5 | **미실행 — 사용자 확인 요청**(그대로 유효) |
+| 메모리 측정(1-D 끝 포함) | | **Phase 1 이 끝난 뒤 한 번에**(1-E 포함, 사용자 지시 2026-12-03) — 이 PR 에서도 하지 않았다 |
+
+### 최종 검토에 넘길 것(고치지 않았다 / Red 를 따로 보지 못했다 / 확인 못 했다)
+
+**고치지 않은 것**
+
+- 1-D1 최종 검토 Minor M-1·M-3·M-4·M-6·M-7·M-8·M-9 와 1-D2 최종 검토 Minor M-1~M-6·판단 보류(앞 두 절). M-2·M-5 만 이 PR 이 처리했다.
+- **공개 chunk +11.28 kB**(324.76 → 336.04 kB, 최종 336.15). 원인은 zod 코어 모듈(소스 약 41 kB)이 공개 `index` 로 들어온 것이고(1-D2 머지 커밋과 모듈 목록 비교, 확인) 1-C4 가 뺀 zod classic 층(`Invalid input` 0 → 4)이 돌아온 것으로 보인다. 어느 Task 가 끌어들였는지는 확인하지 못했다. 공개 첫 화면 JS 가 약 3 kB 늘었다(384.8 → 388.09 kB, gzip 은 공개 chunk 만 109.57 kB).
+- **완료 기준 16 의 `/admin/themes` 절반에는 자동 시험이 없다**(위 대조표). 공개 화면과 페이지 편집 화면만 `editor.spec` 이 덮는다. `ThemesPage` 가 편집기 chunk 를 불러오지 않는다는 것은 빌드 구조(`ThemesPage` 의 import 에 `RichEditor` 없음)로만 안다.
+- 완료 기준 1 의 「기본 테마에서 `<html>` 에 `style` 속성이 없다」는 단위 시험(`applyTheme.test`)만 단언하고 E2E 는 `dark` 클래스 없음만 본다.
+- 관리 목록의 `state` 계산 비용(≤ 21행 × ≤ 4 kB)은 재지 않았다(17절 10).
+- `ThemesPage` 의 켜기·삭제 실패 뒤 목록을 다시 읽지 않는다(`ponytail:`, Task 18 Ruling ④).
+- 업로드 선언의 JSON 모양은 올리기 전에 검증하지 않고(Task 20 Ruling ③) 서버가 422 로 거른다. 미리보기만 `applyTheme` 의 열거형·정규식 겹이 거른다.
+- `MediaApiTest` 「편집자_multipart_10MiB_는_415…」 가 공유 `java.io.tmpdir` 의 파일 수를 세서 다른 프로세스가 있으면 드물게 실패한다(1-C3 이전부터, 이번 전체 시험은 통과).
+
+**Red 를 따로 보지 못한 시험**
+
+- `ThemesApiTest` 「본문이_1MiB_를_넘으면_413_이고_행이_없다」 — 기존 전역 1 MiB 필터가 먼저 막아 업로드 쪽 코드를 지워도 Red 가 되지 않는다(Task 17).
+- E2E `themes.spec` 의 권한 변이(Task 21)는 업로드 섹션을 숨기는 `can` 분기를 풀었을 때 Red 가 되는 것만 봤다. operator 가 API 로 올리면 403 인 것은 `ThemesApiTest` 가 덮는다.
+- Task 16 은 개발 에이전트가 마지막 단계에서 멈춰 주 세션이 중지시켰고, E2E `editor.spec` 의 통과는 에이전트 보고와 수동 변이 재확인에 근거했다. 이번 전체 E2E 가 그것을 다시 돌렸다.
+
+**확인 못 한 것**
+
+- Linux(CI) 실행 — 1-D3 의 첫 CI 가 이 PR 이다. Safari·Firefox·VoiceOver·스크린 리더 낭독 미확인(Chromium 만).
+- 1-C2 의 IME 사용자 수동 확인(맥 한글 입력기, Chrome·Safari, I-1~I-5) — **미실행, 사용자 확인 요청**(그대로).
+- 실제 어두운 테마에서 JS 가 뜨기 전 빈 문서의 첫 번쩍임(U4) — 시험하지 않았다. `html[data-theme-pending]` 이 내용을 가리는 것까지만 시험했다.
+- 사용자 정의 테마의 글꼴 `serif`·`system`·`mono` 가 실제 글꼴로 계산되는지(1-D1 M-6).
+- 20개 상한·재인증·이중 클릭 같은 경쟁은 결정적 시험으로만 봤다(무작위 경쟁 시험 없음).
+
+### 모든 Task 의 Ruling 후보 모음 (사용자 확인 전)
+
+진행 기록(ledger)의 `Ruling` 줄 전부다. 스펙이 말하지 않은 곳을 가장 작은 쪽으로 정했다.
+
+| Task | Ruling 후보 |
+|---|---|
+| 3 | 모르는 키의 오류 경로는 입력 키 이름을 되비추지 않고 `unknown` 으로 모은다. `author` 도 제어문자를 거부한다. 색 키 표기(선언은 하이픈, Spring 직렬화는 snake_case) → Task 4 에서 하이픈 통일 |
+| 4 | 색 키 하이픈 통일(`@JsonProperty`), OpenAPI nullable `oneOf` 후처리(`nullableRefs`), `SettingRepository` 삭제. 코어 버전 `0.0.1-SNAPSHOT` 이라 `requires: 0.1.0` 인 테마는 `default` 로 대체된다 → E2E 는 `0.0.1` 을 쓴다 |
+| 5 | 색 키 하이픈 예외, 내장 표시 이름 「기본」·「어두운 테마」, 깨진 행의 이름은 키, 정의의 `key` ≠ 행의 `key` 는 `invalid`, `theme.active` 행이 없을 때 `default` 를 켜도 로그 한 줄. 의문: DB 에 `default`·`dark` 키 행을 직접 넣으면 목록 중복(→ Task 17 ①) |
+| 6 | `clear` 에서 `removeAttribute("style")`, `useLayoutEffect`, 테마가 있을 때 `data-*` 는 항상 기록 |
+| 7 | (미확인 둘 → Task 8 에서 확인: `opacity:0` 가시성, `--spacing` 덮어쓰기) |
+| 8 | 깨진 선언은 활성 API 가 422 라 SQL 로 `settings` 에 직접 넣는다, SPA 왕복 3회, 2초 상한 시험 추가 |
+| 10·11 | `pageTemplates.ts` 신설(표 + `templateOf`), `errors.template` 문구, 관리자 상세는 허용 밖 값을 그대로 내보낸다, `same()` 에 `template` 포함 |
+| 12·13 | 표 거르기를 각 부품이 한다(`PublicShell` 은 그대로 전달), 경계가 `PublicShell` 을 감싼다(대체 화면에 머리글·바닥글 없음), 모양 문자열(U9). 의문: `App.test` 의 관리자 던짐 단언 방식 |
+| 17 | ① V10 내장 키 CHECK 를 `NOT VALID`(M-2 부분 처리) ② 활성이나 행 없는 키의 삭제는 404 ③ 상세의 `state=requires` 도 `theme` 을 준다 ④ `SiteController`·`SiteTheme` 을 `public` 으로 ⑤ 409 문구(활성 업로드·삭제) 직접 정함 ⑥ `operationId` `getTheme`·`uploadTheme`·`deleteTheme` |
+| 18 | ① 켜기는 `ok` 비활성 행에만(`requires` 는 숨김) ② 활성 대체 시 `invalid` 여도 「선택됨」 ③ `effective ≠ active` 일 때 `effective` 행에도 켜기 ④ 실패 뒤 목록 다시 읽기 없음(`ponytail:`) ⑤ 미리보기 단추는 Task 20 ⑥ 켜기 API 는 `POST /api/admin/themes/active {key}` |
+| 19 | ① 객체가 아닌 JSON 도 「JSON 파일이 아닙니다」 ② 1 MiB 는 `File.size` 기준 ③ 칸 오류 문구 둘 직접 정함 ④ 새 파일을 고를 때 앞선 422 목록은 다음 보내기까지 남는다. 재인증 부품 = `useSave` + `ConfirmButton` |
+| 20 | ① `SiteMenuView` 분리(`SiteMenu.tsx`) ② 「올리기 직후 선언」 = 파일을 읽은 직후의 선언 미리보기 ③ 올리기 전 JSON 모양 검증 없음, `applyTheme` 겹 + `declarationTheme`(소문자) 재사용 ④ 기존 시험 둘(단추 0)을 미리보기 단추를 제외하도록 수정 ⑤ 상자 안 링크는 `preventDefault` ⑥ 늦은 응답은 버림 |
+| 21 | ① 선언 파일은 `setInputFiles` 버퍼(디스크 임시 파일 없음) ② 권한 변이는 업로드 섹션 숨김만 확인 |
+| 22 | 이 Task 는 코드를 바꾸지 않는다. 문서·표시만(스펙 17절에 확인 결과, 다른 스펙 네 줄 표시, 부록 A·B 비고) |
+
+### 사용자 확인 목록 U1~U13 (재게시, 스펙 16절 — 사용자 확인 전)
+
+| # | 내용 | 임시 기본값 |
+|---|---|---|
+| U1 | A-212·FR-311(`admin.json`)·`theme.edit_content` 를 1-D 에서 만들지 않는다 | 만들지 않음. 선언 v1 은 `screens` 거부, 소비자 슬롯이 정해지면 `format: 2` |
+| U2 | FR-310 로고·파비콘을 만들지 않는다 | 후속(미디어 id) |
+| U3 | FR-307 zip 업로드를 JSON 선언 한 파일로 바꾼다(Zip Slip 조건 소멸) | JSON 한 파일, admin 만·재인증 유지 |
+| U4 | FOUC: JS 전 빈 문서의 기본색 번쩍임을 받아들인다 | 내용 번쩍임만 가림(상한 2 초). Phase 4(D-2)에서 다시 봄 |
+| U5 | 테마를 공개 화면에만 적용한다(관리자 화면은 코어 모양) | 공개만 |
+| U6 | FR-404 「테마가 제공하는 템플릿」 → 「코어가 만든 페이지 모양 셋」 | `default`·`wide`·`centered` |
+| U7 | FR-302 미사용(내장 키 409), FR-313 을 부팅이 아니라 내보낼 때 검사(A-602 경고 없음) | 위와 같음 |
+| U8 | 비개발자는 내장 둘 고르기·JSON 올리기 외 길이 없다(색 편집 폼 없음) | 폼 없음 |
+| U9 | 공개 머리글 중첩 메뉴 모양(1-C4 M-8). 1-D2 최종 검토가 더했다: stacked 는 머리글이 가운데여도 왼쪽 정렬 | `menu` 두 모양(점 없음·들여쓰기) |
+| U10 | 대비 기준(본문 4.5:1·단추 3:1)과 내장 `default` 의 `muted-foreground`↔`muted` 4.35 미달(확인됨) | 기준 유지, 기본 값은 고치지 않음 |
+| U11 | 정책값: 사용자 정의 20개, FOUC 가림 2 초, 이름·저자 50자, 색 일곱 한 벌 | 코드 상수 + `ponytail:` |
+| U12 | 업로드를 재인증 대상으로 둔다 | 유지(`TARGETS`→`NOT_TARGETS` 한 줄로 완화 가능) |
+| U13 | FR-309(테마 정적 자산 서빙)를 두지 않는다 | 자산 없음 |
+
+### 공개 점검
+
+- `bash scripts/check-public.sh $(git diff --name-only main...HEAD | grep -v '^results/')` → 출력 없음, exit 0(문서 변경 포함 작업 트리 기준).
+- `git config user.email` 이 GitHub noreply 꼴이다.
+- 스크래치의 빌드·시험 출력과 임시 worktree(공개 chunk 비교용)는 저장소 밖에만 두었고 지웠다. `src/front/dist`·`test-results` 는 `.gitignore` 대상이며 커밋되지 않았고 끝에 지웠다.
+- Docker: 읽기만 했다(`docker ps -a`·`docker volume ls`). 이 Task 가 만든 컨테이너는 남지 않았고(E2E 의 일회용 postgres 는 `rm -fv` 로 지워진다), `dangling` 볼륨 수는 시험 전 926 → E2E 뒤 926 으로 늘지 않았다. 남의 컨테이너·볼륨·이미지는 건드리지 않았다(prune 없음).
+
+### 시험
+
+시험 트리는 `f578c9c`(Task 21 커밋, 이 문서 커밋은 문서만 바꾼다), macOS 로컬(2026-12-05), `nice -n 19`, 한 번에 하나씩 돌렸다.
+
+- **`nice -n 19 mise run test` → exit 0**: 셸 **322 통과·실패 0**(check-public 17·html-sinks 58·measure 226·pre-commit 4·summarize 17), 백엔드 **560 통과·실패 0·오류 0·skip 0**(46 클래스, surefire XML 합), 프런트 **443 통과**(38 파일) + `tsc --noEmit` 통과.
+- **`nice -n 19 mise run e2e` → exit 0, 58 통과·실패 0**(Playwright 6.7분): admin 3·csp-style 3·editor 21·install 2·layout 3·login 2·menus 5·pages 3·theme 6·themes 5·users 5.
+- **`cd src/front && nice -n 19 npm run build` → exit 0**: 「larger than 500 kB」 0줄, 위 묶음 크기 표 최종 줄.
+- 1-D2 PR 시점(E2E 53)과 비교: E2E +5(`themes.spec`). 이전 PR 의 전체 숫자는 위 1-C4 절(셸 269·백엔드 484·프런트 327·E2E 41)과 견줄 수 있다.
+- 진행 기록이 적은 `InstallApiTest` 의 간헐 불안정(407/no bytes, 단독 25 통과, 원인 미확인)은 이번 전체 시험에서 나타나지 않았다.
+- Linux(CI) 실행: **미실행**(1-D3 PR 의 CI 가 첫 실행). IME 사용자 수동 확인: **미실행 — 사용자 확인 요청**. 메모리 측정: **하지 않음**(Phase 1 끝난 뒤).
