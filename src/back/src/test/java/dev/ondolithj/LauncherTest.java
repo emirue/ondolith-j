@@ -101,4 +101,12 @@ class LauncherTest {
 			}
 		}
 	}
+
+	@Test
+	void site_url_과_seal_key_를_운영_컨텍스트에_넘긴다() throws Exception {
+		try (AuthFixture f = new AuthFixture().start(false)) {
+			assertThat(f.ctx.getEnvironment().getProperty("ondolithj.site-url")).isEqualTo("http://site.ondolith.test");
+			assertThat(f.ctx.getEnvironment().getProperty("ondolithj.seal-key")).isEqualTo(f.config.sealKey());
+		}
+	}
 }

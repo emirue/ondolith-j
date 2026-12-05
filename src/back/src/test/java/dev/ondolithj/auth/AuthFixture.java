@@ -39,6 +39,9 @@ public final class AuthFixture implements AutoCloseable {
 
 	public ConfigurableApplicationContext ctx;
 
+	/** startWith 가 만든 설정 파일 값. */
+	public ConfigFile config;
+
 	/** 설정 파일의 upload.dir(startWith 가 만든 임시 폴더 아래 u — 처음에는 없다). */
 	public Path uploads;
 
@@ -57,7 +60,7 @@ public final class AuthFixture implements AutoCloseable {
 		pg.start();
 		Path dir = Files.createTempDirectory("auth");
 		uploads = dir.resolve("u");
-		ConfigFile config = new ConfigFile(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword(),
+		config = new ConfigFile(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword(),
 				URI.create("http://site.ondolith.test"), secureCookies, ConfigFile.newSealKey(), uploads,
 				dir.resolve("b"), Instant.now());
 		List<String> all = new ArrayList<>(List.of("--server.port=0", "--server.address=127.0.0.1"));
