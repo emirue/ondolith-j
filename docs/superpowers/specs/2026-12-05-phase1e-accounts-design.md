@@ -2046,8 +2046,8 @@ axe 같은 새 접근성 의존성(1-D Q17), 비밀번호 표시 토글·강도 
 6. **인증서 이름 검증 키**: `mail.smtp.ssl.checkserveridentity` 의 기본값(확인: true)과, 우리 팩토리를 쓸 때도 그 검증이 걸리는지(13.2 의 짝 시험). 안 걸리면 `SSLParameters.setEndpointIdentificationAlgorithm("HTTPS")` 등을 우리가 건다.
 7. **디버그 출력**: `Session.setDebug(false)` 와 `mail.debug` 를 넣지 않는 것으로 시스템 속성·환경에서 켜질 길이 없는지.
 8. **교환 마감**: 마감 타이머가 우리 소켓을 닫으면 막힌 읽기·쓰기가 예외로 끝나고 `Transport` 가 정리되는지. 타이머 스레드를 어디에 둘지(발송 스레드와 요청 스레드 모두).
-9. **`@SignedIn` 의 익명 응답**: 메서드 보안이 익명을 막을 때 401 Problem Details(진입점)인지 403 인지(Red 로 확인, EQ23).
-10. **P-109 뒤 CSRF**: 성공 응답의 새 `XSRF-TOKEN` 쿠키를 프런트 `api` 가 다음 요청에서 그대로 쓰는지(1-E4 E2E).
+9. **`@SignedIn` 의 익명 응답**: 메서드 보안이 익명을 막을 때 401 Problem Details(진입점)인지 403 인지(Red 로 확인, EQ23). — **결과(1-E4): 확인됨.** 익명의 P-108·P-109(본문 `{}` 포함)는 401, `application/problem+json`, `detail` 「로그인이 필요합니다」다(`MeApiTest` 「익명은_401_problem」). 처음 Red 때의 실제 상태값은 기록이 남지 않았다.
+10. **P-109 뒤 CSRF**: 성공 응답의 새 `XSRF-TOKEN` 쿠키를 프런트 `api` 가 다음 요청에서 그대로 쓰는지(1-E4 E2E). — **결과(1-E4): 확인됨.** P-109 성공 뒤 같은 탭의 다음 저장(P-108)이 204 다. 프런트가 새 쿠키를 쓴다(E2E `me.spec` 「키보드만으로 비밀번호를 바꾸면 /me 알림, 같은 탭의 다음 저장은 되고 다른 문맥은 401」).
 11. **`DaoAuthenticationProvider` 내부**(spring-security 7.1.2): post-check 가 `credentialsNonExpired = false` 를 `CredentialsExpiredException` 으로 거절하는지, `userNotFoundPassword` 의 쓰임(소스로 확인), 인코더를 빈으로 꺼냈을 때 로그인·재인증 동작이 그대로인지.
 12. **Java `String.strip()` 의 공백 집합**: NBSP 를 남기고 U+3000 은 빼는지(추정). 서버 이메일 검사에 영향은 없다(프런트가 뺀 값을 보낸다) — 시험으로 사실만 적는다.
 13. **CSRF 쿠키와 첫 POST**: 메일 링크를 처음 여는 빈 브라우저에서 `/api/health` 응답 뒤 `XSRF-TOKEN` 쿠키가 생겨 있는지(`csrf.spa()`). 아니면 옮기기 POST 앞에 쿠키를 받는 요청 하나를 둔다. 1-E3 의 `/verify` 확인 POST 도 같은 빈 새 문맥에서 나간다. E2E(빈 새 문맥)가 기준이다.

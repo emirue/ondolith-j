@@ -16,8 +16,8 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | P-105 | 비밀번호 재설정 수행 | 그대로 |  |
 | P-106 | 소셜 로그인 시작 | 그대로 |  |
 | P-107 | 소셜 로그인 콜백 | 그대로 |  |
-| P-108 | 내 정보 | 그대로 |  |
-| P-109 | 비밀번호 변경 | 그대로 |  |
+| P-108 | 내 정보 | 그대로 | 1-E4: `/me` 표시 이름(`POST /api/me/display-name`, `@SignedIn`, 상한 100). 이메일은 글이고 바꿀 수 없다(EQ21). 시험: `MeApiTest` 「익명은_401_problem」·「표시_이름은_1자에서_100자」, `MePage.test`, E2E `me.spec` |
+| P-109 | 비밀번호 변경 | 그대로 | 1-E4: `POST /api/me/password`(`@SignedIn`). 매번 현재 비밀번호(불일치는 422 `errors.current_password`), 재인증 버킷(`reauth:<id>`) 공유, 성공하면 다른 세션은 끊기고 이 세션은 새 ID·새 CSRF 토큰으로 이어진다. 재설정 토큰 지우기는 1-E2. 시험: `MeApiTest`, `MePasswordPage.test`, E2E `me.spec` |
 | P-110 | 회원 탈퇴 | 그대로 |  |
 | P-111 | 소셜 계정 연결 관리 | 그대로 |  |
 | P-112 | 이메일 인증 확인 | 그대로 |  |
@@ -98,7 +98,7 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | A-309 | 첨부파일 관리 | 그대로 |  |
 | A-310 | 페이지 사진 올리기 | 그대로 |  |
 | A-401 | 사용자 목록 | 그대로 |  |
-| A-402 | 사용자 상세·편집 | 그대로 |  |
+| A-402 | 사용자 상세·편집 | 그대로 | 1-E4: 표시 이름 수정 칸(`POST /api/admin/users/{id}/display-name`, `user.update`, 재인증 대상 아님, 상한 100). 시험: `UsersApiTest`, `UserDetailPage.test`. 나머지(경고 줄·비밀번호 줄·강제 재설정)는 1-E2·1-E3 |
 | A-403 | 역할 목록·정의 | 그대로 |  |
 | A-404 | 역할 권한 편집 | 그대로 |  |
 | A-405 | 사용자 역할 부여 | 그대로 |  |
