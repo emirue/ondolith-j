@@ -1,0 +1,120 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef } from "react";
+import { useMe } from "@/features/auth/useMe";
+import { api } from "@/shared/api/client";
+import { LoadError, LoadFailure } from "@/shared/api/load";
+import type { components } from "@/shared/api/schema";
+import { useSave } from "@/shared/api/useSave";
+import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
+import { ConfirmButton } from "@/shared/ui/confirm";
+
+type ThemeRow = components["schemas"]["ThemeRow"];
+type ThemeList = components["schemas"]["ThemeList"];
+
+/** 상태 문구(1-D 스펙 7.1). 활성 키가 대체됐으면(선택됐지만 못 쓴다) 「선택됨」이 깨짐·요구 문구보다 앞선다. */
+function stateLabel(row: ThemeRow, list: ThemeList) {
+  if (row.key === list.effective_key) return "사용 중";
+  if (row.key === list.active_key) return "선택됨";
+  if (row.state === "invalid") return "깨짐";
+  if (row.state === "requires") return "코어 버전 필요";
+  return "—";
+}
+
+/** /admin/themes — 테마 목록·켜기·삭제(A-202). 이름·저자는 글자로만 그린다. */
+export function ThemesPage() {
+  const heading = useFocusOnMount<HTMLHeadingElement>();
+  const queries = useQueryClient();
+  const can = useMe().data?.can;
+  const themes = useQuery({
+    queryKey: ["admin", "themes"],
+    // 떠나면 지운다 — 로그아웃 뒤 같은 탭의 다른 계정에게 앞 사람의 행이 응답 전에 보이지 않게
+    gcTime: 0,
+    queryFn: async () => {
+      const { data, response } = await api.GET("/api/admin/themes");
+      if (!response.ok || !data) throw new LoadError(response.status);
+      return data;
+    },
+  });
+  // 누른 단추가 다시 읽은 뒤 사라지면 초점이 갈 곳이 없다 — 초점이 body 일 때만 h2 로 옮긴다(MenusPage 와 같다)
+  const lost = useRef(false);
+  useEffect(() => {
+    if (!lost.current) return;
+    lost.current = false;
+    if (document.activeElement === document.body) heading.current?.focus();
+  }, [themes.dataUpdatedAt]);
+  const changed = () => {
+    lost.current = true;
+    void queries.invalidateQueries({ queryKey: ["admin", "themes"] });
+  };
+  const list = themes.data;
+  return (
+    <>
+      <h2 ref={heading} tabIndex={-1} className="mb-4 text-xl font-semibold outline-none">테마 목록</h2>
+      {themes.isError && <LoadFailure error={themes.error} failed="테마 목록을 불러오지 못했습니다" />}
+      {list && (
+        <>
+          {list.dev_build && <p className="mb-4 text-sm">개발 빌드라서 테마가 요구하는 코어 버전을 비교하지 않습니다</p>}
+          <table aria-label="테마 목록" className="w-full text-left text-sm">
+            <thead>
+              <tr>
+                {["이름", "키", "저자", "버전", "구분", "상태", "작업"].map((h) => <th key={h} scope="col">{h}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {(list.items ?? []).map((row) => (
+                <tr key={row.key}>
+                  <td className="break-words">{row.name}</td>
+                  <td><code className="break-all">{row.key}</code></td>
+                  <td className="break-words">{row.author}</td>
+                  <td>{row.version}</td>
+                  <td>{row.builtin ? "내장" : "사용자 정의"}</td>
+                  <td>{stateLabel(row, list)}</td>
+                  <td>
+                    {row.key !== list.active_key && (
+                      <>
+                        {can?.["theme.activate"] === true && row.state === "ok" && <ActivateButton row={row} changed={changed} focus={() => heading.current?.focus()} />}
+                        {can?.["theme.upload"] === true && !row.builtin && <DeleteButton row={row} changed={changed} />}
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </>
+  );
+}
+
+/** 줄마다 확인 단추와 useSave 를 따로 둔다(ConfirmButton 하나에 useSave 하나). 422 는 칸이 없어 단추 옆에 보이고 describedBy 로 읽힌다.
+ * ponytail: 켜기·삭제가 404·409·422 로 실패해도 목록을 다시 읽지 않는다 — 낡은 행에 오류만 남는다. 낡은 목록 보고가 있으면 실패 때도 invalidate 한다(MenusPage 는 404 에 한다). */
+function ActivateButton({ row, changed, focus }: { row: ThemeRow; changed: () => void; focus: () => void }) {
+  const note = useId();
+  const key = row.key ?? "";
+  const save = useSave({
+    send: () => api.POST("/api/admin/themes/active", { body: { key } }),
+    success: "테마를 켰습니다",
+    onSuccess: () => {
+      changed();
+      focus();
+    },
+  });
+  const error = save.fieldErrors.key;
+  return (
+    <>
+      <ConfirmButton label="켜기" title="테마를 켤까요?" save={save} values={null} describedBy={error ? note : undefined} />
+      {error && <p id={note} className="text-sm text-destructive">{error}</p>}
+    </>
+  );
+}
+
+function DeleteButton({ row, changed }: { row: ThemeRow; changed: () => void }) {
+  const key = row.key ?? "";
+  const save = useSave({
+    send: () => api.POST("/api/admin/themes/{key}/delete", { params: { path: { key } } }),
+    success: "테마를 지웠습니다",
+    onSuccess: changed,
+  });
+  return <ConfirmButton label="삭제" title="테마를 지울까요?" description={`${row.name}을 지웁니다`} destructive save={save} values={null} />;
+}
