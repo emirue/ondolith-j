@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { REAUTH_TYPE } from "@/shared/api/useSave";
 import { json, mockApi, renderWithQuery } from "@/test-api";
 import { ThemesPage } from "./ThemesPage";
 
@@ -24,7 +25,7 @@ function renderThemes({
   active = "default",
   effective = undefined as string | undefined,
   dev = false,
-  post = (_s: Sent, _st: State): Response => new Response(null, { status: 204 }),
+  post = (_s: Sent, _st: State): Response | Promise<Response> => new Response(null, { status: 204 }),
   list = (st: State): Response | Promise<Response> =>
     json(200, { items: st.items, active_key: st.active, effective_key: st.effective, dev_build: st.dev }),
   me = (): Response | Promise<Response> => json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can }),
@@ -208,5 +209,131 @@ describe("ThemesPage", () => {
     expect(alert).toHaveTextContent("테마 목록을 불러오지 못했습니다");
     expect(alert).not.toHaveTextContent("<img");
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  describe("올리기 폼", () => {
+    const PASSWORD = "reauth-pass-fake-5";
+    const DECL = { schema: 1, key: "mine", name: "내 테마" };
+    const MiB = 1024 * 1024;
+    const declFile = (text = JSON.stringify(DECL), name = "mine.json") => new File([text], name, { type: "application/json" });
+    const input = () => screen.findByLabelText("선언 파일(.json)");
+    const send = () => screen.findByRole("button", { name: "올리기" });
+    /** 올리면 목록에 행을 더한다 */
+    const accept = (s: Sent, st: State) => {
+      const b = s.body as { key: string; name: string };
+      st.items = [...st.items, row(b.key, { name: b.name })];
+      return json(201, { key: b.key });
+    };
+    const pick = async (user: ReturnType<typeof userEvent.setup>, file: File) => user.upload(await input(), file);
+
+    it("정상_업로드는_본문이_파일의_JSON_과_같고_알림_목록_갱신_초점은_h2_켜지_않는다", async () => {
+      const { state } = renderThemes({ post: accept });
+      const user = userEvent.setup();
+      await pick(user, declFile());
+      await user.click(await send());
+      expect(await screen.findByText("테마를 올렸습니다")).toBeInTheDocument();
+      expect(state.sent).toEqual([{ path: "/api/admin/themes", body: DECL }]);
+      expect(await rowOf("내 테마")).toBeTruthy();
+      await waitFor(() => expect(h2()).toHaveFocus());
+      expect(cells(await rowOf("내 테마"))[5]).toBe("—");
+      expect(screen.queryByRole("button", { name: "올리기" })).toBeNull();
+      expect((await input() as HTMLInputElement).value).toBe("");
+    });
+
+    it("JSON_이_아니면_요청_없이_칸_오류", async () => {
+      const { state } = renderThemes({ post: accept });
+      const user = userEvent.setup();
+      await pick(user, declFile("이건 JSON 이 아님", "no.json"));
+      expect(await screen.findByText("JSON 파일이 아닙니다")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "올리기" })).toBeNull();
+      expect(await input()).toHaveAccessibleDescription("JSON 파일이 아닙니다");
+      expect(state.sent).toHaveLength(0);
+    });
+
+    it("객체가_아닌_JSON_도_같은_오류", async () => {
+      renderThemes({ post: accept });
+      await pick(userEvent.setup(), declFile("[1,2]"));
+      expect(await screen.findByText("JSON 파일이 아닙니다")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "올리기" })).toBeNull();
+    });
+
+    it("1_MiB_를_넘으면_요청_없이_오류", async () => {
+      const { state } = renderThemes({ post: accept });
+      await pick(userEvent.setup(), declFile(`{"a":"${"x".repeat(MiB)}"}`));
+      expect(await screen.findByText("파일이 너무 큽니다(1 MiB 까지)")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "올리기" })).toBeNull();
+      expect(state.sent).toHaveLength(0);
+    });
+
+    it("422_는_경로와_서버_문구를_목록으로_보이고_초점이_간다", async () => {
+      renderThemes({
+        post: () => problem(422, { errors: { "colors.primary": "색 형식이 맞지 않습니다", "layout.header": "모르는 값입니다" } }),
+      });
+      const user = userEvent.setup();
+      await pick(user, declFile());
+      await user.click(await send());
+      const list = await screen.findByRole("list", { name: "선언 오류" });
+      expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+        "colors.primary: 색 형식이 맞지 않습니다",
+        "layout.header: 모르는 값입니다",
+      ]);
+      expect(list.closest("[aria-live]")).not.toBeNull();
+      await waitFor(() => expect(list).toHaveFocus());
+      expect(screen.queryByText("테마를 올렸습니다")).toBeNull();
+    });
+
+    it("409_는_서버_문구를_알림으로", async () => {
+      renderThemes({ post: () => problem(409, { detail: "사용 중인 테마는 덮어쓸 수 없습니다. 다른 테마를 켠 뒤 올리세요" }) });
+      const user = userEvent.setup();
+      await pick(user, declFile());
+      await user.click(await send());
+      expect(await screen.findByRole("alert")).toHaveTextContent("사용 중인 테마는 덮어쓸 수 없습니다. 다른 테마를 켠 뒤 올리세요");
+    });
+
+    it("재인증이_필요하면_비밀번호를_물어_통과하면_같은_본문을_다시_보낸다", async () => {
+      let calls = 0;
+      const { state } = renderThemes({
+        post: (s, st) => {
+          if (s.path === "/api/admin/reauth") return new Response(null, { status: 204 });
+          if (calls++ === 0) return problem(403, { type: REAUTH_TYPE, status: 403, detail: "비밀번호를 다시 입력하세요" });
+          return accept(s, st);
+        },
+      });
+      const user = userEvent.setup();
+      await pick(user, declFile());
+      await user.click(await send());
+      await user.type(await screen.findByLabelText("관리자 비밀번호 재확인"), `${PASSWORD}{Enter}`);
+      expect(await screen.findByText("테마를 올렸습니다")).toBeInTheDocument();
+      expect(state.sent.map((s) => s.path)).toEqual(["/api/admin/themes", "/api/admin/reauth", "/api/admin/themes"]);
+      expect(state.sent[2]?.body).toEqual(DECL);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it("theme_upload_가_없으면_올리기_섹션이_없다", async () => {
+      renderThemes({ can: { "theme.view": true, "theme.activate": true } });
+      await table();
+      expect(screen.queryByRole("heading", { name: "테마 올리기" })).toBeNull();
+      expect(screen.queryByLabelText("선언 파일(.json)")).toBeNull();
+    });
+
+    it("theme_upload_가_있으면_테마_올리기_섹션", async () => {
+      renderThemes();
+      expect(await screen.findByRole("heading", { name: "테마 올리기", level: 3 })).toBeInTheDocument();
+    });
+
+    it("보내는_동안_두_번_눌러도_한_번만_보낸다", async () => {
+      let release: (r: Response) => void = () => {};
+      const gate = new Promise<Response>((r) => (release = r));
+      const { state } = renderThemes({ post: () => gate });
+      const user = userEvent.setup();
+      await pick(user, declFile());
+      const button = await send();
+      await user.dblClick(button);
+      await waitFor(() => expect(state.sent).toHaveLength(1));
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      release(json(201, { key: "mine" }));
+      expect(await screen.findByText("테마를 올렸습니다")).toBeInTheDocument();
+      expect(state.sent).toHaveLength(1);
+    });
   });
 });

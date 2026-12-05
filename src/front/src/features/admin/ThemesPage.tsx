@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useMe } from "@/features/auth/useMe";
 import { api } from "@/shared/api/client";
 import { LoadError, LoadFailure } from "@/shared/api/load";
@@ -7,6 +7,8 @@ import type { components } from "@/shared/api/schema";
 import { useSave } from "@/shared/api/useSave";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { ConfirmButton } from "@/shared/ui/confirm";
+import { Input } from "@/shared/ui/input";
+import { Label } from "@/shared/ui/label";
 
 type ThemeRow = components["schemas"]["ThemeRow"];
 type ThemeList = components["schemas"]["ThemeList"];
@@ -83,7 +85,86 @@ export function ThemesPage() {
           </table>
         </>
       )}
+      {can?.["theme.upload"] === true && <UploadForm changed={changed} focus={() => heading.current?.focus()} />}
     </>
+  );
+}
+
+// 서버 필터와 같다(본문 1 MiB). 넘는 파일은 읽지 않고 요청 없이 돌려보낸다
+const MAX_BYTES = 1024 * 1024;
+
+type Declaration = Record<string, unknown>;
+
+/**
+ * 「테마 올리기」(A-203). 파일을 브라우저가 읽어 JSON 으로 파싱해 보낸다(multipart 아님). 재인증은 ConfirmButton 이 맡는다(ask 없이 바로 보내고, 서버가 물으면 비밀번호 칸이 뜬다).
+ * 422 errors 는 경로: 서버 문구를 글자로 보인다 — 요청 값은 되비추지 않는다. 올린 즉시 켜지 않는다.
+ */
+function UploadForm({ changed, focus }: { changed: () => void; focus: () => void }) {
+  const fileId = useId();
+  const noteId = useId();
+  const file = useRef<HTMLInputElement>(null);
+  const errors = useRef<HTMLUListElement>(null);
+  const [declaration, setDeclaration] = useState<Declaration | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const save = useSave<Declaration>({
+    send: (body) => api.POST("/api/admin/themes", { body }),
+    success: "테마를 올렸습니다",
+    focus: () => errors.current?.focus(),
+    onSuccess: () => {
+      if (file.current) file.current.value = "";
+      setDeclaration(null);
+      changed();
+      focus();
+    },
+  });
+
+  const read = async (picked: File | undefined) => {
+    setDeclaration(null);
+    setFileError(null);
+    if (!picked) return;
+    if (picked.size > MAX_BYTES) return setFileError("파일이 너무 큽니다(1 MiB 까지)");
+    try {
+      const parsed: unknown = JSON.parse(await picked.text());
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
+      setDeclaration(parsed as Declaration);
+    } catch {
+      setFileError("JSON 파일이 아닙니다");
+    }
+  };
+
+  const paths = Object.entries(save.fieldErrors);
+  return (
+    <section aria-labelledby={`${fileId}-h`} className="mt-8">
+      <h3 id={`${fileId}-h`} className="mb-2 text-lg font-semibold">테마 올리기</h3>
+      <div className="space-y-1">
+        <Label htmlFor={fileId}>선언 파일(.json)</Label>
+        <Input
+          ref={file}
+          id={fileId}
+          type="file"
+          accept="application/json,.json"
+          aria-invalid={fileError ? true : undefined}
+          aria-describedby={fileError ? noteId : undefined}
+          onChange={(e) => void read(e.target.files?.[0])}
+        />
+      </div>
+      <div aria-live="polite">
+        {fileError && <p id={noteId} className="mt-1 text-sm text-destructive">{fileError}</p>}
+        {paths.length > 0 && (
+          <>
+            <p className="mt-2 text-sm text-destructive">선언에 다음 오류가 있습니다</p>
+            <ul ref={errors} tabIndex={-1} aria-label="선언 오류" className="list-disc pl-5 text-sm text-destructive outline-none">
+              {paths.map(([path, message]) => <li key={path}>{`${path}: ${message}`}</li>)}
+            </ul>
+          </>
+        )}
+      </div>
+      {declaration && (
+        <div className="mt-2">
+          <ConfirmButton label="올리기" title="테마를 올릴까요?" description="관리자 비밀번호를 다시 확인한 뒤 올립니다" save={save} values={declaration} />
+        </div>
+      )}
+    </section>
   );
 }
 
