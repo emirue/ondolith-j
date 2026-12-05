@@ -5,10 +5,13 @@ import { api } from "@/shared/api/client";
 import { LoadError, LoadFailure } from "@/shared/api/load";
 import type { components } from "@/shared/api/schema";
 import { useSave } from "@/shared/api/useSave";
+import type { SiteTheme } from "@/features/site/applyTheme";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
+import { Button } from "@/shared/ui/button";
 import { ConfirmButton } from "@/shared/ui/confirm";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
+import { declarationTheme, ThemePreview } from "./ThemePreview";
 
 type ThemeRow = components["schemas"]["ThemeRow"];
 type ThemeList = components["schemas"]["ThemeList"];
@@ -21,6 +24,9 @@ function stateLabel(row: ThemeRow, list: ThemeList) {
   if (row.state === "requires") return "코어 버전 필요";
   return "—";
 }
+
+/** 미리보기 상자에 보일 것. theme 이 null 이면 못 쓰는 선언, "failed" 는 상세를 못 읽음 */
+type Shown = { name: string; theme: SiteTheme | null } | "failed";
 
 /** /admin/themes — 테마 목록·켜기·삭제(A-202). 이름·저자는 글자로만 그린다. */
 export function ThemesPage() {
@@ -49,6 +55,14 @@ export function ThemesPage() {
     void queries.invalidateQueries({ queryKey: ["admin", "themes"] });
   };
   const list = themes.data;
+  const [shown, setShown] = useState<Shown | null>(null);
+  const latest = useRef(0);
+  // 행의 미리보기: GET 상세만 읽고(쓰기 요청 없음) 상자에 적용한다. 늦게 온 앞 응답은 버린다
+  const preview = async (row: ThemeRow) => {
+    const mine = ++latest.current;
+    const { data, response } = await api.GET("/api/admin/themes/{key}", { params: { path: { key: row.key ?? "" } } });
+    if (mine === latest.current) setShown(response.ok && data ? { name: row.name ?? "", theme: data.theme ?? null } : "failed");
+  };
   return (
     <>
       <h2 ref={heading} tabIndex={-1} className="mb-4 text-xl font-semibold outline-none">테마 목록</h2>
@@ -72,6 +86,7 @@ export function ThemesPage() {
                   <td>{row.builtin ? "내장" : "사용자 정의"}</td>
                   <td>{stateLabel(row, list)}</td>
                   <td>
+                    <Button type="button" variant="outline" onClick={() => void preview(row)}>미리보기</Button>
                     {row.key !== list.active_key && (
                       <>
                         {can?.["theme.activate"] === true && row.state === "ok" && <ActivateButton row={row} changed={changed} focus={() => heading.current?.focus()} />}
@@ -83,9 +98,30 @@ export function ThemesPage() {
               ))}
             </tbody>
           </table>
+          {shown && (
+            <section aria-label="미리보기" className="mt-6">
+              {shown === "failed" ? (
+                <p role="alert" className="text-sm text-destructive">미리보기를 불러오지 못했습니다</p>
+              ) : (
+                <>
+                  <h3 className="mb-2 text-lg font-semibold">{`미리보기: ${shown.name}`}</h3>
+                  {shown.theme ? <ThemePreview theme={shown.theme} /> : <p className="text-sm">미리볼 수 없는 테마입니다</p>}
+                </>
+              )}
+            </section>
+          )}
         </>
       )}
-      {can?.["theme.upload"] === true && <UploadForm changed={changed} focus={() => heading.current?.focus()} />}
+      {can?.["theme.upload"] === true && (
+        <UploadForm
+          changed={changed}
+          focus={() => heading.current?.focus()}
+          preview={(d) => {
+            latest.current++;
+            setShown({ name: typeof d.name === "string" ? d.name : "올리기 전 선언", theme: declarationTheme(d) });
+          }}
+        />
+      )}
     </>
   );
 }
@@ -99,7 +135,7 @@ type Declaration = Record<string, unknown>;
  * 「테마 올리기」(A-203). 파일을 브라우저가 읽어 JSON 으로 파싱해 보낸다(multipart 아님). 재인증은 ConfirmButton 이 맡는다(ask 없이 바로 보내고, 서버가 물으면 비밀번호 칸이 뜬다).
  * 422 errors 는 경로: 서버 문구를 글자로 보인다 — 요청 값은 되비추지 않는다. 올린 즉시 켜지 않는다.
  */
-function UploadForm({ changed, focus }: { changed: () => void; focus: () => void }) {
+function UploadForm({ changed, focus, preview }: { changed: () => void; focus: () => void; preview: (d: Declaration) => void }) {
   const fileId = useId();
   const noteId = useId();
   const file = useRef<HTMLInputElement>(null);
@@ -160,7 +196,8 @@ function UploadForm({ changed, focus }: { changed: () => void; focus: () => void
         )}
       </div>
       {declaration && (
-        <div className="mt-2">
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Button type="button" variant="outline" onClick={() => preview(declaration)}>선언 미리보기</Button>
           <ConfirmButton label="올리기" title="테마를 올릴까요?" description="관리자 비밀번호를 다시 확인한 뒤 올립니다" save={save} values={declaration} />
         </div>
       )}

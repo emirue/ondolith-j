@@ -22,7 +22,11 @@ export function SiteMenu({ layout }: { layout?: string }) {
       return data;
     },
   });
-  const items = menus.data?.items ?? [];
+  return <SiteMenuView items={menus.data?.items ?? []} layout={layout} />;
+}
+
+/** 메뉴 표시 부품. 관리 화면의 테마 미리보기(1-D 스펙 7.3)도 가짜 노드로 같은 모양을 그린다. */
+export function SiteMenuView({ items, layout }: { items: MenuNode[]; layout?: string }) {
   if (items.length === 0) return null;
   const m = MENUS[layout !== undefined && Object.hasOwn(MENUS, layout) ? (layout as keyof typeof MENUS) : "inline"];
   return <nav aria-label="사이트 메뉴" className="break-all"><Items items={items} top={m.top} nested={m.nested} depth={0} /></nav>;

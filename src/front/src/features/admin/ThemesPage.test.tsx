@@ -15,6 +15,11 @@ const row = (key: string, over: Partial<Row> = {}): Row => ({ key, name: key, au
 
 const BASE = [row("default", { name: "기본", builtin: true }), row("dark", { name: "어둡게", builtin: true })];
 
+const PREVIEW_THEME = {
+  base: "light", font: "serif", density: "relaxed", radius: "small", layout: { header: "centered", menu: "stacked" },
+  colors: { background: "#fbfdff", foreground: "#0b1b2b", muted: "#e6eef7", "muted-foreground": "#3a4d63", primary: "#0b5cad", "primary-foreground": "#ffffff", border: "#b8c7d9" },
+};
+
 type Sent = { path: string; body: unknown };
 type State = { items: Row[]; active: string; effective: string; dev: boolean; sent: Sent[] };
 
@@ -29,12 +34,13 @@ function renderThemes({
   list = (st: State): Response | Promise<Response> =>
     json(200, { items: st.items, active_key: st.active, effective_key: st.effective, dev_build: st.dev }),
   me = (): Response | Promise<Response> => json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can }),
+  detail = (key: string): Response | Promise<Response> => json(200, { key, name: key, state: "ok", theme: { ...PREVIEW_THEME, key } }),
 } = {}) {
   const state: State = { items, active, effective: effective ?? active, dev, sent: [] };
   const f = mockApi(async (req) => {
     const path = new URL(req.url).pathname;
     if (path === "/api/me") return me();
-    if (req.method === "GET") return list(state);
+    if (req.method === "GET") return path.startsWith("/api/admin/themes/") ? detail(path.split("/").pop()!) : list(state);
     const text = await req.text();
     const sent = { path, body: text ? JSON.parse(text) : null };
     state.sent.push(sent);
@@ -103,7 +109,7 @@ describe("ThemesPage", () => {
   it("theme_view_만_있으면_단추가_없다", async () => {
     renderThemes({ can: { "theme.view": true }, items: [...BASE, row("mine", { name: "내 테마" })] });
     await table();
-    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(screen.queryAllByRole("button").filter((b) => b.textContent !== "미리보기")).toHaveLength(0);
   });
 
   it("theme_activate_만_있으면_켜기만", async () => {
@@ -124,7 +130,7 @@ describe("ThemesPage", () => {
     const gate = new Promise<Response>(() => {});
     renderThemes({ items: [...BASE, row("mine", { name: "내 테마" })], me: () => gate });
     await table();
-    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(screen.queryAllByRole("button").filter((b) => b.textContent !== "미리보기")).toHaveLength(0);
   });
 
   it("켜기_성공은_POST_다시_읽기_알림_초점은_h2", async () => {
@@ -209,6 +215,92 @@ describe("ThemesPage", () => {
     expect(alert).toHaveTextContent("테마 목록을 불러오지 못했습니다");
     expect(alert).not.toHaveTextContent("<img");
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  describe("미리보기", () => {
+    const box = () => screen.findByRole("group", { name: "테마 미리보기" });
+    const requests = (f: ReturnType<typeof renderThemes>["f"]) => f.mock.calls.map(([r]) => `${r.method} ${new URL(r.url).pathname}`);
+
+    it("누르면_GET_상세만_나가고_POST_는_없고_상자에만_적용된다", async () => {
+      const { f, state } = renderThemes();
+      const user = userEvent.setup();
+      await user.click((await rowOf("어둡게")).getByRole("button", { name: "미리보기" }));
+      const b = await box();
+      expect(b).toHaveAttribute("data-font", "serif");
+      expect(b).toHaveAttribute("data-density", "relaxed");
+      expect(b.style.getPropertyValue("--primary")).toBe("#0b5cad");
+      expect(b.querySelector("header")).toHaveClass("flex-col");
+      expect(requests(f)).toContain("GET /api/admin/themes/dark");
+      expect(requests(f).filter((r) => !r.startsWith("GET"))).toEqual([]);
+      expect(state.sent).toHaveLength(0);
+      expect(document.documentElement.hasAttribute("style")).toBe(false);
+      expect(Object.keys(document.documentElement.dataset)).toEqual([]);
+    });
+
+    it("다른_행을_누르면_상자가_그_테마로_바뀐다", async () => {
+      renderThemes({
+        detail: (key) => json(200, { key, name: key, state: "ok", theme: { ...PREVIEW_THEME, key, font: key === "dark" ? "mono" : "serif" } }),
+      });
+      const user = userEvent.setup();
+      await user.click((await rowOf("기본")).getByRole("button", { name: "미리보기" }));
+      await waitFor(async () => expect(await box()).toHaveAttribute("data-font", "serif"));
+      await user.click((await rowOf("어둡게")).getByRole("button", { name: "미리보기" }));
+      await waitFor(async () => expect(await box()).toHaveAttribute("data-font", "mono"));
+      expect(screen.getAllByRole("group", { name: "테마 미리보기" })).toHaveLength(1);
+    });
+
+    it("깨진_테마는_theme_null_이라_고정_문구만", async () => {
+      renderThemes({
+        items: [...BASE, row("bad", { name: "깨진", state: "invalid" })],
+        detail: (key) => json(200, { key, name: key, state: "invalid", theme: null }),
+      });
+      await userEvent.setup().click((await rowOf("깨진")).getByRole("button", { name: "미리보기" }));
+      expect(await screen.findByText("미리볼 수 없는 테마입니다")).toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: "테마 미리보기" })).toBeNull();
+    });
+
+    it("상세를_못_읽으면_고정_문구이고_응답_내용을_되비추지_않는다", async () => {
+      renderThemes({ detail: () => json(500, { detail: "<img src=x>" }) });
+      await userEvent.setup().click((await rowOf("기본")).getByRole("button", { name: "미리보기" }));
+      expect(await screen.findByText("미리보기를 불러오지 못했습니다")).toBeInTheDocument();
+      expect(document.querySelector("img")).toBeNull();
+    });
+
+    it("theme_view_만_있어도_미리보기가_된다", async () => {
+      renderThemes({ can: { "theme.view": true } });
+      await userEvent.setup().click((await rowOf("기본")).getByRole("button", { name: "미리보기" }));
+      expect(await box()).toBeInTheDocument();
+    });
+
+    it("올리기_전_선언은_서버를_거치지_않고_미리보기_된다", async () => {
+      const { f, state } = renderThemes();
+      const user = userEvent.setup();
+      const decl = { format: 1, key: "mine", name: "내 테마", base: "dark", font: "mono", layout: { header: "centered" },
+        colors: { background: "#FBFDFF", foreground: "#0b1b2b", muted: "#e6eef7", "muted-foreground": "#3a4d63", primary: "#0B5CAD", "primary-foreground": "#ffffff", border: "#b8c7d9" } };
+      await user.upload(await screen.findByLabelText("선언 파일(.json)"), new File([JSON.stringify(decl)], "mine.json", { type: "application/json" }));
+      await user.click(await screen.findByRole("button", { name: "선언 미리보기" }));
+      const b = await box();
+      expect(b).toHaveAttribute("data-font", "mono");
+      expect(b).toHaveClass("dark");
+      expect(b.style.getPropertyValue("--primary")).toBe("#0b5cad");
+      expect(b.querySelector("header")).toHaveClass("flex-col");
+      expect(state.sent).toHaveLength(0);
+      expect(requests(f).filter((r) => r !== "GET /api/me" && r !== "GET /api/admin/themes")).toEqual([]);
+    });
+
+    it("올리기_전_선언의_주입_값과_엉뚱한_모양은_상자에_들어가지_않는다", async () => {
+      renderThemes();
+      const user = userEvent.setup();
+      const decl = { colors: { primary: "#fff;}", border: 7 }, font: { x: 1 }, density: "wide", layout: "centered" };
+      await user.upload(await screen.findByLabelText("선언 파일(.json)"), new File([JSON.stringify(decl)], "x.json", { type: "application/json" }));
+      await user.click(await screen.findByRole("button", { name: "선언 미리보기" }));
+      const b = await box();
+      expect(b.style.getPropertyValue("--primary")).toBe("");
+      expect(b.hasAttribute("style")).toBe(false);
+      expect(b).toHaveAttribute("data-font", "sans");
+      expect(b).toHaveAttribute("data-density", "normal");
+      expect(b.querySelector("header")).not.toHaveClass("flex-col");
+    });
   });
 
   describe("올리기 폼", () => {
