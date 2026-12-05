@@ -2,8 +2,10 @@ package dev.ondolithj.mail;
 
 import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
+import dev.ondolithj.mail.FakeSmtp.Cert;
 import dev.ondolithj.mail.SmtpTransport.Config;
 import dev.ondolithj.mail.SmtpTransport.Result;
 import jakarta.mail.Session;
@@ -19,7 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
-import javax.net.ssl.SSLSocketFactory;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -31,8 +33,8 @@ class SmtpTransportTest {
 	static final AtomicInteger SEQ = new AtomicInteger();
 	static final String FROM = "noreply@ondolith.test";
 
-	private final SmtpTransport transport = new SmtpTransport((SSLSocketFactory) SSLSocketFactory.getDefault(),
-			Duration.ofSeconds(2), Duration.ofSeconds(2), Duration.ofSeconds(3));
+	private final SmtpTransport transport = new SmtpTransport(FakeSmtp.trusting(), Duration.ofSeconds(2),
+			Duration.ofSeconds(2), Duration.ofSeconds(3));
 
 	private static String to() {
 		return "smtp" + SEQ.incrementAndGet() + "@ondolith.test";
@@ -40,6 +42,10 @@ class SmtpTransportTest {
 
 	private static Config none(int port, String user, String pass) {
 		return new Config("127.0.0.1", port, "none", user, pass, FROM, "");
+	}
+
+	private static Config mode(String tls, int port) {
+		return new Config("127.0.0.1", port, tls, null, null, FROM, "");
 	}
 
 	@Test
@@ -153,5 +159,118 @@ class SmtpTransportTest {
 	void Config_의_toString_은_비밀번호를_가린다() {
 		Config c = new Config("smtp.ondolith.test", 587, "starttls", "smtp-user", "smtp-pass-9f3a", FROM, "");
 		assertThat(c.toString()).doesNotContain("smtp-pass-9f3a");
+	}
+
+	@Test
+	void STARTTLS_를_광고하지_않으면_중단하고_AUTH_MAIL_DATA_를_보내지_않는다() throws Exception {
+		try (FakeSmtp smtp = FakeSmtp.start(new FakeSmtp.Script().auth("smtp-user", "smtp-pass-9f3a"))) {
+			Config c = new Config("127.0.0.1", smtp.port(), "starttls", "smtp-user", "smtp-pass-9f3a", FROM, "");
+			assertThat(transport.send(c, to(), "제목", "본문")).isEqualTo(new Result(false, "tls", null));
+			assertThat(smtp.commands()).startsWith("EHLO localhost")
+				.noneMatch(l -> l.startsWith("AUTH") || l.startsWith("MAIL") || l.startsWith("RCPT")
+						|| l.startsWith("DATA"));
+		}
+	}
+
+	@Test
+	void 인증서_이름이_맞으면_성공_틀리면_tls_실패_tls_와_starttls_각각() throws Exception {
+		try (FakeSmtp smtp = FakeSmtp.start(new FakeSmtp.Script().implicitTls(Cert.IP))) {
+			assertThat(transport.send(mode("tls", smtp.port()), to(), "제목", "본문")).isEqualTo(new Result(true, null, null));
+		}
+		try (FakeSmtp smtp = FakeSmtp.start(new FakeSmtp.Script().implicitTls(Cert.OTHER))) {
+			assertThat(transport.send(mode("tls", smtp.port()), to(), "제목", "본문"))
+				.isEqualTo(new Result(false, "tls", null));
+			assertThat(smtp.commands()).isEmpty();
+		}
+		try (FakeSmtp smtp = FakeSmtp.start(new FakeSmtp.Script().starttls(Cert.IP))) {
+			assertThat(transport.send(mode("starttls", smtp.port()), to(), "제목", "본문"))
+				.isEqualTo(new Result(true, null, null));
+			// 승격이 MAIL 앞에서 일어났다
+			assertThat(smtp.commands()).startsWith("EHLO localhost", "STARTTLS");
+		}
+		try (FakeSmtp smtp = FakeSmtp.start(new FakeSmtp.Script().starttls(Cert.OTHER))) {
+			assertThat(transport.send(mode("starttls", smtp.port()), to(), "제목", "본문"))
+				.isEqualTo(new Result(false, "tls", null));
+			assertThat(smtp.commands()).noneMatch(l -> l.startsWith("MAIL"));
+		}
+	}
+
+	@Test
+	void 신뢰_밖_인증서는_tls() throws Exception {
+		try (FakeSmtp smtp = FakeSmtp.start(new FakeSmtp.Script().implicitTls(Cert.UNTRUSTED))) {
+			assertThat(transport.send(mode("tls", smtp.port()), to(), "제목", "본문"))
+				.isEqualTo(new Result(false, "tls", null));
+		}
+		try (FakeSmtp smtp = FakeSmtp.start(new FakeSmtp.Script().starttls(Cert.UNTRUSTED))) {
+			assertThat(transport.send(mode("starttls", smtp.port()), to(), "제목", "본문"))
+				.isEqualTo(new Result(false, "tls", null));
+			assertThat(smtp.commands()).noneMatch(l -> l.startsWith("MAIL"));
+		}
+	}
+
+	@Test
+	void DATA_뒤_한_바이트씩_흘리면_교환_마감에서_끊고_timeout() throws Exception {
+		// 조작 시한(2초)은 바이트마다 풀려 걸리지 않는다. 가짜는 바깥에서 닫는다 — 마감이 없으면 막힌 발송이 풀린다
+		try (FakeSmtp smtp = FakeSmtp.start(new FakeSmtp.Script().trickleAfterData(Duration.ofMillis(500)))) {
+			Result r = assertTimeoutPreemptively(Duration.ofSeconds(15),
+					() -> transport.send(none(smtp.port(), null, null), to(), "제목", "본문"));
+			assertThat(r).isEqualTo(new Result(false, "timeout", null));
+		}
+	}
+
+	/**
+	 * 1-E 스펙 20절 8: 마감 타이머와 라이브러리의 쓰기 시한 실행기(비데몬 스레드)가 발송 뒤에 남지 않는다. 전송은 빈 수준
+	 * 실행기를 두지 않으므로, 발송이 만든 스레드가 발송 뒤 0 이면 컨텍스트가 닫힌 뒤에도 남는 스레드가 없다. 발송은 새
+	 * 스레드 그룹 안에서 한다 — 그룹 밖(다른 시험의 컨텍스트 등)의 스레드는 세지 않는다.
+	 */
+	@Test
+	void 발송이_끝나면_발송이_만든_플랫폼_스레드가_남지_않는다() throws Exception {
+		List<Result> results = new ArrayList<>();
+		try (FakeSmtp trickle = FakeSmtp.start(new FakeSmtp.Script().trickleAfterData(Duration.ofMillis(500)));
+				FakeSmtp trickleStarttls = FakeSmtp
+					.start(new FakeSmtp.Script().starttls(Cert.IP).trickleAfterData(Duration.ofMillis(500)));
+				FakeSmtp trickleTls = FakeSmtp
+					.start(new FakeSmtp.Script().implicitTls(Cert.IP).trickleAfterData(Duration.ofMillis(500)));
+				FakeSmtp plain = FakeSmtp.start(new FakeSmtp.Script());
+				FakeSmtp starttls = FakeSmtp.start(new FakeSmtp.Script().starttls(Cert.IP));
+				FakeSmtp tls = FakeSmtp.start(new FakeSmtp.Script().implicitTls(Cert.IP))) {
+			ThreadGroup group = new ThreadGroup("smtp-send");
+			AtomicReference<Throwable> failed = new AtomicReference<>();
+			// 마감에 걸리는 세 통(모드마다)을 먼저 — 뒤의 성공 세 통의 타이머가 취소되지 않으면 아래 대기(2초) 안에 남는다(마감 3초)
+			Thread runner = new Thread(group, () -> {
+				try {
+					results.add(transport.send(none(trickle.port(), null, null), to(), "제목", "본문"));
+					results.add(transport.send(mode("starttls", trickleStarttls.port()), to(), "제목", "본문"));
+					results.add(transport.send(mode("tls", trickleTls.port()), to(), "제목", "본문"));
+					results.add(transport.send(none(plain.port(), null, null), to(), "제목", "본문"));
+					results.add(transport.send(mode("starttls", starttls.port()), to(), "제목", "본문"));
+					results.add(transport.send(mode("tls", tls.port()), to(), "제목", "본문"));
+				}
+				catch (Throwable t) {
+					failed.set(t);
+				}
+			}, "smtp-runner");
+			runner.start();
+			runner.join(20_000);
+			assertThat(runner.isAlive()).as("발송이 20초 안에 끝나지 않았습니다").isFalse();
+			assertThat(failed.get()).isNull();
+
+			long end = System.nanoTime() + Duration.ofSeconds(2).toNanos();
+			Thread[] left = new Thread[64];
+			int n = group.enumerate(left);
+			for (int i = 0; i < n; i++) {
+				left[i].join(Math.max(1, (end - System.nanoTime()) / 1_000_000));
+			}
+			List<String> alive = new ArrayList<>();
+			for (int i = 0; i < n; i++) {
+				if (left[i].isAlive()) {
+					alive.add(left[i].getName());
+				}
+			}
+			assertThat(alive).as("발송 뒤 남은 스레드").isEmpty();
+		}
+		assertThat(results).containsExactly(new Result(false, "timeout", null), new Result(false, "timeout", null),
+				new Result(false, "timeout", null), new Result(true, null, null), new Result(true, null, null),
+				new Result(true, null, null));
 	}
 }
