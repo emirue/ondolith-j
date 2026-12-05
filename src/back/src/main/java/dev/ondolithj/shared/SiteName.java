@@ -15,6 +15,9 @@ public final class SiteName {
 	// 제어 문자(NUL·줄바꿈·탭·DEL 등). NUL 은 PostgreSQL text 가 받지 않아 저장이 500 이 됐다
 	private static final Pattern CONTROL = Pattern.compile("\\p{Cc}");
 
+	/** 사용자 표시 이름의 상한(1-E4 스펙 4.2). 본인 수정(P-108)·A-402 수정이 쓴다. */
+	public static final int DISPLAY_NAME_MAX = 100;
+
 	private SiteName() {
 	}
 
