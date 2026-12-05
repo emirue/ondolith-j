@@ -51,6 +51,16 @@ describe("PublicShell", () => {
     }
   });
 
+  it("로그인했으면_머리글에_내_정보_링크와_로그아웃", async () => {
+    mockApi((req) =>
+      new URL(req.url).pathname === "/api/me" ? json(200, { user: { email: "u@ondolith.test", display_name: "이름" }, can: {} }) : ok(req),
+    );
+    renderShell("/login");
+    const header = await screen.findByRole("banner");
+    expect(await within(header).findByRole("link", { name: "내 정보" })).toHaveAttribute("href", "/me");
+    expect(within(header).getByRole("button", { name: "로그아웃" })).toBeInTheDocument();
+  });
+
   it("사이트_이름_링크는_슬래시", async () => {
     mockApi(ok);
     renderShell("/login");

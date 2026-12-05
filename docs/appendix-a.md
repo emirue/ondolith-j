@@ -27,7 +27,7 @@ ondolith `docs/10-requirements.md` 의 FR·NFR 행을 기계적으로 뽑았다.
 | FR-208 | 소셜 로그인 (`goth`) | 선택 | 1 | 그대로 | goth → Spring 의 OAuth2 클라이언트 등 |
 | FR-209 | 관리자 경로 rate limiting | 필수 | 1 | 그대로 | 1-A 구현. **CloudFront 뒤 실제 IP 판정은 Phase 4 배포 전 필수**(D86 1.12) |
 | FR-210 | 회원가입 | 필수 | 1 | 그대로 |  |
-| FR-211 | 내 정보 조회·수정 | 필수 | 1 | 그대로 |  |
+| FR-211 | 내 정보 조회·수정 | 필수 | 1 | 그대로 | 1-E4: `/me` 표시 이름(P-108), `/me/password` 비밀번호 변경(P-109 — 매번 현재 비밀번호, 재인증 버킷 공유, 다른 세션 끊김), 이메일 변경 없음(EQ21). 시험: `MeApiTest` 「역할_없는_회원은_204_이고_api_me_의_display_name_이_바뀐다」·「로그인_직후에도_현재_비밀번호_없이는_422」·「재인증을_틀린_비밀번호로_5번_보낸_뒤_맞는_P109_는_429」·「성공하면_다른_세션은_401_이_세션은_새_ID_로_이어지고_새_CSRF_토큰」, `MePage.test`·`MePasswordPage.test`, E2E `me.spec` |
 | FR-212 | 회원 탈퇴 | 선택 | 2 | 그대로 |  |
 | FR-213 | 소셜 계정 연결·해제 | 선택 | 1 | 그대로 |  |
 | FR-214 | 이메일 인증 | 필수 | 1 | 그대로 |  |
@@ -98,7 +98,7 @@ ondolith `docs/10-requirements.md` 의 FR·NFR 행을 기계적으로 뽑았다.
 | FR-701 | 관리자 셸 (레이아웃·메뉴·권한별 노출) | 필수 | 1 | 그대로 | 1-B1 구현: 메뉴는 `/api/me` 의 `can` 이 true 인 항목만 DOM 에 그린다(`AdminLayout.test`), 주소를 직접 치면 서버 403·화면 「권한이 없습니다」 |
 | FR-702 | 대시보드 | 선택 | 1 | 그대로 |  |
 | FR-703 | 사이트 설정 | 필수 | 1 | 그대로 | 1-B1 은 사이트 이름(`site.name`)만(`SettingsApiTest`). 기본 메타·테마 선택과 그 밖의 칸은 아직 없다(Q5). 테마 선택은 A-202(1-D3) |
-| FR-704 | 사용자·역할 관리 | 필수 | 1 | 그대로 | 1-B2 구현: 사용자 목록·검색(A-401)·생성·상세·비활성·활성(A-402), 역할 화면(A-403), 권한 부여·빼기(A-404), 역할 부여·빼기(A-405), R1~R6·R9 거절과 기록, 마지막 관리자 잠금(`UsersApiTest`·`UserStatusTest`·`RolesApiTest`·`LastAdminTest`, E2E `users.spec`). 삭제·비밀번호 재설정·표시 이름 수정은 미룬다 |
+| FR-704 | 사용자·역할 관리 | 필수 | 1 | 그대로 | 1-B2 구현: 사용자 목록·검색(A-401)·생성·상세·비활성·활성(A-402), 역할 화면(A-403), 권한 부여·빼기(A-404), 역할 부여·빼기(A-405), R1~R6·R9 거절과 기록, 마지막 관리자 잠금(`UsersApiTest`·`UserStatusTest`·`RolesApiTest`·`LastAdminTest`, E2E `users.spec`). 1-E4: A-402 표시 이름 수정(`user.update`, 재인증 대상 아님 — `UsersApiTest` 「표시_이름_수정은_NOT_TARGETS_요약은_display_name」·「표시_이름_수정은_운영자가_403_이고_행이_늘지_않는다」, `ReauthTargetsTest`, `UserDetailPage.test`). 삭제·비밀번호 재설정은 미룬다 |
 | FR-705 | 게시판 설정 UI | 필수 | 2 | 그대로 |  |
 | FR-706 | 상품·주문 관리 UI | 필수 | 3 | 그대로 |  |
 | FR-707 | 작업 로그 (operation log) | 선택 | 1-B1 | 그대로 | 원문 Phase 2 를 앞당겼다(첫 관리 작업이 1-B). 기록은 `auth.login`·`settings.update`, append-only 트리거, A-601 목록(쪽당 100). 기간 조회(FR-712)는 Phase 3 |

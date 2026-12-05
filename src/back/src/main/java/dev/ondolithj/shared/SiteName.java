@@ -3,7 +3,7 @@ package dev.ondolithj.shared;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
-/** 사이트 이름 규칙(1-B1 스펙 8절). 설치·A-201(100자)과 사용자 표시 이름(50자, 1-B2 스펙 4절)이 같이 쓰고, 프런트가 같은 세 정규식을 쓴다. */
+/** 사이트 이름 규칙(1-B1 스펙 8절). 설치·A-201(100자)과 사용자 표시 이름(100자, 1-B2 스펙 4절·1-E4 U-E2)이 같이 쓰고, 프런트가 같은 세 정규식을 쓴다. */
 public final class SiteName {
 
 	// String.strip() 은 NBSP(U+00A0)를 남긴다 — \p{Z} 로 뺀다
@@ -14,6 +14,9 @@ public final class SiteName {
 
 	// 제어 문자(NUL·줄바꿈·탭·DEL 등). NUL 은 PostgreSQL text 가 받지 않아 저장이 500 이 됐다
 	private static final Pattern CONTROL = Pattern.compile("\\p{Cc}");
+
+	/** 사용자 표시 이름의 상한(1-E4 스펙 4.2). 본인 수정(P-108)·A-402 수정이 쓴다. */
+	public static final int DISPLAY_NAME_MAX = 100;
 
 	private SiteName() {
 	}

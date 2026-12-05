@@ -70,6 +70,14 @@
         },
         "type" : "object"
       },
+      "DisplayNameInput" : {
+        "properties" : {
+          "display_name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Grant" : {
         "properties" : {
           "effective" : {
@@ -462,6 +470,17 @@
         },
         "type" : "object"
       },
+      "PasswordInput" : {
+        "properties" : {
+          "current_password" : {
+            "type" : "string"
+          },
+          "new_password" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "PermissionRequest" : {
         "properties" : {
           "permission" : {
@@ -816,6 +835,14 @@
               "$ref" : "#/components/schemas/RoleRef"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "UserDisplayNameInput" : {
+        "properties" : {
+          "display_name" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -3071,6 +3098,96 @@
         "tags" : [ "users-controller" ]
       }
     },
+    "/api/admin/users/{id}/display-name" : {
+      "post" : {
+        "operationId" : "displayName_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UserDisplayNameInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "고침(같은 값이어도). 재인증 대상이 아니다. 자기 계정·비활성 계정도 된다"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "user.update 권한 없음·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 사용자·UUID 가 아닌 경로"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "표시 이름 오류(1~100자). errors.display_name"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "users-controller" ]
+      }
+    },
     "/api/admin/users/{id}/roles" : {
       "post" : {
         "operationId" : "grantRole",
@@ -3455,6 +3572,138 @@
               }
             },
             "description" : "OK"
+          }
+        },
+        "tags" : [ "me-controller" ]
+      }
+    },
+    "/api/me/display-name" : {
+      "post" : {
+        "operationId" : "displayName",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DisplayNameInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "저장됨"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문을 읽을 수 없음"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함·쓰는 사이 계정이 꺼짐"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "CSRF 토큰 없음"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.display_name"
+          }
+        },
+        "tags" : [ "me-controller" ]
+      }
+    },
+    "/api/me/password" : {
+      "post" : {
+        "operationId" : "password",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PasswordInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "바뀜. 새 세션 ID 와 새 CSRF 토큰. 다른 기기의 로그인은 끊긴다"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문을 읽을 수 없음"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함·쓰는 사이 세션이 회수됨"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "CSRF 토큰 없음"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류·현재 비밀번호 불일치. errors.current_password·errors.new_password"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "시도가 너무 많음(재인증과 같은 계정당 셈). Retry-After"
           }
         },
         "tags" : [ "me-controller" ]

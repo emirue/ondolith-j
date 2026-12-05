@@ -145,6 +145,11 @@ test("키보드만으로 대화상자를 열고 비밀번호를 넣고 확인한
   const open = page.getByRole("button", { name: "비활성화" });
   await expect(page.getByRole("heading", { name: "사용자 상세" })).toBeFocused();
   await expect(open).toBeVisible();
+  // 1-E4 6: 표시 이름 폼(입력·저장)이 비활성화 단추 앞에 있다
+  await k.press("Tab");
+  await expect(page.getByLabel("표시 이름", { exact: true })).toBeFocused();
+  await k.press("Tab");
+  await expect(page.getByRole("button", { name: "표시 이름 저장" })).toBeFocused();
   await k.press("Tab");
   await expect(open).toBeFocused();
   await k.press("Enter");

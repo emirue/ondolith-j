@@ -98,6 +98,53 @@ describe("useSave", () => {
     expect(screen.getByTestId("notice")).toBeEmptyDOMElement();
   });
 
+  it("offline_을_주면_연결_실패_문구가_그것", async () => {
+    function Offline({ send, offline }: { send: (v: string) => Promise<Sent>; offline?: string }) {
+      const s = useSave({ send, success: "저장했습니다", offline });
+      return (
+        <>
+          <button type="button" onClick={() => s.save("v")}>저장</button>
+          <SaveAlert failure={s.failure} />
+        </>
+      );
+    }
+    const send = vi.fn().mockRejectedValue(new TypeError("연결 실패"));
+    const { unmount } = renderWithQuery(<Offline send={send} offline="서버에 연결하지 못했습니다" />, "/", { notice: true });
+    fireEvent.click(screen.getByRole("button"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("서버에 연결하지 못했습니다");
+    unmount();
+    renderWithQuery(<Offline send={send} />, "/", { notice: true });
+    fireEvent.click(screen.getByRole("button"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("저장하지 못했습니다");
+  });
+
+  it("SaveAlert_focus_면_실패_알림이_초점을_받고_없으면_받지_않는다", async () => {
+    function Focus({ focus }: { focus?: boolean }) {
+      const s = useSave({ send: () => Promise.reject(new TypeError("연결 실패")), success: "저장했습니다" });
+      return (
+        <>
+          <button type="button" onClick={() => s.save("v")}>저장</button>
+          <SaveAlert failure={s.failure} focus={focus} />
+        </>
+      );
+    }
+    const { unmount } = renderWithQuery(<Focus focus />, "/", { notice: true });
+    fireEvent.click(screen.getByRole("button"));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveFocus();
+    expect(alert).toHaveAttribute("tabindex", "-1");
+    // 같은 실패를 되풀이해도 다시 초점을 받는다
+    (screen.getByRole("button") as HTMLButtonElement).focus();
+    fireEvent.click(screen.getByRole("button"));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
+    unmount();
+    renderWithQuery(<Focus />, "/", { notice: true });
+    fireEvent.click(screen.getByRole("button"));
+    const plain = await screen.findByRole("alert");
+    expect(plain).not.toHaveFocus();
+    expect(plain).not.toHaveAttribute("tabindex");
+  });
+
   it("성공 문구는 필수다(npm run typecheck 가 검증)", () => {
     function NoSuccess({ send }: { send: (v: string) => Promise<Sent> }) {
       // @ts-expect-error success 가 필수다

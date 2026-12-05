@@ -1,18 +1,27 @@
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
+import { useForm } from "react-hook-form";
 import { useParams } from "react-router";
+import { z } from "zod";
 import { useMe } from "@/features/auth/useMe";
 import { api } from "@/shared/api/client";
 import { LoadError, LoadFailure } from "@/shared/api/load";
 import type { components } from "@/shared/api/schema";
-import { useSave } from "@/shared/api/useSave";
+import { SaveAlert, useSave } from "@/shared/api/useSave";
+import { DISPLAY_NAME_MAX, nameSchema } from "@/shared/lib/siteName";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
+import { Button } from "@/shared/ui/button";
 import { ConfirmButton } from "@/shared/ui/confirm";
+import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 
 type RoleRef = components["schemas"]["RoleRef"];
 /** 성공했다. gone 이면 연 단추가 다시 읽은 화면에서 사라진다. */
 type Done = (gone: boolean) => void;
+
+const nameFormSchema = z.object({ display_name: nameSchema(DISPLAY_NAME_MAX) });
+type NameValues = z.infer<typeof nameFormSchema>;
 
 /**
  * /admin/users/:id — 사용자 상세(A-402)와 역할 부여·빼기(A-405). 생성 알림이 이 주소에서 보이므로 다른 주소로 옮기지 않는다.
@@ -62,12 +71,13 @@ export function UserDetailPage() {
             <dt>이메일</dt>
             <dd>{u.email}</dd>
             <dt>표시 이름</dt>
-            <dd>{u.display_name}</dd>
+            <dd className="[overflow-wrap:anywhere]">{u.display_name}</dd>
             <dt>상태</dt>
             <dd>{u.is_active ? "활성" : "비활성"}</dd>
             <dt>만든 날</dt>
             <dd>{u.created_at && new Date(u.created_at).toLocaleDateString()}</dd>
           </dl>
+          {can?.["user.update"] === true && <DisplayNameForm id={id} value={u.display_name ?? ""} done={done} />}
           {/* key — 상태가 바뀌면 새 단추와 새 useSave(앞 동작의 done·failure 를 넘기지 않는다) */}
           {can?.["user.update"] === true && <StatusButton key={String(u.is_active)} id={id} active={u.is_active === true} done={done} />}
           <h3 className="mt-6 mb-2 font-semibold">역할</h3>
@@ -84,6 +94,37 @@ export function UserDetailPage() {
         </>
       )}
     </>
+  );
+}
+
+/** A-402 표시 이름 수정. 확인·재인증 없음. 알림은 초점을 옮기지 않는다(관리 화면). 처음 값이 온 뒤 그리므로 defaultValues 가 현재 값이다. */
+function DisplayNameForm({ id, value, done }: { id: string; value: string; done: Done }) {
+  const queries = useQueryClient();
+  const form = useForm<NameValues>({ resolver: zodResolver(nameFormSchema), defaultValues: { display_name: value } });
+  const save = useSave({
+    send: (body: NameValues) => api.POST("/api/admin/users/{id}/display-name", { params: { path: { id } }, body }),
+    success: "표시 이름을 저장했습니다",
+    offline: "서버에 연결하지 못했습니다",
+    onSuccess: () => {
+      done(false);
+      // 본인 이름이면 머리글·/me 의 캐시가 낡는다 — /api/me 에 id 가 없어 본인 판정 대신 늘 다시 읽는다(GET 한 번)
+      queries.invalidateQueries({ queryKey: ["me"] });
+    },
+    focus: (field) => form.setFocus(field as keyof NameValues),
+  });
+  const error = form.formState.errors.display_name?.message ?? save.fieldErrors.display_name;
+  return (
+    <form onSubmit={form.handleSubmit(save.save)} noValidate className="my-4 max-w-lg space-y-2">
+      <SaveAlert failure={save.failure} />
+      <div className="space-y-1">
+        <Label htmlFor="display_name">표시 이름</Label>
+        <Input id="display_name" autoComplete="off" aria-invalid={error ? true : undefined} aria-describedby={error ? "display_name-error" : undefined} {...form.register("display_name")} />
+        {error && <p id="display_name-error" className="text-sm text-destructive">{error}</p>}
+      </div>
+      <Button type="submit" aria-disabled={save.pending || undefined} className="aria-disabled:opacity-50">
+        {save.pending ? "처리 중…" : "표시 이름 저장"}
+      </Button>
+    </form>
   );
 }
 

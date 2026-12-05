@@ -97,16 +97,16 @@ public class GuardCheck implements SmartInitializingSingleton {
 				continue;
 			}
 			if (m.isAnnotationPresent(PreAuthorize.class) || type.isAnnotationPresent(PreAuthorize.class)) {
-				problems.add(name + ": @PreAuthorize 를 직접 쓰지 않는다(@RequiresPermission·@AdminPermission·@PublicApi)");
+				problems.add(name + ": @PreAuthorize 를 직접 쓰지 않는다(@RequiresPermission·@AdminPermission·@PublicApi·@SignedIn)");
 				continue;
 			}
 			// 메타 애너테이션까지 센다 — 누가 만든 합성 애너테이션의 @PreAuthorize 가 클래스의 표시를 덮을 수 있다
-			long marks = Stream.of(RequiresPermission.class, AdminPermission.class, PublicApi.class)
+			long marks = Stream.of(RequiresPermission.class, AdminPermission.class, PublicApi.class, SignedIn.class)
 				.mapToLong(a -> Stream.of(m, type).filter(e -> AnnotatedElementUtils.hasAnnotation(e, a)).count()).sum();
 			long rules = Stream.of(m, type)
 				.mapToLong(e -> AnnotatedElementUtils.findAllMergedAnnotations(e, PreAuthorize.class).size()).sum();
 			if (marks == 0) {
-				problems.add(name + ": 권한 표시가 없다(@RequiresPermission·@AdminPermission·@PublicApi)");
+				problems.add(name + ": 권한 표시가 없다(@RequiresPermission·@AdminPermission·@PublicApi·@SignedIn)");
 			}
 			else if (marks > 1 || rules > 1) {
 				problems.add(name + ": 권한 표시가 둘 이상이다(메서드·클래스 합쳐 하나)");
@@ -126,7 +126,7 @@ public class GuardCheck implements SmartInitializingSingleton {
 	}
 
 	/**
-	 * /api/admin/** 는 관리자 트리 진입 경계다(1-A 스펙 5절, D15 1.2) — 공개 표시를 달 수 없고,
+	 * /api/admin/** 는 관리자 트리 진입 경계다(1-A 스펙 5절, D15 1.2) — 공개·로그인만 표시(@PublicApi·@SignedIn)를 달 수 없고,
 	 * @RequiresPermission 은 ADMIN_ACCESS 만 된다. 다른 권한은 @AdminPermission 으로 admin.access 와 함께 요구한다(1-B1 스펙 3절).
 	 */
 	static List<String> checkAdminPaths(Map<RequestMappingInfo, HandlerMethod> mappings) {
@@ -138,6 +138,9 @@ public class GuardCheck implements SmartInitializingSingleton {
 			String name = h.getBeanType().getName() + "#" + h.getMethod().getName();
 			if (admin && open) {
 				problems.add(name + ": /api/admin 경로에 @PublicApi 를 달 수 없다");
+			}
+			if (admin && Stream.of(h.getMethod(), h.getBeanType()).anyMatch(e -> AnnotatedElementUtils.hasAnnotation(e, SignedIn.class))) {
+				problems.add(name + ": /api/admin 경로에 @SignedIn 을 달 수 없다");
 			}
 			RequiresPermission r = requires(h);
 			if (admin && r != null && r.value() != Permission.ADMIN_ACCESS) {

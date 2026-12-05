@@ -401,15 +401,15 @@ class UsersApiTest {
 	}
 
 	@Test
-	void 표시_이름은_1자에서_50자() throws Exception {
+	void 표시_이름은_1자에서_100자() throws Exception {
 		TestHttp http = login("admin").http();
-		for (String bad : new String[] { null, "", "가".repeat(51), "   ", " ", "​", "a\u0000b", "a\nb" }) {
+		for (String bad : new String[] { null, "", "가".repeat(101), "   ", " ", "​", "a\u0000b", "a\nb" }) {
 			String email = email();
 			HttpResponse<String> r = create(http, body(email, bad, PASSWORD));
 			fieldError(r, "display_name");
 			assertThat(one("SELECT count(*) FROM users WHERE email = ?", email)).isZero();
 		}
-		assertThat(create(http, body(email(), "가".repeat(50), PASSWORD)).statusCode()).isEqualTo(201);
+		assertThat(create(http, body(email(), "가".repeat(100), PASSWORD)).statusCode()).isEqualTo(201);
 	}
 
 	@Test
@@ -438,5 +438,103 @@ class UsersApiTest {
 	void 요청_레코드의_toString_은_비밀번호를_가린다() {
 		assertThat(new UsersController.CreateUser("a@ondolith.test", "이름", "tostring-secret-7c1d").toString())
 			.doesNotContain("tostring-secret-7c1d");
+	}
+
+	// ---- A-402 표시 이름 수정(1-E4 스펙 4.4, N-19) ----
+
+	static String nameBody(String displayName) {
+		return json.writeValueAsString(Map.of("display_name", displayName));
+	}
+
+	static String name(UUID id) throws SQLException {
+		try (Connection c = f.db(); PreparedStatement s = c.prepareStatement("SELECT display_name FROM users WHERE id = ?")) {
+			s.setObject(1, id);
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				return r.getString(1);
+			}
+		}
+	}
+
+	static long nameLogs(UUID actor, UUID target) throws SQLException {
+		return one("SELECT count(*) FROM operation_logs WHERE action = 'user.update' AND target_type = 'user' "
+				+ "AND target_id = ? AND actor_user_id = ? AND summary = 'display_name'", target.toString(), actor);
+	}
+
+	@Test
+	void 표시_이름_수정은_NOT_TARGETS_요약은_display_name() throws Exception {
+		Login admin = login("admin");
+		UUID target = f.user(email());
+		f.reauthAt(admin.http(), null);
+		HttpResponse<String> r = admin.http().post("/api/admin/users/" + target + "/display-name", nameBody(" 새 이름 "));
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(204);
+		assertThat(name(target)).isEqualTo("새 이름");
+		assertThat(nameLogs(admin.id(), target)).isEqualTo(1);
+	}
+
+	@Test
+	void 표시_이름_수정은_운영자가_403_이고_행이_늘지_않는다() throws Exception {
+		Login op = login("operator");
+		UUID target = f.user(email());
+		assertThat(op.http().post("/api/admin/users/" + target + "/display-name", nameBody("새 이름")).statusCode())
+			.isEqualTo(403);
+		assertThat(name(target)).isEmpty();
+		assertThat(one("SELECT count(*) FROM operation_logs WHERE actor_user_id = ? AND action <> 'auth.login'",
+				op.id())).isZero();
+	}
+
+	@Test
+	void 표시_이름_수정은_없는_id_와_UUID_가_아닌_경로는_404() throws Exception {
+		TestHttp http = login("admin").http();
+		HttpResponse<String> r = http.post("/api/admin/users/" + UUID.randomUUID() + "/display-name", nameBody("새 이름"));
+		assertThat(r.statusCode()).isEqualTo(404);
+		assertThat(json.readTree(r.body()).get("detail").asString()).isEqualTo("사용자를 찾을 수 없습니다");
+		assertThat(http.post("/api/admin/users/not-a-uuid/display-name", nameBody("새 이름")).statusCode()).isEqualTo(404);
+	}
+
+	@Test
+	void 수정_표시_이름은_1자에서_100자() throws Exception {
+		Login admin = login("admin");
+		UUID target = f.user(email());
+		String path = "/api/admin/users/" + target + "/display-name";
+		for (String bad : new String[] { "가".repeat(101), "   ", " ", "\u200b", "a\u0000b", "a\nb" }) {
+			fieldError(admin.http().post(path, nameBody(bad)), "display_name");
+			assertThat(name(target)).isEmpty();
+		}
+		assertThat(admin.http().post(path, nameBody("가".repeat(100))).statusCode()).isEqualTo(204);
+		assertThat(name(target)).isEqualTo("가".repeat(100));
+		assertThat(nameLogs(admin.id(), target)).isEqualTo(1);
+	}
+
+	/** N-19: 같은 값도 204 이고 기록한다. 자기 계정·비활성 계정도 된다(R6·R2 가 없다). */
+	@Test
+	void 같은_값도_204_이고_기록한다_자기_계정과_비활성_계정도_된다() throws Exception {
+		Login admin = login("admin");
+		UUID target = f.user(email());
+		String path = "/api/admin/users/" + target + "/display-name";
+		assertThat(admin.http().post(path, nameBody("같은 이름")).statusCode()).isEqualTo(204);
+		assertThat(admin.http().post(path, nameBody("같은 이름")).statusCode()).isEqualTo(204);
+		assertThat(nameLogs(admin.id(), target)).isEqualTo(2);
+
+		assertThat(admin.http().post("/api/admin/users/" + admin.id() + "/display-name", nameBody("내 이름")).statusCode())
+			.isEqualTo(204);
+		assertThat(name(admin.id())).isEqualTo("내 이름");
+
+		UUID off = f.user(email());
+		f.sql("UPDATE users SET is_active = false WHERE id = ?", off);
+		assertThat(admin.http().post("/api/admin/users/" + off + "/display-name", nameBody("꺼진 이름")).statusCode())
+			.isEqualTo(204);
+		assertThat(name(off)).isEqualTo("꺼진 이름");
+	}
+
+	@Test
+	void 표시_이름_수정은_CSRF_없으면_403_익명은_401() throws Exception {
+		Login admin = login("admin");
+		UUID target = f.user(email());
+		String path = "/api/admin/users/" + target + "/display-name";
+		assertThat(admin.http().postRaw(path, nameBody("새 이름")).statusCode()).isEqualTo(403);
+		assertThat(f.http().post(path, nameBody("새 이름")).statusCode()).isEqualTo(401);
+		assertThat(name(target)).isEmpty();
+		assertThat(nameLogs(admin.id(), target)).isZero();
 	}
 }

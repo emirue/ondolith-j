@@ -31,6 +31,8 @@ const ACTIONS: Record<string, string> = {
   "theme.activate": "테마 켜기",
   "theme.upload": "테마 올리기",
   "theme.delete": "테마 삭제",
+  "user.update": "사용자 정보 수정",
+  "auth.password_change": "비밀번호 변경",
 };
 
 function actor(item: OplogItem) {

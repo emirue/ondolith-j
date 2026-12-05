@@ -14,11 +14,13 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.session.Session;
@@ -124,6 +126,26 @@ public final class AuthFixture implements AutoCloseable {
 			s.setAttribute(Reauth.AT, value);
 		}
 		repo.save(s);
+	}
+
+	/** 잠금을 기다리는 연결이 n 개 이상이 될 때까지 100ms 마다 본다. 10초를 넘기면 실패(LastAdminTest.awaitWaiters 와 같은 질의). */
+	public void awaitLockWaiters(int n) throws Exception {
+		try (Connection o = db(); Statement s = o.createStatement()) {
+			s.execute("SET statement_timeout = '5s'");
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			while (true) {
+				try (ResultSet r = s.executeQuery("SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted")) {
+					r.next();
+					if (r.getLong(1) >= n) {
+						return;
+					}
+				}
+				if (System.nanoTime() > deadline) {
+					throw new AssertionError("앱 연결 " + n + "개가 10초 안에 잠금을 기다리지 않았다");
+				}
+				Thread.sleep(100);
+			}
+		}
 	}
 
 	long sessions() throws SQLException {

@@ -124,6 +124,21 @@ class GuardCheckTest {
 		}
 	}
 
+	static class SignedInOnly {
+		@SignedIn
+		public String m() {
+			return "";
+		}
+	}
+
+	@RequiresPermission(Permission.ADMIN_ACCESS)
+	static class SignedInAndClass {
+		@SignedIn
+		public String m() {
+			return "";
+		}
+	}
+
 	static class OtherPermission {
 		@RequiresPermission(Permission.SETTINGS_VIEW)
 		public String m() {
@@ -186,6 +201,24 @@ class GuardCheckTest {
 		assertThat(adminPathProblems(ClassLevel.class)).isEmpty();
 		assertThat(adminPathProblems(AdminOnly.class)).isEmpty();
 		assertThat(adminPathProblems(Public.class)).singleElement().asString().contains("@PublicApi");
+	}
+
+	@Test
+	void SignedIn_하나는_통과() throws Exception {
+		assertThat(problems(SignedInOnly.class)).isEmpty();
+	}
+
+	@Test
+	void SignedIn_이_다른_표시와_겹치면_문제() throws Exception {
+		assertThat(problems(SignedInAndClass.class)).singleElement().asString().contains("둘 이상");
+	}
+
+	@Test
+	void admin_경로의_SignedIn_은_문제() throws Exception {
+		assertThat(adminPathProblems(SignedInOnly.class)).singleElement().asString().contains("/api/admin")
+			.contains("SignedInOnly#m").contains("@SignedIn");
+		var other = org.springframework.web.servlet.mvc.method.RequestMappingInfo.paths("/api/x").build();
+		assertThat(GuardCheck.checkAdminPaths(java.util.Map.of(other, handler(SignedInOnly.class)))).isEmpty();
 	}
 
 	@Test

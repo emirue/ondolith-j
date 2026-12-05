@@ -17,5 +17,8 @@ export const nameSchema = (max: number) =>
       if (message) ctx.addIssue({ code: "custom", message });
     });
 
-/** 사이트 이름. 설치 폼과 사이트 설정이 같이 쓴다. 사용자 표시 이름은 nameSchema(50). */
+/** 사이트 이름. 설치 폼과 사이트 설정이 같이 쓴다. */
 export const siteNameSchema = nameSchema(100);
+
+/** 사용자 표시 이름 상한(서버 SiteName.DISPLAY_NAME_MAX 와 같은 값). */
+export const DISPLAY_NAME_MAX = 100;

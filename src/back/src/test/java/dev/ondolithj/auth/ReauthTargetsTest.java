@@ -45,7 +45,8 @@ class ReauthTargetsTest {
 			"POST /api/admin/users", "POST /api/admin/pages", "POST /api/admin/pages/{id}/publish",
 			"POST /api/admin/pages/{id}/unpublish", "POST /api/admin/pages/{id}", "POST /api/admin/pages/{id}/delete",
 			"POST /api/admin/pages/media", "POST /api/admin/menus", "POST /api/admin/menus/{id}", "POST /api/admin/menus/{id}/delete",
-			"POST /api/admin/themes/active", "POST /api/admin/themes/{key}/delete");
+			"POST /api/admin/themes/active", "POST /api/admin/themes/{key}/delete",
+			"POST /api/admin/users/{id}/display-name");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -140,6 +141,9 @@ class ReauthTargetsTest {
 			case "POST /api/admin/themes" -> new Call("/api/admin/themes",
 					"{\"format\": 1, \"key\": \"rt-up\", \"name\": \"시험\", \"base\": \"light\"}");
 			case "POST /api/admin/themes/{key}/delete" -> new Call("/api/admin/themes/rt-doomed/delete", "");
+			// 표시 이름 수정은 대상 아님(1-E4 스펙 3.7)
+			case "POST /api/admin/users/{id}/display-name" -> new Call("/api/admin/users/" + ids.user() + "/display-name",
+					"{\"display_name\": \"시험 이름\"}");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
