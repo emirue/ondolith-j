@@ -43,6 +43,8 @@ export function useSave<V, R = unknown>(o: {
   onSuccess?: (data: R | undefined) => void;
   noticePath?: (data: R | undefined) => string;
   focus?: (field: string) => void;
+  /** 연결 실패(send 가 던짐) 문구. 없으면 「저장하지 못했습니다」 */
+  offline?: string;
 }): Save<V> {
   const notice = useNotice();
   const location = useLocation();
@@ -62,7 +64,7 @@ export function useSave<V, R = unknown>(o: {
     if (first) o.focus?.(first);
   }, [fieldErrors]);
 
-  const fail = (status: number, problem: Problem) => {
+  const fail = (status: number, problem: Problem, offline?: string) => {
     kept.current = null;
     setReauthNeeded(false);
     if (status === 401) {
@@ -70,7 +72,7 @@ export function useSave<V, R = unknown>(o: {
       setFailure({ message: "로그인이 끝났습니다", login: `/login?next=${encodeURIComponent(location.pathname + location.search)}` });
     } else {
       const detail = DETAILED.includes(status) && typeof problem?.detail === "string" ? problem.detail : null;
-      setFailure({ message: detail || FAILURES[status] || "저장하지 못했습니다" });
+      setFailure({ message: detail || FAILURES[status] || offline || "저장하지 못했습니다" });
     }
   };
 
@@ -100,7 +102,7 @@ export function useSave<V, R = unknown>(o: {
           fail(response.status, problem);
         }
       })
-      .catch(() => fail(0, null));
+      .catch(() => fail(0, null, o.offline));
 
   const run = (job: () => Promise<void>) => {
     if (lock.current) return;
@@ -158,12 +160,18 @@ export function useSave<V, R = unknown>(o: {
 
 /**
  * 저장 실패 알림. 401 이면 지금 주소로 돌아오는 로그인 링크를 새 탭으로 연다 — 이 탭의 입력이 남아 로그인한 뒤 다시 저장한다(1-C2 최종 검토 I-4).
+ * focus 는 공개 계정 화면이 켠다 — 관리자 화면은 초점을 옮기지 않는다.
  * 새 로그인의 세션·CSRF 쿠키는 탭이 함께 쓰고, 클라이언트는 보낼 때마다 쿠키를 다시 읽는다(client.ts).
  */
-export function SaveAlert({ failure }: { failure: SaveFailure | null }) {
+export function SaveAlert({ failure, focus }: { failure: SaveFailure | null; focus?: boolean }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  // 공개 계정 화면: 실패가 생길 때마다(같은 문구여도 새 객체) 알림으로 초점을 옮긴다(스펙 10.2)
+  useEffect(() => {
+    if (focus && failure) ref.current?.focus();
+  }, [failure, focus]);
   if (!failure) return null;
   return (
-    <p role="alert" className="my-4 rounded-md border border-destructive p-3 text-sm text-destructive">
+    <p ref={ref} tabIndex={focus ? -1 : undefined} role="alert" className="my-4 rounded-md border border-destructive p-3 text-sm text-destructive">
       {failure.message}
       {failure.login && (
         <>

@@ -9,8 +9,9 @@ export function UserMenu() {
   const user = me.data?.user;
   if (!user) return <Link to="/login" className="text-sm underline">로그인</Link>;
   return (
-    <div className="flex items-center gap-2 text-sm">
-      <span>{user.email}</span>
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="break-all">{user.email}</span>
+      <Link to="/me" className="underline">내 정보</Link>
       <Button type="button" variant="outline" size="sm" onClick={logout}>로그아웃</Button>
     </div>
   );

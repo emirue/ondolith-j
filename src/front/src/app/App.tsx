@@ -24,6 +24,9 @@ const InstallPage = lazy(() =>
 const LoginPage = lazy(() =>
   import("@/features/auth/LoginPage").then((m) => ({ default: m.LoginPage })).catch(() => ({ default: () => <LoadFailed name="로그인" /> })),
 );
+const MePage = lazy(() =>
+  import("@/features/auth/MePage").then((m) => ({ default: m.MePage })).catch(() => ({ default: () => <LoadFailed name="내 정보" /> })),
+);
 
 function LoadFailed({ name }: { name: string }) {
   const heading = useFocusOnMount<HTMLHeadingElement>();
@@ -60,6 +63,7 @@ function Running() {
         <Route element={<PublicErrorBoundary><PublicShell /></PublicErrorBoundary>}>
           <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<Suspense fallback={null}><LoginPage /></Suspense>} />
+          <Route path="/me" element={<Suspense fallback={null}><MePage /></Suspense>} />
           <Route path="/:slug" element={<PageView />} />
           <Route path="*" element={<NotFound />} />
         </Route>
