@@ -63,7 +63,7 @@ export function UsersPage() {
               {(data.items ?? []).map((u) => (
                 <tr key={u.id}>
                   <td>{can?.["user.update"] === true ? <Link to={`/admin/users/${u.id}`} className="underline">{u.email}</Link> : u.email}</td>
-                  <td>{u.display_name}</td>
+                  <td className="[overflow-wrap:anywhere]">{u.display_name}</td>
                   <td>{u.is_active ? "활성" : "비활성"}</td>
                   <td>{(u.roles ?? []).join(", ")}</td>
                   <td>{u.created_at && new Date(u.created_at).toLocaleDateString()}</td>

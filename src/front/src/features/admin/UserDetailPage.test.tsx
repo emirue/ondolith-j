@@ -1,5 +1,5 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -80,6 +80,58 @@ describe("사용자 상세", () => {
     expect(screen.getByText("활성")).toBeInTheDocument();
     expect(screen.getByText(new Date(AT).toLocaleDateString())).toBeInTheDocument();
     expect(within(rolesList()).getByText("편집자")).toBeInTheDocument();
+  });
+
+  it("표시_이름_폼은_현재_값_autocomplete_off_저장하면_POST_하나_알림과_다시_읽기", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const { f, state } = renderDetail({
+      post: async (_p, s) => {
+        await gate;
+        s.user = { ...s.user, display_name: "새 이름" };
+        return NO_CONTENT();
+      },
+    });
+    const input = await screen.findByRole("textbox", { name: "표시 이름" });
+    expect(input).toHaveValue("대상");
+    expect(input).toHaveAttribute("autocomplete", "off");
+    await userEvent.setup().clear(input);
+    await userEvent.setup().type(input, "  새 이름  ");
+    const button = screen.getByRole("button", { name: "표시 이름 저장" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(await screen.findByRole("button", { name: "처리 중…" })).toHaveAttribute("aria-disabled", "true");
+    release();
+    await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("표시 이름을 저장했습니다"));
+    expect(state.sent).toEqual([{ path: `/api/admin/users/${ID}/display-name`, body: JSON.stringify({ display_name: "새 이름" }) }]);
+    await waitFor(() => expect(gets(f)).toHaveLength(2));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("can_user_update_가_false_면_표시_이름_폼이_없다", async () => {
+    renderDetail({ can: { "role.assign": true } });
+    await screen.findByText("target@ondolith.test");
+    expect(screen.queryByRole("textbox", { name: "표시 이름" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "표시 이름 저장" })).toBeNull();
+  });
+
+  it("422_errors_display_name_은_칸_오류와_초점", async () => {
+    renderDetail({ post: () => problem(422, { status: 422, errors: { display_name: "쓸 수 없는 문자가 있습니다" } }) });
+    await userEvent.setup().click(await screen.findByRole("button", { name: "표시 이름 저장" }));
+    const input = screen.getByRole("textbox", { name: "표시 이름" });
+    await waitFor(() => expect(input).toHaveFocus());
+    expect(screen.getByText("쓸 수 없는 문자가 있습니다")).toHaveAttribute("id", input.getAttribute("aria-describedby"));
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("101자면_요청_0", async () => {
+    const { state } = renderDetail();
+    const input = await screen.findByRole("textbox", { name: "표시 이름" });
+    fireEvent.change(input, { target: { value: "가".repeat(101) } });
+    fireEvent.click(screen.getByRole("button", { name: "표시 이름 저장" }));
+    expect(await screen.findByText("100자 이하")).toBeInTheDocument();
+    expect(state.sent).toHaveLength(0);
   });
 
   it("비활성화는_확인_뒤_POST_하나_알림과_다시_읽기", async () => {
