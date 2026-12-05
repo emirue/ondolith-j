@@ -401,15 +401,15 @@ class UsersApiTest {
 	}
 
 	@Test
-	void 표시_이름은_1자에서_50자() throws Exception {
+	void 표시_이름은_1자에서_100자() throws Exception {
 		TestHttp http = login("admin").http();
-		for (String bad : new String[] { null, "", "가".repeat(51), "   ", " ", "​", "a\u0000b", "a\nb" }) {
+		for (String bad : new String[] { null, "", "가".repeat(101), "   ", " ", "​", "a\u0000b", "a\nb" }) {
 			String email = email();
 			HttpResponse<String> r = create(http, body(email, bad, PASSWORD));
 			fieldError(r, "display_name");
 			assertThat(one("SELECT count(*) FROM users WHERE email = ?", email)).isZero();
 		}
-		assertThat(create(http, body(email(), "가".repeat(50), PASSWORD)).statusCode()).isEqualTo(201);
+		assertThat(create(http, body(email(), "가".repeat(100), PASSWORD)).statusCode()).isEqualTo(201);
 	}
 
 	@Test

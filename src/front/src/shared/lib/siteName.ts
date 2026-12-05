@@ -20,5 +20,5 @@ export const nameSchema = (max: number) =>
 /** 사이트 이름. 설치 폼과 사이트 설정이 같이 쓴다. */
 export const siteNameSchema = nameSchema(100);
 
-/** 사용자 표시 이름 상한(서버 SiteName.DISPLAY_NAME_MAX 와 같은 값). 사용자 생성 폼은 U-E2 Task 가 옮긴다. */
+/** 사용자 표시 이름 상한(서버 SiteName.DISPLAY_NAME_MAX 와 같은 값). */
 export const DISPLAY_NAME_MAX = 100;

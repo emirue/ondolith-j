@@ -103,10 +103,10 @@ describe("새 사용자", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("이미 사용 중인 이메일입니다");
   });
 
-  it("표시 이름 51자·공백만은 보내지 않는다", async () => {
+  it("표시 이름 101자·공백만은 보내지 않는다", async () => {
     const f = renderNew(() => json(201, { id: ID }));
-    await fill({ name: "가".repeat(51) });
-    expect(await screen.findByText("50자 이하")).toBeInTheDocument();
+    await fill({ name: "가".repeat(101) });
+    expect(await screen.findByText("100자 이하")).toBeInTheDocument();
     await fill({ name: " " });
     expect(await screen.findByText("필수입니다")).toBeInTheDocument();
     await settle();

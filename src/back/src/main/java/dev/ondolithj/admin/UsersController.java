@@ -188,7 +188,7 @@ class UsersController {
 			throw new Refused(HttpStatus.FORBIDDEN, "지금은 관리자만 계정을 만들 수 있습니다");
 		}
 		Map<String, String> errors = new HashMap<>();
-		SiteName.error(req.displayName(), 50).ifPresent(m -> errors.put("display_name", m));
+		SiteName.error(req.displayName(), SiteName.DISPLAY_NAME_MAX).ifPresent(m -> errors.put("display_name", m));
 		Password.error(req.password()).ifPresent(m -> errors.put("password", m));
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
