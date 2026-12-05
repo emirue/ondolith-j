@@ -28,6 +28,10 @@ const MePage = lazy(() =>
   import("@/features/auth/MePage").then((m) => ({ default: m.MePage })).catch(() => ({ default: () => <LoadFailed name="내 정보" /> })),
 );
 
+const MePasswordPage = lazy(() =>
+  import("@/features/auth/MePasswordPage").then((m) => ({ default: m.MePasswordPage })).catch(() => ({ default: () => <LoadFailed name="비밀번호 변경" /> })),
+);
+
 function LoadFailed({ name }: { name: string }) {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   return (
@@ -64,6 +68,7 @@ function Running() {
           <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<Suspense fallback={null}><LoginPage /></Suspense>} />
           <Route path="/me" element={<Suspense fallback={null}><MePage /></Suspense>} />
+          <Route path="/me/password" element={<Suspense fallback={null}><MePasswordPage /></Suspense>} />
           <Route path="/:slug" element={<PageView />} />
           <Route path="*" element={<NotFound />} />
         </Route>
