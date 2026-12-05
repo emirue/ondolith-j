@@ -2,6 +2,7 @@ package dev.ondolithj;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.config.ConfigFile;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -87,5 +88,17 @@ class LauncherTest {
 		}
 		assertThat(installCtx.isActive()).isFalse();
 		assertThat(code.get()).isEqualTo(1);
+	}
+
+	@Test
+	void spring_mail_host_를_주어도_발송기_빈이_생기지_않는다() throws Exception {
+		try (AuthFixture f = new AuthFixture().start(false, "--spring.mail.host=127.0.0.1")) {
+			assertThat(f.ctx.containsBean("mailSender")).isFalse();
+			// 스타터의 빈 타입은 JavaMailSenderImpl 이라 「끝나는」 이름으로 보면 헛돈다 — 단순 이름에 든 것을 본다
+			for (String name : f.ctx.getBeanDefinitionNames()) {
+				Class<?> type = f.ctx.getType(name);
+				assertThat(type == null ? "" : type.getSimpleName()).as("빈 %s", name).doesNotContain("MailSender");
+			}
+		}
 	}
 }

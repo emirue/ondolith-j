@@ -50,6 +50,12 @@
 			<groupId>org.postgresql</groupId>
 			<artifactId>postgresql</artifactId>
 		</dependency>
+		<!-- 메일 전송(1-E 스펙 1.1). 스타터 없이 라이브러리만 — `spring.mail.*` 를 읽는 자동 구성을 들이지 않는다. 판은 Boot 를 올릴 때 BOM 판과 견준다 -->
+		<dependency>
+			<groupId>org.eclipse.angus</groupId>
+			<artifactId>angus-mail</artifactId>
+			<version>2.0.5</version>
+		</dependency>
 		<!-- 리치 텍스트 정화(1-C1 스펙 3절). 허용 목록 Cleaner 와 HTML5 파서 -->
 		<dependency>
 			<groupId>org.jsoup</groupId>
