@@ -2244,6 +2244,33 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
   - 기준선 빌드의 실측(기록 없음 — 표는 1-D 최종 기록을 기준으로 삼았다).
 - **메모리 측정은 하지 않았다**(Phase 1 끝난 뒤 한 번에).
 
+### 1-E4 최종 검토 (독립 검토 fable)
+
+검토자 판정: Critical 0, Important 0. 주 세션이 M-1 을 **Important 로 재판정해 고쳤다**(`aa15353`).
+
+**M-1 (고침)** — 관리자가 A-402 에서 자기 자신의 표시 이름을 저장해도 `["me"]` 가 낡은 채라, 머리글 「내 정보」로 연 `/me` 칸이 옛 값으로 열렸고 그대로 저장하면 되돌아갔다(다른 기기에서 바꾼 뒤 새로고침 없이 들어와도 같다). 두 겹으로 고쳤다.
+- (a) `UserDetailPage` 의 표시 이름 저장 성공 때 `["me"]` 도 무효화한다. `/api/me` 의 `user` 에는 id 가 없어 본인 판정 없이 **늘** 다시 읽는다(GET 한 번). **Ruling 후보**(사용자 확인 전): 본인일 때만 무효화하려면 이메일 비교가 필요한데 이득이 GET 한 번이라 두지 않았다.
+- (b) `MeForm` 이 `defaultValues` 대신 `values` + `resetOptions: { keepDirtyValues: true }`(react-hook-form 7.92.0, context7 확인)를 쓴다. `key` 로 다시 만들지 않으므로 저장 직후 초점이 유지된다.
+- 시험: `MePage.test` 「다시_읽은_표시_이름이_칸_값이_된다」·「입력_중이면_다시_읽은_값이_입력을_덮어쓰지_않는다」, `UserDetailPage.test` 「표시_이름을_저장하면_me_도_다시_읽는다」. 구현 전 Red 확인: 첫째와 셋째는 옳은 이유로 Red(칸이 옛 값 「회원」, `/api/me` 읽기 1회). 둘째는 구현 전에도 Green 이었다(옛 코드는 값을 아예 따라가지 않으므로) — 둘째는 `keepDirtyValues` 를 지키는 시험이라 변이로 확인했다.
+- 변이: `values`→`defaultValues` 면 첫째만 Red, `keepDirtyValues` 제거면 둘째만 Red, `["me"]` 무효화 제거면 셋째만 Red. 되돌린 뒤 35/35 Green.
+- **M-4 (고침)**: `MePage.tsx` 주석의 「P-107」을 「P-108」로(P-107 은 소셜 로그인 콜백, `docs/appendix-b.md`).
+
+**미룬 Minor**
+- **M-2**: `UserMenu` 는 표시 이름이 아니라 이메일만 그린다. 그래서 `me.spec` 의 100자 표시 이름 320px 시험은 `UserMenu` 의 `break-all`·`flex-wrap` 을 지키지 못하고, `UsersPage` 의 `td`·`UserDetailPage` 의 `dd` 에 붙은 `[overflow-wrap:anywhere]` 만 지킨다. `flex-wrap` 제거가 Red 가 안 된 것은 `break-all` 이 넘침을 막고 있어서일 가능성이 높다(추정). 긴 이메일(로컬 부분 60자 쯤) 회원으로 `/me` 320px 를 보는 시험은 없다 — 1-E 이후 정리 후보. `MePage.tsx` 이메일 문단의 `[overflow-wrap:anywhere]` 도 같은 공백이다.
+- **M-3**: 계획은 20절 23 「계획에 없던 기존 시험 파손은 고치기 전에 멈추고 보고」, 스펙은 「스펙 변경으로 적고 바꾼다」로 서로 다르다. Task 7 은 `e2e/users.spec.ts` 키보드 시험에 Tab 2회+초점 단언을 더해 고친 뒤 보고했다. 검토자 판정: 단언은 약해지지 않고 오히려 Tab 순서를 더 좁게 고정한다. 사용자 확인 대상은 아니다(기록만).
+- **M-5**: `MeApiTest.표시_이름은_1자에서_100자`·`UsersApiTest.수정_표시_이름은_1자에서_100자` 가 422 문구를 보지 않는다(필수/쓸 수 없는 문자 뒤바뀜을 못 잡는다). P-109 에 `new_password` 가 아예 없는 본문의 시험이 없다(코드는 맞다).
+- **판정 보류 1**(추정, 재현 안 함): P-109 커밋과 응답의 세션 저장 사이(수 ms)에 같은 세션의 다른 요청(예: 창 초점 복귀 `["me"]` 재읽기)이 끼면 옛 `AUTH_AT` 으로 `ActorQuery.load` 가 실패해 `SessionContextRepository` 가 `session.invalidate()` 를 해 방금 바꾼 탭이 로그아웃될 수 있다. 보안이 아니라 가용성이다. Spring Session JDBC 실제 동작은 확인하지 못했다. Phase 1 끝 측정 때 재현 시도 후보.
+- **판정 보류 2**: A-402 표시 이름 수정에 R6(비-superuser 가 superuser 이름 수정 금지)이 없다(스펙 4.4·N-19 가 명시, 사용자 확인 전). Phase 2 에서 표시 이름이 글쓴이로 공개되면 사칭 수단이 되므로 그때 다시 볼 것. 관련(기존 규칙): `SiteName` 은 `\p{Cc}` 만 막아 방향 덮어쓰기 문자(U+202E) 같은 `Cf` 가 이름에 들어갈 수 있다.
+- 검토자가 직접 다시 돌리지 않은 것: 시험·빌드 숫자(주 세션/Task 9 가 돌렸다).
+
+**검토자가 문제없다고 본 것**: P-109 순서·버킷 공유·한 문장 쓰기·세션 재발급, `@SignedIn`·`GuardCheck`, 표시 이름 검증의 프런트·백엔드 일치, 공개 위생, Review Focus 다섯의 시험.
+
+**수정 뒤 실행(실행 직후 출력)**
+- `cd src/front && nice -n 19 npm test`: 40 파일 · 489 통과(기준선 486 + 새 시험 3). `npm run typecheck`: 오류 없음. `bash tests/html-sinks.test.sh`: 통과 58 / 실패 0.
+- `npm run build`: 공개 `index-*.js` 336.92 kB(기준과 같다), 「larger than 500 kB」 0줄.
+- jar 빌드(`./mvnw -q -B -DskipTests package`) 성공 뒤 `npx playwright test e2e/me.spec.ts e2e/users.spec.ts e2e/menus.spec.ts`: 12 통과, exit 0.
+- 백엔드 시험은 이 수정에서 코드를 건드리지 않아 **미실행**.
+
 ### 사용자 확인 목록(재게시 — 스펙 19절 기준)
 
 **임시 기본값으로 진행한 확인 대기.**
