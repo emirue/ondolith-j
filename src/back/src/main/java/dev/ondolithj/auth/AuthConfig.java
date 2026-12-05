@@ -1,6 +1,7 @@
 package dev.ondolithj.auth;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -8,6 +9,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
@@ -28,9 +30,17 @@ import tools.jackson.databind.json.JsonMapper;
 @EnableConfigurationProperties(RateLimitProperties.class)
 class AuthConfig {
 
+	/** 주입 네 곳(Login·Me·ReauthController, adminRateLimitFilter)은 이름 없이 받는다 — 둘째 빈이 생겨도 이쪽이 기본이다. */
 	@Bean
+	@Primary
 	RateLimiter rateLimiter() {
 		return new RateLimiter(Clock.systemUTC());
+	}
+
+	/** 시간당 한도 버킷(시험 메일 등). 받는 쪽은 {@code @Qualifier("hourlyLimiter")}. */
+	@Bean
+	RateLimiter hourlyLimiter() {
+		return new RateLimiter(Clock.systemUTC(), Duration.ofHours(1), 10_000);
 	}
 
 	@Bean

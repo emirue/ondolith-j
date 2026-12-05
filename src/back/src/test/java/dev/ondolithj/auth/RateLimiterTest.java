@@ -3,6 +3,7 @@ package dev.ondolithj.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.concurrent.CountDownLatch;
@@ -10,7 +11,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
+@ExtendWith(OutputCaptureExtension.class)
 class RateLimiterTest {
 
 	/** 시험이 돌리는 시계. */
@@ -96,10 +101,68 @@ class RateLimiterTest {
 	@Test
 	void IP_한도를_넘은_로그인은_계정_키를_세지_않는다() {
 		RateLimiter limiter = new RateLimiter(new FakeClock(0));
-		RateLimitProperties limits = new RateLimitProperties(1, 1, 60, 5);
+		RateLimitProperties limits = new RateLimitProperties(1, 1, 60, 5, 5);
 		assertThat(LoginController.limit(limiter, limits, "10.0.0.1", "a@ondolith.test")).isEmpty();
 		assertThat(LoginController.limit(limiter, limits, "10.0.0.1", "b@ondolith.test")).isPresent(); // IP 에서 막힘
 		// b 는 세지 않았으므로 다른 IP 에서 b 의 첫 시도는 허용된다
 		assertThat(LoginController.limit(limiter, limits, "10.0.0.2", "b@ondolith.test")).isEmpty();
+	}
+
+	@Test
+	void 시간_창은_59분_59초까지_한도를_지키고_1시간에_풀린다() {
+		FakeClock clock = new FakeClock(3_600_000L * 1000);
+		RateLimiter limiter = new RateLimiter(clock, Duration.ofHours(1), 10_000);
+		for (int i = 0; i < 5; i++) {
+			assertThat(limiter.hit("k", 5).allowed()).as("허용 %d", i + 1).isTrue();
+		}
+		RateLimiter.Decision d = limiter.hit("k", 5);
+		assertThat(d.allowed()).isFalse();
+		assertThat(d.retryAfterSeconds()).isEqualTo(3600);
+		clock.millis += 3_599_000;
+		d = limiter.hit("k", 5);
+		assertThat(d.allowed()).isFalse();
+		assertThat(d.retryAfterSeconds()).isEqualTo(1);
+		clock.millis += 1_000;
+		assertThat(limiter.hit("k", 5).allowed()).isTrue();
+	}
+
+	@Test
+	void 상한을_채운_뒤_새_키는_막히고_있는_키는_한도까지_센다(CapturedOutput out) {
+		FakeClock clock = new FakeClock(3_600_000L * 1000);
+		RateLimiter limiter = new RateLimiter(clock, Duration.ofHours(1), 2);
+		assertThat(limiter.hit("secret-key-a", 3).allowed()).isTrue();
+		assertThat(limiter.hit("secret-key-b", 3).allowed()).isTrue();
+		RateLimiter.Decision c = limiter.hit("secret-key-c", 3);
+		assertThat(c.allowed()).isFalse();
+		assertThat(c.retryAfterSeconds()).isEqualTo(3600);
+		assertThat(limiter.hit("secret-key-d", 3).allowed()).isFalse();
+		// 있는 키는 상한과 상관없이 한도까지 센다
+		assertThat(limiter.hit("secret-key-a", 3).allowed()).isTrue();
+		assertThat(limiter.hit("secret-key-a", 3).allowed()).isTrue();
+		assertThat(limiter.hit("secret-key-a", 3).allowed()).isFalse();
+		assertThat(warnLines(out)).isEqualTo(1);
+		assertThat(out.getAll()).doesNotContain("secret-key");
+		// 창이 바뀌면 지도가 비어 새 키가 들어가고, 그 창에서 다시 상한에 닿으면 한 줄이 는다
+		clock.millis += 3_600_000;
+		assertThat(limiter.hit("secret-key-c", 3).allowed()).isTrue();
+		assertThat(limiter.hit("secret-key-e", 3).allowed()).isTrue();
+		assertThat(limiter.hit("secret-key-f", 3).allowed()).isFalse();
+		assertThat(limiter.hit("secret-key-g", 3).allowed()).isFalse();
+		assertThat(warnLines(out)).isEqualTo(2);
+		assertThat(out.getAll()).doesNotContain("secret-key");
+	}
+
+	private static long warnLines(CapturedOutput out) {
+		return out.getAll().lines().filter(l -> l.contains("시간 창 키가 상한에 닿았습니다")).count();
+	}
+
+	@Test
+	void 분_창과_시간_창은_셈을_나누지_않는다() {
+		FakeClock clock = new FakeClock(3_600_000L * 1000);
+		RateLimiter minute = new RateLimiter(clock);
+		RateLimiter hour = new RateLimiter(clock, Duration.ofHours(1), 10_000);
+		assertThat(minute.hit("k", 1).allowed()).isTrue();
+		assertThat(minute.hit("k", 1).allowed()).isFalse();
+		assertThat(hour.hit("k", 1).allowed()).isTrue();
 	}
 }
