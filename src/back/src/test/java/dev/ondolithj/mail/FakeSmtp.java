@@ -1,0 +1,271 @@
+package dev.ondolithj.mail;
+
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * 시험용 받는 SMTP(1-E 스펙 13.1). {@code 127.0.0.1:0} 에만 열고, 연결마다 데몬 스레드 하나.
+ * 아무것도 출력하지 않는다 — 기록은 메모리에만 두고 연결 스레드의 예외는 삼킨다(출력 잡기 시험이 JVM 전체를 본다).
+ */
+final class FakeSmtp implements AutoCloseable {
+
+	record Received(List<String> rcpts, byte[] raw) {
+	}
+
+	/** 기본은 받기 모드·평문·STARTTLS·AUTH 광고 없음. */
+	static final class Script {
+
+		private String user;
+		private String pass;
+		private final Map<String, String> replies = new HashMap<>();
+
+		/** EHLO 에 {@code AUTH PLAIN LOGIN} 을 광고한다. 맞으면 235, 틀리면 535. */
+		Script auth(String user, String pass) {
+			this.user = user;
+			this.pass = pass;
+			return this;
+		}
+
+		/** 그 명령(첫 낱말, 대문자)의 응답 줄을 바꾼다. 본문 끝의 점은 {@code "."} 이다. */
+		Script reply(String command, String line) {
+			replies.put(command, line);
+			return this;
+		}
+	}
+
+	private final Script script;
+	private final ServerSocket server;
+	private final Set<Socket> open = ConcurrentHashMap.newKeySet();
+	private final List<Thread> threads = new CopyOnWriteArrayList<>();
+	private final List<String> commands = new CopyOnWriteArrayList<>();
+	private final List<Received> inbox = new ArrayList<>();
+	private final AtomicInteger connections = new AtomicInteger();
+
+	private FakeSmtp(Script script) throws IOException {
+		this.script = script;
+		this.server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
+	}
+
+	static FakeSmtp start(Script s) throws IOException {
+		FakeSmtp f = new FakeSmtp(s);
+		f.spawn(f::acceptLoop);
+		return f;
+	}
+
+	int port() {
+		return server.getLocalPort();
+	}
+
+	int connections() {
+		return connections.get();
+	}
+
+	/** 받은 명령 줄을 차례대로. AUTH 는 인자를 지우고 {@code "AUTH"} 만 남긴다. */
+	List<String> commands() {
+		return List.copyOf(commands);
+	}
+
+	/** 봉투 RCPT 에 {@code to} 가 든 다음 메일. 가져간 메일은 지운다. 시한 안에 없으면 실패. */
+	Received await(String to, Duration timeout) throws InterruptedException {
+		long end = System.nanoTime() + timeout.toNanos();
+		synchronized (inbox) {
+			while (true) {
+				for (Received r : inbox) {
+					if (r.rcpts().contains(to)) {
+						inbox.remove(r);
+						return r;
+					}
+				}
+				long left = end - System.nanoTime();
+				if (left <= 0) {
+					throw new AssertionError("메일이 오지 않았습니다: " + to);
+				}
+				inbox.wait(Math.max(1, left / 1_000_000));
+			}
+		}
+	}
+
+	@Override
+	public void close() throws InterruptedException {
+		quietly(server);
+		open.forEach(FakeSmtp::quietly);
+		for (Thread t : threads) {
+			t.join(2_000);
+			if (t.isAlive()) {
+				throw new AssertionError("가짜 SMTP 스레드가 끝나지 않았습니다");
+			}
+		}
+	}
+
+	private void spawn(Runnable r) {
+		Thread t = new Thread(r, "fake-smtp");
+		t.setDaemon(true);
+		threads.add(t);
+		t.start();
+	}
+
+	private void acceptLoop() {
+		try {
+			while (true) {
+				Socket s = server.accept();
+				connections.incrementAndGet();
+				open.add(s);
+				spawn(() -> serve(s));
+			}
+		}
+		catch (IOException closed) {
+			// close() 가 닫았다
+		}
+	}
+
+	private void serve(Socket s) {
+		try (s) {
+			InputStream in = new BufferedInputStream(s.getInputStream());
+			OutputStream out = s.getOutputStream();
+			say(out, "220 fake.ondolith.test ESMTP");
+			List<String> rcpts = new ArrayList<>();
+			String line;
+			while ((line = readLine(in)) != null) {
+				String verb = line.split(" ", 2)[0].toUpperCase(Locale.ROOT);
+				commands.add(verb.equals("AUTH") ? "AUTH" : line);
+				switch (verb) {
+					case "EHLO" -> say(out, script.user == null ? "250 fake.ondolith.test"
+							: "250-fake.ondolith.test\r\n250 AUTH PLAIN LOGIN");
+					case "HELO", "NOOP" -> say(out, "250 Ok");
+					case "AUTH" -> say(out, auth(line, in, out) ? "235 2.7.0 Authentication successful"
+							: "535 5.7.8 Authentication failed");
+					case "MAIL" -> {
+						rcpts.clear();
+						say(out, script.replies.getOrDefault("MAIL", "250 2.1.0 Ok"));
+					}
+					case "RCPT" -> {
+						String r = script.replies.getOrDefault("RCPT", "250 2.1.5 Ok");
+						if (r.startsWith("2")) {
+							rcpts.add(line.substring(line.indexOf('<') + 1, line.lastIndexOf('>')));
+						}
+						say(out, r);
+					}
+					case "DATA" -> {
+						say(out, script.replies.getOrDefault("DATA", "354 End data with <CR><LF>.<CR><LF>"));
+						byte[] raw = readData(in);
+						String r = script.replies.getOrDefault(".", "250 2.0.0 Ok: queued");
+						if (r.startsWith("2")) {
+							synchronized (inbox) {
+								inbox.add(new Received(List.copyOf(rcpts), raw));
+								inbox.notifyAll();
+							}
+						}
+						say(out, r);
+					}
+					case "RSET" -> {
+						rcpts.clear();
+						say(out, "250 Ok");
+					}
+					case "QUIT" -> {
+						say(out, "221 Bye");
+						return;
+					}
+					default -> say(out, "502 5.5.2 Error: command not recognized");
+				}
+			}
+		}
+		catch (IOException | RuntimeException e) {
+			// 삼킨다 — 출력하지 않는다
+		}
+		finally {
+			open.remove(s);
+		}
+	}
+
+	/** PLAIN(첫 응답 포함·미포함)과 LOGIN. 이어지는 base64 줄은 명령으로 기록하지 않는다. */
+	private boolean auth(String line, InputStream in, OutputStream out) throws IOException {
+		String[] p = line.split(" ");
+		String mech = p.length > 1 ? p[1].toUpperCase(Locale.ROOT) : "";
+		String user;
+		String pass;
+		if (mech.equals("PLAIN")) {
+			String initial = p.length > 2 ? p[2] : null;
+			if (initial == null) {
+				say(out, "334 ");
+				initial = readLine(in);
+			}
+			String[] parts = decode(initial).split("\0", -1);
+			if (parts.length != 3) {
+				return false;
+			}
+			user = parts[1];
+			pass = parts[2];
+		}
+		else if (mech.equals("LOGIN")) {
+			say(out, "334 VXNlcm5hbWU6");
+			user = decode(readLine(in));
+			say(out, "334 UGFzc3dvcmQ6");
+			pass = decode(readLine(in));
+		}
+		else {
+			return false;
+		}
+		return script.user != null && script.user.equals(user) && script.pass.equals(pass);
+	}
+
+	private static String decode(String b64) {
+		return b64 == null ? "" : new String(Base64.getDecoder().decode(b64.trim()), StandardCharsets.UTF_8);
+	}
+
+	/** 점 하나 줄까지. 점 채우기를 푼다. */
+	private static byte[] readData(InputStream in) throws IOException {
+		ByteArrayOutputStream raw = new ByteArrayOutputStream();
+		String line;
+		while ((line = readLine(in)) != null && !line.equals(".")) {
+			raw.writeBytes((line.startsWith(".") ? line.substring(1) : line).getBytes(StandardCharsets.ISO_8859_1));
+			raw.writeBytes(new byte[] { '\r', '\n' });
+		}
+		return raw.toByteArray();
+	}
+
+	/** LF 까지 한 줄(끝 CR 을 뗀다). 바이트를 그대로 두려고 ISO-8859-1 로 읽는다. 끝이면 null. */
+	private static String readLine(InputStream in) throws IOException {
+		ByteArrayOutputStream b = new ByteArrayOutputStream();
+		int c;
+		while ((c = in.read()) != -1 && c != '\n') {
+			b.write(c);
+		}
+		if (c == -1 && b.size() == 0) {
+			return null;
+		}
+		String s = b.toString(StandardCharsets.ISO_8859_1);
+		return s.endsWith("\r") ? s.substring(0, s.length() - 1) : s;
+	}
+
+	private static void say(OutputStream out, String line) throws IOException {
+		out.write((line + "\r\n").getBytes(StandardCharsets.ISO_8859_1));
+		out.flush();
+	}
+
+	private static void quietly(AutoCloseable c) {
+		try {
+			c.close();
+		}
+		catch (Exception ignored) {
+			// 닫기 실패는 시험 결과와 무관하다
+		}
+	}
+}
