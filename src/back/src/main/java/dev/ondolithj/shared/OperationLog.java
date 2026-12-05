@@ -22,7 +22,7 @@ public class OperationLog {
 	public enum Action {
 		AUTH_LOGIN("auth.login", "user"), AUTH_PASSWORD_CHANGE("auth.password_change", "user"),
 		SETTINGS_UPDATE("settings.update", "settings"),
-		USER_CREATE("user.create", "user"), USER_DEACTIVATE("user.deactivate", "user"), USER_ACTIVATE("user.activate", "user"), USER_DENIED("user.denied", "user"),
+		USER_CREATE("user.create", "user"), USER_DEACTIVATE("user.deactivate", "user"), USER_ACTIVATE("user.activate", "user"), USER_UPDATE("user.update", "user"), USER_DENIED("user.denied", "user"),
 		USER_GRANT_ROLE("user.grant_role", "user"), USER_REVOKE_ROLE("user.revoke_role", "user"),
 		ROLE_GRANT_PERMISSION("role.grant_permission", "role"), ROLE_REVOKE_PERMISSION("role.revoke_permission", "role"),
 		ROLE_DENIED("role.denied", "role"),

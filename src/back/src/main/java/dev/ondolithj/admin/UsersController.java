@@ -94,6 +94,10 @@ class UsersController {
 		}
 	}
 
+	/** 이름이 MeController.DisplayNameInput 과 달라야 OpenAPI 스키마가 하나로 합쳐지지 않는다. */
+	record UserDisplayNameInput(String displayName) {
+	}
+
 	record Created(UUID id) {
 	}
 
@@ -278,6 +282,28 @@ class UsersController {
 			throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
 		}
 		operationLog.record(actor, Action.USER_ACTIVATE, id.toString(), "", ClientIp.of(request));
+		return ResponseEntity.noContent().build();
+	}
+
+	@AdminPermission(Permission.USER_UPDATE)
+	@PostMapping("/api/admin/users/{id}/display-name")
+	@ApiResponse(responseCode = "204", description = "고침(같은 값이어도). 재인증 대상이 아니다. 자기 계정·비활성 계정도 된다", content = @Content)
+	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "user.update 권한 없음·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "없는 사용자·UUID 가 아닌 경로", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "표시 이름 오류(1~100자). errors.display_name", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<Void> displayName(@PathVariable UUID id, @RequestBody UserDisplayNameInput in,
+			@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
+		SiteName.error(in.displayName(), SiteName.DISPLAY_NAME_MAX)
+			.ifPresent(m -> { throw new FieldErrors(Map.of("display_name", m)); });
+		int n = jdbc.sql("UPDATE users SET display_name = ?, updated_at = now() WHERE id = ?")
+			.params(SiteName.strip(in.displayName()), id).update();
+		if (n == 0) {
+			throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
+		}
+		operationLog.record(actor, Action.USER_UPDATE, id.toString(), "display_name", ClientIp.of(request));
 		return ResponseEntity.noContent().build();
 	}
 
