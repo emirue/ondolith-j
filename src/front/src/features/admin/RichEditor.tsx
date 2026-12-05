@@ -330,3 +330,17 @@ export function RichEditor({ editor, label, labelId, error, errorId, canUpload =
     </div>
   );
 }
+
+/**
+ * 편집기를 만들어 그리고 부모에게 알린다 — 부모(PageEditPage)가 이 파일을 정적으로 불러오지 않아도 되게(둘째 코드 분할 경계, 1-D3 스펙 7절).
+ * 올라가면 onEditor(editor), 내려가면 onEditor(null). 본문은 부모가 onEditor 로 받은 편집기에 싣는다.
+ */
+export function RichEditorField({ onChange, onEditor, ...props }: Omit<Parameters<typeof RichEditor>[0], "editor"> & { onChange: () => void; onEditor: (editor: Editor | null) => void }) {
+  const editor = useRichEditor("", onChange);
+  // useEditor 는 만든 편집기를 1ms 안에 올리지 못하면 부수고 새로 만든다 — 효과가 도는 때 첫 그림의 편집기가 이미 부서졌을 수 있다. 살아 있는 것만 알린다
+  useEffect(() => {
+    onEditor(editor && !editor.isDestroyed ? editor : null);
+    return () => onEditor(null);
+  }, [editor, onEditor]);
+  return <RichEditor editor={editor} {...props} />;
+}

@@ -450,7 +450,7 @@ class RolesApiTest {
 				"menu.manage", "theme.view", "theme.activate");
 		List<String> editorPerms = new ArrayList<>();
 		roleIn(list, "editor").get("permissions").forEach(p -> editorPerms.add(p.get("key").asString()));
-		assertThat(editorPerms).doesNotContain("theme.view", "theme.activate");
+		assertThat(editorPerms).doesNotContain("theme.view", "theme.activate", "theme.upload");
 		JsonNode anonymous = roleIn(list, "anonymous");
 		assertThat(anonymous.get("is_superuser").asBoolean()).isFalse();
 		assertThat(anonymous.get("is_assignable").asBoolean()).isFalse();

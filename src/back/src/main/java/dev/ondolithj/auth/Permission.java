@@ -60,7 +60,10 @@ public enum Permission {
 	THEME_VIEW("theme.view", false),
 
 	/** 활성 테마 교체(A-202). */
-	THEME_ACTIVATE("theme.activate", false);
+	THEME_ACTIVATE("theme.activate", false),
+
+	/** 테마 올리기·지우기(A-203). 어떤 내장 역할에도 없다 — admin(superuser)만 갖는다. */
+	THEME_UPLOAD("theme.upload", false);
 
 	private final String key;
 

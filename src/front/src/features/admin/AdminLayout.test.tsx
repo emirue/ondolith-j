@@ -97,6 +97,26 @@ describe("관리자 셸 메뉴", () => {
     expect(within(after).queryByRole("link", { name: "메뉴" })).toBeNull();
   });
 
+  it("can['theme.view'] 가 true 일 때만 메뉴에 「테마」, 자리는 「메뉴」 바로 뒤", async () => {
+    renderLayout({ "page.view": true, "menu.manage": true, "theme.view": true });
+    const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    expect(await within(nav).findByRole("link", { name: "테마" })).toHaveAttribute("href", "/admin/themes");
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["페이지", "메뉴", "테마"]);
+    cleanup();
+    vi.unstubAllGlobals();
+    renderLayout({ "page.view": true, "menu.manage": true, "theme.view": false });
+    const after = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    await within(after).findByRole("link", { name: "메뉴" });
+    expect(within(after).queryByRole("link", { name: "테마" })).toBeNull();
+  });
+
+  it("권한이 모두 true 면 메뉴는 여덟", async () => {
+    renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "page.view": true, "menu.manage": true, "theme.view": true });
+    const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    await within(nav).findByRole("link", { name: "테마" });
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "작업 로그", "시스템 정보", "사용자", "역할", "페이지", "메뉴", "테마"]);
+  });
+
   it("메뉴 아닌 항목(새 사용자·사용자 상세)은 can 이 모두 true 여도 메뉴에 없다", async () => {
     renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "user.create": true, "user.update": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });

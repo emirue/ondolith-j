@@ -462,14 +462,23 @@ applyTheme(root: HTMLElement, t: SiteTheme | undefined): () => void   // 되돌�
 6. Playwright 가 `opacity: 0` 요소를 「보임」으로 보는지(6.4 의 시험 문장 전제) — 시험 안에서 계산 `opacity` 로 직접 단언한다.
    - **확인(Task 8, `e2e/theme.spec.ts`)**: `isVisible(h1)` 이 표지 동안 `true`(opacity 0 을 보임으로 본다). 시험은 계산 `opacity === "0"`·`toBeAttached`·`toHaveText` 로 단언한다.
 7. 1-B2 재인증 부품의 재사용 인터페이스(코드 읽기). `ReauthTargetsTest` 두 표 갱신.
+   - **확인(Task 19)**: 새 부품 없이 `useSave` + `ConfirmButton` 재사용. `ReauthTargetsTest` `TARGETS` 에 `POST /api/admin/themes`, `NOT_TARGETS` 에 활성·삭제.
 8. `MigrationTest`·`RolesApiTest`·`MeTest`·`SystemApiTest`·`ReauthTargetsTest`·`OpenApiFileTest`·`AdminLayout.test`·`App.test`·E2E `admin.spec`·`users.spec` 의 숫자(권한 수·관리자 메뉴 수 일곱 → 여덟)가 이 PR 들에서 바뀐다 — 계획이 세지 않은 시험이 더 있을 수 있다(전체 시험에서 발견, 1-C4 전례).
+   - **확인(Task 2·10·17·18)**: 계획이 센 열둘이 모두 바뀌었고(권한 16→18→19, 버전 목록 1~10, 메뉴 일곱→여덟) 계획 밖에서 `PagesApiTest`·`PageEditPage.test`·`PageView.test`·`PublicShell.test`·`SiteMenu.test`·`html-sinks.test.sh` 가 늘었다. 결정 문서 「스펙 17절 1~15 — 결과」.
 9. `/api/site` 의 OpenAPI 스키마가 `theme.colors` 를 `nullable` 객체로 내는지(1-C4 의 `MenuNode.url` 전례). 생성 타입이 모든 칸 optional 이면 프런트가 없는 칸을 기본으로 읽는다.
+   - **확인(Task 4)**: `oneOf` 후처리로 생성 타입이 `Colors | null`. 프런트는 없는 칸을 기본으로 읽는다.
 10. `GET /api/admin/themes` 가 `state` 계산에 정의를 읽는 비용(≤ 21 행 × ≤ 4 kB).
+   - **확인(Task 5)**: 정의를 한 질의로 읽는다. 비용은 **재지 않았다**(상한 계산뿐).
 11. 판은 시작 전 `package.json`·`pom.xml` 과 같은지(새 의존성이 없는지).
+   - **확인(Task 22)**: `git diff 61b231d..HEAD -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 이 비어 있다.
 12. Linux(CI) 실행은 지금 알 수 없다 — PR CI 가 첫 실행이다(1-C4 와 같다).
+   - **결과**: 1-D1 #13·1-D2 #14 는 CI 네 작업 통과. 1-D3 는 PR CI 가 첫 실행이다(지금 미실행).
 13. **내장 테마의 색은 oklch 라** Chromium 의 `getComputedStyle(...).backgroundColor` 가 `rgb()` 가 아니라 `oklch(…)` 문자열을 돌려줄 가능성이 크다(추정). 「`dark` 면 배경이 어둡다」 단언과 독립 대비 함수는 캔버스 2D(`fillStyle` 에 넣고 `getImageData` 로 sRGB 를 읽음)로 변환한 값을 쓴다. 되는지는 Task 8 에서 먼저 본다.
+   - **확인(Task 8)**: 캔버스 2D 로 sRGB 로 바꿔 쓴다(`theme.spec`).
 14. 마이그레이션 번호: 1-E 가 병행하면 V8·V9·V10 이 겹칠 수 있다 — 각 PR 시작에 `ls …/db/migration` 의 마지막 번호를 보고 이미 쓰였으면 번호를 다시 매긴다(스펙의 번호는 현재 main 기준).
+   - **확인**: V8(1-D1)·V9(1-D2)·V10(1-D3) 그대로, 번호가 겹치지 않았다.
 15. 기존 `e2e/stack.ts` 의 `offline()` 모의 `/api/site` 에는 `theme` 칸이 없다 — 프런트는 없는 `theme` 을 기본으로 읽어야 한다(`applyTheme(root, undefined)`, 시험으로 고정).
+   - **확인(Task 6·7)**: `applyTheme.test` 「theme_가_undefined_이면_기본」, `PublicShell.test` 「theme_칸이_없는_응답도_기본으로_그린다」.
 
 ## 18. 측정
 

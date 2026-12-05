@@ -71,7 +71,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
 	}
 
 	@Test
@@ -139,8 +139,8 @@ class MigrationTest {
 		f.migrate();
 		List<String> pagePerms = List.of("page.view", "page.create", "page.update", "page.delete", "page.publish");
 		assertThat(rows("SELECT key FROM permissions WHERE key LIKE 'page.%'")).containsExactlyInAnyOrderElementsOf(pagePerms);
-		// V7 의 menu.manage, V8 의 theme.view·theme.activate 까지 18
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("18");
+		// V7 의 menu.manage, V8 의 theme.view·theme.activate, V10 의 theme.upload 까지 19
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("19");
 		for (String role : List.of("editor", "operator")) {
 			assertThat(rows(permsOf(role) + " AND p.key LIKE 'page.%'")).as(role).containsExactlyInAnyOrderElementsOf(pagePerms);
 		}
@@ -209,7 +209,7 @@ class MigrationTest {
 
 		assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
 				+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = 'menu.manage'")).containsExactly("operator");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("18");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("19");
 	}
 
 	/** 1-D 스펙 4절: definition 은 객체·4096 B 이하, 키는 소문자 형식. 선언의 의미는 DB 가 아니라 ThemeSpec 이 검사한다. */
@@ -237,7 +237,40 @@ class MigrationTest {
 			assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
 					+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = '" + perm + "'")).as(perm).containsExactly("operator");
 		}
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("18");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("19");
+	}
+
+	/** 1-D 스펙 4절: theme.upload 는 어떤 내장 역할에도 없다(admin 은 superuser 라 행이 없다). 내장 키는 표에 둘 수 없다(M-2). */
+	@Test
+	void V10_이_theme_upload_를_심고_어떤_역할에도_주지_않고_내장_키를_막는다() throws SQLException {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		assertThat(rows("SELECT key FROM permissions WHERE key = 'theme.upload'")).containsExactly("theme.upload");
+		assertThat(rows("SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
+				+ "WHERE p.key = 'theme.upload'")).containsExactly("0");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("19");
+		for (String key : List.of("default", "dark")) {
+			assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES (?, '{}'::jsonb)", key)).as(key)
+				.isInstanceOf(SQLException.class);
+		}
+		exec("INSERT INTO themes (key, definition) VALUES ('darkish', '{}'::jsonb)");
+		assertThat(rows("SELECT count(*) FROM themes")).containsExactly("1");
+	}
+
+	/** 직접 DB 를 고쳐 이미 내장 키 행이 든 설치(M-2)에서도 V10 이 멈추지 않는다 — 기존 행은 두고 새 행만 막는다. */
+	@Test
+	void V10_은_내장_키_행이_이미_있는_DB_도_올라가고_새_내장_키_행만_막는다() throws SQLException {
+		Flyway to9 = Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword())
+			.locations("classpath:db/migration").target("9").cleanDisabled(false).load();
+		to9.clean();
+		to9.migrate();
+		exec("INSERT INTO themes (key, definition) VALUES ('dark', '{}'::jsonb)");
+		flyway("classpath:db/migration").migrate();
+		assertThat(rows("SELECT key FROM themes")).containsExactly("dark");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("10");
+		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('default', '{}'::jsonb)"))
+			.isInstanceOf(SQLException.class);
 	}
 
 	/** 1-D 스펙 4절: 열 형식만 CHECK 한다(열거는 코드). 기존 행은 default. */

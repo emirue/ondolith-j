@@ -27,6 +27,10 @@ public class Themes {
 	public static final Resolved DARK = new Resolved("dark", "dark", null, "sans", "normal", "medium",
 			new Layout("bar", "inline"));
 
+	private static final String DEFAULT_NAME = "기본";
+
+	private static final String DARK_NAME = "어두운 테마";
+
 	/** 코드 상수라 `themes` 표에 이 키의 행을 두지 않는다(업로드가 409 로 막는다). */
 	public static final Set<String> BUILTIN_KEYS = Set.of("default", "dark");
 
@@ -42,6 +46,10 @@ public class Themes {
 	public static final String INVALID = "invalid";
 
 	public static final String REQUIRES = "requires";
+
+	/** 상세 하나. 선언이 깨졌으면 theme 이 null(이름은 키, 값은 믿지 않는다). requires 는 theme 을 준다 — 미리보기가 쓴다. */
+	public record Detail(String key, String name, String state, Resolved theme) {
+	}
 
 	/** 관리 목록의 한 행. 깨진 선언의 이름·저자·버전은 믿지 않으므로 이름은 키, 나머지는 null 이다. */
 	public record ThemeRow(String key, String name, String author, String version, boolean builtin, String state) {
@@ -86,8 +94,8 @@ public class Themes {
 	/** 내장 둘 먼저, 사용자 정의는 키 순. 질의 하나(정의를 같이 읽어 state 를 계산한다). */
 	public List<ThemeRow> list() {
 		List<ThemeRow> rows = new ArrayList<>();
-		rows.add(new ThemeRow(DEFAULT.key(), "기본", null, null, true, OK));
-		rows.add(new ThemeRow(DARK.key(), "어두운 테마", null, null, true, OK));
+		rows.add(new ThemeRow(DEFAULT.key(), DEFAULT_NAME, null, null, true, OK));
+		rows.add(new ThemeRow(DARK.key(), DARK_NAME, null, null, true, OK));
 		jdbc.sql("SELECT key, definition::text FROM themes ORDER BY key").query(rs -> {
 			String key = rs.getString(1);
 			Checked c = check(key, rs.getString(2));
@@ -96,6 +104,21 @@ public class Themes {
 					: new ThemeRow(key, d.name(), d.author(), d.version(), false, c.state()));
 		});
 		return rows;
+	}
+
+	/** 키 하나의 상세. 내장이면 질의가 없고, 행이 없으면 빈 값. */
+	public Optional<Detail> detail(String key) {
+		if (key.equals(DEFAULT.key())) {
+			return Optional.of(new Detail(key, DEFAULT_NAME, OK, DEFAULT));
+		}
+		if (key.equals(DARK.key())) {
+			return Optional.of(new Detail(key, DARK_NAME, OK, DARK));
+		}
+		return definition(key).map(def -> {
+			Checked c = check(key, def);
+			ThemeSpec.Declaration d = c.declaration();
+			return d == null ? new Detail(key, key, c.state(), null) : new Detail(key, d.name(), c.state(), d.resolved());
+		});
 	}
 
 	/** 개발 빌드는 requires 를 비교하지 않는다(A-202 가 경고한다). */

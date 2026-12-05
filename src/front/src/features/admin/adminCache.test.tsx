@@ -10,6 +10,7 @@ import { PageEditPage } from "./PageEditPage";
 import { PagesPage } from "./PagesPage";
 import { RolesPage } from "./RolesPage";
 import { SystemPage } from "./SystemPage";
+import { ThemesPage } from "./ThemesPage";
 import { UserDetailPage } from "./UserDetailPage";
 import { UsersPage } from "./UsersPage";
 
@@ -40,6 +41,7 @@ it("관리자 화면의 쿼리는 모두 admin 키 아래에 있어 로그아웃
     }
     // 바꾸는 단추(useSave)까지 그리게 can 을 모두 준다
     if (path === "/api/me") return json(200, { can: { "user.update": true, "role.assign": true, "role.manage": true } });
+    if (path === "/api/admin/themes") return json(200, { items: [], active_key: "default", effective_key: "default", dev_build: false });
     return json(200, { items: [], page: 1, page_size: 100, total: 0 });
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -48,7 +50,7 @@ it("관리자 화면의 쿼리는 모두 admin 키 아래에 있어 로그아웃
       <MemoryRouter initialEntries={[`/admin/users/${ID}`]}>
         <NoticeProvider>
           <Routes>
-            <Route path="/admin/users/:id" element={<><OplogPage /><SystemPage /><UsersPage /><UserDetailPage /><RolesPage /><PagesPage /><PageEditPage /><MenusPage /></>} />
+            <Route path="/admin/users/:id" element={<><OplogPage /><SystemPage /><UsersPage /><UserDetailPage /><RolesPage /><PagesPage /><PageEditPage /><MenusPage /><ThemesPage /></>} />
           </Routes>
         </NoticeProvider>
       </MemoryRouter>
@@ -63,11 +65,13 @@ it("관리자 화면의 쿼리는 모두 admin 키 아래에 있어 로그아웃
   await screen.findAllByRole("button", { name: "빼기" });
   await screen.findByText("상세 본문");
   await screen.findByRole("heading", { name: "메뉴" });
+  await screen.findByRole("table", { name: "테마 목록" });
   const keys = client.getQueryCache().findAll().map((q) => q.queryKey);
   expect(keys.filter((k) => k[0] === "admin").length).toBeGreaterThanOrEqual(8);
   expect(keys).toContainEqual(["admin", "pages", 1]);
   expect(keys).toContainEqual(["admin", "page", ID]);
   expect(keys).toContainEqual(["admin", "menus"]);
+  expect(keys).toContainEqual(["admin", "themes"]);
   // 사용자 목록은 can 을 읽으려고 /api/me 를 쓴다 — ["me"] 는 관리자 데이터가 아니고, 로그인·로그아웃이 ["admin"] 과 함께 지운다
   expect(keys.filter((k) => k[0] !== "admin")).toEqual([["me"]]);
   client.removeQueries({ queryKey: ["admin"] });
