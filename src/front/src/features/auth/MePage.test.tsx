@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -151,5 +152,40 @@ describe("/me 화면", () => {
     renderMe(() => json(500, {}));
     await nameInput();
     expect(screen.getByRole("link", { name: "비밀번호 변경" })).toHaveAttribute("href", "/me/password");
+  });
+
+  describe("다시 읽은 me 를 따라간다", () => {
+    let client: QueryClient;
+    function Grab() {
+      client = useQueryClient();
+      return null;
+    }
+    /** 첫 /api/me 는 회원, 다시 읽기부터는 「다른 기기에서 바꾼 이름」 */
+    function renderReread() {
+      let reads = 0;
+      mockApi((req) => {
+        if (!isMe(req)) return json(500, {});
+        reads += 1;
+        return json(200, { user: { email: "member@ondolith.test", display_name: reads === 1 ? "회원" : "바뀐 이름" }, can: {} });
+      });
+      renderWithQuery(<><Grab /><Routes><Route path="/me" element={<MePage />} /></Routes></>, "/me", { notice: true });
+    }
+    const reread = () => act(() => client.invalidateQueries({ queryKey: ["me"] }));
+
+    it("다시_읽은_표시_이름이_칸_값이_된다", async () => {
+      renderReread();
+      expect(await nameInput()).toHaveValue("회원");
+      await reread();
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "표시 이름" })).toHaveValue("바뀐 이름"));
+    });
+
+    it("입력_중이면_다시_읽은_값이_입력을_덮어쓰지_않는다", async () => {
+      renderReread();
+      const input = await nameInput();
+      await userEvent.setup().type(input, "추가");
+      await reread();
+      await waitFor(() => expect(client.getQueryState(["me"])?.dataUpdateCount).toBe(2));
+      expect(screen.getByRole("textbox", { name: "표시 이름" })).toHaveValue("회원추가");
+    });
   });
 });

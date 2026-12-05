@@ -16,7 +16,7 @@ const meSchema = z.object({ display_name: nameSchema(DISPLAY_NAME_MAX) });
 
 type MeValues = z.infer<typeof meSchema>;
 
-/** /me — 내 정보(P-107). 로그인 전은 /api/me 의 user 가 null 이다(익명에도 200). 막는 것은 서버다. */
+/** /me — 내 정보(P-108). 로그인 전은 /api/me 의 user 가 null 이다(익명에도 200). 막는 것은 서버다. */
 export function MePage() {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   const me = useMe();
@@ -26,7 +26,7 @@ export function MePage() {
       <h1 ref={heading} tabIndex={-1} className="mb-4 text-2xl font-semibold outline-none">내 정보</h1>
       {me.isError && <p role="alert">내 정보를 불러오지 못했습니다</p>}
       {me.data && !user && <Navigate to="/login?next=%2Fme" replace />}
-      {/* 현재 값이 온 뒤에 폼을 그린다(defaultValues 는 첫 그리기 값만 쓴다) */}
+      {/* 현재 값이 온 뒤에 폼을 그린다. 다시 읽은 값은 values 가 따라가고, 입력 중인 칸은 덮지 않는다 */}
       {user && <MeForm email={user.email ?? ""} displayName={user.display_name ?? ""} />}
     </main>
   );
@@ -34,7 +34,11 @@ export function MePage() {
 
 function MeForm({ email, displayName }: { email: string; displayName: string }) {
   const queries = useQueryClient();
-  const form = useForm<MeValues>({ resolver: zodResolver(meSchema), defaultValues: { display_name: displayName } });
+  const form = useForm<MeValues>({
+    resolver: zodResolver(meSchema),
+    values: { display_name: displayName },
+    resetOptions: { keepDirtyValues: true },
+  });
   const save = useSave({
     send: (body: MeValues) => api.POST("/api/me/display-name", { body }),
     success: "표시 이름을 저장했습니다",

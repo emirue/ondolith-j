@@ -99,12 +99,17 @@ export function UserDetailPage() {
 
 /** A-402 표시 이름 수정. 확인·재인증 없음. 알림은 초점을 옮기지 않는다(관리 화면). 처음 값이 온 뒤 그리므로 defaultValues 가 현재 값이다. */
 function DisplayNameForm({ id, value, done }: { id: string; value: string; done: Done }) {
+  const queries = useQueryClient();
   const form = useForm<NameValues>({ resolver: zodResolver(nameFormSchema), defaultValues: { display_name: value } });
   const save = useSave({
     send: (body: NameValues) => api.POST("/api/admin/users/{id}/display-name", { params: { path: { id } }, body }),
     success: "표시 이름을 저장했습니다",
     offline: "서버에 연결하지 못했습니다",
-    onSuccess: () => done(false),
+    onSuccess: () => {
+      done(false);
+      // 본인 이름이면 머리글·/me 의 캐시가 낡는다 — /api/me 에 id 가 없어 본인 판정 대신 늘 다시 읽는다(GET 한 번)
+      queries.invalidateQueries({ queryKey: ["me"] });
+    },
     focus: (field) => form.setFocus(field as keyof NameValues),
   });
   const error = form.formState.errors.display_name?.message ?? save.fieldErrors.display_name;

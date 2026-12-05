@@ -108,6 +108,17 @@ describe("사용자 상세", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
+  it("표시_이름을_저장하면_me_도_다시_읽는다", async () => {
+    const { f } = renderDetail();
+    const meReads = () => f.mock.calls.filter(([r]) => new URL(r.url).pathname === "/api/me").length;
+    const input = await screen.findByRole("textbox", { name: "표시 이름" });
+    await waitFor(() => expect(meReads()).toBe(1));
+    await userEvent.setup().clear(input);
+    await userEvent.setup().type(input, "새 이름");
+    fireEvent.click(screen.getByRole("button", { name: "표시 이름 저장" }));
+    await waitFor(() => expect(meReads()).toBe(2));
+  });
+
   it("can_user_update_가_false_면_표시_이름_폼이_없다", async () => {
     renderDetail({ can: { "role.assign": true } });
     await screen.findByText("target@ondolith.test");
