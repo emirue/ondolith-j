@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { REAUTH_TYPE } from "@/shared/api/useSave";
@@ -77,6 +77,15 @@ describe("ThemesPage", () => {
     expect(cells(await rowOf("깨진"))[5]).toBe("깨짐");
     expect(cells(await rowOf("새"))[5]).toBe("코어 버전 필요");
     expect(cells(await rowOf("어둡게"))[5]).toBe("—");
+  });
+
+  it("활성_키가_깨져_대체됐으면_대체된_행에_켜기가_있고_활성_행에는_삭제가_없다", async () => {
+    renderThemes({ items: [...BASE, row("x", { name: "깨진활성", state: "invalid" })], active: "x", effective: "default" });
+    const def = await rowOf("기본");
+    expect(def.getByRole("button", { name: "켜기" })).toBeInTheDocument();
+    const x = await rowOf("깨진활성");
+    expect(x.queryByRole("button", { name: "삭제" })).toBeNull();
+    expect(x.queryByRole("button", { name: "켜기" })).toBeNull();
   });
 
   it("개발_빌드면_requires_를_비교하지_않는다는_경고_한_줄", async () => {
@@ -266,6 +275,51 @@ describe("ThemesPage", () => {
       expect(document.querySelector("img")).toBeNull();
     });
 
+    it("상세_요청이_거절되면_500_과_같은_고정_문구", async () => {
+      renderThemes({ detail: () => Promise.reject(new TypeError("network down")) });
+      await userEvent.setup().click((await rowOf("기본")).getByRole("button", { name: "미리보기" }));
+      expect(await screen.findByText("미리보기를 불러오지 못했습니다")).toBeInTheDocument();
+    });
+
+    /** key 별로 붙잡는 상세. 풀면 그 키의 폰트로 답한다 */
+    const gated = () => {
+      const gates: Record<string, () => void> = {};
+      const detail = (key: string) =>
+        new Promise<Response>((resolve) => {
+          const answer = () => resolve(json(200, { key, name: key, state: "ok", theme: { ...PREVIEW_THEME, key, font: key === "dark" ? "mono" : "serif" } }));
+          if (key === "default") gates[key] = answer;
+          else answer();
+        });
+      return { gates, detail };
+    };
+
+    it("늦게_온_앞_행의_응답은_뒤에_누른_행의_상자를_덮지_않는다", async () => {
+      const { gates, detail } = gated();
+      renderThemes({ detail });
+      const user = userEvent.setup();
+      await user.click((await rowOf("기본")).getByRole("button", { name: "미리보기" }));
+      await user.click((await rowOf("어둡게")).getByRole("button", { name: "미리보기" }));
+      expect(await box()).toHaveAttribute("data-font", "mono");
+      await waitFor(() => expect(gates.default).toBeDefined());
+      await act(async () => gates.default!());
+      expect(await box()).toHaveAttribute("data-font", "mono");
+      expect(screen.getByRole("heading", { name: "미리보기: 어둡게" })).toBeInTheDocument();
+    });
+
+    it("늦게_온_행의_응답은_그_사이_누른_선언_미리보기를_덮지_않는다", async () => {
+      const { gates, detail } = gated();
+      renderThemes({ detail });
+      const user = userEvent.setup();
+      await user.click((await rowOf("기본")).getByRole("button", { name: "미리보기" }));
+      await user.upload(await screen.findByLabelText("선언 파일(.json)"), new File([JSON.stringify({ name: "내 테마", font: "mono" })], "m.json", { type: "application/json" }));
+      await user.click(await screen.findByRole("button", { name: "선언 미리보기" }));
+      expect(await box()).toHaveAttribute("data-font", "mono");
+      await waitFor(() => expect(gates.default).toBeDefined());
+      await act(async () => gates.default!());
+      expect(await box()).toHaveAttribute("data-font", "mono");
+      expect(screen.getByRole("heading", { name: "미리보기: 내 테마" })).toBeInTheDocument();
+    });
+
     it("theme_view_만_있어도_미리보기가_된다", async () => {
       renderThemes({ can: { "theme.view": true } });
       await userEvent.setup().click((await rowOf("기본")).getByRole("button", { name: "미리보기" }));
@@ -380,6 +434,29 @@ describe("ThemesPage", () => {
       await pick(user, declFile());
       await user.click(await send());
       expect(await screen.findByRole("alert")).toHaveTextContent("사용 중인 테마는 덮어쓸 수 없습니다. 다른 테마를 켠 뒤 올리세요");
+    });
+
+    it("새_파일을_고르면_앞_업로드의_실패_알림이_지워진다", async () => {
+      renderThemes({ post: () => problem(409, { detail: "사용 중인 테마는 덮어쓸 수 없습니다" }) });
+      const user = userEvent.setup();
+      await pick(user, declFile());
+      await user.click(await send());
+      expect(await screen.findByRole("alert")).toHaveTextContent("사용 중인 테마는 덮어쓸 수 없습니다");
+      await pick(user, declFile(JSON.stringify({ ...DECL, key: "other" }), "other.json"));
+      await send();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("새_파일을_고르면_앞_422_목록이_지워진다", async () => {
+      renderThemes({ post: () => problem(422, { errors: { "colors.primary": "색 형식이 맞지 않습니다" } }) });
+      const user = userEvent.setup();
+      await pick(user, declFile());
+      await user.click(await send());
+      await screen.findByRole("list", { name: "선언 오류" });
+      await pick(user, declFile(JSON.stringify({ ...DECL, key: "other" }), "other.json"));
+      await send();
+      expect(screen.queryByRole("list", { name: "선언 오류" })).toBeNull();
+      expect(screen.queryByText("선언에 다음 오류가 있습니다")).toBeNull();
     });
 
     it("재인증이_필요하면_비밀번호를_물어_통과하면_같은_본문을_다시_보낸다", async () => {

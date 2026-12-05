@@ -25,4 +25,14 @@ describe("RichEditorField", () => {
     rerender(field());
     expect(onEditor).toHaveBeenLastCalledWith(live);
   });
+
+  it("언마운트되면_부모에게_null_을_알린다", () => {
+    const live = { isDestroyed: false, setOptions: () => {} } as unknown as Editor;
+    const onEditor = vi.fn();
+    vi.mocked(useEditor).mockReturnValue(live);
+    const { unmount } = render(<MemoryRouter><RichEditorField onChange={() => {}} onEditor={onEditor} label="본문" labelId="l" /></MemoryRouter>);
+    expect(onEditor).toHaveBeenLastCalledWith(live);
+    unmount();
+    expect(onEditor).toHaveBeenLastCalledWith(null);
+  });
 });

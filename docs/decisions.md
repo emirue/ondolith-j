@@ -1695,11 +1695,13 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
 | 1-D1 끝 | 323.02 kB | 494.43 kB | (`AdminGate` 안) | 기록 없음(두 chunk 모두 500 kB 미만) | 공개 +1.37 kB |
 | 1-D2 끝 | 324.76 kB | 495.18 kB | (`AdminGate` 안) | 0줄(Task 15 전체 시험 기록) | `AdminGate` 문턱까지 4.82 kB |
 | `RichEditor` 분리 뒤(Task 16) | 기록 없음 | 77.20 kB | 418.82 kB(새 chunk) | 기록 없음(두 chunk 모두 500 kB 미만) | `AdminGate` 495.18 → 77.20. 편집기 chunk 는 418.82 kB 로 따로 생겼다 |
-| Task 18 뒤(`ThemesPage` 목록) | 336.04 kB | 80.13 kB | 418.82 kB | 기록 없음 | 공개 chunk 가 324.76 → 336.04(+11.28)로 뛰었다 — 원인 미확인(아래) |
+| Task 18 뒤(`ThemesPage` 목록) | 336.04 kB | 80.13 kB | 418.82 kB | 기록 없음 | 공개 chunk 가 324.76 → 336.04(+11.28)로 뛰었다 — 묶음 재분할(아래) |
 | Task 20 뒤(미리보기) | 336.15 kB | 84.54 kB | 418.82 kB | 0줄(Task 20 Step 6 요구) | |
 | **최종 빌드(Task 22 Step 4)** | **336.15 kB**(`index-BI7bM2Qs.js`, gzip 109.57) | **84.54 kB**(gzip 24.71) | **418.82 kB**(gzip 133.07) | **0줄** | gzip·첫 화면 JS 합은 아래 |
 
-- 공개 chunk 가 Task 16~18 사이에 +11.28 kB 늘었다(Task 16·17 뒤의 값은 기록하지 않았다). Task 22 에서 1-D2 머지 커밋(`352a39c`)과 지금 트리를 같은 방법(`vite build --sourcemap`)으로 빌드해 공개 `index` 의 모듈을 견주었다: 새로 들어온 것은 **`zod/v4/core/core.js`·`util.js`(소스 약 41 kB)**·`useFocusOnMount.ts` 이고 `SiteMenu.tsx` 가 조금 늘었다(확인). 공개 `index` 의 문자열 수도 `Invalid input` 0 → 4, `jitless` 1 → 2 로 바뀌었다 — 1-C4 가 `/login` lazy·zod core 설정으로 공개 chunk 에서 뺀 zod classic 층이 다시 공개 묶음에 들어왔다는 뜻이다. 어느 Task 의 어느 import 가 끌어들였는지는 **확인하지 못했다**(`RichEditor` 를 떼며 공유 모듈의 배치가 바뀐 것으로 **추정**). 비로그인 방문자의 첫 화면 JS 는 `index` 336.15 + `modulepreload` 하는 `button-*.js` 51.94 = 388.09 kB 다(1-C4 때 약 384.8 kB). 최종 검토에 넘긴다.
+- 공개 chunk 가 Task 16~18 사이에 +11.28 kB 늘었다(Task 16·17 뒤의 값은 기록하지 않았다). Task 22 에서 1-D2 머지 커밋(`352a39c`)과 지금 트리를 같은 방법(`vite build --sourcemap`)으로 빌드해 공개 `index` 의 모듈을 견주었다: 새로 들어온 것은 `zod/v4/core/core.js`·`util.js`(소스 약 41 kB)·`useFocusOnMount.ts` 이고 `SiteMenu.tsx` 가 조금 늘었다(확인). 이 비교만으로는 「zod classic 층이 공개 묶음에 돌아왔다」고 읽었으나, **최종 검토가 바로잡았다**(아래 「최종 검토의 묶음 실측」). 비로그인 방문자의 첫 화면 JS 는 `index` 336.15 + `modulepreload` 하는 `button-*.js` 51.94 = 388.09 kB 다.
+- **최종 검토의 묶음 실측**(검토자 sourcemap 빌드 기준, 문서 값과 chunk 당 약 0.05 kB 차). main·`b114e4a`(Task 16)·HEAD 를 포함한 빌드 넷을 견준 결과: 공개 `index` 는 324.81 → 336.08 kB 로 늘었고, `index` 가 정적으로 불러오는 공유 chunk 는 `useFocusOnMount-*` 63.21 kB → `button-*` 51.98 kB 로 줄었다. **합은 388.02 → 388.06 kB**(HEAD 388.17 kB)로 거의 그대로다. 갈린 곳은 Task 16(`b114e4a`)이다 — `RichEditor` 동적 진입점이 생기며 Rollup 이 묶음을 다시 나눴다(왜 그렇게 나뉘는지는 **추정**). `zod/v4/core/core.js`·`util.js`·`useFocusOnMount.ts` 는 공유 chunk 에서 `index` 로 옮겨 갔을 뿐 **새 코드가 들어온 것이 아니다**. zod classic 층·`@hookform/resolvers` 는 여전히 lazy `schemas-*`(113.63 kB)에만 있다. 방문자 첫 화면 JS 합은 1-D2 끝 대비 약 +0.15 kB 다(「384.8 → 388.09」는 1-C4 기준선과의 비교였다).
+- **index + modulepreload 합**(검토자 sourcemap 빌드 기준, 문서 값과 chunk 당 약 0.05 kB 차): main 388.02 kB → Task 16 이후 388.06 kB(HEAD 388.17 kB).
 - `AdminGate` 는 이제 500 kB 문턱까지 415.46 kB 여유가 있다(1-D2 끝 4.82 kB). 편집기는 페이지 편집 화면에서만 내려받는다. `chunkSizeWarningLimit` 은 쓰지 않았다.
 
 ### D86 대조 — 1-D 범위(스펙 13절)
@@ -1782,7 +1784,7 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
 **고치지 않은 것**
 
 - 1-D1 최종 검토 Minor M-1·M-3·M-4·M-6·M-7·M-8·M-9 와 1-D2 최종 검토 Minor M-1~M-6·판단 보류(앞 두 절). M-2·M-5 만 이 PR 이 처리했다.
-- **공개 chunk +11.28 kB**(324.76 → 336.04 kB, 최종 336.15). 원인은 zod 코어 모듈(소스 약 41 kB)이 공개 `index` 로 들어온 것이고(1-D2 머지 커밋과 모듈 목록 비교, 확인) 1-C4 가 뺀 zod classic 층(`Invalid input` 0 → 4)이 돌아온 것으로 보인다. 어느 Task 가 끌어들였는지는 확인하지 못했다. 공개 첫 화면 JS 가 약 3 kB 늘었다(384.8 → 388.09 kB, gzip 은 공개 chunk 만 109.57 kB).
+- **공개 chunk +11.28 kB**(324.76 → 336.04 kB, 최종 336.15). 원인은 새 코드가 아니라 Rollup 의 묶음 재분할이다 — Task 16 이 `RichEditor` 동적 진입점을 만들며 zod 코어 모듈·`useFocusOnMount.ts` 가 공유 chunk 에서 `index` 로 옮겨 갔다(최종 검토의 sourcemap 빌드 넷으로 확인, 위 「최종 검토의 묶음 실측」). zod classic 층은 여전히 lazy `schemas-*` 에만 있다. 방문자 첫 화면 JS 합은 1-D2 끝 대비 약 +0.15 kB 다(최종 검토 기준 388.02 → 388.06 kB).
 - **완료 기준 16 의 `/admin/themes` 절반에는 자동 시험이 없다**(위 대조표). 공개 화면과 페이지 편집 화면만 `editor.spec` 이 덮는다. `ThemesPage` 가 편집기 chunk 를 불러오지 않는다는 것은 빌드 구조(`ThemesPage` 의 import 에 `RichEditor` 없음)로만 안다.
 - 완료 기준 1 의 「기본 테마에서 `<html>` 에 `style` 속성이 없다」는 단위 시험(`applyTheme.test`)만 단언하고 E2E 는 `dark` 클래스 없음만 본다.
 - 관리 목록의 `state` 계산 비용(≤ 21행 × ≤ 4 kB)은 재지 않았다(17절 10).
@@ -1860,3 +1862,23 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
 - 1-D2 PR 시점(E2E 53)과 비교: E2E +5(`themes.spec`). 이전 PR 의 전체 숫자는 위 1-C4 절(셸 269·백엔드 484·프런트 327·E2E 41)과 견줄 수 있다.
 - 진행 기록이 적은 `InstallApiTest` 의 간헐 불안정(407/no bytes, 단독 25 통과, 원인 미확인)은 이번 전체 시험에서 나타나지 않았다.
 - Linux(CI) 실행: **미실행**(1-D3 PR 의 CI 가 첫 실행). IME 사용자 수동 확인: **미실행 — 사용자 확인 요청**. 메모리 측정: **하지 않음**(Phase 1 끝난 뒤).
+
+### Phase 1-D3 최종 검토 — 미룬 Minor (2026-12-05, 독립 최종 검토)
+
+아래는 고치지 않았다(사용자 확인 대기).
+
+- M-1 짝 없는 서러게이트 이름이 `?` 로 저장된다(`SiteName` 공용 규칙).
+- M-2 양방향·영폭 문자(`‮`·`​`)가 이름·저자에 통과한다.
+- M-5 지운 테마·올린 뒤에도 미리보기 상자가 남는다.
+- M-7 E2E 가 미리보기 뒤 방문자 화면을 직접 보지 않는다(완료 기준 19 는 쓰기 요청 0건·관리 탭 `<html>` 로 추론한다).
+- M-8 V10 이전에 직접 넣은 내장 키 행은 API 로 지울 수 없다(404, SQL 로만).
+- M-9 깨진 활성 테마의 409 문구(「사용 중인 테마」)와 화면 문구(「선택됨」)가 다르다. 로그는 커밋 뒤 별도 문장이다(기존 `ponytail:`).
+- 완료 기준 16 의 `/admin/themes` 절반은 자동 시험이 없다.
+
+이번 패스에서 고친 것:
+
+- I-1 시험 보강: 활성 키가 깨져 대체됐을 때의 켜기·삭제 단추(`active_key` 와 `effective_key` 구분), 늦게 온 미리보기 응답이 뒤 행·선언 미리보기를 덮지 않음. 변이로 Red 확인.
+- I-2 묶음 크기 서술을 검토자 실측으로 바로잡았다(위 「최종 검토의 묶음 실측」).
+- M-3 새 선언 파일을 고르면 앞 업로드의 실패 알림·422 목록이 지워진다(`useSave` 에 `reset` 추가).
+- M-4 미리보기 요청이 네트워크 오류로 거절돼도 500 과 같은 고정 문구가 뜬다.
+- M-6 `RichEditorField` 언마운트 시 부모에 `null` 을 알림, 편집기 없는 동안 저장 단추 `aria-disabled` 를 시험으로 고정(변이 Red).

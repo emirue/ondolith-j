@@ -18,6 +18,8 @@ export type Save<V> = {
   reauthError: string | null;
   reauth(password: string): void;
   cancel(): void;
+  /** 앞 시도의 실패·오류 표시를 지운다(다른 입력을 고를 때) */
+  reset(): void;
 };
 
 type Problem = { type?: unknown; detail?: unknown; errors?: Record<string, string> } | null | undefined;
@@ -146,7 +148,12 @@ export function useSave<V, R = unknown>(o: {
     setReauthError(null);
   };
 
-  return { save, pending, fieldErrors, failure, done, reauthNeeded, reauthError, reauth, cancel };
+  const reset = () => {
+    setFailure(null);
+    setFieldErrors({});
+  };
+
+  return { save, pending, fieldErrors, failure, done, reauthNeeded, reauthError, reauth, cancel, reset };
 }
 
 /**

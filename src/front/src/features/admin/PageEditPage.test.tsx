@@ -107,6 +107,7 @@ describe("편집기 chunk 가 늦게 올 때 (1-D3 스펙 7절, 결정 15)", () 
     expect(screen.queryByRole("textbox", { name: "본문" })).toBeNull();
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
     const u = userEvent.setup();
+    expect(screen.getByRole("button", { name: "저장" })).toHaveAttribute("aria-disabled", "true");
     // 편집기가 없는 동안 저장하면 빈 본문이 실려 원래 본문을 지운다
     await u.click(screen.getByRole("button", { name: "저장" }));
     await settle();
@@ -114,6 +115,7 @@ describe("편집기 chunk 가 늦게 올 때 (1-D3 스펙 7절, 결정 15)", () 
     await act(async () => open());
     await loadedEditor();
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    await waitFor(() => expect(screen.getByRole("button", { name: "저장" })).not.toHaveAttribute("aria-disabled"));
     await u.click(screen.getByRole("button", { name: "저장" }));
     await waitFor(() => expect(state.sent).toHaveLength(1));
     expect(JSON.parse(state.sent[0].body).body_html).toBe("<p>본문</p>");

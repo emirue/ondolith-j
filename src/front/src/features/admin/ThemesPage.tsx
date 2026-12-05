@@ -60,8 +60,8 @@ export function ThemesPage() {
   // 행의 미리보기: GET 상세만 읽고(쓰기 요청 없음) 상자에 적용한다. 늦게 온 앞 응답은 버린다
   const preview = async (row: ThemeRow) => {
     const mine = ++latest.current;
-    const { data, response } = await api.GET("/api/admin/themes/{key}", { params: { path: { key: row.key ?? "" } } });
-    if (mine === latest.current) setShown(response.ok && data ? { name: row.name ?? "", theme: data.theme ?? null } : "failed");
+    const got = await api.GET("/api/admin/themes/{key}", { params: { path: { key: row.key ?? "" } } }).catch(() => null);
+    if (mine === latest.current) setShown(got?.response.ok && got.data ? { name: row.name ?? "", theme: got.data.theme ?? null } : "failed");
   };
   return (
     <>
@@ -155,6 +155,7 @@ function UploadForm({ changed, focus, preview }: { changed: () => void; focus: (
   });
 
   const read = async (picked: File | undefined) => {
+    save.reset();
     setDeclaration(null);
     setFileError(null);
     if (!picked) return;
