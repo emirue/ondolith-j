@@ -30,6 +30,7 @@ describe("관리자 셸 메뉴", () => {
     renderLayout({ "admin.access": true, "settings.update": true, "log.view": false, "settings.view": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     expect(await within(nav).findByRole("link", { name: "사이트 설정" })).toHaveAttribute("href", "/admin/settings");
+    expect(within(nav).getByRole("link", { name: "메일 설정" })).toHaveAttribute("href", "/admin/mail");
     expect(within(nav).getByRole("link", { name: "시스템 정보" })).toHaveAttribute("href", "/admin/system");
     expect(screen.queryByRole("link", { name: "작업 로그" })).toBeNull();
   });
@@ -60,7 +61,7 @@ describe("관리자 셸 메뉴", () => {
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     expect(await within(nav).findByRole("link", { name: "사용자" })).toHaveAttribute("href", "/admin/users");
     expect(within(nav).getByRole("link", { name: "역할" })).toHaveAttribute("href", "/admin/roles");
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "작업 로그", "시스템 정보", "사용자", "역할"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정", "작업 로그", "시스템 정보", "사용자", "역할"]);
   });
 
   it("can['user.view']·can['role.view'] 가 false 면 「사용자」·「역할」이 없다", async () => {
@@ -110,18 +111,18 @@ describe("관리자 셸 메뉴", () => {
     expect(within(after).queryByRole("link", { name: "테마" })).toBeNull();
   });
 
-  it("권한이 모두 true 면 메뉴는 여덟", async () => {
+  it("권한이 모두 true 면 메뉴는 아홉", async () => {
     renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "page.view": true, "menu.manage": true, "theme.view": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     await within(nav).findByRole("link", { name: "테마" });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "작업 로그", "시스템 정보", "사용자", "역할", "페이지", "메뉴", "테마"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정", "작업 로그", "시스템 정보", "사용자", "역할", "페이지", "메뉴", "테마"]);
   });
 
   it("메뉴 아닌 항목(새 사용자·사용자 상세)은 can 이 모두 true 여도 메뉴에 없다", async () => {
     renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "user.create": true, "user.update": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     await within(nav).findByRole("link", { name: "역할" });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "작업 로그", "시스템 정보", "사용자", "역할"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정", "작업 로그", "시스템 정보", "사용자", "역할"]);
   });
 
   it("/admin/users/new 는 사용자 상세가 아니라 「새 사용자」 화면", async () => {

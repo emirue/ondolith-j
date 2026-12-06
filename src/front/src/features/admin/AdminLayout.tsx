@@ -3,6 +3,7 @@ import { NavLink, Outlet, Route } from "react-router";
 import { useLogout, useMe } from "@/features/auth/useMe";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { Button } from "@/shared/ui/button";
+import { MailPage } from "./MailPage";
 import { MenusPage } from "./MenusPage";
 import { OplogPage } from "./OplogPage";
 import { PageEditPage } from "./PageEditPage";
@@ -20,13 +21,14 @@ import { UsersPage } from "./UsersPage";
  * 관리자 쿼리 키는 모두 ["admin", …] 아래 — 로그인·로그아웃이 지운다(adminCache.test).
  */
 export const ADMIN_SCREENS: {
-  path: "settings" | "oplog" | "system" | "users" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "menus" | "themes";
+  path: "settings" | "mail" | "oplog" | "system" | "users" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "menus" | "themes";
   name: string;
   perm: "settings.update" | "log.view" | "settings.view" | "user.view" | "role.view" | "user.create" | "user.update" | "page.view" | "page.create" | "menu.manage" | "theme.view";
   menu: boolean;
   element: ReactElement;
 }[] = [
   { path: "settings", name: "사이트 설정", perm: "settings.update", menu: true, element: <SettingsPage /> },
+  { path: "mail", name: "메일 설정", perm: "settings.update", menu: true, element: <MailPage /> },
   { path: "oplog", name: "작업 로그", perm: "log.view", menu: true, element: <OplogPage /> },
   { path: "system", name: "시스템 정보", perm: "settings.view", menu: true, element: <SystemPage /> },
   { path: "users", name: "사용자", perm: "user.view", menu: true, element: <UsersPage /> },

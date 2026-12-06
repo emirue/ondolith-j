@@ -121,6 +121,14 @@ describe("작업 로그", () => {
     expect(cells).toEqual(Object.values(labels));
   });
 
+  it("1-E1 동작 하나의 이름표(스펙 3.6)", async () => {
+    const labels = { "settings.denied": "설정 작업 거절" };
+    renderOplog(() => json(200, { items: Object.keys(labels).map((action) => row({ action })), page: 1, page_size: 100, total: 1 }));
+    const table = await screen.findByRole("table", { name: "작업 로그" });
+    const cells = within(table).getAllByRole("row").slice(1).map((tr) => within(tr).getAllByRole("cell")[2]!.textContent);
+    expect(cells).toEqual(Object.values(labels));
+  });
+
   it("total 101, 1쪽 →「다음」은 ?page=2, 「이전」 없음. 누르면 page=2 를 부르고 「이전」이 생긴다", async () => {
     const f = renderOplog((page) => json(200, { items: [row({})], page: Number(page), page_size: 100, total: 101 }));
     const next = await screen.findByRole("link", { name: "다음" });
