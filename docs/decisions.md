@@ -2338,7 +2338,7 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
 | 6 | ✓ `mail.smtp.ssl.checkserveridentity` 기본 true(코드에 `"true"` 명시). `starttls` 는 우리 평문 팩토리 조합에서도 라이브러리가 검증한다(엔드포인트 알고리즘 `LDAPS`) — 변이 `false` 로 `starttls(OTHER)` 가 sent 가 되어 Red. `tls` 는 라이브러리 검증이 걸리지 않아 우리가 `SSLParameters.setEndpointIdentificationAlgorithm("HTTPS")` 를 건다 — 변이로 지우면 `implicitTls(OTHER)` 가 sent 로 Red. 검증 이름은 설정 호스트다(접속 주소가 아니다 — Task 6 이 해석 주소로 접속해도 이름 검증·SNI 는 그대로). 시험 「인증서_이름이_맞으면_성공_틀리면_tls_실패_tls_와_starttls_각각」·「신뢰_밖_인증서는_tls」 |
 | 7 | ✓ `Session` 은 넘긴 `Properties` 의 `mail.debug` 만 읽는다. 시스템 속성 `mail.debug=true` 로도 출력이 0이다(「디버그_출력이_없다」). `setDebug(false)` 고정. 꺼져 있으면 라이브러리 로거는 JUL FINE 이다 |
 | 8 | ✓ **교환 마감**(Ruling, Task 5b): 발송마다 `ScheduledExecutorService` 하나(데몬 플랫폼 스레드 `smtp-timer`)에 「플래그를 먼저 세우고 우리 맨 TCP 소켓을 닫기」를 `exchangeTimeout` 뒤로 예약한다. 같은 실행기를 라이브러리 쓰기 시한 실행기(`mail.smtp.executor.writetimeout`)로 넘긴다(외부 실행기는 라이브러리가 닫지 않는다). 발송이 끝나면 `finally` 에서 `shutdownNow`. 빈 수준 실행기가 없어 발송 스레드·요청 스레드 어디서 불러도 같고, 컨텍스트 종료 때 닫을 것이 없다. 가상 스레드는 고르지 않았다(캐리어가 남는다). 분류는 예외 타입이 아니라 플래그로 `timeout` 이다. 처음 구현(라이브러리 기본 쓰기 시한 실행기)은 `starttls` 마감 경로에서 비데몬 `pool-N-thread-1` 을 남겼다 — 마감이 맨 소켓을 닫은 뒤 JDK 25 `SSLSocketImpl.closeSocket` 의 `getSoTimeout()` 예외가 close 안에서 삼켜져 라이브러리의 실행기 종료에 닿지 않는다(소스 확인). 시험 「DATA_뒤_한_바이트씩_흘리면_교환_마감에서_끊고_timeout」·「발송이_끝나면_발송이_만든_플랫폼_스레드가_남지_않는다」(새 `ThreadGroup` 안에서 마감 세 통 + 성공 세 통 뒤 그룹 스레드 0) |
-| 15 | ✓ 시험 해석기(`TestResolver extends InetAddressResolverProvider` — 추상 클래스라 계획의 `implements` 가 아니다, ServiceLoader 용 public)는 `.test` 이름만 가로챈다. 등록 뒤 백엔드 전체 실패 0(Task 6). 주소 캐시: JDK 25 Temurin `conf/security/java.security` 에서 `networkaddress.cache.ttl` 이 주석이라 `InetAddressCachePolicy` 가 시스템 속성 `sun.net.inetaddr.ttl` 로 떨어진다(소스 확인) → `argLine` 의 `-Dsun.net.inetaddr.ttl=0`. `networkaddress.cache.negative.ttl=10` 은 켜져 있어 못 푼 `.test` 이름은 10초 캐시되고 `reset()` 으로 지워지지 않는다 → 시험은 보내기 전에 늘 `answer` 한다. **`argLine` 을 지우는 변이(계획 Task 6 Step 5 넷째)는 돌리지 않았다** — 아래 「Red 를 따로 보지 못한 시험」 |
+| 15 | ✓ 시험 해석기(`TestResolver extends InetAddressResolverProvider` — 추상 클래스라 계획의 `implements` 가 아니다, ServiceLoader 용 public)는 `.test` 이름만 가로챈다. 등록 뒤 백엔드 전체 실패 0(Task 6). 주소 캐시: JDK 25 Temurin `conf/security/java.security` 에서 `networkaddress.cache.ttl` 이 주석이라 `InetAddressCachePolicy` 가 시스템 속성 `sun.net.inetaddr.ttl` 로 떨어진다(소스 확인) → `argLine` 의 `-Dsun.net.inetaddr.ttl=0`. `networkaddress.cache.negative.ttl=10` 은 켜져 있어 못 푼 `.test` 이름은 10초 캐시되고 `reset()` 으로 지워지지 않는다 → 시험은 보내기 전에 늘 `answer` 한다. `argLine` 에서 `-Dsun.net.inetaddr.ttl=0` 만 빼는 변이(계획 Task 6 Step 5 넷째)는 Red 였다 — surefire 보고서 XML 의 시험 JVM 속성에서 그 속성이 없어지고, 「둘째_조회에서만_…」이 「none 둘째 발송의 조회」 2 기대·1 실제로 실패했다(아래 「변이 결과」 Task 6) |
 | 16 | ✓ `FakeSmtp` 의 정적 홀더가 처음 쓸 때 `java.home/bin/keytool -genkeypair -storetype PKCS12 -keyalg EC -validity 2`(CN `fake.ondolith.test`, SAN `ip:127.0.0.1` / `dns:other.ondolith.test`)로 `Files.createTempDirectory("fake-smtp-")`(저장소 밖)에 셋을 만들고 `KeyStore` 로 읽은 뒤 `finally` 에서 파일·폴더를 지운다(실행 뒤 남는 `fake-smtp-*` 0개 — Task 5b 확인). 신뢰 저장소는 메모리 PKCS12(IP·OTHER) → `trusting()`. `javax.net.ssl.*` 시스템 속성·`SSLContext.setDefault` 를 쓰지 않아 복원할 전역 상태가 없다. 저장 비밀번호는 가짜 상수다 |
 | 18 | ✓ 위 「의존성」 끝 |
 | 19 | ✓ 생성 타입 `MailView.port?: number \| null`, `MailInput.port?: number \| null`, `MailTestResult.category?: string \| null`·`code?: string \| null`·`sent?: boolean`(기존 생성 타입과 같은 선택 칸 꼴). operationId 는 저장 `save_1`(springdoc 의 기존 `_N` 꼬리 관례), 시험 발송 `test`. 200 content 는 `*/*`(기존 관례). `openapi.json` 은 추가뿐이다(294줄 추가, 삭제 0) |
@@ -2407,12 +2407,18 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
 
 ### 변이 결과
 
-각 Task 는 계획이 정한 변이를 하나씩 넣어 Red 를 보고 되돌렸다(개수는 Task 완료 기록에서 옮긴다): Task 1 하나(스타터 추가), Task 2 넷, Task 3 셋, Task 4 셋, Task 5a 다섯, Task 5b 다섯(이름 검증은 `tls`·`starttls` 를 따로), Task 7 넷, Task 8 여덟(계획 여섯 + 「저장에서 이름 해석」·「superuser 검사를 칸 뒤로」), Task 9 여덟 + 검토 지적 하나(`@Qualifier` 빼기), Task 10 여덟, Task 11 다섯, Task 12 하나(성공 문구 한 글자). 모두 되돌린 뒤 같은 시험이 Green 이었다.
+각 Task 는 계획이 정한 변이를 하나씩 넣어 Red 를 보고 되돌렸다(개수는 Task 완료 기록에서 옮긴다): Task 1 하나(스타터 추가), Task 2 넷, Task 3 셋, Task 4 셋, Task 5a 다섯, Task 5b 다섯(이름 검증은 `tls`·`starttls` 를 따로), Task 6 다섯(계획 넷 + 사상 IPv6 접기 빼기, Task 13 뒤 따로 돌림 — 아래), Task 7 넷, Task 8 여덟(계획 여섯 + 「저장에서 이름 해석」·「superuser 검사를 칸 뒤로」), Task 9 여덟 + 검토 지적 하나(`@Qualifier` 빼기), Task 10 여덟, Task 11 다섯, Task 12 하나(성공 문구 한 글자). 모두 되돌린 뒤 같은 시험이 Green 이었다.
 
 - **Task 5a 로컬 호스트 이름 변이**: `mail.smtp.localhost` 를 지워도 이 기계에서는 Green 이었다(canonical 이름이 `localhost`). `jdk.net.hosts.file` 로 canonical 이름을 `probe.ondolith.test` 로 바꾸자 「EHLO probe.ondolith.test」로 Red.
 - **Task 9 변이 3**(버킷 키를 IP 로): 클래스 전체로 돌리면 앞 시험들이 같은 IP 버킷을 채워 여덟 시험이 첫 발송 429 로 Red, 그 시험 하나만 돌리면 「다른 관리자」 줄이 429 로 Red.
 - **Task 9 변이 9**: 위 「`Retry-After` 단언」.
-- **Task 6**: 진행 기록에 변이별 결과 줄이 없다(에이전트가 완료 기록 직전에 멈춰 주 세션이 완료만 적었다). 앞선 기록에 `argLine` 변이는 「미실행」이다.
+- **Task 6**: 처음 에이전트가 완료 기록 전에 멈춰 변이가 돌지 않았다. Task 13 뒤 HEAD `a9802a6` 코드에서 `SmtpTransportTest` 만 돌려 하나씩 걸고 되돌렸다(되돌릴 때마다 `git status` 깨끗, 끝에 14 통과·실패 0). 실패한 줄은 시험의 `as` 이름이다.
+  1. 판정을 설정 호스트 문자열(`169.254.` 로 시작)로만 → 실패 3. 「주소_169_254_는_…」·「인증_없는_발송도_…」는 `meta.ondolith.test`·`meta6.ondolith.test`·`::ffff:169.254.169.254` 가 세 모드 모두 `timeout`·`other` 이고 리터럴 `169.254.169.254` 만 `blocked`, 「둘째_조회에서만_…」은 「none 둘째 발송」이 `timeout`.
+     - 설정 호스트는 변이용 임시 생성자로 소켓에 넘겼다. 소켓이 받는 `InetSocketAddress` 의 `getHostString()` 은 설정 이름이 아니다 — `InetSocketAddress(String, int)` 는 해석에 성공하면 이름을 버리고 `getAddressesFromNameService` 는 해석기 답에 이름을 붙이지 않는다(JDK 25 소스). 시험 해석기의 답은 리터럴로 만든 주소라 이름이 없어 `"169.254.169.254"` 가 된다. 그 꼴(`getHostString()` 이 `169.254.` 로 시작)로 걸면 실패 2 — `meta6.ondolith.test` 세 모드만 Red 이고 `meta.ondolith.test` 줄과 「둘째_조회에서만_…」은 Green 이다.
+  2. 주소로 판정한 뒤 설정 이름으로 다시 풀어 접속 → 실패 1: 「둘째_조회에서만_…」의 「none 첫 발송의 조회」 1 기대·2 실제. `getHostString()` 으로 다시 풀어 접속하는 꼴은 Green(14 통과) — 아래 「Red 를 따로 보지 못한 시험」.
+  3. `TlsOnConnect extends Socket`(판정 상속을 뺌) → 실패 3: 169 시험 둘의 `tls` 네 줄이 `timeout`·`other`, 「둘째_조회에서만_…」의 「tls 둘째 발송」이 `timeout`. `none`·`starttls` 줄은 `blocked` 그대로.
+  4. `argLine` 에서 `-Dsun.net.inetaddr.ttl=0` 만 뺌(같은 줄의 `allowRestrictedHeaders` 는 남김) → 실패 3. 보고서 XML 의 시험 JVM 속성에 `sun.net.inetaddr.ttl` 이 없었다(되돌린 뒤 `0`). 「둘째_조회에서만_…」은 「none 둘째 발송의 조회」 2 기대·1 실제(캐시된 첫 답), 「주소_169_254_는_…」은 `starttls`·`tls` 의 해석기 이름 넷이 조회 0, 「인증_없는_발송도_…」는 여섯 줄 모두 조회 0 — 마지막은 앞서 돈 시험이 같은 이름을 캐시에 남긴 것이라 실행 순서에 기댄 Red 다.
+  5. 사상 IPv6 접기를 빼고 `a.getAddress() instanceof Inet4Address` 로만 판정 → 실패 2: 169 시험 둘의 `meta6.ondolith.test` 세 모드만 `timeout`·`other`. 리터럴 `::ffff:169.254.169.254` 는 JDK 가 접어 `blocked` 그대로다 — 접기는 해석기가 준 `Inet6Address` 때문에 필요하다.
 
 ### 시험 숫자(실행 직후 출력)
 
@@ -2497,8 +2503,7 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
   - IPv6 메타데이터 주소는 막지 않는다(원문 규칙, `ponytail:`).
   - 시간 창 키 상한을 버킷들이 함께 쓴다(M-4, `ponytail:`).
 - **Red 를 따로 보지 못한 시험**
-  - 주소 캐시 끔(`argLine` 의 `-Dsun.net.inetaddr.ttl=0`): 지우는 변이를 돌리지 않았다. 「둘째_조회에서만_…」이 캐시 끔에 실제로 기대는지(지우면 둘째 발송이 캐시된 루프백으로 가는지) 보지 못했다. 근거는 JDK 소스 읽기뿐이다.
-  - Task 6 의 다른 변이 셋(호스트 문자열만 판정·다시 해석해 접속·`tls` 판정 빼기)도 진행 기록에 결과 줄이 없다.
+  - Task 6 「판정 뒤 다시 풀어 접속」 중 받은 주소의 `getHostString()` 으로 다시 푸는 꼴은 Green 이다. 시험 해석기의 답은 리터럴로 만든 주소라 이름이 없어 `getHostString()` 이 주소 문자열이 되고, 다시 풀어도 해석기에 닿지 않는다. JDK 기본 해석기의 답은 이름을 단다(`new InetSocketAddress("localhost", 25).getHostString()` 이 `localhost`, 이 기계 실측) — 그런 답이면 이 꼴은 이름으로 다시 조회한다. 그 조회가 해석기까지 가는지는 주소 캐시에 달려 있다(캐시가 켜진 시험 JVM 에서는 같은 이름의 둘째 조회가 캐시에서 나왔다 — 변이 4). 설정 이름으로 다시 푸는 꼴은 Red 다(위 「변이 결과」 Task 6).
   - Task 9 「예외 메시지를 `detail` 에 싣는다」 변이는 구조상 돌릴 수 없었다(컨트롤러는 `Result` 만 받는다). INFO 쪽 변이는 `SmtpTransport` 에 넣어 Red 를 봤다.
   - 새 POST 둘의 「CSRF 없으면 403」 전용 시험은 없다(위 D86 3.1).
   - `Seal` 생성자의 키 길이 검사는 시험이 없다.
