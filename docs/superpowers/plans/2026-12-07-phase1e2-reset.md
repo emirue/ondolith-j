@@ -240,7 +240,7 @@
     - 빈 문자열은 처리기마다 다르다(검토 I-2, 코드 확인): 로그인은 `@NotNull` 이라 대조에 닿아 401, 재인증은 `ReauthRequest` 의 `@NotEmpty` 라 422 「필수입니다」(대조·버킷 앞), P-109 는 칸 검사 422 「필수입니다」(대조·버킷 앞)다.
     - 스펙 본문은 이 계획에서 고치지 않는다. PR 경계 Task 가 0.2 문장 옆에 정정 한 줄을 단다(1-E1 이 20절에 결과를 단 꼴).
 16. **I-2 의 `password_set`·`can_reset_password` 는 기존 상세 질의의 칸이다.** 사용자 행 질의에 `password_hash <> '' AS password_set`·`HOLDS_SUPERUSER AS holder` 를 더한다. 「상세_질의_수는_역할_수와_관계없이_같다」가 그대로 통과해야 한다.
-    - `can_reset_password` 와 처리기 거절은 함수 `UsersController.refusal(Actor, UUID, boolean holder) → Optional<String>`(`"self"`·`"r6"`) 하나로 정한다(M-12 선례). 기존 `refuse()` 도 이 함수를 쓴다.
+    - `can_reset_password` 와 처리기 거절은 함수 `UsersController.refusal(Actor, UUID, boolean holder) → Optional<String>`(`"self"`·`"r6"`) 하나로 정한다(1-C1 M-12 선례). 기존 `refuse()` 도 이 함수를 쓴다.
 17. **P-104 화면은 `useSave` 를 쓰지 않는다**(1-E1 해석 14 꼴).
     - `useSave` 는 성공마다 주소별 알림을 띄운다. 결과가 같은 주소의 새 `h1` 인 화면에서는 같은 말을 두 번 읽힌다(10.1). 429 문구도 고정이다.
     - 화면이 동기 잠금(`useRef`)·`aria-disabled`·일반 함수 POST 를 직접 지킨다.
@@ -296,7 +296,7 @@
       1. P-104 는 이전 토큰을 지운다 — 남이 그 주소로 P-104 를 보내 주인이 받아 둔 링크를 무효로 만들 수 있다(IP 시간당 3 이 묶는다).
       2. 발송 스레드의 지연(조회·발급·SMTP)은 응답 밖이지만, 같은 IP 의 연속 요청과 큐 지연을 엮으면 계정 유무를 추정할 여지가 남는다(23절 M-1 과 같은 부류).
       3. 재설정 쿠키 값이 토큰 원문이다 — Phase 4 에서 CDN·프록시의 쿠키 로깅을 꺼야 한다.
-31. **attribution(커밋 트레일러·PR 본문의 생성 표시 줄)은 실행 세션이 받은 지시가 우선한다**(검토 M-12·M-13·M-14). 이 계획의 트레일러 문장(Global Constraints)과 Task 23 PR 메모는 기본값이다.
+31. **attribution(커밋 트레일러·PR 본문의 생성 표시 줄)은 실행 세션이 받은 지시가 우선한다**(검토 M-14). 이 계획의 트레일러 문장(Global Constraints)과 Task 23 PR 메모는 기본값이다.
 32. **A-205 저장 뒤 `["site"]` 도 다시 읽는다**(검토 M-9). `mail_available` 이 바뀌므로 같은 탭의 새 사용자·상세·비밀번호 찾기 화면이 낡은 값으로 막지 않게 한다(Task 16).
 33. **T3 의 두 겹과 「기동 난수」 층의 시험**(검토 I-3)
     - 빈 해시 계정은 기동 난수 BCrypt(층 1)와 `credentialsNonExpired = false`(층 2) 두 겹으로 막는다. 한 겹만 빼는 변이는 HTTP 시험에서 Green 이다(다른 겹이 막는다) — 이것을 사실로 적는다.
@@ -319,6 +319,7 @@
 | `LoginController.tooMany` 를 다른 패키지가 쓴다 | 패키지 전용, `MailController` 에 사본 | 해석 10 |
 | 6.10 「인코더를 빈으로」 | `new BCryptPasswordEncoder()` 가 `AuthConfig`·`MeController`·`UsersController`·`InstallService` 넷에 있다 | 앞 둘은 빈으로 바꾼다. `UsersController` 의 것은 Task 10 이 지운다(생성이 인코딩하지 않는다). 설치는 다른 컨텍스트라 그대로 둔다 |
 | 5.4 A-205 상태 문장이 PR 마다 는다 | 1-E1 문구가 `MailPage.tsx:23`·`MailPage.test.tsx:31`·`e2e/mail.spec.ts:24` 에 있다 | Task 16·21 |
+| 20절 14 「정적 라우트가 `/:slug` 보다 먼저 잡히는지」 | `/password/new`·`/password/reset` 은 두 마디라 한 마디 `/:slug` 와 겨루지 않는다(검토 M-12) | 해는 없다. Task 17 의 `App.test` 는 그대로 두고 그 사실을 20절 14 결과로 적는다(Task 23) |
 | 6.8 R6 경쟁 「함수를 직접 부르는 시험」 | 처리기의 0행 갈래(403 r6·404)는 함수 직접 호출로 닿지 않는다. `LastAdminTest` 「처리기가_R6_을_본_뒤에_보유자가_된_대상의_활성화는_403_r6」의 `LOCK TABLE users IN SHARE MODE` 꼴이 HTTP 로 닿는다 | Task 11 (검토 I-6) |
 
 ## 독립 검토 반영 대조(2026-12-07, 검토 fable — Critical 없음)
@@ -342,7 +343,8 @@
 | M-9 A-205 저장 뒤 `["site"]` | 해석 32, Task 16 |
 | M-10 만료 경계의 여유 | 해석 29, Task 1 |
 | M-11 되풀이 시험의 기준값 앞 장벽 | Task 8 |
-| M-12·M-13 | 주 세션 메시지에 개별 내용이 없었다. 메시지의 「M-12·M-13·M-14(attribution 은 실행 세션 지시가 우선이라고 적기)」를 셋 모두 attribution 에 관한 사실로 읽어 해석 31 에 적었다 — **다른 내용이면 이 줄과 해석 31 을 고친다** |
+| M-12 `/password/new` 와 `/:slug` 의 순위 | `/password/new` 는 두 마디라 한 마디 `/:slug` 와 겨루지 않는다(해는 없다). 자리 가정 정정 표, Task 17 의 `App.test` 줄, Task 21 의 멈춤 조건에서 뺌, Task 23 Step 1 의 20절 14 결과 |
+| M-13 Task 2 의 부수 변화 | `@Valid` 를 빼면 비-superuser + 틀린 이메일이 422 에서 403 + `user.denied` 행으로 바뀐다(Task 15 까지). Task 2 Interfaces·Step 4 의 대조 |
 | M-14 attribution 은 실행 세션 지시가 우선 | 해석 31, Global Constraints, Task 23 Step 9 |
 | M-15 Task 5 나누기 | Task 5(가짜·기록기)·Task 6(큐), 뒤 번호를 모두 하나씩 밀고 대조표·참조를 맞췄다 |
 | 스펙 수준 잔여 셋 | 해석 30, Task 23 Step 1 |
@@ -461,6 +463,7 @@
   - `@Valid` 와 `CreateUser.email` 의 `@NotBlank`·`@Email`·`@Size` 를 지운다.
   - superuser 검사 뒤의 칸 검사에 `emailCheck.error(req.email())` 를 `errors.put("email", …)` 로 더한다. 저장은 `EmailCheck.normalize(req.email())` 다.
   - 칸 오류는 한 번의 422 에 모인다(지금처럼 `FieldErrors`).
+  - **부수 변화(검토 M-13)**: `@Valid` 는 처리기 앞에서 돌았으므로 지금은 비-superuser + 틀린 이메일이 422 다. 칸 검사가 처리기 안 superuser 검사 뒤로 옮겨 가면 같은 요청이 **403 「지금은 관리자만 계정을 만들 수 있습니다」 + `user.denied user.create superuser_only` 행**이 된다. Task 15(Q21 해제)가 superuser 검사를 지우면 다시 422 다. 그 사이 몇 Task 동안의 동작이고 화면은 비-superuser 에게 이 폼을 열어 두지 않는다(링크는 열려 있어도 1-B2 부터 403 이었다).
 - `MailController`
   - 비어 있지 않은 발신 주소는 `emailCheck.error(from)` 의 문구다.
   - `MailInput.from` 의 `@Email` 과 이 변경으로 쓰지 않게 된 `Validator` 주입을 지운다(내가 만든 고아만 지운다).
@@ -487,6 +490,10 @@
   - 기존 `이메일은_설치와_같은_검사`(null·빈 값·형식·255자)와 `MailApiTest` 의 발신 주소 시험들은 바뀌지 않고 통과해야 한다.
 - [ ] **Step 2: Red** — `-Dtest='EmailCheckTest,UsersApiTest'`. Expected: `EmailCheck` 가 없어 컴파일 실패. 껍데기면 표가 실패하고, 생성 시험은 C1·U+2028·NBSP 줄이 201 로 실패한다(`@Email` 이 로컬 부분에서 통과시킨다 — 1-E1 20절 24).
 - [ ] **Step 3: 구현** → **Step 4: Green** — `-Dtest='EmailCheckTest,UsersApiTest,MailApiTest,SmtpTransportTest'`, 그 뒤 백엔드 전체. Expected: 실패 0.
+  - 부수 변화 대조(검토 M-13): 비-superuser 가 틀린 이메일로 생성하는 기존 시험이 있는지 `grep` 으로 본다.
+    - 계획을 쓰며 확인한 것: `UsersApiTest:325` 「비superuser_가_user_create_를_받아도…」는 **맞는** 이메일이라 403·행 하나 그대로다. 이메일 칸 시험(「이메일은_설치와_같은_검사」·새 시험)은 admin 요청자라 422 그대로다.
+    - 그 밖의 시험이 이 부수 변화로 기대가 바뀌면 멈추고 보고한다(이 계획이 센 바뀌는 시험이 아니다).
+    - 결과(바뀌는 시험 0 또는 그 목록)를 스크래치에 적는다 — Task 23 이 옮긴다.
 - [ ] **Step 5: 변이**(하나씩, 결과를 스크래치에 적는다 — Task 23 이 옮긴다)
   - 봉투 안전을 뺀다 → `š`·U+2028·NBSP·BOM 줄 Red.
   - `\p{Cc}` 만 뺀다 → **Green 일 것**(봉투 안전이 같은 벡터를 잡는다). 실제 결과를 사실로 적는다(20절 24 「명시 검사가 실제로 무엇을 잡는지」).
@@ -1021,7 +1028,7 @@
     - 되돌린다.
 - [ ] **Step 6: 커밋** `재설정 11: A-402 비밀번호 재설정 강제 — 재인증·자기 계정·R6 두 번·메일 없음과 봉투 주소 409, 회수와 발급 한 트랜잭션`
 
-### Task 12: A-402 상세의 `can_reset_password`·`password_set` (스펙 6.8 끝 두 항목, E2-8 의 서버 절반, I-2, M-12, 해석 16)
+### Task 12: A-402 상세의 `can_reset_password`·`password_set` (스펙 6.8 끝 두 항목, E2-8 의 서버 절반, I-2, 1-C1 M-12 선례, 해석 16)
 
 **Files:**
 - Modify: `admin/UsersController.java`(`detail`, `UserDetail`·`UserRow`), `src/front/openapi.json`·`schema.d.ts`(생성)
@@ -1035,7 +1042,7 @@
 
 - [ ] **Step 1: 실패하는 시험** — `ResetPasswordApiTest`
   - `상세의_password_set_은_생성_직후_거짓_P105_뒤_참_강제_재설정_뒤_거짓`(E2-8): 생성 → 상세 거짓 → 받은 링크로 P-105 → 참 → 강제 재설정 → 거짓.
-  - `상세의_can_reset_password_는_처리기_거절과_같다`(M-12)
+  - `상세의_can_reset_password_는_처리기_거절과_같다`(1-C1 M-12 선례)
     - admin → 다른 계정 참, 자기 계정 거짓
     - 운영자 → 거짓(권한 없음)
     - `resetter` → 보통 계정 참, admin 대상 거짓(R6)
@@ -1166,7 +1173,7 @@
 
 **Files:**
 - Create: `src/front/src/features/account/resetToken.ts`, `resetToken.test.ts`, `PasswordNewPage.tsx`, `PasswordNewPage.test.tsx`, `src/front/e2e/password.spec.ts`(조기 확인 한 시험)
-- Modify: `src/front/src/main.tsx`, `src/front/src/app/App.tsx`(lazy 라우트), `src/front/src/app/App.test.tsx`(라우트가 `/:slug` 보다 먼저 — 20절 14)
+- Modify: `src/front/src/main.tsx`, `src/front/src/app/App.tsx`(lazy 라우트), `src/front/src/app/App.test.tsx`(라우트 등록 — 20절 14 는 해당 없음, 검토 M-12)
 
 **Interfaces:**
 - Produces
@@ -1206,7 +1213,7 @@
     - `성공하면_me_를_다시_읽고_login_으로_간다`(Review Focus 4): `/api/me` 읽기 수가 는다. 주소는 `/login`, 그 주소의 알림이 성공 문구다.
     - `두_번_눌러도_POST_하나`
     - `토큰과_비밀번호가_저장소와_캐시에_없다`: `localStorage`·`sessionStorage`·쿼리 캐시·변경 캐시(`useSave.test` 꼴)에 토큰·비밀번호 원문이 없다. 응답 뒤 `peekResetToken()` 이 null 이다.
-  - `App.test`: `/password/new` 가 페이지 본문(`/:slug`)이 아니라 이 화면을 그린다.
+  - `App.test`: `/password/new` 가 페이지 본문이 아니라 이 화면을 그린다. 두 마디 경로라 한 마디 `/:slug` 와 겨루지 않는다(검토 M-12) — 이 시험은 라우트 등록을 지키고, 순위 다툼이 없다는 사실은 20절 14 결과로 Task 23 이 적는다.
 - [ ] **Step 2: Red** — `npx vitest run src/features/account src/app/App.test.tsx`. Expected: 모듈·화면이 없어 실패.
 - [ ] **Step 3: 구현** → **Step 4: Green** — 같은 명령 + `npm test && npm run typecheck`. Expected: 실패 0.
 - [ ] **Step 5: 변이**(하나씩)
@@ -1289,7 +1296,7 @@
 - [ ] **Step 3: 구현** → **Step 4: Green** — 같은 명령 + `npm test && npm run typecheck`. Expected: 실패 0.
 - [ ] **Step 5: 커밋** `재설정 19: 새 사용자 폼에서 비밀번호 칸을 빼고 메일 없음 안내 — 비밀번호는 주인이 링크로 정한다`
 
-### Task 20: A-402 상세 「비밀번호」 줄·「비밀번호 재설정」 단추·작업 로그 이름표·빌드 판정 (스펙 6.13.6·3.6 이름표, E2-8 의 화면 절반·E2-18, M-12)
+### Task 20: A-402 상세 「비밀번호」 줄·「비밀번호 재설정」 단추·작업 로그 이름표·빌드 판정 (스펙 6.13.6·3.6 이름표, E2-8 의 화면 절반·E2-18, 1-C1 M-12 선례)
 
 **Files:**
 - Modify: `src/front/src/features/admin/UserDetailPage.tsx`, `UserDetailPage.test.tsx`, `src/front/src/features/admin/OplogPage.tsx`, `OplogPage.test.tsx`
@@ -1307,7 +1314,7 @@
 - [ ] **Step 1: 실패하는 시험**
   - `UserDetailPage.test`
     - `비밀번호_줄은_password_set_참이면_정함_거짓이면_아직_정하지_않음과_단추_유무에_맞는_둘째_문장`(E2-8)
-    - `can_reset_password_가_거짓이면_단추가_없다`(M-12)
+    - `can_reset_password_가_거짓이면_단추가_없다`(1-C1 M-12 선례)
     - `메일이_없으면_단추_대신_안내`
     - `대화상자_설명은_활성_비활성_두_문장`
     - `성공_알림은_활성_비활성에_맞고_상세를_다시_읽는다`
@@ -1366,7 +1373,6 @@
 - [ ] **Step 3: 변이(E2E Red)** — `PasswordNewPage` 의 성공 문구를 한 글자 바꾸면 첫 시험이 Red 다. 되돌린다.
 - [ ] **Step 4: 멈추고 보고하는 조건**
   - 받은 메일이 multipart 이거나 풀 수 없는 전송 인코딩이다.
-  - `/password/new` 가 페이지 본문(`/:slug`)으로 잡힌다(20절 14).
 - [ ] **Step 5: 커밋** `재설정 21: E2E — 받은 링크로 비밀번호를 정하는 1-E 완료 조건, mailbox.link·useMailbox·setPasswordByLink, 생성 도우미 셋 이전, Q21 화면`
 
 ### Task 22: E2E `password.spec.ts` (스펙 13.2 E2E·10.5·10.6, E2-15·E2-16·E2-7 의 화면 흐름, T8, D86 1.16)
@@ -1407,7 +1413,8 @@
 - [ ] **Step 1: 결정 문서** — `## Phase 1-E2 구현 결과 (<날짜>)` 절을 「Phase 1-E1 구현 결과」 절(그 최종 검토 소절 포함) 뒤에 둔다. 담는 것:
   - Task 별 커밋 목록, 새 의존성 없음(`git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 빈 값), 마이그레이션 V11 하나
   - 이 계획 「스펙 해석」 1~33 의 실제 결과(Ruling 후보는 그대로 「사용자 확인 전」, 해석 4 는 「주 세션 결정」)
-  - 스펙 20절 11·12·13·14·17·22·23·25·26 결과
+  - 스펙 20절 11·12·13·14·17·22·23·25·26 결과. 14 는 「해당 없음 — `/password/new`·`/password/reset` 은 두 마디라 한 마디 `/:slug` 와 겨루지 않는다(검토 M-12)」로 적는다
+  - Task 2 의 부수 변화(검토 M-13): Q21 해제(Task 15) 전까지 비-superuser + 틀린 이메일이 403 + `user.denied` 였다는 사실과 기대가 바뀐 기존 시험의 대조 결과
   - 바뀐 기존 시험 목록(13.3 + 해석 23). `git diff main...HEAD --numstat` 으로 삭제가 있는 시험 파일을 모두 본다.
   - 묶음 크기 표(기준선 / Task 20 / 최종)
   - D86 대조(아래 표의 각 행: ✓·시험 이름·한계)
@@ -1550,7 +1557,7 @@
    - V11 번호(1), 봉투·문구 충돌(2), pre-check 순서(3)
    - 실행기 근거·멈춤·장벽 거부·종료(6)
    - `pg_stat_statements`·CORS(8), `CookieManager`(9), 지연 트리거·계획 밖 시험(10), CTE 순서(13)
-   - 해제 전제(15), 빈 새 문맥 CSRF(17), multipart·라우트 순위(21), 계획 밖 시험(23)
+   - 해제 전제(15), 빈 새 문맥 CSRF(17), multipart(21), 계획 밖 시험(23)
 4. **이름 일치**: Task 사이에서 다음 이름을 맞췄다.
    - 서버
      - `PasswordReset.MINUTES`·`issue`·`revoke`·`check`·`complete`·`Completed`·`hash`·`issueFor`·`Issued`·`create`·`NewAccount(id, email, token)`·`force`·`Forced`·`letter`·`wellFormed`
