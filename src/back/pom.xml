@@ -50,6 +50,12 @@
 			<groupId>org.postgresql</groupId>
 			<artifactId>postgresql</artifactId>
 		</dependency>
+		<!-- 메일 전송(1-E 스펙 1.1). 스타터 없이 라이브러리만 — `spring.mail.*` 를 읽는 자동 구성을 들이지 않는다. 판은 Boot 를 올릴 때 BOM 판과 견준다 -->
+		<dependency>
+			<groupId>org.eclipse.angus</groupId>
+			<artifactId>angus-mail</artifactId>
+			<version>2.0.5</version>
+		</dependency>
 		<!-- 리치 텍스트 정화(1-C1 스펙 3절). 허용 목록 Cleaner 와 HTML5 파서 -->
 		<dependency>
 			<groupId>org.jsoup</groupId>
@@ -178,6 +184,16 @@
 						</configuration>
 					</execution>
 				</executions>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<!-- 시험 JVM 의 주소 캐시를 끈다 — 같은 이름의 둘째 조회가 시험 해석기(TestResolver)까지 온다(1-E 스펙 13.1).
+					     JDK 기본 java.security 에서 networkaddress.cache.ttl 이 주석이라 JDK 가 이 시스템 속성을 읽는다.
+					     JDK HttpClient 가 막는 Host 머리를 시험만 보내게 한다 — 기준 주소가 Host 를 읽지 않는지 본다(MailApiTest) -->
+					<argLine>-Dsun.net.inetaddr.ttl=0 -Djdk.httpclient.allowRestrictedHeaders=host</argLine>
+				</configuration>
 			</plugin>
 		</plugins>
 	</build>

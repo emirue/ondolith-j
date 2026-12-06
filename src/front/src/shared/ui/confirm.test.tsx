@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { api } from "@/shared/api/client";
-import { REAUTH_TYPE, useSave } from "@/shared/api/useSave";
+import { REAUTH_TYPE, useSave, type Save } from "@/shared/api/useSave";
 import { mockApi, renderWithQuery } from "@/test-api";
 import { ConfirmButton } from "./confirm";
 
@@ -35,6 +35,30 @@ function Harness({ destructive = true, ask, children }: { destructive?: boolean;
     <ConfirmButton label="비활성화" title="사용자를 비활성화할까요?" description="로그인할 수 없게 됩니다." destructive={destructive} ask={ask} save={save} values={ID}>
       {children}
     </ConfirmButton>
+  );
+}
+
+/** 바깥 폼이 있는 submit 꼴. 바깥 폼의 제출 수를 세고, send 가 true 면 제출마다 save 를 부른다. */
+function SubmitHarness({ onOuter, send = false }: { onOuter: () => void; send?: boolean }) {
+  const save = useSave({
+    send: (id: string) => api.POST("/api/admin/users/{id}/deactivate", { params: { path: { id } } }),
+    success: "사용자를 비활성화했습니다",
+  });
+  return (
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        onOuter();
+        if (send) save.save(ID);
+      }}
+    >
+      <label>
+        칸
+        <input name="field" />
+      </label>
+      <ConfirmButton submit label="비활성화" title="사용자를 비활성화할까요?" description="로그인할 수 없게 됩니다." save={save} />
+    </form>
   );
 }
 
@@ -276,5 +300,59 @@ describe("ConfirmButton", () => {
     await answer(NO_CONTENT());
     expect(paths()).toEqual([DEACTIVATE, "/api/admin/reauth", "/api/admin/reauth", DEACTIVATE]);
     expect(dialog()).toBeNull();
+  });
+
+  it("submit_이면_누름과_Enter_가_바깥_폼을_제출하고_대화상자는_열리지_않는다", async () => {
+    const { fetch } = pendingApi();
+    let outer = 0;
+    renderWithQuery(<SubmitHarness onOuter={() => outer++} />, "/", { notice: true });
+    const u = userEvent.setup();
+    expect(trigger()).toHaveAttribute("type", "submit");
+    await u.click(trigger());
+    expect(outer).toBe(1);
+    expect(dialog()).toBeNull();
+    await u.type(screen.getByLabelText("칸"), "{Enter}");
+    expect(outer).toBe(2);
+    expect(dialog()).toBeNull();
+    await settle();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("submit_이면_재인증_403_에_비밀번호_칸이_뜨고_확인은_재인증과_원_요청_하나씩이며_바깥_폼은_다시_제출되지_않는다", async () => {
+    const { answer, paths } = pendingApi();
+    let outer = 0;
+    renderWithQuery(<SubmitHarness send onOuter={() => outer++} />, "/", { notice: true });
+    const u = userEvent.setup();
+    await u.click(trigger());
+    await answer(REAUTH());
+    expect(dialog()).toBeInTheDocument();
+    const field = screen.getByLabelText("관리자 비밀번호 재확인");
+    expect(field).toHaveFocus();
+    await u.type(field, `${PASSWORD}{Enter}`);
+    await answer(NO_CONTENT());
+    await answer(NO_CONTENT());
+    expect(paths()).toEqual([DEACTIVATE, "/api/admin/reauth", DEACTIVATE]);
+    expect(outer).toBe(1);
+    expect(dialog()).toBeNull();
+    expect(screen.getByTestId("notice")).toHaveTextContent("사용자를 비활성화했습니다");
+  });
+
+  it("submit_꼴은_values_ask_destructive_를_받지_않고_기존_꼴은_values_가_필수다(npm run typecheck 가 검증)", () => {
+    function Typed({ save }: { save: Save<string> }) {
+      // @ts-expect-error 기존 꼴은 values 가 필수다
+      const noValues = <ConfirmButton label="a" title="t" save={save} />;
+      // @ts-expect-error submit 꼴은 values 를 받지 않는다
+      const withValues = <ConfirmButton submit label="a" title="t" save={save} values="x" />;
+      // @ts-expect-error submit 꼴은 ask 를 받지 않는다
+      const withAsk = <ConfirmButton submit ask label="a" title="t" save={save} />;
+      // @ts-expect-error submit 꼴은 destructive 를 받지 않는다
+      const withDestructive = <ConfirmButton submit destructive label="a" title="t" save={save} />;
+      // 받는 꼴은 그대로 컴파일된다
+      const plain = <ConfirmButton label="a" title="t" save={save} values="x" />;
+      const asking = <ConfirmButton ask destructive label="a" title="t" save={save} values="x" />;
+      const submit = <ConfirmButton submit label="a" title="t" save={save} describedBy="d" />;
+      return [noValues, withValues, withAsk, withDestructive, plain, asking, submit];
+    }
+    expect(Typed).toBeTypeOf("function");
   });
 });

@@ -98,4 +98,30 @@ class RateLimitTest {
 			}
 		});
 	}
+
+	@Test
+	void 시간_창_빈은_분_창_빈과_다른_인스턴스이고_창이_한_시간() throws Exception {
+		long hour = 3_600_000;
+		try (AuthFixture f = new AuthFixture().start(false)) {
+			RateLimiter minute = (RateLimiter) f.ctx.getBean("rateLimiter");
+			RateLimiter hourly = (RateLimiter) f.ctx.getBean("hourlyLimiter");
+			assertThat(hourly).isNotSameAs(minute);
+			assertThat(f.ctx.getBean(RateLimitProperties.class).mailTestPerHour()).isEqualTo(5);
+			for (int attempt = 0; attempt < 2; attempt++) {
+				long window = System.currentTimeMillis() / hour;
+				String key = "hourly-test-" + attempt;
+				assertThat(hourly.hit(key, 1).allowed()).isTrue();
+				RateLimiter.Decision d = hourly.hit(key, 1);
+				long now = System.currentTimeMillis();
+				if (now / hour != window) {
+					continue; // 시 경계를 걸쳤다 — 새 키로 한 번 다시
+				}
+				long expected = (window + 1) * hour / 1000 - now / 1000;
+				assertThat(d.allowed()).isFalse();
+				assertThat(d.retryAfterSeconds()).isBetween(expected - 2, expected + 2);
+				return;
+			}
+			throw new AssertionError("시 경계를 두 번 걸쳤다");
+		}
+	}
 }

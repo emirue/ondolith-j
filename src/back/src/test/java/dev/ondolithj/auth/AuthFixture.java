@@ -39,6 +39,9 @@ public final class AuthFixture implements AutoCloseable {
 
 	public ConfigurableApplicationContext ctx;
 
+	/** startWith 가 만든 설정 파일 값. */
+	public ConfigFile config;
+
 	/** 설정 파일의 upload.dir(startWith 가 만든 임시 폴더 아래 u — 처음에는 없다). */
 	public Path uploads;
 
@@ -57,7 +60,7 @@ public final class AuthFixture implements AutoCloseable {
 		pg.start();
 		Path dir = Files.createTempDirectory("auth");
 		uploads = dir.resolve("u");
-		ConfigFile config = new ConfigFile(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword(),
+		config = new ConfigFile(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword(),
 				URI.create("http://site.ondolith.test"), secureCookies, ConfigFile.newSealKey(), uploads,
 				dir.resolve("b"), Instant.now());
 		List<String> all = new ArrayList<>(List.of("--server.port=0", "--server.address=127.0.0.1"));
@@ -105,6 +108,13 @@ public final class AuthFixture implements AutoCloseable {
 			}
 			s.execute();
 		}
+	}
+
+	/** 메일 설정 행을 가짜 SMTP(127.0.0.1, 평문, 인증 없음)로 바꾼다(1-E 스펙 13.1). 요청마다 읽으므로 곧바로 반영된다. */
+	public void mail(int port) throws SQLException {
+		sql("DELETE FROM settings WHERE key LIKE 'mail.%'");
+		sql("INSERT INTO settings (key, value) VALUES ('mail.host', '127.0.0.1'), ('mail.port', ?), ('mail.tls', 'none'), "
+				+ "('mail.from', 'noreply@ondolith.test')", Integer.toString(port));
 	}
 
 	/** 로그인하고(204 를 단언) 그 쿠키를 가진 클라이언트를 돌려준다. */
