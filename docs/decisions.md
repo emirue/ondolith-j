@@ -2289,7 +2289,7 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
 
 ## Phase 1-E1 구현 결과 (2026-12-06)
 
-스펙 `docs/superpowers/specs/2026-12-05-phase1e-accounts-design.md`(5절 1-E1), 계획 `docs/superpowers/plans/2026-12-05-phase1e1-mail.md`(Task 1~4·5a·5b·6~13). 브랜치 `feat/phase1e1-mail` 의 커밋: Task 1 `4ee98ee`(`angus-mail`), Task 2 `0b020fa`(`site.url`·`seal.key` 배선·`MailLinks`), Task 3 `392eeaf`(`Seal`), Task 4 `6452ac1`(시간 창 제한기·`hourlyLimiter`), Task 5a `c86c89a`(평문 전송·분류·Java 가짜 SMTP), Task 5b `21fe722`(STARTTLS 필수·이름 검증·교환 마감), Task 6 `cc94dbc`(169.254 차단·시험 해석기), Task 7 `7a01983`(`MailSettings`), Task 8 `c28a2a6`(A-205 조회·저장 API), Task 9 `cea57e5`(시험 발송 API), Task 10 `f731662`(A-205 화면·메뉴 아홉·`ConfirmButton` 제출 꼴), Task 11 `430cd53`(시험 발송 구역), Task 12 `253ecd8`(E2E `mail.spec`·Node 가짜 SMTP), Task 13(이 절). 앞 절 「Phase 1-E 결정」의 결정은 그대로이고, 이 절은 1-E1 이 끝난 뒤의 결과를 적는다. 아래 「Ruling」은 주 세션이 정한 것, 「Ruling 후보」는 개발 에이전트가 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이며 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드·라이브러리 소스를 직접 본 사실, 「추정」은 보지 못한 판단이다. 시험 이름은 코드에서 grep 으로 확인했다. 메모리 측정은 하지 않았다(Phase 1 끝난 뒤 한 번에 — 사용자 지시 2026-12-03). 마이그레이션이 없다(마지막이 `V10__theme_upload.sql`). 새 운영 의존성은 `angus-mail` 하나이고 프런트 의존성은 바뀌지 않았다(`git diff main -- src/front/package.json src/front/package-lock.json` 이 비어 있다).
+스펙 `docs/superpowers/specs/2026-12-05-phase1e-accounts-design.md`(5절 1-E1), 계획 `docs/superpowers/plans/2026-12-05-phase1e1-mail.md`(Task 1~4·5a·5b·6~13). 브랜치 `feat/phase1e1-mail` 의 커밋: Task 1 `4ee98ee`(`angus-mail`), Task 2 `0b020fa`(`site.url`·`seal.key` 배선·`MailLinks`), Task 3 `392eeaf`(`Seal`), Task 4 `6452ac1`(시간 창 제한기·`hourlyLimiter`), Task 5a `c86c89a`(평문 전송·분류·Java 가짜 SMTP), Task 5b `21fe722`(STARTTLS 필수·이름 검증·교환 마감), Task 6 `cc94dbc`(169.254 차단·시험 해석기), Task 7 `7a01983`(`MailSettings`), Task 8 `c28a2a6`(A-205 조회·저장 API), Task 9 `cea57e5`(시험 발송 API), Task 10 `f731662`(A-205 화면·메뉴 아홉·`ConfirmButton` 제출 꼴), Task 11 `430cd53`(시험 발송 구역), Task 12 `253ecd8`(E2E `mail.spec`·Node 가짜 SMTP), Task 13(이 절), 최종 검토 수정 `98459b3`·`931aee5`(아래 「1-E1 최종 검토」). 앞 절 「Phase 1-E 결정」의 결정은 그대로이고, 이 절은 1-E1 이 끝난 뒤의 결과를 적는다. 아래 「Ruling」은 주 세션이 정한 것, 「Ruling 후보」는 개발 에이전트가 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이며 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드·라이브러리 소스를 직접 본 사실, 「추정」은 보지 못한 판단이다. 시험 이름은 코드에서 grep 으로 확인했다. 메모리 측정은 하지 않았다(Phase 1 끝난 뒤 한 번에 — 사용자 지시 2026-12-03). 마이그레이션이 없다(마지막이 `V10__theme_upload.sql`). 새 운영 의존성은 `angus-mail` 하나이고 프런트 의존성은 바뀌지 않았다(`git diff main -- src/front/package.json src/front/package-lock.json` 이 비어 있다).
 
 ### 의존성 — `org.eclipse.angus:angus-mail` (스펙 1.1·20절 1, 23절 M-9)
 
@@ -2346,7 +2346,7 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
 | 21 | **미실행** — 가짜 SMTP·해석기·`keytool` 의 Linux 동작은 이 PR 의 CI 가 첫 실행이다 |
 | 22 | ✓ 마이그레이션 없음(마지막 `V10__theme_upload.sql`) |
 | 23 | ✓ 계획이 세지 못한 기존 시험 파손은 **없다** — 전체 시험·E2E 실패 0(아래 「시험 숫자」). 13.3 밖에서 바뀐 시험은 계획 해석 20 이 미리 센 것뿐이다(아래 「바뀐 기존 시험」) |
-| 24 | (1-E2 몫, Review Focus 6 으로 사실만 앞당김) Hibernate Validator 9.1.5.Final(Boot 4.1.2 BOM 판) `@Email` 은 발신 주소의 CR·LF·NUL 을 422 로 거른다(`MailApiTest` 「발신_주소의_CR_LF_NUL_은_422」 — `a@ondolith.test\r\nBcc: …`·`…\nBcc: …`·`a\u0000@…`). **C1 제어 문자(U+0080·U+0085·U+009F)와 U+2028 은 로컬 부분이면 통과해 그대로 저장된다(204)**, 도메인 부분이면 422 다(임시 탐침으로 확인, 탐침은 지웠고 단언은 없다). `username`·`from_name` 의 `\p{Cc}` 검사는 C1 을 막으므로 발신 주소만 비대칭이다 — 1-E2 6.12 의 공용 이메일 판정(제어 문자 검사)이 닫을 자리다 |
+| 24 | (1-E2 몫, Review Focus 6 으로 사실만 앞당김) Hibernate Validator 9.1.5.Final(Boot 4.1.2 BOM 판) `@Email` 은 발신 주소의 CR·LF·NUL 을 422 로 거른다(`MailApiTest` 「발신_주소의_CR_LF_NUL_은_422」 — `a@ondolith.test\r\nBcc: …`·`…\nBcc: …`·`a\u0000@…`). **C1 제어 문자(U+0080·U+0085·U+009F)와 U+2028 은 로컬 부분이면 통과해 그대로 저장된다(204)**, 도메인 부분이면 422 다(임시 탐침으로 확인, 탐침은 지웠고 단언은 없다). `username`·`from_name` 의 `\p{Cc}` 검사는 C1 을 막으므로 발신 주소만 비대칭이다 — 1-E2 6.12 의 공용 이메일 판정(제어 문자 검사)이 닫을 자리다. → **1-E1 최종 검토 I-1 뒤**: A-205 저장은 비어 있지 않은 발신 주소가 출력 가능한 ASCII(0x21~0x7E)가 아니면 422 「이메일 형식이 아닙니다」다(`MailApiTest` 「발신_주소의_출력_가능한_ASCII_밖_글자는_422」). 위 「저장된다(204)」는 그 전의 사실이다. `@Email` 자체의 동작은 위와 같다 |
 
 ### 23절 M-8 처분 — 한 발송의 조회 수
 
@@ -2378,7 +2378,7 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
 - **전송(Task 5a·5b)**
   - **로컬 호스트 이름**: 라이브러리 기본은 EHLO 인자와 `Message-ID` 도메인 모두 `InetAddress.getLocalHost().getCanonicalHostName()` 이다(소스 확인, 임시 hosts 로 실측). 세션 속성 `mail.smtp.localhost=localhost`·`mail.from=발신 주소`(`Message-ID` 는 `@발신 도메인`)로 막았다 — 원문 ondolith 과 같은 값이다. 시험은 계획의 `getHostName()` 비교 대신 값을 고정해 단언한다(「EHLO localhost」, `Message-ID` 끝 「@ondolith.test>」) — 이 기계는 canonical 이름이 `localhost` 라 이름 비교로는 막기 전에도 통과했다.
   - `FakeSmtp.reply` 의 본문 끝 응답 키는 `"."`(라이브러리도 본문 끝을 명령 `.` 으로 다룬다), `"DATA"` 키는 354 를 바꾼다. `close()` 는 연결 스레드가 2초 안에 끝나지 않으면 `AssertionError`(누수를 시험이 잡는다).
-  - 계획 밖 시험 하나(T15 확인): 「발신_이름과_제목의_CR_LF_는_헤더를_만들지_못하고_발신_주소의_CR_LF_는_던지지_않고_실패」 — 발신 이름·제목에 `"\r\nBcc: someone@example.test"` 를 넣어도 `Bcc` 헤더가 없고 RCPT 는 하나다(라이브러리가 이은 줄로 접는다). 발신 주소의 CR·LF 는 봉투용 `getFrom()` 이 `AddressException` → `other`(던지지 않고 MAIL 이 나가지 않는다). 처음부터 Green, `setHeader("Subject", subject)` 변이로 Red.
+  - 계획 밖 시험 하나(T15 확인): 「발신_이름과_제목의_CR_LF_는_헤더를_만들지_못하고_발신_주소의_CR_LF_는_던지지_않고_실패」 — 발신 이름·제목에 `"\r\nBcc: someone@example.test"` 를 넣어도 `Bcc` 헤더가 없고 RCPT 는 하나다(라이브러리가 이은 줄로 접는다). 발신 주소의 CR·LF 는 봉투용 `getFrom()` 이 `AddressException` → `other`(던지지 않고 MAIL 이 나가지 않는다). 처음부터 Green, `setHeader("Subject", subject)` 변이로 Red. 최종 검토 I-1 뒤에는 발신 주소의 CR·LF 를 접속 전 봉투 검사가 먼저 끊는다 — 시험은 그대로 통과하고 `AddressException` 갈래는 더 지나지 않는다.
   - `tls` 모드는 끝에 close_notify 를 보내지 않는다(`ponytail:` — SMTP 는 QUIT/221 로 끝을 알린다). `starttls` 는 라이브러리가 SSL 층을 닫아 보낸다.
   - 계획 밖 시험 하나·단언 강화(Task 5b): 스레드 시험, `starttls(IP)` 에 「STARTTLS 가 둘째 명령」, `implicitTls(OTHER)` 에 「명령 없음」, `starttls(OTHER/UNTRUSTED)` 에 「MAIL 없음」, T27 에 「EHLO 로 시작·RCPT 도 없음」.
   - **1-E2 로 넘김**: 마감이 `sendMessage` 성공 직후·`Transport.close`(QUIT) 앞에 오면 메일은 이미 받아졌는데 결과가 `timeout` 이다. 1-E1 시험 발송에는 영향이 없고(관리자가 받은 메일로 안다), 1-E2 재시도에서는 같은 메일이 두 번 갈 수 있다 — 1-E2 가 정한다.
@@ -2414,8 +2414,8 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
 - **Task 9 변이 9**: 위 「`Retry-After` 단언」.
 - **Task 6**: 처음 에이전트가 완료 기록 전에 멈춰 변이가 돌지 않았다. Task 13 뒤 HEAD `a9802a6` 코드에서 `SmtpTransportTest` 만 돌려 하나씩 걸고 되돌렸다(되돌릴 때마다 `git status` 깨끗, 끝에 14 통과·실패 0). 실패한 줄은 시험의 `as` 이름이다.
   1. 판정을 설정 호스트 문자열(`169.254.` 로 시작)로만 → 실패 3. 「주소_169_254_는_…」·「인증_없는_발송도_…」는 `meta.ondolith.test`·`meta6.ondolith.test`·`::ffff:169.254.169.254` 가 세 모드 모두 `timeout`·`other` 이고 리터럴 `169.254.169.254` 만 `blocked`, 「둘째_조회에서만_…」은 「none 둘째 발송」이 `timeout`.
-     - 설정 호스트는 변이용 임시 생성자로 소켓에 넘겼다. 소켓이 받는 `InetSocketAddress` 의 `getHostString()` 은 설정 이름이 아니다 — `InetSocketAddress(String, int)` 는 해석에 성공하면 이름을 버리고 `getAddressesFromNameService` 는 해석기 답에 이름을 붙이지 않는다(JDK 25 소스). 시험 해석기의 답은 리터럴로 만든 주소라 이름이 없어 `"169.254.169.254"` 가 된다. 그 꼴(`getHostString()` 이 `169.254.` 로 시작)로 걸면 실패 2 — `meta6.ondolith.test` 세 모드만 Red 이고 `meta.ondolith.test` 줄과 「둘째_조회에서만_…」은 Green 이다.
-  2. 주소로 판정한 뒤 설정 이름으로 다시 풀어 접속 → 실패 1: 「둘째_조회에서만_…」의 「none 첫 발송의 조회」 1 기대·2 실제. `getHostString()` 으로 다시 풀어 접속하는 꼴은 Green(14 통과) — 아래 「Red 를 따로 보지 못한 시험」.
+     - 설정 호스트는 변이용 임시 생성자로 소켓에 넘겼다. 소켓이 받는 `InetSocketAddress` 의 `getHostString()` 은 설정 이름이 아니다 — `InetSocketAddress(String, int)` 는 해석에 성공하면 이름을 버리고 `getAddressesFromNameService` 는 해석기 답에 이름을 붙이지 않는다(JDK 25 소스). 그때(최종 검토 I-2 전)의 시험 해석기 답은 리터럴로 만든 주소라 이름이 없어 `"169.254.169.254"` 가 된다. 그 꼴(`getHostString()` 이 `169.254.` 로 시작)로 걸면 실패 2 — `meta6.ondolith.test` 세 모드만 Red 이고 `meta.ondolith.test` 줄과 「둘째_조회에서만_…」은 Green 이다.
+  2. 주소로 판정한 뒤 설정 이름으로 다시 풀어 접속 → 실패 1: 「둘째_조회에서만_…」의 「none 첫 발송의 조회」 1 기대·2 실제. `getHostString()` 으로 다시 풀어 접속하는 꼴은 Green(14 통과) — 아래 「Red 를 따로 보지 못한 시험」. → 최종 검토 I-2 로 해석기 답에 조회 이름을 단 뒤 같은 꼴(`Guarded.connect` 에서 `new InetSocketAddress(b.getHostString(), b.getPort())` 로 접속)은 Red: 실패 1, 「둘째_조회에서만_…」의 「none 첫 발송의 조회」 1 기대·2 실제(바꾸기 전 해석기에서는 같은 변이가 실패 0·exit 0 으로 Green 임을 다시 봤다 — 그때 클래스는 15 시험).
   3. `TlsOnConnect extends Socket`(판정 상속을 뺌) → 실패 3: 169 시험 둘의 `tls` 네 줄이 `timeout`·`other`, 「둘째_조회에서만_…」의 「tls 둘째 발송」이 `timeout`. `none`·`starttls` 줄은 `blocked` 그대로.
   4. `argLine` 에서 `-Dsun.net.inetaddr.ttl=0` 만 뺌(같은 줄의 `allowRestrictedHeaders` 는 남김) → 실패 3. 보고서 XML 의 시험 JVM 속성에 `sun.net.inetaddr.ttl` 이 없었다(되돌린 뒤 `0`). 「둘째_조회에서만_…」은 「none 둘째 발송의 조회」 2 기대·1 실제(캐시된 첫 답), 「주소_169_254_는_…」은 `starttls`·`tls` 의 해석기 이름 넷이 조회 0, 「인증_없는_발송도_…」는 여섯 줄 모두 조회 0 — 마지막은 앞서 돈 시험이 같은 이름을 캐시에 남긴 것이라 실행 순서에 기댄 Red 다.
   5. 사상 IPv6 접기를 빼고 `a.getAddress() instanceof Inet4Address` 로만 판정 → 실패 2: 169 시험 둘의 `meta6.ondolith.test` 세 모드만 `timeout`·`other`. 리터럴 `::ffff:169.254.169.254` 는 JDK 가 접어 `blocked` 그대로다 — 접기는 해석기가 준 `Inet6Address` 때문에 필요하다.
@@ -2432,6 +2432,7 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
 | Task 10·11 끝 | 프런트 512 · 525, typecheck 통과 |
 | Task 12 끝 | E2E 5개 파일(`mail`·`admin`·`me`·`menus`·`users`) 16 통과 |
 | **Task 13 전체**(`nice -n 19 mise run test` → `mise run e2e` → `npm run build`) | 셸 322 통과·0 실패(`check-public` 17·`html-sinks` 58·`measure` 226·`pre-commit` 4·`summarize` 17), 백엔드 654 통과·0 실패·0 오류·0 skip(52 클래스, `mvnw -q -B test` 의 surefire 보고서 합 — `mail` 패키지는 `MailApiTest` 29·`SmtpTransportTest` 14·`MailSettingsTest` 6·`MailLinksTest` 2), 프런트 525 통과(41 파일)·`npm run typecheck` 오류 0(`mise run test` exit 0), E2E 61 통과·0 실패(7.9분, `mise run e2e` exit 0 — 1-E4 최종 60 + `mail.spec` 1). 불안정 시험(`MediaApiTest`·`InstallApiTest`)은 실패하지 않아 다시 돌리지 않았다. E2E 로그의 `[WebServer] … http proxy error: /api/health`(57줄, 모두 `/api/health`)는 시험마다 jar 가 뜨기 전 vite 프록시의 출력이고 결과에는 영향이 없었다. 「Task 9 끝」의 654 는 `Retry-After` 단언을 더하기 전 실행이었고, 이 실행이 더한 뒤의 654 다 |
+| 최종 검토 수정 뒤(`931aee5`) | 백엔드 657 통과·0 실패·0 오류·0 skip(아래 「1-E1 최종 검토」). 프런트·E2E 는 변경이 없어 미실행 |
 
 ### 묶음 크기 표(공개 `index-*.js`, `AdminGate-*.js`)
 
@@ -2488,14 +2489,14 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
 | 3 재인증 → superuser → 칸 순서 | `MailApiTest` 「재인증이_superuser_와_칸_검사보다_먼저」·「superuser_아니면_403_이고_settings_denied_mail_test_superuser_only」 |
 | 4 시험 발송의 칸 오류는 버킷을 쓰지 않고, 메일 없음 409 는 쓴다 | `MailApiTest` 「칸_오류는_버킷을_쓰지_않는다」·「메일_설정이_없으면_409_이고_그_409_도_셈에_든다」 |
 | 5 `unreadable` 의 두 출구 | `MailApiTest` 「열리지_않는_비밀번호도_목적지를_바꾸면_다시_넣어야_하고_출구는_둘」 |
-| 6 `@Email` 이 발신 주소의 CR·LF·NUL 을 거르는가 | `MailApiTest` 「발신_주소의_CR_LF_NUL_은_422」(거른다 — 멈출 조건 아님). C1·U+2028 은 위 20절 24 |
+| 6 `@Email` 이 발신 주소의 CR·LF·NUL 을 거르는가 | `MailApiTest` 「발신_주소의_CR_LF_NUL_은_422」(거른다 — 멈출 조건 아님). C1·U+2028 은 위 20절 24(최종 검토 I-1 뒤 422 — 「발신_주소의_출력_가능한_ASCII_밖_글자는_422」) |
 | 7 재인증 대화상자의 제출이 바깥 폼으로 오르지 않는다 | `confirm.test` 「submit_이면_누름과_Enter_가_바깥_폼을_제출하고_대화상자는_열리지_않는다」·「submit_이면_재인증_403_에_비밀번호_칸이_뜨고_확인은_재인증과_원_요청_하나씩이며_바깥_폼은_다시_제출되지_않는다」(`stopPropagation` 을 지운 변이로 바깥 제출 2, Red) |
 | 8 구역 `role="status"` 는 처음부터 DOM 에 빈 채로 | `MailPage.test` 「보내는_동안_단추는_보내는_중_aria_disabled_이고_구역_status_에_진행_문구_두_번_눌러도_POST_하나」(보낼 때만 그리는 변이로 Red) |
 
 ### 최종 검토에 넘길 것
 
 - **고치지 않은 것**
-  - 발신 주소의 C1 제어 문자·U+2028 은 로컬 부분이면 저장된다(위 20절 24) — 1-E2 6.12 의 공용 이메일 판정이 닫을 자리다. C1 은 SMTP 의 줄 끝(CRLF)이 아니라 헤더를 새로 만들지는 못할 것이다(**추정** — C1 이 든 발신 주소로 보낸 시험은 없다. T15 확인 시험은 CR·LF 만 본다).
+  - ~~발신 주소의 C1 제어 문자·U+2028 은 로컬 부분이면 저장된다(위 20절 24) — 1-E2 6.12 의 공용 이메일 판정이 닫을 자리다. C1 은 SMTP 의 줄 끝(CRLF)이 아니라 헤더를 새로 만들지는 못할 것이다(**추정**).~~ → 최종 검토 I-1 에서 고침. 추정이 놓친 것이 있었다 — 헤더는 UTF-8 그대로지만 **봉투(MAIL FROM·RCPT TO)에는 글자의 하위 바이트만 나가 다른 주소가 된다**(아래 「1-E1 최종 검토」). 봉투가 바뀌는 문제는 이 PR 에서 닫았다. 1-E2 6.12 의 공용 이메일 판정은 사용자 가입 주소용으로 여전히 필요하다(받는 주소가 봉투에 실릴 수 없으면 지금은 발송이 `other` 로 끝날 뿐이고, 가입 때 거르는 것은 6.12 의 몫이다).
   - 교환 마감이 메일이 받아진 직후·QUIT 앞에 오면 결과가 `timeout` 이다(1-E2 재시도에서 중복 발송 가능 — 1-E2 가 정한다).
   - STARTTLS 미광고 분류가 예외 메시지 조각에 기댄다(라이브러리를 올릴 때 T27 시험이 잡는다). STARTTLS 명령의 220 아닌 응답은 `other` 다(시험 없음).
   - `tls` 모드는 close_notify 를 보내지 않는다(`ponytail:`).
@@ -2503,7 +2504,7 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
   - IPv6 메타데이터 주소는 막지 않는다(원문 규칙, `ponytail:`).
   - 시간 창 키 상한을 버킷들이 함께 쓴다(M-4, `ponytail:`).
 - **Red 를 따로 보지 못한 시험**
-  - Task 6 「판정 뒤 다시 풀어 접속」 중 받은 주소의 `getHostString()` 으로 다시 푸는 꼴은 Green 이다. 시험 해석기의 답은 리터럴로 만든 주소라 이름이 없어 `getHostString()` 이 주소 문자열이 되고, 다시 풀어도 해석기에 닿지 않는다. JDK 기본 해석기의 답은 이름을 단다(`new InetSocketAddress("localhost", 25).getHostString()` 이 `localhost`, 이 기계 실측) — 그런 답이면 이 꼴은 이름으로 다시 조회한다. 그 조회가 해석기까지 가는지는 주소 캐시에 달려 있다(캐시가 켜진 시험 JVM 에서는 같은 이름의 둘째 조회가 캐시에서 나왔다 — 변이 4). 설정 이름으로 다시 푸는 꼴은 Red 다(위 「변이 결과」 Task 6).
+  - ~~Task 6 「판정 뒤 다시 풀어 접속」 중 받은 주소의 `getHostString()` 으로 다시 푸는 꼴은 Green 이다.~~ → 최종 검토 I-2 에서 닫음(해석기 답에 조회 이름을 달아 Red — 위 「변이 결과」 Task 6 의 2). 아래는 그 전의 기록이다. 시험 해석기의 답은 리터럴로 만든 주소라 이름이 없어 `getHostString()` 이 주소 문자열이 되고, 다시 풀어도 해석기에 닿지 않는다. JDK 기본 해석기의 답은 이름을 단다(`new InetSocketAddress("localhost", 25).getHostString()` 이 `localhost`, 이 기계 실측) — 그런 답이면 이 꼴은 이름으로 다시 조회한다. 그 조회가 해석기까지 가는지는 주소 캐시에 달려 있다(캐시가 켜진 시험 JVM 에서는 같은 이름의 둘째 조회가 캐시에서 나왔다 — 변이 4). 설정 이름으로 다시 푸는 꼴은 Red 다(위 「변이 결과」 Task 6).
   - Task 9 「예외 메시지를 `detail` 에 싣는다」 변이는 구조상 돌릴 수 없었다(컨트롤러는 `Result` 만 받는다). INFO 쪽 변이는 `SmtpTransport` 에 넣어 Red 를 봤다.
   - 새 POST 둘의 「CSRF 없으면 403」 전용 시험은 없다(위 D86 3.1).
   - `Seal` 생성자의 키 길이 검사는 시험이 없다.
@@ -2515,6 +2516,38 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
   - Lightsail 의 나가는 25번 포트 차단(22절, 추정 — Phase 4 배포 문서에서 본다).
   - 기준선 빌드의 실측(기록 없음 — 표는 1-E4 최종 기록을 기준으로 삼았다).
 - **메모리 측정은 하지 않았다**(Phase 1 끝난 뒤 한 번에 — 메일 라이브러리·교환 마감 스레드·봉인 열기 포함).
+
+### 1-E1 최종 검토 (독립 검토 fable)
+
+판정: Critical 0 · Important 2 · Minor 4. Important 둘과 M-1·M-2 를 고쳤다(`98459b3` I-1, `931aee5` I-2·M-1·M-2). M-3·M-4 는 기록만 한다.
+
+**I-1 (고침, 보안)** — 비 ASCII 가 든 주소가 SMTP 봉투에서 다른 주소가 됐다. 라이브러리는 MAIL FROM·RCPT TO 에 글자의 하위 바이트만 쓴다. 검토자 실측: 발신 `a b@ondolith.test` → `MAIL FROM:<a(b@…>`, `a\u0085b@…` → 바이트 0x85, 받는 주소도 같다. 헤더 `From:`·`To:` 는 UTF-8 그대로라 봉투와 헤더가 달라진다. `čĊ`(U+010D U+010A, 하위 바이트가 CR LF) 꼴은 이미 `other` 로 실패했다. A-205 저장은 `@Email` 이 로컬 부분의 U+0080 이상을 통과시켜 이런 발신 주소를 204 로 저장했다(위 20절 24).
+- 고침: `SmtpTransport.send` 맨 앞에서 발신·받는 주소가 출력 가능한 ASCII(0x21~0x7E, 공백·제어·비 ASCII 없음)가 아니면 실행기·소켓을 만들기 전에 `other` 로 끝낸다. 손으로 넣은 DB 값과 1-E2 발송이 모두 이 함수를 지난다. 같은 판정(`SmtpTransport.envelopeSafe`)을 A-205 저장의 발신 주소 형식 갈래에 더해 422 「이메일 형식이 아닙니다」(기존 문구)를 낸다. 「254자 이하」보다 먼저인 차례는 그대로다.
+- 시험
+  - `SmtpTransportTest` 「봉투_주소에_출력_가능한_ASCII_밖의_글자가_있으면_접속하지_않고_other」: U+2028·U+0085·U+0161·공백·`čĊ` 를 로컬 부분 가운데에 넣어 발신·받는 쪽 각각 보낸다. 10행 모두 `other`, 가짜 연결 0. 이어서 `a+b@ondolith.test` 에서 `c+d@ondolith.test` 로는 sent, `MAIL FROM:<a+b@ondolith.test>`, 연결 1.
+  - `MailApiTest` 「발신_주소의_출력_가능한_ASCII_밖_글자는_422」: U+2028·U+0085·š, `mail.*` 행 그대로.
+- Red(구현 전): 전송 시험은 U+2028·U+0085·š × 발신/받는 쪽 6행이 `sent=true` 였다(공백·`čĊ` 4행은 이미 `other`). 저장 시험은 U+2028 발신 주소가 204 였다.
+- 변이: 전송 검사를 `if (false)` 로 바꾸면 같은 6행이 `sent=true` 로 Red(그때 클래스 15 시험 중 실패 1). 저장의 `envelopeSafe` 를 빼면 새 저장 시험이 204 로 Red(30 중 실패 1). 받는 주소의 공백 행은 검사가 없어도 `other` 다 — `new InternetAddress(to)` 가 접속 전에 던진다.
+- 바꾼 기존 시험은 없다. 「C1 이 로컬 부분이면 204」는 Task 8 이 탐침으로만 확인했고 단언한 시험이 없었다. T15 확인 시험의 발신 주소 CR·LF 는 이제 봉투 검사가 먼저 끊는다(통과 그대로).
+- **Ruling 후보**(사용자 확인 전): SMTPUTF8·국제화 도메인 주소는 받지 않는다(`ponytail:`). 국제화 도메인의 발신 주소는 `xn--` 꼴로 넣어야 저장된다. 그 전에도 저장은 됐지만 봉투가 바뀌어 맞게 가지 않았다. 받는 주소(요청자 본인)가 비 ASCII 면 시험 발송은 `other` 다. 프런트 A-205 의 `z.email()`(zod 4.6.7)은 세 값과 `a@š.test` 를 이미 막는다(node 로 확인) — 서버가 프런트와 같아졌다.
+
+**I-2 (고침)** — `TestResolver` 의 답에 이름이 없어 「판정 뒤 받은 주소의 `getHostString()` 으로 다시 풀어 접속」 변이가 Green 이었다(위 「변이 결과」 Task 6 의 2).
+- 고침: 해석기가 답에 조회 이름을 단다. IPv4 는 `InetAddress.getByAddress(이름, 바이트)`, IPv4 사상 IPv6 는 `Inet6Address.getByAddress(이름, 바이트, -1)` 이다 — 앞의 것으로 만들면 사상 주소가 IPv4 로 접혀 접기 경로가 시험에서 사라진다. 운영 코드는 바뀌지 않았다.
+- 변이: `Guarded.connect` 에서 `new InetSocketAddress(b.getHostString(), b.getPort())` 로 접속한다. 바꾸기 전 해석기에서는 실패 0(Green), 바꾼 뒤 실패 1(Red) — 「둘째_조회에서만_169_254_로_풀리는_이름은_첫_발송은_루프백으로_가고_둘째_발송은_blocked」의 「none 첫 발송의 조회」 1 기대·2 실제. Task 6 변이 5(사상 IPv6 접기 빼기)도 다시 돌려 전과 같이 Red 였다(실패 2, `meta6.ondolith.test` 세 모드만).
+
+**M-1 (고침)** — 모르는 `tls` 값이 평문으로 떨어지지 않는다는 시험이 없었다. `SmtpTransportTest` 「모르는_tls_값은_starttls_로_다뤄_STARTTLS_가_없으면_평문으로_보내지_않고_tls」: `"bogus"` 로 STARTTLS 를 광고하지 않는 가짜에 보내면 `tls` 이고 AUTH·MAIL·RCPT·DATA 가 없다. 코드는 맞아서 처음부터 Green 이다. 변이: 조건을 `"starttls".equals(c.tls())` 로 바꾸면 `sent=true` 로 Red.
+
+**M-2 (고침, 주석만)** — 169 시험 둘의 `smtp.connections().isZero()` 는 가짜가 127.0.0.1 에서만 들으므로 늘 참이다. 단언은 두고 그 자리 주석에 「가르는 단언은 `blocked` 분류」라고 적었다. 「둘째_조회에서만_…」의 연결 수 단언은 가짜에 닿는 루프백 접속을 세므로 의미가 있어 그대로다.
+
+**미룬 Minor**
+- **M-3**(**추정**, 시험 없음): JVM 에 시스템 속성 `socksProxyHost` 가 있으면 `Guarded`(인자 없는 `Socket()`)가 SOCKS 프록시를 거쳐 접속할 수 있다. 169.254 판정은 라이브러리가 푼 목적지 주소에 걸리므로 판정을 건너뛰는 길은 아니다. 프록시를 끄도록 고정하려면 `Socket(Proxy.NO_PROXY)` 꼴이 후보다(미시험).
+- **M-4**: 정시 직전 1분 안에는 `Retry-After` 단언이 `@Qualifier("hourlyLimiter")` 누락을 잡지 못한다. 이미 위 「Red 를 따로 보지 못한 시험」 마지막 항목과 「시험 발송 API(Task 9)」에 있다.
+
+**수정 뒤 실행(실행 직후 출력)**
+- `cd src/back && nice -n 19 mise x -- ./mvnw -q -B test`(`931aee5` 트리, 한 번): exit 0, 657 통과 · 0 실패 · 0 오류 · 0 skip(52 클래스, surefire 보고서 합) = Task 13 의 654 + 새 시험 셋(`SmtpTransportTest` 둘·`MailApiTest` 하나). `mail` 패키지는 `MailApiTest` 30·`SmtpTransportTest` 16·`MailSettingsTest` 6·`MailLinksTest` 2. 불안정 시험(`MediaApiTest`·`InstallApiTest`)은 실패하지 않았다.
+- 단일 클래스(수정 중): `SmtpTransportTest` 16 통과, `MailApiTest` 30 통과.
+- 프런트 시험·E2E 는 **미실행** — 프런트 코드는 바뀌지 않았다. 422 의 키(`errors.from`)와 문구(「이메일 형식이 아닙니다」)는 기존과 같다. `MailPage.test.tsx` 는 모의 422 의 문구를 그리는지만 보고, E2E `mail.spec` 의 발신 주소는 `noreply@ondolith.test`(ASCII)라 새 판정에 걸리지 않는다(grep 확인).
+- `bash scripts/check-public.sh` exit 0.
 
 ### 사용자 확인 목록(재게시 — 스펙 19절 기준)
 
