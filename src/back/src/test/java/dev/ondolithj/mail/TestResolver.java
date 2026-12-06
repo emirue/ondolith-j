@@ -1,5 +1,6 @@
 package dev.ondolithj.mail;
 
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.net.spi.InetAddressResolver;
@@ -21,7 +22,10 @@ public final class TestResolver extends InetAddressResolverProvider {
 	private static final Map<String, List<InetAddress>> ANSWERS = new ConcurrentHashMap<>();
 	private static final Map<String, AtomicInteger> LOOKUPS = new ConcurrentHashMap<>();
 
-	/** 조회 차례마다 다음 답, 마지막 답을 되풀이한다. 답이 없는 {@code .test} 이름은 {@code UnknownHostException}. */
+	/**
+	 * 조회 차례마다 다음 답, 마지막 답을 되풀이한다. 답에는 조회 이름을 단다. 답이 없는 {@code .test} 이름은
+	 * {@code UnknownHostException}.
+	 */
 	static void answer(String name, InetAddress... each) {
 		ANSWERS.put(name, List.of(each));
 	}
@@ -51,7 +55,11 @@ public final class TestResolver extends InetAddressResolverProvider {
 				if (a == null || a.isEmpty()) {
 					throw new UnknownHostException(host);
 				}
-				return Stream.of(a.get(Math.min(n, a.size() - 1)));
+				InetAddress x = a.get(Math.min(n, a.size() - 1));
+				// 기본 해석기처럼 조회 이름을 단다 — 받은 주소의 getHostString() 이 이름이 되어, 판정 뒤 그 이름으로 다시
+				// 푸는 구현을 시험이 잡는다. 사상 IPv6 는 Inet6Address 로 둔다(InetAddress.getByAddress 는 IPv4 로 접는다)
+				return Stream.of(x instanceof Inet6Address ? Inet6Address.getByAddress(host, x.getAddress(), -1)
+						: InetAddress.getByAddress(host, x.getAddress()));
 			}
 
 			@Override

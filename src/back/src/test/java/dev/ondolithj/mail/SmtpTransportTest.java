@@ -211,6 +211,17 @@ class SmtpTransportTest {
 	}
 
 	@Test
+	void 모르는_tls_값은_starttls_로_다뤄_STARTTLS_가_없으면_평문으로_보내지_않고_tls() throws Exception {
+		try (FakeSmtp smtp = FakeSmtp.start(new FakeSmtp.Script())) {
+			Config c = new Config("127.0.0.1", smtp.port(), "bogus", null, null, FROM, "");
+			assertThat(transport.send(c, to(), "제목", "본문")).isEqualTo(new Result(false, "tls", null));
+			assertThat(smtp.commands()).startsWith("EHLO localhost")
+				.noneMatch(l -> l.startsWith("AUTH") || l.startsWith("MAIL") || l.startsWith("RCPT")
+						|| l.startsWith("DATA"));
+		}
+	}
+
+	@Test
 	void 인증서_이름이_맞으면_성공_틀리면_tls_실패_tls_와_starttls_각각() throws Exception {
 		try (FakeSmtp smtp = FakeSmtp.start(new FakeSmtp.Script().implicitTls(Cert.IP))) {
 			assertThat(transport.send(mode("tls", smtp.port()), to(), "제목", "본문")).isEqualTo(new Result(true, null, null));
@@ -292,6 +303,8 @@ class SmtpTransportTest {
 			// 접속을 시도했다면 timeout·refused·other 로 분류된다
 			assertThat(got).hasSize(12)
 				.allSatisfy((k, r) -> assertThat(r).as(k).isEqualTo(new Result(false, "blocked", null)));
+			// 가짜는 127.0.0.1 에서만 들어 169.254 로 간 접속이 여기 닿을 수 없다 — 이 단언은 늘 참이고, 접속하지 않았음을
+			// 가르는 것은 위의 blocked 분류다
 			assertThat(smtp.connections()).isZero();
 		}
 	}
@@ -309,6 +322,7 @@ class SmtpTransportTest {
 			assertThat(looked).hasSize(6).allSatisfy((k, n) -> assertThat(n).as(k).isGreaterThanOrEqualTo(1));
 			assertThat(got).hasSize(12)
 				.allSatisfy((k, r) -> assertThat(r).as(k).isEqualTo(new Result(false, "blocked", null)));
+			// 위 시험과 같이 늘 참이다 — 가르는 단언은 blocked 분류다
 			assertThat(smtp.connections()).isZero();
 		}
 	}
