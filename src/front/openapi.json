@@ -219,6 +219,31 @@
         },
         "type" : "object"
       },
+      "MailTestInput" : {
+        "properties" : {
+          "body" : {
+            "type" : "string"
+          },
+          "subject" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MailTestResult" : {
+        "properties" : {
+          "category" : {
+            "type" : [ "string", "null" ]
+          },
+          "code" : {
+            "type" : [ "string", "null" ]
+          },
+          "sent" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "MailView" : {
         "properties" : {
           "base_url" : {
@@ -1130,6 +1155,94 @@
               }
             },
             "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "mail-controller" ]
+      }
+    },
+    "/api/admin/mail/test" : {
+      "post" : {
+        "operationId" : "test",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MailTestInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MailTestResult"
+                }
+              }
+            },
+            "description" : "보냈거나 못 보냄(실패도 200). 받는 주소는 요청자 본인. 실패면 category(refused·timeout·tls·auth·rejected·blocked·other)와 code(rejected 일 때 세 자리)"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "settings.update 권한 없음·superuser 아님·CSRF 토큰 없음"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "메일 설정 없음(configured 아님)"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.subject·errors.body"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "시험 발송이 너무 많음(사용자마다 시간당)·관리자 경로 요청이 너무 많음. Retry-After"
           }
         },
         "tags" : [ "mail-controller" ]

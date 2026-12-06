@@ -3,6 +3,8 @@ package dev.ondolithj.mail;
 import dev.ondolithj.auth.Actor;
 import dev.ondolithj.auth.AdminPermission;
 import dev.ondolithj.auth.Permission;
+import dev.ondolithj.auth.RateLimitProperties;
+import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.auth.Reauth;
 import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.FieldErrors;
@@ -23,6 +25,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -35,16 +40,21 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * A-205 메일 설정 조회·저장(1-E 스펙 5.3). 기록기를 부르므로 @Transactional 을 달지 않는다 — 쓰기는 TransactionTemplate 안, 기록은 커밋 뒤.
+ * A-205 메일 설정 조회·저장·시험 발송(1-E 스펙 5.3). 기록기를 부르므로 @Transactional 을 달지 않는다 — 쓰기는 TransactionTemplate 안, 기록은 커밋 뒤.
  * 저장은 재인증 대상이고 superuser 만 한다(R7). 칸 검사는 본문에서 한다 — @Valid 면 재인증·superuser 앞에 422 가 난다(N-8).
  * 저장은 호스트 이름을 해석하지 않는다 — 169.254 판정은 보낼 때 접속 직전에 한다(5.1).
+ * 시험 발송은 요청 안에서 동기로 한 통, 받는 주소는 요청자 본인뿐이고 저장된 설정으로 보낸다. 작업 로그를 남기지 않는다.
  */
 @RestController
 class MailController {
 
+	private static final Logger log = LoggerFactory.getLogger(MailController.class);
+
 	private static final String PROBLEM = "application/problem+json";
 
 	static final String SUPERUSER_ONLY = "저장과 시험 발송은 「관리자」 역할만 할 수 있습니다.";
+
+	private static final String NO_MAIL = "메일 설정이 없습니다. 설정을 저장한 뒤 시험하세요.";
 
 	private static final String PASSWORD_AGAIN = "호스트·포트·보안 연결·SMTP 사용자를 바꾸면 비밀번호를 다시 입력하세요";
 
@@ -57,6 +67,9 @@ class MailController {
 	private static final Pattern HOST = Pattern.compile("[A-Za-z0-9.\\-:\\[\\]]*");
 
 	private static final Pattern CONTROL = Pattern.compile("\\p{Cc}");
+
+	/** 시험 발송 내용: 줄바꿈(LF·CR)과 탭 밖의 제어 문자. */
+	private static final Pattern BODY_CONTROL = Pattern.compile("[\\p{Cc}&&[^\\n\\r\\t]]");
 
 	// SettingsController 의 UPSERT 에 키를 매개변수로 — 값이 실제로 바뀐 행만 돌려준다
 	private static final String UPSERT = """
@@ -87,6 +100,14 @@ class MailController {
 		}
 	}
 
+	/** 시험 발송 요청. 받는 주소·호스트 칸은 없다 — 본문에 있어도 읽지 않는다(D86 2.5). */
+	record MailTestInput(String subject, String body) {
+	}
+
+	/** 실패도 200 이다. 분류 낱말과 세 자리 코드뿐 — 서버 문장은 싣지 않는다(5.3). */
+	record MailTestResult(boolean sent, @Schema(nullable = true) String category, @Schema(nullable = true) String code) {
+	}
+
 	private final JdbcClient jdbc;
 
 	private final TransactionTemplate tx;
@@ -103,8 +124,15 @@ class MailController {
 
 	private final Validator validator;
 
+	private final SmtpTransport transport;
+
+	private final RateLimiter hourly;
+
+	private final RateLimitProperties limits;
+
 	MailController(JdbcClient jdbc, TransactionTemplate tx, OperationLog operationLog, Reauth reauth, Seal seal,
-			MailSettings settings, MailLinks links, Validator validator) {
+			MailSettings settings, MailLinks links, Validator validator, SmtpTransport transport,
+			@Qualifier("hourlyLimiter") RateLimiter hourly, RateLimitProperties limits) {
 		this.jdbc = jdbc;
 		this.tx = tx;
 		this.operationLog = operationLog;
@@ -113,6 +141,9 @@ class MailController {
 		this.settings = settings;
 		this.links = links;
 		this.validator = validator;
+		this.transport = transport;
+		this.hourly = hourly;
+		this.limits = limits;
 	}
 
 	@AdminPermission(Permission.SETTINGS_UPDATE)
@@ -232,6 +263,65 @@ class MailController {
 					ClientIp.of(request));
 		}
 		return ResponseEntity.noContent().build();
+	}
+
+	@AdminPermission(Permission.SETTINGS_UPDATE)
+	@PostMapping("/api/admin/mail/test")
+	@ApiResponse(responseCode = "200", description = "보냈거나 못 보냄(실패도 200). 받는 주소는 요청자 본인. 실패면 category(refused·timeout·tls·auth·rejected·blocked·other)와 code(rejected 일 때 세 자리)", content = @Content(schema = @Schema(implementation = MailTestResult.class)))
+	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음·superuser 아님·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "409", description = "메일 설정 없음(configured 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.subject·errors.body", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "시험 발송이 너무 많음(사용자마다 시간당)·관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<?> test(@RequestBody MailTestInput in, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
+		// 차례(N-8): superuser → 칸 → 버킷 → 메일 없음 → 발송. 칸 오류는 셈을 태우지 않고, 409 는 셈에 든다
+		if (!actor.superuser()) {
+			operationLog.record(actor, Action.SETTINGS_DENIED, null, "mail.test superuser_only", ClientIp.of(request));
+			throw new Refused(HttpStatus.FORBIDDEN, SUPERUSER_ONLY);
+		}
+		String subject = orEmpty(in.subject());
+		String body = orEmpty(in.body());
+		Map<String, String> errors = new HashMap<>();
+		// 제목은 헤더로 간다 — CR·LF 도 거부한다(N-6)
+		if (subject.length() > 200) {
+			errors.put("subject", "200자 이하");
+		}
+		else if (CONTROL.matcher(subject).find()) {
+			errors.put("subject", INVALID_CHARS);
+		}
+		if (body.length() > 5000) {
+			errors.put("body", "5000자 이하");
+		}
+		else if (BODY_CONTROL.matcher(body).find()) {
+			errors.put("body", INVALID_CHARS);
+		}
+		if (!errors.isEmpty()) {
+			throw new FieldErrors(errors);
+		}
+		RateLimiter.Decision d = hourly.hit("mail-test:" + actor.id(), limits.mailTestPerHour());
+		if (!d.allowed()) {
+			return tooMany(d);
+		}
+		Map<String, String> values = settings.read();
+		SmtpTransport.Config config = MailSettings.config(values, seal)
+			.orElseThrow(() -> new Refused(HttpStatus.CONFLICT, NO_MAIL));
+		SmtpTransport.Result r = transport.send(config, actor.email(),
+				MailTexts.subject(values.get("site.name"), subject.isEmpty() ? MailTexts.TEST_TITLE : subject),
+				body.isEmpty() ? MailTexts.TEST_BODY : body);
+		// 주소·서버 문장 없이 분류만(12절)
+		log.info("시험 발송: 사용자 {} 결과 {}", actor.id(), r.sent() ? "성공" : r.category());
+		return ResponseEntity.ok(new MailTestResult(r.sent(), r.category(), r.code()));
+	}
+
+	/**
+	 * LoginController.tooMany 와 같은 꼴(해석 9) — 그쪽은 auth 패키지 전용이다.
+	 * ponytail: 셋째 패키지(1-E2 의 account)가 같은 꼴을 쓰면 shared 로 모은다.
+	 */
+	private static ResponseEntity<ProblemDetail> tooMany(RateLimiter.Decision d) {
+		return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+			.header("Retry-After", Long.toString(d.retryAfterSeconds()))
+			.body(ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, "잠시 뒤 다시 시도하세요"));
 	}
 
 	private Optional<String> upsert(String key, String value) {

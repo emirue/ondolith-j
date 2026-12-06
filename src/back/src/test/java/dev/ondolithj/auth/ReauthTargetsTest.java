@@ -4,6 +4,8 @@ import static dev.ondolithj.auth.AuthFixture.PASSWORD;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -47,7 +49,7 @@ class ReauthTargetsTest {
 			"POST /api/admin/pages/{id}/unpublish", "POST /api/admin/pages/{id}", "POST /api/admin/pages/{id}/delete",
 			"POST /api/admin/pages/media", "POST /api/admin/menus", "POST /api/admin/menus/{id}", "POST /api/admin/menus/{id}/delete",
 			"POST /api/admin/themes/active", "POST /api/admin/themes/{key}/delete",
-			"POST /api/admin/users/{id}/display-name");
+			"POST /api/admin/users/{id}/display-name", "POST /api/admin/mail/test");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -72,6 +74,12 @@ class ReauthTargetsTest {
 				+ "('rt-doomed', '시험', '<p>a</p>')");
 		f.sql("INSERT INTO menus (title, url) VALUES ('rt-menu', '/rt'), ('rt-doomed-menu', '/rt')");
 		f.sql("INSERT INTO themes (key, definition) VALUES ('rt-doomed', '{\"format\": 1}'::jsonb)");
+		// 시험 발송은 닫힌 포트로 가 곧바로 refused 200 이다(1-E 스펙 13.3)
+		int closed;
+		try (ServerSocket s = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+			closed = s.getLocalPort();
+		}
+		f.mail(closed);
 	}
 
 	@AfterAll
@@ -148,6 +156,8 @@ class ReauthTargetsTest {
 			// A-205 저장은 대상이다(1-E 스펙 3.7, R7)
 			case "POST /api/admin/mail" -> new Call("/api/admin/mail",
 					"{\"host\":\"127.0.0.1\",\"port\":2525,\"tls\":\"none\",\"username\":\"\",\"password\":\"\",\"from\":\"rt@ondolith.test\",\"from_name\":\"\"}");
+			// 시험 발송은 대상 아님(1-E 스펙 5.3)
+			case "POST /api/admin/mail/test" -> new Call("/api/admin/mail/test", "{\"subject\": \"\", \"body\": \"\"}");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}

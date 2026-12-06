@@ -1,21 +1,28 @@
 package dev.ondolithj.mail;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.config.ConfigFile;
 import dev.ondolithj.shared.Seal;
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
+import java.io.ByteArrayInputStream;
 import java.net.InetAddress;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -29,7 +36,10 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** A-205 조회·저장(1-E 스펙 5.3). 컨텍스트 하나를 나눠 쓰므로 시험마다 mail.* 행을 지우고, 작업 로그는 새 계정으로 센다. */
+/**
+ * A-205 조회·저장·시험 발송(1-E 스펙 5.3). 컨텍스트 하나를 나눠 쓰므로 시험마다 mail.* 행을 지우고(보내는 시험은 첫 줄에서
+ * f.mail 로 다시 넣는다), 작업 로그·버킷은 새 계정으로 센다.
+ */
 @ExtendWith(OutputCaptureExtension.class)
 class MailApiTest {
 
@@ -39,6 +49,12 @@ class MailApiTest {
 
 	static final String PASSWORD_AGAIN = "호스트·포트·보안 연결·SMTP 사용자를 바꾸면 비밀번호를 다시 입력하세요";
 
+	static final String NO_MAIL = "메일 설정이 없습니다. 설정을 저장한 뒤 시험하세요.";
+
+	static final String REJECT = "550 5.1.1 <someone@example.test>: Recipient address rejected";
+
+	static final Duration WAIT = Duration.ofSeconds(5);
+
 	static final String ALL_KEYS = "mail.host,mail.port,mail.tls,mail.username,mail.password,mail.from,mail.from_name";
 
 	static final AtomicInteger SEQ = new AtomicInteger();
@@ -47,17 +63,49 @@ class MailApiTest {
 
 	static AuthFixture f;
 
-	record Who(UUID id, TestHttp http) {
+	/** 클래스의 받기 가짜. 각본이 필요한 시험은 자기 가짜를 연다. */
+	static FakeSmtp smtp;
+
+	record Who(UUID id, String email, TestHttp http) {
+	}
+
+	interface Scenario {
+
+		void run() throws Exception;
 	}
 
 	@BeforeAll
 	static void start() throws Exception {
-		f = new AuthFixture().start(false);
+		f = new AuthFixture().start(false, "--ondolithj.mail.connect-timeout=2s", "--ondolithj.mail.io-timeout=2s",
+				"--ondolithj.mail.exchange-timeout=3s");
+		smtp = FakeSmtp.start(new FakeSmtp.Script().auth("smtp-user", PASS));
 	}
 
 	@AfterAll
-	static void stop() {
-		f.close();
+	static void stop() throws InterruptedException {
+		try {
+			smtp.close();
+		}
+		finally {
+			f.close();
+		}
+	}
+
+	/**
+	 * 시간 창(한 시간)이 바뀐 실패만 한 번 다시 돈다(RateLimitTest.withinOneWindow 꼴). @BeforeEach 는 다시 돌지 않으므로
+	 * 시나리오가 설정 행과 계정을 스스로 만든다.
+	 */
+	static void withinOneHour(Scenario s) throws Exception {
+		long window = System.currentTimeMillis() / 3_600_000;
+		try {
+			s.run();
+		}
+		catch (AssertionError | Exception e) {
+			if (System.currentTimeMillis() / 3_600_000 == window) {
+				throw e;
+			}
+			s.run();
+		}
 	}
 
 	@BeforeEach
@@ -69,7 +117,7 @@ class MailApiTest {
 	static Who as(String role) throws Exception {
 		String email = "mail" + SEQ.incrementAndGet() + "@ondolith.test";
 		UUID id = f.user(email, role);
-		return new Who(id, f.loginAs(email));
+		return new Who(id, email, f.loginAs(email));
 	}
 
 	/** 일곱 칸을 모두 채운 본문. null 값을 넣을 수 있게 HashMap 이다. */
@@ -143,6 +191,48 @@ class MailApiTest {
 			}
 		}
 		return out;
+	}
+
+	static HttpResponse<String> sendTest(TestHttp http, String subject, String body) throws Exception {
+		return http.post("/api/admin/mail/test", JSON.writeValueAsString(Map.of("subject", subject, "body", body)));
+	}
+
+	static void sent(HttpResponse<String> r) {
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+		assertThat(JSON.readTree(r.body())).isEqualTo(JSON.readTree("{\"sent\":true,\"category\":null,\"code\":null}"));
+	}
+
+	static void noMail(HttpResponse<String> r) {
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(409);
+		assertThat(JSON.readTree(r.body()).get("detail").asString()).isEqualTo(NO_MAIL);
+	}
+
+	/**
+	 * 시간 창의 Retry-After 는 창(정시) 끝까지다(1~3600초). 분 창 빈이 잘못 주입되면(1~60) 정시 직전 1분 밖에서는 어긋난다.
+	 * 정시를 넘는 경계는 withinOneHour 가 다시 돈다.
+	 */
+	static void tooMany(HttpResponse<String> r) {
+		long untilHour = 3600 - System.currentTimeMillis() / 1000 % 3600;
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(429);
+		assertThat(r.headers().firstValue("Retry-After"))
+			.hasValueSatisfying(v -> assertThat(Long.parseLong(v)).isBetween(1L, 3600L).isCloseTo(untilHour, within(2L)));
+		assertThat(r.headers().firstValue("Content-Type")).hasValueSatisfying(v -> assertThat(v).contains("problem+json"));
+	}
+
+	static MimeMessage read(FakeSmtp.Received got) throws Exception {
+		return new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(got.raw()));
+	}
+
+	static String text(MimeMessage m) throws Exception {
+		return ((String) m.getContent()).replace("\r\n", "\n");
+	}
+
+	/** null 이면 행을 지운다. */
+	static void siteName(String name) throws SQLException {
+		f.sql("DELETE FROM settings WHERE key = 'site.name'");
+		if (name != null) {
+			f.sql("INSERT INTO settings (key, value) VALUES ('site.name', ?)", name);
+		}
 	}
 
 	static void unreadable() throws SQLException {
@@ -387,5 +477,169 @@ class MailApiTest {
 		saved(http, with(full(), "host", "smtp.ondolith.test"));
 		view(http);
 		assertThat(TestResolver.lookups("smtp.ondolith.test")).isZero();
+	}
+
+	@Test
+	void 시험_발송은_요청자_본인_주소_하나로만_간다() throws Exception {
+		f.mail(smtp.port());
+		Who admin = as("admin");
+		sent(sendTest(admin.http(), "", ""));
+		FakeSmtp.Received got = smtp.await(admin.email(), WAIT);
+		assertThat(got.rcpts()).containsExactly(admin.email());
+		assertThat(read(got).getHeader("To")).containsExactly(admin.email());
+	}
+
+	@Test
+	void 본문의_받는_사람과_호스트는_읽지_않는다() throws Exception {
+		f.mail(smtp.port());
+		Who admin = as("admin");
+		sent(admin.http().post("/api/admin/mail/test",
+				"{\"subject\":\"\",\"body\":\"\",\"to\":\"other@ondolith.test\",\"host\":\"127.0.0.2\",\"port\":1}"));
+		assertThat(smtp.await(admin.email(), WAIT).rcpts()).containsExactly(admin.email());
+	}
+
+	@Test
+	void 받은_메일은_text_plain_UTF_8_한_파트이고_제목이_사이트_이름으로_시작한다() throws Exception {
+		f.mail(smtp.port());
+		siteName("E1 사이트");
+		Who admin = as("admin");
+		sent(sendTest(admin.http(), "", ""));
+		MimeMessage m = read(smtp.await(admin.email(), WAIT));
+		assertThat(m.getContentType().toLowerCase(Locale.ROOT)).startsWith("text/plain; charset=utf-8");
+		assertThat(m.getContent()).isInstanceOf(String.class);
+		assertThat(m.getSubject()).isEqualTo("[E1 사이트] 메일 설정 시험");
+		assertThat(text(m)).isEqualTo(MailTexts.TEST_BODY);
+		// 입력한 제목·내용은 그대로 간다(N-6)
+		sent(sendTest(admin.http(), "안녕 제목", "둘째 줄\n셋째"));
+		m = read(smtp.await(admin.email(), WAIT));
+		assertThat(m.getSubject()).isEqualTo("[E1 사이트] 안녕 제목");
+		assertThat(text(m)).isEqualTo("둘째 줄\n셋째");
+	}
+
+	@Test
+	void 사이트_이름이_비면_제목_머리말을_뺀다() throws Exception {
+		f.mail(smtp.port());
+		Who admin = as("admin");
+		siteName("");
+		sent(sendTest(admin.http(), "", ""));
+		assertThat(read(smtp.await(admin.email(), WAIT)).getSubject()).isEqualTo("메일 설정 시험");
+		siteName(null);
+		sent(sendTest(admin.http(), "제목", ""));
+		assertThat(read(smtp.await(admin.email(), WAIT)).getSubject()).isEqualTo("제목");
+	}
+
+	@Test
+	void 시험_발송_여섯째는_429_이고_다른_관리자는_보낼_수_있다() throws Exception {
+		withinOneHour(() -> {
+			f.mail(smtp.port());
+			Who admin = as("admin");
+			int before = smtp.connections();
+			for (int i = 0; i < 5; i++) {
+				sent(sendTest(admin.http(), "", ""));
+			}
+			tooMany(sendTest(admin.http(), "", ""));
+			for (int i = 0; i < 5; i++) {
+				smtp.await(admin.email(), WAIT);
+			}
+			assertThat(smtp.connections() - before).isEqualTo(5);
+			sent(sendTest(as("admin").http(), "", ""));
+		});
+	}
+
+	@Test
+	void 칸_오류는_버킷을_쓰지_않는다() throws Exception {
+		f.mail(smtp.port());
+		TestHttp http = as("admin").http();
+		for (int i = 0; i < 6; i++) {
+			fieldError(sendTest(http, "a\nb", ""), "subject", "쓸 수 없는 문자가 있습니다");
+		}
+		sent(sendTest(http, "", ""));
+	}
+
+	@Test
+	void 메일_설정이_없으면_409_이고_그_409_도_셈에_든다() throws Exception {
+		withinOneHour(() -> {
+			try (FakeSmtp own = FakeSmtp.start(new FakeSmtp.Script())) {
+				f.sql("DELETE FROM settings WHERE key LIKE 'mail.%'");
+				TestHttp http = as("admin").http();
+				noMail(sendTest(http, "", ""));
+				// 열 수 없는 비밀번호(다른 키로 봉인)도 「메일 설정 있음」이 아니다
+				f.mail(own.port());
+				f.sql("INSERT INTO settings (key, value) VALUES ('mail.username', 'smtp-user'), ('mail.password', ?)",
+						new Seal(ConfigFile.newSealKey()).seal("mail.password", PASS));
+				assertThat(view(http).get("state").asString()).isEqualTo("unreadable");
+				for (int i = 0; i < 4; i++) {
+					noMail(sendTest(http, "", ""));
+				}
+				// 409 다섯이 셈에 들었다 — 설정이 있어도 여섯째는 429
+				f.mail(own.port());
+				tooMany(sendTest(http, "", ""));
+				assertThat(own.connections()).isZero();
+			}
+		});
+	}
+
+	@Test
+	void 시험_제목에_CR_LF_가_있으면_422_본문의_탭_줄바꿈은_된다() throws Exception {
+		f.mail(smtp.port());
+		Who admin = as("admin");
+		fieldError(sendTest(admin.http(), "a\r\nBcc: x@ondolith.test", ""), "subject", "쓸 수 없는 문자가 있습니다");
+		fieldError(sendTest(admin.http(), "가".repeat(201), ""), "subject", "200자 이하");
+		fieldError(sendTest(admin.http(), "", "가".repeat(5001)), "body", "5000자 이하");
+		fieldError(sendTest(admin.http(), "", "a\u0000b"), "body", "쓸 수 없는 문자가 있습니다");
+		sent(sendTest(admin.http(), "가".repeat(200), "줄\r\n줄\t탭"));
+		assertThat(text(read(smtp.await(admin.email(), WAIT)))).isEqualTo("줄\n줄\t탭");
+	}
+
+	@Test
+	void superuser_아니면_403_이고_settings_denied_mail_test_superuser_only() throws Exception {
+		f.mail(smtp.port());
+		Who op = as("operator");
+		int before = smtp.connections();
+		// 칸 오류 본문이어도 superuser 거절이 먼저다(N-8)
+		superuserOnly(sendTest(op.http(), "a\r\nb", ""));
+		assertThat(logs(op.id())).containsExactly("settings.denied settings null mail.test superuser_only");
+		assertThat(smtp.connections()).isEqualTo(before);
+	}
+
+	@Test
+	void 시험_발송_실패는_200_분류와_코드뿐_서버_문장과_주소가_없다(CapturedOutput out) throws Exception {
+		try (FakeSmtp rejecting = FakeSmtp.start(new FakeSmtp.Script().reply("RCPT", REJECT))) {
+			f.mail(rejecting.port());
+			Who admin = as("admin");
+			HttpResponse<String> r = sendTest(admin.http(), "", "");
+			assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+			assertThat(JSON.readTree(r.body()))
+				.isEqualTo(JSON.readTree("{\"sent\":false,\"category\":\"rejected\",\"code\":\"550\"}"));
+			assertThat(r.body() + out.getAll()).doesNotContain("someone@example.test")
+				.doesNotContain("Recipient address rejected");
+			assertThat(out.getAll().lines().filter(l -> l.contains("시험 발송: 사용자 " + admin.id() + " 결과 rejected")))
+				.hasSize(1);
+		}
+	}
+
+	/** E1-10. 이름이 숫자로 시작할 수 없어 「흐름_1E1」이다. */
+	@Test
+	void 흐름_1E1_뒤_앱_로그에_SMTP_비밀번호_받는_주소_서버_문장이_없다(CapturedOutput out) throws Exception {
+		Who admin = as("admin");
+		saved(admin.http(), with(full(), "port", smtp.port()));
+		List<String> sealed = new ArrayList<>(List.of(rows().get("mail.password")));
+		view(admin.http());
+		long auths = smtp.commands().stream().filter("AUTH"::equals).count();
+		sent(sendTest(admin.http(), "", ""));
+		smtp.await(admin.email(), WAIT);
+		// 평문이어도 사용자·비밀번호가 둘 다 있으면 AUTH 한다(N-11)
+		assertThat(smtp.commands().stream().filter("AUTH"::equals).count()).isEqualTo(auths + 1);
+		try (FakeSmtp rejecting = FakeSmtp.start(new FakeSmtp.Script().auth("smtp-user", PASS).reply("RCPT", REJECT))) {
+			// 목적지를 바꾸므로 비밀번호를 다시 넣는다(I-3)
+			saved(admin.http(), with(full(), "port", rejecting.port()));
+			sealed.add(rows().get("mail.password"));
+			HttpResponse<String> r = sendTest(admin.http(), "", "");
+			assertThat(JSON.readTree(r.body()).get("category").asString()).as(r.body()).isEqualTo("rejected");
+		}
+		String all = out.getAll();
+		assertThat(all).doesNotContain(PASS).doesNotContain(admin.email()).doesNotContain("Recipient address rejected")
+			.doesNotContain("EHLO");
+		assertThat(sealed).allSatisfy(v -> assertThat(all).doesNotContain(v));
 	}
 }
