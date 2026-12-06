@@ -216,7 +216,9 @@ class MailController {
 		if (password.length() > 1000) {
 			errors.put("password", "1000자 이하");
 		}
-		if (!from.isEmpty() && !validator.validateProperty(in, "from").isEmpty()) {
+		// @Email 은 로컬 부분의 U+0080 이상을 통과시킨다 — 봉투에 실을 수 없는 주소는 형식 오류다
+		if (!from.isEmpty()
+				&& (!SmtpTransport.envelopeSafe(from) || !validator.validateProperty(in, "from").isEmpty())) {
 			errors.put("from", "이메일 형식이 아닙니다");
 		}
 		else if (from.length() > 254) {

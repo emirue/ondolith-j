@@ -78,6 +78,10 @@ public class SmtpTransport {
 	}
 
 	public Result send(Config c, String to, String subject, String body) {
+		// 손으로 넣은 DB 값도 여기를 지난다. 실행기를 만들기 전에 돌아간다
+		if (!envelopeSafe(c.from()) || !envelopeSafe(to)) {
+			return fail("other", 0);
+		}
 		Exchange x = new Exchange(c);
 		// 매번 새 Properties — 시스템 속성·spring.mail.* 를 읽지 않는다. 디버그(mail.debug)는 넣지 않는다
 		Properties p = new Properties();
@@ -132,6 +136,15 @@ public class SmtpTransport {
 		finally {
 			timer.shutdownNow();
 		}
+	}
+
+	/**
+	 * 봉투(MAIL FROM·RCPT TO)에 실을 수 있는 주소 — 출력 가능한 ASCII(0x21~0x7E)만. 라이브러리는 봉투에 글자의 하위 바이트만
+	 * 쓴다(U+2028 은 {@code (}, U+010D U+010A 는 CR LF) — 헤더와 다른 주소가 된다. A-205 저장의 발신 주소 검사도 이것을 쓴다.
+	 * ponytail: SMTPUTF8·국제화 도메인은 받지 않는다(도메인은 xn-- 꼴로 넣는다). 필요해지면 서버 광고를 보고 싣는다.
+	 */
+	static boolean envelopeSafe(String address) {
+		return address.chars().allMatch(ch -> ch >= 0x21 && ch <= 0x7E);
 	}
 
 	/** 예외 사슬을 따라 분류한다. {@code MessagingException.getCause()} 는 다음 예외를 돌려준다. */

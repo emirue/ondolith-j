@@ -144,6 +144,35 @@ class SmtpTransportTest {
 		}
 	}
 
+	/**
+	 * 1-E1 최종 검토 I-1: 봉투(MAIL FROM·RCPT TO)에는 글자의 하위 바이트만 나간다 — U+2028 은 {@code (}, U+0161 은
+	 * {@code a}, {@code čĊ} 는 CR·LF 가 되어 헤더와 다른 주소가 된다. 손으로 넣은 DB 값도 이 함수를 지나므로 여기서 접속
+	 * 전에 끊는다. 글자는 로컬 부분 가운데에 넣는다.
+	 */
+	@Test
+	void 봉투_주소에_출력_가능한_ASCII_밖의_글자가_있으면_접속하지_않고_other() throws Exception {
+		try (FakeSmtp smtp = FakeSmtp.start(new FakeSmtp.Script())) {
+			Map<String, Result> got = new LinkedHashMap<>();
+			for (String bad : List.of(" ", "\u0085", "š", " ", "čĊ")) {
+				String addr = "a" + bad + "b@ondolith.test";
+				String key = String.format("U+%04X", (int) bad.charAt(0));
+				got.put("from " + key, transport.send(new Config("127.0.0.1", smtp.port(), "none", null, null, addr, ""),
+						to(), "제목", "본문"));
+				got.put("to " + key, transport.send(none(smtp.port(), null, null), addr, "제목", "본문"));
+			}
+			assertThat(got).hasSize(10)
+				.allSatisfy((k, r) -> assertThat(r).as(k).isEqualTo(new Result(false, "other", null)));
+			assertThat(smtp.connections()).as("접속 전에 끊는다").isZero();
+
+			String to = "c+d@ondolith.test";
+			Config c = new Config("127.0.0.1", smtp.port(), "none", null, null, "a+b@ondolith.test", "");
+			assertThat(transport.send(c, to, "제목", "본문")).isEqualTo(new Result(true, null, null));
+			assertThat(smtp.await(to, Duration.ofSeconds(5)).rcpts()).containsExactly(to);
+			assertThat(smtp.commands()).anyMatch(l -> l.startsWith("MAIL FROM:<a+b@ondolith.test>"));
+			assertThat(smtp.connections()).isEqualTo(1);
+		}
+	}
+
 	@Test
 	void 사용자만_있고_비밀번호가_없으면_AUTH_를_보내지_않는다() throws Exception {
 		try (FakeSmtp smtp = FakeSmtp.start(new FakeSmtp.Script().auth("smtp-user", "smtp-pass-9f3a"))) {

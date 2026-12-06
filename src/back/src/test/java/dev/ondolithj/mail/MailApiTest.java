@@ -365,6 +365,21 @@ class MailApiTest {
 		assertThat(rows()).isEqualTo(before);
 	}
 
+	/**
+	 * 1-E1 최종 검토 I-1: {@code @Email} 은 로컬 부분의 U+0080 이상을 통과시키지만 SMTP 봉투에는 하위 바이트만 나간다 — 발신
+	 * 주소는 출력 가능한 ASCII 만 받는다. 앞뒤 공백은 저장 전에 빠지므로 글자는 가운데에 넣는다.
+	 */
+	@Test
+	void 발신_주소의_출력_가능한_ASCII_밖_글자는_422() throws Exception {
+		TestHttp http = as("admin").http();
+		saved(http, full());
+		Map<String, String> before = rows();
+		for (String bad : List.of("a b@ondolith.test", "a\u0085b@ondolith.test", "ašb@ondolith.test")) {
+			fieldError(save(http, with(full(), "from", bad)), "from", "이메일 형식이 아닙니다");
+		}
+		assertThat(rows()).isEqualTo(before);
+	}
+
 	@Test
 	void 작업_로그_요약은_키_이름뿐_비밀번호와_길이가_없다(CapturedOutput out) throws Exception {
 		Who admin = as("admin");
