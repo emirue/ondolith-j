@@ -35,7 +35,8 @@ class ReauthTargetsTest {
 	/** 재인증 대상(D15 5.3-1 의 1-B2 행). */
 	static final Set<String> TARGETS = Set.of("POST /api/admin/users/{id}/deactivate", "POST /api/admin/users/{id}/activate",
 			"POST /api/admin/roles/{id}/permissions", "POST /api/admin/roles/{id}/permissions/revoke",
-			"POST /api/admin/users/{id}/roles", "POST /api/admin/users/{id}/roles/revoke", "POST /api/admin/themes");
+			"POST /api/admin/users/{id}/roles", "POST /api/admin/users/{id}/roles/revoke", "POST /api/admin/themes",
+			"POST /api/admin/mail");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -144,6 +145,9 @@ class ReauthTargetsTest {
 			// 표시 이름 수정은 대상 아님(1-E4 스펙 3.7)
 			case "POST /api/admin/users/{id}/display-name" -> new Call("/api/admin/users/" + ids.user() + "/display-name",
 					"{\"display_name\": \"시험 이름\"}");
+			// A-205 저장은 대상이다(1-E 스펙 3.7, R7)
+			case "POST /api/admin/mail" -> new Call("/api/admin/mail",
+					"{\"host\":\"127.0.0.1\",\"port\":2525,\"tls\":\"none\",\"username\":\"\",\"password\":\"\",\"from\":\"rt@ondolith.test\",\"from_name\":\"\"}");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
@@ -155,6 +159,7 @@ class ReauthTargetsTest {
 						SELECT (SELECT md5(coalesce(string_agg(id::text || is_active::text || sessions_valid_from::text, ',' ORDER BY id), '')) FROM users)
 						    || (SELECT md5(coalesce(string_agg(user_id::text || role_id::text, ',' ORDER BY user_id, role_id), '')) FROM user_roles)
 						    || (SELECT md5(coalesce(string_agg(role_id::text || permission_id::text, ',' ORDER BY role_id, permission_id), '')) FROM role_permissions)
+						    || (SELECT md5(coalesce(string_agg(key || '=' || value, ',' ORDER BY key), '')) FROM settings)
 						    || (SELECT count(*) FROM operation_logs)::text
 						""")) {
 			r.next();
@@ -194,6 +199,13 @@ class ReauthTargetsTest {
 		String before = state();
 		assertThat(state()).isEqualTo(before);
 		f.sql("UPDATE users SET is_active = false WHERE id = ?", user);
+		assertThat(state()).isNotEqualTo(before);
+	}
+
+	@Test
+	void 상태_문자열은_설정_행이_바뀌면_달라진다() throws Exception {
+		String before = state();
+		f.sql("INSERT INTO settings (key, value) VALUES ('rt.probe', '1')");
 		assertThat(state()).isNotEqualTo(before);
 	}
 

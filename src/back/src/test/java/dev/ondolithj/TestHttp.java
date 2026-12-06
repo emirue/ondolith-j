@@ -16,6 +16,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Flow;
 import java.util.concurrent.SubmissionPublisher;
@@ -46,6 +47,13 @@ public final class TestHttp {
 	public HttpResponse<String> get(String path, String accept) throws IOException, InterruptedException {
 		return client.send(HttpRequest.newBuilder(URI.create(base + path)).header("Accept", accept).build(),
 				HttpResponse.BodyHandlers.ofString());
+	}
+
+	/** 머리를 붙여 GET. Host 는 시험 JVM 의 jdk.httpclient.allowRestrictedHeaders=host(surefire argLine)로 보낸다. */
+	public HttpResponse<String> get(String path, Map<String, String> headers) throws IOException, InterruptedException {
+		HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path));
+		headers.forEach(b::header);
+		return client.send(b.build(), HttpResponse.BodyHandlers.ofString());
 	}
 
 	/** 본문 없이 보내고 본문을 바이트로 받는다(사진 서빙 — GET·HEAD 등). CSRF 헤더를 붙이지 않는다. */

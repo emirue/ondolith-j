@@ -73,15 +73,20 @@ public class MailSettings {
 		if (state(values, seal) != State.CONFIGURED) {
 			return Optional.empty();
 		}
-		String tls = values.getOrDefault("mail.tls", "");
-		return Optional.of(new SmtpTransport.Config(values.get("mail.host"), port(values).orElseThrow(),
-				"tls".equals(tls) || "none".equals(tls) ? tls : "starttls", values.getOrDefault("mail.username", ""),
+		return Optional.of(new SmtpTransport.Config(values.get("mail.host"), port(values).orElseThrow(), tls(values),
+				values.getOrDefault("mail.username", ""),
 				Optional.ofNullable(values.get(PASSWORD)).flatMap(s -> seal.open(PASSWORD, s)).orElse(null),
 				values.get("mail.from"), values.getOrDefault("mail.from_name", "")));
 	}
 
-	/** 정수가 아니거나 1~65535 밖이면 빈 값. 던지지 않는다. */
-	private static Optional<Integer> port(Map<String, String> values) {
+	/** {@code tls}·{@code none} 이 아니면(행 없음 포함) {@code starttls}(해석 7). 전송 설정·A-205 조회·I-3 견주기가 같이 쓴다. */
+	static String tls(Map<String, String> values) {
+		String tls = values.getOrDefault("mail.tls", "");
+		return "tls".equals(tls) || "none".equals(tls) ? tls : "starttls";
+	}
+
+	/** 정수가 아니거나 1~65535 밖이면 빈 값. 던지지 않는다. A-205 조회의 {@code port} 도 이것이다. */
+	static Optional<Integer> port(Map<String, String> values) {
 		try {
 			int p = Integer.parseInt(values.getOrDefault("mail.port", ""));
 			return p >= 1 && p <= 65535 ? Optional.of(p) : Optional.empty();
