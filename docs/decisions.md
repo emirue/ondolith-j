@@ -2286,3 +2286,245 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
 **승인·답을 받은 것(2026-12-05, 다시 묻지 않는다)**: S-1(「직접 만든다」)·S-2(「링크 방식 + 제한 해제」)·U-E1(「1-E 로 앞당긴다」)은 사용자 승인, S-3 은 사용자 답(「두 방식 모두」).
 
 **다음 PR 의 시작 조건**: 1-E1 은 답 없이 시작할 수 있다. 1-E2 는 S-1 답이 필요한데 승인되었으므로 막히지 않는다. 1-E3 은 S-3a·S-3b·S-3c·U-E4 를 임시 기본값으로 시작한다. **D86 1.12 는 Phase 4 배포 전 필수로 남는다.**
+
+## Phase 1-E1 구현 결과 (2026-12-06)
+
+스펙 `docs/superpowers/specs/2026-12-05-phase1e-accounts-design.md`(5절 1-E1), 계획 `docs/superpowers/plans/2026-12-05-phase1e1-mail.md`(Task 1~4·5a·5b·6~13). 브랜치 `feat/phase1e1-mail` 의 커밋: Task 1 `4ee98ee`(`angus-mail`), Task 2 `0b020fa`(`site.url`·`seal.key` 배선·`MailLinks`), Task 3 `392eeaf`(`Seal`), Task 4 `6452ac1`(시간 창 제한기·`hourlyLimiter`), Task 5a `c86c89a`(평문 전송·분류·Java 가짜 SMTP), Task 5b `21fe722`(STARTTLS 필수·이름 검증·교환 마감), Task 6 `cc94dbc`(169.254 차단·시험 해석기), Task 7 `7a01983`(`MailSettings`), Task 8 `c28a2a6`(A-205 조회·저장 API), Task 9 `cea57e5`(시험 발송 API), Task 10 `f731662`(A-205 화면·메뉴 아홉·`ConfirmButton` 제출 꼴), Task 11 `430cd53`(시험 발송 구역), Task 12 `253ecd8`(E2E `mail.spec`·Node 가짜 SMTP), Task 13(이 절). 앞 절 「Phase 1-E 결정」의 결정은 그대로이고, 이 절은 1-E1 이 끝난 뒤의 결과를 적는다. 아래 「Ruling」은 주 세션이 정한 것, 「Ruling 후보」는 개발 에이전트가 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이며 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드·라이브러리 소스를 직접 본 사실, 「추정」은 보지 못한 판단이다. 시험 이름은 코드에서 grep 으로 확인했다. 메모리 측정은 하지 않았다(Phase 1 끝난 뒤 한 번에 — 사용자 지시 2026-12-03). 마이그레이션이 없다(마지막이 `V10__theme_upload.sql`). 새 운영 의존성은 `angus-mail` 하나이고 프런트 의존성은 바뀌지 않았다(`git diff main -- src/front/package.json src/front/package-lock.json` 이 비어 있다).
+
+### 의존성 — `org.eclipse.angus:angus-mail` (스펙 1.1·20절 1, 23절 M-9)
+
+- **판 2.0.5**: Maven Central 디렉터리에서 GA 의 마지막 판이다(2.0.4 2025-07-29, 2.0.5 2025-09-23). `maven-metadata.xml` 의 `<release>` 는 `2.1.0-M1`(2025-09-19)인데 마일스톤이라 뺐다(CLAUDE.md 「알파·베타·RC·스냅샷은 쓰지 않는다」). Boot 4.1.2 BOM 의 `angus-mail.version` 도 2.0.5 다 — 명시한 판과 BOM 판이 같다.
+- **트리 판**(`dependency:tree -Dincludes=org.eclipse.angus,jakarta.mail,jakarta.activation`): `angus-mail` 2.0.5(compile) → `jakarta.mail-api` 2.1.5(compile)·`jakarta.activation-api` 2.1.4(compile)·`angus-activation` 2.0.3(runtime). 스펙 1.1·20절 1 이 적은 2.0.5·2.1.5 와 같다(Task 13 에서 다시 돌려 확인).
+- **OSV**: 네 아티팩트 모두 `{}`(알려진 취약점 없음). Task 1 이 넣기 전에 조회했고 Task 13(2026-12-06)에 다시 조회했다.
+- **유지 상태**: 2.0.x 는 2023-01(2.0.0)부터 2025-09(2.0.5)까지 여섯 판이 나왔고, 다음 줄 `2.1.0-M1` 이 2025-09 에 나왔다. 「유지되고 있다」는 판단은 발표 간격만 본 **추정**이다.
+- **M-9 처분: 판을 명시한다(CLAUDE.md 「백엔드는 `pom.xml` 에 판을 명시」).** 판은 `<version>` 에 바로 적고, 위 주석에 「판은 Boot 를 올릴 때 BOM 판과 견준다」를 둔다(기존 관례 — 판 속성은 `java.version` 하나). 전이 의존성(`jakarta.mail-api`·`angus-activation`·`jakarta.activation-api`)은 따로 적지 않고 BOM 관리 그대로 둔다.
+- 메일 스타터(`spring-boot-starter-mail`)는 없다. `--spring.mail.host=127.0.0.1` 로 띄워도 발송기 빈이 없다(`LauncherTest` 「spring_mail_host_를_주어도_발송기_빈이_생기지_않는다」, 스타터를 더한 변이로 Red).
+- surefire `argLine`(시험 JVM 에만): `-Dsun.net.inetaddr.ttl=0 -Djdk.httpclient.allowRestrictedHeaders=host`. surefire 판은 Boot BOM 관리(3.5.6)다.
+
+### 계획 「스펙 해석」 1~20 — 실제 결과
+
+| # | 해석 | 결과 |
+|---|---|---|
+| 1 | `angus-mail` 판을 `pom.xml` 에 적는다 | ✓ 위 「의존성」 |
+| 2 | E1-8 「둘째 조회에서만」은 같은 전송으로 두 번 보내 증명 | ✓ 다만 **인증 없는 발송은 한 발송에 이름을 여러 번 푼다**(아래 「23절 M-8 처분」). Ruling(Task 6, 주 세션): `lookups` 1 단언은 사용자·비밀번호가 둘 다 있는 설정으로 하고(`SmtpTransportTest` 「둘째_조회에서만_169_254_로_풀리는_이름은_첫_발송은_루프백으로_가고_둘째_발송은_blocked」·「주소_169_254_는_세_모드_모두_blocked_이고_접속하지_않는다」), 인증 없는 경로는 `blocked`·연결 0 으로 단언한다(「인증_없는_발송도_주소_169_254_는_세_모드_모두_blocked_이고_접속하지_않는다」) |
+| 3 | 호출자 원칙 — 첫 호출자의 PR 로 넘긴다 | ✓ `MailLinks` 는 `base()` 만, `MailTexts` 는 `TEST_TITLE`·`TEST_BODY`·`subject` 만이다. `OperationLog` 의 새 오버로드·`recordSystem`, 가짜 SMTP 의 「인사 전 멈춤」, E2E `link(to)`·`useMailbox` 는 없다(코드 확인) |
+| 4 | 칸 검사·I-3 은 처리기 본문의 `FieldErrors` | ✓ `@Email` 은 `MailInput.from` 에 두고 처리기가 `validateProperty(in, "from")` 로 부른다. 순서는 `MailApiTest` 「재인증이_superuser_와_칸_검사보다_먼저」가 본다 |
+| 5 | 스펙이 정하지 않은 422 칸 문구·시간 창 WARN 문구 | ✓ 계획 Global Constraints 그대로(`MailApiTest` 「칸마다_422_문구」, `RateLimiterTest` 「상한을_채운_뒤_새_키는_막히고_있는_키는_한도까지_센다」) |
+| 6 | `from` 만 `strip()` | ✓ 「칸마다_422_문구」 끝의 경계 값 줄(앞뒤 공백 낀 254자 발신 주소 204)이 본다 |
+| 7 | `mail.tls` 의 모르는 값은 `starttls` | ✓ `MailSettingsTest` 「설정은_configured_일_때만이고_비밀번호는_연_값_tls_는_모르는_값이면_starttls」. 같은 읽기(`MailSettings.tls`)를 A-205 GET 과 I-3 견주기도 쓴다. 전송 `Config.tls` 가 `none`·`tls` 밖(null 포함)이어도 `starttls` 로 다룬다(Ruling 후보, Task 5b) |
+| 8 | 사용자를 비우면서 비밀번호를 넣으면 행을 지운다 | ✓ `MailApiTest` 「사용자를_비우면서_비밀번호를_넣으면_행을_지운다」 |
+| 9 | 429 꼴을 `MailController` 에 한 벌 | ✓ `Retry-After` + 「잠시 뒤 다시 시도하세요」. `ponytail:` 셋째 패키지가 쓰면 `shared` 로 모은다 |
+| 10 | 메뉴 자리는 「사이트 설정」 바로 뒤 | ✓ `AdminLayout.test` 「권한이 모두 true 면 메뉴는 아홉」 |
+| 11 | 응답 코드는 `rejected` 일 때만, 예외 객체의 `getReturnCode()` 에서 | ✓ `SmtpTransportTest` 「실패_분류와_코드」(RCPT 550·MAIL 553·DATA 끝 554, 접속 거부·AUTH 는 `null`) |
+| 12 | E2E `mailbox` 는 `port`·`next` 만 | ✓ `e2e/mailbox.ts` 의 내보내기는 `Mail`·`Mailbox`·`test`·`expect` 뿐이다 |
+| 13 | E1-7 「분 창 키가 시간 창에 없다」는 단위 + 컨텍스트 | ✓ `RateLimiterTest` 「분_창과_시간_창은_셈을_나누지_않는다」, `RateLimitTest` 「시간_창_빈은_분_창_빈과_다른_인스턴스이고_창이_한_시간」 |
+| 14 | 시험 발송 구역은 `useSave` 를 쓰지 않는다 | ✓ `MailPage.test` 「성공은_구역_status_의_보냈습니다_전역_알림과_alert_없음」·「실패_200_은_alert_분류_문구와_코드_성공_알림_없음」 |
+| 15 | `ConfirmButton` 의 `submit` 꼴 | ✓ Ruling(Task 10, 주 세션): 구별 유니온의 `submit` 갈래는 `{ submit: true; values?: never; ask?: never; destructive?: never }` — 본문의 `ask = destructive` 때문에 `destructive` 를 주면 누름이 대화상자를 열면서 네이티브 제출도 일으킨다. 기존 다섯 호출처와 기존 시험은 그대로다(`confirm.test` 의 삭제 한 줄은 import 에 `type Save` 를 더한 것). 시험 `confirm.test` 「submit_꼴은_values_ask_destructive_를_받지_않고_기존_꼴은_values_가_필수다(npm run typecheck 가 검증)」 |
+| 16 | GET 은 `mail.*` 행이 없어도 200 | ✓ `MailApiTest` 「GET_은_행이_없어도_200_port_null_tls_starttls_missing」 |
+| 17 | `read()` 는 `site.name` 도 같은 질의로 | ✓ `MailSettingsTest` 「읽기는_일곱_키와_사이트_이름을_질의_하나로_가져온다」 |
+| 18 | `Host` 헤더 시험은 `allowRestrictedHeaders=host` | ✓ `MailApiTest` 「GET_base_url_은_Host_X_Forwarded_Host_를_무시한다」. 기준 주소를 요청에서 만드는 변이가 `http://evil.test` 로 Red 라 `Host` 가 서버에 닿는 것을 확인했다 |
+| 19 | 스펙이 말하지 않은 화면 문구 | ✓ 계획 Global Constraints 그대로. 더해 읽기 전용 목록 `dl` 의 `aria-label` 「저장된 값」(Ruling 후보, Task 10 — 시험이 이 이름으로 찾는다) |
+| 20 | 13.3 에 없는 바뀌는 시험·고정물 | 아래 「바뀐 기존 시험」 |
+
+### 스펙 20절 — 결과
+
+| # | 결과 |
+|---|---|
+| 1 | ✓ 위 「의존성」 |
+| 2 | ✓ 시한 키 `mail.smtp.connectiontimeout`·`mail.smtp.timeout`·`mail.smtp.writetimeout`, 정수 밀리초. 접두사는 프로토콜 이름이고 세 모드 모두 프로토콜 `smtp` 라 `mail.smtps.*` 를 쓰지 않는다(`mail.smtp.ssl.enable` 없음) |
+| 3 | ✓ **소켓 모양**(Ruling, Task 5a Step 0 — Angus 2.0.5 소스 확인): 세 모드 모두 `mail.smtp.socketFactory` = 우리 평문 팩토리, `mail.smtp.socketFactory.fallback=false`(기본 true 면 우리 팩토리가 던질 때 라이브러리가 `new Socket()` 으로 다시 접속해 판정을 건너뛴다). 라이브러리(`SocketFetcher.createSocket`)가 인자 없는 `createSocket()` 으로 소켓을 받고 `connect(new InetSocketAddress(host, port), 시한)` 을 부른다 — 해석 한 번, 우리 소켓의 `connect` 가 그 해석된 주소를 판정하고 그 주소로 접속한다. `starttls`: 승격은 라이브러리 `SocketFetcher.startTLS` 가 `mail.smtp.ssl.socketFactory`(주입 팩토리)로 `createSocket(소켓, 설정 호스트, 포트, true)` 한다. `tls`: 라이브러리 SSL 갈래는 쓰지 않는다 — SSL 팩토리면 인자 없는 `createSocket()` 을 건너뛰고 스스로 접속하고(판정 빠짐), 평문 팩토리면 감쌀 때 `SSLSocketFactory.getDefault()` 를 쓴다(주입 무시). 그래서 우리 소켓(`TlsOnConnect`)이 판정·접속 직후 주입 팩토리로 감싸고 핸드셰이크한 뒤 스트림을 TLS 쪽으로 돌린다 |
+| 4 | ✓ 리터럴(`::ffff:169.254.169.254`·`::ffff:a9fe:a9fe`)은 JDK 가 `Inet4Address` 로 접는다. **해석기가 준 IPv4 사상 `Inet6Address` 는 그대로 오고 접속은 IPv4 로 간다**(127.0.0.1 실측). 판정은 `InetAddress.getByAddress(주소 바이트)` 로 접은 뒤 `Inet4Address`·169.254 로 본다(Ruling 후보, Task 6 — 시험 벡터 `meta6.ondolith.test` 를 계획 밖으로 더했다). IPv4 호환형 `::169.254.169.254` 는 `Inet6Address` 이고 접속이 No route to host 다(막을 것 없음) |
+| 5 | ✓ `mail.smtp.starttls.required=true` 는 EHLO 뒤·AUTH 앞에서 끊는다(`SmtpTransportTest` 「STARTTLS_를_광고하지_않으면_중단하고_AUTH_MAIL_DATA_를_보내지_않는다」). 전용 예외 없이 맨 `MessagingException`("STARTTLS is required but host does not support STARTTLS")이라 **분류가 이 문장 조각에 기댄다**(구현 주석에 적음, Ruling 후보 Task 5b — 라이브러리를 올릴 때 깨질 자리, 그때 이 시험이 잡는다). 그 밖의 예외: 접속 실패 `MailConnectException`(next `SocketConnectException` → `ConnectException`·`SocketTimeoutException`·`UnknownHostException`), 인증 `AuthenticationFailedException`, MAIL 거절 `SMTPSendFailedException`(next `SMTPSenderFailedException`), RCPT 거절 `SendFailedException`(next `SMTPAddressFailedException`), DATA 끝 거절 `SMTPSendFailedException`. STARTTLS 명령에 220 아닌 응답(예 454)은 서버 문장이 메시지인 맨 `MessagingException` 이라 `other` 다(서버 문장으로 분류하지 않는다, 시험 없음) |
+| 6 | ✓ `mail.smtp.ssl.checkserveridentity` 기본 true(코드에 `"true"` 명시). `starttls` 는 우리 평문 팩토리 조합에서도 라이브러리가 검증한다(엔드포인트 알고리즘 `LDAPS`) — 변이 `false` 로 `starttls(OTHER)` 가 sent 가 되어 Red. `tls` 는 라이브러리 검증이 걸리지 않아 우리가 `SSLParameters.setEndpointIdentificationAlgorithm("HTTPS")` 를 건다 — 변이로 지우면 `implicitTls(OTHER)` 가 sent 로 Red. 검증 이름은 설정 호스트다(접속 주소가 아니다 — Task 6 이 해석 주소로 접속해도 이름 검증·SNI 는 그대로). 시험 「인증서_이름이_맞으면_성공_틀리면_tls_실패_tls_와_starttls_각각」·「신뢰_밖_인증서는_tls」 |
+| 7 | ✓ `Session` 은 넘긴 `Properties` 의 `mail.debug` 만 읽는다. 시스템 속성 `mail.debug=true` 로도 출력이 0이다(「디버그_출력이_없다」). `setDebug(false)` 고정. 꺼져 있으면 라이브러리 로거는 JUL FINE 이다 |
+| 8 | ✓ **교환 마감**(Ruling, Task 5b): 발송마다 `ScheduledExecutorService` 하나(데몬 플랫폼 스레드 `smtp-timer`)에 「플래그를 먼저 세우고 우리 맨 TCP 소켓을 닫기」를 `exchangeTimeout` 뒤로 예약한다. 같은 실행기를 라이브러리 쓰기 시한 실행기(`mail.smtp.executor.writetimeout`)로 넘긴다(외부 실행기는 라이브러리가 닫지 않는다). 발송이 끝나면 `finally` 에서 `shutdownNow`. 빈 수준 실행기가 없어 발송 스레드·요청 스레드 어디서 불러도 같고, 컨텍스트 종료 때 닫을 것이 없다. 가상 스레드는 고르지 않았다(캐리어가 남는다). 분류는 예외 타입이 아니라 플래그로 `timeout` 이다. 처음 구현(라이브러리 기본 쓰기 시한 실행기)은 `starttls` 마감 경로에서 비데몬 `pool-N-thread-1` 을 남겼다 — 마감이 맨 소켓을 닫은 뒤 JDK 25 `SSLSocketImpl.closeSocket` 의 `getSoTimeout()` 예외가 close 안에서 삼켜져 라이브러리의 실행기 종료에 닿지 않는다(소스 확인). 시험 「DATA_뒤_한_바이트씩_흘리면_교환_마감에서_끊고_timeout」·「발송이_끝나면_발송이_만든_플랫폼_스레드가_남지_않는다」(새 `ThreadGroup` 안에서 마감 세 통 + 성공 세 통 뒤 그룹 스레드 0) |
+| 15 | ✓ 시험 해석기(`TestResolver extends InetAddressResolverProvider` — 추상 클래스라 계획의 `implements` 가 아니다, ServiceLoader 용 public)는 `.test` 이름만 가로챈다. 등록 뒤 백엔드 전체 실패 0(Task 6). 주소 캐시: JDK 25 Temurin `conf/security/java.security` 에서 `networkaddress.cache.ttl` 이 주석이라 `InetAddressCachePolicy` 가 시스템 속성 `sun.net.inetaddr.ttl` 로 떨어진다(소스 확인) → `argLine` 의 `-Dsun.net.inetaddr.ttl=0`. `networkaddress.cache.negative.ttl=10` 은 켜져 있어 못 푼 `.test` 이름은 10초 캐시되고 `reset()` 으로 지워지지 않는다 → 시험은 보내기 전에 늘 `answer` 한다. **`argLine` 을 지우는 변이(계획 Task 6 Step 5 넷째)는 돌리지 않았다** — 아래 「Red 를 따로 보지 못한 시험」 |
+| 16 | ✓ `FakeSmtp` 의 정적 홀더가 처음 쓸 때 `java.home/bin/keytool -genkeypair -storetype PKCS12 -keyalg EC -validity 2`(CN `fake.ondolith.test`, SAN `ip:127.0.0.1` / `dns:other.ondolith.test`)로 `Files.createTempDirectory("fake-smtp-")`(저장소 밖)에 셋을 만들고 `KeyStore` 로 읽은 뒤 `finally` 에서 파일·폴더를 지운다(실행 뒤 남는 `fake-smtp-*` 0개 — Task 5b 확인). 신뢰 저장소는 메모리 PKCS12(IP·OTHER) → `trusting()`. `javax.net.ssl.*` 시스템 속성·`SSLContext.setDefault` 를 쓰지 않아 복원할 전역 상태가 없다. 저장 비밀번호는 가짜 상수다 |
+| 18 | ✓ 위 「의존성」 끝 |
+| 19 | ✓ 생성 타입 `MailView.port?: number \| null`, `MailInput.port?: number \| null`, `MailTestResult.category?: string \| null`·`code?: string \| null`·`sent?: boolean`(기존 생성 타입과 같은 선택 칸 꼴). operationId 는 저장 `save_1`(springdoc 의 기존 `_N` 꼬리 관례), 시험 발송 `test`. 200 content 는 `*/*`(기존 관례). `openapi.json` 은 추가뿐이다(294줄 추가, 삭제 0) |
+| 20 | ✓ JDK `javax.crypto` 의 `AES/GCM/NoPadding` 만으로 된다(`SealTest` 다섯). Ruling 후보(Task 3): 생성자에서 키가 32바이트가 아니면 `IllegalArgumentException` — 시험 없음(설정 파일 검증이 이미 막는다) |
+| 21 | **미실행** — 가짜 SMTP·해석기·`keytool` 의 Linux 동작은 이 PR 의 CI 가 첫 실행이다 |
+| 22 | ✓ 마이그레이션 없음(마지막 `V10__theme_upload.sql`) |
+| 23 | ✓ 계획이 세지 못한 기존 시험 파손은 **없다** — 전체 시험·E2E 실패 0(아래 「시험 숫자」). 13.3 밖에서 바뀐 시험은 계획 해석 20 이 미리 센 것뿐이다(아래 「바뀐 기존 시험」) |
+| 24 | (1-E2 몫, Review Focus 6 으로 사실만 앞당김) Hibernate Validator 9.1.5.Final(Boot 4.1.2 BOM 판) `@Email` 은 발신 주소의 CR·LF·NUL 을 422 로 거른다(`MailApiTest` 「발신_주소의_CR_LF_NUL_은_422」 — `a@ondolith.test\r\nBcc: …`·`…\nBcc: …`·`a\u0000@…`). **C1 제어 문자(U+0080·U+0085·U+009F)와 U+2028 은 로컬 부분이면 통과해 그대로 저장된다(204)**, 도메인 부분이면 422 다(임시 탐침으로 확인, 탐침은 지웠고 단언은 없다). `username`·`from_name` 의 `\p{Cc}` 검사는 C1 을 막으므로 발신 주소만 비대칭이다 — 1-E2 6.12 의 공용 이메일 판정(제어 문자 검사)이 닫을 자리다 |
+
+### 23절 M-8 처분 — 한 발송의 조회 수
+
+- **판정 주소 = 접속 주소는 성립한다**(확인). 접속에 쓰는 조회는 `SocketFetcher.createSocket` 의 `new InetSocketAddress(host, port)` 하나뿐이고, 그 해석된 주소가 우리 소켓의 `connect` 로 온다. 사용자·비밀번호가 둘 다 있으면 한 발송의 조회가 1이다(「둘째_조회에서만_…」의 `lookups` 1·2).
+- **비밀번호가 null 인 발송(인증 없는 릴레이·사용자만 있는 설정)은 이름을 더 푼다**(실측: 성공 3번·접속 실패 2번, `none`·`starttls`·`tls` 모두). 출처는 Angus `SocketFetcher` 가 아니라 `jakarta.mail-api` 2.1.5 `Service.connect` 의 `password == null` 갈래다 — 접속 전 `Session.getPasswordAuthentication` → `URLName.hashCode` → `getHostAddress`, 성공 뒤 `setPasswordAuthentication` → 같은 해시. 이 조회는 해시 키로만 쓰이고 접속에 쓰이지 않는다(소스 확인).
+- **처분(Ruling, Task 6 주 세션 — 사용자 확인 전)**: 계획의 「발송마다 `lookups` 1」은 인증이 있는 설정으로 단언하고, 인증 없는 경로는 `blocked`·연결 0 으로 단언한다. 조회를 줄이려고 빈 비밀번호 `""` 를 넘기는 우회는 금지 — `Service.connect` 가 빈 사용자를 `user.name` 으로 채워 AUTH 를 광고하는 서버에 OS 사용자 이름으로 AUTH 를 보낸다(N-11 위반).
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff main...HEAD --numstat` 으로 삭제가 있는 시험 파일을 모두 확인했다(여덟 파일). 단언이 바뀐 것은 아래뿐이다.
+
+| 시험 | 바뀐 것 | 이유 |
+|---|---|---|
+| `ReauthTargetsTest` | `TARGETS` 에 `POST /api/admin/mail`, `NOT_TARGETS` 에 `POST /api/admin/mail/test`, `call()` 두 case, `@BeforeAll` 에 `f.mail(닫힌 포트)`, `state()` 에 `settings` md5 한 줄, 새 시험 「상태_문자열은_설정_행이_바뀌면_달라진다」 | 스펙 3.7·13.3(I-4). 저장 변이에서 `state()` 의 `settings` 줄을 빼면 Green 이 되는 것을 확인했다(넓히기의 이유) |
+| `OpenApiFileTest:69` | 경로 목록에 `/api/admin/mail`·`/api/admin/mail/test` | API 모양을 바꾸는 커밋은 같은 커밋에서 맞춘다 |
+| `AdminLayout.test` | 「권한이 모두 true 면 메뉴는 여덟」 → 「…아홉」, `settings.update` 가 참인 정확한 목록 단언 셋에 「메일 설정」(「사이트 설정」 바로 뒤), 「can 이 true 인 항목만 메뉴에 그린다」에 `href="/admin/mail"` 단언 하나 | 앞 절 「머지된 동작을 바꾸는 스펙 변경」의 「관리자 메뉴 \| 여덟 \| 아홉(「메일 설정」) \| 1-E1」 행 |
+| `e2e/admin.spec.ts` | 시험 이름 「메뉴 여덟」 → 「메뉴 아홉」, 메뉴 목록 | 같음 |
+| `e2e/users.spec.ts` | 시험 이름 「메뉴 여덟」 → 「메뉴 아홉」, 메뉴 목록(operator 도 `settings.update` 를 가진다) | 같음 |
+| `RateLimiterTest:104` | `new RateLimitProperties(1, 1, 60, 5)` → `(1, 1, 60, 5, 5)`(새 칸 인자 하나) + 새 시험 셋 | 해석 20 — 단언 변경이 아니다 |
+| `AuthFixture` | `startWith` 의 지역 변수 `config` 를 공개 필드로(한 줄), `mail(int port)` 도우미 | 해석 20 |
+| `confirm.test` | import 에 `type Save` 를 더함(한 줄), `SubmitHarness` 와 시험 셋 추가 | 해석 15 |
+
+추가만 된 기존 시험 파일(단언 변경 없음): `LauncherTest`(시험 둘), `RateLimitTest`(시험 하나), `TestHttp`(`get(String, Map)` 도우미), `OplogPage.test`(「1-E1 동작 하나의 이름표(스펙 3.6)」). `e2e/menus.spec.ts`·`e2e/me.spec.ts` 는 바뀌지 않았고 메뉴 아홉을 그린 채 320px 시험이 통과한다 — `AdminLayout` 에 `flex-wrap` 을 더하지 않았다(Task 12).
+
+### 구현하며 정한 것·Ruling 후보(모두 사용자 확인 전)
+
+위 두 표에 적은 것(해석 2·7·15·19, 20절 3·4·5·8·20, M-8)은 되풀이하지 않는다.
+
+- **전송(Task 5a·5b)**
+  - **로컬 호스트 이름**: 라이브러리 기본은 EHLO 인자와 `Message-ID` 도메인 모두 `InetAddress.getLocalHost().getCanonicalHostName()` 이다(소스 확인, 임시 hosts 로 실측). 세션 속성 `mail.smtp.localhost=localhost`·`mail.from=발신 주소`(`Message-ID` 는 `@발신 도메인`)로 막았다 — 원문 ondolith 과 같은 값이다. 시험은 계획의 `getHostName()` 비교 대신 값을 고정해 단언한다(「EHLO localhost」, `Message-ID` 끝 「@ondolith.test>」) — 이 기계는 canonical 이름이 `localhost` 라 이름 비교로는 막기 전에도 통과했다.
+  - `FakeSmtp.reply` 의 본문 끝 응답 키는 `"."`(라이브러리도 본문 끝을 명령 `.` 으로 다룬다), `"DATA"` 키는 354 를 바꾼다. `close()` 는 연결 스레드가 2초 안에 끝나지 않으면 `AssertionError`(누수를 시험이 잡는다).
+  - 계획 밖 시험 하나(T15 확인): 「발신_이름과_제목의_CR_LF_는_헤더를_만들지_못하고_발신_주소의_CR_LF_는_던지지_않고_실패」 — 발신 이름·제목에 `"\r\nBcc: someone@example.test"` 를 넣어도 `Bcc` 헤더가 없고 RCPT 는 하나다(라이브러리가 이은 줄로 접는다). 발신 주소의 CR·LF 는 봉투용 `getFrom()` 이 `AddressException` → `other`(던지지 않고 MAIL 이 나가지 않는다). 처음부터 Green, `setHeader("Subject", subject)` 변이로 Red.
+  - `tls` 모드는 끝에 close_notify 를 보내지 않는다(`ponytail:` — SMTP 는 QUIT/221 로 끝을 알린다). `starttls` 는 라이브러리가 SSL 층을 닫아 보낸다.
+  - 계획 밖 시험 하나·단언 강화(Task 5b): 스레드 시험, `starttls(IP)` 에 「STARTTLS 가 둘째 명령」, `implicitTls(OTHER)` 에 「명령 없음」, `starttls(OTHER/UNTRUSTED)` 에 「MAIL 없음」, T27 에 「EHLO 로 시작·RCPT 도 없음」.
+  - **1-E2 로 넘김**: 마감이 `sendMessage` 성공 직후·`Transport.close`(QUIT) 앞에 오면 메일은 이미 받아졌는데 결과가 `timeout` 이다. 1-E1 시험 발송에는 영향이 없고(관리자가 받은 메일로 안다), 1-E2 재시도에서는 같은 메일이 두 번 갈 수 있다 — 1-E2 가 정한다.
+- **해석기(Task 6)**: 시험 이름 `169_254_는_…` 은 숫자로 시작해 Java 식별자가 아니어서 `주소_169_254_는_…` 이다.
+- **메일 설정 판정(Task 7)** — Ruling(주 세션): `mail.port` 가 1~65535 정수가 아니면(`abc`·`0`·`70000`·빈 문자열·공백 낀 값) `state()` 도 `missing` 이다. 3.4 의 「비면」을 「쓸 수 있는 값이 없으면」으로 읽었다 — 화면 「설정됨」인데 시험 발송이 409 인 어긋남을 막는다. 포트 판정은 한 곳(`port`)이고 `state`·`config` 가 같이 쓴다. `unreadable`(1번)은 포트가 나빠도 먼저다. 호스트·발신은 `isBlank`(공백만도 빈 것). 시험 `MailSettingsTest` 「정수가_아닌_포트면_state_와_config_가_같은_결론」.
+- **A-205 API(Task 8)**
+  - GET 의 `port` 는 행이 1~65535 정수가 아니면 `null` 이다(계획 「정수면 그 수」보다 좁다 — Task 7 Ruling 과 같은 판정이라 GET 의 `port` 와 `state` 가 어긋나지 않는다).
+  - **I-3 견주기의 `tls` 는 실효값이다**: 저장된 행을 `MailSettings.tls(stored)` 로 읽는다. 손으로 넣은 모르는 값(`abc`)은 `starttls` 로 보고 요청 `starttls` 와 같다(실효 목적지가 같아 재입력을 요구하지 않는다). `host`·`port`·`username` 은 저장 행 문자열 그대로(행 없음 `""`). 「사용자 비어 있음」은 null → `""` 뒤 `isEmpty` 한 식을 I-3 예외와 N-7 지우기가 같이 쓴다(`isBlank` 와 섞으면 `"  "` 사용자로 I-3 을 피하고 행이 남는 구멍이 생긴다).
+  - 칸 오류와 I-3 오류는 한 번의 422 에 모은다(I-3 은 칸 검사 뒤 같은 지도에 `putIfAbsent` — 비밀번호 1000자 오류가 있으면 그것이 남는다). 한 칸에 오류가 둘이면 계획 순서의 첫째만 보인다.
+  - 계획 밖 단언: 「재인증이_superuser_와_칸_검사보다_먼저」에 「창 열린 operator + 칸 오류 → 403 superuser 문구 + `settings.denied` 1행」(계획의 세 조합은 「칸 검사 먼저」 구현도 통과한다 — 변이로 확인), 「칸마다_422_문구」 끝에 경계 값 204 한 줄, T32 시험은 넷 × (빈 값·null) 결과를 모아 한 번에 견준다, 요약 시험에 「앱 로그에 `smtp-pass` 없음」.
+- **시험 발송 API(Task 9)**
+  - 시험 이름 `1E1_흐름_…` 은 숫자로 시작해 `흐름_1E1_뒤_앱_로그에_SMTP_비밀번호_받는_주소_서버_문장이_없다` 다.
+  - 「본문이 정확히 `{sent, category, code}`」는 문자열 대신 JSON 트리 동등으로 단언한다(칸 순서에 기대지 않는다).
+  - 409·429·422·403 에는 INFO 「시험 발송: …」을 남기지 않는다(결과가 있는 발송만). 403 은 `settings.denied` 행만 남긴다.
+  - 계획 밖 단언: 흐름 시험에 「가짜의 AUTH 명령이 하나 늘었다」(가짜는 AUTH 없이도 받으므로 sent 만으로는 평문 AUTH 를 증명하지 못한다), 429 시험에 「가짜 연결 증분 다섯」, 409 시험에 GET `unreadable` 확인과 연결 0, superuser 시험에 연결 수 그대로, CR·LF 시험에 경계 제목 200자 200 과 받은 본문, 머리말 시험은 `site.name` 빈 행·행 없음 두 경우.
+  - **`Retry-After` 단언**: 「1~3600」에 더해 「다음 정시까지 초 ±2」를 단언한다. 변이 「`@Qualifier("hourlyLimiter")` 빼기」(분 창 빈 주입)가 처음에는 Green 이었다 — 분 창의 `Retry-After`(1~60)가 1~3600 안이다. 단언을 더한 뒤 Red. **한계**: 정시 직전 1분 안에는 두 값이 겹쳐 이 실수를 잡지 못한다(정시 경계를 걸치면 `withinOneHour` 가 한 번 다시 돈다).
+- **A-205 화면(Task 10·11)**
+  - 저장 성공 때 SMTP 비밀번호 칸을 비운다(계획 밖 — 입력한 비밀번호가 DOM 에 남지 않게). 연결 실패 문구는 9.1 「서버에 연결하지 못했습니다」.
+  - **`onCloseAutoFocus`**: 재인증 403 뒤 422 면 Radix 가 닫힐 때 연 단추로 초점을 돌려 `useSave` 가 오류 칸에 준 초점을 덮었다(시험으로 Red 확인). `submit` 꼴에 한해 `AlertDialogContent` 의 `onCloseAutoFocus` 에서 칸 오류가 있으면 `preventDefault` 한다. 기존 꼴은 그대로다. 시험 `MailPage.test` 「재인증_뒤_422_이면_대화상자가_닫히고_초점은_오류_칸에_남는다」.
+  - 계획 밖 시험 넷: 「불러오지_못하면_안내」, 「읽기_전용_목록의_비밀번호는_없으면_설정되지_않음」, 「발신_주소가_비어_있으면_검사를_통과한다」, 위 재인증 뒤 422.
+  - **시험 구역의 조건(Task 11)**: 구역은 `/api/me` 의 `user.email` 이 있을 때만 그린다(설명에 주소가 들어가야 하고, 모르면 거짓 문구를 그리지 않는다). 입력은 비제어(ref + `FormData`). 구역 `<p role="status">` 는 폼 안에 늘 그린다. `configured` 가 아니면 칸은 두고 단추 자리에 안내만 두며, 제목 칸 하나의 암묵 제출(Enter)은 제출 처리기의 `configured` 검사로 막는다. 401 은 `useSave` 와 같은 로그인 링크 꼴, 403·409 는 `detail` 이 문자열일 때만 그것을 보이고 아니면 「시험 메일을 보내지 못했습니다」. 새 시도는 구역 status·alert·칸 오류를 지우되 전역 알림은 건드리지 않는다.
+- **E2E(Task 12)**
+  - 쓰기 요청 차례는 계획의 `page.on("request")` 대신 `page.on("response")` 로 POST 만 모은다(상태 코드가 단언에 들어간다 — `users.spec` 키보드 시험 꼴). `NO_REAUTH`·`TEST_BODY` 는 상수로 복사했다(spec 파일을 import 하면 그 시험까지 등록되고, `TEST_BODY` 는 Java 상수다).
+  - **`mailbox` 풀기의 한계**: 받을 때 점 채우기만 되돌려 원문을 RCPT 주소별로 담고 풀기는 `next` 안에서 한다(받는 쪽에서 던지면 「시한 안에 없음」으로 가려진다). charset 은 보지 않고 UTF-8 로 푼다. **E2E 가 실제로 지나는 갈래는 Q 제목·base64 몸뿐이다** — B 제목(바이트 경계로 나뉜 접힌 두 단어)·quoted-printable 몸·Q+B 혼합·multipart/모르는 인코딩 던짐은 커밋하지 않은 스크래치 확인으로만 봤다. 받은 메일은 `text/plain; charset=UTF-8` 한 파트·몸 base64·제목 RFC 2047 Q 였다(임시 탐침).
+  - 계획 Step 2 목록에 `me.spec` 을 더해 돌렸다(그 320px 시험도 관리자 메뉴 아홉을 그린다).
+
+### 변이 결과
+
+각 Task 는 계획이 정한 변이를 하나씩 넣어 Red 를 보고 되돌렸다(개수는 Task 완료 기록에서 옮긴다): Task 1 하나(스타터 추가), Task 2 넷, Task 3 셋, Task 4 셋, Task 5a 다섯, Task 5b 다섯(이름 검증은 `tls`·`starttls` 를 따로), Task 7 넷, Task 8 여덟(계획 여섯 + 「저장에서 이름 해석」·「superuser 검사를 칸 뒤로」), Task 9 여덟 + 검토 지적 하나(`@Qualifier` 빼기), Task 10 여덟, Task 11 다섯, Task 12 하나(성공 문구 한 글자). 모두 되돌린 뒤 같은 시험이 Green 이었다.
+
+- **Task 5a 로컬 호스트 이름 변이**: `mail.smtp.localhost` 를 지워도 이 기계에서는 Green 이었다(canonical 이름이 `localhost`). `jdk.net.hosts.file` 로 canonical 이름을 `probe.ondolith.test` 로 바꾸자 「EHLO probe.ondolith.test」로 Red.
+- **Task 9 변이 3**(버킷 키를 IP 로): 클래스 전체로 돌리면 앞 시험들이 같은 IP 버킷을 채워 여덟 시험이 첫 발송 429 로 Red, 그 시험 하나만 돌리면 「다른 관리자」 줄이 429 로 Red.
+- **Task 9 변이 9**: 위 「`Retry-After` 단언」.
+- **Task 6**: 진행 기록에 변이별 결과 줄이 없다(에이전트가 완료 기록 직전에 멈춰 주 세션이 완료만 적었다). 앞선 기록에 `argLine` 변이는 「미실행」이다.
+
+### 시험 숫자(실행 직후 출력)
+
+| 시점 | 값 |
+|---|---|
+| Task 1 끝 | 백엔드 592/0(첫 실행에서 `MediaApiTest` 임시 파일 수 불안정 1회 — 다시 돌려 통과) |
+| Task 2·3·4 끝 | 백엔드 595/0 · 600/0 · 604/0 |
+| Task 5a·5b·6·7 끝 | 백엔드 610/0 · 615/0 · 618/0 · 624/0 |
+| Task 8 끝(`mise run test`) | 백엔드 643/0, 프런트 489, typecheck 통과, 셸 통과 |
+| Task 9 끝(`mise run test`) | 백엔드 654/0(`Retry-After` 단언을 더하기 전 실행), 프런트 489 |
+| Task 10·11 끝 | 프런트 512 · 525, typecheck 통과 |
+| Task 12 끝 | E2E 5개 파일(`mail`·`admin`·`me`·`menus`·`users`) 16 통과 |
+| **Task 13 전체**(`nice -n 19 mise run test` → `mise run e2e` → `npm run build`) | 셸 322 통과·0 실패(`check-public` 17·`html-sinks` 58·`measure` 226·`pre-commit` 4·`summarize` 17), 백엔드 654 통과·0 실패·0 오류·0 skip(52 클래스, `mvnw -q -B test` 의 surefire 보고서 합 — `mail` 패키지는 `MailApiTest` 29·`SmtpTransportTest` 14·`MailSettingsTest` 6·`MailLinksTest` 2), 프런트 525 통과(41 파일)·`npm run typecheck` 오류 0(`mise run test` exit 0), E2E 61 통과·0 실패(7.9분, `mise run e2e` exit 0 — 1-E4 최종 60 + `mail.spec` 1). 불안정 시험(`MediaApiTest`·`InstallApiTest`)은 실패하지 않아 다시 돌리지 않았다. E2E 로그의 `[WebServer] … http proxy error: /api/health`(57줄, 모두 `/api/health`)는 시험마다 jar 가 뜨기 전 vite 프록시의 출력이고 결과에는 영향이 없었다. 「Task 9 끝」의 654 는 `Retry-After` 단언을 더하기 전 실행이었고, 이 실행이 더한 뒤의 654 다 |
+
+### 묶음 크기 표(공개 `index-*.js`, `AdminGate-*.js`)
+
+| 시점 | 공개 `index` | `AdminGate` | 「larger than 500 kB」 |
+|---|---|---|---|
+| 기준선(1-E4 최종 기록) | 336.92 kB | 86.04 kB | 0줄 |
+| Task 11 | 336.92 kB | 95.68 kB | 0줄 |
+| **최종(Task 13)** | **336.92 kB**(`index-qvlTa4CU.js`, gzip 109.74) | **95.68 kB**(gzip 27.68) | **0줄** |
+
+공개 `index` 는 기준선과 같다(관리자 화면만 바뀌었다). `AdminGate` 는 +9.64 kB(`MailPage`·`ConfirmButton` 제출 꼴 — Task 10·11 합, 따로 나뉜 chunk 없음)이고 500 kB 문턱까지 404.32 kB 여유가 있다. 기준선 빌드(계획 「시작 전」 Step 3)의 실측값은 완료 기록에 남지 않았다 — 표의 기준선은 1-E4 최종 기록이다. `chunkSizeWarningLimit` 은 쓰지 않았다. `dist/` 는 지웠다.
+
+### D86 대조 — 1-E1 에 닿는 행(스펙 15절)
+
+| D86 | 결과 | 시험(또는 근거)·한계 |
+|---|---|---|
+| 1.11 속도 제한 | ✓ 시간 창 버킷 `mail-test:<사용자 id>` 시간당 5, 칸 검사 뒤·메일 설정 확인 앞 | `RateLimiterTest` 「시간_창은_59분_59초까지_한도를_지키고_1시간에_풀린다」·「상한을_채운_뒤_새_키는_막히고_있는_키는_한도까지_센다」·「분_창과_시간_창은_셈을_나누지_않는다」, `MailApiTest` 「시험_발송_여섯째는_429_이고_다른_관리자는_보낼_수_있다」·「칸_오류는_버킷을_쓰지_않는다」·「메일_설정이_없으면_409_이고_그_409_도_셈에_든다」. 한계: 고정 창 경계 두 배, 재시작에 사라짐 |
+| **1.12 프록시 뒤 IP** | **미해결 그대로 — Phase 4 배포 전 필수** | 1-E1 의 버킷은 사용자 id 키라 이 한계에 닿지 않는다. 새 `settings.denied` 행의 `ip` 는 같은 한계다. 시험 없음 |
+| 1.13 재인증 대상 | ✓ A-205 저장은 TARGETS, 시험 발송은 NOT_TARGETS, `state()` 에 `settings` | `ReauthTargetsTest` 「대상은_창이_닫히면_재인증_403_이고_DB_가_그대로다」·「대상_아님은_창이_닫혀도_재인증_type_을_내지_않는다」·「관리자_경로의_GET_이_아닌_처리기는_모두_분류되고_표의_키는_모두_있다」·「상태_문자열은_설정_행이_바뀌면_달라진다」 |
+| 2.3 R7 | ✓ A-205 저장·시험 발송은 superuser. 저장은 목적지가 바뀌면 비밀번호를 다시 받는다(I-3) | `MailApiTest` 「superuser_아닌_settings_update_보유자는_can_manage_거짓_저장_403_settings_denied_행」·「superuser_아니면_403_이고_settings_denied_mail_test_superuser_only」·「호스트_포트_tls_사용자_중_하나만_바꾸고_비밀번호를_비우면_422_이고_아무_키도_바뀌지_않는다」 |
+| 2.5 대량 할당 | ✓ `MailInput`·`MailTestInput` 고정 레코드 | `MailApiTest` 「본문의_받는_사람과_호스트는_읽지_않는다」. 한계: `MailInput` 에 모르는 칸을 보내는 시험은 없다(고정 레코드라 받을 칸이 없다) |
+| 3.1 CSRF | ✓ 새 POST 둘 모두 기존 `csrf.spa()` 체인, 새 예외 없음 | 새 POST 의 「CSRF 없으면 403」 전용 시험은 **없다**. `TestHttp` 의 POST 는 CSRF 헤더를 붙여 2xx 이고, E2E `mail.spec` 이 실제 브라우저 POST 넷(403·204·204·200)을 CSRF 403 없이 지난다. 체인에 예외가 없어 기존 시험(`SettingsApiTest` 등의 「CSRF_없…」)과 같은 경로다 |
+| 3.9 `Host`·`X-Forwarded-Host` 불신 | ✓ 기준 주소는 `site.url` 만 | `MailApiTest` 「GET_base_url_은_Host_X_Forwarded_Host_를_무시한다」, `MailLinksTest` 「기준_주소는_scheme_host_port_뿐이다」 |
+| 4.10 SMTP 169.254 | ✓ 해석 뒤·접속 직전·세 모드, 판정 주소 = 접속 주소 | `SmtpTransportTest` 「주소_169_254_는_세_모드_모두_blocked_이고_접속하지_않는다」·「인증_없는_발송도_주소_169_254_는_세_모드_모두_blocked_이고_접속하지_않는다」·「둘째_조회에서만_169_254_로_풀리는_이름은_첫_발송은_루프백으로_가고_둘째_발송은_blocked」, `MailApiTest` 「저장은_호스트_이름을_해석하지_않는다」. 한계: IPv6 메타데이터 주소는 막지 않는다(원문 규칙, 21절) |
+| 4.12 자격증명 봉인 | ✓ AES-256-GCM, 키 이름 AAD, 봉인마다 새 IV | `SealTest` 「같은_값을_두_번_봉인하면_암호문이_다르고_둘_다_열린다」·「키_이름이_다르면_열리지_않는다」·「다른_seal_key_로는_열리지_않는다」·「깨진_값은_예외_없이_빈_값」·「저장_꼴은_v1_뒤_IV_12_암호문_태그_16」. 한계: `seal.key` 를 잃으면 다시 입력해야 한다 |
+| 5.10·6.6 비밀이 로그·화면에 없다 | ✓ 12절 표, `MailInput`·`Config` 의 `toString` 가림, 디버그 끔, 비밀번호 칸은 GET 값으로 채우지 않음 | `MailApiTest` 「흐름_1E1_뒤_앱_로그에_SMTP_비밀번호_받는_주소_서버_문장이_없다」·「시험_발송_실패는_200_분류와_코드뿐_서버_문장과_주소가_없다」·「요청_레코드의_toString_은_비밀번호를_가린다」·「GET_은_값과_상태와_기준_주소를_주고_비밀번호는_password_set_뿐」, `SmtpTransportTest` 「디버그_출력이_없다」·「Config_의_toString_은_비밀번호를_가린다」, `MailSettingsTest` 「기동_때_열리지_않는_비밀번호_행이면_WARN_한_줄이고_값이_없다」, `MailPage.test` 「칸_순서와_autocomplete_비밀번호는_new_password_이고_GET_값으로_채우지_않는다」 |
+| 7.16 무한 증가 | ✓ 시간 창 키 상한 10,000, 넘치면 닫힘(창마다 WARN 한 줄) | `RateLimiterTest` 「상한을_채운_뒤_새_키는_막히고_있는_키는_한도까지_센다」. 한계: 버킷들이 상한을 함께 쓴다(23절 M-4, `ponytail:`) |
+| 8.4 외부 시한 | ✓ 접속 10초·조작 30초·교환 마감 30초(코드 기본값, 시험만 줄인다) | `SmtpTransportTest` 「DATA_뒤_한_바이트씩_흘리면_교환_마감에서_끊고_timeout」·「발송이_끝나면_발송이_만든_플랫폼_스레드가_남지_않는다」. 8.5 발송 스레드·큐는 1-E2 |
+
+### 완료 기준 E1-1~12 대조(스펙 14절)
+
+| 기준 | 시험 |
+|---|---|
+| E1-1 `site.url`·`seal.key` 가 운영 컨텍스트로, `ConfigFileTest` 그대로 | `LauncherTest` 「site_url_과_seal_key_를_운영_컨텍스트에_넘긴다」. `git diff main -- src/back/src/test/java/dev/ondolithj/config/ConfigFileTest.java src/back/src/main/java/dev/ondolithj/config/ConfigFile.java` 가 빈 값(Task 13 확인) |
+| E1-2 기준 주소는 경로·쿼리·조각·`user@` 를 버리고, GET `base_url` 은 `Host`·`X-Forwarded-Host` 무시 | `MailLinksTest` 「기준_주소는_scheme_host_port_뿐이다」·「IPv6_호스트는_대괄호_그대로」, `MailApiTest` 「GET_base_url_은_Host_X_Forwarded_Host_를_무시한다」 |
+| E1-3 봉인마다 암호문이 다름, AAD·키가 다르면 안 열림, GET 에 비밀번호 없음 | `SealTest` 「같은_값을_두_번_봉인하면_암호문이_다르고_둘_다_열린다」·「키_이름이_다르면_열리지_않는다」·「다른_seal_key_로는_열리지_않는다」, `MailApiTest` 「GET_은_값과_상태와_기준_주소를_주고_비밀번호는_password_set_뿐」 |
+| E1-4 `missing`·`unreadable`(기동 WARN 한 줄, 값 없음)·`configured` | `MailSettingsTest` 「상태는_비밀번호가_열리지_않으면_unreadable_칸이_비면_missing_나머지는_configured」·「기동_때_열리지_않는_비밀번호_행이면_WARN_한_줄이고_값이_없다」(+ 「정수가_아닌_포트면_state_와_config_가_같은_결론」·「열리는_비밀번호나_행_없음은_WARN_이_없다」) |
+| E1-5 저장은 TARGETS·superuser 만, `can_manage` 거짓·403·`settings.denied`, 발신 이름 제어 문자 422, 요약은 키 이름뿐, 사용자 비우면 행 삭제, T32, 창이 닫히면 `settings` 그대로 | `ReauthTargetsTest` 「대상은_창이_닫히면_재인증_403_이고_DB_가_그대로다」(넓힌 `state()`)·「상태_문자열은_설정_행이_바뀌면_달라진다」, `MailApiTest` 「superuser_아닌_settings_update_보유자는_can_manage_거짓_저장_403_settings_denied_행」·「발신_이름에_CRLF_Bcc_를_넣으면_422_이고_아무것도_바뀌지_않는다」·「작업_로그_요약은_키_이름뿐_비밀번호와_길이가_없다」·「사용자를_비우면_422_가_아니라_비밀번호_행을_지운다」·「호스트_포트_tls_사용자_중_하나만_바꾸고_비밀번호를_비우면_422_이고_아무_키도_바뀌지_않는다」·「같은_값으로_다시_저장하면_비밀번호_없이도_204」·「첫_저장은_비밀번호_없이도_204」 |
+| E1-6 본인 주소 하나, 여섯째 429, NOT_TARGETS, 메일 없음 409, 제목 CR·LF 422, 550 → 200 `rejected`·`550`·응답과 로그에 주소·문장 없음 | `MailApiTest` 「시험_발송은_요청자_본인_주소_하나로만_간다」·「시험_발송_여섯째는_429_이고_다른_관리자는_보낼_수_있다」·「메일_설정이_없으면_409_이고_그_409_도_셈에_든다」·「시험_제목에_CR_LF_가_있으면_422_본문의_탭_줄바꿈은_된다」·「시험_발송_실패는_200_분류와_코드뿐_서버_문장과_주소가_없다」, `ReauthTargetsTest` 「대상_아님은_창이_닫혀도_재인증_type_을_내지_않는다」 |
+| E1-7 59분 59초까지 한도, 1시간에 풀림, 상한 뒤 새 키 429·있는 키 허용, 분 창 키가 시간 창에 없음 | `RateLimiterTest` 「시간_창은_59분_59초까지_한도를_지키고_1시간에_풀린다」·「상한을_채운_뒤_새_키는_막히고_있는_키는_한도까지_센다」·「분_창과_시간_창은_셈을_나누지_않는다」, `RateLimitTest` 「시간_창_빈은_분_창_빈과_다른_인스턴스이고_창이_한_시간」(해석 13) |
+| E1-8 STARTTLS 없으면 AUTH·MAIL·DATA 없이 `tls`, 이름 짝(두 모드), 169.254 네 벡터 × 세 모드 `blocked`·접속 없음, 흘리기 → 마감 `timeout` | `SmtpTransportTest` 「STARTTLS_를_광고하지_않으면_중단하고_AUTH_MAIL_DATA_를_보내지_않는다」·「인증서_이름이_맞으면_성공_틀리면_tls_실패_tls_와_starttls_각각」·「주소_169_254_는_세_모드_모두_blocked_이고_접속하지_않는다」(리터럴 둘·해석기 이름 둘 × 세 모드)·「인증_없는_발송도_주소_169_254_는_세_모드_모두_blocked_이고_접속하지_않는다」·「둘째_조회에서만_169_254_로_풀리는_이름은_첫_발송은_루프백으로_가고_둘째_발송은_blocked」(해석 2)·「DATA_뒤_한_바이트씩_흘리면_교환_마감에서_끊고_timeout」 |
+| E1-9 디버그 출력 없음, `spring.mail.host` 로도 발송기 빈 없음, `text/plain; charset=UTF-8` 한 파트, 제목 `[사이트 이름] ` | `SmtpTransportTest` 「디버그_출력이_없다」·「보낸_메일은_text_plain_UTF_8_한_파트이고_RCPT_는_하나_제목과_발신_이름은_디코딩하면_같다」, `LauncherTest` 「spring_mail_host_를_주어도_발송기_빈이_생기지_않는다」, `MailApiTest` 「받은_메일은_text_plain_UTF_8_한_파트이고_제목이_사이트_이름으로_시작한다」·「사이트_이름이_비면_제목_머리말을_뺀다」 |
+| E1-10 1-E1 흐름 뒤 앱 로그에 SMTP 비밀번호·받는 주소·서버 문장 없음 | `MailApiTest` 「흐름_1E1_뒤_앱_로그에_SMTP_비밀번호_받는_주소_서버_문장이_없다」(계획 이름 `1E1_흐름_…` 은 Java 식별자가 아니다) |
+| E1-11 메뉴 아홉, `can_manage` 거짓이면 안내, 시험 실패(200)는 성공 알림 없이 alert | `AdminLayout.test` 「권한이 모두 true 면 메뉴는 아홉」, `MailPage.test` 「can_manage_가_거짓이면_폼과_단추_대신_읽기_전용_목록과_안내」·「실패_200_은_alert_분류_문구와_코드_성공_알림_없음」, E2E `admin.spec` 「관리자 셸 흐름: 메뉴 아홉 → 이름 저장 → 알림 → 홈 → 작업 로그 → 시스템 정보」·`users.spec` 「사용자 생성 → 운영자 부여 → 그 사용자는 메뉴 아홉·바꾸는 단추 없음 → 역할 빼기 → 작업 로그」 |
+| E1-12 E2E: 메뉴 → 재인증 → 저장 → 시험 발송 → Node 가짜 수신·구역 status | E2E `mail.spec` 「관리자 → 메일 설정 → 재인증 → 저장 → 시험 발송이 가짜에 닿고 구역 status」 |
+
+빈 줄 없음 — E1-1~12 모두 시험 이름을 가진다(이름은 코드에서 grep 으로 확인했다).
+
+### 계획 Review Focus 여덟의 시험
+
+| # | 시험 |
+|---|---|
+| 1 둘째 `RateLimiter` 빈이 기존 주입 넷을 모호하게 만든다(`@Primary`) | `RateLimitTest` 「시간_창_빈은_분_창_빈과_다른_인스턴스이고_창이_한_시간」(`@Primary` 를 지운 변이로 컨텍스트가 뜨지 않아 Red) |
+| 2 저장은 호스트 이름을 해석하지 않는다 | `MailApiTest` 「저장은_호스트_이름을_해석하지_않는다」(`lookups` 0, 저장에서 해석하는 변이로 Red) |
+| 3 재인증 → superuser → 칸 순서 | `MailApiTest` 「재인증이_superuser_와_칸_검사보다_먼저」·「superuser_아니면_403_이고_settings_denied_mail_test_superuser_only」 |
+| 4 시험 발송의 칸 오류는 버킷을 쓰지 않고, 메일 없음 409 는 쓴다 | `MailApiTest` 「칸_오류는_버킷을_쓰지_않는다」·「메일_설정이_없으면_409_이고_그_409_도_셈에_든다」 |
+| 5 `unreadable` 의 두 출구 | `MailApiTest` 「열리지_않는_비밀번호도_목적지를_바꾸면_다시_넣어야_하고_출구는_둘」 |
+| 6 `@Email` 이 발신 주소의 CR·LF·NUL 을 거르는가 | `MailApiTest` 「발신_주소의_CR_LF_NUL_은_422」(거른다 — 멈출 조건 아님). C1·U+2028 은 위 20절 24 |
+| 7 재인증 대화상자의 제출이 바깥 폼으로 오르지 않는다 | `confirm.test` 「submit_이면_누름과_Enter_가_바깥_폼을_제출하고_대화상자는_열리지_않는다」·「submit_이면_재인증_403_에_비밀번호_칸이_뜨고_확인은_재인증과_원_요청_하나씩이며_바깥_폼은_다시_제출되지_않는다」(`stopPropagation` 을 지운 변이로 바깥 제출 2, Red) |
+| 8 구역 `role="status"` 는 처음부터 DOM 에 빈 채로 | `MailPage.test` 「보내는_동안_단추는_보내는_중_aria_disabled_이고_구역_status_에_진행_문구_두_번_눌러도_POST_하나」(보낼 때만 그리는 변이로 Red) |
+
+### 최종 검토에 넘길 것
+
+- **고치지 않은 것**
+  - 발신 주소의 C1 제어 문자·U+2028 은 로컬 부분이면 저장된다(위 20절 24) — 1-E2 6.12 의 공용 이메일 판정이 닫을 자리다. C1 은 SMTP 의 줄 끝(CRLF)이 아니라 헤더를 새로 만들지는 못할 것이다(**추정** — C1 이 든 발신 주소로 보낸 시험은 없다. T15 확인 시험은 CR·LF 만 본다).
+  - 교환 마감이 메일이 받아진 직후·QUIT 앞에 오면 결과가 `timeout` 이다(1-E2 재시도에서 중복 발송 가능 — 1-E2 가 정한다).
+  - STARTTLS 미광고 분류가 예외 메시지 조각에 기댄다(라이브러리를 올릴 때 T27 시험이 잡는다). STARTTLS 명령의 220 아닌 응답은 `other` 다(시험 없음).
+  - `tls` 모드는 close_notify 를 보내지 않는다(`ponytail:`).
+  - 인증 없는 발송의 추가 이름 조회(M-8) — 접속에 쓰이지 않는다(소스 확인).
+  - IPv6 메타데이터 주소는 막지 않는다(원문 규칙, `ponytail:`).
+  - 시간 창 키 상한을 버킷들이 함께 쓴다(M-4, `ponytail:`).
+- **Red 를 따로 보지 못한 시험**
+  - 주소 캐시 끔(`argLine` 의 `-Dsun.net.inetaddr.ttl=0`): 지우는 변이를 돌리지 않았다. 「둘째_조회에서만_…」이 캐시 끔에 실제로 기대는지(지우면 둘째 발송이 캐시된 루프백으로 가는지) 보지 못했다. 근거는 JDK 소스 읽기뿐이다.
+  - Task 6 의 다른 변이 셋(호스트 문자열만 판정·다시 해석해 접속·`tls` 판정 빼기)도 진행 기록에 결과 줄이 없다.
+  - Task 9 「예외 메시지를 `detail` 에 싣는다」 변이는 구조상 돌릴 수 없었다(컨트롤러는 `Result` 만 받는다). INFO 쪽 변이는 `SmtpTransport` 에 넣어 Red 를 봤다.
+  - 새 POST 둘의 「CSRF 없으면 403」 전용 시험은 없다(위 D86 3.1).
+  - `Seal` 생성자의 키 길이 검사는 시험이 없다.
+  - `MailInput` 에 모르는 칸을 보내는 대량 할당 시험은 없다(고정 레코드).
+  - `mailbox` 의 B 제목·quoted-printable 몸·multipart 던짐 갈래는 커밋한 시험이 지나지 않는다.
+  - `Retry-After` 의 「정시까지」 단언은 정시 직전 1분 안에는 분 창 빈 주입을 잡지 못한다.
+- **확인하지 못한 것**
+  - Linux CI 첫 실행(20절 21 — 가짜 SMTP·해석기·`keytool`, 이 PR 의 CI 가 첫 실행이라 지금은 **미실행**), Safari·Firefox(E2E 는 Chromium 만), 실제 메일 업체 연동(21절 — 가짜 SMTP 가 실제 업체보다 관대하면 놓친다, 설치처가 시험 발송으로 확인한다).
+  - Lightsail 의 나가는 25번 포트 차단(22절, 추정 — Phase 4 배포 문서에서 본다).
+  - 기준선 빌드의 실측(기록 없음 — 표는 1-E4 최종 기록을 기준으로 삼았다).
+- **메모리 측정은 하지 않았다**(Phase 1 끝난 뒤 한 번에 — 메일 라이브러리·교환 마감 스레드·봉인 열기 포함).
+
+### 사용자 확인 목록(재게시 — 스펙 19절 기준)
+
+**1-E1 이 새로 올린 확인은 없다.** 남은 확인은 1-E4 절의 재게시와 같다.
+
+| # | 질문 | 임시 기본값 | 닿는 곳 |
+|---|---|---|---|
+| **U-E2** | 표시 이름 상한을 어디서나 100 하나로 둘까요? | **100 — 1-E4 가 이미 적용했다(Task 8 `278731a`)** | (e)(생성만 50)면 `278731a` 만 되돌리고 상수가 둘이 된다. 관리자가 만들 때와 고칠 때 상한이 다르다 |
+| **U-E4** | 가입이 열린 뒤 로그인 성공 작업 로그를 `admin.access` 보유자의 로그인으로만 좁혀도 될까요(EQ25)? | `admin.access` 보유자만(1-E3) | 「모두 남긴다」면 1-E3 의 처리기 한 줄·시험 하나(E3-9)가 빠진다 |
+| **S-3a** | 「이메일 인증 필수」를 끄는 선택지를 남길까요? | 남긴다(1-E3) | 「없앤다」면 1-E3 의 A-201 체크박스·끔 갈래가 빠지고 FR-214 첫 문장을 바꾼다 |
+| **S-3b** | 비밀번호 방식의 확인 화면이 가입 때 정한 비밀번호를 함께 받아도 될까요(P-113 은 두지 않음)? | 함께 받는다(1-E3) | 「링크만」이면 비밀번호 방식에서 C-1 이 열린다 |
+| **S-3c** | 새 설치·업그레이드의 기본 가입 방식을 「메일 링크로 비밀번호 정하기」로 둘까요? | 링크 방식(1-E3) | 「비밀번호 방식」이면 키가 없을 때 읽는 값 하나와 운영 문서 한 문장이 바뀐다 |
+
+**승인·답을 받은 것(2026-12-05, 다시 묻지 않는다)**: S-1·S-2·U-E1 은 사용자 승인, S-3 은 사용자 답(「두 방식 모두」).
+
+위 Ruling·Ruling 후보(1-E1 구현 중 정한 것)는 사용자 확인 질문으로 올리지 않았다 — 스펙이 말하지 않은 곳을 가장 작은 쪽으로 정했거나 스펙을 지키려고 시험 꼴을 바꾼 것이다. 뒤집을 때 닿는 곳은 각 줄에 적었다.
+
+**다음 PR 의 시작 조건**: 1-E2 는 S-1 승인(2026-12-05)으로 막히지 않는다. 1-E3 은 S-3a·S-3b·S-3c·U-E4 를 임시 기본값으로 시작한다. **D86 1.12 는 Phase 4 배포 전 필수로 남는다.**
