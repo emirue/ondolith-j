@@ -1,0 +1,176 @@
+package dev.ondolithj.account;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.ondolithj.auth.AuthFixture;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/** 재설정 토큰의 발급·읽기 검사·소모(1-E 스펙 6.2). 빈을 직접 부른다 — HTTP 경로는 P-104·P-105 시험이 본다. */
+class PasswordResetTest {
+
+	static final AtomicInteger SEQ = new AtomicInteger();
+
+	static AuthFixture f;
+
+	static PasswordReset reset;
+
+	static JdbcClient app;
+
+	@BeforeAll
+	static void start() throws Exception {
+		f = new AuthFixture().start(false);
+		reset = f.ctx.getBean(PasswordReset.class);
+		app = f.ctx.getBean(JdbcClient.class);
+	}
+
+	@AfterAll
+	static void stop() {
+		f.close();
+	}
+
+	static UUID user() throws Exception {
+		return f.user(email(SEQ.incrementAndGet()));
+	}
+
+	static String email(int n) {
+		return "reset" + n + "@ondolith.test";
+	}
+
+	static long tokens(UUID id) {
+		return app.sql("SELECT count(*) FROM password_reset_tokens WHERE user_id = ?").param(id).query(Long.class).single();
+	}
+
+	static String passwordHash(UUID id) {
+		return app.sql("SELECT password_hash FROM users WHERE id = ?").param(id).query(String.class).single();
+	}
+
+	static OffsetDateTime validFrom(UUID id) {
+		return app.sql("SELECT sessions_valid_from FROM users WHERE id = ?").param(id).query(OffsetDateTime.class).single();
+	}
+
+	static boolean is(String sql, UUID id) {
+		return app.sql(sql).param(id).query(Boolean.class).single();
+	}
+
+	@Test
+	void 토큰은_43자_URL_안전_글자이고_DB_어느_칸에도_원문이_없다() throws Exception {
+		UUID id = user();
+		String t = reset.issue(id);
+		assertThat(t).matches("^[A-Za-z0-9_-]{43}$");
+		assertThat(app.sql("SELECT row_to_json(t)::text FROM password_reset_tokens t").query(String.class).list())
+			.isNotEmpty()
+			.noneMatch(row -> row.contains(t));
+		byte[] stored = app.sql("SELECT token_hash FROM password_reset_tokens WHERE user_id = ?").param(id).query(byte[].class).single();
+		assertThat(stored).isEqualTo(MessageDigest.getInstance("SHA-256").digest(t.getBytes(StandardCharsets.US_ASCII)));
+	}
+
+	@Test
+	void 새로_발급하면_이전_토큰은_무효_열_번_발급해도_행은_하나() throws Exception {
+		UUID id = user();
+		List<String> issued = new ArrayList<>();
+		for (int i = 0; i < 10; i++) {
+			issued.add(reset.issue(id));
+		}
+		assertThat(tokens(id)).isEqualTo(1);
+		for (int i = 0; i < 9; i++) {
+			assertThat(reset.check(issued.get(i))).as("%d번째", i + 1).isEmpty();
+		}
+		assertThat(reset.check(issued.get(9))).contains(id);
+	}
+
+	@Test
+	void 만료_30초_전은_되고_1초_뒤는_무효_DB_시계() throws Exception {
+		UUID id = user();
+		String t = reset.issue(id);
+		// 발급과 같은 트랜잭션의 now() 라 정확히 30분이다
+		assertThat(is("SELECT expires_at - created_at = interval '30 minutes' FROM password_reset_tokens WHERE user_id = ?", id))
+			.isTrue();
+		f.sql("UPDATE password_reset_tokens SET expires_at = now() + interval '30 seconds' WHERE user_id = ?", id);
+		assertThat(reset.check(t)).contains(id);
+		f.sql("UPDATE password_reset_tokens SET expires_at = now() - interval '1 second' WHERE user_id = ?", id);
+		assertThat(reset.check(t)).isEmpty();
+		assertThat(reset.complete(t, "reset-hash-not-real")).isEmpty();
+	}
+
+	@Test
+	void 비활성_계정의_토큰은_읽기_검사가_무효() throws Exception {
+		UUID id = user();
+		String t = reset.issue(id);
+		assertThat(reset.check(t)).contains(id);
+		f.sql("UPDATE users SET is_active = false WHERE id = ?", id);
+		assertThat(reset.check(t)).isEmpty();
+	}
+
+	@Test
+	void 사용자_갱신을_실패시키면_토큰이_소모되지_않는다() throws Exception {
+		UUID id = user();
+		String before = passwordHash(id);
+		String t = reset.issue(id);
+		f.sql("UPDATE users SET is_active = false WHERE id = ?", id);
+		assertThat(reset.complete(t, "reset-hash-not-real")).isEmpty();
+		assertThat(is("SELECT used_at IS NULL FROM password_reset_tokens WHERE user_id = ?", id)).isTrue();
+		assertThat(passwordHash(id)).isEqualTo(before);
+	}
+
+	@Test
+	void 완료는_한_번만이고_해시_기준_시각을_바꾸고_인증_시각은_비었을_때만_채운다() throws Exception {
+		int n = SEQ.incrementAndGet();
+		UUID id = f.user(email(n));
+		OffsetDateTime before = validFrom(id);
+		assertThat(is("SELECT email_verified_at IS NULL FROM users WHERE id = ?", id)).isTrue();
+		String t = reset.issue(id);
+		assertThat(reset.complete(t, "reset-hash-not-real-1")).contains(new PasswordReset.Completed(id, email(n)));
+		assertThat(passwordHash(id)).isEqualTo("reset-hash-not-real-1");
+		assertThat(validFrom(id)).isAfter(before);
+		assertThat(is("SELECT email_verified_at IS NOT NULL FROM users WHERE id = ?", id)).isTrue();
+		assertThat(reset.complete(t, "reset-hash-not-real-2")).isEmpty();
+		assertThat(passwordHash(id)).isEqualTo("reset-hash-not-real-1");
+
+		UUID verified = user();
+		f.sql("UPDATE users SET email_verified_at = '2026-01-02T03:04:05Z' WHERE id = ?", verified);
+		assertThat(reset.complete(reset.issue(verified), "reset-hash-not-real-3")).isPresent();
+		assertThat(is("SELECT email_verified_at = timestamptz '2026-01-02T03:04:05Z' FROM users WHERE id = ?", verified)).isTrue();
+	}
+
+	@Test
+	void 완료하면_그_사용자의_형제_토큰도_지운다() throws Exception {
+		UUID id = user();
+		String t1 = reset.issue(id);
+		String t2 = PasswordReset.newToken();
+		f.sql("INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, now() + interval '30 minutes')", id,
+				PasswordReset.hash(t2));
+		assertThat(reset.check(t2)).contains(id);
+		assertThat(reset.complete(t1, "reset-hash-not-real")).isPresent();
+		assertThat(reset.check(t2)).isEmpty();
+		assertThat(tokens(id)).isZero();
+	}
+
+	@Test
+	void 형식_검사는_43자_URL_안전_글자만() {
+		String ok = "Az09_-" + "b".repeat(37);
+		assertThat(ok).hasSize(43);
+		assertThat(PasswordReset.wellFormed(ok)).isTrue();
+		assertThat(PasswordReset.wellFormed(PasswordReset.newToken())).isTrue();
+		String cut = ok.substring(1);
+		List<String> bad = Arrays.asList(cut, ok + "b", cut + "+", cut + "/", cut + "=", cut + " ", cut + "\n", cut + "é", null,
+				"b".repeat(10_000));
+		for (int i = 0; i < bad.size(); i++) {
+			assertThat(PasswordReset.wellFormed(bad.get(i))).as("%d번째", i).isFalse();
+		}
+		// 형식이 틀리면 해시하지 않고 빈 값이다(null 을 해시하면 던진다)
+		assertThat(reset.check(null)).isEmpty();
+		assertThat(reset.check("b".repeat(10_000))).isEmpty();
+		assertThat(reset.complete(null, "reset-hash-not-real")).isEmpty();
+	}
+}

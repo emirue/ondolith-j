@@ -1,0 +1,128 @@
+package dev.ondolithj.account;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * 재설정 링크의 수명(1-E 스펙 6.2): 발급·읽기 검사·소모와 그에 묶인 비밀번호 쓰기. 원문은 32바이트 난수(43자)이고 DB 에는 SHA-256 만
+ * 둔다. 만료는 DB 시계 하나로 잰다. 실패 사유(불일치·만료·사용됨·비활성)는 모두 빈 값 하나다 — 부르는 쪽이 같은 응답을 낸다.
+ */
+@Component
+public class PasswordReset {
+
+	public static final int MINUTES = 30;
+
+	private static final SecureRandom RANDOM = new SecureRandom();
+
+	private static final Pattern FORM = Pattern.compile("[A-Za-z0-9_-]{43}");
+
+	private static final String DELETE = "DELETE FROM password_reset_tokens WHERE user_id = ?";
+
+	private static final String INSERT = "INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) "
+			+ "VALUES (?, ?, now() + interval '" + MINUTES + " minutes')";
+
+	private static final String CHECK = """
+			SELECT t.user_id FROM password_reset_tokens t JOIN users u ON u.id = t.user_id
+			WHERE t.token_hash = ? AND t.used_at IS NULL AND t.expires_at > now() AND u.is_active""";
+
+	private static final String CONSUME = """
+			UPDATE password_reset_tokens SET used_at = now()
+			WHERE token_hash = ? AND used_at IS NULL AND expires_at > now() RETURNING user_id""";
+
+	private static final String SET_PASSWORD = """
+			UPDATE users SET password_hash = ?,
+			    sessions_valid_from = GREATEST(now(), sessions_valid_from + interval '1 microsecond'),
+			    email_verified_at = COALESCE(email_verified_at, now()), updated_at = now()
+			WHERE id = ? AND is_active
+			RETURNING email""";
+
+	/** P-105 가 바꾼 계정 — 작업 로그의 주체(id·이메일 스냅샷)다. */
+	public record Completed(UUID id, String email) {
+	}
+
+	private final JdbcClient jdbc;
+
+	private final TransactionTemplate tx;
+
+	PasswordReset(JdbcClient jdbc, TransactionTemplate tx) {
+		this.jdbc = jdbc;
+		this.tx = tx;
+	}
+
+	static String newToken() {
+		byte[] b = new byte[32];
+		RANDOM.nextBytes(b);
+		return Base64.getUrlEncoder().withoutPadding().encodeToString(b);
+	}
+
+	static boolean wellFormed(String token) {
+		return token != null && FORM.matcher(token).matches();
+	}
+
+	static byte[] hash(String token) {
+		try {
+			return MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII));
+		}
+		catch (NoSuchAlgorithmException e) {
+			throw new IllegalStateException("SHA-256 을 쓸 수 없다", e);
+		}
+	}
+
+	/**
+	 * 그 사용자의 이전 토큰을 지우고 새 토큰을 넣는다 — 사용자당 행이 하나를 넘지 않는다. 부른 쪽 트랜잭션이 있으면 거기에 합류한다.
+	 * ponytail: 같은 사용자의 발급 둘이 동시에 오면 지우기·넣기가 엇갈려 둘 다 살아남을 수 있다. 둘 다 주인의 메일함으로 가고 형제는
+	 * complete 가 지운다(6.2.2). 막아야 하면 사용자 행을 잠근다.
+	 */
+	public String issue(UUID userId) {
+		String token = newToken();
+		tx.executeWithoutResult(s -> {
+			revoke(userId);
+			jdbc.sql(INSERT).params(userId, hash(token)).update();
+		});
+		return token;
+	}
+
+	public void revoke(UUID userId) {
+		jdbc.sql(DELETE).param(userId).update();
+	}
+
+	/** 읽기만 한다(옮기기와 P-105 의 앞 검사). 형식이 틀리면 해시하지 않는다. */
+	public Optional<UUID> check(String token) {
+		if (!wellFormed(token)) {
+			return Optional.empty();
+		}
+		return jdbc.sql(CHECK).param(hash(token)).query(UUID.class).optional();
+	}
+
+	/**
+	 * 소모 → 비밀번호 쓰기 → 그 사용자의 남은 토큰 지우기를 한 트랜잭션에서 한다(6.2.4 P-105 행). 쓰기가 0행이면(비활성) 되돌려 토큰이
+	 * 살아남는다. passwordHash 는 부른 쪽이 트랜잭션 밖에서 미리 만든다(행 잠금을 BCrypt 시간만큼 쥐지 않게).
+	 */
+	public Optional<Completed> complete(String token, String passwordHash) {
+		if (!wellFormed(token)) {
+			return Optional.empty();
+		}
+		return tx.execute(s -> {
+			Optional<UUID> id = jdbc.sql(CONSUME).param(hash(token)).query(UUID.class).optional();
+			if (id.isEmpty()) {
+				return Optional.empty();
+			}
+			Optional<String> email = jdbc.sql(SET_PASSWORD).params(passwordHash, id.get()).query(String.class).optional();
+			if (email.isEmpty()) {
+				s.setRollbackOnly();
+				return Optional.empty();
+			}
+			revoke(id.get());
+			return Optional.of(new Completed(id.get(), email.get()));
+		});
+	}
+}

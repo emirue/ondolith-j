@@ -29,6 +29,9 @@ public enum Permission {
 	/** 사용자 상세·비활성·활성(A-402). */
 	USER_UPDATE("user.update", false),
 
+	/** 타인 비밀번호 재설정 강제(A-402). */
+	USER_RESET_PASSWORD("user.reset_password", false),
+
 	/** 역할과 권한 구성 보기(A-403). */
 	ROLE_VIEW("role.view", false),
 
