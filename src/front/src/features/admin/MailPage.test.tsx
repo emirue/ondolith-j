@@ -34,12 +34,13 @@ const STATE_TEXT = {
 
 type Post = { path: string; body: unknown };
 
-/** GET 은 view 를, POST 는 차례대로 replies 를 답한다(replies 가 비면 204). 보낸 본문을 모은다. */
-function renderMail(view: Record<string, unknown> = VIEW, replies: (() => Response | Promise<Response>)[] = []) {
+/** GET 은 view 를, POST 는 차례대로 replies 를 답한다(replies 가 비면 204). 보낸 본문을 모은다. /api/me 는 email 이 있을 때만 로그인 상태이고 gets 에 세지 않는다. */
+function renderMail(view: Record<string, unknown> = VIEW, replies: (() => Response | Promise<Response>)[] = [], email?: string) {
   const posts: Post[] = [];
   let gets = 0;
   const f = mockApi(async (req) => {
     const path = new URL(req.url).pathname;
+    if (path === "/api/me") return email ? json(200, { user: { id: "u1", email, role: "superuser" }, can: {} }) : json(401, {});
     if (req.method === "GET") {
       gets++;
       return json(200, view);
@@ -291,5 +292,167 @@ describe("메일 설정 화면", () => {
     await userEvent.setup().click(save());
     expect(await screen.findByRole("alert")).toHaveTextContent(detail);
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+const ADMIN = "admin@ondolith.test";
+const TEST = "/api/admin/mail/test";
+const SENT = () => json(200, { sent: true, category: null, code: null });
+const testPosts = (p: Post[]) => p.filter((x) => x.path === TEST);
+const zone = () => screen.findByRole("region", { name: "시험 메일 보내기" });
+const send = () => screen.getByRole("button", { name: "시험 메일 보내기" });
+const SENT_TEXT = "시험 메일을 보냈습니다. 메일함을 확인하세요.";
+const PROGRESS_TEXT = "보내는 중입니다. 서버가 답하지 않으면 시한이 지난 뒤 실패로 알려 드립니다.";
+
+describe("시험 발송 구역", () => {
+  it("시험_구역_설명은_로그인한_관리자_주소와_한_시간_다섯_번", async () => {
+    renderMail(VIEW, [], ADMIN);
+    const region = await zone();
+    expect(within(region).getByRole("heading", { level: 3, name: "시험 메일 보내기" })).toBeInTheDocument();
+    expect(within(region).getByText(`로그인한 관리자의 주소(${ADMIN})로만 보냅니다. 한 시간에 다섯 번까지 보낼 수 있습니다. 저장한 설정으로 보냅니다.`)).toBeInTheDocument();
+    const subject = within(region).getByLabelText("제목");
+    expect(subject).toHaveAccessibleDescription("비우면 「메일 설정 시험」");
+    expect(subject).toHaveAttribute("autocomplete", "off");
+    const body = within(region).getByLabelText("내용");
+    expect(body.tagName).toBe("TEXTAREA");
+    expect(body).toHaveAttribute("autocomplete", "off");
+    // 폼은 설정 폼의 형제다 — 중첩 금지
+    expect(document.querySelectorAll("form")).toHaveLength(2);
+    expect(document.querySelector("form form")).toBeNull();
+    expect(region.closest("form")).toBeNull();
+  });
+
+  it("configured_가_아니면_단추_대신_안내", async () => {
+    const { posts } = renderMail({ ...VIEW, state: "missing" }, [], ADMIN);
+    const region = await zone();
+    expect(within(region).getByText("설정을 저장한 뒤 시험할 수 있습니다.")).toBeInTheDocument();
+    expect(within(region).queryByRole("button")).toBeNull();
+    await userEvent.setup().type(within(region).getByLabelText("제목"), "{Enter}");
+    await settle();
+    expect(posts).toHaveLength(0);
+  });
+
+  it("보내는_동안_단추는_보내는_중_aria_disabled_이고_구역_status_에_진행_문구_두_번_눌러도_POST_하나", async () => {
+    let answer: (r: Response) => void = () => {};
+    const { posts } = renderMail(VIEW, [() => new Promise<Response>((r) => (answer = r))], ADMIN);
+    const region = await zone();
+    // 보내기 전에도 status 요소가 이미 있다(WCAG 4.1.3)
+    const status = within(region).getByRole("status");
+    expect(status).toHaveTextContent("");
+    expect(send()).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(send());
+    fireEvent.click(within(region).getByRole("button"));
+    await settle();
+    expect(testPosts(posts)).toHaveLength(1);
+    const busy = within(region).getByRole("button", { name: "보내는 중…" });
+    expect(busy).toHaveAttribute("aria-disabled", "true");
+    expect(busy).not.toBeDisabled();
+    expect(within(region).getByRole("status")).toBe(status);
+    expect(status).toHaveTextContent(PROGRESS_TEXT);
+    await act(async () => answer(SENT()));
+    await waitFor(() => expect(status).toHaveTextContent(SENT_TEXT));
+    expect(within(region).getByRole("status")).toBe(status);
+    expect(send()).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("성공은_구역_status_의_보냈습니다_전역_알림과_alert_없음", async () => {
+    renderMail(VIEW, [SENT], ADMIN);
+    const region = await zone();
+    await userEvent.setup().click(send());
+    await waitFor(() => expect(within(region).getByRole("status")).toHaveTextContent(SENT_TEXT));
+    expect(screen.getAllByRole("status").filter((s) => s.textContent === SENT_TEXT)).toHaveLength(1);
+    expect(screen.getByTestId("notice")).toHaveTextContent("");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("실패_200_은_alert_분류_문구와_코드_성공_알림_없음", async () => {
+    renderMail(
+      VIEW,
+      [
+        () => json(200, { sent: false, category: "rejected", code: "550" }),
+        () => json(200, { sent: false, category: "refused", code: null }),
+        () => json(200, { sent: false, category: "새로운_분류", code: null }),
+        SENT,
+      ],
+      ADMIN,
+    );
+    const region = await zone();
+    const u = userEvent.setup();
+    const status = within(region).getByRole("status");
+    await u.click(send());
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("보내지 못했습니다: 메일 서버가 이 메일을 받지 않았습니다. 이 서버에서 발신 주소를 쓸 수 있는지 확인하세요 (SMTP 응답 550)");
+    expect(status).toHaveTextContent("");
+    expect(screen.getByTestId("notice")).toHaveTextContent("");
+    await u.click(send());
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("보내지 못했습니다: 서버에 접속하지 못했습니다. 호스트와 포트를 확인하세요"));
+    await u.click(send());
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("보내지 못했습니다: 원인을 알 수 없습니다"));
+    // 새 시도는 앞 결과를 지운다
+    await u.click(send());
+    await waitFor(() => expect(status).toHaveTextContent(SENT_TEXT));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("429_는_alert_한_시간에_다섯_번", async () => {
+    renderMail(VIEW, [() => problem(429, { status: 429 })], ADMIN);
+    await zone();
+    await userEvent.setup().click(send());
+    expect((await screen.findByRole("alert")).textContent).toBe("시험 메일은 한 시간에 다섯 번까지 보낼 수 있습니다. 나중에 다시 시도하세요.");
+  });
+
+  it("422_는_칸_오류와_초점_alert_없음", async () => {
+    renderMail(VIEW, [() => problem(422, { status: 422, errors: { subject: "200자 이하", body: "5000자 이하" } })], ADMIN);
+    const region = await zone();
+    await userEvent.setup().click(send());
+    const [subjectError, bodyError] = [await screen.findByText("200자 이하"), await screen.findByText("5000자 이하")];
+    const subject = within(region).getByLabelText("제목");
+    const body = within(region).getByLabelText("내용");
+    await waitFor(() => expect(subject).toHaveFocus());
+    for (const [input, error] of [[subject, subjectError], [body, bodyError]] as const) {
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(input.getAttribute("aria-describedby")).toContain(error.id);
+    }
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(within(region).getByRole("status")).toHaveTextContent("");
+  });
+
+  it("본문은_subject_와_body_뿐", async () => {
+    const { posts } = renderMail(VIEW, [], ADMIN);
+    const region = await zone();
+    const u = userEvent.setup();
+    await u.click(within(region).getByLabelText("제목"));
+    await u.paste("E2E 시험");
+    await u.click(within(region).getByLabelText("내용"));
+    await u.paste("줄 하나\n줄 둘");
+    await u.click(send());
+    await waitFor(() => expect(testPosts(posts)).toHaveLength(1));
+    expect(testPosts(posts)[0]!.body).toEqual({ subject: "E2E 시험", body: "줄 하나\n줄 둘" });
+    await settle();
+    await u.clear(within(region).getByLabelText("제목"));
+    await u.clear(within(region).getByLabelText("내용"));
+    await u.click(send());
+    await waitFor(() => expect(testPosts(posts)).toHaveLength(2));
+    expect(testPosts(posts)[1]!.body).toEqual({ subject: "", body: "" });
+  });
+
+  it.each([
+    ["401", () => problem(401, { status: 401 }), "로그인이 끝났습니다"],
+    ["403", () => problem(403, { status: 403, detail: "저장과 시험 발송은 「관리자」 역할만 할 수 있습니다." }), "저장과 시험 발송은 「관리자」 역할만 할 수 있습니다."],
+    ["409", () => problem(409, { status: 409, detail: "메일 설정이 없습니다. 설정을 저장한 뒤 시험하세요." }), "메일 설정이 없습니다. 설정을 저장한 뒤 시험하세요."],
+    ["500", () => problem(500, { status: 500, detail: "서버 문장 SMTP smtp.ondolith.test" }), "시험 메일을 보내지 못했습니다"],
+    ["연결 실패", () => Promise.reject(new Error("offline")) as unknown as Response, "서버에 연결하지 못했습니다"],
+  ])("실패_상태_%s", async (_name, reply, message) => {
+    renderMail(VIEW, [reply], ADMIN);
+    await zone();
+    await userEvent.setup().click(send());
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    if (_name === "401") {
+      expect(within(alert).getByRole("link", { name: "다시 로그인" })).toHaveAttribute("href", "/login?next=%2Fadmin%2Fmail");
+    } else {
+      expect(within(alert).queryByRole("link")).toBeNull();
+    }
+    expect(alert.textContent).not.toContain("smtp.ondolith.test");
   });
 });
