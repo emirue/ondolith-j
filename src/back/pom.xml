@@ -185,6 +185,15 @@
 					</execution>
 				</executions>
 			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<!-- 시험 JVM 의 주소 캐시를 끈다 — 같은 이름의 둘째 조회가 시험 해석기(TestResolver)까지 온다(1-E 스펙 13.1).
+					     JDK 기본 java.security 에서 networkaddress.cache.ttl 이 주석이라 JDK 가 이 시스템 속성을 읽는다 -->
+					<argLine>-Dsun.net.inetaddr.ttl=0</argLine>
+				</configuration>
+			</plugin>
 		</plugins>
 	</build>
 

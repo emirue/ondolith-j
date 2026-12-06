@@ -13,7 +13,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UnsupportedEncodingException;
 import java.net.ConnectException;
+import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketAddress;
 import java.net.SocketTimeoutException;
@@ -135,6 +137,9 @@ public class SmtpTransport {
 	/** 예외 사슬을 따라 분류한다. {@code MessagingException.getCause()} 는 다음 예외를 돌려준다. */
 	private static Result failure(Exception e) {
 		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof Blocked) {
+				return fail("blocked", 0);
+			}
 			// 핸드셰이크 실패·이름 불일치·신뢰 실패
 			if (t instanceof SSLException) {
 				return fail("tls", 0);
@@ -192,7 +197,7 @@ public class SmtpTransport {
 			if (expired) {
 				throw new SocketTimeoutException();
 			}
-			socket = "tls".equals(c.tls()) ? new TlsOnConnect(c.host(), c.port()) : new Socket();
+			socket = "tls".equals(c.tls()) ? new TlsOnConnect(c.host(), c.port()) : new Guarded();
 			return socket;
 		}
 
@@ -234,6 +239,31 @@ public class SmtpTransport {
 		}
 	}
 
+	/** 169.254.0.0/16 으로 가는 접속을 막은 표식(분류 {@code blocked}). */
+	private static final class Blocked extends IOException {
+	}
+
+	/**
+	 * 접속 직전 판정(1-E 스펙 5.1). 라이브러리가 이름을 한 번 풀어 넘긴 주소가 169.254.0.0/16 이면 접속하지 않는다. 판정한 그
+	 * 주소로 접속하고 다시 풀지 않는다(판정 주소 = 접속 주소). 세 모드 모두 이 소켓을 지난다. 사설·루프백은 막지 않는다.
+	 * ponytail: IPv6 메타데이터 주소(예 fd00:ec2::254)는 막지 않는다(원문 규칙은 169.254 만, 스펙 21절). IPv6 메타데이터를 켠
+	 * 설치처를 받을 때 여기에 더한다.
+	 */
+	private static class Guarded extends Socket {
+
+		@Override
+		public void connect(SocketAddress endpoint, int timeout) throws IOException {
+			// IPv4 사상 IPv6(::ffff:a.b.c.d)는 리터럴이면 JDK 가 Inet4Address 로 접지만 해석기가 준 Inet6Address 는 그대로 오고
+			// IPv4 로 접속된다 — 바이트로 다시 만들어 접는다. 못 푼 이름(주소 null)은 super.connect 가 실패시킨다
+			if (endpoint instanceof InetSocketAddress a && a.getAddress() != null
+					&& InetAddress.getByAddress(a.getAddress().getAddress()) instanceof Inet4Address v4
+					&& v4.isLinkLocalAddress()) {
+				throw new Blocked();
+			}
+			super.connect(endpoint, timeout);
+		}
+	}
+
 	/**
 	 * {@code tls} 모드: 라이브러리의 SSL 갈래로 보내지 않는다 — 그 갈래는 우리 팩토리의 {@code createSocket()} 을
 	 * 건너뛰고(접속 판정이 빠진다) 감쌀 때 주입한 팩토리 대신 {@code SSLSocketFactory.getDefault()} 를 쓴다. 그래서 접속한
@@ -243,7 +273,7 @@ public class SmtpTransport {
 	 * 스레드에서 맨 소켓을 닫아야 막힌 읽기가 풀린다. 우리가 TLS 층을 닫지 않으니 재진입이 없다.
 	 * ponytail: 끝에 close_notify 를 보내지 않는다(SMTP 는 QUIT/221 로 끝을 알린다). 필요해지면 재진입을 막는 close 를 둔다.
 	 */
-	private final class TlsOnConnect extends Socket {
+	private final class TlsOnConnect extends Guarded {
 
 		private final String host;
 		private final int port;
@@ -256,6 +286,7 @@ public class SmtpTransport {
 
 		@Override
 		public void connect(SocketAddress endpoint, int timeout) throws IOException {
+			// 판정(Guarded) 뒤 접속
 			super.connect(endpoint, timeout);
 			try {
 				// 층 소켓은 만들 때 이 소켓의 스트림을 잡는다 — 그때 tlsLayer 가 비어 있어야 맨 스트림을 준다

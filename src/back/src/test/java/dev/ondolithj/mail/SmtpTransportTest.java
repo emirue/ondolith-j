@@ -12,16 +12,20 @@ import jakarta.mail.Session;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import java.io.ByteArrayInputStream;
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -35,6 +39,11 @@ class SmtpTransportTest {
 
 	private final SmtpTransport transport = new SmtpTransport(FakeSmtp.trusting(), Duration.ofSeconds(2),
 			Duration.ofSeconds(2), Duration.ofSeconds(3));
+
+	@BeforeEach
+	void 해석기_초기화() {
+		TestResolver.reset();
+	}
 
 	private static String to() {
 		return "smtp" + SEQ.incrementAndGet() + "@ondolith.test";
@@ -215,6 +224,92 @@ class SmtpTransportTest {
 			Result r = assertTimeoutPreemptively(Duration.ofSeconds(15),
 					() -> transport.send(none(smtp.port(), null, null), to(), "제목", "본문"));
 			assertThat(r).isEqualTo(new Result(false, "timeout", null));
+		}
+	}
+
+	/**
+	 * 169.254 로 가는 호스트 넷(해석기 이름 둘·리터럴 둘)을 세 모드로 받는 쪽 가짜의 포트에 보낸다. 결과와 해석기 이름의 조회
+	 * 증가분을 모은다. 리터럴 ::ffff: 꼴은 JDK 가 Inet4Address 로 접지만, 해석기가 준 IPv4 사상 Inet6Address 는 그대로 오고
+	 * IPv4 로 접속된다.
+	 */
+	private void sendTo169(int port, String user, String pass, Map<String, Result> got, Map<String, Integer> looked)
+			throws Exception {
+		TestResolver.answer("meta.ondolith.test", InetAddress.getByName("169.254.169.254"));
+		byte[] mapped = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (byte) 0xff, (byte) 0xff, (byte) 169, (byte) 254, (byte) 169,
+				(byte) 254 };
+		TestResolver.answer("meta6.ondolith.test", Inet6Address.getByAddress(null, mapped, -1));
+		for (String tls : List.of("none", "starttls", "tls")) {
+			for (String host : List.of("meta.ondolith.test", "meta6.ondolith.test", "169.254.169.254",
+					"::ffff:169.254.169.254")) {
+				int before = TestResolver.lookups(host);
+				got.put(tls + " " + host, transport.send(new Config(host, port, tls, user, pass, FROM, ""), to(), "제목", "본문"));
+				if (host.endsWith(".test")) {
+					looked.put(tls + " " + host, TestResolver.lookups(host) - before);
+				}
+			}
+		}
+	}
+
+	@Test
+	void 주소_169_254_는_세_모드_모두_blocked_이고_접속하지_않는다() throws Exception {
+		// 사용자·비밀번호가 둘 다 있는 설정 — 이 경로의 이름 조회는 접속 조회(SocketFetcher) 하나뿐이다
+		try (FakeSmtp smtp = FakeSmtp.start(new FakeSmtp.Script())) {
+			Map<String, Result> got = new LinkedHashMap<>();
+			Map<String, Integer> looked = new LinkedHashMap<>();
+			sendTo169(smtp.port(), "smtp-user", "smtp-pass-9f3a", got, looked);
+
+			// 발송마다 이름을 한 번 풀고, 그 주소가 판정을 받는다(판정 주소 = 접속 주소)
+			assertThat(looked).hasSize(6).allSatisfy((k, n) -> assertThat(n).as(k).isEqualTo(1));
+			// 접속을 시도했다면 timeout·refused·other 로 분류된다
+			assertThat(got).hasSize(12)
+				.allSatisfy((k, r) -> assertThat(r).as(k).isEqualTo(new Result(false, "blocked", null)));
+			assertThat(smtp.connections()).isZero();
+		}
+	}
+
+	@Test
+	void 인증_없는_발송도_주소_169_254_는_세_모드_모두_blocked_이고_접속하지_않는다() throws Exception {
+		// jakarta.mail Service.connect 는 비밀번호가 null 이면 세션 비밀번호 캐시의 키(URLName.hashCode)를 구하려고 이름을 더
+		// 푼다(접속 전 한 번, 성공 뒤 한 번). 그 조회는 접속에 쓰이지 않는다 — 접속 조회는 SocketFetcher 의
+		// new InetSocketAddress 하나뿐이고 그 주소가 판정을 받는다. 그래서 여기서는 조회 수를 1 이상으로만 본다
+		try (FakeSmtp smtp = FakeSmtp.start(new FakeSmtp.Script())) {
+			Map<String, Result> got = new LinkedHashMap<>();
+			Map<String, Integer> looked = new LinkedHashMap<>();
+			sendTo169(smtp.port(), null, null, got, looked);
+
+			assertThat(looked).hasSize(6).allSatisfy((k, n) -> assertThat(n).as(k).isGreaterThanOrEqualTo(1));
+			assertThat(got).hasSize(12)
+				.allSatisfy((k, r) -> assertThat(r).as(k).isEqualTo(new Result(false, "blocked", null)));
+			assertThat(smtp.connections()).isZero();
+		}
+	}
+
+	@Test
+	void 둘째_조회에서만_169_254_로_풀리는_이름은_첫_발송은_루프백으로_가고_둘째_발송은_blocked() throws Exception {
+		// 맞는 구현은 한 발송에서 이름을 한 번만 푼다 — 첫 발송은 루프백, 둘째 발송은 169.254(1-E1 계획 해석 2).
+		// 사용자·비밀번호를 둘 다 준다: 비밀번호가 null 이면 jakarta.mail 이 캐시 키로 이름을 더 풀어 첫 답을 먼저 가져간다.
+		// 가짜는 AUTH 를 광고하지 않으므로 AUTH 는 나가지 않는다
+		for (Map.Entry<String, FakeSmtp.Script> m : List.of(Map.entry("none", new FakeSmtp.Script()),
+				Map.entry("starttls", new FakeSmtp.Script().starttls(Cert.OTHER)),
+				Map.entry("tls", new FakeSmtp.Script().implicitTls(Cert.OTHER)))) {
+			TestResolver.reset();
+			TestResolver.answer("other.ondolith.test", InetAddress.getByName("127.0.0.1"),
+					InetAddress.getByName("169.254.169.254"));
+			try (FakeSmtp smtp = FakeSmtp.start(m.getValue())) {
+				// 이름 검증은 설정 호스트(other.ondolith.test)로 한다 — 해석한 주소로 접속해도 OTHER 인증서가 맞는다
+				Config c = new Config("other.ondolith.test", smtp.port(), m.getKey(), "smtp-user", "smtp-pass-9f3a", FROM,
+						"");
+
+				Result first = transport.send(c, to(), "제목", "본문");
+				assertThat(TestResolver.lookups("other.ondolith.test")).as(m.getKey() + " 첫 발송의 조회").isEqualTo(1);
+				assertThat(first).as(m.getKey() + " 첫 발송").isEqualTo(new Result(true, null, null));
+				assertThat(smtp.connections()).as(m.getKey() + " 첫 발송의 연결").isEqualTo(1);
+
+				Result second = transport.send(c, to(), "제목", "본문");
+				assertThat(TestResolver.lookups("other.ondolith.test")).as(m.getKey() + " 둘째 발송의 조회").isEqualTo(2);
+				assertThat(second).as(m.getKey() + " 둘째 발송").isEqualTo(new Result(false, "blocked", null));
+				assertThat(smtp.connections()).as(m.getKey() + " 둘째 발송의 연결").isEqualTo(1);
+			}
 		}
 	}
 
