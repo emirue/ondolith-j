@@ -5,7 +5,8 @@
 - **결정의 정본**: `docs/decisions.md` 맨 끝 「Phase 2 결정 (2026-12-07, 역할 에이전트 결정 — 사용자 확인 전)」 절이다(BQ1~BQ28, 4.3 12행, 하위 단계 확정, Review Focus 셋). 개요 `docs/superpowers/specs/2026-12-07-phase2-boards-overview.md` 는 범위·위험의 출처다. 이 스펙은 그 결정을 구현할 수 있는 모양으로 옮긴다. 결정이 비워 둔 자리는 이 스펙이 정했고 9절에 번호를 달아 모았다.
 - **기능 상세의 단일 출처**: 원문 `docs/` 다. 원문과 같은 것은 문서 이름·절만 적고 옮기지 않는다(예: `ondolith 19-screen-io.md A-305`). 구조 가정(서버가 HTML 을 그린다)은 이 저장소 결정이 이긴다.
 - **표기**: 「확인」은 이 작업에서 파일·코드를 직접 읽은 사실이고, 「추정」은 보지 않은 판단이다. 「구현 때 확인」은 13절에 모았다.
-- **이 작업은 문서만 썼다.** 코드·빌드·시험·Docker 는 돌리지 않았다. `docs/decisions.md` 는 고치지 않았다 — 이 스펙의 해석(9절)을 결정 문서에 옮기는 일은 주 세션 몫이다.
+- **이 작업은 문서만 썼다.** 코드·빌드·시험·Docker 는 돌리지 않았다.
+- **독립 검토 반영(2026-12-07)**: 검토 결과와 주 세션 결정 13항을 반영했다(2-A·2-E 를 PR 둘씩으로 나눔, 주소의 게시판과 글 묶기, 관리 경로의 404·403 가르기, 활성화 R2 의 범위 행, A-308 일괄 삭제의 잠금, 판정 순서 통일, 원문 기능을 줄인 두 곳 되돌림 등). 9절 해석 S-1~S-35 와 반영 13항은 `docs/decisions.md` 「Phase 2 스펙 해석(S-1~S-28)과 검토 반영」에 옮겼다.
 - **측정**: 하위 단계 개발 중에는 재지 않는다. Phase 2 메모리 측정은 2-G 뒤 한 번 한다(사용자 지시 2026-12-03, BQ10). 스펙·계획에 측정 Task 를 두지 않는다.
 - **완료 기준 번호**는 `P2A-n` ~ `P2G-n`(Phase 2 + 단계 글자)이다. `E2…` 꼴은 1-E2 의 `E2-n` 과, 2-E 의 `E2E-n` 이 브라우저 시험 「E2E」와 헷갈려서 쓰지 않았다.
 
@@ -19,7 +20,7 @@
 |---|---|---|
 | BQ1 (다) | FR-215 만 2-G, FR-212 는 Phase 3 | 8절, 0.2 |
 | BQ2 (라) | 비밀글은 못 읽는 사람에게 어디에도 없다 | 1.2, 1.6, 3절 |
-| BQ3 (가) | 갤러리·480px 썸네일·`cover_media_id` — 2-E | 6절 |
+| BQ3 (가) | 갤러리·480px 썸네일·`cover_media_id` — 2-E1 | 6절 |
 | BQ4 (나) | 정렬 키 셋(최신·조회수·제목), 기본 방향만, 필터는 `q` | 3절, 7절 |
 | BQ5 (나) | `boards.skin` = 페이지 모양 셋(`PageTemplates`) | 2절 |
 | BQ6 (가) | 글 허용 목록 = 페이지와 같음, 평문은 jsoup `text()` | 3절 |
@@ -39,7 +40,7 @@
 | BQ20 | 쪽 번호 10개·상한 없음·요청마다 셈, `q` 면 10,000건 상한 | 3절, 7절 |
 | BQ21 (다) | 쿠키 없음, (IP, 글) 1시간 거르기 + 30초 모아 쓰기 | 3절 |
 | BQ22 (나) | 글 먼저 저장, 첨부는 글 경로로 한 파일씩·스트리밍·행 잠금 | 6절 |
-| BQ23 (가) | 검증된 판별 라이브러리(후보 Tika core), 2-E 첫 Task 에서 확인 | 6절, 13절 |
+| BQ23 (가) | 검증된 판별 라이브러리(후보 Tika core), 2-E2 첫 Task 에서 확인 | 6절, 13절 |
 | BQ24 (나) | 게시판 삭제가 메뉴를 건드리지 않음, 확인은 대화상자 + 재인증 | 2·3절 |
 | BQ25 (가) | 빈 표시 이름은 고정 문구, `Cf` 는 그대로(`ponytail:`) | 3절 |
 | BQ26 (가) | 쓰기 지점 넷에 인증 전 거부, R10 없음 | 1.10 |
@@ -52,6 +53,7 @@
 | 4.3-12 | 편집기는 공개 쓰기·수정 화면 lazy 뒤, E2E 셋 | 3절 |
 | 표시만 둘 | 사진 공개 범위, 공개 API `no-store` | 11절 |
 | Review Focus 1~3 | 시험 표, SQL 넷, 허용 방향 | 1.6, 1.4, 2절, 12절 |
+| 검토 반영 Ruling 1~13 | PR 나눔, 주소 묶음, 관리 404·403, 활성화 R2, A-308 잠금, `boards` 칸, 판정 함수 글자, 판정 순서, 선언 MIME, 공개 API 의 권한 읽기, 시험 칸 둘, A-308 수정·2-G 모르는 키 | 0.3, 1.2, 1.3, 1.6, 1.7, 1.10, 5.4, 6.4, 8.4, 15절 |
 
 ### 0.2 Phase 1 과 달라지는 곳
 
@@ -63,34 +65,42 @@
 | 공개 메뉴 `GET /api/menus` | 「세션·권한을 읽지 않는다, 바이트까지 같다」(1-C4 스펙 47·52행) | 게시판 링크 항목은 요청자 권한에 따라 빠진다 — **같은 권한이면 같다** | BQ7 Ruling |
 | `Actor.permissions`·authority | 역할 부여 키 전부 | **전역 부여(`board_id IS NULL`)만**. 새 칸 `anyBoard` = 전역 ∪ 범위 부여 키 | 4.3-1 ①, BQ13 |
 | `/api/me` 의 `can` | 유효 권한 | `anyBoard` — 범위 가능 키 여섯은 「전역 또는 어느 게시판에서든」 | BQ15 |
+| Q20 활성화 R2 의 대상 쪽(`ActorQuery.permissions(UUID)`) | 유효 권한(지금은 모두 전역) | **전역 + 그 계정의 역할(`user_roles`)이 가진 범위 행의 키**. `anonymous`·`member` 의 범위 행(프리셋의 방문자 부여)은 세지 않는다 | BQ13, 검토 반영 3(1.3) |
 | 익명 요청의 권한 | 질의하지 않음(1-A) | 여전히 `ActorQuery` 를 부르지 않는다. 게시판·메뉴 데이터 질의 하나가 `anonymous` 부여를 술어로 함께 읽는다(1.2) | BQ11, 1-A 스펙 77행 |
+| **로그인 요청자의 공개 API** | 「공개 API 는 읽지 않는다」(1-A 스펙 3.4 76행 — **사용자 승인 스펙**) | 게시판·메뉴 공개 API 는 로그인 요청자면 세션과 `ActorQuery` 를 읽는다(`@AuthenticationPrincipal` 지연 로드, 요청당 한 번 — uid·superuser 와 비활성 세션 거르기에 필요). 익명은 그대로 읽지 않고, `/api/health` 등 다른 공개 API 도 그대로다. 요청당 상수라 NFR-105 와 무관하고, 질의 수 시험은 익명·로그인 요청자 둘로 돈다(1.2) | BQ11·BQ7, 검토 반영 11. **사용자 승인 스펙의 문장을 좁힌다** — 15절 |
+| A-402 상세 `GET /api/admin/users/{id}` | 계정 칸·역할 | 2-G 에서 `customFields`(지금 정의된 회원 항목의 값, 읽기 전용)가 더해진다 | 원문 13 A-406 연계, 검토 반영 13(8.4) |
 | `role_permissions` 유일성 | `UNIQUE (role_id, permission_id)` | `UNIQUE NULLS NOT DISTINCT (role_id, permission_id, board_id)` | 4.3-1 |
 | R2·R4 `covers` | `RolesController` 의 static 함수 | `Actor.covers(Set<Permission>)` 로 옮긴다 — 프리셋(`board` 패키지)도 같은 함수를 쓴다 | BQ14, 9절 S-7 |
-| V2 「쓰는 권한만 심는다」 | 미사용 WARN 0 | 2-A~2-D 동안 정해진 WARN 집합이 남고 2-E 뒤 0(단계마다 시험) | BQ17 |
-| 요청 크기 예외 | 정확히 한 경로(`POST /api/admin/pages/media`) | 세 경로(사진 둘·첨부 하나), 경로 변수는 정확한 꼴의 정규식 | BQ22, 6절 |
+| V2 「쓰는 권한만 심는다」 | 미사용 WARN 0 | 2-A1~2-E1 동안 정해진 WARN 집합이 남고 2-E2 뒤 0(PR 마다 시험) | BQ17 |
+| 요청 크기 예외 | 정확히 한 경로(`POST /api/admin/pages/media`) | 세 경로(사진 둘 — 2-E1, 첨부 하나 — 2-E2), 경로 변수는 정확한 꼴의 정규식 | BQ22, 6절 |
 | 사진 처리 자리 | `MediaUploadController` 안 `Semaphore(1)` | 공용 빈 하나를 A-310·P-214 가 함께 쓴다. A-310 도 480px 썸네일을 만든다 | BQ3, BQ8 |
 | `media` 썸네일 | V6 이 뺐다 | V17 `thumb_mime` 로 되살린다 | BQ3 |
-| `RichEditor` | `features/admin/`, 사진 올리기 경로 고정 | 2-B 에서 `shared/ui/` 로 옮기고, 2-E 에서 올리기를 함수 prop 으로 | 9절 S-22 |
-| 재인증 대상 표 | 1-B2·1-E 행 | `POST /api/admin/boards/{id}/delete` 가 더해진다 | BQ24, 1.9 |
+| `RichEditor` | `features/admin/`, 사진 올리기 경로 고정 | 2-B 에서 `shared/ui/` 로 옮기고, 2-E1 에서 올리기를 함수 prop 으로 | 9절 S-22 |
+| 재인증 대상 표 | 1-B2·1-E 행 | `POST /api/admin/boards/{id}/delete` 가 더해진다(2-A2) | BQ24, 1.9 |
 | 「인증 전 계정은 글쓰기 불가」 | 막을 지점이 없었다(1-E 0.1) | 쓰기 지점 넷에서 막는다 | BQ26 |
 | `nofollow` 재검토 | 1-C1 「Phase 2 게시판에서」 | Phase 4 로 넘긴다 | BQ27 |
 | 회원 로그인 기록·P-109 상한 | U-E4·1-E 3.6 | 바꾸지 않는다 | 4.3-8 |
 
-### 0.3 하위 단계 — 단계마다 PR 하나, 이 순서로 머지
+### 0.3 하위 단계 — PR 아홉, 이 순서로 머지
 
-| 단계 | 이름 | 마이그레이션 | 의존 | 고치는 기존 코드(요지) |
+단계는 일곱(2-A~2-G)이고, 2-A 와 2-E 는 PR 둘로 나눈다(검토 반영 7 — 결정 「단계마다 PR 하나」를 PR 단위로 정교화). 완료 기준 번호는 단계 안에서 이어 쓰고, 각 단계의 완료 기준 절에 PR 별 묶음을 표시한다.
+
+| PR | 이름 | 마이그레이션 | 의존 | 고치는 기존 코드(요지) |
 |---|---|---|---|---|
-| 2-A | 게시판 정의·범위 권한 | `V13__boards.sql` | Phase 1 | `ActorQuery`·`Actor`·`RolesController`·`UsersController`(covers)·`MeController`·`GuardCheck`·`ops/MenuController`·`RolesPage.tsx`·`AdminLayout.tsx` |
-| 2-B | 글 | `V14__posts.sql` | 2-A | A-304·A-305(글 수·`allow_secret`), `RichEditor` 이동, `App.tsx` 공개 경로 |
+| 2-A1 | 범위 권한 기반 — V13·범위 부여 SQL 넷·`Actor`·`BoardAccess`·게시판 정의 API·A-403/A-404 범위 | `V13__boards.sql` | Phase 1 | `ActorQuery`·`Actor`·`RolesController`·`UsersController`(covers·활성화 R2)·`MeController`·`GuardCheck`·`RolesPage.tsx` |
+| 2-A2 | 게시판 관리 — A-304·A-305·프리셋·공개 메뉴 숨김 | 없음(V13 의 표를 쓴다) | 2-A1 | `ops/MenuController`·`AdminLayout.tsx` |
+| 2-B | 글 | `V14__posts.sql` | 2-A2 | A-304·A-305(글 수·`allow_secret`), `RichEditor` 이동, `App.tsx` 공개 경로 |
 | 2-C | 커스텀 필드 | `V15__board_fields.sql` | 2-B | 2-B 글 API(쓰기·목록·보기) |
 | 2-D | 댓글 | `V16__comments.sql` | 2-B | 2-B 목록(댓글 수)·게시판 응답(`can.comment`)·A-305(`allow_comments`) |
-| 2-E | 첨부·회원 사진·갤러리 | `V17__attachments.sql` | 2-B | `MediaUploadController`·`Photo`·`RequestSizeLimit`·`ops/MediaController`·P-207·A-305 삭제(파일 실물)·`RichEditor` |
-| 2-F | 글 관리·검색 | 없음(BQ28 (가)) | 2-B, 2-E | 2-B 목록(`q`) |
-| 2-G | 회원 프로필 항목(FR-215) | `V18__user_fields.sql` | 2-C | `SignupController`(세 갈래)·`/me`·`SignupPage.tsx`·`MePage.tsx` |
+| 2-E1 | 회원 사진·썸네일·갤러리 | `V17__gallery.sql` | 2-B | `MediaUploadController`·`Photo`·`RequestSizeLimit`·`ops/MediaController`·A-305(`listStyle`)·`RichEditor` |
+| 2-E2 | 첨부·A-309 | `V18__attachments.sql` | 2-E1(올리기 한도·요청 크기 예외 틀) | `RequestSizeLimit`·P-207·A-305(`allowAttachments`·삭제 때 파일 실물) |
+| 2-F | 글 관리·검색 | 없음(BQ28 (가)) | 2-B, 2-E2(A-307 이 첨부 파일까지 지운다) | 2-B 목록(`q`) |
+| 2-G | 회원 프로필 항목(FR-215) | `V19__user_fields.sql` | 2-C | `SignupController`(세 갈래)·`/me`·`UsersController`(A-402 상세)·`SignupPage.tsx`·`MePage.tsx`·`UserDetailPage.tsx` |
 
-- 마이그레이션 번호는 이 머지 순서대로다. 순서를 바꾸면 번호도 머지 차례로 다시 매긴다(결정 「하위 단계 나누기 확정」).
-- 표의 칸은 그 칸을 쓰는 단계의 마이그레이션이 더한다. 미리 두지 않는다.
-- 2-D·2-E 는 서로 독립이지만 순서는 고정이다(무거운 작업은 한 번에 하나).
+- 마이그레이션 번호는 이 머지 순서대로다. 순서를 바꾸면 번호도 머지 차례로 다시 매긴다(결정 「하위 단계 나누기 확정」). 나눔으로 번호가 는 것은 2-E2 하나다(첨부 표가 필요하다). 2-A2 는 V13 의 표만 쓰므로 마이그레이션이 없고, 그래서 2-G 가 V18 에서 **V19** 로 밀렸다.
+- 표의 칸은 그 칸을 쓰는 PR 의 마이그레이션이 더한다. 미리 두지 않는다 — 그래서 2-E1(`thumb_mime`·`cover_media_id`·`list_style`)과 2-E2(`attachments`·`allow_attachments`)가 마이그레이션을 하나씩 갖는다.
+- 2-A1 에는 게시판을 만드는 API 가 없다. 2-A1 시험은 게시판과 프리셋 부여 행을 SQL 로 넣는다(원문 15 2.4 표를 글자로 옮긴 행 — `board/Preset.java` 를 쓰지 않는다).
+- 2-D·2-E1 은 서로 독립이지만 순서는 고정이다(무거운 작업은 한 번에 하나).
 
 ---
 
@@ -125,15 +135,20 @@
 - **게시판 읽기**: `canOn(POST_READ, b.id)`.
 - **① 공개 모드 글**(`postVisible(p, b)`): `p.status = 'published' AND (NOT p.is_secret OR p.author_id = a.uid OR canOn(POST_READ_SECRET, b.id))` — 2-B 에서 더한다. 목록·「전체 N건」·단건·검색·댓글·첨부·갤러리가 「게시판 읽기 ∧ 공개 모드 글」을 쓴다. superuser 도 공개 모드에서는 숨긴 글을 보지 않는다(관리 화면에서 본다).
 - **② 조정 모드 글**(`postModeratable(m, p, b)`): `canOn(m, b.id) AND (NOT p.is_secret OR p.author_id = a.uid OR canOn(POST_READ_SECRET, b.id))` — 상태를 거르지 않는다. `m` 은 경로마다 하나다: A-307·A-309 는 `POST_MODERATE`, A-308 은 `COMMENT_MODERATE`(9절 S-2).
-- **없음과 못 읽음은 같다**: 없는 게시판·못 읽는 게시판·없는 글·못 읽는 글은 같은 404, 같은 건수다. 403 을 내지 않는다(SC-1 4항). 예외는 관리 경로의 「범위 밖 조작」 403(1.7).
-- **질의 수(1-A·NFR-105)**: 익명 요청은 지금처럼 `ActorQuery` 를 부르지 않는다. 게시판·메뉴 API 의 데이터 질의 하나가 `anonymous` 부여를 EXISTS 로 함께 읽으므로 요청당 질의가 늘지 않는다. 한 게시판 목록은 게시판 단위로 한 번 판정하고, 여러 게시판을 걸치는 질의(검색·관리 목록·메뉴)는 「읽을 수 있는 게시판」 CTE 를 먼저 만든 뒤 글과 잇는다 — 판정이 글 행마다 돌지 않는다.
+- **없음과 못 읽음은 같다**: 없는 게시판·못 읽는 게시판·없는 글·못 읽는 글은 같은 404, 같은 건수다. 403 을 내지 않는다(SC-1 4항). 예외는 관리 경로에서 **요청자에게 보이는** 대상의 「범위 밖 조작」 403(1.7).
+- **주소의 게시판과 글을 묶는다**(검토 반영 1): 경로에 슬러그와 글 id 가 함께 있는 처리기 — 글 보기·수정·삭제(3.4), 댓글 목록·작성(5.4), 첨부 올리기 ②와 ⑪의 잠금 안 재확인(6.5) — 는 글을 `posts p JOIN boards b ON b.id = p.board_id WHERE p.id = ? AND b.slug = ?` 로 찾는다. 글의 게시판이 주소의 게시판이 아니면 없는 글과 같은 404 다(superuser 도 — `canOn` 을 지나도 행이 없다). 글이 다른 게시판으로 옮겨진 뒤(A-307 이동) 옛 슬러그로 오는 요청도 404 다. 그래서 `canOn(…, b.id)`·`allow_comments`·`allow_attachments`·`allow_secret` 판정은 늘 **글의 게시판**(`p.board_id` 로 이은 `b`)으로 한다 — 주소의 슬러그로 따로 읽은 게시판 행으로 판정하지 않는다.
+- **질의 수(1-A·NFR-105)**: 익명 요청은 지금처럼 `ActorQuery` 를 부르지 않는다. 게시판·메뉴 API 의 데이터 질의 하나가 `anonymous` 부여를 EXISTS 로 함께 읽으므로 요청당 질의가 늘지 않는다. 로그인 요청자는 세션 복원의 `ActorQuery` 한 번이 더해진다(uid·superuser 와 비활성 세션 거르기에 필요, 0.2) — 요청당 상수라 NFR-105 와 무관하다. **질의 수 시험(P2A-16·P2B-1·P2C-8·P2D-8·P2E-6·P2E-19·P2F-8)은 익명과 로그인 요청자 둘로 돈다.** 한 게시판 목록은 게시판 단위로 한 번 판정하고, 여러 게시판을 걸치는 질의(검색·관리 목록·메뉴)는 「읽을 수 있는 게시판」 CTE 를 먼저 만든 뒤 글과 잇는다 — 판정이 글 행마다 돌지 않는다.
 
 ### 1.3 유효 권한 — `Actor`·`ActorQuery`·`/api/me`
 
-- `ActorQuery.SQL`(4.3-1 ①): `perms` = `COALESCE(array_remove(array_agg(DISTINCT p.key) FILTER (WHERE rp.board_id IS NULL), NULL), '{}')`, `any_board` = `COALESCE(array_remove(array_agg(DISTINCT p.key), NULL), '{}')` (R9 필터는 지금처럼 JOIN 조건에 있다). 질의는 하나 그대로다. **`COALESCE` 를 빼면 안 된다** — `FILTER` 가 행을 모두 거르면 `array_agg` 는 빈 배열이 아니라 NULL 이다. 공개 프리셋 게시판이 하나라도 생기면 역할 없는 회원의 JOIN 행은 모두 범위 행(`anonymous`·`member` 의 ◐)이라 `perms` 가 NULL 이 되고, `rs.getArray("perms").getArray()` 가 NPE 로 그 회원의 모든 요청을 500 으로 만든다(P2A-17).
+- `ActorQuery.SQL`(4.3-1 ①)은 집계 셋을 낸다. 질의는 하나 그대로다(R9 필터는 지금처럼 JOIN 조건에 있다 — `load`·`permissions` 가 같은 질의라 R9 가 한 곳에 남는다).
+  - `perms`(전역, authority) = `COALESCE(array_remove(array_agg(DISTINCT p.key) FILTER (WHERE rp.board_id IS NULL), NULL), '{}')`
+  - `any_board`(`/api/me`) = `COALESCE(array_remove(array_agg(DISTINCT p.key), NULL), '{}')`
+  - `held`(Q20 활성화 R2 의 대상 쪽) = `COALESCE(array_remove(array_agg(DISTINCT p.key) FILTER (WHERE rp.board_id IS NULL OR r.key NOT IN ('anonymous', 'member')), NULL), '{}')` — 전역 행 전부 + 그 계정이 `user_roles` 로 가진 역할의 범위 행. `anonymous`·`member` 의 범위 행(프리셋의 방문자 부여)은 세지 않는다.
+  - **`COALESCE` 를 빼면 안 된다**(셋 모두) — `FILTER` 가 행을 모두 거르면 `array_agg` 는 빈 배열이 아니라 NULL 이다. 공개 프리셋 게시판이 하나라도 생기면 역할 없는 회원의 JOIN 행은 모두 범위 행(`anonymous`·`member` 의 ◐)이라 `perms`·`held` 가 NULL 이 되고, `rs.getArray(…).getArray()` 가 NPE 로 그 회원의 모든 요청을 500 으로 만든다(P2A-9).
 - `Actor` 에 `Set<Permission> anyBoard` 를 더한다(superuser 면 전부). authority(`SessionContextRepository.token`)는 `permissions`(전역)만 — 범위 부여만 가진 사람은 `@AdminPermission(POST_MODERATE)` 를 지나지 못한다. 그래서 범위 권한 API 는 그 표시를 쓰지 않는다(1.5).
-- `ActorQuery.permissions(UUID)`(Q20 활성화의 R2)는 **전역**을 돌려준다 — 결정 4.3-1 ① 문언(「authority 는 `board_id IS NULL` 만」)을 따른다. 느슨해지는 칸은 10절 R2-17.
-- `Actor.covers(Set<Permission> needed)` = `superuser || permissions.containsAll(needed)` — `RolesController.covers` 를 옮긴다. R2·R4(BQ13: 요청자는 전역만)·Q20·프리셋 R4(BQ14)가 이것 하나를 쓴다.
+- `ActorQuery.permissions(UUID)`(Q20 활성화의 R2 — `UsersController.activate` 가 `covers` 에 넘기는 대상의 권한)는 **`held`** 를 돌려준다(superuser 면 전부, 지금처럼). 결정 4.3-1 ① 이 전역으로 정한 것은 authority — 요청자 쪽이다. 대상 쪽은 결정이 정하지 않았고, BQ13 이 역할 부여 R2 에서 범위 행을 키로 세므로(보수적) 활성화 R2 도 같게 센다(검토 반영 3 — 4.3-1 ① 을 정교화하는 Ruling). 그래서 「범위 `post.moderate` 만 가진 비활성 계정」을 `post.moderate` 를 전역으로 갖지 않은 사람이 다시 열지 못한다. 대상 쪽을 `any_board` 로 세면 안 된다 — 공개 프리셋의 `member` 범위 방문자 부여 때문에 방문자 키를 전역으로 갖지 않은 요청자가 아무 회원도 다시 열지 못한다(P2A-8 이 두 방향을 본다).
+- `Actor.covers(Set<Permission> needed)` = `superuser || permissions.containsAll(needed)` — `RolesController.covers` 를 옮긴다. 요청자 쪽은 늘 전역 `permissions` 다. R2·R4(BQ13)·Q20·프리셋 R4(BQ14)가 이것 하나를 쓴다.
 - `/api/me` 의 `can` 은 `anyBoard` 로 만든다(익명은 1-A 대로 모두 false). 범위 가능 키 여섯은 「전역 또는 어느 게시판에서든」이다 — 관리자 메뉴 A-307~309 표시용이고, 회원은 프리셋의 범위 부여 때문에 `post.read` 등이 true 다. OpenAPI 설명에 이 뜻을 적는다. 공개 화면의 단추는 이 값이 아니라 게시판 응답의 `can`(이 게시판에서)을 쓴다.
 - `MeController` 의 P-109 재발급(`new Actor(...)`)과 시험 고정 데이터가 새 칸을 넘기도록 고친다.
 
@@ -143,7 +158,7 @@
 
 | # | 자리 | 바꾸는 것 |
 |---|---|---|
-| ① | `ActorQuery.SQL` | 1.3 — 전역 `perms` 와 `any_board` 두 집계 |
+| ① | `ActorQuery.SQL` | 1.3 — 전역 `perms`, `any_board`, 활성화 R2 의 `held` 세 집계 |
 | ② | `RolesController.ROLES`(LIST·ONE) | 부여를 (키, `board_id`, 게시판 이름)으로 모은다(`boards` LEFT JOIN, 키·이름 순, `FILTER (WHERE p.key IS NOT NULL)` + `COALESCE(…, '[]')` — 부여 없는 역할이 NULL 이 되지 않게, ①과 같은 부류). 응답 `Grant(key, boardId, boardName, effective)`, 목록 응답에 `boards: [{id, name}]`(A-404 고르기용). R2 의 「역할이 주는 권한」(`perms`)은 범위 행도 키로 센다(BQ13) — 기존 `permissionsOf` 그대로 |
 | ③ | 부여 INSERT | `INSERT INTO role_permissions (role_id, permission_id, board_id) SELECT ?, id, ? FROM permissions WHERE key = ? ON CONFLICT DO NOTHING` — 새 유일성이 전역 중복도 막는다 |
 | ④ | 빼기 DELETE | `… AND board_id IS NOT DISTINCT FROM ?` — 전역 빼기가 범위 행을, 범위 빼기가 전역 행을 지우지 않는다 |
@@ -154,21 +169,23 @@
 
 ### 1.5 `@BoardScope` 와 기동 점검(BQ12·BQ16·BQ17)
 
-- `Permission` 에 `scoped` 칸을 더한다: `post.read`·`post.write`·`post.moderate`·`post.read_secret`·`comment.write`·`comment.moderate` 여섯(원문 15 2.4). 방문자 칸(`visitor`)은 `post.read`·`post.write`·`comment.write` 를 켠다 — **켜지 않으면 R9 가 프리셋의 `anonymous`·`member` 부여를 버려 모든 공개 게시판이 404 다**(P2A-5 가 지킨다).
+- `Permission` 에 `scoped` 칸을 더한다: `post.read`·`post.write`·`post.moderate`·`post.read_secret`·`comment.write`·`comment.moderate` 여섯(원문 15 2.4). 방문자 칸(`visitor`)은 `post.read`·`post.write`·`comment.write` 를 켠다 — **켜지 않으면 R9 가 프리셋의 `anonymous`·`member` 부여를 버려 모든 공개 게시판이 404 다**(2-A1 의 P2A-5·P2A-10, 2-A2 의 P2A-12 가 지킨다).
 - `auth/BoardScope.java`: `@Target(METHOD) @Retention(RUNTIME) Permission[] value()`, `@PreAuthorize` 없음. 기존 보안 표시 「정확히 하나」(`@PublicApi`·`@SignedIn`·`@RequiresPermission(ADMIN_ACCESS)`) 위에 붙는다.
 - `GuardCheck`: ① 값이 모두 `scoped()` 가 아니면 기동 실패 ② `used()` 가 값을 센다. 표시 값은 그 처리기의 질의가 `canOn` 으로 보는 키 전부다(예: 게시판 정의 API 는 2-B 에서 `POST_WRITE`, 2-D 에서 `COMMENT_WRITE` 가 더해진다 — `can` 계산).
 - 범위 권한을 쓰는 관리 API(A-307~309)는 `@RequiresPermission(ADMIN_ACCESS) @BoardScope(...)` 다. 처리기 첫 줄이 「`actor.anyBoard()` 에 그 조정 키가 없으면 403 「권한이 없습니다」」를 본다(어디에서도 조정 못 하는 사람). 게시판마다의 판정은 술어가 한다.
-- **단계별 남는 미사용 WARN**(`GuardCheckTest` 가 집합을 정확히 단언한다): 2-A 뒤 {`post.write`, `post.read_secret`, `comment.write`, `post.moderate`, `comment.moderate`} → 2-B 뒤 {`comment.write`, `comment.moderate`, `post.moderate`} → 2-C 뒤 같음 → 2-D 뒤 {`post.moderate`} → 2-E 뒤 {}.
+- **PR 별 남는 미사용 WARN**(`GuardCheckTest` 가 집합을 정확히 단언한다): 2-A1 뒤 {`board.view`, `board.manage`, `post.write`, `post.read_secret`, `comment.write`, `post.moderate`, `comment.moderate`} → 2-A2 뒤 {`post.write`, `post.read_secret`, `comment.write`, `post.moderate`, `comment.moderate`} → 2-B 뒤 {`comment.write`, `comment.moderate`, `post.moderate`} → 2-C 뒤 같음 → 2-D 뒤 {`post.moderate`} → 2-E1 뒤 같음 → 2-E2 뒤 {}. 2-A1 뒤의 `board.view`·`board.manage` 는 나눔 때문에 생긴다(A-304·A-305 가 2-A2 에 있다 — 결정 BQ17 의 「2-A 에서 쓰는 것」은 2-A2 가 끝나야 맞는다).
 
 ### 1.6 읽기 시험 표 — 경로 × 게시판 상태 × 글 상태 × 요청자(Review Focus 1)
 
-`board/BoardReadMatrixTest` 하나가 고정 데이터를 한 번 만들고(`@BeforeAll`, SQL 로 직접 넣는다 — 역할 생성 API 가 없다, `SuperuserLadderTest` 의 `ladder_*` 선례) 모든 칸을 돈다. 단계마다 자기 경로의 열을 더한다.
+`board/BoardReadMatrixTest` 하나가 고정 데이터를 한 번 만들고(`@BeforeAll`, SQL 로 직접 넣는다 — 역할 생성 API 가 없다, `SuperuserLadderTest` 의 `ladder_*` 선례) 모든 칸을 돈다. PR 마다 자기 경로의 열을 더한다(2-A1 에서 생긴다).
 
-**게시판 상태(5)**: 공개(프리셋 public), 회원전용(members), 비공개(private), 부여 없음(public 으로 만든 뒤 그 게시판의 부여 행을 지운다), 없음(없는 슬러그·없는 id).
+**게시판 상태(5)**: 공개, 회원전용, 비공개(셋 다 원문 15 2.4 「프리셋의 정확한 구성」 표의 행을 SQL 로 넣는다 — `board/Preset.java` 를 쓰지 않는다), 부여 없음(공개 행을 넣지 않은 게시판), 없음(없는 슬러그·없는 id).
 
 **글 상태(4)**: 발행, 숨김(`status='hidden'`), 비밀(작성자 W), 지움(지운 id — 물리 삭제라 「없는 id」와 같다). 각 게시판에 네 상태를 하나씩 둔다(작성자는 모두 W).
 
-**요청자(9)**
+**R9 로 효력이 없어야 할 행**(검토 반영 12, 고정 데이터에 늘 있다 — SQL 로 직접 넣는다. A-404 는 422 로 막으므로): `member` 에 공개 게시판 범위 `post.read_secret`, `member` 에 회원전용 게시판 범위 `post.moderate`·`comment.moderate`, `anonymous` 에 비공개 게시판 범위 `post.read_secret`. 효력이 생기면 아래 표의 M·W·O·S·C 칸(공개·비밀, C 의 회원전용·비공개 비밀)이 바뀐다.
+
+**요청자(9 + 1)**
 
 | 기호 | 누구 | 고정 부여 |
 |---|---|---|
@@ -180,8 +197,9 @@
 | C | 범위 조정만 | 시험 역할: **전역 `admin.access`** + 비공개 게시판 범위 `post.moderate`·`comment.moderate`(`post.read` 없음) |
 | E·P | 전역 editor·operator | 시드 그대로 |
 | A | superuser | admin |
+| I | 비활성 계정(검토 반영 12) | editor 역할 계정으로 세션을 연 뒤 SQL 로 `is_active=false`. 그 세션으로 보낸 첫 요청이 **모든 표에서 N 과 같다**(관리 경로는 401). 첫 요청이 세션을 지우므로 경로마다 세션을 새로 연다 — 여는 방법(로그인 한도)은 기존 시험 도구를 따른다(구현 때 확인) |
 
-**기대값은 독립 판정 함수가 낸다.** 시험의 `Expect` 는 위 고정 부여 목록을 Java 집합으로 들고 `canOn` 을 Java 로 계산한다 — `BoardAccess` 의 SQL 을 부르지 않는다(같은 조각으로 기대값을 내면 항진 시험이다). 그 함수가 맞는지는 아래 손으로 쓴 표로 따로 단언한다.
+**기대값은 독립 판정 함수가 낸다.** 시험의 `Expect` 는 `canOn` 과 두 모드를 Java 로 계산한다 — `BoardAccess` 의 SQL 을 부르지 않는다(같은 조각으로 기대값을 내면 항진 시험이다). **함수의 입력은 모두 함수 안의 글자다**(검토 반영 6): 방문자 키 `{post.read, post.write, comment.write}`(원문 15 5.1 R9 — `Permission.visitor()` 를 읽지 않는다), editor·operator 의 게시판 권한 전역 시드(원문 15 2.5 표 — DB `role_permissions` 를 읽지 않는다), 프리셋 행(원문 15 2.4 표 — `Preset` 을 import 하지 않는다), 위 시험 역할·R9 행. 출처가 구현과 같으면(`Permission`·V13 시드·`Preset`) 같은 실수를 함께 한다. 고정 데이터를 넣는 SQL 은 이 글자 목록에서 만들어도 된다(데이터이지 판정이 아니다). 그 함수가 맞는지는 아래 손으로 쓴 표 셋으로 따로 단언한다.
 
 게시판 읽기(`post.read`, ○ 200 · × 404):
 
@@ -193,31 +211,70 @@
 | 부여 없음 | × | × | × | × | × | × | ○ | ○ | ○ |
 | 없음 | × | × | × | × | × | × | × | × | × |
 
-글(게시판을 읽을 수 있을 때): 발행 ○ · 숨김 공개 모드에서 모두 × · 비밀 W·E·P·A, 그리고 비공개 게시판의 S 만 ○ · 지움 모두 ×. 조정 모드: C 는 비공개 게시판의 발행·숨김만 ○(비밀 ×), E·P·A 는 모든 게시판의 발행·숨김·비밀 ○, N 은 401, M·W·O·S 는 403(`admin.access` 없음).
+공개 모드 글(○ 목록·건수에 있음·단건 200 · × 없음·404):
 
-**경로**(단계에 생긴다)
+| 게시판 · 글 | N | M | W | O | S | C | E | P | A |
+|---|---|---|---|---|---|---|---|---|---|
+| 공개 · 발행 | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| 공개 · 숨김 | × | × | × | × | × | × | × | × | × |
+| 공개 · 비밀 | × | × | ○ | × | × | × | ○ | ○ | ○ |
+| 회원전용 · 발행 | × | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| 회원전용 · 숨김 | × | × | × | × | × | × | × | × | × |
+| 회원전용 · 비밀 | × | × | ○ | × | × | × | ○ | ○ | ○ |
+| 비공개 · 발행 | × | × | × | × | ○ | × | ○ | ○ | ○ |
+| 비공개 · 숨김 | × | × | × | × | × | × | × | × | × |
+| 비공개 · 비밀 | × | × | × | × | ○ | × | ○ | ○ | ○ |
+| 부여 없음 · 발행 | × | × | × | × | × | × | ○ | ○ | ○ |
+| 부여 없음 · 숨김 | × | × | × | × | × | × | × | × | × |
+| 부여 없음 · 비밀 | × | × | × | × | × | × | ○ | ○ | ○ |
+| 지움(모든 게시판) | × | × | × | × | × | × | × | × | × |
 
-| 경로 | 단계 | 판정 | 단언 |
-|---|---|---|---|
-| 게시판 정의 `GET /api/boards/{slug}` | 2-A | 게시판 읽기 | 200·404 |
-| 공개 메뉴 `GET /api/menus` 의 `/board/<slug>` 항목 | 2-A | 게시판 읽기 | 항목 있음·없음 |
-| 게시판 응답 `can.write` | 2-B | 로그인 ∧ `canOn(post.write)` | 참·거짓 |
-| 목록 항목 | 2-B | 공개 모드 | 그 글 id 있음·없음 |
-| 목록 「전체 N건」 | 2-B | 공개 모드 | 기대 개수와 같음 |
-| 단건 | 2-B | 공개 모드 | 200·404 |
-| 댓글 목록 | 2-D | 부모 글 공개 모드 | 200·404 |
-| A-308 목록 | 2-D | 조정 모드(`comment.moderate`) | 있음·없음·401·403 |
-| 첨부 다운로드 `GET /api/attachments/{id}` | 2-E | 부모 글 공개 모드 | 200·404 |
-| 갤러리 표지 | 2-E | 목록과 같음 | 표지 주소 있음·없음 |
-| A-309 목록 | 2-E | 조정 모드(`post.moderate`) | 있음·없음·401·403 |
-| 통합 검색 결과·건수 | 2-F | 공개 모드 | 있음·없음, 개수 |
-| 게시판 안 `q` 결과·건수 | 2-F | 공개 모드 | 같음 |
-| A-307 목록 | 2-F | 조정 모드(`post.moderate`) | 있음·없음·401·403 |
+조정 모드 글 — A-307·A-309(`post.moderate`)와 A-308(`comment.moderate`, 대상은 그 글의 댓글)이 같은 표를 쓴다(고정 부여가 두 키를 늘 함께 준다). N 은 401, M·W·O·S 는 403(`admin.access` 없음 — 표 밖). 「목록」은 ○ 있음 · × 없음, 「동작」은 관리 동작(A-307 동작·A-308 삭제·수정·A-309 삭제)의 판정이다: 통과, 403(보이는 대상의 범위 밖 — `*.denied` 행), 404(보이지 않는 대상 — `*.denied` 행), 404·행 없음(없는 대상)(1.7).
+
+| 게시판 · 글 | C 목록 | C 동작 | E·P·A 목록 | E·P·A 동작 |
+|---|---|---|---|---|
+| 공개 · 발행 | × | 403 | ○ | 통과 |
+| 공개 · 숨김 | × | 404 | ○ | 통과 |
+| 공개 · 비밀 | × | 404 | ○ | 통과 |
+| 회원전용 · 발행 | × | 403 | ○ | 통과 |
+| 회원전용 · 숨김 | × | 404 | ○ | 통과 |
+| 회원전용 · 비밀 | × | 404 | ○ | 통과 |
+| 비공개 · 발행 | ○ | 통과 | ○ | 통과 |
+| 비공개 · 숨김 | ○ | 통과 | ○ | 통과 |
+| 비공개 · 비밀 | × | 404 | ○ | 통과 |
+| 부여 없음 · 발행 | × | 404 | ○ | 통과 |
+| 부여 없음 · 숨김 | × | 404 | ○ | 통과 |
+| 부여 없음 · 비밀 | × | 404 | ○ | 통과 |
+| 지움(모든 게시판) | × | 404·행 없음 | × | 404·행 없음 |
+
+**경로**(PR 에 생긴다). 「다른 슬러그」 열(검토 반영 1): 슬러그와 글 id 를 함께 받는 경로를 **글의 게시판이 아닌 슬러그**로도 보낸다(공개 게시판의 글은 회원전용 슬러그로, 나머지 글은 공개 슬러그로 — 대부분의 요청자가 둘 다 읽는다). 기대값은 모든 칸 404 다. 2-B 부터 같은 열에 「옮긴 글의 옛 슬러그」 칸(고정 데이터에서 `UPDATE posts SET board_id` 로 옮긴 글을 옛 슬러그로)을, 2-F 에서 A-307 `move` 로 옮긴 글의 칸을 더한다.
+
+| 경로 | PR | 판정 | 단언 | 다른 슬러그 |
+|---|---|---|---|---|
+| 게시판 정의 `GET /api/boards/{slug}` | 2-A1 | 게시판 읽기 | 200·404 | — |
+| 공개 메뉴 `GET /api/menus` 의 `/board/<slug>` 항목 | 2-A2 | 게시판 읽기 | 항목 있음·없음 | — |
+| 게시판 응답 `can.write` | 2-B | 로그인 ∧ `canOn(post.write)` | 참·거짓 | — |
+| 목록 항목 | 2-B | 공개 모드 | 그 글 id 있음·없음 | — |
+| 목록 「전체 N건」 | 2-B | 공개 모드 | 기대 개수와 같음 | — |
+| 단건 | 2-B | 공개 모드 | 200·404 | 404 |
+| 댓글 목록 | 2-D | 부모 글 공개 모드 | 200·404 | 404 |
+| A-308 목록·`boards` 칸 | 2-D | 조정 모드(`comment.moderate`) | 있음·없음·401·403, `boards` = 조정할 수 있는 게시판 | — |
+| A-308 삭제·수정 | 2-D | 조정 모드 동작 | 거절 칸만: 403·404·`comment.denied` 행·데이터 그대로 | — |
+| 갤러리 표지 | 2-E1 | 목록과 같음 | 표지 주소 있음·없음 | — |
+| 첨부 다운로드 `GET /api/attachments/{id}` | 2-E2 | 부모 글 공개 모드 | 200·404 | — |
+| A-309 목록·`boards` 칸 | 2-E2 | 조정 모드(`post.moderate`) | A-308 목록과 같음 | — |
+| A-309 삭제 | 2-E2 | 조정 모드 동작 | 거절 칸만(`attachment.denied`) | — |
+| 통합 검색 결과·건수 | 2-F | 공개 모드 | 있음·없음, 개수 | — |
+| 게시판 안 `q` 결과·건수 | 2-F | 공개 모드 | 같음 | — |
+| A-307 목록·`boards` 칸 | 2-F | 조정 모드(`post.moderate`) | A-308 목록과 같음 | — |
+| A-307 동작 | 2-F | 조정 모드 동작 | 거절 칸만(`post.denied`) | — |
 
 - A-307·A-308 의 「숨김」·「비밀」 칸은 따로 단언한다(조정 모드는 숨긴 글을 보이고, 비밀글은 `post.read_secret` 이 있어야 보인다).
-- 같은 클래스에 **대조 시험**: 실행 중 컨텍스트에서 `@BoardScope` 가 붙은 처리기의 (메서드, 경로) 집합이 이 표의 경로 집합(쓰기 경로는 각 단계 시험 클래스 이름과 함께 따로 적은 목록)과 같다(BQ12).
+- 관리 동작 행은 **거절 칸만** HTTP 로 단언한다(응답·`*.denied` 행, 데이터가 그대로인지). 통과 칸은 데이터를 바꾸므로 그 PR 의 완료 기준이 본다(P2D-3·P2D-12·P2E-17·P2F-5).
+- 쓰기 경로 중 슬러그와 글 id 를 함께 받는 것(글 수정·삭제, 댓글 작성, 첨부 올리기)의 「다른 슬러그」 404 는 각 PR 완료 기준이 단언한다(P2B-4·P2D-7·P2E-12).
+- 같은 클래스에 **대조 시험**: 실행 중 컨텍스트에서 `@BoardScope` 가 붙은 처리기의 (메서드, 경로) 집합이 이 표의 경로 집합(쓰기 경로는 각 PR 시험 클래스 이름과 함께 따로 적은 목록)과 같다(BQ12).
 - 첨부 다운로드 행은 원문 81-work-breakdown.md 가 「이 시험을 지우면 게이트가 통과하지 않게」라고 적은 시험이다. 대조 시험이 그 메서드 이름까지 요구한다.
-- 크기: 9 요청자 × 5 게시판 × 4 글 × 경로 열 — 2-F 에서 HTTP 요청 수천 번이다(계산). 컨테이너·고정 데이터는 한 번만 만든다.
+- 크기: 10 요청자 × 5 게시판 × 4 글 × 경로 열 — 2-F 에서 HTTP 요청 수천 번이다(계산). 컨테이너·고정 데이터는 한 번만 만든다.
 
 ### 1.7 API 관례
 
@@ -225,44 +282,55 @@
 - 경로의 슬러그가 형식에 맞지 않거나 UUID 가 아니면 404(400 아님, 기존 관례).
 - 요청 본문 record 는 받을 칸만 갖는다. `board_id`·`author_id`·`status`·`is_pinned`·`view_count`·`post_id`·`parent_id`(수정)는 record 에 없다 — 보내도 읽지 않는다(원문 19-screen-io.md 각 화면 「받지 않는 필드」).
 - 문자열 칸은 `SiteName.error(raw, max)`(앞뒤 공백 떼기, 보이지 않는 문자만이면 「필수입니다」, 제어 문자 거부)를 쓴다: 게시판 이름 100, 글 제목 200, 필드 라벨 100, 첨부 원본 이름 255. 댓글 본문은 줄바꿈을 받아야 하므로 5.4 규칙.
-- 관리 경로의 거절: 대상이 있는데 조정 술어를 지나지 못하면 403 「권한이 없습니다」 + `<대상>.denied` 행, 대상이 없으면 404(원문 19 A-307~309 「게시판 스코프 밖 403·남김」). 여러 id 중 하나라도 걸리면 전체를 거부한다.
+- **관리 경로의 거절**(A-307~309, 검토 반영 2): 처리기 첫 줄의 `anyBoard` 검사(1.5) 뒤 대상마다 셋으로 가른다. 「보인다」 = 공개 모드 술어 **또는** 조정 술어를 지난다.
+  - ⓐ 조정 술어를 지난다 → 처리.
+  - ⓑ 조정 술어는 못 지나지만 보인다(공개 모드로 읽히는 글·그 댓글·그 첨부) → 403 「권한이 없습니다」 + `<대상>.denied` 행(원문 19 A-307~309 「게시판 스코프 밖 403·남김」).
+  - ⓒ 보이지 않는다(비밀 조건을 못 지나는 비밀글, 조정할 수 없는 게시판의 숨긴 글, 읽지도 조정하지도 못하는 게시판의 글) → **없는 대상과 같은 404** 「찾을 수 없습니다」 + `<대상>.denied` 행(요약 `scope`). 없는 대상은 404 이고 행을 남기지 않는다. 응답은 같고 기록만 다르다 — 기록은 요청자가 아니라 `log.view` 보유자가 읽는다(결정 BQ2 (라) 「없는 글과 같은 404」).
+  - 여러 id 는 ⓒ·없음이 하나라도 있으면 404, 아니면 ⓑ 가 하나라도 있으면 403 이고, 어느 쪽이든 아무것도 바꾸지 않는다(원문 「복수 선택 중 일부만 권한 → 전체 거부」). 404 가 403 보다 앞이라(1.10 순서) 섞어 보내도 보이지 않는 대상의 존재가 응답으로 갈리지 않는다(S-29).
+  - 게시판을 가리키는 입력도 같은 규칙이다: A-307 이동 대상 게시판이 읽지도 조정하지도 못하는 게시판이면 없는 게시판과 같은 404 + `post.denied`(`move target_scope`), 읽을 수 있지만 조정할 수 없으면 403(S-32). 목록의 `?board=` 는 5.4 의 규칙(S-30).
 - 소유권은 SQL 술어다(`WHERE id = ? AND author_id = a.uid AND …`). 읽은 뒤 Java 에서 비교하지 않는다(원문 15 8절 2순위).
 
 ### 1.8 작업 로그 동작(`OperationLog.Action` 에 더한다)
 
 | 동작 | target_type | 단계 | 언제 | summary |
 |---|---|---|---|---|
-| `board.create`·`board.update`·`board.delete` | board | 2-A | A-305 | 슬러그(DB 값). update 는 바뀐 칸 이름 |
-| `board.denied` | board | 2-A | 프리셋 R4 거절 | `preset r4` |
+| `board.create`·`board.update`·`board.delete` | board | 2-A2 | A-305 | 슬러그(DB 값). update 는 바뀐 칸 이름 |
+| `board.denied` | board | 2-A2 | 프리셋 R4 거절 | `preset r4` |
 | `board.field_create`·`_update`·`_delete` | board_field | 2-C | A-306 | 키(DB 값), 타입이 바뀌면 ` type_changed` |
-| `comment.delete`·`comment.denied` | comment | 2-D | A-308 남의 댓글·범위 밖 | 글 id / `scope` |
-| `attachment.delete`·`attachment.denied` | attachment | 2-E | A-309 | 글 id / `scope` |
+| `comment.delete`·`comment.denied` | comment | 2-D | A-308 남의 댓글 삭제·거절(삭제·수정, 1.7 ⓑⓒ) | 글 id / `<동작> scope` |
+| `attachment.delete`·`attachment.denied` | attachment | 2-E2 | A-309 | 글 id / `scope` |
 | `post.hide`·`post.show`·`post.pin`·`post.unpin`·`post.delete`·`post.move`·`post.denied` | post | 2-F | A-307 | move 는 `from=<uuid> to=<uuid>`, denied 는 `<동작> scope` |
 | `user.field_create`·`_update`·`_delete` | user_field | 2-G | A-406 | 키(DB 값) |
 
 - 본문·제목·필드 값·파일 이름은 남기지 않는다. 자기 글·댓글·첨부의 수정·삭제(P-206·207·209·210, 첨부 지우기)는 남기지 않는다(원문 19 P-207 「본인 삭제에는 요구사항이 없다」).
+- A-308 「수정」의 성공은 남기지 않는다 — 원문 15 7절 「반드시 기록」 표는 「남의 글·댓글 **삭제**」만 적고, 「이 표에 없는 SC-5 화면은 기록하지 않는다. 판단이 갈리면 화면이 아니라 이 표를 고친다」고 한다. 거절(범위 밖)은 원문 19 A-308 대로 `comment.denied` 로 남긴다.
 - 기존 `role.grant_permission`·`role.revoke_permission` 은 summary 만 바뀐다(1.4).
 - 기록은 커밋 뒤(기존 「기록기를 부르므로 @Transactional 을 달지 않는다 — 쓰기는 TransactionTemplate 안」 관례).
 
 ### 1.9 재인증 대상 분류(`ReauthTargetsTest` 완전성 단언)
 
 새 `/api/admin` POST 는 그 단계에서 둘 중 하나에 넣는다.
-- **TARGETS**: `POST /api/admin/boards/{id}/delete`(2-A, 원문 15 5.3-1 「A-305 게시판 삭제」).
-- **NOT_TARGETS**: `POST /api/admin/boards`·`/boards/{id}`(2-A), `/boards/{id}/fields`·`/boards/{id}/fields/{fieldId}`·`…/delete`(2-C), `/comments/delete`(2-D), `/attachments/{id}/delete`(2-E), `/posts/action`(2-F), `/user-fields`·`/user-fields/{id}`·`…/delete`(2-G). 원문 5.3-1 표에 없는 동작이다.
+- **TARGETS**: `POST /api/admin/boards/{id}/delete`(2-A2, 원문 15 5.3-1 「A-305 게시판 삭제」).
+- **NOT_TARGETS**: `POST /api/admin/boards`·`/boards/{id}`(2-A2), `/boards/{id}/fields`·`/boards/{id}/fields/{fieldId}`·`…/delete`(2-C), `/comments/delete`·`/comments/{id}`(2-D, A-308 삭제·수정), `/attachments/{id}/delete`(2-E2), `/posts/action`(2-F), `/user-fields`·`/user-fields/{id}`·`…/delete`(2-G). 원문 5.3-1 표에 없는 동작이다. 2-A1 은 새 `/api/admin` POST 가 없다(역할 부여·빼기는 기존 분류 그대로).
 
 ### 1.10 쓰기 관문과 올리기 한도(BQ26·BQ8)
 
-- `shared/Unverified.java` — `static boolean blocks(JdbcClient jdbc, UUID userId)` = `AuthSettings.read(jdbc).verificationRequired()` ∧ 그 계정의 `email_verified_at IS NULL`. 참이면 403 「이메일을 확인한 뒤 쓸 수 있습니다」. 부르는 곳은 넷: P-205 글 작성, P-208 댓글 작성, P-214 사진, 첨부 올리기. 수정은 부르지 않는다(결정 BQ26 의 목록). R10 은 두지 않는다.
-- 판정 순서: 로그인(401, `@SignedIn`) → 게시판·글을 읽고 쓸 수 있는가(404) → 관문(403) → 올리기 한도(429) → 칸 검사(422). 404 가 관문보다 앞이다 — 미인증 계정에게도 못 쓰는 게시판의 존재를 알리지 않는다.
-- **올리기 한도**: 기존 시간 창 제한기(`hourlyLimiter`)의 키 `upload:<userId>`, 한도 `ondolithj.rate-limit.upload-per-hour` 기본 60(사진·첨부 합산, 원문에 없는 정책값). A-310(관리자 페이지 사진)은 세지 않는다.
+- `shared/Unverified.java` — `static boolean blocks(JdbcClient jdbc, UUID userId)` = `AuthSettings.read(jdbc).verificationRequired()` ∧ 그 계정의 `email_verified_at IS NULL`. 참이면 403 「이메일을 확인한 뒤 쓸 수 있습니다」. 부르는 곳은 넷: P-205 글 작성(2-B), P-208 댓글 작성(2-D), P-214 사진(2-E1), 첨부 올리기(2-E2). 수정은 부르지 않는다(결정 BQ26 의 목록). R10 은 두지 않는다.
+- **판정 순서 — 모든 Phase 2 쓰기·관리 경로가 하나로 쓴다**(검토 반영 9): 로그인(401) → **존재**(404 — 없음·못 읽음·주소 묶음·1.7 ⓒ) → **권한**(403 — 관문, 1.7 ⓑ) → **상태**(409 — `allow_comments`·`allow_attachments` 끔, 툼스톤 수정) → 한도(429) → 자원(503 — 디스크 여유) → **입력 검증**(413·415·422). 404 가 관문보다 앞이다 — 미인증 계정에게도 못 쓰는 게시판의 존재를 알리지 않는다.
+  - 예외 둘: ① 요청 봉투의 모양(JSON 해석, `ids` 배열 1~100개·UUID, `action` 허용 목록)은 존재를 찾기 전에 본다 — 대상을 찾을 수 없는 요청이다. ② 첨부 「글마다 10개」 409 는 맨 끝이다 — 글 행을 잠근 트랜잭션 안에서만 확정된다(6.5 ⑪).
+- **올리기 한도**(2-E1 부터): 기존 시간 창 제한기(`hourlyLimiter`)의 키 `upload:<userId>`, 한도 `ondolithj.rate-limit.upload-per-hour` 기본 60(사진·첨부 합산 — 2-E2 가 첨부를 더한다, 원문에 없는 정책값). A-310(관리자 페이지 사진)은 세지 않는다.
 
 ---
 
-## 2. 2-A 게시판 정의와 범위 권한 — `V13__boards.sql`
+## 2. 2-A 게시판 정의와 범위 권한 — `V13__boards.sql`(2-A1)·마이그레이션 없음(2-A2)
 
 ### 2.1 범위
 
-`boards`(이름·슬러그·스킨·쪽당 글 수), `role_permissions.board_id`·유일성 교체, 권한 여덟 + 전역 시드, `Permission.scoped`·방문자 칸, 읽기 술어 조각(게시판 읽기까지), 프리셋 셋(생성과 같은 트랜잭션·R4), A-304, A-305(삭제 재인증), A-403·A-404 범위 표시·부여·빼기, 공개 게시판 정의 API, 공개 메뉴 숨김(BQ7), `@BoardScope`·`GuardCheck`, `/api/me` 의 `anyBoard`. 1.4 의 SQL 넷을 같은 PR 에서 고친다. 공개 게시판 화면은 2-B 다.
+PR 둘로 나눈다(0.3).
+
+- **2-A1** — `V13__boards.sql`(`boards`(이름·슬러그·스킨·쪽당 글 수), `role_permissions.board_id`·유일성 교체, 권한 여덟 + 전역 시드), `Permission.scoped`·방문자 칸, `Actor`(`anyBoard`·`covers`)와 `ActorQuery` 세 집계(1.3, 활성화 R2 포함), 1.4 의 SQL 넷(4.3-1 「같은 PR」), 읽기 술어 조각 `BoardAccess`(게시판 읽기까지), 공개 게시판 정의 API, `@BoardScope`·`GuardCheck`, `/api/me` 의 `anyBoard`, A-403·A-404 범위 표시·부여·빼기(API·화면), 시험 표(1.6)의 첫 열.
+- **2-A2** — 마이그레이션 없음. 프리셋 셋(생성과 같은 트랜잭션·R4), A-304, A-305(삭제 재인증), 공개 메뉴 숨김(BQ7), `ADMIN_SCREENS`.
+- 공개 게시판 화면은 2-B 다.
 
 ### 2.2 데이터
 
@@ -290,24 +358,25 @@ CREATE INDEX role_permissions_board_id_idx ON role_permissions (board_id) WHERE 
 
 ### 2.3 API
 
-| 메서드·경로 | 표시 | 요청 | 응답 | 오류 |
-|---|---|---|---|---|
-| `GET /api/admin/boards` | `@AdminPermission(BOARD_VIEW)` | — | 200 `{items:[{id, slug, name, grantCount}]}` 이름 순 | 401·403·429 |
-| `GET /api/admin/boards/{id}` | `BOARD_VIEW` | — | 200 `{id, slug, name, skin, perPage, grantCount}` | 404 |
-| `POST /api/admin/boards` | `@AdminPermission(BOARD_MANAGE)` | `{name, slug, skin, perPage, preset}` | 201 `{id}` | 403 프리셋 R4, 409 슬러그, 422 |
-| `POST /api/admin/boards/{id}` | `BOARD_MANAGE` | `{name, slug, skin, perPage}` | 204 | 404·409·422 |
-| `POST /api/admin/boards/{id}/delete` | `BOARD_MANAGE`, 재인증 | — | 204 | 403(재인증 `type`)·404 |
-| `GET /api/boards/{slug}` | `@PublicApi @BoardScope(POST_READ)` | — | 200 `{slug, name, skin, perPage}` | 404 |
-| `GET /api/menus` | `@PublicApi @BoardScope(POST_READ)` | — | 기존 모양, 게시판 항목이 빠질 수 있다 | — |
-| `GET /api/admin/roles` | 그대로 | — | `permissions[]` 에 `boardId`·`boardName`, 최상위 `boards` | 그대로 |
-| `POST /api/admin/roles/{id}/permissions`·`/revoke` | 그대로 | `{permission, boardId?}` | 204 | + 422 `errors.board_id` |
-| `GET /api/me` | 그대로 | — | `can` = `anyBoard` | — |
+| PR | 메서드·경로 | 표시 | 요청 | 응답 | 오류 |
+|---|---|---|---|---|---|
+| 2-A1 | `GET /api/boards/{slug}` | `@PublicApi @BoardScope(POST_READ)` | — | 200 `{slug, name, skin, perPage}` | 404 |
+| 2-A1 | `GET /api/admin/roles` | 그대로 | — | `permissions[]` 에 `boardId`·`boardName`, 최상위 `boards` | 그대로 |
+| 2-A1 | `POST /api/admin/roles/{id}/permissions`·`/revoke` | 그대로 | `{permission, boardId?}` | 204 | + 422 `errors.board_id` |
+| 2-A1 | `POST /api/admin/users/{id}/activate` | 그대로 | — | 그대로 | R2 대상 쪽이 `held`(1.3) |
+| 2-A1 | `GET /api/me` | 그대로 | — | `can` = `anyBoard` | — |
+| 2-A2 | `GET /api/admin/boards` | `@AdminPermission(BOARD_VIEW)` | — | 200 `{items:[{id, slug, name, grantCount}]}` 이름 순 | 401·403·429 |
+| 2-A2 | `GET /api/admin/boards/{id}` | `BOARD_VIEW` | — | 200 `{id, slug, name, skin, perPage, grantCount}` | 404 |
+| 2-A2 | `POST /api/admin/boards` | `@AdminPermission(BOARD_MANAGE)` | `{name, slug, skin, perPage, preset}` | 201 `{id}` | 403 프리셋 R4, 409 슬러그, 422 |
+| 2-A2 | `POST /api/admin/boards/{id}` | `BOARD_MANAGE` | `{name, slug, skin, perPage}` | 204 | 404·409·422 |
+| 2-A2 | `POST /api/admin/boards/{id}/delete` | `BOARD_MANAGE`, 재인증 | — | 204 | 403(재인증 `type`)·404 |
+| 2-A2 | `GET /api/menus` | `@PublicApi @BoardScope(POST_READ)` | — | 기존 모양, 게시판 항목이 빠질 수 있다 | — |
 
 - **칸 검사**: 이름 `SiteName.error(raw, 100)`. 슬러그는 필수·64자 이하·`Slug.FORMAT` — 페이지 예약어 목록은 쓰지 않는다(`/board/` 아래라 이름 공간이 따로다, S-8). 스킨 `PageTemplates.valid`. 쪽당 글 수 정수 1~100. `preset` ∈ `public`·`members`·`private`(생성만). 중복 슬러그는 DB UNIQUE 위반을 409 「이미 사용 중인 주소입니다」로 바꾼다(동시 둘 중 하나만 201).
 - **생성**(TransactionTemplate 하나): ① 프리셋 R4 — `actor.covers(프리셋 키 다섯)`이 거짓이면 403 「잘못된 요청입니다」 + `board.denied`, 쓰지 않는다(BQ14). 프리셋 셋은 모두 `post.read`·`post.write`·`comment.write`·`post.moderate`·`comment.moderate` 다섯 키를 넣는다. ② `INSERT boards` ③ 프리셋 행 INSERT(원문 15 2.4 「프리셋의 정확한 구성」 표 그대로 — 역할은 key 로 찾는다) ④ **넣은 행 수가 프리셋 표의 행 수와 다르면 예외로 롤백(500)** — 역할 key 가 바뀐 설치에서 INSERT … SELECT 가 조용히 덜 넣는 것을 막는다 ⑤ 커밋 뒤 `board.create`. 프리셋 정의는 `board/Preset.java`(enum 셋, 행 목록) 한 곳이고, 모든 키가 `scoped()` 인지 단위 시험이 본다.
 - **수정**: 슬러그도 바꿀 수 있다(페이지와 같다). 옛 슬러그를 가리키는 메뉴 항목은 BQ7 규칙으로 공개 메뉴에서 빠진다.
-- **삭제**: `reauth.require` 가 첫 줄. `DELETE FROM boards WHERE id = ? RETURNING slug` — `role_permissions` 범위 행이 CASCADE 로 간다. 메뉴는 건드리지 않는다(BQ24). 글 건수 확인(2-B)·파일 실물 삭제(2-E)는 그 단계가 더한다.
-- **게시판 정의 API**: 술어 조각으로 한 질의. 응답 칸은 단계마다 는다(`allowSecret`·`can.write` 2-B, `fields` 2-C, `allowComments`·`can.comment` 2-D, `allowAttachments`·`listStyle` 2-E). 스킨은 `orDefault` 로 내보낸다.
+- **삭제**: `reauth.require` 가 첫 줄. `DELETE FROM boards WHERE id = ? RETURNING slug` — `role_permissions` 범위 행이 CASCADE 로 간다. 메뉴는 건드리지 않는다(BQ24). 글 건수 확인(2-B)·파일 실물 삭제(2-E2)는 그 단계가 더한다.
+- **게시판 정의 API**: 술어 조각으로 한 질의. 응답 칸은 단계마다 는다(`allowSecret`·`can.write` 2-B, `fields` 2-C, `allowComments`·`can.comment` 2-D, `listStyle` 2-E1, `allowAttachments` 2-E2). 스킨은 `orDefault` 로 내보낸다.
 - **공개 메뉴(BQ7)**: `MenuController` 질의를 머리 CTE + 아래로 바꾼다. 행 하나에 게시판 판정 하나지만 질의는 하나다.
   ```sql
   … FROM menus m CROSS JOIN actor a
@@ -319,30 +388,37 @@ CREATE INDEX role_permissions_board_id_idx ON role_permissions (board_id) WHERE 
 
 ### 2.4 화면
 
-- **A-304** `/admin/boards`(`BoardsPage.tsx`, 메뉴 「게시판」, `board.view`): 이름·주소·부여 행 수. 0 이면 「부여 없음 — 관리자만 봅니다」를 글자로 보인다(색에만 기대지 않는다). 「새 게시판」 링크.
-- **A-305** `/admin/boards/new`·`/admin/boards/:id`(`BoardEditPage.tsx`): 이름·주소·모양(페이지와 같은 셋)·쪽당 글 수, 새로 만들 때만 프리셋 라디오 셋(설명 한 줄씩). 삭제는 `ConfirmButton` + 기존 재인증 흐름.
-- **A-403·A-404** `RolesPage.tsx`: 부여 줄에 「(게시판: 이름)」. 부여 폼은 고른 권한이 범위 가능일 때만 게시판 고르기(기본 「모든 게시판」)를 보인다.
-- `ADMIN_SCREENS` 에 `boards`(board.view, 메뉴)·`boards/new`(board.manage)·`boards/:id`(board.view)를 더하고 `perm` 형식을 넓힌다.
+- **A-403·A-404**(2-A1) `RolesPage.tsx`: 부여 줄에 「(게시판: 이름)」. 부여 폼은 고른 권한이 범위 가능일 때만 게시판 고르기(기본 「모든 게시판」)를 보인다.
+- **A-304**(2-A2) `/admin/boards`(`BoardsPage.tsx`, 메뉴 「게시판」, `board.view`): 이름·주소·부여 행 수. 0 이면 「부여 없음 — 관리자만 봅니다」를 글자로 보인다(색에만 기대지 않는다). 「새 게시판」 링크.
+- **A-305**(2-A2) `/admin/boards/new`·`/admin/boards/:id`(`BoardEditPage.tsx`): 이름·주소·모양(페이지와 같은 셋)·쪽당 글 수, 새로 만들 때만 프리셋 라디오 셋(설명 한 줄씩). 삭제는 `ConfirmButton` + 기존 재인증 흐름.
+- `ADMIN_SCREENS`(2-A2)에 `boards`(board.view, 메뉴)·`boards/new`(board.manage)·`boards/:id`(board.view)를 더하고 `perm` 형식을 넓힌다.
 
 ### 2.5 완료 기준
 
-- **P2A-1** (첫 시험, 원문 W2-12) 비공개 게시판 A·B 를 만들고 시험 역할에 A 범위 `post.read` 만 준다. 그 보유자는 `GET /api/boards/A` 200, `GET /api/boards/B` 404 다. 같은 키를 전역으로 주면 B 도 200 이다.
+**2-A1 (PR — `V13__boards.sql`)**: P2A-1 ~ P2A-11
+
+- **P2A-1** (첫 시험, 원문 W2-12) SQL 로 넣은 부여 없는 게시판 A·B 에서 시험 역할에 A 범위 `post.read` 만 준다. 그 보유자는 `GET /api/boards/A` 200, `GET /api/boards/B` 404 다. 같은 키를 전역으로 주면 B 도 200 이다.
 - **P2A-2** 범위 부여만 가진 사용자의 authority 에 `POST_READ` 가 없고(`SessionContextRepository.token`), `/api/me` 의 `can["post.read"]` 는 true 다. superuser 는 둘 다 전부다.
 - **P2A-3** 범위 부여를 빼도 같은 키의 전역 부여가 남고, 전역을 빼도 범위 부여가 남는다. 같은 (역할, 권한, 게시판)과 같은 전역 부여를 두 번 주면 각각 한 행이다.
-- **P2A-4** 기존 `RolesApiTest`·`UsersApiTest`·`AdminPermissionTest`·`RevocationTest`·`CoversTest`·`MenusApiTest` 의 단언이 바뀌지 않고 지난다(`covers` 이동은 호출만 바뀐다).
-- **P2A-5** (허용 방향) 공개 프리셋 게시판은 익명·회원이, 회원전용은 회원이 `GET /api/boards/{slug}` 200 으로 읽는다. 익명은 회원전용이 404 다. `Permission` 의 방문자 칸을 끄는 변이로 Red 다.
-- **P2A-6** 프리셋 셋이 넣는 행이 원문 15 2.4 표와 정확히 같다(역할·키·`board_id`, 다른 행 없음). 프리셋 키가 모두 `scoped()` 다.
-- **P2A-7** (원문 W2-09) 시험 전용 트리거로 `board_id IS NOT NULL` 인 `role_permissions` INSERT 를 실패시키면 생성은 500 이고 `boards` 행이 없다. operator 역할의 key 를 바꿔 프리셋 행이 모자라도 500·`boards` 0 이다.
-- **P2A-8** 전역 `post.moderate` 가 없는 `board.manage` 보유자(시험 역할)의 생성은 403 「잘못된 요청입니다」, `board.denied` 한 행, 게시판 없음이다. 시드 operator 는 201 이다.
-- **P2A-9** 범위 부여 검사: `board.manage` 에 `boardId` 422 `errors.board_id`, 없는 `boardId` 422, `anonymous` 에 범위 `post.moderate` 422(R9), 요청자가 전역으로 갖지 않은 키는 범위로도 403(R4·BQ13) — 거절은 모두 `role.denied` 행이다.
-- **P2A-10** (R2·BQ13) 범위 `post.moderate` 행만 가진 역할을, `post.moderate` 를 전역으로 갖지 않은 `role.assign` 보유자가 사용자에게 주면 403 「보유하지 않은 권한이 포함된 역할입니다」다.
-- **P2A-11** 공개 메뉴: `/board/<비공개>` 항목과 그 자식은 익명·회원 응답에 없고 editor 응답에는 있다. 없는 게시판(`/board/nope`)·대문자(`/Board/<비공개>`) 항목도 같은 판정이다. 게시판 링크가 없는 메뉴에서는 기존 「바이트까지 같다」 시험이 그대로 지난다. 질의 수가 메뉴 행 수와 무관하다.
-- **P2A-12** 슬러그 65자·대문자·`-a`·빈 값 422, 중복 409(동시 생성 둘 중 하나만 201), `admin` 은 201(페이지 예약어를 쓰지 않는다), 모양 `fancy` 422, 쪽당 0·101 422.
-- **P2A-13** 삭제: 재인증 창 밖 403(재인증 `type`)이고 아무것도 바뀌지 않는다(`ReauthTargetsTest.state()`), 창 안 204·범위 부여 행 CASCADE·`board.delete` 행. TARGETS 에 있다.
-- **P2A-14** `@BoardScope(BOARD_VIEW)` 를 단 처리기가 있으면 기동이 멈춘다. 2-A 뒤 미사용 WARN 집합이 1.5 의 2-A 집합과 같다. `@BoardScope` 처리기 집합이 시험 표와 같다(1.6 대조 시험).
-- **P2A-15** 1.6 시험 표의 2-A 열(정의 API·공개 메뉴) × 게시판 다섯 × 요청자 아홉이 독립 판정 함수와 같고, 그 함수가 손으로 쓴 게시판 읽기 표와 같다.
-- **P2A-16** A-304 가 부여 없는 게시판을 글자로 표시하고, A-404 에서 게시판을 골라 범위 부여·빼기를 화면으로 한다(컴포넌트 시험). 범위 가능이 아닌 권한을 고르면 게시판 고르기가 없다.
-- **P2A-17** 공개 프리셋 게시판이 있는 상태에서 역할 없는 회원의 로그인·`/api/me`·공개 게시판 요청이 200 이고 authority 는 빈 집합이다. 부여가 하나도 없는 역할도 A-403 목록에서 `permissions: []` 다(1.3·1.4 의 `COALESCE` 를 빼는 변이로 Red).
+- **P2A-4** 기존 `RolesApiTest`·`UsersApiTest`·`AdminPermissionTest`·`RevocationTest`·`CoversTest`·`MenusApiTest` 의 단언이 바뀌지 않고 지난다(`covers` 이동은 호출만 바뀐다). `MigrationTest` 는 12절 8항대로 바뀐다(스펙 변경).
+- **P2A-5** (허용 방향, Review Focus 3) 원문 15 2.4 공개·회원전용 프리셋 행을 SQL 로 넣은 게시판을 익명·회원이(공개), 회원이(회원전용) `GET /api/boards/{slug}` 200 으로 읽는다. 익명은 회원전용이 404 다. `Permission` 의 방문자 칸을 끄는 변이로 Red 다.
+- **P2A-6** 범위 부여 검사: `board.manage` 에 `boardId` 422 `errors.board_id`, 없는 `boardId` 422, `anonymous` 에 범위 `post.moderate` 422(R9), 요청자가 전역으로 갖지 않은 키는 범위로도 403(R4·BQ13) — 거절은 모두 `role.denied` 행이다.
+- **P2A-7** (R2·BQ13 — 역할 부여) 범위 `post.moderate` 행만 가진 역할을, `post.moderate` 를 전역으로 갖지 않은 `role.assign` 보유자가 사용자에게 주면 403 「보유하지 않은 권한이 포함된 역할입니다」다.
+- **P2A-8** (Q20 활성화 R2, 검토 반영 3) ① 범위 `post.moderate` 행만 가진 역할을 가진 비활성 계정을, `post.moderate` 를 전역으로 갖지 않은 `user.update` 보유자(시험 역할)가 활성화하면 403 「권한이 없습니다」이고 `user.denied` 행의 요약이 `user.activate r2` 다. ② `member` 에 공개 프리셋 행(SQL)이 있어도, 역할 없는 비활성 회원은 방문자 키를 전역으로 갖지 않은 같은 보유자가 204 로 다시 연다. ③ `held` 를 전역만 세는 변이로 ①이, `any_board` 로 세는 변이로 ②가 Red 다.
+- **P2A-9** (`COALESCE`) `member`·`anonymous` 에 공개 프리셋 행(SQL)이 있는 상태에서 역할 없는 회원의 로그인·`/api/me`·`GET /api/boards/{공개}` 가 200 이고 authority 는 빈 집합이다. 그 회원의 활성화 판정도 500 이 아니다. 부여가 하나도 없는 역할도 A-403 목록에서 `permissions: []` 다(1.3·1.4 의 `COALESCE` 를 빼는 변이로 Red).
+- **P2A-10** 1.6 시험 표의 2-A1 열(정의 API) × 게시판 다섯 × 요청자 열(I 포함, R9 행이 있는 고정 데이터)이 독립 판정 함수와 같고, 그 함수가 손으로 쓴 표 셋과 같다. 판정 함수 소스가 `Permission`·`Preset`·DB `role_permissions` 를 읽지 않는다(소스 검사 한 줄). `@BoardScope(BOARD_VIEW)` 를 단 처리기가 있으면 기동이 멈추고, `@BoardScope` 처리기 집합이 시험 표와 같다(대조 시험). 2-A1 뒤 미사용 WARN 집합이 1.5 의 2-A1 집합과 같다.
+- **P2A-11** A-404 에서 게시판을 골라 범위 부여·빼기를 화면으로 한다(컴포넌트 시험). 범위 가능이 아닌 권한을 고르면 게시판 고르기가 없다. A-403 부여 줄에 「(게시판: 이름)」이 글자로 보인다.
+
+**2-A2 (PR — 마이그레이션 없음)**: P2A-12 ~ P2A-19
+
+- **P2A-12** (허용 방향, 끝에서 끝) A-305 로 만든 공개 프리셋 게시판은 익명·회원이, 회원전용은 회원이 `GET /api/boards/{slug}` 200 으로 읽는다. 익명은 회원전용이 404 다.
+- **P2A-13** 프리셋 셋이 넣는 행이 원문 15 2.4 표와 정확히 같다(역할·키·`board_id`, 다른 행 없음). 프리셋 키가 모두 `scoped()` 다.
+- **P2A-14** (원문 W2-09) 시험 전용 트리거로 `board_id IS NOT NULL` 인 `role_permissions` INSERT 를 실패시키면 생성은 500 이고 `boards` 행이 없다. operator 역할의 key 를 바꿔 프리셋 행이 모자라도 500·`boards` 0 이다.
+- **P2A-15** 전역 `post.moderate` 가 없는 `board.manage` 보유자(시험 역할)의 생성은 403 「잘못된 요청입니다」, `board.denied` 한 행, 게시판 없음이다. 시드 operator 는 201 이다.
+- **P2A-16** 공개 메뉴: `/board/<비공개>` 항목과 그 자식은 익명·회원 응답에 없고 editor 응답에는 있다. 없는 게시판(`/board/nope`)·대문자(`/Board/<비공개>`) 항목도 같은 판정이다. 게시판 링크가 없는 메뉴에서는 기존 「바이트까지 같다」 시험이 그대로 지난다. 질의 수가 메뉴 행 수와 무관하다(익명·로그인 요청자 둘 다). 1.6 시험 표의 메뉴 열이 독립 판정 함수와 같다.
+- **P2A-17** 슬러그 65자·대문자·`-a`·빈 값 422, 중복 409(동시 생성 둘 중 하나만 201), `admin` 은 201(페이지 예약어를 쓰지 않는다), 모양 `fancy` 422, 쪽당 0·101 422.
+- **P2A-18** 삭제: 재인증 창 밖 403(재인증 `type`)이고 아무것도 바뀌지 않는다(`ReauthTargetsTest.state()`), 창 안 204·범위 부여 행 CASCADE·`board.delete` 행. TARGETS 에 있다.
+- **P2A-19** A-304 가 부여 없는 게시판을 글자로 표시한다(컴포넌트 시험). 2-A2 뒤 미사용 WARN 집합이 1.5 의 2-A2 집합과 같고, 대조 시험에 공개 메뉴 처리기가 더해진다.
 
 ---
 
@@ -350,7 +426,7 @@ CREATE INDEX role_permissions_board_id_idx ON role_permissions (board_id) WHERE 
 
 ### 3.1 범위
 
-`posts`(평문 `body`·`is_secret`·`search_vector` 생성 열과 GIN·정렬 인덱스) + `boards.allow_secret`, P-203~P-207, 공개 화면 넷, 쪽 이동과 요청마다 세기, 조회수(모아 쓰기), 비밀글 술어, 쓰기 관문, 편집기 lazy 경계·IME E2E, 빈 글쓴이 이름, A-304 글 수·A-305 `allow_secret`·삭제 확인 건수. 편집기의 사진 단추는 2-E 전까지 끈다(`canUpload` 거짓).
+`posts`(평문 `body`·`is_secret`·`search_vector` 생성 열과 GIN·정렬 인덱스) + `boards.allow_secret`, P-203~P-207, 공개 화면 넷, 쪽 이동과 요청마다 세기, 조회수(모아 쓰기), 비밀글 술어, 쓰기 관문, 편집기 lazy 경계·IME E2E, 빈 글쓴이 이름, A-304 글 수·A-305 `allow_secret`·삭제 확인 건수. 편집기의 사진 단추는 2-E1 전까지 끈다(`canUpload` 거짓).
 
 ### 3.2 데이터
 
@@ -393,8 +469,8 @@ CREATE INDEX posts_search_idx    ON posts USING GIN (search_vector);            
 | `POST /api/boards/{slug}/posts` | `@SignedIn @BoardScope(POST_WRITE)` | `{title, bodyHtml, secret}` | 201 `{id}` | 401·403(관문)·404·422 |
 | `POST /api/boards/{slug}/posts/{id}` | `@SignedIn @BoardScope(POST_READ, POST_READ_SECRET)` | `{title, bodyHtml, secret}` | 204 | 401·404·422 |
 | `POST /api/boards/{slug}/posts/{id}/delete` | 같음 | — | 204 | 401·404 |
-| `GET /api/admin/boards`·`/{id}` | 2-A 그대로 | — | + `postCount`, `allowSecret` | — |
-| `POST /api/admin/boards`·`/{id}` | 2-A 그대로 | + `allowSecret` | — | — |
+| `GET /api/admin/boards`·`/{id}` | 2-A2 그대로 | — | + `postCount`, `allowSecret` | — |
+| `POST /api/admin/boards`·`/{id}` | 2-A2 그대로 | + `allowSecret` | — | — |
 
 ### 3.4 규칙
 
@@ -402,7 +478,8 @@ CREATE INDEX posts_search_idx    ON posts USING GIN (search_vector);            
 - **정렬·쪽은 고쳐 받는다**(오류 아님): `sort` ∈ `latest`(기본)·`views`·`title`, 밖이면 `latest`. `page` 가 정수가 아니거나 1 미만이면 1, 마지막 너머면 마지막 쪽. 쪽 크기는 게시판의 `per_page` 만 쓴다(요청에서 받지 않는다). `lastPage = max(1, ceil(total / per_page))`, 오프셋은 고친 쪽으로 셈한다.
 - **「전체 N건」**: 요청마다 술어로 `count(*)`(BQ20). `ponytail:` 50만 건 게시판 183ms(원문 실측) — Phase 끝 측정에서 문제가 되면 비밀글 아닌 발행 글 수만 게시판별로 기억한다.
 - **작성**(1.10 순서): 슬러그 질의 하나가 「게시판 읽기 ∧ `canOn(POST_WRITE)`」을 보고 게시판 id·`allow_secret` 을 돌려준다 — 0행이면 404 → 관문 403 → 제목 `SiteName.error(raw, 200)` → `RichText.forSave(bodyHtml)`(Bad 면 422 `errors.body_html`) → 평문 `Jsoup.parse(html).text()` 가 50,000자 넘으면 422, 평문이 비고 `img` 도 없으면 422 「본문을 입력하세요」 → `secret` 이 참인데 `allow_secret` 이 거짓이면 422 `errors.secret` → INSERT(`board_id` 는 슬러그 질의 결과, `author_id` 는 세션).
-- **수정·삭제**: `UPDATE|DELETE posts p … WHERE p.id = ? AND p.board_id = <슬러그의 게시판> AND p.author_id = a.uid AND p.status = 'published' AND <게시판 읽기>` — 0행이면 404(남의 글·없는 글·다른 게시판 경로·숨긴 자기 글·읽을 수 없게 된 게시판의 자기 글, S-3). 수정은 `updated_at = now()`. 게시판 `allow_secret` 을 끈 뒤의 수정에서 `secret: true` 는 422, 기존 비밀글은 비밀로 남는다(S-12).
+- **보기**: 질의 하나가 주소 묶음(1.2 — `b.id = p.board_id AND b.slug = ?`) ∧ 게시판 읽기 ∧ 공개 모드 글을 본다. 0행이면 404 다(다른 게시판의 슬러그·옮긴 글의 옛 슬러그 포함).
+- **수정·삭제**: `UPDATE|DELETE posts p … WHERE p.id = ? AND p.board_id = <슬러그의 게시판> AND p.author_id = a.uid AND p.status = 'published' AND <게시판 읽기>` — 주소 묶음(1.2)이 같은 WHERE 에 있다. 0행이면 404(남의 글·없는 글·다른 게시판 경로·숨긴 자기 글·읽을 수 없게 된 게시판의 자기 글, S-3). 수정은 `updated_at = now()`. 게시판 `allow_secret` 을 끈 뒤의 수정에서 `secret: true` 는 422, 기존 비밀글은 비밀로 남는다(S-12).
 - **보기 응답**: `bodyHtml` 은 `RichText.clean` 으로 내보낸다(페이지와 같다). `authorName` 은 표시 이름이 비었거나 `author_id` 가 NULL 이면 `null` — 화면 문구 「이름 없음」(BQ25). 어떤 응답에도 이메일이 없다(NFR-212). `can.edit` = `author_id = a.uid`. `can.write`(게시판 응답) = 로그인 ∧ `canOn(POST_WRITE)` — 익명은 늘 거짓(비회원 쓰기는 범위 밖, S-25).
 - **조회수(BQ21)**: `board/Views.java` 빈. 상세 GET 이 글을 돌려줄 때만 키 `<ClientIp>|<postId>` 로 **전용** `RateLimiter(Clock, 1시간, 20,000키)` 에 `hit(key, 1)` — 허용이면 메모리 `ConcurrentHashMap<UUID, LongAdder>` 에 더한다. 키 상한에 닿으면 세지 않는다. 빈 안의 단일 스레드 `ScheduledExecutorService` 가 30초마다 글당 한 번 `UPDATE posts SET view_count = view_count + ? WHERE id = ?`(일괄)하고, `@PreDestroy` 가 남은 셈을 쓰고 멈춘다. 비정상 종료 때는 최대 30초 몫을 잃는다. **가입·재설정의 `hourlyLimiter` 를 쓰지 않는다** — 같은 인스턴스는 키 상한을 함께 써서 크롤러 하나가 한 시간 동안 가입을 막는다(`RateLimiter` 의 `ponytail:`). 쿠키를 쓰지 않는다(공개 응답에 `Set-Cookie` 없음). IP 는 `ClientIp` 한 곳(D86 1.12 와 같은 한계).
 - **A-304·A-305**: 목록·상세에 `postCount`(게시판마다 `count(*)` 한 질의, `GROUP BY`). 삭제 확인 대화상자가 「글 N개가 함께 지워집니다」를 보인다(BQ24, 409 단계 없음).
@@ -417,11 +494,11 @@ CREATE INDEX posts_search_idx    ON posts USING GIN (search_vector);            
 
 ### 3.6 완료 기준
 
-- **P2B-1** (NFR-105) 목록 한 쪽의 질의 수가 글 1개와 30개(쪽 20, 고정 글 섞임)에서 같다(`pg_stat_statements`).
+- **P2B-1** (NFR-105) 목록 한 쪽의 질의 수가 글 1개와 30개(쪽 20, 고정 글 섞임)에서 같다(`pg_stat_statements`). 익명과 로그인 요청자 둘 다 본다(로그인은 세션 복원 한 번이 더해진 상수, 1.2).
 - **P2B-2** `sort=views`·`title` 이 그 순서이고, `sort=created_at;drop` 은 최신순 200 이다. `page=0`·`abc` 는 1쪽, `999999999` 는 마지막 쪽이다. 고정 글이 1쪽 맨 앞이다.
 - **P2B-3** 작성·수정 본문에 `board_id`·`author_id`·`status`·`is_pinned`·`view_count` 를 넣어도 저장된 행에 반영되지 않는다.
-- **P2B-4** 남의 글·없는 글·다른 게시판 경로의 글·숨긴 자기 글의 수정·삭제가 같은 404 이고 행이 바뀌지 않는다.
-- **P2B-5** (BQ2 (라)) 1.6 시험 표의 2-B 열(목록·「전체 N건」·단건·`can.write`)이 독립 판정 함수와 같다. `allow_secret` 이 거짓인 게시판에 `secret: true` 는 422 다.
+- **P2B-4** 남의 글·없는 글·다른 게시판 경로의 글·옮긴 자기 글의 옛 슬러그(`UPDATE posts SET board_id` 로 옮김)·숨긴 자기 글의 수정·삭제가 같은 404 이고 행이 바뀌지 않는다. superuser 도 다른 게시판 경로는 404 다.
+- **P2B-5** (BQ2 (라)) 1.6 시험 표의 2-B 열(목록·「전체 N건」·단건·`can.write`, 단건의 「다른 슬러그」·옛 슬러그 칸)이 독립 판정 함수와 같다. `allow_secret` 이 거짓인 게시판에 `secret: true` 는 422 다.
 - **P2B-6** 인증 필수 켬 + 미인증 계정의 작성은 403 이고, 끄면 201 이다. 익명은 401 이다. 쓰기 지점이 `Unverified.blocks` 하나를 부른다.
 - **P2B-7** 조회수: 같은 IP 가 한 시간 안에 같은 글을 두 번 열면 1 만 오르고, 404 인 글은 세지 않는다. 30초 모아 쓰기 뒤 DB 값이 오르고, 빈을 닫으면 남은 셈이 쓰인다. 조회 키로 상한을 채워도 가입은 429 가 아니다(다른 인스턴스). 목록·보기 응답에 `Set-Cookie` 가 없다.
 - **P2B-8** 저장된 `body_html` 은 `forSave` 를 지난 것이고 `body` 는 그 평문이다. 평문 50,001자·빈 본문(평문 없음·`img` 없음)·제목 201자·제어 문자 제목은 422 다.
@@ -471,7 +548,7 @@ ALTER TABLE posts ADD COLUMN custom_fields jsonb NOT NULL DEFAULT '{}'
   - 필드별 길이·범위 상한은 없다(BQ19). 결과가 16,384바이트를 넘으면 422 `errors.custom_fields` (DB CHECK 전에).
 - **표시**: 값은 텍스트 노드로만 그린다. `url` 은 `linkHref` 를 지난 것만 `<a>`, 아니면 글자. `dangerouslySetInnerHTML` 을 쓰지 않는다.
 - **동적 폼**: `shared/lib/customFields.ts` 가 정의로 zod 스키마를 만들고(편의), `shared/ui/CustomFieldsForm.tsx` 가 타입별 분기 하나로 그린다(원문 W2-19 의 「partials/field.html 하나」를 부품 하나로). 서버 422 를 칸 오류로 보인다.
-- 원문 19 P-205 「조용히 버린다」와 다르다(BQ18 (가), 원문끼리 어긋남).
+- 원문 19 P-205 「조용히 버린다」와 다르다(BQ18 (가), 원문끼리 어긋남). 2-G 의 회원 항목은 원문 19 A-406 대로 모르는 키를 버린다(8.4 — `merge` 에 갈래를 더한다). 원문 A-406 의 이유(「거부하면 폼에 무엇이 더 실렸느냐로 정상 요청이 422 가 된다」 — 예: 쓰기 폼을 연 사이 관리자가 필드를 지운다)는 글에도 그대로 있다. 글은 BQ18 그대로 두고 비대칭을 15절에 적는다.
 
 ### 4.5 화면
 
@@ -496,7 +573,7 @@ A-306 `/admin/boards/:id/fields`(`BoardFieldsPage.tsx`, A-305 에서 링크): �
 
 ### 5.1 범위
 
-`comments` + `boards.allow_comments`, P-208~P-210(수정은 인라인), 답글 한 단계, 툼스톤, 목록의 댓글 수, A-308(삭제), 게시판 응답 `can.comment`.
+`comments` + `boards.allow_comments`, P-208~P-210(수정은 인라인), 답글 한 단계, 툼스톤, 목록의 댓글 수, A-308(삭제·수정 — 수정은 검토 반영 13 으로 되살렸다, 원문 19 A-308), 게시판 응답 `can.comment`.
 
 ### 5.2 데이터
 
@@ -510,56 +587,80 @@ A-306 `/admin/boards/:id/fields`(`BoardFieldsPage.tsx`, A-305 에서 링크): �
 | `POST /api/boards/{slug}/posts/{id}/comments` | `@SignedIn @BoardScope(COMMENT_WRITE)` | `{body, parentId?}` | 201 `{id}` | 401·403·404·409·422 |
 | `POST /api/comments/{id}` | `@SignedIn @BoardScope(POST_READ, POST_READ_SECRET)` | `{body}` | 204 | 401·404·422 |
 | `POST /api/comments/{id}/delete` | 같음 | — | 204 | 401·404 |
-| `GET /api/admin/comments?board=&before=` | `@RequiresPermission(ADMIN_ACCESS) @BoardScope(COMMENT_MODERATE, POST_READ_SECRET)` | — | 200 `{boards:[{id, name}], items:[{id, postId, postTitle, authorName, body, createdAt, deleted}], next}` 100행 | 401·403 |
+| `GET /api/admin/comments?board=&before=` | `@RequiresPermission(ADMIN_ACCESS) @BoardScope(COMMENT_MODERATE, POST_READ_SECRET)` | — | 200 `{boards:[{id, name}], items:[{id, postId, postTitle, authorName, body, createdAt, deleted}], next}` 100행. `boards` 는 요청자가 조정할 수 있는 게시판만 | 400(`board` 가 UUID 아님)·401·403 |
 | `POST /api/admin/comments/delete` | 같음 | `{ids: uuid[1..100]}` | 204 | 403·404·422 |
+| `POST /api/admin/comments/{id}` | 같음 | `{body}` | 204 | 403·404·409·422 |
 | 게시판 정의·목록 | 정의의 `@BoardScope` 에 `COMMENT_WRITE` 를 더한다 | — | + `allowComments`·`can.comment`, 목록 항목 + `commentCount` | — |
 | A-305 | 그대로 | + `allowComments` | — | — |
 
 ### 5.4 규칙
 
-- **목록**: 부모 글이 공개 모드로 보일 때만, 한 질의로 그 글의 댓글 전부(최상위는 작성 순, 답글은 부모 아래 작성 순). 쪽을 나누지 않는다(원문 30 「P-204 가 한 화면에 전부」, `ponytail:` 댓글 수천이면 나눈다). 툼스톤은 `deleted: true`·`body: ""`·`authorName: null`.
-- **작성**(1.10 순서): 부모 글 공개 모드 ∧ `canOn(COMMENT_WRITE)`(아니면 404) → 관문 403 → `allow_comments` 거짓이면 409 「댓글을 받지 않는 게시판입니다」 → 본문: 앞뒤 공백 떼고 1~2,000자, 공백만 422, NUL 등 줄바꿈·탭 밖의 제어 문자 422 → `parentId` 가 있으면 같은 글의 **최상위·툼스톤 아닌** 댓글이어야 한다(SQL 로 확인, 아니면 422 `errors.parent_id` 「답글을 달 수 없는 댓글입니다」 — 다른 글·없음·2단계·툼스톤을 구분하지 않는다).
+- **목록**: 부모 글이 주소 묶음(1.2) ∧ 공개 모드로 보일 때만, 한 질의로 그 글의 댓글 전부(최상위는 작성 순, 답글은 부모 아래 작성 순). 쪽을 나누지 않는다(원문 30 「P-204 가 한 화면에 전부」, `ponytail:` 댓글 수천이면 나눈다). 툼스톤은 `deleted: true`·`body: ""`·`authorName: null`.
+- **작성**(1.10 순서): 부모 글이 주소 묶음 ∧ 공개 모드 ∧ `canOn(COMMENT_WRITE, 글의 게시판)`(아니면 404) → 관문 403 → **글의 게시판**의 `allow_comments` 가 거짓이면 409 「댓글을 받지 않는 게시판입니다」 → 본문: 앞뒤 공백 떼고 1~2,000자, 공백만 422, NUL 등 줄바꿈·탭 밖의 제어 문자 422 → `parentId` 가 있으면 같은 글의 **최상위·툼스톤 아닌** 댓글이어야 한다(아니면 422 `errors.parent_id` 「답글을 달 수 없는 댓글입니다」 — 다른 글·없음·2단계·툼스톤을 구분하지 않는다). 확인과 넣기는 한 문장이다(`INSERT … SELECT … WHERE EXISTS(부모 조건)`, 0행이면 422). 그 문장이 FK 위반(`23503` — 부모가 그 사이 지워졌다, 아래 A-308 잠금)이면 같은 422 다(500 이 아니다).
 - **수정·삭제(본인)**: `WHERE c.id = ? AND c.author_id = a.uid AND c.deleted_at IS NULL AND <부모 글 공개 모드>` — 0행이면 404. 수정은 `body`·`updated_at` 만 바꾼다.
-- **삭제 두 갈래**: `DELETE` 를 먼저 하고, FK 위반(SQLState `23503` — 자식이 있다)이면 `UPDATE … SET deleted_at = now(), body = ''`. 확인과 지우기 사이에 답글이 생겨도 500 이 아니라 툼스톤이다. 트랜잭션 밖 문장 둘(자동 커밋)이다(9절 S-15).
-- **`allow_comments` 끔**: 작성만 막는다. 기존 댓글은 보인다(S-14). `can.comment` = 로그인 ∧ `canOn(COMMENT_WRITE)` ∧ `allow_comments`.
+- **본인 삭제(P-210)**: `DELETE` 를 먼저 하고, FK 위반(SQLState `23503` — 자식이 있다)이면 `UPDATE … SET deleted_at = now(), body = ''`. 확인과 지우기 사이에 답글이 생겨도 500 이 아니라 툼스톤이다. 댓글 하나라 트랜잭션 밖 문장 둘(자동 커밋)이다(9절 S-15).
+- **`allow_comments` 끔**: 작성만 막는다. 기존 댓글은 보인다(S-14). `can.comment` = 로그인 ∧ `canOn(COMMENT_WRITE)` ∧ `allow_comments`(모두 글의 게시판).
 - **댓글 수**: 목록 쪽 질의에 `(SELECT count(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL)` — 질의 수는 그대로다.
-- **A-308**: 처리기 첫 줄이 `anyBoard` 의 `comment.moderate` 를 본다(1.5). 목록은 조정 모드(`COMMENT_MODERATE`) — 숨긴 글의 댓글은 보이고 비밀글의 댓글은 `post.read_secret` 이 있어야 보인다. `board` 를 주지 않으면 조정 가능한 모든 게시판, 최신순 100행, `before` 는 (created_at, id) 커서(관리 목록 관례 「이전·다음」). 삭제는 ids 전부가 조정 술어를 지나야 한다 — 하나라도 있는데 못 지나면 403 + `comment.denied`, 없으면 404, 아무것도 지우지 않는다. 지우기는 위의 두 갈래, 댓글마다 `comment.delete` 행. 원문의 「수정」 동작은 두지 않는다(S-13).
+- **A-308 공통**: 처리기 첫 줄이 `anyBoard` 의 `comment.moderate` 를 본다(1.5). 대상 판정은 1.7 의 셋(ⓐ 처리 · ⓑ 보이는 대상의 범위 밖 403 + `comment.denied` · ⓒ 보이지 않는 대상 404 + `comment.denied`, 없음 404)이고, 대상 댓글의 「보인다」는 부모 글로 판정한다.
+- **A-308 목록**: 조정 모드(`COMMENT_MODERATE`) — 숨긴 글의 댓글은 보이고 비밀글의 댓글은 `post.read_secret` 이 있어야 보인다. 최신순 100행, `before` 는 (created_at, id) 커서(관리 목록 관례 「이전·다음」). **`boards` 칸은 요청자가 조정할 수 있는 게시판만**(`canOn(COMMENT_MODERATE, b.id)`, 이름 순)이다 — 아니면 `board.view` 없는 범위 조정자에게 비공개 게시판 이름이 샌다(검토 반영 5). `board` 를 주지 않으면 조정 가능한 모든 게시판. **`?board=` 가 없는 게시판이거나 조정할 수 없는 게시판이면 같은 응답 — 200, `boards` 는 그대로, `items: []`, `next: null`**(S-30). UUID 꼴이 아니면 기존 관례대로 400 이다(`ApiErrors` 는 경로 변수만 404 로 바꾼다 — 확인).
+- **A-308 수정**(검토 반영 13, 원문 19 A-308 「동작 = 수정·삭제」): 한 댓글씩. 1.7 판정 → 툼스톤이면 409 「삭제된 댓글은 고칠 수 없습니다」 → 본문 규칙은 작성과 같다(422). `body`·`updated_at` 만 바꾸고 작성자는 그대로다. 성공은 작업 로그에 남기지 않는다(1.8, 원문 15 7절). 수정 이력을 남기지 않는다(원문에 요구사항 없음).
+- **A-308 일괄 삭제**(검토 반영 4): ids 전부가 ⓐ 여야 하고 하나라도 걸리면 아무것도 지우지 않는다(1.7). 「DELETE 먼저, FK 위반이면 툼스톤」은 여기서 쓸 수 없다 — 트랜잭션 안의 오류는 트랜잭션 전체를 중단시킨다. 그래서 TransactionTemplate 하나에서:
+  1. `SELECT c.id, c.parent_id, … FROM comments c JOIN posts p … WHERE c.id = ANY(?) ORDER BY c.id FOR UPDATE OF c` 로 대상 댓글 행만 잠그고(`OF c` — 글 행은 잠그지 않는다, 조회수 모아 쓰기를 막지 않게), 같은 결과로 1.7 판정을 한다. 걸리면 롤백한다.
+  2. 답글(`parent_id IS NOT NULL`)을 `DELETE` — 답글에는 자식이 없다(한 단계).
+  3. 최상위 중 `NOT EXISTS (SELECT 1 FROM comments k WHERE k.parent_id = c.id)` 는 `DELETE`, 자식이 있으면 `UPDATE … SET deleted_at = now(), body = '' WHERE deleted_at IS NULL`(원문 규칙 — 툼스톤). 같은 요청에 부모와 그 답글 전부가 있으면 2 가 답글을 먼저 지우므로 부모는 행 삭제다(S-33).
+  4. 커밋 뒤 지운 댓글마다 `comment.delete`.
+  - 2·3 은 1 과 다른 문장이라 READ COMMITTED 의 새 스냅숏으로 본다 — 1 이 잠금을 기다리는 동안 커밋된 답글까지 본다. 같은 문장(잠그는 SELECT 의 부분 질의)에서 `EXISTS` 를 보면 그 답글을 놓칠 수 있다.
+  - **답글과의 경쟁**(PostgreSQL 문서 13.3.2 「Row-Level Locks」·13.2.1 확인 — `FOR UPDATE` 는 다른 트랜잭션의 `SELECT FOR KEY SHARE` 를 막고, 이미 그것을 한 트랜잭션은 끝날 때까지 기다린다. `FOR KEY SHARE` 는 `DELETE` 를 막는다. Read Committed 는 문장마다 새 스냅숏이다): 답글 INSERT 의 FK 검사는 부모 행에 `FOR KEY SHARE` 를 잡는다(**추정** — 문서의 이 절은 모드만 적고 FK 검사가 어느 모드를 잡는지는 적지 않는다. 구현 때 `pg_locks` 로 확인한다). 그러면 ⓐ 1 뒤에 온 답글 INSERT 는 A-308 커밋까지 기다린다. 부모가 지워졌으면 FK 위반 → 422 `errors.parent_id`, 툼스톤이 됐으면 답글이 툼스톤 아래 생긴다(한계 — 「툼스톤에는 답글 없음」 확인을 지난 뒤의 경쟁이고, 화면은 자식 있는 툼스톤과 같다). ⓑ 1 전에 FK 검사를 마친 답글이 있으면 1 이 그 커밋을 기다리고, 3 이 그 답글을 자식으로 본다(툼스톤).
+  - **교착**: 1 은 id 순으로 잠가 A-308 끼리는 고리가 생기지 않는다(문서 13.3.4 「같은 순서로 잠근다」). 답글 INSERT 는 한 문장으로 글 행과 부모 행만 잡는다. 남는 길은 하나다 — 글 삭제(P-207·A-307)의 CASCADE 가 그 글의 댓글을 id 순이 아닌 순서로 잠그면서 같은 댓글들을 A-308 이 잡고 있으면 교착이 날 수 있다. PostgreSQL 이 한쪽을 `40P01` 로 끊고 그 요청은 500 이다. `ponytail:` 재시도하지 않는다(저장소 관례) — 관리자 둘이 같은 글을 동시에 지우는 드문 경우이고, 다시 누르면 된다. 잦아지면 글 삭제도 그 글의 댓글을 id 순으로 먼저 잠근다.
 - **표시**: 본문은 텍스트 노드로만, 줄바꿈은 CSS `white-space: pre-wrap`. `dangerouslySetInnerHTML` 없음.
 
 ### 5.5 화면
 
-P-204 아래 `Comments.tsx`: 목록, 최상위 댓글마다 「답글」, 자기 댓글은 「수정」(그 자리에서 글상자로)·「삭제」(확인). `can.comment` 가 거짓이면 폼 대신 안내 한 줄(로그인 안 함이면 로그인 링크). A-308 `/admin/comments`(`CommentsModPage.tsx`, 메뉴 「댓글 관리」, `comment.moderate`): 게시판 고르기, 고르기 칸 + 「선택 삭제」, 이전·다음.
+P-204 아래 `Comments.tsx`: 목록, 최상위 댓글마다 「답글」, 자기 댓글은 「수정」(그 자리에서 글상자로)·「삭제」(확인). `can.comment` 가 거짓이면 폼 대신 안내 한 줄(로그인 안 함이면 로그인 링크). A-308 `/admin/comments`(`CommentsModPage.tsx`, 메뉴 「댓글 관리」, `comment.moderate`): 게시판 고르기(응답의 `boards`), 고르기 칸 + 「선택 삭제」, 댓글마다 「수정」(그 자리에서 글상자로, 툼스톤에는 없다), 이전·다음.
 
 ### 5.6 완료 기준
 
 - **P2D-1** `parentId` 가 다른 글의 댓글·답글(2단계)·툼스톤·없는 id 면 같은 422 `errors.parent_id` 다.
-- **P2D-2** 자식 있는 댓글 삭제는 툼스톤(`body=''`, `deleted_at`), 자식 없는 댓글은 행 삭제다. `DELETE` 직전에 답글을 끼워 넣은 경쟁(처리 함수 직접 호출)도 툼스톤으로 끝난다. 글을 지우면 부모·자식 댓글이 한 문장에서 사라진다(`MigrationTest`, 원문 실측 2026-08-03 재확인).
-- **P2D-3** C(비공개 게시판 범위 조정)가 A-308 로 공개 게시판의 댓글을 지우면 403 + `comment.denied` 이고, ids 에 범위 안·밖이 섞이면 아무것도 지워지지 않는다. 범위 안은 204 + `comment.delete` 다.
+- **P2D-2** 자식 있는 댓글의 본인 삭제는 툼스톤(`body=''`, `deleted_at`), 자식 없는 댓글은 행 삭제다. `DELETE` 직전에 답글을 끼워 넣은 경쟁(처리 함수 직접 호출)도 툼스톤으로 끝난다. 글을 지우면 부모·자식 댓글이 한 문장에서 사라진다(`MigrationTest`, 원문 실측 2026-08-03 재확인).
+- **P2D-3** C(비공개 게시판 범위 조정)가 A-308 로 공개 게시판의 (발행 글) 댓글을 지우면 403 + `comment.denied` 이고, ids 에 범위 안·밖이 섞이면 아무것도 지워지지 않는다. 범위 안은 204 + `comment.delete` 다. C 가 비공개 게시판 비밀글의 댓글·공개 게시판 숨긴 글의 댓글·부여 없는 게시판의 댓글을 지우거나 고치면 없는 댓글과 같은 404 이고 `comment.denied` 행이 남는다. 없는 id 는 404 이고 행이 없다. 404 대상과 403 대상이 섞이면 404 다.
 - **P2D-4** 컴포넌트 시험: 본문 `<script>alert(1)</script>` 가 글자로 보인다. `features/boards` 에 `dangerouslySetInnerHTML` 이 없다.
-- **P2D-5** `allow_comments` 끔: 작성 409, `can.comment` 거짓, 기존 댓글 목록 200.
+- **P2D-5** `allow_comments` 끔: 작성 409, `can.comment` 거짓, 기존 댓글 목록 200. 미인증 계정이면 409 가 아니라 관문 403 이다(1.10 순서).
 - **P2D-6** 미인증 작성 403, 익명 401, 2,001자·공백만·NUL 422.
-- **P2D-7** 남의 댓글 수정·삭제, 숨긴 글·읽을 수 없게 된 게시판의 자기 댓글 수정은 404 이고 행이 그대로다.
-- **P2D-8** (NFR-105) 댓글 수 열을 더해도 목록 질의 수가 P2B-1 과 같고, 댓글 목록은 댓글 수와 무관하게 한 질의다.
-- **P2D-9** 1.6 시험 표의 댓글 목록·A-308 열이 독립 판정 함수와 같다(A-308 은 숨김·비밀 칸 따로).
+- **P2D-7** 남의 댓글 수정·삭제, 숨긴 글·읽을 수 없게 된 게시판의 자기 댓글 수정은 404 이고 행이 그대로다. 글의 게시판이 아닌 슬러그·옮긴 글의 옛 슬러그로 보낸 댓글 작성은 404 이고 행이 생기지 않는다.
+- **P2D-8** (NFR-105) 댓글 수 열을 더해도 목록 질의 수가 P2B-1 과 같고, 댓글 목록은 댓글 수와 무관하게 한 질의다(익명·로그인 요청자 둘 다).
+- **P2D-9** 1.6 시험 표의 댓글 목록(「다른 슬러그」 칸 포함)·A-308 목록·A-308 삭제·수정의 거절 칸이 독립 판정 함수와 같다(A-308 은 숨김·비밀 칸 따로).
 - **P2D-10** 2-D 뒤 미사용 WARN 집합이 {`post.moderate`} 다.
 - **P2D-11** E2E: 키보드만으로 댓글·답글을 쓰고, 인라인 수정 뒤 초점이 그 댓글로 돌아오고, 지우면 툼스톤 문구가 보인다.
+- **P2D-12** A-308 수정: C 가 비공개 게시판 댓글의 본문을 고치면 204 이고 작성자·`created_at` 은 그대로, 작업 로그에 성공 행이 없다. 툼스톤 409, 2,001자·공백만 422. NOT_TARGETS 에 있다.
+- **P2D-13** A-308 일괄 삭제: 자식 있는 최상위는 툼스톤, 자식 없는 최상위와 답글은 행 삭제, 같은 요청에 부모와 그 답글 전부가 있으면 부모도 행 삭제다. 두 연결로 재현한 경쟁 — A-308 이 1단계 잠금을 잡은 동안 그 부모에 답글을 넣으면 답글 요청이 커밋까지 기다리고, 부모가 지워졌으면 422 `errors.parent_id`(500 이 아니다), 툼스톤이 됐으면 201 이다. 대상 하나가 거절이면 아무 행도 바뀌지 않는다.
+- **P2D-14** (검토 반영 5) A-308 목록의 `boards` 가 C 에게는 비공개 게시판 하나, E 에게는 모든 게시판이다. C 의 `?board=<공개 게시판>`·`?board=<없는 UUID>` 는 같은 200 빈 목록이고, `?board=abc` 는 400 이다.
 
 ---
 
-## 6. 2-E 첨부·회원 사진·갤러리 — `V17__attachments.sql`
+## 6. 2-E 회원 사진·갤러리(2-E1)와 첨부(2-E2) — `V17__gallery.sql`·`V18__attachments.sql`
 
 ### 6.1 범위
 
-**첫 Task 는 BQ23 라이브러리 확인이다**(6.4). `attachments` + `boards.allow_attachments`·`list_style`, `media.thumb_mime`, `posts.cover_media_id`, P-211(부모 글 재검사), P-214, 첨부 올리기(글 경로·한 파일씩), 올리기 계정 한도, 480px 썸네일·갤러리 카드, A-309, 글·게시판 삭제 때 파일 실물 삭제, 요청 크기 예외 경로, 사진 처리 자리 공유.
+PR 둘로 나눈다(0.3).
+
+- **2-E1** — `V17__gallery.sql`(`boards.list_style`, `media.thumb_mime`, `posts.cover_media_id`), P-214 회원 사진, 사진 처리 자리 공유(`PhotoStore`), 480px 썸네일(A-310 포함)·갤러리 카드, 올리기 계정 한도, 사진 경로의 요청 크기 예외, `RichEditor` 올리기 prop.
+- **2-E2** — **첫 Task 는 BQ23 라이브러리 확인이다**(6.4). `V18__attachments.sql`(`attachments` + `boards.allow_attachments`), 첨부 올리기(글 경로·한 파일씩), P-211(부모 글 재검사), 자기 첨부 지우기, A-309, 글·게시판 삭제 때 파일 실물 삭제, 첨부 경로의 요청 크기 예외, 올리기 한도에 첨부를 더한다.
 
 ### 6.2 데이터
 
+2-E1 `V17__gallery.sql`:
+
 ```sql
-ALTER TABLE boards ADD COLUMN allow_attachments boolean NOT NULL DEFAULT false,
-                   ADD COLUMN list_style text NOT NULL DEFAULT 'list' CHECK (list_style IN ('list', 'gallery'));
+ALTER TABLE boards ADD COLUMN list_style text NOT NULL DEFAULT 'list' CHECK (list_style IN ('list', 'gallery'));
 ALTER TABLE media  ADD COLUMN thumb_mime text CHECK (thumb_mime IN ('image/jpeg', 'image/png'));   -- NULL = 썸네일 없음(옛 사진)
 ALTER TABLE posts  ADD COLUMN cover_media_id uuid REFERENCES media(id) ON DELETE SET NULL;
 CREATE INDEX posts_cover_media_id_idx ON posts (cover_media_id) WHERE cover_media_id IS NOT NULL;
+```
+
+2-E2 `V18__attachments.sql`:
+
+```sql
+ALTER TABLE boards ADD COLUMN allow_attachments boolean NOT NULL DEFAULT false;
 CREATE TABLE attachments (
     id            uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
     post_id       uuid        NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
@@ -573,64 +674,84 @@ CREATE INDEX attachments_post_id_idx ON attachments (post_id, created_at);
 ```
 
 - 원문 30 「attachments」와 같고, 저장 경로에 `attachments/` 머리를 붙인다(`media/` 와 같은 뿌리 `upload.dir` 아래 갈래, S-17). 확장자 없는 이름·`../` 거부는 CHECK 가 한다. 썸네일 파일은 원문처럼 `stored_path + "-thumb"` 이다.
+- `mime_type` 은 6.4 대조표가 확장자마다 정한 저장 MIME 한 값이다 — 브라우저가 선언한 값을 저장하지 않는다(`application/x-zip-compressed` 같은 값을 내려받기 응답에 되돌리지 않는다).
 
 ### 6.3 API
 
-| 메서드·경로 | 표시 | 요청 | 응답 | 오류 |
-|---|---|---|---|---|
-| `POST /api/boards/{slug}/posts/{id}/attachments` | `@SignedIn @BoardScope(POST_WRITE)` | 본문 = 파일 바이트, `Content-Type` = 선언 MIME, `X-File-Name` = 퍼센트 인코딩 UTF-8 원본 이름 | 201 `{id, name, size}` | 401·403·404·409·413·422·429·503 |
-| `GET /api/attachments/{id}` | `@PublicApi @BoardScope(POST_READ, POST_READ_SECRET)` | — | 200 파일 | 404 |
-| `POST /api/attachments/{id}/delete` | `@SignedIn @BoardScope(POST_READ, POST_READ_SECRET)` | — | 204 | 401·404 |
-| `POST /api/boards/{slug}/media` | `@SignedIn @BoardScope(POST_WRITE)` | 본문 = 사진 바이트(`image/jpeg`·`image/png`) | 201 `{id, url}` | 401·403·404·413·415·422·429·503 |
-| `GET /api/media/{id}/thumb` | `@PublicApi` | — | 200 썸네일 | 404(없음·`thumb_mime` NULL) |
-| `GET /api/admin/attachments?board=&before=` | `@RequiresPermission(ADMIN_ACCESS) @BoardScope(POST_MODERATE, POST_READ_SECRET)` | — | 200 `{boards, items:[{id, postId, postTitle, name, size, createdAt}], next}` 200행 | 401·403 |
-| `POST /api/admin/attachments/{id}/delete` | 같음 | — | 204 | 403·404 |
-| 글 보기 | 그대로 | — | + `attachments:[{id, name, size}]` | — |
-| 목록 | 그대로 | — | + `hasAttachments`, 갤러리면 `cover`(썸네일 주소 또는 null) | — |
-| 게시판 정의·A-305 | 그대로 | + `allowAttachments`·`listStyle` | — | — |
+| PR | 메서드·경로 | 표시 | 요청 | 응답 | 오류 |
+|---|---|---|---|---|---|
+| 2-E1 | `POST /api/boards/{slug}/media` | `@SignedIn @BoardScope(POST_WRITE)` | 본문 = 사진 바이트(`image/jpeg`·`image/png`) | 201 `{id, url}` | 401·403·404·413·415·422·429·503 |
+| 2-E1 | `GET /api/media/{id}/thumb` | `@PublicApi` | — | 200 썸네일 | 404(없음·`thumb_mime` NULL) |
+| 2-E1 | 목록 | 그대로 | — | 갤러리면 + `cover`(썸네일 주소 또는 null) | — |
+| 2-E1 | 게시판 정의·A-305 | 그대로 | + `listStyle` | — | — |
+| 2-E2 | `POST /api/boards/{slug}/posts/{id}/attachments` | `@SignedIn @BoardScope(POST_WRITE)` | 본문 = 파일 바이트, `Content-Type` = 선언 MIME, `X-File-Name` = 퍼센트 인코딩 UTF-8 원본 이름 | 201 `{id, name, size}` | 401·403·404·409·413·422·429·503 |
+| 2-E2 | `GET /api/attachments/{id}` | `@PublicApi @BoardScope(POST_READ, POST_READ_SECRET)` | — | 200 파일 | 404 |
+| 2-E2 | `POST /api/attachments/{id}/delete` | `@SignedIn @BoardScope(POST_READ, POST_READ_SECRET)` | — | 204 | 401·404 |
+| 2-E2 | `GET /api/admin/attachments?board=&before=` | `@RequiresPermission(ADMIN_ACCESS) @BoardScope(POST_MODERATE, POST_READ_SECRET)` | — | 200 `{boards, items:[{id, postId, postTitle, name, size, createdAt}], next}` 200행. `boards` 는 요청자가 조정할 수 있는 게시판만 | 400·401·403 |
+| 2-E2 | `POST /api/admin/attachments/{id}/delete` | 같음 | — | 204 | 403·404 |
+| 2-E2 | 글 보기 | 그대로 | — | + `attachments:[{id, name, size}]` | — |
+| 2-E2 | 목록 | 그대로 | — | + `hasAttachments` | — |
+| 2-E2 | 게시판 정의·A-305 | 그대로 | + `allowAttachments` | — | — |
 
-### 6.4 첫 Task — 형식 판별 라이브러리(BQ23)
+### 6.4 첫 Task(2-E2) — 형식 판별 라이브러리(BQ23)와 선언 MIME 대조표
 
-후보 Apache Tika core(판별만, 파서 모듈 없음). 확인할 넷: OSV 취약점(그 판), 최근 GA 릴리스(유지 상태), jar 크기, 간접 의존성(트리). 판은 context7·Maven Central 로 확인해 `pom.xml` 에 정확히 적는다. 결과는 `docs/decisions.md` 에 남긴다. **하나라도 실패하면 이 단계를 멈추고 사용자 확인으로 올린다** — 대안 (나) 시그니처 직접 대조는 CLAUDE.md 「업로드 검증을 직접 만들지 않는다」에, (다) 이미지로 좁히기는 원문 허용 목록에 닿는다.
+후보 Apache Tika core(판별만, 파서 모듈 없음). 확인할 넷: OSV 취약점(그 판), 최근 GA 릴리스(유지 상태), jar 크기, 간접 의존성(트리). 판은 context7·Maven Central 로 확인해 `pom.xml` 에 정확히 적는다. **하나라도 실패하면 이 PR 을 멈추고 사용자 확인으로 올린다** — 대안 (나) 시그니처 직접 대조는 CLAUDE.md 「업로드 검증을 직접 만들지 않는다」에, (다) 이미지로 좁히기는 원문 허용 목록에 닿는다.
+
+같은 Task 의 둘째 산출물(검토 반영 10)은 **확장자 9개 × (라이브러리 판별 결과, 브라우저 선언 MIME, 저장 MIME) 대조표**다.
+- 라이브러리 판별은 **파일 이름 힌트 없이** 내용만으로 한다(Tika 는 이름을 주면 확장자로 판별을 돕는다 — 그러면 내용 검사가 확장자 검사로 무너진다). 그래서 `.txt`·`.csv` 는 판별이 같은 값(평문)일 수 있다(원문 `allowedUploads` 도 둘 다 `text/plain`).
+- 브라우저 선언은 브라우저·OS 마다 다르다 — 예: 윈도 브라우저는 csv 를 `application/vnd.ms-excel`, zip 을 `application/x-zip-compressed` 로 낸다(**추정** — 이 Task 가 출처로 확인한다), 확장자를 모르는 OS 에서는 `File.type` 이 빈 문자열이다(그때 프런트가 보낼 값도 표가 정한다).
+- 6.5 ⑨ 의 선언 MIME 검사는 「확장자의 MIME 과 같다」가 아니라 **「표가 그 확장자에 받아들이는 선언 집합 안에 있다」**다. 저장 MIME 은 확장자마다 한 값이다.
+- 결과(넷과 대조표)는 `docs/decisions.md` 에 남긴다.
+- 원문은 선언 MIME 을 보지 않는다(원문 60 「클라이언트가 보낸 `Content-Type` 을 믿지 않는다」, 원문 코드 `content/upload.go` — 확장자와 내용 판별만 대조한다). 선언 검사는 결정 BQ23 이 더한 것이다. 대조표가 선언 집합을 정하지 못할 만큼 흩어지면 그 사실을 decisions 에 적고 주 세션에 올린다.
 
 ### 6.5 규칙
 
-- **요청 크기(`RequestSizeLimit.limit`)**: POST 이고 원본 `getRequestURI()` 가 정확히 맞을 때만 큰 상한이다 — `/api/admin/pages/media`(10 MiB, 그대로), `^/api/boards/[a-z0-9][a-z0-9-]{0,63}/media$`(10 MiB), `^/api/boards/[a-z0-9][a-z0-9-]{0,63}/posts/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/attachments$`(20 MiB = 20,971,520바이트 — 본문이 파일 그대로라 여유를 두지 않는다). 끝 `/`·`;x`·`//`·대문자·퍼센트 인코딩 변형은 1 MiB 다(fail-closed, 1-C1 과 같다). 큰 상한은 익명에게도 걸리므로 처리기는 권한을 본 뒤에만 본문을 읽는다.
-- **첨부 올리기 순서**: ① `@SignedIn`(401) ② 한 질의로 글이 공개 모드 ∧ `author_id = a.uid` ∧ `canOn(POST_WRITE)` 인지(아니면 404) ③ `allow_attachments` 거짓이면 409 「이 게시판에는 파일을 첨부할 수 없습니다」 ④ 관문 403 ⑤ 올리기 한도 429 ⑥ 디스크 여유(`ondolithj.media.min-free`) 503 ⑦ 원본 이름: `X-File-Name` 을 UTF-8 로 풀고 `SiteName.error(raw, 255)`, `/`·`\` 거부(422 `errors.name`) ⑧ 본문을 임시 파일(0600, 같은 폴더)로 스트리밍 — 힙에 싣지 않는다, 20 MiB 넘으면 413 ⑨ 확장자가 허용 목록(`.jpg .jpeg .png .gif .webp .pdf .zip .txt .csv`, 원문 60)에 있고, 선언 MIME 이 그 확장자의 MIME 과 같고, 라이브러리가 임시 파일 앞부분으로 판별한 형식도 같아야 한다 — 하나라도 어긋나면 422 「허용되지 않는 파일 형식입니다」(어느 검사인지 말하지 않는다, WARN 한 줄에 확장자와 판별 결과만) ⑩ 임시 파일을 `attachments/YYYY/MM/<uuid>` 로 원자 이동(폴더 0700, 파일 0600) ⑪ 트랜잭션: 글 행을 `FOR UPDATE` 로 잡고 ②를 다시 본 뒤 첨부 수가 10 이면 409 「첨부는 글마다 10개까지입니다」(원문 GAP-41), 아니면 INSERT. 실패하면 옮긴 파일을 지운다(고아 파일이 고아 행보다 낫다).
+- **요청 크기(`RequestSizeLimit.limit`)**: POST 이고 원본 `getRequestURI()` 가 정확히 맞을 때만 큰 상한이다 — `/api/admin/pages/media`(10 MiB, 그대로), `^/api/boards/[a-z0-9][a-z0-9-]{0,63}/media$`(10 MiB, 2-E1), `^/api/boards/[a-z0-9][a-z0-9-]{0,63}/posts/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/attachments$`(20 MiB = 20,971,520바이트 — 본문이 파일 그대로라 여유를 두지 않는다, 2-E2). 끝 `/`·`;x`·`//`·대문자·퍼센트 인코딩 변형은 1 MiB 다(fail-closed, 1-C1 과 같다). 큰 상한은 익명에게도 걸리므로 처리기는 권한을 본 뒤에만 본문을 읽는다.
+- **첨부 올리기 순서**(1.10 순서): ① `@SignedIn`(401) ② 한 질의로 글이 주소 묶음(1.2) ∧ 공개 모드 ∧ `author_id = a.uid` ∧ `canOn(POST_WRITE, 글의 게시판)` 인지(아니면 404) ③ 관문 403 ④ **글의 게시판**의 `allow_attachments` 가 거짓이면 409 「이 게시판에는 파일을 첨부할 수 없습니다」 ⑤ 올리기 한도 429 ⑥ 디스크 여유(`ondolithj.media.min-free`) 503 ⑦ 원본 이름: `X-File-Name` 을 UTF-8 로 풀고 `SiteName.error(raw, 255)`, `/`·`\` 거부(422 `errors.name`) ⑧ 본문을 임시 파일(0600, 같은 폴더)로 스트리밍 — 힙에 싣지 않는다, 20 MiB 넘으면 413 ⑨ 확장자가 허용 목록(`.jpg .jpeg .png .gif .webp .pdf .zip .txt .csv`, 원문 60)에 있고, 선언 MIME 이 6.4 대조표의 그 확장자 선언 집합 안에 있고, 라이브러리가 임시 파일 앞부분으로(이름 힌트 없이) 판별한 형식이 그 확장자의 판별 값과 같아야 한다 — 하나라도 어긋나면 422 「허용되지 않는 파일 형식입니다」(어느 검사인지 말하지 않는다, WARN 한 줄에 확장자와 판별 결과만) ⑩ 임시 파일을 `attachments/YYYY/MM/<uuid>` 로 원자 이동(폴더 0700, 파일 0600) ⑪ 트랜잭션: 글 행을 `FOR UPDATE` 로 잡고 ②를 다시 본 뒤(주소 묶음 포함 — ②와 ⑪ 사이에 A-307 이동이 끼면 404) 첨부 수가 10 이면 409 「첨부는 글마다 10개까지입니다」(원문 GAP-41, 1.10 예외 ②), 아니면 INSERT(`mime_type` 은 대조표의 저장 MIME). 실패하면 옮긴 파일을 지운다(고아 파일이 고아 행보다 낫다).
 - **내려받기(P-211)**: 한 질의로 첨부 → 글 → 게시판을 잇고 공개 모드 술어를 건다(원문 15 8절 1순위). 응답 `Content-Type` = 저장된 `mime_type`, `Content-Disposition: attachment` + `filename*=UTF-8''…`(ASCII 대체 이름 포함 — Spring `ContentDisposition` 의 인코딩은 구현 때 확인), `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`. 스트리밍으로 보낸다. 디스크에 파일이 없으면 404 + WARN.
 - **자기 첨부 지우기**: 글 공개 모드 ∧ 글 작성자 = 나 → `DELETE … RETURNING stored_path` → 커밋 뒤 파일 삭제.
-- **파일 실물 삭제**: P-207 글 삭제, A-305 게시판 삭제, A-309, 자기 첨부 지우기가 같은 요청에서 지운다. 같은 트랜잭션에서 `stored_path` 를 모으고(글: `DELETE … RETURNING` 전에 `SELECT … FOR UPDATE`, 게시판: 그 게시판 글의 첨부 전부), 커밋 뒤 하나씩 지운다. 디스크 실패는 DB 를 되돌리지 않고 `stored_path` 만 담은 WARN 한 줄이다(BQ24, S-18).
-- **사진 처리 자리**: `MediaUploadController` 의 `Semaphore(1)`·디스크·임시 파일·`Photo.process`·INSERT 를 공용 빈 `shared/PhotoStore.java` 로 옮긴다. A-310 과 P-214 처리기는 권한·관문·한도를 본 뒤 이 빈 하나를 부른다 — 자리가 하나라 두 장이 동시에 펼쳐지지 않는다(512MB 전제).
-- **썸네일(BQ3)**: `Photo` 가 긴 변 1920 결과에서 긴 변 480 이하를 한 벌 더 인코딩한다(원본이 480 이하면 같은 크기로). `media.thumb_mime` 을 채운다. A-310 도 같다. 썸네일 없는 옛 사진은 `thumb_mime` NULL.
-- **P-214**: `@SignedIn` → 게시판 읽기 ∧ `canOn(POST_WRITE)`(아니면 404, 원문 19 P-214) → 관문 → 한도 → `PhotoStore`. 응답·오류 문구는 A-310 과 같다(Problem Details, 1-C3 선례).
-- **표지(`cover_media_id`)**: 글 작성·수정 때 정화된 본문의 첫 `img[src]` 가 `/api/media/<uuid>` 꼴이면 그 media 행이 있을 때만 그 id, 아니면 NULL(같은 INSERT·UPDATE 의 부분 질의). 목록은 본문을 파싱하지 않는다. 갤러리 카드 `cover` = 표지에 썸네일이 있으면 `/api/media/<id>/thumb`, 아니면 null.
-- **A-309**: A-308 과 같은 모양(첫 줄 `anyBoard` 의 `post.moderate`, 조정 모드 `POST_MODERATE`, 200행, 범위 밖 403 + `attachment.denied`). 요청에 저장 경로를 싣지 않는다 — 경로는 DB 에서만 얻는다. 부모 글이 없는 고아 행은 FK CASCADE 라 생기지 않는다.
-- **편집기**: `RichEditor` 의 `canUpload` 를 `upload?: (file: File) => Promise<{url: string} | {error: string}>` 로 바꾼다. 관리 페이지 편집은 A-310 을, 공개 쓰기는 P-214 를 넘긴다. 없으면 사진 단추가 없다.
+- **파일 실물 삭제**(2-E2): P-207 글 삭제, A-305 게시판 삭제, A-309, 자기 첨부 지우기가 같은 요청에서 지운다. 같은 트랜잭션에서 `stored_path` 를 모으고(글: `DELETE … RETURNING` 전에 `SELECT … FOR UPDATE`, 게시판: 그 게시판 글의 첨부 전부), 커밋 뒤 하나씩 지운다. 디스크 실패는 DB 를 되돌리지 않고 `stored_path` 만 담은 WARN 한 줄이다(BQ24, S-18).
+- **사진 처리 자리**(2-E1): `MediaUploadController` 의 `Semaphore(1)`·디스크·임시 파일·`Photo.process`·INSERT 를 공용 빈 `shared/PhotoStore.java` 로 옮긴다. A-310 과 P-214 처리기는 권한·관문·한도를 본 뒤 이 빈 하나를 부른다 — 자리가 하나라 두 장이 동시에 펼쳐지지 않는다(512MB 전제).
+- **썸네일(BQ3, 2-E1)**: `Photo` 가 긴 변 1920 결과에서 긴 변 480 이하를 한 벌 더 인코딩한다(원본이 480 이하면 같은 크기로). `media.thumb_mime` 을 채운다. A-310 도 같다. 썸네일 없는 옛 사진은 `thumb_mime` NULL.
+- **P-214(2-E1)**: `@SignedIn` → 게시판 읽기 ∧ `canOn(POST_WRITE)`(아니면 404, 원문 19 P-214) → 관문 → 한도 → `PhotoStore`. 응답·오류 문구는 A-310 과 같다(Problem Details, 1-C3 선례).
+- **표지(`cover_media_id`, 2-E1)**: 글 작성·수정 때 정화된 본문의 첫 `img[src]` 가 `/api/media/<uuid>` 꼴이면 그 media 행이 있을 때만 그 id, 아니면 NULL(같은 INSERT·UPDATE 의 부분 질의). 목록은 본문을 파싱하지 않는다. 갤러리 카드 `cover` = 표지에 썸네일이 있으면 `/api/media/<id>/thumb`, 아니면 null.
+- **A-309(2-E2)**: A-308 과 같은 모양(첫 줄 `anyBoard` 의 `post.moderate`, 조정 모드 `POST_MODERATE`, 200행, 1.7 의 셋 — 보이는 대상의 범위 밖 403 + `attachment.denied`, 보이지 않는 대상 404 + `attachment.denied`, `boards` 는 조정할 수 있는 게시판만, `?board=` 규칙은 5.4 와 같다). 요청에 저장 경로를 싣지 않는다 — 경로는 DB 에서만 얻는다. 부모 글이 없는 고아 행은 FK CASCADE 라 생기지 않는다.
+- **편집기(2-E1)**: `RichEditor` 의 `canUpload` 를 `upload?: (file: File) => Promise<{url: string} | {error: string}>` 로 바꾼다. 관리 페이지 편집은 A-310 을, 공개 쓰기는 P-214 를 넘긴다. 없으면 사진 단추가 없다.
 
 ### 6.6 화면
 
-- 쓰기·수정(`PostEditPage.tsx`): `allowAttachments` 면 파일 고르기(여럿). 새 글은 저장(201) 뒤 고른 파일을 하나씩 올리고 글 보기로 간다. 하나라도 실패하면 그 글의 수정 화면으로 가서 실패한 파일 이름과 이유를 `role="alert"` 로 보인다. 수정 화면은 기존 첨부 목록·지우기.
-- 보기: 첨부 목록(이름·크기, 내려받기 링크). 이름은 텍스트 노드.
-- 목록: `listStyle = gallery` 면 카드 격자(표지 썸네일, 없으면 그림 없는 카드, `alt` 는 제목).
-- A-305: 첨부 허용·목록 모양. A-309 `/admin/attachments`(`AttachmentsModPage.tsx`, 메뉴 「첨부 관리」, `post.moderate`).
+- 쓰기·수정(`PostEditPage.tsx`, 2-E2): `allowAttachments` 면 파일 고르기(여럿). 새 글은 저장(201) 뒤 고른 파일을 하나씩 올리고 글 보기로 간다. 하나라도 실패하면 그 글의 수정 화면으로 가서 실패한 파일 이름과 이유를 `role="alert"` 로 보인다. 수정 화면은 기존 첨부 목록·지우기.
+- 보기(2-E2): 첨부 목록(이름·크기, 내려받기 링크). 이름은 텍스트 노드.
+- 목록(2-E1): `listStyle = gallery` 면 카드 격자(표지 썸네일, 없으면 그림 없는 카드, `alt` 는 제목).
+- A-305: 목록 모양(2-E1)·첨부 허용(2-E2). A-309 `/admin/attachments`(`AttachmentsModPage.tsx`, 메뉴 「첨부 관리」, `post.moderate`, 2-E2).
 
 ### 6.7 완료 기준
 
-- **P2E-1** (첫 Task) BQ23 확인 넷(OSV·릴리스·jar 크기·간접 의존성) 결과가 `docs/decisions.md` 에 있고 모두 통과다. 아니면 이 단계는 사용자 확인 전까지 멈춘다.
-- **P2E-2** (원문 81 「지우면 게이트가 통과하지 않게」) 비공개 게시판 첨부·남의 비밀글 첨부·숨긴 글 첨부를 id 로 직접 요청하면 404 다. 1.6 대조 시험이 이 메서드 이름을 요구한다.
-- **P2E-3** 4중 검증이 각각 독립 시험이다: `.exe` 422, `.png` + 선언 `application/pdf` 422, `.png` 이름에 zip 내용 422, 저장 파일 0600·폴더 0700·이름에 확장자 없음. 거부 문구는 셋 다 같다.
-- **P2E-4** 20 MiB + 1바이트 413, 11번째 첨부 409, 같은 글에 동시 두 요청(9개 있을 때)이 10개를 넘기지 않는다.
-- **P2E-5** 익명 401, 남의 글·읽을 수 없는 글 404, `allow_attachments` 끔 409, 미인증 403 — 모두 본문을 읽기 전이다(읽으면 실패하는 시험 스트림).
-- **P2E-6** 요청 크기: 세 예외 경로의 정확한 꼴만 큰 상한이고, 끝 `/`·`;x`·대문자·`%2F` 변형은 1 MiB 에서 413 이다.
-- **P2E-7** 내려받기 응답에 `Content-Disposition: attachment` 와 `filename*=UTF-8''`, `nosniff`, `no-store` 가 있다. 이름의 CR·LF·제어 문자는 올리기에서 422 다. 한글·따옴표 이름이 헤더를 깨지 않는다.
-- **P2E-8** P-207·A-305 게시판 삭제·A-309·자기 첨부 지우기가 파일 실물을 지운다. 폴더 권한을 없애 디스크 삭제가 실패해도 DB 삭제는 커밋되고 WARN 한 줄이다.
-- **P2E-9** P-214: 쓸 수 없는 게시판 404, 미인증 403. A-310 과 P-214 를 동시에 보내면 하나는 자리를 기다린다(공용 자리 하나). 썸네일이 긴 변 480 이하로 만들어지고 `/api/media/{id}/thumb` 가 준다. A-310 도 썸네일을 만든다.
-- **P2E-10** 올리기 한도: 시간당 61번째(사진·첨부 합산) 429, A-310 은 세지 않는다.
-- **P2E-11** 갤러리: 표지는 정화된 본문의 첫 `/api/media/<uuid>` 이고, 없는 media id·썸네일 없는 옛 사진이면 `cover` 가 null 이다.
-- **P2E-12** 1.6 시험 표의 첨부 다운로드·갤러리 표지·A-309 열이 독립 판정 함수와 같다.
-- **P2E-13** 2-E 뒤 미사용 WARN 이 없다.
-- **P2E-14** (NFR-105) 첨부 유무·표지 열을 더해도 목록 질의 수가 P2B-1 과 같다.
-- **P2E-15** E2E: 회원이 사진 넣은 글과 첨부 둘을 올리고, 갤러리 목록 카드와 보기의 첨부 링크로 내려받는다.
+**2-E1 (PR — `V17__gallery.sql`)**: P2E-1 ~ P2E-7
+
+- **P2E-1** P-214: 쓸 수 없는 게시판 404, 미인증 403. A-310 과 P-214 를 동시에 보내면 하나는 자리를 기다린다(공용 자리 하나). 썸네일이 긴 변 480 이하로 만들어지고 `/api/media/{id}/thumb` 가 준다. A-310 도 썸네일을 만든다.
+- **P2E-2** 올리기 한도: 시간당 61번째 사진 429, A-310 은 세지 않는다.
+- **P2E-3** 갤러리: 표지는 정화된 본문의 첫 `/api/media/<uuid>` 이고, 없는 media id·썸네일 없는 옛 사진이면 `cover` 가 null 이다.
+- **P2E-4** 요청 크기: `/api/boards/{slug}/media` 의 정확한 꼴만 10 MiB 이고, 끝 `/`·`;x`·대문자·`%2F` 변형은 1 MiB 에서 413 이다.
+- **P2E-5** 1.6 시험 표의 갤러리 표지 열이 독립 판정 함수와 같다. 2-E1 뒤 미사용 WARN 집합이 {`post.moderate`} 다.
+- **P2E-6** (NFR-105) 표지 열을 더해도 목록 질의 수가 P2B-1 과 같다(익명·로그인 요청자 둘 다).
+- **P2E-7** E2E: 회원이 사진 넣은 글을 쓰고, 갤러리 목록 카드에 그 썸네일이 보인다.
+
+**2-E2 (PR — `V18__attachments.sql`)**: P2E-8 ~ P2E-20
+
+- **P2E-8** (첫 Task) BQ23 확인 넷(OSV·릴리스·jar 크기·간접 의존성) 결과와 확장자 9개 대조표(판별·선언 집합·저장 MIME)가 `docs/decisions.md` 에 있고 넷이 모두 통과다. 아니면 이 PR 은 사용자 확인 전까지 멈춘다.
+- **P2E-9** (원문 81 「지우면 게이트가 통과하지 않게」) 비공개 게시판 첨부·남의 비밀글 첨부·숨긴 글 첨부를 id 로 직접 요청하면 404 다. 1.6 대조 시험이 이 메서드 이름을 요구한다.
+- **P2E-10** 4중 검증이 각각 독립 시험이다: `.exe` 422, `.png` + 선언 `application/pdf` 422, `.png` 이름에 zip 내용 422, 저장 파일 0600·폴더 0700·이름에 확장자 없음. 거부 문구는 셋 다 같다. 대조표의 비표준 선언(예: `.zip` + `application/x-zip-compressed`)은 지나고, 저장된 `mime_type` 과 내려받기 `Content-Type` 은 저장 MIME 이다. 판별에 파일 이름을 넘기지 않는다(`.csv` 이름의 PNG 내용은 422).
+- **P2E-11** 20 MiB + 1바이트 413, 11번째 첨부 409, 같은 글에 동시 두 요청(9개 있을 때)이 10개를 넘기지 않는다.
+- **P2E-12** 익명 401, 남의 글·읽을 수 없는 글·글의 게시판이 아닌 슬러그 404, 미인증 403, `allow_attachments` 끔 409(미인증이면 403 이 먼저) — 모두 본문을 읽기 전이다(읽으면 실패하는 시험 스트림). ②와 ⑪ 사이에 글을 다른 게시판으로 옮기면(처리 함수 직접 호출) 404 이고 행·파일이 남지 않는다.
+- **P2E-13** 요청 크기: 첨부 경로의 정확한 꼴만 20 MiB 이고, 끝 `/`·`;x`·대문자·`%2F` 변형은 1 MiB 에서 413 이다.
+- **P2E-14** 내려받기 응답에 `Content-Disposition: attachment` 와 `filename*=UTF-8''`, `nosniff`, `no-store` 가 있다. 이름의 CR·LF·제어 문자는 올리기에서 422 다. 한글·따옴표 이름이 헤더를 깨지 않는다.
+- **P2E-15** P-207·A-305 게시판 삭제·A-309·자기 첨부 지우기가 파일 실물을 지운다. 폴더 권한을 없애 디스크 삭제가 실패해도 DB 삭제는 커밋되고 WARN 한 줄이다.
+- **P2E-16** 올리기 한도: 시간당 61번째(사진·첨부 합산) 429.
+- **P2E-17** 1.6 시험 표의 첨부 다운로드·A-309 목록(`boards` 칸 포함)·A-309 삭제 거절 칸이 독립 판정 함수와 같다. C 가 범위 밖 공개 게시판 첨부를 지우면 403 + `attachment.denied`, 비공개 게시판 비밀글의 첨부면 404 + `attachment.denied` 이고 파일·행이 그대로다.
+- **P2E-18** 2-E2 뒤 미사용 WARN 이 없다.
+- **P2E-19** (NFR-105) 첨부 유무 열을 더해도 목록 질의 수가 P2B-1 과 같다(익명·로그인 요청자 둘 다).
+- **P2E-20** E2E: 회원이 첨부 둘을 단 글을 올리고, 보기의 첨부 링크로 내려받는다.
 
 ---
 
@@ -644,7 +765,7 @@ A-307(숨김·보이기·고정·고정 풀기·삭제·이동 — 이동은 양
 
 | 메서드·경로 | 표시 | 요청 | 응답 | 오류 |
 |---|---|---|---|---|
-| `GET /api/admin/posts?board=&before=` | `@RequiresPermission(ADMIN_ACCESS) @BoardScope(POST_MODERATE, POST_READ_SECRET)` | — | 200 `{boards, items:[{id, boardId, title, authorName, status, pinned, secret, createdAt}], next}` 100행 | 401·403 |
+| `GET /api/admin/posts?board=&before=` | `@RequiresPermission(ADMIN_ACCESS) @BoardScope(POST_MODERATE, POST_READ_SECRET)` | — | 200 `{boards, items:[{id, boardId, title, authorName, status, pinned, secret, createdAt}], next}` 100행. `boards` 는 요청자가 조정할 수 있는 게시판만(이동 대상 고르기도 이것을 쓴다) | 400·401·403 |
 | `POST /api/admin/posts/action` | 같음 | `{ids: uuid[1..100], action, targetBoardId?}` | 204 | 403·404·422 |
 | `GET /api/search?q=&page=` | `@PublicApi @BoardScope(POST_READ, POST_READ_SECRET)` | — | 200 `{items:[{boardSlug, boardName, id, title, snippet, authorName, createdAt}], total, capped, page, lastPage}` | 422 `errors.q` |
 | `GET /api/boards/{slug}/posts?q=` | 2-B 그대로 | — | + `capped` | — |
@@ -652,9 +773,9 @@ A-307(숨김·보이기·고정·고정 풀기·삭제·이동 — 이동은 양
 ### 7.3 규칙
 
 - **A-307 동작**: `hide`·`show`·`pin`·`unpin`·`delete`·`move`(밖이면 422 `errors.action`). 원문의 「수정」은 두지 않는다(결정 2-F 행 네 동작, S-13).
-  - 대상: ids 전부가 조정 술어(`POST_MODERATE`)를 지나야 한다. 있는데 못 지나면 403 + `post.denied`(`<동작> scope`), 없으면 404, 아무것도 바꾸지 않는다(원문 19 A-307 「복수 선택 중 일부만 권한 → 전체 거부」).
-  - `move`: `targetBoardId` 필수(422), 대상 게시판이 없으면 404, `canOn(POST_MODERATE, 대상)` 이 거짓이면 403 + `post.denied`(`move target_scope`). 원래·대상 양쪽 범위가 있어야 한다(스코프 빠져나가기 방지). 글의 `custom_fields`·댓글·첨부는 따라간다(값은 남고 대상 게시판의 정의로만 보인다).
-  - `delete`: 물리 삭제, 첨부 파일 실물까지(2-E). 글마다 `post.delete` 행(요약 글 id 와 게시판 id). 그 밖의 동작도 글마다 한 행.
+  - 대상: ids 전부가 조정 술어(`POST_MODERATE`)를 지나야 한다. 1.7 의 셋 — 보이는 대상의 범위 밖 403 + `post.denied`(`<동작> scope`), 보이지 않는 대상(비밀 조건을 못 지나는 비밀글, 조정할 수 없는 게시판의 숨긴 글, 읽지도 조정하지도 못하는 게시판의 글) 404 + `post.denied`, 없으면 404 — 이고, 하나라도 걸리면 아무것도 바꾸지 않는다(원문 19 A-307 「복수 선택 중 일부만 권한 → 전체 거부」, 404 가 403 보다 앞).
+  - `move`: `targetBoardId` 필수(봉투 모양 — 1.10 예외 ①, 422). 대상 게시판이 없거나 읽지도 조정하지도 못하면 같은 404(못 하는 쪽은 `post.denied` `move target_scope`), 읽을 수 있지만 `canOn(POST_MODERATE, 대상)` 이 거짓이면 403 + `post.denied`(`move target_scope`)(S-32). 원래·대상 양쪽 범위가 있어야 한다(스코프 빠져나가기 방지). 글의 `custom_fields`·댓글·첨부는 따라간다(값은 남고 대상 게시판의 정의로만 보인다). 옮긴 뒤 옛 슬러그로 오는 글·댓글·첨부 요청은 404 다(1.2 주소 묶음).
+  - `delete`: 물리 삭제, 첨부 파일 실물까지(2-E2). 글마다 `post.delete` 행(요약 글 id 와 게시판 id). 그 밖의 동작도 글마다 한 행.
   - 판정·쓰기는 한 트랜잭션(대상 글 행 `FOR UPDATE`), 기록은 커밋 뒤.
 - **검색어(`q`)**: 앞뒤 공백을 떼고, 유니코드 글자·숫자(`\p{L}\p{N}`) 묶음만 낱말로 뽑는다(그 밖의 글자는 구분자 — `&`·`|`·`!`·`:`·`*`·`'`·`(`·`\` 가 사라진다, 원문 86 4.2). 낱말 10개·낱말당 50자까지. 각 낱말을 `<낱말>:*` 로 `&` 로 잇고 `to_tsquery('simple', ?)` 에 바인드한다. 낱말이 없으면 통합 검색은 422 `errors.q` 「검색어를 입력하세요」, 게시판 목록은 `q` 가 없는 것과 같다.
 - **검색 질의**: 「읽을 수 있는 게시판」 CTE(게시판 읽기 + 게시판별 `post.read_secret` 여부)를 먼저 만들고 `posts` 와 잇는다. 술어는 공개 모드와 같다(비밀글은 읽을 수 있는 사람의 검색에만, BQ28). 순서는 최신순(`created_at DESC, id DESC`). 게시판 안 `q` 는 2-B 정렬 키를 그대로 쓴다.
@@ -668,24 +789,24 @@ P-212 `/search`(`features/boards/SearchPage.tsx`, 공개 머리글에 검색 칸
 
 ### 7.5 완료 기준
 
-- **P2F-1** 1.6 시험 표의 통합 검색 결과·건수, 게시판 안 `q` 결과·건수, A-307 목록 열이 독립 판정 함수와 같다(권한 없는 게시판·비밀글·숨긴 글이 결과와 **건수**에 없다).
+- **P2F-1** 1.6 시험 표의 통합 검색 결과·건수, 게시판 안 `q` 결과·건수, A-307 목록(`boards` 칸 포함)·A-307 동작 거절 칸이 독립 판정 함수와 같다(권한 없는 게시판·비밀글·숨긴 글이 결과와 **건수**에 없다).
 - **P2F-2** (BQ28) 비밀글 본문에만 있는 낱말로 찾으면 작성자·`post.read_secret` 보유자에게만 나오고, 다른 사람의 건수는 0 이다.
 - **P2F-3** `a & !b | c:*`·`'`·`\`·`(` 가 오류 없이 낱말로만 찾고, 「게시판을」이 든 글이 `게시판` 으로 찾힌다. 낱말 없는 `q` 는 통합 검색 422, 게시판 목록은 `q` 없음과 같다.
 - **P2F-4** 맞는 글이 10,001건이면 `total` 10,000·`capped` 참이고 마지막 쪽이 거기까지다.
-- **P2F-5** A-307: C 가 공개 게시판 글을 섞어 숨기면 403 + `post.denied` 이고 아무것도 바뀌지 않는다. 이동 대상에 범위가 없으면 403 이고, 양쪽 범위가 있으면 옮겨지고 `post.move` 요약이 `from=… to=…` 다.
+- **P2F-5** A-307: C 가 공개 게시판 발행 글을 섞어 숨기면 403 + `post.denied` 이고, 공개 게시판의 비밀글·숨긴 글을 섞으면 404 + `post.denied` 이며, 어느 쪽이든 아무것도 바뀌지 않는다. 이동 대상이 C 가 읽을 수 있지만 조정할 수 없는 게시판(공개)이면 403, 읽지도 조정하지도 못하는 게시판(부여 없음)이면 없는 게시판과 같은 404 다. 양쪽 범위가 있으면 옮겨지고 `post.move` 요약이 `from=… to=…` 다. 옮긴 글은 옛 슬러그의 단건·댓글 목록·댓글 작성·첨부 올리기가 404 이고 새 슬러그로는 1.6 표대로다(1.6 「다른 슬러그」 열의 move 칸).
 - **P2F-6** 숨김 → 공개 목록·건수·검색에서 빠지고 A-307 에는 남는다. 보이기 → 돌아온다. 고정 → 공개 목록 1쪽 맨 앞. 삭제 → 첨부 파일까지 사라진다.
 - **P2F-7** 남의 글 삭제·이동이 작업 로그에 남고 요약에 제목·본문이 없다.
-- **P2F-8** A-307 목록을 100행씩 이전·다음으로 끝까지 넘기고, 질의 수가 쪽마다 같다. 통합 검색 한 쪽의 질의 수가 결과 수와 무관하다(NFR-105).
+- **P2F-8** A-307 목록을 100행씩 이전·다음으로 끝까지 넘기고, 질의 수가 쪽마다 같다. 통합 검색 한 쪽의 질의 수가 결과 수와 무관하다(NFR-105, 익명·로그인 요청자 둘 다).
 - **P2F-9** 원문 80-roadmap.md Phase 2 기준 ①~③(필드 → 폼·목록 E2E, 첨부 4중 검증, 목록 질의 수 상수)의 시험 이름 대조표가 `docs/decisions.md` 에 있고 모두 통과한다. ④(sitemap)는 Phase 4 로 적는다.
 - **P2F-10** E2E: 머리글 검색 칸에서 키보드로 찾고 결과에서 글로 간다.
 
 ---
 
-## 8. 2-G 회원 프로필 항목(FR-215) — `V18__user_fields.sql`
+## 8. 2-G 회원 프로필 항목(FR-215) — `V19__user_fields.sql`
 
 ### 8.1 범위
 
-`user_fields`·`users.custom_fields`, A-406, P-103 가입(세 갈래)·P-108 내 정보의 동적 칸(2-C 의 검증기·부품). FR-212 탈퇴는 Phase 3(BQ1).
+`user_fields`·`users.custom_fields`, A-406, P-103 가입(세 갈래)·P-108 내 정보의 동적 칸(2-C 의 검증기·부품), A-402 상세의 값 표시(읽기 전용, 검토 반영 13). FR-212 탈퇴는 Phase 3(BQ1).
 
 ### 8.2 데이터
 
@@ -701,30 +822,33 @@ P-212 `/search`(`features/boards/SearchPage.tsx`, 공개 머리글에 검색 칸
 | `POST /api/account/signup` | 그대로 | + `customFields` | 그대로 | + 422 `errors.custom_fields.<key>` |
 | `GET /api/me/fields` | `@SignedIn` | — | 200 `{fields, values}` | 401 |
 | `POST /api/me/fields` | `@SignedIn` | `{customFields}` | 204 | 401·422 |
+| `GET /api/admin/users/{id}`(A-402) | 그대로(`@AdminPermission(USER_UPDATE)`) | — | + `customFields:[{key, label, type, value}]`(지금 정의된 항목만, 정의 순) | 그대로 |
 
 ### 8.4 규칙
 
 - 정의 검사는 2-C 와 같고, 예약 키는 `id`·`email`·`password`·`display_name`·`is_active`·`is_admin`·`email_verified_at`·`custom_fields`(원문 19 A-406 「계정 기본 항목」), 키 중복은 409(전역 유일).
-- 값은 `CustomFields.merge` 하나로 검증한다 — **모르는 키 422**(BQ18 재사용). 원문 19 A-406 은 「조용히 버린다」다(S-20).
+- 값은 `CustomFields.merge` 하나로 검증한다 — **모르는 키는 조용히 버린다**(원문 19 A-406 「스키마에 없는 키가 P-103·P-109 로 들어와도 거부하지 않고 조용히 버린다 … 거부하면 폼에 무엇이 더 실렸느냐로 정상 요청이 422 가 된다」, 검토 반영 13 — S-20 을 되돌렸다). 2-G 가 `merge` 에 `boolean dropUnknown` 인자를 더한다(2-C 의 글 호출은 `false` — BQ18 의 422 그대로). 버린 키는 저장되지 않는다 — 쓰는 길이 이 함수 하나라 대량 할당 방어(원문 14 3절 규칙 2)는 그대로다. 키 꼴이 아닌 키도 버린다.
 - **가입**: 세 갈래(링크·비밀번호·인증 끔) 모두 기존 칸 검사 뒤 `customFields` 를 검증하고, 실패하면 422 로 계정을 만들지 않고 메일도 보내지 않는다. 계정 유무를 드러내지 않는 기존 응답 규칙(1-E3)은 그대로다 — 검증은 계정 조회보다 앞이다. 기존 주소로의 가입(가입 시도 알림 갈래)은 값을 저장하지 않는다.
 - **P-108**: `POST /api/me/fields` 는 본인 행만(`WHERE id = actor.id`) 고친다. 필수는 병합 결과로 본다. 표시 이름 API(`/api/me/display-name`)는 그대로다.
 - 정의를 지워도 회원 값은 남는다(원문 14 3절 규칙 4). 관리자 생성(A-402)·설치는 프로필 칸을 받지 않는다.
-- A-401 목록 열과 A-402 상세의 값 표시는 두지 않는다(결정 2-G 범위 밖, S-20).
+- **A-402 상세의 값 표시**(검토 반영 13): 원문 13 A-406 「A-401 목록의 추가 열도 여기서 정해진다」는 운영자가 회원 값을 본다는 뜻이다. 가장 작은 노출로 A-402 상세(`user.update` — A-406 정의와 같은 권한, 시드에서는 admin 만)에 **지금 정의된 항목의 값만** 읽기 전용으로 싣는다(지운 정의의 값은 싣지 않는다 — S-26 과 같다). 값은 텍스트 노드로만 그린다(`url` 은 `linkHref` 를 지난 것만 링크). A-402 에서 값을 고치지 않는다(원문 19 A-406 「회원별 값 — 여기서 받으면 정의 화면이 남의 정보를 바꾸는 창구가 된다」).
+- A-401 목록 열(`show_in_list`)은 두지 않는다 — 주 세션 결정(검토 반영 13). 원문 기능을 줄인 것이라 15절에 적는다. 넣으려면 `user_fields.show_in_list` 열(마이그레이션)·A-401 질의·목록 화면이 필요하다.
 
 ### 8.5 화면
 
-A-406 `/admin/user-fields`(`UserFieldsPage.tsx`, 메뉴 「회원 항목」, `user.update` — 2-C `BoardFieldsPage` 와 같은 모양). 가입(`SignupPage.tsx`)과 `/me`(`MePage.tsx`)에 `CustomFieldsForm`.
+A-406 `/admin/user-fields`(`UserFieldsPage.tsx`, 메뉴 「회원 항목」, `user.update` — 2-C `BoardFieldsPage` 와 같은 모양). 가입(`SignupPage.tsx`)과 `/me`(`MePage.tsx`)에 `CustomFieldsForm`. A-402 상세(`UserDetailPage.tsx`)에 「회원 항목」 읽기 전용 목록(라벨·값).
 
 ### 8.6 완료 기준
 
 - **P2G-1** E2E: A-406 에서 필수 `select` 항목을 더하면 가입 화면에 나오고, 가입한 회원의 `/me` 에 그 값이 보이며 고칠 수 있다.
-- **P2G-2** 예약 키(`email` 등) 422, 같은 키 409, 모르는 값 키 422 다.
+- **P2G-2** 예약 키(`email` 등) 422, 같은 키 409 다. 가입·`/me` 저장의 모르는 값 키(지운 정의의 키, 키 꼴이 아닌 키 포함)는 오류 없이 지나고(201·204) 저장되지 않는다. 같은 `merge` 의 글 호출은 여전히 422 다(P2C-2 그대로).
 - **P2G-3** 가입 세 갈래 모두 필수 항목이 빠지면 422 이고 계정·메일 일감이 생기지 않는다. 항목 정의가 없으면 `customFields` 없는 요청이 지금처럼 지난다(1-E3 시험 단언 변경 없음).
 - **P2G-4** 정의를 지워도 회원 값이 남고, `/me` 저장에서 그 키를 보내지 않아도 남는다.
 - **P2G-5** `/me` 저장 본문의 `id`·`email`·역할 칸은 읽지 않는다. 남의 값은 바뀌지 않는다.
 - **P2G-6** `user.field_*` 행이 남고 값은 남지 않는다. NOT_TARGETS 에 셋이 있다.
 - **P2G-7** `GET /api/user-fields` 가 익명에게 정의만 주고 어떤 회원 값도 없다.
 - **P2G-8** 동적 폼은 2-C 와 같은 부품이다(새 타입 분기를 만들지 않는다 — 컴포넌트 시험이 같은 부품을 두 곳에서 그린다).
+- **P2G-9** A-402 상세가 지금 정의된 항목의 값을 글자로 보인다(값 `<img src=x onerror=alert(1)>` 가 글자, `url` 값 `javascript:x` 는 링크가 아니다 — 컴포넌트 시험). 지운 정의의 값은 응답에 없다. `user.update` 없는 요청자는 403 이고, A-401 목록 응답에는 값이 없다.
 
 ---
 
@@ -736,7 +860,7 @@ A-406 `/admin/user-fields`(`UserFieldsPage.tsx`, 메뉴 「회원 항목」, `us
 | S-2 | 조정 모드 권한은 경로마다 하나(A-307·309 `post.moderate`, A-308 `comment.moderate`) | BQ11 ② 「또는」을 경로별로 읽었다(원문 19 A-307~309) |
 | S-3 | 공개 쪽 쓰기(수정·삭제 포함)도 공개 술어를 먼저 지난다 — 숨긴 자기 글, 못 읽게 된 게시판의 자기 글·댓글은 수정·삭제 404 | 숨김은 조정자 몫(원문 19 P-205 「노출은 A-307 영역」), 쓰기 응답으로 존재가 새지 않게 |
 | S-4 | 범위 조정 API 는 `@RequiresPermission(ADMIN_ACCESS)` + `anyBoard` 검사 | authority 가 전역만이라 `@AdminPermission(POST_MODERATE)` 로는 범위 조정자가 막힌다 |
-| S-5 | Q20 R2(활성화)는 전역 권한으로 비교 | 결정 4.3-1 ① 문언. 위험 R2-17 |
+| S-5 | Q20 R2(활성화)의 대상 쪽은 `held` — 전역 + 사용자 역할의 범위 행, `anonymous`·`member` 의 범위 행은 빼고(1.3). 요청자 쪽은 전역 | **검토 반영 3 으로 바뀜**(처음은 「전역으로 비교」). 결정 4.3-1 ① 이 전역으로 정한 것은 authority(요청자 쪽)이고 대상 쪽은 정하지 않았다. BQ13 의 역할 부여 R2 와 같게 센다 |
 | S-6 | `/api/me` 의 `can` 은 `anyBoard` 전체 — 회원은 `post.read` 등이 true | BQ15 (다) 「전역 또는 어느 게시판에서든」 문언 |
 | S-7 | `covers` 를 `Actor` 로 옮긴다 | 프리셋(board)이 같은 함수를 쓰되 `board → admin` import 를 만들지 않는다 |
 | S-8 | 게시판 슬러그 64자, 페이지 예약어 목록을 쓰지 않음, 바꿀 수 있음 | 원문 3-2, `/board/` 아래 이름 공간, 페이지와 같은 동작 |
@@ -744,22 +868,29 @@ A-406 `/admin/user-fields`(`UserFieldsPage.tsx`, 메뉴 「회원 항목」, `us
 | S-10 | 조회수 제한기는 전용 인스턴스, 키 상한 20,000 | `hourlyLimiter` 상한 공유가 가입을 막는다 |
 | S-11 | 관문 403 문구, 지점 넷, 수정은 관문 밖, 404 가 관문보다 앞 | BQ26 목록, 존재 비누설 |
 | S-12 | `allow_secret` 끈 게시판의 `secret: true` 는 422, 기존 비밀글은 그대로 비밀 | 조용히 바꾸지 않는다, 비밀을 풀지 않는다 |
-| S-13 | A-307·A-308 에 「수정」 동작 없음 | 결정 2-F 행 네 동작에 맞춤. 남의 글·댓글은 숨기거나 지운다 |
+| S-13 | A-307 에 「수정」 동작 없음. A-308 은 「수정」을 둔다(5.4) | **검토 반영 13 으로 바뀜**(처음은 A-308 에도 없었다). 결정 2-F 행은 A-307 만 다룬다(네 동작). A-308 수정을 뺄 근거가 결정에 없어 원문 19 A-308 대로 되살렸다 |
 | S-14 | `allow_comments` 끔은 작성만 막는다 | 데이터를 숨기지 않는 가장 작은 동작 |
-| S-15 | 댓글 삭제는 DELETE → FK 위반이면 툼스톤(자동 커밋 문장 둘) | 확인-지우기 사이 경쟁 없음, 트랜잭션 중단을 피한다 |
+| S-15 | **본인** 댓글 삭제(P-210)는 DELETE → FK 위반이면 툼스톤(자동 커밋 문장 둘). A-308 일괄 삭제는 한 트랜잭션에서 `FOR UPDATE OF c`(id 순) → 답글 DELETE → 최상위는 `EXISTS(자식)` 로 행 삭제·툼스톤을 가른다(5.4) | 본인 삭제는 댓글 하나라 확인-지우기 사이 경쟁 없음. **A-308 쪽은 검토 반영 4 로 바뀜** — 자동 커밋 문장 둘로는 「하나라도 걸리면 아무것도 지우지 않는다」를 지킬 수 없고, 트랜잭션 안의 FK 위반은 트랜잭션을 중단시킨다 |
 | S-16 | 올리기 한도 시간당 60(사진·첨부 합산), 설정 키로 바꿀 수 있음 | BQ8 「값은 2-E 스펙」 |
 | S-17 | 첨부 저장 경로 `attachments/YYYY/MM/<uuid>` | `media/` 와 같은 뿌리, 갈래 분리 |
 | S-18 | 디스크 삭제 실패는 작업 로그가 아니라 WARN | BQ24 「경고만」, 원문 A-309 는 로그 — 경로를 사용자 행에 남기지 않는다 |
 | S-19 | 공개 목록 부분 인덱스에 `INCLUDE (is_secret, author_id)` | BQ2 (라)의 술어가 표를 읽으면 원문 실측(Index Only Scan 13ms)이 무너진다 |
-| S-20 | 2-G: 모르는 키 422, `show_in_list`·A-401 열·A-402 값 표시 없음 | BQ18 재사용, 결정 2-G 범위 |
+| S-20 | 2-G: 모르는 키는 조용히 버린다(`merge` 의 `dropUnknown`), A-402 상세에 값 표시(읽기 전용), `show_in_list`·A-401 열 없음 | **검토 반영 13 으로 바뀜**(처음은 모르는 키 422·A-402 표시 없음). 원문 19 A-406 의 이유(거부하면 정상 요청이 422)에 답하지 못해 원문대로 되돌렸다. A-401 열은 주 세션 결정으로 뺐다(15절) |
 | S-21 | `user_fields` 에 선택형 ⇔ 선택지 CHECK 를 바로 건다 | 새 표라 원문 00023 의 NOT VALID 사정이 없다 |
-| S-22 | `RichEditor` 를 2-B 에서 `shared/ui` 로 옮기고 2-E 에서 올리기를 함수 prop 으로 | 두 기능이 쓰는 부품은 shared(요청서 5절) |
+| S-22 | `RichEditor` 를 2-B 에서 `shared/ui` 로 옮기고 2-E1 에서 올리기를 함수 prop 으로 | 두 기능이 쓰는 부품은 shared(요청서 5절) |
 | S-23 | 검증기·동적 폼을 2-C 에서 shared 에 둔다 | 2-G 가 재사용 — 옮기는 diff 를 만들지 않는다 |
 | S-24 | 게시판 응답 칸·`can` 키는 그 API 가 생기는 단계에서 더한다 | 「표의 칸은 그 칸을 쓰는 단계가」와 같은 원칙 |
 | S-25 | 익명의 `can.write` 는 늘 거짓 | 비회원 쓰기는 범위 밖(개요 1.5) |
 | S-26 | 글 보기의 `customFields` 는 지금 정의된 키만 | 원문 「표시만 중단」 |
 | S-27 | 공개 메뉴 판정은 `lower(url)` 이 `/board/<slug>` 로 시작하는 내부 링크만 | 절대 주소(`https://내도메인/board/x`)는 판정 밖 — 한계 11절 |
 | S-28 | A-304·A-305·A-306 에 페이지 나누기 없음 | 게시판·필드 수는 작다(`ponytail:` 수백이면 나눈다) |
+| S-29 | 관리 동작의 「보인다」 = 공개 모드 술어 또는 조정 술어를 지난다. 보이지 않는 대상은 없는 대상과 같은 404(`*.denied` 는 남김), 보이는 대상의 범위 밖은 403. 여러 id 는 404 가 403 보다 앞 | 검토 반영 2 를 구현할 수 있는 모양으로 — P2D-3·P2F-5 의 403(공개 게시판 발행 글)을 지키면서 비밀글·숨긴 글·못 읽는 게시판이 응답으로 갈리지 않게 |
+| S-30 | 조정 목록의 `?board=` 가 없는·조정할 수 없는 게시판이면 같은 200 빈 목록, UUID 꼴이 아니면 400(기존 `ApiErrors`) | 검토 반영 5 「없는 게시판과 같은 응답」. 따로 찾는 질의를 두지 않는다 — 조정 가능 게시판 CTE 의 WHERE 하나 |
+| S-31 | A-308 수정은 한 댓글씩 `POST /api/admin/comments/{id}`, 툼스톤은 409, 성공은 작업 로그에 남기지 않는다(거절만) | 원문 19 A-308 은 복수 id 에 본문 하나라 여럿을 같은 본문으로 고칠 이유가 없다. 원문 15 7절 표는 「남의 댓글 삭제」만 적는다 |
+| S-32 | A-307 이동 대상 게시판도 S-29 규칙 — 읽지도 조정하지도 못하면 없는 게시판과 같은 404, 읽을 수 있지만 조정 못 하면 403 | 게시판 존재도 「못 읽음 = 없음」(1.2) |
+| S-33 | A-308 일괄 삭제는 답글을 먼저 지운 뒤 최상위의 자식 유무를 본다 — 같은 요청에 부모와 그 답글 전부가 있으면 부모도 행 삭제 | 자식 없는 툼스톤을 남기지 않는다. 문장 수는 그대로(집합 문장 셋) |
+| S-34 | A-402 상세의 회원 값은 지금 정의된 항목만, 읽기 전용, `user.update` | 가장 작은 노출(검토 반영 13). 지운 정의의 값은 S-26 과 같게 숨긴다 |
+| S-35 | 첨부 형식 판별은 파일 이름 힌트 없이, 저장 `mime_type` 은 확장자마다 대조표가 정한 한 값(선언 값을 저장하지 않는다) | 이름 힌트를 주면 내용 검사가 확장자 검사가 된다. 선언 값을 저장하면 비표준 MIME 이 내려받기 응답으로 돌아간다 |
 
 ---
 
@@ -767,23 +898,23 @@ A-406 `/admin/user-fields`(`UserFieldsPage.tsx`, 메뉴 「회원 항목」, `us
 
 | # | 위험 | 대응·시험 |
 |---|---|---|
-| R2-1 | 범위 부여가 전역으로 새는 이행(`board_id` 를 모르는 SQL), 또는 이행이 기존 요청을 깨는 것(전역 부여가 없는 회원의 집계가 NULL → 500) | SQL 넷을 V13 과 같은 PR, P2A-1 이 첫 시험, P2A-2·3·17 |
+| R2-1 | 범위 부여가 전역으로 새는 이행(`board_id` 를 모르는 SQL), 또는 이행이 기존 요청을 깨는 것(전역 부여가 없는 회원의 집계가 NULL → 500) | SQL 넷을 V13 과 같은 PR(2-A1), P2A-1 이 첫 시험, P2A-2·3·9 |
 | R2-2 | 비공개·비밀·숨김이 목록·건수·단건·검색·댓글·첨부·갤러리·메뉴·`can` 중 한 곳으로 샌다 | 술어 조각 하나(1.2), 시험 표 하나(1.6), `@BoardScope` 대조 |
-| R2-3 | 시험 표가 구현과 같은 조각으로 기대값을 내 항진이 된다 | 독립 판정 함수 + 손으로 쓴 게시판 읽기 표(P2A-15) |
-| R2-4 | 허용 방향의 조용한 실패 — 방문자 칸을 안 켜면 모든 공개 게시판 404 | P2A-5(변이로 Red 확인) |
+| R2-3 | 시험 표가 구현과 같은 조각으로 기대값을 내 항진이 된다 | 독립 판정 함수(입력은 함수 안 글자 — `Permission`·`Preset`·DB 를 읽지 않는다) + 손으로 쓴 표 셋(P2A-10) |
+| R2-4 | 허용 방향의 조용한 실패 — 방문자 칸을 안 켜면 모든 공개 게시판 404 | P2A-5(2-A1, 변이로 Red 확인)·P2A-12(2-A2) |
 | R2-5 | 범위 조정자가 관리 경로 보안 층에서 막히거나, 반대로 전역 표시로 범위가 무시된다 | S-4, 시험 표 C 행(전역 `admin.access` 포함) |
 | R2-6 | 조회 키가 공유 제한기 상한을 채워 가입·재설정이 막힌다 | 전용 인스턴스(P2B-7) |
 | R2-7 | 깊은 쪽 목록이 비밀글 술어 때문에 표를 읽는다 | INCLUDE(P2B-14), Phase 끝 측정에서 Heap Fetches 확인 |
-| R2-8 | 큰 상한 경로가 익명·권한 없는 요청에도 열린다 | 정확한 꼴 정규식(P2E-6), 권한 뒤 읽기(P2E-5) |
-| R2-9 | 20 MiB 를 힙에 싣거나 디스크를 채운다 | 스트리밍 임시 파일, 계정 한도(P2E-10), `min-free` 503, 글당 10(행 잠금, P2E-4) |
-| R2-10 | 사진 처리 두 장이 동시에 펼쳐진다(512MB 전제), 썸네일이 메모리를 더 쓴다 | 공용 자리 하나(P2E-9). 썸네일 메모리는 Phase 끝 측정 |
+| R2-8 | 큰 상한 경로가 익명·권한 없는 요청에도 열린다 | 정확한 꼴 정규식(P2E-4·P2E-13), 권한 뒤 읽기(P2E-12) |
+| R2-9 | 20 MiB 를 힙에 싣거나 디스크를 채운다 | 스트리밍 임시 파일, 계정 한도(P2E-2·P2E-16), `min-free` 503, 글당 10(행 잠금, P2E-11) |
+| R2-10 | 사진 처리 두 장이 동시에 펼쳐진다(512MB 전제), 썸네일이 메모리를 더 쓴다 | 공용 자리 하나(P2E-1). 썸네일 메모리는 Phase 끝 측정 |
 | R2-11 | XSS — 첫 회원 UGC | 글: 정화 + `RichHtml`, 댓글·필드·첨부 이름: 텍스트 노드(P2C-9·P2D-4), `url` 필드: `LinkCheck`·`linkHref` |
 | R2-12 | JSONB 대량 할당 | 쓰는 길이 `CustomFields.merge` 하나(P2C-2), 모르는 키 422 |
 | R2-13 | A-307 이동·폼의 `board_id` 로 범위를 빠져나간다 | 양쪽 범위(P2F-5), 글 폼은 `board_id` 를 받지 않는다(P2B-3) |
-| R2-14 | 첨부 다운로드가 부모 글을 다시 보지 않는다(원문 15 8절 1순위) | P2E-2, 대조 시험이 그 메서드를 요구 |
-| R2-15 | 첨부 이름의 헤더 주입 | 저장 때 제어 문자 422, `filename*` 인코딩(P2E-7) |
+| R2-14 | 첨부 다운로드가 부모 글을 다시 보지 않는다(원문 15 8절 1순위) | P2E-9, 대조 시험이 그 메서드를 요구 |
+| R2-15 | 첨부 이름의 헤더 주입 | 저장 때 제어 문자 422, `filename*` 인코딩(P2E-14) |
 | R2-16 | 게시판·글 삭제와 동시 올리기가 고아 파일을 남긴다 | 받아들인다(원문 「고아 파일이 고아 행보다 낫다」). 정리 경로 없음 |
-| R2-17 | Q20 활성화 R2 가 대상의 **범위** 부여를 세지 않는다 — 범위 조정 권한만 가진 비활성 계정을 그 권한 없이 다시 열 수 있다 | 결정 4.3-1 문언을 따랐다(S-5). 시드에서는 범위 조정만 가진 계정이 없다. 세려면 대상 쪽만 `anyBoard` 로 비교하면 되지만, 그러면 `member` 의 범위 방문자 부여 때문에 방문자 키를 전역으로 갖지 않은 요청자가 누구도 다시 열지 못한다 — 사용자 역할의 범위 행만 세는 셋째 집계가 필요하다. 주 세션 판단으로 남긴다 |
+| R2-17 | Q20 활성화 R2 가 대상의 **범위** 부여를 세지 않으면 범위 조정 권한만 가진 비활성 계정을 그 권한 없이 다시 열 수 있다. 반대로 `any_board` 로 세면 `member` 의 범위 방문자 부여 때문에 아무 회원도 다시 열지 못한다 | **막았다**(검토 반영 3): 셋째 집계 `held`(1.3, S-5). P2A-8 이 두 방향을 변이로 본다 |
 | R2-18 | 시험 표 규모(HTTP 수천 번)가 시험 시간을 키운다 | 고정 데이터 한 번, 컨테이너 하나. 커지면 경로 열을 단계 클래스로 나누되 판정 함수는 하나 |
 | R2-19 | 요청마다 `count(*)`(50만 건 183ms, 원문 실측) | `ponytail:`(3.4), Phase 끝 측정 |
 | R2-20 | 검색 흔한 낱말 비용(원문 957ms) | `ponytail:`(7.3), Phase 끝 측정 |
@@ -791,6 +922,9 @@ A-406 `/admin/user-fields`(`UserFieldsPage.tsx`, 메뉴 「회원 항목」, `us
 | R2-22 | 조회수·올리기 한도가 프록시 뒤에서 한 IP 로 뭉친다 | D86 1.12(Phase 4 배포 전 필수) 목록에 조회수 키를 더한다 |
 | R2-23 | 마이그레이션 번호가 머지 순서와 어긋난다 | 순서 고정(0.3), Flyway `outOfOrder` 기본값은 구현 때 확인 |
 | R2-24 | 공개 쓰기 편집기가 목록·보기 묶음에 섞인다 | lazy 경계, 표지 E2E(P2B-11) |
+| R2-25 | 주소의 슬러그와 글 id 가 따로 판정돼, 쓸 수 있는 게시판의 슬러그로 다른 게시판의 글에 댓글·첨부를 단다(`comment.write`·`allow_*` 를 주소의 게시판으로 판정) | 주소 묶음(1.2), 판정은 글의 게시판. 「다른 슬러그」 열(1.6)·P2B-4·P2D-7·P2E-12·P2F-5 |
+| R2-26 | 관리 경로의 403 이 보이지 않는 비밀글·숨긴 글·못 읽는 게시판의 존재를 알린다 | 1.7 ⓒ 404(S-29), 시험 표 조정 모드의 「동작」 칸(P2D-3·P2D-9·P2E-17·P2F-5) |
+| R2-27 | A-308 일괄 삭제와 글 삭제 CASCADE 가 같은 댓글들을 다른 순서로 잠가 교착한다 | 받아들인다(`ponytail:`, 5.4) — PostgreSQL 이 한쪽을 `40P01` 로 끊고 500, 재시도 없음. 잦아지면 글 삭제가 댓글을 id 순으로 먼저 잠근다 |
 
 ## 11. 알려진 한계(받아들인 것)
 
@@ -800,34 +934,47 @@ A-406 `/admin/user-fields`(`UserFieldsPage.tsx`, 메뉴 「회원 항목」, `us
 - 공개 메뉴 숨김은 `/board/<slug>` 내부 링크만 본다(S-27).
 - 표시 이름의 방향 문자(`Cf`) 사칭은 그대로다(BQ25, `ponytail:` — 신고가 생기면 가입·A-402·P-108 검증을 함께 좁힌다).
 - 댓글은 쪽을 나누지 않는다. A-304~306 도 나누지 않는다(S-28).
-- 2-G 의 회원 값은 A-401·A-402 에 보이지 않는다(S-20).
+- 2-G 의 회원 값은 A-401 목록에 보이지 않는다 — A-402 상세에서만 본다(S-20·S-34).
 
 ## 12. Review Focus — 구현 계획이 시험으로 옮길 입력
 
-1. **시험 표 하나**(1.6): 경로 열이 단계마다 는다. 기대값은 독립 판정 함수, 그 함수는 손으로 쓴 표로 검증. `@BoardScope` 처리기 ↔ 표 대조. A-307·A-308 의 숨김·비밀 칸 따로. 첨부 다운로드 행의 메서드 이름 고정.
-2. **SQL 넷**(1.4): `ActorQuery` 전역·`any_board` 두 집계, ROLES 의 (키, 범위) 모음과 R2 의 키 셈이 다르다는 것을 시험으로 드러낸다(P2A-10). 범위·전역 빼기가 서로를 지우지 않는다(P2A-3). 집계가 NULL 이 되지 않는다(P2A-17). 기존 시험 무변경(P2A-4).
-3. **허용 방향**(P2A-5): 방문자 칸 변이로 Red 를 확인한다.
-4. **단계별 WARN 집합**(1.5): `GuardCheckTest` 가 집합을 정확히 단언한다.
-5. **질의 수**(NFR-105): 2-B 의 시험 하나에 2-C·2-D·2-E 가 열을 더해도 수가 같아야 한다(P2B-1·P2C-8·P2D-8·P2E-14).
-6. **판정 순서**: 401 → 404 → 403(관문) → 429 → 413/422, 올리기는 본문을 읽기 전 — 각 경계에 시험 하나.
-7. **경쟁**: 슬러그 중복(P2A-12), 첨부 개수(P2E-4), 댓글 삭제(P2D-2), 생성 롤백(P2A-7).
-8. **바뀌는 기존 시험**(스펙 변경이며 단언 완화가 아니다): `ReauthTargetsTest`(분류·`state()` 해시), `GuardCheckTest`(WARN 집합), `MenusApiTest`(새 시험 추가 — 기존 「바이트까지 같다」는 게시판 링크 없는 데이터라 그대로), `MediaApiTest`(썸네일·공용 자리), `RequestSizeLimitTest`(예외 경로), 1-E3 가입 시험(2-G, 단언 무변경 확인).
+1. **시험 표 하나**(1.6): 경로 열이 PR 마다 는다. 기대값은 독립 판정 함수(입력은 함수 안 글자 — `Permission`·`Preset`·DB 를 읽지 않는다), 그 함수는 손으로 쓴 표 셋(게시판 읽기·공개 모드 글·조정 모드 글)으로 검증. R9 로 효력 없어야 할 행과 비활성 계정 I 가 고정 데이터에 있다. 「다른 슬러그」 열. 관리 동작의 거절 칸(403·404·`*.denied`). `@BoardScope` 처리기 ↔ 표 대조. A-307·A-308 의 숨김·비밀 칸 따로. 첨부 다운로드 행의 메서드 이름 고정.
+2. **SQL 넷**(1.4): `ActorQuery` 세 집계(전역·`any_board`·`held`), ROLES 의 (키, 범위) 모음과 R2 의 키 셈이 다르다는 것을 시험으로 드러낸다(P2A-7). 활성화 R2 의 두 방향(P2A-8). 범위·전역 빼기가 서로를 지우지 않는다(P2A-3). 집계가 NULL 이 되지 않는다(P2A-9). 기존 시험 무변경(P2A-4).
+3. **허용 방향**(P2A-5·P2A-12): 방문자 칸 변이로 Red 를 확인한다.
+4. **PR 별 WARN 집합**(1.5): `GuardCheckTest` 가 집합을 정확히 단언한다.
+5. **질의 수**(NFR-105): 2-B 의 시험 하나에 2-C·2-D·2-E1·2-E2 가 열을 더해도 수가 같아야 한다(P2B-1·P2C-8·P2D-8·P2E-6·P2E-19). 익명과 로그인 요청자 둘로 돈다(1.2).
+6. **판정 순서**(1.10): 401 → 404(존재·주소 묶음·1.7 ⓒ) → 403(관문·1.7 ⓑ) → 409(상태) → 429 → 503 → 413/415/422. 예외 둘(봉투 모양 먼저, 첨부 10개 409 는 잠금 안 맨 끝). 올리기는 본문을 읽기 전 — 각 경계에 시험 하나.
+7. **경쟁**: 슬러그 중복(P2A-17), 첨부 개수(P2E-11), 첨부 ②~⑪ 사이 이동(P2E-12), 본인 댓글 삭제(P2D-2), A-308 일괄 삭제와 답글(P2D-13), 생성 롤백(P2A-14).
+8. **바뀌는 기존 시험**(스펙 변경이며 단언 완화가 아니다): `ReauthTargetsTest`(분류·`state()` 해시), `GuardCheckTest`(WARN 집합), `MenusApiTest`(새 시험 추가 — 기존 「바이트까지 같다」는 게시판 링크 없는 데이터라 그대로), `MediaApiTest`(썸네일·공용 자리), `RequestSizeLimitTest`(예외 경로), 1-E3 가입 시험(2-G, 단언 무변경 확인), **`MigrationTest`**(검토 반영 8 — 줄은 확인했다):
+   - 판 목록 `containsExactly("1", …, "12")`(75행)과 마지막 판 `getLast()).isEqualTo("12")`(272행) — 마이그레이션이 있는 PR 마다(2-A1 V13 … 2-G V19) 그 번호로 바뀐다.
+   - 권한 수 `containsExactly("20")` 여섯(144·213·241·253·299·331행) — 2-A1(V13)에서 28 로. 144행 위 주석(「… 까지 20」)도 고친다.
+   - editor 권한 수 `hasSize(6)`(148행) — 2-A1 에서 13(`admin.access` + `page.*` 다섯 + 원문 15 2.5 의 게시판 ● 일곱). 같은 시험의 `admin`·`member`·`anonymous` 「전역 부여 없음」(149~151행)은 그대로 지난다(◐ 는 게시판이 생길 때 프리셋이 넣는다).
 
 ## 13. 알려진 미결·구현 때 확인
 
-- **새 의존성(BQ23)**: 2-E 첫 Task(6.4). 실패하면 사용자 확인 — 이 스펙의 유일한 조건부 사용자 확인이다. 프런트는 새 의존성이 없다(추정 — react-hook-form·zod·Tiptap 그대로).
+- **새 의존성(BQ23)**: 2-E2 첫 Task(6.4). 실패하면 사용자 확인 — 이 스펙의 유일한 조건부 사용자 확인이다. 프런트는 새 의존성이 없다(추정 — react-hook-form·zod·Tiptap 그대로).
 - **PostgreSQL 판**: `UNIQUE NULLS NOT DISTINCT` 는 PG 15 이상이다. 이 저장소는 이미 `pg_input_is_valid`(`OperationLog`, PG 16 이상 — 구현 때 공식 문서로 확인)를 쓰므로 최소 판을 올리지 않는다(추정). 최소 판 선언이 문서에 없다 — 배포 문서(Phase 4)에 적을 일이다.
-- `substring(… FROM '…(?:…)…')` 의 비포획 묶음과 `lower()` 비교(2.3), Spring `ContentDisposition` 의 `filename*` 인코딩(6.5), Flyway `outOfOrder` 기본값, `to_tsquery` 접두 질의의 조사 처리(P2B-14 로 재확인).
-- 시험 전용 트리거로 INSERT 를 실패시키는 방법(P2A-7)이 Testcontainers 고정 데이터와 섞이지 않는지.
+- **FK 검사의 잠금 모드**(5.4): 답글 INSERT 의 FK 검사가 부모 행에 `FOR KEY SHARE` 를 잡는다는 것은 추정이다. 2-D 에서 `pg_locks` 로 확인하고 P2D-13 의 경쟁 시험이 실제 동작을 단언한다.
+- `substring(… FROM '…(?:…)…')` 의 비포획 묶음과 `lower()` 비교(2.3), Spring `ContentDisposition` 의 `filename*` 인코딩(6.5), Flyway `outOfOrder` 기본값, `to_tsquery` 접두 질의의 조사 처리(P2B-14 로 재확인), 브라우저 선언 MIME(6.4 대조표의 출처).
+- 시험 전용 트리거로 INSERT 를 실패시키는 방법(P2A-14)이 Testcontainers 고정 데이터와 섞이지 않는지. 비활성 계정 I 의 세션을 경로마다 여는 방법이 로그인 한도에 걸리지 않는지(1.6).
 
 ## 14. 측정·문서·보안 점검
 
 - **측정**: 하위 단계 중에는 재지 않는다. 2-G 뒤 Phase 2 끝 측정 한 번 — 부하에 게시판 경로를 넣을지(BQ10), 썸네일 메모리(R2-10), 목록 깊은 쪽·`count(*)`·검색(R2-7·19·20), 익명 질의(개요 4.5-11)를 그때 정한다. Phase 1 의 S6·S7·M7 「미실행」 조건(Docker VM swap)이 다시 걸릴 수 있다.
-- **문서**: 단계마다 부록 A·B 의 처리 칸(FR-501~515·FR-705·FR-215, P-203~214·A-304~309·A-406)을 그 행을 구현한 PR 이 고친다. FR-510·511 행은 「Phase 4(사용자 답 Q2)」, FR-212 는 「Phase 3(BQ1)」. 이 스펙의 9절 해석은 주 세션이 `docs/decisions.md` 에 옮긴다.
-- **보안 점검**: 단계마다 원문 86-security-performance-checklist.md 의 닿는 행(1.14·2.2·2.6·2.9·3.7·4.1·4.2·4.5·4.8·4.11·4.14·7.3·7.5·7.11~7.14)을 Java·React 판으로 대조한다(요청서 7절).
+- **문서**: PR 마다 부록 A·B 의 처리 칸(FR-501~515·FR-705·FR-215, P-203~214·A-304~309·A-406)을 그 행을 구현한 PR 이 고친다. FR-510·511 행은 「Phase 4(사용자 답 Q2)」, FR-212 는 「Phase 3(BQ1)」. 9절 해석과 검토 반영은 `docs/decisions.md` 「Phase 2 스펙 해석(S-1~S-28)과 검토 반영」에 옮겼다.
+- **보안 점검**: PR 마다 원문 86-security-performance-checklist.md 의 닿는 행(1.14·2.2·2.6·2.9·3.7·4.1·4.2·4.5·4.8·4.11·4.14·7.3·7.5·7.11~7.14)을 Java·React 판으로 대조한다(요청서 7절).
 
-## 15. 결정 문서와 어긋난 곳
+## 15. 결정 문서·원문과 어긋난 곳
 
-**없음.** 결정 표 40행을 그대로 옮겼다. 결정이 말하지 않은 자리는 9절 해석으로 채웠고, 그중 결정 문언 때문에 생기는 비대칭 하나를 적어 둔다.
+처음 판은 「없음」이라 적었지만 독립 검토에서 원문 기능을 줄인 곳 둘과 결정을 잘못 읽은 곳 하나가 나왔다. 검토 반영(2026-12-07)으로 고친 뒤의 상태를 적는다.
 
-- **Q20 활성화 R2(S-5·R2-17)**: 결정 4.3-1 ① 은 `ActorQuery.permissions` 를 전역으로 정한다. BQ13 의 역할 부여 R2 는 범위 행도 키로 센다. 그래서 「역할을 줄 때」는 범위 조정 권한을 세고 「계정을 다시 열 때」는 세지 않는다. 결정 문언을 따랐고, 세려면 셋째 집계(사용자 역할의 범위 행)가 필요하다. 주 세션이 고를 일이다.
+1. **원문 기능을 줄였던 두 곳 — 되돌렸다**
+   - S-13: A-308 「수정」을 뺐었다. 결정 2-F 행(네 동작)은 A-307 만 다루므로 A-308 을 줄일 근거가 없었다. 원문 19 A-308 대로 2-D 에 되살렸다(5.4). A-307 「수정」은 결정 2-F 행대로 없다.
+   - S-20: 2-G 의 모르는 키를 422 로 했었다. 원문 19 A-406 의 이유(거부하면 폼에 무엇이 더 실렸느냐로 정상 요청이 422)에 답하지 못했으므로 원문대로 버린다(8.4). 운영자는 A-402 상세에서 값을 본다(원문 13 A-406 연계, 가장 작은 노출).
+   - **남은 줄이기 하나**: A-401 목록 열(`show_in_list`, 원문 13 A-406 「A-401 목록의 추가 열」)은 주 세션 결정으로 두지 않는다.
+2. **Q20 활성화 R2(S-5·R2-17) — 결정을 잘못 읽었다**: 처음 판은 「결정 4.3-1 ① 문언 때문에 대상 쪽도 전역」이라 적었다. 4.3-1 ① 이 전역으로 정한 것은 authority(요청자 쪽)뿐이고 대상 쪽은 정하지 않았다. 대상 쪽은 `held` 로 센다(1.3 — 4.3-1 ① 을 정교화하는 Ruling, BQ13 과 같은 방향). 「셋째 집계가 필요해 주 세션이 고를 일」이던 비대칭은 없어졌다.
+3. **PR 나눔(Ruling — 결정 「단계마다 PR 하나」의 정교화)**: 2-A·2-E 를 PR 둘씩으로. 그 결과 (가) 2-G 마이그레이션이 V18 에서 V19 로 (나) BQ17 의 「2-A 에서 쓰는 것」(`board.view`·`board.manage`)은 2-A2 가 끝나야 맞고, 2-A1 뒤 WARN 집합에 둘이 더 있다 (다) 결정 표의 2-F 의존 「2-E」는 2-E2 다 (라) BQ23 첫 Task 는 2-E2 의 첫 Task 다.
+4. **사용자 승인 스펙의 문장을 좁힌다(0.2)**: 1-A 스펙(머리말 「설계 전체」 사용자 승인) 3.4 76행 「공개 API 는 읽지 않는다」 — 게시판·메뉴 공개 API 는 로그인 요청자의 세션과 `ActorQuery` 를 읽는다. 익명 무질의, `/api/health` 무질의, 「공개 API 마다 DB 를 치지 않는다」(1-A 8절 시험)는 그대로다. BQ11 은 익명 쪽만 적었고 로그인 쪽은 적지 않았다. 결정 문서 기준 2(「사용자 승인은 뒤집지 않았다」)에 닿으므로 **사용자에게 알릴지 주 세션이 고른다**.
+5. **그대로 두는 비대칭 둘**
+   - BQ18 과 2-G: 글의 모르는 커스텀 필드 키는 422(BQ18 (가)), 회원 항목은 버린다(S-20). 원문 A-406 의 이유는 글에도 그대로 있다(쓰기 폼을 연 사이 필드를 지우면 정상 저장이 422). 결정을 바꾸지 않고 적어 둔다.
+   - BQ23 의 선언 MIME 검사는 원문에 없다(원문 60 「클라이언트가 보낸 `Content-Type` 을 믿지 않는다」, `content/upload.go` 는 확장자와 내용 판별만 본다). 6.4 대조표가 받아들이는 선언 집합을 정하고, 흩어지면 주 세션에 올린다.
