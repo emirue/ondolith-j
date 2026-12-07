@@ -779,6 +779,11 @@ export interface components {
         ActivateInput: {
             key?: string;
         };
+        BoardRef: {
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+        };
         Colors: {
             background?: string;
             border?: string;
@@ -809,6 +814,9 @@ export interface components {
             email?: string;
         };
         Grant: {
+            /** Format: uuid */
+            board_id?: string | null;
+            board_name?: string | null;
             effective?: boolean;
             key?: string;
         };
@@ -991,6 +999,7 @@ export interface components {
         PermissionView: {
             description?: string;
             key?: string;
+            scoped?: boolean;
             visitor?: boolean;
         };
         ProblemDetail: {
@@ -1050,6 +1059,7 @@ export interface components {
             visitor_only?: boolean;
         };
         RolesView: {
+            boards?: components["schemas"]["BoardRef"][];
             permissions?: components["schemas"]["PermissionView"][];
             roles?: components["schemas"]["RoleView"][];
         };
@@ -2646,7 +2656,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 역할(키 순)과 A-404 가 고를 권한 목록. superuser 역할은 permissions 가 비어 있다 */
+            /** @description 역할(키 순)과 A-404 가 고를 권한·게시판 목록. 부여는 (키, 게시판) 한 줄씩(전역 먼저). superuser 역할은 permissions 가 비어 있다 */
             200: {
                 headers: {
                     [name: string]: unknown;

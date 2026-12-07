@@ -16,10 +16,12 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.IntSupplier;
@@ -33,6 +35,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * A-403 역할 목록, A-404 역할 권한 부여·빼기, A-405 사용자 역할 부여·빼기(1-B2 스펙 6절). 기록기를 부르므로 @Transactional 을 달지
@@ -51,13 +54,17 @@ class RolesController {
 	/** 모두가 갖는 역할. 방문자 권한만 효력이 있다(D15 R9). */
 	private static final Set<String> EVERYONE = Set.of("anonymous", "member");
 
-	// 역할+부여 집계 하나. 행 수와 관계없이 문장 하나다
+	// 역할+부여 집계 하나. 행 수와 관계없이 문장 하나다. perms 는 R2 의 「역할이 주는 권한」 — 범위 행도 키로 센다(BQ13).
+	// grants 는 A-403 표시 — (키, 게시판), 키 → 전역 먼저 → 게시판 이름 순. 부여 없는 역할에서 NULL 이 되지 않게 COALESCE(P2A-9)
 	private static final String ROLES = """
 			SELECT r.id, r.key, r.name, r.description, r.is_builtin, r.is_assignable, %s AS superuser,
-			       array_remove(array_agg(p.key ORDER BY p.key), NULL) AS perms
+			       array_remove(array_agg(p.key ORDER BY p.key), NULL) AS perms,
+			       COALESCE(json_agg(json_build_object('key', p.key, 'board_id', rp.board_id, 'board_name', b.name)
+			           ORDER BY p.key, b.name NULLS FIRST, rp.board_id) FILTER (WHERE p.key IS NOT NULL), '[]') AS grants
 			FROM roles r
 			LEFT JOIN role_permissions rp ON rp.role_id = r.id
 			LEFT JOIN permissions p ON p.id = rp.permission_id
+			LEFT JOIN boards b ON b.id = rp.board_id
 			%s
 			GROUP BY r.id
 			ORDER BY r.key""";
@@ -66,7 +73,13 @@ class RolesController {
 
 	private static final String ONE = ROLES.formatted(ActorQuery.SUPERUSER_ROLE, "WHERE r.id = ?");
 
-	record Grant(String key, boolean effective) {
+	/** boardId·boardName 이 null 이면 전역 부여다. */
+	record Grant(String key, @Schema(nullable = true) UUID boardId, @Schema(nullable = true) String boardName,
+			boolean effective) {
+	}
+
+	/** A-404 게시판 고르기용. */
+	record BoardRef(UUID id, String name) {
 	}
 
 	/** visitorOnly: 모두가 갖는 역할(EVERYONE) — 방문자 권한만 줄 수 있다(R9). */
@@ -74,10 +87,11 @@ class RolesController {
 			boolean isAssignable, boolean visitorOnly, List<Grant> permissions) {
 	}
 
-	record PermissionView(String key, String description, boolean visitor) {
+	/** scoped: 게시판 범위로 줄 수 있는 권한(A-404 가 게시판 고르기를 보일지). */
+	record PermissionView(String key, String description, boolean visitor, boolean scoped) {
 	}
 
-	record RolesView(List<RoleView> roles, List<PermissionView> permissions) {
+	record RolesView(List<RoleView> roles, List<PermissionView> permissions, List<BoardRef> boards) {
 	}
 
 	/** boardId 가 null 이거나 없으면 전역 부여다. */
@@ -89,7 +103,11 @@ class RolesController {
 
 	/** DB 에서 읽은 역할 한 행. superuser 는 ActorQuery 의 술어 값이다(anonymous·member 의 표시는 false). */
 	private record Role(UUID id, String key, String name, String description, boolean builtin, boolean assignable,
-			boolean superuser, List<String> perms) {
+			boolean superuser, List<String> perms, String grants) {
+	}
+
+	/** ROLES 의 grants 한 칸(JSON). */
+	private record GrantRow(String key, UUID boardId, String boardName) {
 	}
 
 	/** 검사를 지난 A-404 요청. boardId 는 DB 에서 읽은 값이거나 null(전역)이다. */
@@ -109,11 +127,14 @@ class RolesController {
 
 	private final LastAdmin lastAdmin;
 
-	RolesController(JdbcClient jdbc, OperationLog operationLog, Reauth reauth, LastAdmin lastAdmin) {
+	private final JsonMapper json;
+
+	RolesController(JdbcClient jdbc, OperationLog operationLog, Reauth reauth, LastAdmin lastAdmin, JsonMapper json) {
 		this.jdbc = jdbc;
 		this.operationLog = operationLog;
 		this.reauth = reauth;
 		this.lastAdmin = lastAdmin;
+		this.json = json;
 	}
 
 	/**
@@ -133,20 +154,24 @@ class RolesController {
 
 	@AdminPermission(Permission.ROLE_VIEW)
 	@GetMapping("/api/admin/roles")
-	@ApiResponse(responseCode = "200", description = "역할(키 순)과 A-404 가 고를 권한 목록. superuser 역할은 permissions 가 비어 있다")
+	@ApiResponse(responseCode = "200", description = "역할(키 순)과 A-404 가 고를 권한·게시판 목록. 부여는 (키, 게시판) 한 줄씩(전역 먼저). superuser 역할은 permissions 가 비어 있다")
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "role.view 권한 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	RolesView list() {
 		List<RoleView> roles = jdbc.sql(LIST).query((rs, n) -> role(rs)).list().stream().map(r -> new RoleView(r.id(),
 				r.key(), r.name(), r.description(), r.builtin(), r.superuser(), r.assignable(), EVERYONE.contains(r.key()),
-				r.superuser() ? List.of() : r.perms().stream().map(k -> new Grant(k, effective(r.key(), k))).toList()))
+				r.superuser() ? List.of() : Arrays.stream(json.readValue(r.grants(), GrantRow[].class))
+					.map(g -> new Grant(g.key(), g.boardId(), g.boardName(), effective(r.key(), g.key())))
+					.toList()))
 			.toList();
-		List<PermissionView> perms = jdbc.sql("SELECT key, description FROM permissions ORDER BY key")
-			.query((rs, n) -> new PermissionView(rs.getString("key"), rs.getString("description"),
-					Permission.ofKey(rs.getString("key")).map(Permission::visitor).orElse(false)))
-			.list();
-		return new RolesView(roles, perms);
+		List<PermissionView> perms = jdbc.sql("SELECT key, description FROM permissions ORDER BY key").query((rs, n) -> {
+			Optional<Permission> p = Permission.ofKey(rs.getString("key"));
+			return new PermissionView(rs.getString("key"), rs.getString("description"),
+					p.map(Permission::visitor).orElse(false), p.map(Permission::scoped).orElse(false));
+		}).list();
+		List<BoardRef> boards = jdbc.sql("SELECT id, name FROM boards ORDER BY name, id").query(BoardRef.class).list();
+		return new RolesView(roles, perms, boards);
 	}
 
 	/** anonymous·member 의 방문자 권한 밖 부여는 효력이 없다(R9, ActorQuery 와 같은 규칙). */
@@ -334,7 +359,7 @@ class RolesController {
 	private static Role role(ResultSet rs) throws SQLException {
 		return new Role(rs.getObject("id", UUID.class), rs.getString("key"), rs.getString("name"),
 				rs.getString("description"), rs.getBoolean("is_builtin"), rs.getBoolean("is_assignable"),
-				rs.getBoolean("superuser"), List.of((String[]) rs.getArray("perms").getArray()));
+				rs.getBoolean("superuser"), List.of((String[]) rs.getArray("perms").getArray()), rs.getString("grants"));
 	}
 
 	/** 거절을 남기고 던질 예외를 돌려준다. summary 는 코드 상수·enum 키·DB 의 역할 키로만 만든다. */

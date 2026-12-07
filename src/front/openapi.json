@@ -9,6 +9,18 @@
         },
         "type" : "object"
       },
+      "BoardRef" : {
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Colors" : {
         "properties" : {
           "background" : {
@@ -89,6 +101,13 @@
       },
       "Grant" : {
         "properties" : {
+          "board_id" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
+          },
+          "board_name" : {
+            "type" : [ "string", "null" ]
+          },
           "effective" : {
             "type" : "boolean"
           },
@@ -598,6 +617,9 @@
           "key" : {
             "type" : "string"
           },
+          "scoped" : {
+            "type" : "boolean"
+          },
           "visitor" : {
             "type" : "boolean"
           }
@@ -753,6 +775,12 @@
       },
       "RolesView" : {
         "properties" : {
+          "boards" : {
+            "items" : {
+              "$ref" : "#/components/schemas/BoardRef"
+            },
+            "type" : "array"
+          },
           "permissions" : {
             "items" : {
               "$ref" : "#/components/schemas/PermissionView"
@@ -2717,7 +2745,7 @@
                 }
               }
             },
-            "description" : "역할(키 순)과 A-404 가 고를 권한 목록. superuser 역할은 permissions 가 비어 있다"
+            "description" : "역할(키 순)과 A-404 가 고를 권한·게시판 목록. 부여는 (키, 게시판) 한 줄씩(전역 먼저). superuser 역할은 permissions 가 비어 있다"
           },
           "401" : {
             "content" : {

@@ -188,13 +188,15 @@ class OpenApiFileTest {
 		assertThat(roles.at("/403/content/application~1problem+json/schema/$ref").asString())
 			.isEqualTo("#/components/schemas/ProblemDetail");
 		assertThat(fieldNames(written.at("/components/schemas/RolesView/properties"))).containsExactlyInAnyOrder("roles",
-				"permissions");
+				"permissions", "boards");
 		assertThat(fieldNames(written.at("/components/schemas/RoleView/properties"))).containsExactlyInAnyOrder("id", "key",
 				"name", "description", "is_builtin", "is_superuser", "is_assignable", "visitor_only", "permissions");
 		assertThat(fieldNames(written.at("/components/schemas/Grant/properties"))).containsExactlyInAnyOrder("key",
-				"effective");
+				"board_id", "board_name", "effective");
 		assertThat(fieldNames(written.at("/components/schemas/PermissionView/properties"))).containsExactlyInAnyOrder("key",
-				"description", "visitor");
+				"description", "visitor", "scoped");
+		assertThat(fieldNames(written.at("/components/schemas/BoardRef/properties"))).containsExactlyInAnyOrder("id",
+				"name");
 		assertThat(fieldNames(written.at("/components/schemas/PermissionRequest/properties"))).containsExactly("board_id",
 				"permission");
 		assertThat(fieldNames(written.at("/components/schemas/RoleRequest/properties"))).containsExactly("role_id");
