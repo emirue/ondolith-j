@@ -55,6 +55,11 @@ public class MailSettings {
 		return values;
 	}
 
+	/** 「메일 설정 있음」(3.4): P-104·관리자 생성·강제 재설정이 요청마다 본다. */
+	public boolean configured() {
+		return state(read(), seal) == State.CONFIGURED;
+	}
+
 	/** 3.4 차례: 비밀번호를 열 수 없으면 UNREADABLE, 호스트·포트·발신이 비면 MISSING, 아니면 CONFIGURED. */
 	public static State state(Map<String, String> values, Seal seal) {
 		String sealed = values.get(PASSWORD);

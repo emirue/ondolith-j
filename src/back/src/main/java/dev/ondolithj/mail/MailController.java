@@ -6,6 +6,7 @@ import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.RateLimitProperties;
 import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.auth.Reauth;
+import dev.ondolithj.shared.ApiErrors;
 import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.EmailCheck;
 import dev.ondolithj.shared.FieldErrors;
@@ -298,7 +299,7 @@ class MailController {
 		}
 		RateLimiter.Decision d = hourly.hit("mail-test:" + actor.id(), limits.mailTestPerHour());
 		if (!d.allowed()) {
-			return tooMany(d);
+			return ApiErrors.tooMany(d.retryAfterSeconds());
 		}
 		Map<String, String> values = settings.read();
 		SmtpTransport.Config config = MailSettings.config(values, seal)
@@ -309,16 +310,6 @@ class MailController {
 		// 주소·서버 문장 없이 분류만(12절)
 		log.info("시험 발송: 사용자 {} 결과 {}", actor.id(), r.sent() ? "성공" : r.category());
 		return ResponseEntity.ok(new MailTestResult(r.sent(), r.category(), r.code()));
-	}
-
-	/**
-	 * LoginController.tooMany 와 같은 꼴(해석 9) — 그쪽은 auth 패키지 전용이다.
-	 * ponytail: 셋째 패키지(1-E2 의 account)가 같은 꼴을 쓰면 shared 로 모은다.
-	 */
-	private static ResponseEntity<ProblemDetail> tooMany(RateLimiter.Decision d) {
-		return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
-			.header("Retry-After", Long.toString(d.retryAfterSeconds()))
-			.body(ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, "잠시 뒤 다시 시도하세요"));
 	}
 
 	private Optional<String> upsert(String key, String value) {

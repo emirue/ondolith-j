@@ -6,12 +6,17 @@ import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.mail.MailQueue.Kind;
 import dev.ondolithj.mail.MailQueue.Letter;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.security.MessageDigest;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -197,5 +202,31 @@ class PasswordResetTest {
 			.isEqualTo("비밀번호를 다시 정하세요");
 		assertThat(reset.letter(Kind.ACCOUNT_CREATED, UUID.randomUUID(), "x@ondolith.test", token, "").subject())
 			.isEqualTo("계정이 만들어졌습니다");
+	}
+
+	/** 1-E2 계획 해석 26: 비활성화가 발급 트랜잭션 뒤에 오게 한다(발급 뒤 비활성 계정에 산 링크가 남지 않게). */
+	@Test
+	void issueFor_는_사용자_행을_FOR_SHARE_로_읽는다() throws Exception {
+		String email = email(SEQ.incrementAndGet());
+		UUID id = f.user(email);
+		assertThat(reset.issueFor("none-" + email)).isEmpty();
+		try (Connection c = f.db()) {
+			c.setAutoCommit(false);
+			try (PreparedStatement s = c.prepareStatement("UPDATE users SET updated_at = now() WHERE id = ?")) {
+				s.setObject(1, id);
+				s.executeUpdate();
+			}
+			CompletableFuture<Optional<PasswordReset.Issued>> got = CompletableFuture.supplyAsync(() -> reset.issueFor(email));
+			f.awaitLockWaiters(1);
+			assertThat(got).isNotDone();
+			c.rollback();
+			PasswordReset.Issued i = got.get(10, TimeUnit.SECONDS).orElseThrow();
+			assertThat(i.userId()).isEqualTo(id);
+			assertThat(i.email()).isEqualTo(email);
+			assertThat(reset.check(i.token())).contains(id);
+			assertThat(i.toString()).doesNotContain(i.token()).doesNotContain(email);
+		}
+		f.sql("UPDATE users SET is_active = false WHERE id = ?", id);
+		assertThat(reset.issueFor(email)).isEmpty();
 	}
 }

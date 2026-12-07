@@ -49,6 +49,20 @@ public class PasswordReset {
 			WHERE id = ? AND is_active
 			RETURNING email""";
 
+	private static final String FIND = "SELECT id, email FROM users WHERE email = ? AND is_active FOR SHARE";
+
+	/** P-104 발송 스레드가 발급한 것. {@code toString} 은 id 만 보인다(주소·토큰 가림). */
+	public record Issued(UUID userId, String email, String token) {
+
+		@Override
+		public String toString() {
+			return "Issued[userId=" + userId + "]";
+		}
+	}
+
+	private record Account(UUID id, String email) {
+	}
+
 	/** P-105 가 바꾼 계정 — 작업 로그의 주체(id·이메일 스냅샷)다. */
 	public record Completed(UUID id, String email) {
 	}
@@ -96,6 +110,15 @@ public class PasswordReset {
 			jdbc.sql(INSERT).params(userId, hash(token)).update();
 		});
 		return token;
+	}
+
+	/**
+	 * P-104 의 발송 스레드: 활성 계정이면 발급한다. 사용자 행을 FOR SHARE 로 읽어, 읽은 뒤 온 비활성화가 발급 커밋을 기다렸다가 같은
+	 * 트랜잭션에서 토큰을 지우게 한다(1-E2 계획 해석 26). 없음·비활성은 빈 값.
+	 */
+	public Optional<Issued> issueFor(String email) {
+		return tx.execute(s -> jdbc.sql(FIND).param(email).query(Account.class).optional()
+			.map(a -> new Issued(a.id(), a.email(), issue(a.id()))));
 	}
 
 	public void revoke(UUID userId) {
