@@ -1,5 +1,6 @@
 package dev.ondolithj.account;
 
+import dev.ondolithj.auth.ActorQuery;
 import dev.ondolithj.mail.MailLinks;
 import dev.ondolithj.mail.MailQueue;
 import dev.ondolithj.mail.MailTexts;
@@ -51,6 +52,11 @@ public class PasswordReset {
 
 	private static final String FIND = "SELECT id, email FROM users WHERE email = ? AND is_active FOR SHARE";
 
+	// R6 를 쓰기 문장에서 다시 본다 — 처리기의 판정 뒤 대상이 보유자가 되는 틈(6.8). 기준 시각은 앞으로만
+	private static final String FORCE = "UPDATE users u SET password_hash = '', "
+			+ "sessions_valid_from = GREATEST(now(), u.sessions_valid_from + interval '1 microsecond'), updated_at = now() "
+			+ "WHERE u.id = ? AND (? OR NOT " + ActorQuery.HOLDS_SUPERUSER + ") RETURNING u.email, u.is_active";
+
 	private static final String CREATE = """
 			INSERT INTO users (email, display_name, password_hash, email_verified_at) VALUES (?, ?, '', now())
 			RETURNING id, email""";
@@ -65,6 +71,18 @@ public class PasswordReset {
 	}
 
 	private record Account(UUID id, String email) {
+	}
+
+	private record Target(String email, boolean isActive) {
+	}
+
+	/** 강제 재설정의 결과. 비활성이면 {@code token} 은 null(메일을 보내지 않는다). {@code toString} 은 active 만 보인다. */
+	public record Forced(String email, boolean active, String token) {
+
+		@Override
+		public String toString() {
+			return "Forced[active=" + active + "]";
+		}
 	}
 
 	/** 링크 방식으로 만든 계정. {@code email} 은 저장된 값이다(1-E2 계획 해석 5). {@code toString} 은 id 만 보인다. */
@@ -143,6 +161,18 @@ public class PasswordReset {
 			Account a = jdbc.sql(CREATE).params(email, displayName).query(Account.class).single();
 			return new NewAccount(a.id(), a.email(), issue(a.id()));
 		});
+	}
+
+	/**
+	 * A-402 강제 재설정(6.2.4): 해시 비우기·기준 시각 옮기기 → 토큰 늘 지우기 → 활성이면 새 토큰을 한 트랜잭션에서 한다. 쓰기가 0행이면
+	 * (없음·R6) 빈 값이고 아무것도 바꾸지 않는다 — 부르는 쪽이 둘을 가른다.
+	 */
+	public Optional<Forced> force(UUID target, boolean requesterSuperuser) {
+		return tx.execute(s -> jdbc.sql(FORCE).params(target, requesterSuperuser).query(Target.class).optional().map(t -> {
+			// 비활성 대상도 지운다 — 재활성화 뒤 옛 링크가 살아나지 않게(6.8)
+			revoke(target);
+			return new Forced(t.email(), t.isActive(), t.isActive() ? issue(target) : null);
+		}));
 	}
 
 	public void revoke(UUID userId) {

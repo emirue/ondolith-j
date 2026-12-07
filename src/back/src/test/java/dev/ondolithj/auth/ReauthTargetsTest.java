@@ -4,6 +4,7 @@ import static dev.ondolithj.auth.AuthFixture.PASSWORD;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
+import dev.ondolithj.account.PasswordReset;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.http.HttpResponse;
@@ -38,7 +39,7 @@ class ReauthTargetsTest {
 	static final Set<String> TARGETS = Set.of("POST /api/admin/users/{id}/deactivate", "POST /api/admin/users/{id}/activate",
 			"POST /api/admin/roles/{id}/permissions", "POST /api/admin/roles/{id}/permissions/revoke",
 			"POST /api/admin/users/{id}/roles", "POST /api/admin/users/{id}/roles/revoke", "POST /api/admin/themes",
-			"POST /api/admin/mail");
+			"POST /api/admin/mail", "POST /api/admin/users/{id}/reset-password");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -121,6 +122,8 @@ class ReauthTargetsTest {
 					+ "@ondolith.test\", \"display_name\": \"새 사용자\"}");
 			case "POST /api/admin/users/{id}/deactivate" -> new Call("/api/admin/users/" + ids.user() + "/deactivate", "");
 			case "POST /api/admin/users/{id}/activate" -> new Call("/api/admin/users/" + ids.user() + "/activate", "");
+			// 강제 재설정은 대상이다(1-E 스펙 3.7·6.4)
+			case "POST /api/admin/users/{id}/reset-password" -> new Call("/api/admin/users/" + ids.user() + "/reset-password", "");
 			case "POST /api/admin/roles/{id}/permissions" -> new Call("/api/admin/roles/" + ids.role() + "/permissions",
 					"{\"permission\": \"log.view\"}");
 			case "POST /api/admin/roles/{id}/permissions/revoke" -> new Call(
@@ -170,7 +173,8 @@ class ReauthTargetsTest {
 		f.drainMail();
 		try (Connection c = f.db();
 				ResultSet r = c.createStatement().executeQuery("""
-						SELECT (SELECT md5(coalesce(string_agg(id::text || is_active::text || sessions_valid_from::text, ',' ORDER BY id), '')) FROM users)
+						SELECT (SELECT md5(coalesce(string_agg(id::text || is_active::text || sessions_valid_from::text || password_hash, ',' ORDER BY id), '')) FROM users)
+						    || (SELECT md5(coalesce(string_agg(user_id::text || encode(token_hash, 'hex') || coalesce(used_at::text, ''), ',' ORDER BY user_id, token_hash), '')) FROM password_reset_tokens)
 						    || (SELECT md5(coalesce(string_agg(user_id::text || role_id::text, ',' ORDER BY user_id, role_id), '')) FROM user_roles)
 						    || (SELECT md5(coalesce(string_agg(role_id::text || permission_id::text, ',' ORDER BY role_id, permission_id), '')) FROM role_permissions)
 						    || (SELECT md5(coalesce(string_agg(key || '=' || value, ',' ORDER BY key), '')) FROM settings)
@@ -233,6 +237,17 @@ class ReauthTargetsTest {
 				assertThat(rs.getLong(1)).isEqualTo(1);
 			}
 		}
+	}
+
+	@Test
+	void 상태_문자열은_비밀번호_해시나_재설정_토큰이_바뀌면_달라진다() throws Exception {
+		UUID user = ids().user();
+		String before = state();
+		f.sql("UPDATE users SET password_hash = '' WHERE id = ?", user);
+		String emptied = state();
+		assertThat(emptied).isNotEqualTo(before);
+		f.ctx.getBean(PasswordReset.class).issue(user);
+		assertThat(state()).isNotEqualTo(emptied);
 	}
 
 	@Test

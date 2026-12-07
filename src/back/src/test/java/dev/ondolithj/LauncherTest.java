@@ -17,7 +17,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 class LauncherTest {
 
@@ -45,6 +48,16 @@ class LauncherTest {
 		assertThat(code).isEqualTo(1);
 		assertThat(err.toString(StandardCharsets.UTF_8)).contains("설정 파일이 잘못됐습니다").contains(config.toString())
 				.contains("db.url");
+	}
+
+	/** 권한 20개 모두 처리기가 쓴다 — 기동 점검의 WARN 이 없다(1-E 스펙 3.7, E2-12). */
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void 어느_API_도_쓰지_않는_권한_WARN_이_없다(CapturedOutput out) throws Exception {
+		try (AuthFixture f = new AuthFixture().start(false)) {
+			assertThat(f.ctx.isRunning()).isTrue();
+		}
+		assertThat(out.getAll()).contains("Started").doesNotContain("어느 API 도 쓰지 않는 권한");
 	}
 
 	@Test
