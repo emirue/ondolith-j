@@ -5,6 +5,7 @@ import { useForm } from "react-hook-form";
 import { useParams } from "react-router";
 import { z } from "zod";
 import { useMe } from "@/features/auth/useMe";
+import { useSite } from "@/features/home/useSite";
 import { api } from "@/shared/api/client";
 import { LoadError, LoadFailure } from "@/shared/api/load";
 import type { components } from "@/shared/api/schema";
@@ -74,12 +75,20 @@ export function UserDetailPage() {
             <dd className="[overflow-wrap:anywhere]">{u.display_name}</dd>
             <dt>상태</dt>
             <dd>{u.is_active ? "활성" : "비활성"}</dd>
+            <dt>비밀번호</dt>
+            <dd>
+              {u.password_set === true
+                ? "정함"
+                : `아직 정하지 않음 — 메일의 링크를 기다립니다. ${u.can_reset_password === true ? "메일이 닿지 않았으면 「비밀번호 재설정」으로 다시 보내세요." : "주인에게 「비밀번호 찾기」를 안내하세요."}`}
+            </dd>
             <dt>만든 날</dt>
             <dd>{u.created_at && new Date(u.created_at).toLocaleDateString()}</dd>
           </dl>
           {can?.["user.update"] === true && <DisplayNameForm id={id} value={u.display_name ?? ""} done={done} />}
           {/* key — 상태가 바뀌면 새 단추와 새 useSave(앞 동작의 done·failure 를 넘기지 않는다) */}
           {can?.["user.update"] === true && <StatusButton key={String(u.is_active)} id={id} active={u.is_active === true} done={done} />}
+          {/* 자기 계정·R6 은 서버가 늘 거절한다 — can_reset_password 가 참일 때만 그린다(1-C1 M-12 선례). 상태가 바뀌면 새 단추 */}
+          {u.can_reset_password === true && <ResetPasswordButton key={`reset-${u.is_active}`} id={id} active={u.is_active === true} done={done} />}
           <h3 className="mt-6 mb-2 font-semibold">역할</h3>
           <ul aria-label="가진 역할" className="space-y-1">
             {(u.roles ?? []).map((r) => (
@@ -142,6 +151,33 @@ function StatusButton({ id, active, done }: { id: string; active: boolean; done:
       ) : (
         <ConfirmButton label="활성화" title="사용자를 활성화할까요?" save={save} values={null} />
       )}
+    </div>
+  );
+}
+
+function ResetPasswordButton({ id, active, done }: { id: string; active: boolean; done: Done }) {
+  const site = useSite();
+  const save = useSave({
+    send: () => api.POST("/api/admin/users/{id}/reset-password", { params: { path: { id } } }),
+    success: active ? "비밀번호를 재설정했습니다. 계정 주인에게 메일을 보냅니다." : "비밀번호를 비웠습니다. 비활성 계정이라 메일은 보내지 않았습니다.",
+    onSuccess: () => done(false), // 단추는 남고 password_set 만 바뀐다
+  });
+  // 정확히 false 일 때만 막는다 — 서버 409 가 다시 막는다
+  if (site.data?.mail_available === false) return <p className="my-4 text-sm">메일 설정이 없어 비밀번호 재설정을 쓸 수 없습니다(관리자 메뉴 「메일 설정」).</p>;
+  return (
+    <div className="my-4">
+      <ConfirmButton
+        label="비밀번호 재설정"
+        title="비밀번호를 재설정할까요?"
+        description={
+          active
+            ? "이 사용자의 로그인이 모두 끊기고 비밀번호가 비워집니다. 계정 주인에게 새 비밀번호를 정하는 메일을 보냅니다(링크 30분)."
+            : "이 사용자의 로그인이 모두 끊기고 비밀번호가 비워집니다. 비활성 계정이라 메일은 보내지 않습니다. 활성화한 뒤 주인이 비밀번호 찾기로 정합니다."
+        }
+        destructive
+        save={save}
+        values={null}
+      />
     </div>
   );
 }

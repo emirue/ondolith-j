@@ -6,7 +6,9 @@ import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.RateLimitProperties;
 import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.auth.Reauth;
+import dev.ondolithj.shared.ApiErrors;
 import dev.ondolithj.shared.ClientIp;
+import dev.ondolithj.shared.EmailCheck;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.OperationLog;
 import dev.ondolithj.shared.OperationLog.Action;
@@ -16,8 +18,6 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.validation.Validator;
-import jakarta.validation.constraints.Email;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -86,7 +86,7 @@ class MailController {
 
 	/** 고정 레코드(D86 2.5). 발신 주소는 검사 전에 앞뒤 공백을 뺀다. */
 	record MailInput(String host, @Schema(nullable = true) Integer port, String tls, String username, String password,
-			@Email(message = "이메일 형식이 아닙니다") String from, String fromName) {
+			String from, String fromName) {
 
 		MailInput {
 			from = from == null ? null : from.strip();
@@ -122,7 +122,7 @@ class MailController {
 
 	private final MailLinks links;
 
-	private final Validator validator;
+	private final EmailCheck emailCheck;
 
 	private final SmtpTransport transport;
 
@@ -131,7 +131,7 @@ class MailController {
 	private final RateLimitProperties limits;
 
 	MailController(JdbcClient jdbc, TransactionTemplate tx, OperationLog operationLog, Reauth reauth, Seal seal,
-			MailSettings settings, MailLinks links, Validator validator, SmtpTransport transport,
+			MailSettings settings, MailLinks links, EmailCheck emailCheck, SmtpTransport transport,
 			@Qualifier("hourlyLimiter") RateLimiter hourly, RateLimitProperties limits) {
 		this.jdbc = jdbc;
 		this.tx = tx;
@@ -140,7 +140,7 @@ class MailController {
 		this.seal = seal;
 		this.settings = settings;
 		this.links = links;
-		this.validator = validator;
+		this.emailCheck = emailCheck;
 		this.transport = transport;
 		this.hourly = hourly;
 		this.limits = limits;
@@ -216,13 +216,9 @@ class MailController {
 		if (password.length() > 1000) {
 			errors.put("password", "1000자 이하");
 		}
-		// @Email 은 로컬 부분의 U+0080 이상을 통과시킨다 — 봉투에 실을 수 없는 주소는 형식 오류다
-		if (!from.isEmpty()
-				&& (!SmtpTransport.envelopeSafe(from) || !validator.validateProperty(in, "from").isEmpty())) {
-			errors.put("from", "이메일 형식이 아닙니다");
-		}
-		else if (from.length() > 254) {
-			errors.put("from", "254자 이하");
+		// 빈 값은 「설정 안 함」이다. 사용자 주소와 같은 판정(1-E2 계획 해석 5) — 저장 값은 strip 만 하고 대소문자를 그대로 둔다
+		if (!from.isEmpty()) {
+			emailCheck.error(from).ifPresent(m -> errors.put("from", m));
 		}
 		if (fromName.length() > 100) {
 			errors.put("from_name", "100자 이하");
@@ -303,7 +299,7 @@ class MailController {
 		}
 		RateLimiter.Decision d = hourly.hit("mail-test:" + actor.id(), limits.mailTestPerHour());
 		if (!d.allowed()) {
-			return tooMany(d);
+			return ApiErrors.tooMany(d.retryAfterSeconds());
 		}
 		Map<String, String> values = settings.read();
 		SmtpTransport.Config config = MailSettings.config(values, seal)
@@ -314,16 +310,6 @@ class MailController {
 		// 주소·서버 문장 없이 분류만(12절)
 		log.info("시험 발송: 사용자 {} 결과 {}", actor.id(), r.sent() ? "성공" : r.category());
 		return ResponseEntity.ok(new MailTestResult(r.sent(), r.category(), r.code()));
-	}
-
-	/**
-	 * LoginController.tooMany 와 같은 꼴(해석 9) — 그쪽은 auth 패키지 전용이다.
-	 * ponytail: 셋째 패키지(1-E2 의 account)가 같은 꼴을 쓰면 shared 로 모은다.
-	 */
-	private static ResponseEntity<ProblemDetail> tooMany(RateLimiter.Decision d) {
-		return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
-			.header("Retry-After", Long.toString(d.retryAfterSeconds()))
-			.body(ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, "잠시 뒤 다시 시도하세요"));
 	}
 
 	private Optional<String> upsert(String key, String value) {

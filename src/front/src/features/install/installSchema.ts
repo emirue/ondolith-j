@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { emailSchema } from "@/shared/lib/email";
 import { passwordSchema } from "@/shared/lib/password";
 import { siteNameSchema } from "@/shared/lib/siteName";
 
@@ -30,7 +31,7 @@ export const installSchema = z
     site_name: siteNameSchema,
     site_type: z.enum(["cms", "shop"]),
     site_url: z.string().refine(isSiteUrl, "http·https 절대 주소"),
-    admin_email: z.email("이메일 형식이 아닙니다").max(254, "254자 이하"),
+    admin_email: emailSchema,
     admin_password: passwordSchema,
     admin_password_confirm: z.string(),
   })

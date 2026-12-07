@@ -30,7 +30,7 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -86,11 +86,11 @@ class MeController {
 
 	private final PasswordChange passwordChange;
 
-	private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+	private final PasswordEncoder encoder;
 
 	MeController(JdbcClient jdbc, AuthenticationManager authentication, SessionAuthenticationStrategy sessionStrategy,
 			SecurityContextRepository contexts, RateLimiter limiter, RateLimitProperties limits, OperationLog operationLog,
-			PasswordChange passwordChange) {
+			PasswordChange passwordChange, PasswordEncoder encoder) {
 		this.jdbc = jdbc;
 		this.authentication = authentication;
 		this.sessionStrategy = sessionStrategy;
@@ -99,6 +99,7 @@ class MeController {
 		this.limits = limits;
 		this.operationLog = operationLog;
 		this.passwordChange = passwordChange;
+		this.encoder = encoder;
 	}
 
 	@PublicApi

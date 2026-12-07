@@ -72,6 +72,14 @@ public final class TestHttp {
 		return client.send(withToken(path, json).build(), HttpResponse.BodyHandlers.ofString());
 	}
 
+	/** post 와 같고 머리를 더한다. Host 는 시험 JVM 의 jdk.httpclient.allowRestrictedHeaders=host(surefire argLine)로 보낸다. */
+	public HttpResponse<String> post(String path, String json, Map<String, String> headers)
+			throws IOException, InterruptedException {
+		HttpRequest.Builder b = withToken(path, json);
+		headers.forEach(b::header);
+		return client.send(b.build(), HttpResponse.BodyHandlers.ofString());
+	}
+
 	/** post 와 같다. 토큰은 보내기 전에 받아 두고, 요청마다 시한을 건다(동시 요청 시험이 멈추지 않게). */
 	public CompletableFuture<HttpResponse<String>> postAsync(String path, String json, Duration timeout)
 			throws IOException, InterruptedException {

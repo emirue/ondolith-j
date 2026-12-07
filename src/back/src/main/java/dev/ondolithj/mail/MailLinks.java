@@ -25,4 +25,14 @@ public class MailLinks {
 	public URI base() {
 		return base;
 	}
+
+	/** 기준 주소 + 경로 + 조각(null 이면 {@code #} 없음). 이어 붙이지 않고 여러 인자 생성자로 만든다(3.2). */
+	public URI link(String path, String fragment) {
+		try {
+			return new URI(base.getScheme(), null, base.getHost(), base.getPort(), path, null, fragment);
+		}
+		catch (URISyntaxException e) {
+			throw new IllegalArgumentException("메일 링크를 만들 수 없습니다", e);
+		}
+	}
 }

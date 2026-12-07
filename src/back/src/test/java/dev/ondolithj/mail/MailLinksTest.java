@@ -23,4 +23,12 @@ class MailLinksTest {
 	void IPv6_호스트는_대괄호_그대로() {
 		assertThat(base("http://[::1]:8080/a")).isEqualTo("http://[::1]:8080");
 	}
+
+	@Test
+	void 링크는_기준_주소_뒤에_경로와_조각만_붙는다() {
+		assertThat(new MailLinks("https://u@site.ondolith.test/sub/?q=1#x").link("/password/new", "AbC-_x9"))
+			.hasToString("https://site.ondolith.test/password/new#AbC-_x9");
+		assertThat(new MailLinks("http://[::1]:8080/a").link("/password/reset", null))
+			.hasToString("http://[::1]:8080/password/reset");
+	}
 }

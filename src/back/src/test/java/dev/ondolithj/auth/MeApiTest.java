@@ -5,6 +5,7 @@ import static dev.ondolithj.auth.AuthFixture.loginBody;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
+import dev.ondolithj.account.PasswordReset;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -400,6 +401,38 @@ class MeApiTest {
 		assertThat(hash(a.id())).isEqualTo(before);
 		assertThat(one("SELECT count(*) FROM operation_logs WHERE actor_user_id = ? AND action = 'auth.password_change'",
 				a.id())).isZero();
+	}
+
+	/** I-7(1-E 스펙 6.2.4 P-109 행): 바꾸기 전에 받은 재설정 링크가 바꾼 비밀번호를 덮지 못한다. */
+	@Test
+	void P109_성공_뒤_그_전에_받은_재설정_링크는_무효() throws Exception {
+		Login a = login();
+		PasswordReset reset = f.ctx.getBean(PasswordReset.class);
+		String token = reset.issue(a.id());
+		assertThat(change(a.http(), PASSWORD, NEW).statusCode()).isEqualTo(204);
+		assertThat(one("SELECT count(*) FROM password_reset_tokens WHERE user_id = ?", a.id())).isZero();
+		assertThat(reset.check(token)).isEmpty();
+	}
+
+	/** 쓰기가 0행이면 지우지 않는다 — 대조 뒤 강제 재설정이 끼었다는 뜻이라 그 링크가 주인의 돌아올 길이다(4.3 7번). */
+	@Test
+	void P109_쓰기가_0행이면_재설정_토큰은_남는다() throws Exception {
+		Login a = login();
+		Instant authAt;
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement("SELECT sessions_valid_from FROM users WHERE id = ?")) {
+			s.setObject(1, a.id());
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				authAt = r.getObject(1, OffsetDateTime.class).toInstant();
+			}
+		}
+		PasswordReset reset = f.ctx.getBean(PasswordReset.class);
+		String token = reset.issue(a.id());
+		f.sql("UPDATE users SET sessions_valid_from = sessions_valid_from + interval '1 second' WHERE id = ?", a.id());
+		assertThat(f.ctx.getBean(PasswordChange.class).write(a.id(), "$2a$10$" + "x".repeat(53), authAt)).isEmpty();
+		assertThat(one("SELECT count(*) FROM password_reset_tokens WHERE user_id = ?", a.id())).isOne();
+		assertThat(reset.check(token)).contains(a.id());
 	}
 
 	/** 재인증 시각은 새로 찍지 않고, 세션 ID 를 바꿔도 남는다(4.3 11번). */

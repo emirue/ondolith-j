@@ -2,6 +2,7 @@ package dev.ondolithj.shared;
 
 import dev.ondolithj.auth.Actor;
 import java.sql.SQLException;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
@@ -21,15 +22,18 @@ public class OperationLog {
 	/** 동작 이름과 target_type 을 함께 정한다. */
 	public enum Action {
 		AUTH_LOGIN("auth.login", "user"), AUTH_PASSWORD_CHANGE("auth.password_change", "user"),
+		AUTH_PASSWORD_RESET("auth.password_reset", "user"),
 		SETTINGS_UPDATE("settings.update", "settings"), SETTINGS_DENIED("settings.denied", "settings"),
 		USER_CREATE("user.create", "user"), USER_DEACTIVATE("user.deactivate", "user"), USER_ACTIVATE("user.activate", "user"), USER_UPDATE("user.update", "user"), USER_DENIED("user.denied", "user"),
+		USER_RESET_PASSWORD("user.reset_password", "user"),
 		USER_GRANT_ROLE("user.grant_role", "user"), USER_REVOKE_ROLE("user.revoke_role", "user"),
 		ROLE_GRANT_PERMISSION("role.grant_permission", "role"), ROLE_REVOKE_PERMISSION("role.revoke_permission", "role"),
 		ROLE_DENIED("role.denied", "role"),
 		PAGE_CREATE("page.create", "page"), PAGE_UPDATE("page.update", "page"), PAGE_DELETE("page.delete", "page"),
 		PAGE_PUBLISH("page.publish", "page"), PAGE_UNPUBLISH("page.unpublish", "page"),
 		MENU_CREATE("menu.create", "menu"), MENU_UPDATE("menu.update", "menu"), MENU_DELETE("menu.delete", "menu"),
-		THEME_ACTIVATE("theme.activate", "theme"), THEME_UPLOAD("theme.upload", "theme"), THEME_DELETE("theme.delete", "theme");
+		THEME_ACTIVATE("theme.activate", "theme"), THEME_UPLOAD("theme.upload", "theme"), THEME_DELETE("theme.delete", "theme"),
+		MAIL_FAILED("mail.failed", "user");
 
 		private final String key;
 
@@ -65,9 +69,18 @@ public class OperationLog {
 	}
 
 	public void record(Actor actor, Action action, String targetId, String summary, String ip) {
+		record(actor.id(), actor.email(), action, targetId, summary, ip);
+	}
+
+	/** 시스템 주체 행(1-E 스펙 3.6): actor_user_id NULL, actor_email {@code ''}, ip NULL. 발송 스레드처럼 요청 밖의 일이 남긴다. */
+	public void recordSystem(Action action, String targetId, String summary) {
+		record(null, "", action, targetId, summary, null);
+	}
+
+	/** 세션 없는 주체(1-E 스펙 3.6): P-105 는 토큰의 계정 id·이메일 스냅샷으로 남긴다. */
+	public void record(UUID actorId, String actorEmail, Action action, String targetId, String summary, String ip) {
 		try {
-			jdbc.sql(SQL).params(ip, actor.id(), actor.email(), action.key(), action.targetType(), targetId, summary)
-				.update();
+			jdbc.sql(SQL).params(ip, actorId, actorEmail, action.key(), action.targetType(), targetId, summary).update();
 		}
 		// 예외 메시지에는 「Failing row contains (…)」처럼 이메일·IP 가 들어간다 — 동작 이름과 SQLState 만 남긴다
 		catch (DataAccessException e) {

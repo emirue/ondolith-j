@@ -3,6 +3,7 @@ package dev.ondolithj.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
+import dev.ondolithj.account.PasswordReset;
 import dev.ondolithj.auth.AuthFixture;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
@@ -285,6 +286,26 @@ class UserStatusTest {
 		assertThat(deactivate(admin.http(), t).statusCode()).isEqualTo(204);
 		assertThat(deactivate(admin.http(), t).statusCode()).isEqualTo(204);
 		assertThat(rows(admin.id())).containsExactly("user.deactivate|" + t + "|", "user.deactivate|" + t + "|");
+	}
+
+	/** I-7(1-E 스펙 6.2.4 비활성화 행): 재활성화 뒤 옛 링크가 살아나지 않는다. */
+	@Test
+	void 비활성화하면_재설정_토큰이_지워지고_재활성화_뒤_옛_링크는_무효() throws Exception {
+		Login admin = login("admin");
+		UUID t = f.user(email());
+		PasswordReset reset = f.ctx.getBean(PasswordReset.class);
+		String token = reset.issue(t);
+		assertThat(deactivate(admin.http(), t).statusCode()).isEqualTo(204);
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement("SELECT count(*) FROM password_reset_tokens WHERE user_id = ?")) {
+			s.setObject(1, t);
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				assertThat(r.getLong(1)).isZero();
+			}
+		}
+		assertThat(activate(admin.http(), t).statusCode()).isEqualTo(204);
+		assertThat(reset.check(token)).isEmpty();
 	}
 
 	@Test

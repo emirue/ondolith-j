@@ -75,6 +75,13 @@ public class ApiErrors extends ResponseEntityExceptionHandler {
 			.body(ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "찾을 수 없습니다"));
 	}
 
+	/** 429 + {@code Retry-After}(창 끝까지 초). 로그인·재인증·P-109·시험 발송·P-104 가 함께 쓴다(1-E2 계획 해석 10). */
+	public static ResponseEntity<ProblemDetail> tooMany(long retryAfterSeconds) {
+		return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+			.header("Retry-After", Long.toString(retryAfterSeconds))
+			.body(ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, "잠시 뒤 다시 시도하세요"));
+	}
+
 	@ExceptionHandler(Refused.class)
 	ResponseEntity<ProblemDetail> refused(Refused ex) {
 		return ResponseEntity.status(ex.status()).body(ProblemDetail.forStatusAndDetail(ex.status(), ex.getMessage()));

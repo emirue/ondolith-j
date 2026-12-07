@@ -1,21 +1,21 @@
 import type { Page } from "@playwright/test";
-import { ADMIN_PASSWORD, expect, installSite, loginAdmin, test } from "./stack";
+import { ADMIN_PASSWORD, installSite, loginAdmin, watch } from "./stack";
+import { expect, setPasswordByLink, test, useMailbox } from "./mailbox";
 
 /** 1-B2: 사용자·역할·재인증(실제 jar, 스펙 12절 E2E). 시험마다 새 jar 라 로그인·관리자 횟수 제한은 시험마다 새로 센다. */
 
 const USER_PASSWORD = "e2e-user-pass-not-real";
 const NO_REAUTH = "DELETE FROM spring_session_attributes WHERE attribute_name = 'ondolithj.reauth_at'";
 
-/** 메뉴 「사용자」 → 「새 사용자」로 계정을 만들고, 옮겨 간 상세에서 생성 알림까지 기다린다. */
+/** 메뉴 「사용자」 → 「새 사용자」로 계정을 만들고, 옮겨 간 상세에서 생성 알림까지 기다린다. 비밀번호는 주인이 링크로 정한다(1-E2). */
 async function createUser(page: Page, email: string) {
   await page.getByRole("navigation", { name: "관리자 메뉴" }).getByRole("link", { name: "사용자", exact: true }).click();
   await page.getByRole("link", { name: "새 사용자" }).click();
   await page.getByLabel("이메일").fill(email);
   await page.getByLabel("표시 이름").fill("시험 사용자");
-  await page.getByLabel("비밀번호", { exact: true }).fill(USER_PASSWORD);
-  await page.getByLabel("비밀번호 확인").fill(USER_PASSWORD);
+  await expect(page.getByLabel("비밀번호")).toHaveCount(0); // 폼이 그려진 뒤에 센다
   await page.getByRole("button", { name: "만들기" }).click();
-  await expect(page.getByRole("status")).toHaveText("사용자를 만들었습니다");
+  await expect(page.getByRole("status")).toHaveText("사용자를 만들었습니다. 비밀번호를 정하는 메일을 그 주소로 보냅니다.");
   await expect(page.getByRole("heading", { name: "사용자 상세" })).toBeVisible();
 }
 
@@ -27,11 +27,80 @@ async function grantOperator(page: Page) {
   await expect(page.getByRole("list", { name: "가진 역할" }).getByRole("listitem").filter({ hasText: "운영자" })).toBeVisible();
 }
 
-test("사용자 생성 → 운영자 부여 → 그 사용자는 메뉴 아홉·바꾸는 단추 없음 → 역할 빼기 → 작업 로그", async ({ page, stack }) => {
+test("관리자가 만든 계정의 주인이 받은 링크로 비밀번호를 정하고 로그인한다 — 관리자는 비밀번호를 모른다", async ({ page, stack, browser, mailbox }) => {
   await installSite(page, stack);
   await loginAdmin(page);
+  await useMailbox(page, mailbox);
+  // 관리자 화면이 받은 응답 본문 전부(204·리다이렉트는 본문이 없어 던진다)
+  const bodies: Promise<string>[] = [];
+  page.on("response", (r) => void bodies.push(r.text().catch(() => "")));
+  await createUser(page, "owner@ondolith.test");
+  const link = await mailbox.link("owner@ondolith.test");
+  const token = new URL(link).hash.slice(1);
+  expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+
+  // 메일 링크를 처음 여는 브라우저처럼 쿠키가 하나도 없는 문맥
+  const context = await browser.newContext();
+  const seen = await watch(context);
+  const owner = await context.newPage();
+  await owner.goto(link);
+  await expect(owner.getByRole("heading", { name: "새 비밀번호 정하기" })).toBeFocused();
+  expect(owner.url()).not.toContain("#");
+  const password = owner.getByLabel("새 비밀번호", { exact: true });
+  const confirm = owner.getByLabel("새 비밀번호 확인");
+  const submit = owner.getByRole("button", { name: "비밀번호 정하기" });
+  await expect(password).toBeVisible(); // 옮기기 204 뒤 폼
+  const k = owner.keyboard;
+  await k.press("Tab");
+  await expect(password).toBeFocused();
+  await k.type(USER_PASSWORD);
+  await k.press("Tab");
+  await expect(confirm).toBeFocused();
+  await k.type(USER_PASSWORD);
+  await k.press("Tab");
+  await expect(submit).toBeFocused();
+  await k.press("Enter");
+  await expect(owner.getByRole("status")).toHaveText("비밀번호를 정했습니다. 새 비밀번호로 로그인하세요.");
+
+  // 정하기는 로그인시키지 않는다. 새 비밀번호로 로그인된다
+  expect((await (await owner.request.get("/api/me")).json()).user).toBeNull();
+  const xsrf = (await context.cookies()).find((c) => c.name === "XSRF-TOKEN")?.value;
+  expect(xsrf, "XSRF-TOKEN 쿠키").toBeTruthy();
+  const login = await owner.request.post("/api/auth/login", { headers: { "X-XSRF-TOKEN": xsrf! }, data: { email: "owner@ondolith.test", password: USER_PASSWORD } });
+  expect(login.status()).toBe(204);
+  seen.check();
+  await context.close();
+
+  // 관리자 쪽 어디에도 토큰과 주인이 정한 비밀번호가 없다
+  const seenByAdmin = [...(await Promise.all(bodies)), await page.content()];
+  expect(seenByAdmin.filter((t) => t.includes(token) || t.includes(USER_PASSWORD))).toEqual([]);
+});
+
+test("user.create 만 받은 비-superuser 가 새 사용자를 만든다", async ({ page, stack, browser, mailbox }) => {
+  await installSite(page, stack);
+  expect(stack.sql("WITH r AS (INSERT INTO roles (key, name) VALUES ('creator', 'creator') RETURNING id) "
+    + "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM r, permissions p "
+    + "WHERE p.key IN ('admin.access', 'user.view', 'user.create', 'user.update')")).toBe("INSERT 0 4");
+  await loginAdmin(page);
+  await useMailbox(page, mailbox);
+  await createUser(page, "creator@ondolith.test");
+  await page.getByLabel("줄 역할").selectOption({ label: "creator" });
+  await page.getByRole("button", { name: "부여" }).click();
+  await expect(page.getByRole("status")).toHaveText("역할을 부여했습니다");
+  await setPasswordByLink(browser, mailbox, "creator@ondolith.test", USER_PASSWORD);
+
+  await page.getByRole("main").getByRole("button", { name: "로그아웃" }).click(); // 머리글에도 하나 있다
+  await loginAdmin(page, "creator@ondolith.test", USER_PASSWORD);
+  await createUser(page, "made@ondolith.test");
+});
+
+test("사용자 생성 → 운영자 부여 → 그 사용자는 메뉴 아홉·바꾸는 단추 없음 → 역할 빼기 → 작업 로그", async ({ page, stack, browser, mailbox }) => {
+  await installSite(page, stack);
+  await loginAdmin(page);
+  await useMailbox(page, mailbox);
   await createUser(page, "op@ondolith.test");
   await grantOperator(page);
+  await setPasswordByLink(browser, mailbox, "op@ondolith.test", USER_PASSWORD);
 
   await page.getByRole("main").getByRole("button", { name: "로그아웃" }).click(); // 머리글에도 하나 있다
   await loginAdmin(page, "op@ondolith.test", USER_PASSWORD);
@@ -69,9 +138,10 @@ test("사용자 생성 → 운영자 부여 → 그 사용자는 메뉴 아홉·
   await expect(oplog.getByRole("cell", { name: "역할 빼기", exact: true })).toHaveCount(1);
 });
 
-test("재인증 창이 닫히면 같은 대화상자가 비밀번호를 묻고 비활성화된다", async ({ page, stack }) => {
+test("재인증 창이 닫히면 같은 대화상자가 비밀번호를 묻고 비활성화된다", async ({ page, stack, mailbox }) => {
   await installSite(page, stack);
   await loginAdmin(page);
+  await useMailbox(page, mailbox);
   await createUser(page, "target@ondolith.test");
   // 로그인이 연 창(15분)을 닫는다 — 세션은 그대로다
   expect(stack.sql(NO_REAUTH)).toBe("DELETE 1");
@@ -109,9 +179,10 @@ test("역할 화면에서 편집자에게 권한을 준다", async ({ page, stac
   await expect(granted).toHaveCount(0);
 });
 
-test("확인 단추를 두 번 눌러도 POST 는 하나", async ({ page, stack }) => {
+test("확인 단추를 두 번 눌러도 POST 는 하나", async ({ page, stack, mailbox }) => {
   await installSite(page, stack);
   await loginAdmin(page);
+  await useMailbox(page, mailbox);
   await createUser(page, "twice@ondolith.test");
   await grantOperator(page);
   // 로컬 jar 는 둘째 클릭보다 먼저 204 를 낼 수 있다 — 첫 POST 를 1초 붙잡아 둘째 클릭이 보내는 중에 떨어지게 한다
@@ -131,9 +202,10 @@ test("확인 단추를 두 번 눌러도 POST 는 하나", async ({ page, stack 
   expect(posts).toBe(1);
 });
 
-test("키보드만으로 대화상자를 열고 비밀번호를 넣고 확인한다", async ({ page, stack }) => {
+test("키보드만으로 대화상자를 열고 비밀번호를 넣고 확인한다", async ({ page, stack, mailbox }) => {
   await installSite(page, stack);
   await loginAdmin(page);
+  await useMailbox(page, mailbox);
   await createUser(page, "keys@ondolith.test");
   expect(stack.sql(NO_REAUTH)).toBe("DELETE 1");
   const posts: string[] = [];

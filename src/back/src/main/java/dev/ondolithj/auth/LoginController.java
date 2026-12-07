@@ -1,5 +1,6 @@
 package dev.ondolithj.auth;
 
+import dev.ondolithj.shared.ApiErrors;
 import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.OperationLog;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -145,9 +146,7 @@ class LoginController {
 	}
 
 	static ResponseEntity<ProblemDetail> tooMany(RateLimiter.Decision d) {
-		return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
-			.header("Retry-After", Long.toString(d.retryAfterSeconds()))
-			.body(ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, "잠시 뒤 다시 시도하세요"));
+		return ApiErrors.tooMany(d.retryAfterSeconds());
 	}
 
 	private static final String PROBLEM = "application/problem+json";

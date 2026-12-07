@@ -1,13 +1,19 @@
+import type { Browser, Page } from "@playwright/test";
 import { createServer, type AddressInfo, type Socket } from "node:net";
-import { test as stackTest } from "./stack";
+import { ADMIN_PASSWORD, expect, test as stackTest, watch } from "./stack";
 
 /**
  * E2E 의 가짜 SMTP(1-E 스펙 13.1 Node). 127.0.0.1:0, TLS·AUTH 없음, 밖으로 보내지 않는다.
  * 받은 원문은 봉투 RCPT 주소별로 담고, 풀기는 next 에서 한다 — 받는 쪽에서 던지면 시험이 「시한 안에 없음」으로 엉뚱하게 빨개진다.
- * 1-E2 가 link(to)·useMailbox 를 더한다.
+ * link(to)·useMailbox·setPasswordByLink 는 1-E2(링크 방식 생성·재설정).
  */
 export type Mail = { subject: string; text: string };
-export type Mailbox = { port: number; next(to: string, timeoutMs?: number): Promise<Mail> };
+export type Mailbox = {
+  port: number;
+  next(to: string, timeoutMs?: number): Promise<Mail>;
+  /** 다음 메일 본문의 첫 http 주소. 그 줄에 혼자여야 한다(1-E 스펙 8절). */
+  link(to: string, timeoutMs?: number): Promise<string>;
+};
 
 /** quoted-printable·Q 의 =XX 를 바이트로(나머지 글자는 그대로 한 바이트). */
 const qp = (s: string) => Buffer.from(s.replace(/=([0-9A-Fa-f]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16))), "latin1");
@@ -89,15 +95,21 @@ export const test = stackTest.extend<{ mailbox: Mailbox }>({
       });
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const next = async (to: string, timeoutMs = 10_000) => {
+      for (const end = Date.now() + timeoutMs; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
+        const raw = boxes.get(to)?.shift();
+        if (raw !== undefined) return parse(raw);
+      }
+      throw new Error(`${timeoutMs}ms 안에 ${to} 로 온 메일이 없다`);
+    };
     try {
       await use({
         port: (server.address() as AddressInfo).port,
-        async next(to, timeoutMs = 10_000) {
-          for (const end = Date.now() + timeoutMs; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
-            const raw = boxes.get(to)?.shift();
-            if (raw !== undefined) return parse(raw);
-          }
-          throw new Error(`${timeoutMs}ms 안에 ${to} 로 온 메일이 없다`);
+        next,
+        async link(to, timeoutMs) {
+          const line = (await next(to, timeoutMs)).text.split(/\r?\n/).find((l) => l.includes("http"));
+          expect(line, "첫 http 주소는 그 줄에 혼자다").toMatch(/^https?:\/\/\S+$/);
+          return line!;
         },
       });
     } finally {
@@ -108,3 +120,35 @@ export const test = stackTest.extend<{ mailbox: Mailbox }>({
 });
 
 export { expect } from "./stack";
+
+/** 관리자 세션의 쿠키로 POST 하고(CSRF 는 앱처럼 XSRF-TOKEN 쿠키를 헤더로, 부를 때마다 다시 읽는다) 상태 코드를 단언한다. */
+export async function adminPost(page: Page, url: string, status: number, data?: object) {
+  const token = (await page.context().cookies()).find((c) => c.name === "XSRF-TOKEN")?.value;
+  expect(token, "XSRF-TOKEN 쿠키").toBeTruthy();
+  const res = await page.request.post(url, { headers: { "X-XSRF-TOKEN": token! }, data });
+  expect(res.status(), url).toBe(status);
+  return res;
+}
+
+/** 로그인한 관리자로 재인증한 뒤 메일 설정을 이 가짜로 저장한다(1-E2: 생성·재설정은 메일 설정이 있어야 된다). */
+export async function useMailbox(page: Page, mailbox: Mailbox) {
+  await adminPost(page, "/api/admin/reauth", 204, { password: ADMIN_PASSWORD });
+  await adminPost(page, "/api/admin/mail", 204, {
+    host: "127.0.0.1", port: mailbox.port, tls: "none", username: "", password: "", from: "noreply@ondolith.test", from_name: "",
+  });
+}
+
+/** 빈 새 문맥에서 받은 링크를 열어 비밀번호를 정하고, /login 의 성공 알림을 본 뒤 문맥을 닫는다. */
+export async function setPasswordByLink(browser: Browser, mailbox: Mailbox, email: string, password: string) {
+  const context = await browser.newContext();
+  const seen = await watch(context);
+  const page = await context.newPage();
+  await page.goto(await mailbox.link(email));
+  await expect(page.getByRole("heading", { name: "새 비밀번호 정하기" })).toBeVisible();
+  await page.getByLabel("새 비밀번호", { exact: true }).fill(password);
+  await page.getByLabel("새 비밀번호 확인").fill(password);
+  await page.getByRole("button", { name: "비밀번호 정하기" }).click();
+  await expect(page.getByRole("status")).toHaveText("비밀번호를 정했습니다. 새 비밀번호로 로그인하세요.");
+  seen.check();
+  await context.close();
+}

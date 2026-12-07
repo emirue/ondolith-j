@@ -12,8 +12,8 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | P-101 | 로그인 | 그대로 |  |
 | P-102 | 로그아웃 | 그대로 |  |
 | P-103 | 회원가입 | 그대로 |  |
-| P-104 | 비밀번호 재설정 요청 | 그대로 |  |
-| P-105 | 비밀번호 재설정 수행 | 그대로 |  |
+| P-104 | 비밀번호 재설정 요청 | 그대로 | 1-E2: `/password/reset`(로그인 화면 폼 아래 「비밀번호 찾기」 링크). 어느 주소에나 같은 204·같은 결과 화면, IP 시간당 3, 메일 설정이 없으면 폼 대신 안내. 원문과 다른 곳(1-E 스펙 16.2): 계정 조회·토큰 발급은 요청 안이 아니라 발송 스레드, 발급 때 그 사용자의 이전 토큰을 지운다. 시험: `PasswordResetApiTest`, `PasswordResetLimitTest`, `PasswordResetPage.test`, E2E `password.spec` |
+| P-105 | 비밀번호 재설정 수행 | 그대로 | 1-E2: `/password/new`. 원문과 다른 곳(1-E 스펙 16.2): 메일 링크의 토큰은 조각(`#`)이고, SPA 가 그리기 전에 조각을 옮겨 지운 뒤 소모하지 않는 POST(옮기기)로 HttpOnly 경로 쿠키에 싣는다(원문: 경로의 토큰을 API GET 이 쿠키로 옮기고 303). 완료는 30분 1회이고 그 사용자의 다른 토큰도 지우며 세션을 만들지 않는다. 시험: `PasswordResetApiTest`, `PasswordResetTest`, `PasswordNewPage.test`, `resetToken.test`, E2E `password.spec` |
 | P-106 | 소셜 로그인 시작 | 그대로 |  |
 | P-107 | 소셜 로그인 콜백 | 그대로 |  |
 | P-108 | 내 정보 | 그대로 | 1-E4: `/me` 표시 이름(`POST /api/me/display-name`, `@SignedIn`, 상한 100). 이메일은 글이고 바꿀 수 없다(EQ21). 시험: `MeApiTest` 「익명은_401_problem」·「표시_이름은_1자에서_100자」, `MePage.test`, E2E `me.spec` |
@@ -98,7 +98,7 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | A-309 | 첨부파일 관리 | 그대로 |  |
 | A-310 | 페이지 사진 올리기 | 그대로 |  |
 | A-401 | 사용자 목록 | 그대로 |  |
-| A-402 | 사용자 상세·편집 | 그대로 | 1-E4: 표시 이름 수정 칸(`POST /api/admin/users/{id}/display-name`, `user.update`, 재인증 대상 아님, 상한 100). 시험: `UsersApiTest`, `UserDetailPage.test`. 나머지(경고 줄·비밀번호 줄·강제 재설정)는 1-E2·1-E3 |
+| A-402 | 사용자 상세·편집 | 그대로 | 1-E4: 표시 이름 수정 칸(`POST /api/admin/users/{id}/display-name`, `user.update`, 재인증 대상 아님, 상한 100). 시험: `UsersApiTest`, `UserDetailPage.test`. 1-E2: 상세의 「비밀번호」 줄(`password_set`)과 「비밀번호 재설정」 단추(`POST /api/admin/users/{id}/reset-password`, `user.reset_password`, 재인증 대상, 자기 계정·R6 403, 메일 설정이 없거나 봉투에 실을 수 없는 주소면 409, 비활성 대상은 메일 없이 비우기만). 새 사용자는 링크 방식(비밀번호 칸 없음, 메일 설정이 없으면 안내·409). 원문과 다른 곳(16.2): 강제 재설정의 회수·발급이 한 트랜잭션, 비활성 대상에 메일을 보내지 않는다. 시험: `ResetPasswordApiTest`, `UsersApiTest`, `UserDetailPage.test`·`UserNewPage.test`, E2E `users.spec`·`password.spec`. 경고 줄은 1-E3 |
 | A-403 | 역할 목록·정의 | 그대로 |  |
 | A-404 | 역할 권한 편집 | 그대로 |  |
 | A-405 | 사용자 역할 부여 | 그대로 |  |

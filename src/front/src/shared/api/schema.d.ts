@@ -4,6 +4,54 @@
  */
 
 export interface paths {
+    "/api/account/password/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/password/forgot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["forgot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/password/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin": {
         parameters: {
             query?: never;
@@ -452,6 +500,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/users/{id}/reset-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resetPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users/{id}/roles": {
         parameters: {
             query?: never;
@@ -676,11 +740,12 @@ export interface components {
             primary?: string;
             "primary-foreground"?: string;
         };
+        CompleteInput: {
+            password?: string;
+        };
         CreateUser: {
             display_name?: string;
-            /** Format: email */
-            email: string;
-            password?: string;
+            email?: string;
         };
         Created: {
             /** Format: uuid */
@@ -691,6 +756,9 @@ export interface components {
         };
         DisplayNameInput: {
             display_name?: string;
+        };
+        ForgotInput: {
+            email?: string;
         };
         Grant: {
             effective?: boolean;
@@ -725,7 +793,6 @@ export interface components {
             password: string;
         };
         MailInput: {
-            /** Format: email */
             from?: string;
             from_name?: string;
             host?: string;
@@ -933,6 +1000,7 @@ export interface components {
             name?: string;
         };
         Site: {
+            mail_available?: boolean;
             name?: string;
             theme?: components["schemas"]["SiteTheme"];
             type?: string;
@@ -973,6 +1041,9 @@ export interface components {
             state?: string;
             version?: string;
         };
+        TokenInput: {
+            token?: string;
+        };
         Uploaded: {
             key?: string;
         };
@@ -982,6 +1053,7 @@ export interface components {
         };
         UserDetail: {
             assignable_roles?: components["schemas"]["RoleRef"][];
+            can_reset_password?: boolean;
             /** Format: date-time */
             created_at?: string;
             display_name?: string;
@@ -989,6 +1061,7 @@ export interface components {
             /** Format: uuid */
             id?: string;
             is_active?: boolean;
+            password_set?: boolean;
             roles?: components["schemas"]["RoleRef"][];
         };
         UserDisplayNameInput: {
@@ -1021,6 +1094,164 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    complete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                ondolithj_reset?: string;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteInput"];
+            };
+        };
+        responses: {
+            /** @description 비밀번호를 정함(쿠키 지움). 그 계정의 세션은 모두 끝나고 새 세션은 만들지 않는다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 쿠키 없음·링크가 무효·만료(쿠키 지움) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 비밀번호 오류(쿠키 유지). errors.password */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    forgot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForgotInput"];
+            };
+        };
+        responses: {
+            /** @description 받았음(어느 주소에나 같다) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 메일 설정 없음(어느 주소에나 같다) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.email */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 요청이 너무 많음(IP 시간당). Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenInput"];
+            };
+        };
+        responses: {
+            /** @description 유효함. Set-Cookie ondolithj_reset(HttpOnly, SameSite=Strict, P-105 경로 하나) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 링크가 무효·만료(쿠키 지움) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     shell: {
         parameters: {
             query?: never;
@@ -2948,7 +3179,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 만듦. 역할 없음, 이메일은 인증된 것으로 둔다 */
+            /** @description 만듦. 역할 없음, 비밀번호는 비어 있고 이메일은 인증된 것으로 둔다. 비밀번호를 정하는 링크를 그 주소로 보낸다 */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -2975,7 +3206,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description user.create 권한 없음·superuser 아님(1-E 전, Q21)·CSRF 토큰 없음 */
+            /** @description user.create 권한 없음·CSRF 토큰 없음 */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2984,7 +3215,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 이미 사용 중인 이메일 */
+            /** @description 이미 사용 중인 이메일·메일 설정 없음 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2993,7 +3224,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.email·errors.display_name·errors.password */
+            /** @description 입력 오류. errors.email·errors.display_name */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3024,7 +3255,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 사용자와 가진 역할, 줄 수 있는 역할 */
+            /** @description 사용자와 가진 역할, 줄 수 있는 역할, 비밀번호를 정했는지(password_set), 요청자가 강제 재설정할 수 있는지(can_reset_password) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3252,6 +3483,71 @@ export interface operations {
             };
             /** @description 표시 이름 오류(1~100자). errors.display_name */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    resetPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 비밀번호를 비우고 그 계정의 세션을 모두 끝냄. 활성이면 재설정 메일을 저장된 주소로 보낸다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 권한 없음·재인증 필요·자기 계정·superuser 보유자(R6)·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 사용자·UUID 가 아닌 경로 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 메일 설정 없음·그 계정의 주소로 메일을 보낼 수 없음 */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

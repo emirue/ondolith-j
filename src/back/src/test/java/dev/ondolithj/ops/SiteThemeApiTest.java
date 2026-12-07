@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.config.ConfigFile;
+import dev.ondolithj.shared.Seal;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -111,7 +113,7 @@ class SiteThemeApiTest {
 		HttpResponse<String> r = get(f.http());
 		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
 		JsonNode site = json.readTree(r.body());
-		assertThat(names(site)).containsExactly("name", "type", "theme");
+		assertThat(names(site)).containsExactly("name", "type", "theme", "mail_available");
 		assertThat(site.get("theme")).isEqualTo(json.readTree(DEFAULT_THEME));
 		// 키 순서가 고정이고 colors 는 빠지지 않고 null 로 나간다
 		assertThat(names(site.get("theme"))).containsExactly("key", "base", "colors", "font", "density", "radius", "layout");
@@ -258,6 +260,54 @@ class SiteThemeApiTest {
 			assertThat(get(anon).statusCode()).isEqualTo(200);
 			assertThat(queries("%settings%") - s).as("사용자 정의 %d개 settings", rows).isEqualTo(1);
 			assertThat(queries("%themes%") - t).as("사용자 정의 %d개 themes", rows).isEqualTo(1);
+		}
+	}
+
+	static boolean mailAvailable() throws Exception {
+		HttpResponse<String> r = get(f.http());
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+		JsonNode v = json.readTree(r.body()).path("mail_available");
+		assertThat(v.isBoolean()).as(r.body()).isTrue();
+		return v.asBoolean();
+	}
+
+	/** 「메일 설정 있음」(1-E 스펙 3.4·6.11)과 같다. 열리지 않는 비밀번호는 unreadable 이라 거짓이다. */
+	@Test
+	void mail_available_은_메일_설정_있음과_같다() throws Exception {
+		try {
+			f.sql("DELETE FROM settings WHERE key LIKE 'mail.%'");
+			assertThat(mailAvailable()).isFalse();
+			f.mail(2525);
+			assertThat(mailAvailable()).isTrue();
+			f.sql("INSERT INTO settings (key, value) VALUES ('mail.password', ?)",
+					new Seal(ConfigFile.newSealKey()).seal("mail.password", "not-a-real-pass"));
+			assertThat(mailAvailable()).isFalse();
+		}
+		finally {
+			f.sql("DELETE FROM settings WHERE key LIKE 'mail.%'");
+		}
+	}
+
+	/** 메일 설정 있음(봉인을 여는 길)에서도 settings 질의 하나이고 쿠키별 바이트가 같다(E2-13). */
+	@Test
+	void 메일_설정이_있어도_질의_수와_쿠키별_바이트가_같다() throws Exception {
+		try {
+			f.mail(2525);
+			f.sql("INSERT INTO settings (key, value) VALUES ('mail.password', ?)",
+					f.ctx.getBean(Seal.class).seal("mail.password", "not-a-real-pass"));
+			TestHttp anon = f.http();
+			HttpResponse<String> first = get(anon); // 연결이 데워진 뒤에 센다
+			assertThat(first.body()).contains("\"mail_available\":true");
+			long s = queries("%settings%");
+			HttpResponse<String> again = get(anon);
+			assertThat(queries("%settings%") - s).isEqualTo(1);
+			assertThat(again.body()).isEqualTo(first.body());
+			for (TestHttp http : List.of(login("editor"), login("admin"))) {
+				assertThat(get(http).body()).isEqualTo(first.body());
+			}
+		}
+		finally {
+			f.sql("DELETE FROM settings WHERE key LIKE 'mail.%'");
 		}
 	}
 }

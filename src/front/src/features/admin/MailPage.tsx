@@ -10,6 +10,7 @@ import type { components } from "@/shared/api/schema";
 import { SaveAlert, useSave, type SaveFailure } from "@/shared/api/useSave";
 import { useMe } from "@/features/auth/useMe";
 import { Button } from "@/shared/ui/button";
+import { emailSchema } from "@/shared/lib/email";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { ConfirmButton } from "@/shared/ui/confirm";
 import { Input } from "@/shared/ui/input";
@@ -20,7 +21,7 @@ type MailView = components["schemas"]["MailView"];
 const TLS_LABELS: Record<string, string> = { starttls: "STARTTLS(권장)", tls: "TLS", none: "암호화 안 함" };
 const STATE_TEXT: Record<string, string> = {
   configured: "설정됨",
-  missing: "설정되지 않음 — 메일이 나가지 않습니다",
+  missing: "설정되지 않음 — 비밀번호 찾기 메일이 나가지 않습니다",
   unreadable: "저장된 비밀번호를 열 수 없습니다. 다시 입력하세요",
 };
 const CATEGORY_TEXT: Record<string, string> = {
@@ -34,18 +35,17 @@ const CATEGORY_TEXT: Record<string, string> = {
 };
 const MANAGER_ONLY = "저장과 시험 발송은 「관리자」 역할만 할 수 있습니다.";
 
-/** 발신 주소만 본다(서버: strip → 형식 → 254자). 빈 값은 서버가 정한다. 나머지 칸의 오류는 서버 422 가 칸 옆에 보인다. */
-const email = z.email();
+/** 발신 주소만 본다(공용 이메일 스키마, 빈 값은 서버가 정한다). 나머지 칸의 오류는 서버 422 가 칸 옆에 보인다. */
 const mailSchema = z.object({
   host: z.string(),
   port: z.string(),
   tls: z.string(),
   username: z.string(),
   password: z.string(),
-  from: z
-    .string()
-    .refine((v) => v.trim() === "" || email.safeParse(v.trim()).success, "이메일 형식이 아닙니다")
-    .refine((v) => v.trim().length <= 254, "254자 이하"),
+  from: z.string().trim().superRefine((v, ctx) => {
+    const r = v === "" ? null : emailSchema.safeParse(v);
+    if (r && !r.success) ctx.addIssue({ code: "custom", message: r.error.issues[0]!.message });
+  }),
   from_name: z.string(),
 });
 
@@ -135,6 +135,7 @@ function MailForm({ view }: { view: MailView }) {
     onSuccess: () => {
       form.setValue("password", ""); // 저장된 비밀번호는 칸에 남기지 않는다
       queries.invalidateQueries({ queryKey: ["admin", "mail"] });
+      queries.invalidateQueries({ queryKey: ["site"] }); // mail_available 이 바뀐다 — 같은 탭의 다른 화면이 낡은 값으로 막지 않게
     },
     focus: (name) => form.setFocus(name as FieldPath<MailValues>),
   });

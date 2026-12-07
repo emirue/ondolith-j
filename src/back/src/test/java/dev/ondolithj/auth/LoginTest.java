@@ -189,6 +189,34 @@ class LoginTest {
 		}
 	}
 
+	/**
+	 * 1-E 스펙 6.10(T3)·계획 해석 14·15: 살아 있는 세션을 둔 채 해시를 비운다(기준 시각은 그대로). 빈 문자열은 처리기마다 다르다 —
+	 * 로그인은 대조에 닿아 401, 재인증·P-109 는 칸 검사 422(버킷 앞). 버킷 reauth:id 는 재인증 둘 + P-109 둘 = 4회로 한도(5) 안이다.
+	 */
+	@Test
+	void 빈_해시_계정은_빈_문자열_userNotFoundPassword_아무_10자로_로그인_재인증_P109_가_모두_실패하고_BCrypt_경고가_없다(
+			CapturedOutput out) throws Exception {
+		String email = "emptyhash@ondolith.test";
+		UUID id = f.user(email, "operator");
+		TestHttp http = f.loginAs(email);
+		f.sql("UPDATE users SET password_hash = '' WHERE id = ?", id);
+
+		for (String pw : List.of("", "userNotFoundPassword", "any-ten-chars-1")) {
+			assertThat(login(f.http(), email, pw).statusCode()).as(pw).isEqualTo(401);
+		}
+		ReauthApiTest.reauthRequired(ReauthApiTest.reauth(http, "userNotFoundPassword"));
+		ReauthApiTest.reauthRequired(ReauthApiTest.reauth(http, "any-ten-chars-1"));
+		HttpResponse<String> blank = ReauthApiTest.reauth(http, "");
+		assertThat(blank.statusCode()).isEqualTo(422);
+		assertThat(ReauthApiTest.JSON.readTree(blank.body()).at("/errors/password").asString()).isEqualTo("필수입니다");
+		for (String pw : List.of("userNotFoundPassword", "any-ten-chars-1")) {
+			MeApiTest.fieldError(MeApiTest.change(http, pw, MeApiTest.NEW), "current_password", "현재 비밀번호가 올바르지 않습니다");
+		}
+		MeApiTest.fieldError(MeApiTest.change(http, "", MeApiTest.NEW), "current_password", "필수입니다");
+
+		assertThat(out.getAll()).doesNotContain("Encoded password does not look like BCrypt");
+	}
+
 	@Test
 	void 로그에_이메일과_비밀번호가_남지_않는다(CapturedOutput out) throws Exception {
 		login(f.http(), ADMIN, PASSWORD);

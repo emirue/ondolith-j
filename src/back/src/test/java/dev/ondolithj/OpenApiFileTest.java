@@ -66,7 +66,7 @@ class OpenApiFileTest {
 		Files.writeString(OUT, json.writeValueAsString(sorted(merged)) + "\n");
 
 		JsonNode written = json.readTree(Files.readString(OUT));
-		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/admin", "/api/admin/mail", "/api/admin/mail/test", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/media", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/system", "/api/admin/themes", "/api/admin/themes/active", "/api/admin/themes/{key}", "/api/admin/themes/{key}/delete", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/display-name", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/auth/login", "/api/auth/logout", "/api/health", "/api/install", "/api/me", "/api/me/display-name", "/api/me/password", "/api/media/{id}", "/api/menus", "/api/pages/{slug}", "/api/site");
+		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/account/password/complete", "/api/account/password/forgot", "/api/account/password/token", "/api/admin", "/api/admin/mail", "/api/admin/mail/test", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/media", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/system", "/api/admin/themes", "/api/admin/themes/active", "/api/admin/themes/{key}", "/api/admin/themes/{key}/delete", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/display-name", "/api/admin/users/{id}/reset-password", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/auth/login", "/api/auth/logout", "/api/health", "/api/install", "/api/me", "/api/me/display-name", "/api/me/password", "/api/media/{id}", "/api/menus", "/api/pages/{slug}", "/api/site");
 		assertThat(fieldNames(written.at("/components/schemas/InstallRequest/properties"))).contains("db_host",
 				"admin_password_confirm");
 		// 프런트가 응답을 캐스팅하지 않게, 실제로 내는 상태 코드와 Problem Details 본문을 문서에 담는다
@@ -87,6 +87,17 @@ class OpenApiFileTest {
 			assertThat(r.at("/content/application~1problem+json/schema/$ref").asString())
 				.isEqualTo("#/components/schemas/ProblemDetail");
 		}
+		// P-104(1-E 스펙 6.4)
+		assertThat(fieldNames(written.at("/paths/~1api~1account~1password~1forgot/post/responses")))
+			.containsExactlyInAnyOrder("204", "400", "403", "409", "422", "429");
+		// A-402 강제 재설정(1-E 스펙 6.4)
+		assertThat(fieldNames(written.at("/paths/~1api~1admin~1users~1{id}~1reset-password/post/responses")))
+			.containsExactlyInAnyOrder("204", "401", "403", "404", "409", "429");
+		// 옮기기·P-105(1-E 스펙 6.6·6.7)
+		assertThat(fieldNames(written.at("/paths/~1api~1account~1password~1token/post/responses")))
+			.containsExactlyInAnyOrder("204", "400", "403");
+		assertThat(fieldNames(written.at("/paths/~1api~1account~1password~1complete/post/responses")))
+			.containsExactlyInAnyOrder("204", "400", "403", "422");
 		// A-201(1-B1 스펙 5절)
 		JsonNode settings = written.at("/paths/~1api~1admin~1settings/post/responses");
 		assertThat(fieldNames(settings)).containsExactlyInAnyOrder("204", "400", "401", "403", "422", "429");
@@ -131,7 +142,8 @@ class OpenApiFileTest {
 		assertThat(detail.at("/404/content/application~1problem+json/schema/$ref").asString())
 			.isEqualTo("#/components/schemas/ProblemDetail");
 		assertThat(fieldNames(written.at("/components/schemas/UserDetail/properties"))).containsExactlyInAnyOrder("id",
-				"email", "display_name", "is_active", "created_at", "roles", "assignable_roles");
+				"email", "display_name", "is_active", "created_at", "roles", "assignable_roles", "password_set",
+				"can_reset_password");
 		assertThat(fieldNames(written.at("/components/schemas/RoleRef/properties"))).containsExactlyInAnyOrder("id",
 				"key", "name", "is_superuser");
 		// A-401 목록·A-402 생성(1-B2 스펙 7절). 생성 본문은 고정 레코드 — 역할·활성 상태·기준 시각 칸이 없다
@@ -139,8 +151,8 @@ class OpenApiFileTest {
 		assertThat(fieldNames(list)).containsExactlyInAnyOrder("200", "400", "401", "403", "422", "429");
 		JsonNode create = written.at("/paths/~1api~1admin~1users/post/responses");
 		assertThat(fieldNames(create)).containsExactlyInAnyOrder("201", "400", "401", "403", "409", "422", "429");
-		// Q21: 1-E 전에는 superuser 만 만든다
-		assertThat(create.at("/403/description").asString()).contains("superuser 아님");
+		// Q21 해제(1-E 스펙 6.9.4): user.create 권한 그대로 효력 — 403 은 권한 없음·CSRF 뿐이다
+		assertThat(create.at("/403/description").asString()).isEqualTo("user.create 권한 없음·CSRF 토큰 없음");
 		for (JsonNode r : java.util.List.of(list.get("400"), list.get("422"), create.get("409"), create.get("422"))) {
 			assertThat(r.at("/content/application~1problem+json/schema/$ref").asString())
 				.isEqualTo("#/components/schemas/ProblemDetail");
@@ -149,8 +161,9 @@ class OpenApiFileTest {
 				"page", "page_size", "has_next");
 		assertThat(fieldNames(written.at("/components/schemas/UserItem/properties"))).containsExactlyInAnyOrder("id",
 				"email", "display_name", "is_active", "roles", "created_at");
+		// 링크 방식 생성 — 비밀번호 칸이 없다(1-E 스펙 6.9.1)
 		assertThat(fieldNames(written.at("/components/schemas/CreateUser/properties"))).containsExactlyInAnyOrder("email",
-				"display_name", "password");
+				"display_name");
 		assertThat(fieldNames(written.at("/components/schemas/Created/properties"))).containsExactly("id");
 		// A-403·A-404·A-405(1-B2 스펙 7절). 빼기의 422 는 칸이 비었을 때(필수)
 		JsonNode roles = written.at("/paths/~1api~1admin~1roles/get/responses");
@@ -253,7 +266,8 @@ class OpenApiFileTest {
 			.isEqualTo("#/components/schemas/MenuNode");
 		// 공개 /api/site 의 테마(1-D 스펙 5.1). colors 는 null 일 수 있고, 색 키는 선언과 같은 하이픈 이름이다
 		assertThat(fieldNames(written.at("/paths/~1api~1site/get/responses"))).containsExactly("200");
-		assertThat(fieldNames(written.at("/components/schemas/Site/properties"))).containsExactly("name", "theme", "type");
+		assertThat(fieldNames(written.at("/components/schemas/Site/properties"))).containsExactly("mail_available", "name", "theme",
+				"type");
 		assertThat(written.at("/components/schemas/Site/properties/theme/$ref").asString())
 			.isEqualTo("#/components/schemas/SiteTheme");
 		assertThat(fieldNames(written.at("/components/schemas/SiteTheme/properties"))).containsExactlyInAnyOrder("key",

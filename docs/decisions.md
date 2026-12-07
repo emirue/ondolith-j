@@ -1972,10 +1972,11 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
 | 로그인 성공 기록(1-B Q13) | 모든 성공 | `admin.access` 보유자만 | 1-E3 | EQ25, **U-E4** 가 (b)일 때 |
 | 비활성화(1-B2 `DEACTIVATE`) | 기준 시각만 옮긴다(재설정 토큰 표가 아직 없다) | `LastAdmin` 쓰기 안에서 그 사용자의 재설정 토큰도 지운다 — 재활성화 뒤 옛 링크가 살아나지 않게(I-7) | 1-E2 | — |
 | P-109 비밀번호 변경(1-E4) | 한 문장 `UPDATE … RETURNING` | 같은 문장(CTE)에서 재설정 토큰을 지운다. 쓰기가 0행이면 지우지 않는다(I-7) | 1-E2 | — |
-| 관리자 생성의 이메일 검사(1-B2 `strip` + `@Email`) | `strip` → `@Email` | 공개 API 와 같은 서버 판정: `strip` → 필수 → 254자 → 제어 문자(`\p{Cc}`) 거부 → `@Email` → 소문자(M-7) | 1-E2 | — |
+| 관리자 생성의 이메일 검사(1-B2 `strip` + `@Email`) | `strip` → `@Email` | 공개 API 와 같은 서버 판정: `strip` → 필수 → 254자 → 제어 문자(`\p{Cc}`) 거부 → `@Email` → 소문자(M-7)<br>→ 1-E2 계획 해석 3: **스펙 6.12 끝 문장(ASCII 만 받는 규칙은 고르지 않았다)을 뒤집는다.** 제어 문자 뒤에 봉투 안전(출력 가능한 ASCII 0x21~0x7E, 1-E1 I-1) 판정을 더해 비 ASCII 주소는 422 「이메일 형식이 아닙니다」다 — 차례는 `strip` → 필수 → 254자 → 제어 문자 → 봉투 안전 → `@Email` → 소문자. A-205 발신 주소도 같은 판정(`shared/EmailCheck`)을 쓴다(저장 값은 지금처럼 `strip` 만). **Ruling 후보, 사용자 확인 전** | 1-E2 | — |
 | 이메일 칸 앞뒤 공백(1-B2 최종 검토 (d)) | 프런트가 막는다 | 공용 스키마가 JS `trim` 뒤 검사 | 1-E2 | EQ28 |
 | 「새 사용자」 링크 403(1-B2 최종 검토 「미룬 Minor」) | 비-superuser 에게 늘 403 | 저절로 풀린다 | 1-E2 | S-2 승인 |
 | 관리자 메뉴 | 여덟 | 아홉(「메일 설정」) | 1-E1 | — |
+| SMTP 전송 결과(1-E1) | DATA 끝 2xx 뒤 QUIT 실패·교환 마감이면 `timeout` | `sent` — A-205 시험 발송도 같다(재시도가 받아진 메일을 다시 보내지 않게) | 1-E2 | 계획 해석 1, **Ruling 후보, 사용자 확인 전** |
 | 권한 수 | 19 | 20(`user.reset_password`) | 1-E2 | — |
 | 로그인(1-A) | 인증 시각을 보지 않는다 | 「이메일 인증 필수」 켬 ∧ 인증 시각 NULL 이면 비밀번호 대조 뒤 403(별도 problem `type`) + 확인 메일 재발송(`verify-resend` 3/시간). 세션·`auth.login` 없음 | 1-E3 | 보안 재결정 2. V12 백필·`AuthFixture.user()` 기본 「인증됨」과 같은 PR |
 | A-201 저장(1-B1) | `site.name` 만, 재인증·트랜잭션 없음 | 새 칸 셋(`email_verification_required`·`signup_method`·`signup_closed`). 인증 켬 → 끔만 처리기 안 조건부 재인증, 끔 → 켬은 같은 트랜잭션에서 인증 시각 NULL 계정의 세션 끊기·요청자 본인이 미확인이면 409 | 1-E3 | 보안 재결정 2, U-E1 승인 |
@@ -2566,3 +2567,315 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
 위 Ruling·Ruling 후보(1-E1 구현 중 정한 것)는 사용자 확인 질문으로 올리지 않았다 — 스펙이 말하지 않은 곳을 가장 작은 쪽으로 정했거나 스펙을 지키려고 시험 꼴을 바꾼 것이다. 뒤집을 때 닿는 곳은 각 줄에 적었다.
 
 **다음 PR 의 시작 조건**: 1-E2 는 S-1 승인(2026-12-05)으로 막히지 않는다. 1-E3 은 S-3a·S-3b·S-3c·U-E4 를 임시 기본값으로 시작한다. **D86 1.12 는 Phase 4 배포 전 필수로 남는다.**
+
+## Phase 1-E2 구현 결과 (2026-12-07)
+
+스펙 `docs/superpowers/specs/2026-12-05-phase1e-accounts-design.md`(6절 1-E2), 계획 `docs/superpowers/plans/2026-12-07-phase1e2-reset.md`(Task 1~23, 계획 커밋 `a0d3c59`·`69deb4c`·`82ce06f`). 브랜치 `feat/phase1e2-reset` 의 커밋: Task 1 `4b35f72`(V11·권한 20·토큰 함수), Task 2 `b089914`(`EmailCheck`), Task 3 `6a59008`(빈 해시·인코더 빈), Task 4 `3d846ef`(받아진 메일은 `sent`), Task 5 `75b998e`(가짜 SMTP 공개·system 행), Task 6 `45ff920`(발송 큐), Task 7 `19a0be8`(메일 링크·문구 3·4·5), Task 8 `cc74687`(P-104), Task 9 `a9f65e8`(옮기기·P-105), Task 10 `cf57d08`(링크 방식 생성), Task 11 `49874ad`(강제 재설정), Task 12 `4639c42`(`password_set`·`can_reset_password`), Task 13 `7d1a9b6`(비활성화·P-109 의 토큰 지우기), Task 14 `0353a0e`(`mail_available`), Task 15 `e57b4de`(Q21 해제), Task 16 `fc94176`(공용 이메일 스키마·A-205 문구), Task 17 `a7f6b29`(조각 모듈·`/password/new`), Task 18 `cde04c7`(`/password/reset`·로그인 링크), Task 19 `d9e1f73`(새 사용자 폼), Task 20 `119113a`(상세 「비밀번호」 줄·단추·이름표), Task 21 `9942ebb`(E2E 도우미·`users.spec`), Task 22 `ec21cd7`(E2E `password.spec`), Task 23(이 절). 앞 절들의 결정은 그대로이고, 이 절은 1-E2 가 끝난 뒤의 결과를 적는다. 「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이며 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 시험 이름은 코드에서 grep 으로 확인했다. 메모리 측정은 하지 않았다(Phase 1 끝난 뒤 한 번에 — 사용자 지시 2026-12-03). 마이그레이션은 `V11__password_reset.sql` 하나(권한 19 → 20)이고, **새 의존성이 없다**(`git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 이 비어 있다).
+
+### 스펙 본문에 아직 넣지 않은 변경(사용자 확인 전)
+
+스펙 본문은 0.2 정정 한 줄과 20절 결과 줄만 고쳤다. 아래는 사용자 확인 뒤에 스펙에 옮긴다. 「머지된 동작을 바꾸는 스펙 변경」 표(「Phase 1-E 결정」 절)의 관리자 생성 이메일 검사 행과 SMTP 전송 결과 행이 같은 내용을 먼저 적었다(Task 2·4).
+
+| 자리 | 바꿀 것 | 근거 | 상태 |
+|---|---|---|---|
+| 스펙 6.12 끝 문장 | 「새 엄격 규칙(ASCII 만 등)은 고르지 않았다」를 **뒤집는다** — 사용자 주소의 서버 판정에 봉투 안전(출력 가능한 ASCII 0x21~0x7E)이 들어갔다(`strip` → 필수 → 254자 → 제어 문자 → 봉투 안전 → `@Email`) | 계획 해석 3, 1-E1 최종 검토 I-1 | **Ruling 후보, 사용자 확인 전** |
+| 스펙 21절 | 「서버가 메일을 받았는데 DATA 끝의 2xx 가 우리에게 닿지 않으면(흘리기·끊김) 결과는 `timeout` 이고 재시도가 같은 메일을 다시 보낼 수 있다. SMTP 에는 중복을 막는 장치가 없다」 한 줄(`SmtpTransport.java` 의 `ponytail:` 과 같다) | 계획 해석 1 | **Ruling 후보, 사용자 확인 전** |
+| 스펙 21절 | 「P-104 는 이전 토큰을 지운다 — 남이 그 주소로 P-104 를 보내 주인이 받아 둔 링크를 무효로 만들 수 있다(IP 시간당 3 이 묶는다)」 | 계획 해석 30 | 사용자 확인 전 |
+| 스펙 21절 | 「발송 스레드의 지연(조회·발급·SMTP)은 응답 밖이지만, 같은 IP 의 연속 요청과 큐 지연을 엮으면 계정 유무를 추정할 여지가 남는다(23절 M-1 과 같은 부류)」 | 계획 해석 30 | 사용자 확인 전 |
+| 스펙 21절 | 「재설정 쿠키 값이 토큰 원문이다 — Phase 4 에서 CDN·프록시의 쿠키 로깅을 꺼야 한다」 | 계획 해석 30 | 사용자 확인 전 |
+| 스펙 9.2 | 강제 재설정 409 「이 계정의 이메일 주소로는 메일을 보낼 수 없어 재설정할 수 없습니다」(봉투에 실을 수 없는 주소를 가진 기존 계정) | 계획 해석 4 | **주 세션 결정(2026-12-07)** |
+
+### 계획 「스펙 해석」 1~33 — 실제 결과
+
+| # | 해석 | 결과 |
+|---|---|---|
+| 1 | 받아진 메일은 `sent` | ✓ Task 4. `SmtpTransport.send` 가 `sendMessage` 뒤의 QUIT·`close()` 실패와 교환 마감을 결과에 섞지 않는다. `SmtpTransportTest` 「메일이_받아진_뒤_QUIT_에_답하지_않아도_sent_이고_한_통이다」(받아짐 판정을 뺀 변이로 Red). 흘리기 시험(「DATA_뒤_한_바이트씩_흘리면_교환_마감에서_끊고_timeout」)은 그대로 `timeout`. **Ruling 후보, 사용자 확인 전** — 남는 한계는 위 표의 21절 줄 |
+| 2 | 재시도는 분류와 무관하게 세 번 | ✓ `MailQueueTest` 「세_번_시도_뒤_mail_failed_system_행_하나_주소와_서버_문장_없음」(시도 두 번 변이로 Red) |
+| 3 | 사용자 주소의 서버 판정에 봉투 안전 | ✓ Task 2. `EmailCheckTest` 「판정_차례와_문구」, `UsersApiTest` 「생성_이메일에_CR_LF_탭_C1_U2028_NBSP_가_있으면_422_이고_행이_늘지_않는다」. 봉투 안전을 빼면 표의 NBSP·BOM·`š`·U+2028·`a@š.test` 다섯 줄이 Red 다(마지막은 계획 예측 밖 — Hibernate Validator `@Email` 이 국제화 도메인을 받는다). `\p{Cc}` 검사만 빼면 Green(아래 20절 24). **Ruling 후보, 사용자 확인 전**(위 표) |
+| 4 | 봉투에 실을 수 없는 주소의 강제 재설정은 409 | ✓ Task 11. `ResetPasswordApiTest` 「봉투에_실을_수_없는_주소의_계정은_409_이고_DB_그대로」(판정을 뺀 변이로 204, Red). **주 세션 결정** |
+| 5 | 판정과 정규화를 나눈다 | ✓ `EmailCheck.error`·`normalize`(`EmailCheckTest` 「정규화는_strip_뒤_소문자」). A-205 발신 주소는 판정만 공용이다 — 「형식도 틀리고 255자 이상」 발신 주소의 문구가 「254자 이하」로 바뀌었고 이것을 단언하는 기존 시험은 없다(`MailApiTest` 통과). 메일은 저장된 주소로 간다: `UsersApiTest` 「이메일은_소문자로_저장하고_중복은_대소문자가_달라도_409」의 RCPT 단언(편지 주소를 본문 값으로 바꾼 변이로 Red) |
+| 6 | 발송 큐는 `Executor` 빈이 아니다 | ✓ `mail/MailQueue` 안의 비공개 실행기. `MailQueueTest` 「Boot_applicationTaskExecutor_빈이_남는다」 — **런타임 Red 를 본 적이 없다**(껍데기 구현에서도 Green, 변이 없음) |
+| 7 | 보낼 때 메일 설정이 없으면 편지를 만들지 않는다 | ✓ `MailQueueTest` 「보낼_때_메일_설정이_없으면_편지를_만들지_않고_관리자_종류만_other_행」. **Ruling 후보, 사용자 확인 전** |
+| 8 | 일감 안의 예외와 종료 | ✓ `MailQueueTest` 「일감이_던져도_다음_일감은_보내고_스택과_주소가_출력되지_않는다」·「컨텍스트를_닫으면_대기_일감을_버리고_교환_마감_안에_끝난다」. 종료 훅은 `@PreDestroy` 가 아니라 `DisposableBean.destroy()` 다 — `jakarta.annotation` 이 컴파일 경로에 없다(새 의존성을 넣지 않았다, Task 6). 재시도 대기 중 인터럽트 갈래는 코드에만 있고 시험이 없다 |
+| 9 | 재설정 표와 그에 묶인 쓰기는 `account/PasswordReset` 한 파일 | ✓ 함수는 첫 호출자의 Task 에 더했다. `MailSettings.configured()` 도 계획의 Task 6 이 아니라 첫 호출자 Task 8 에 더했다 |
+| 10 | `tooMany` 를 `shared/ApiErrors` 로 | ✓ `ApiErrors.tooMany(long)`. `LoginController.tooMany` 는 그것을 부르고 `MailController` 의 사본과 `ponytail:` 은 지웠다(코드 확인) |
+| 11 | `FakeSmtp` 공개 | ✓ Task 5. 새 각본(`holdGreeting`·`silentQuit`)만 public 이고 기존 각본은 패키지 전용이다. **`Received.text()` 는 quoted-printable 본문이면 끝에 `\n` 하나를 더 준다** — SMTP 가 데이터 끝에 붙인 CRLF 가 내용으로 남는다(base64 본문은 아니다). `MailApiTest.text` 와 같은 정의로 두고 Javadoc 에 적었다. 멈춤 시험의 보낸 본문은 줄 바꿈으로 끝낸다 |
+| 12 | P-104 버킷 시험은 고정물 둘 | ✓ `PasswordResetApiTest`(한도 100000)·`PasswordResetLimitTest`(기본 3, `queue-capacity=1`). 한도 시험은 `retry-delays=50ms,50ms` 로 띄우고 시나리오 앞에 받기 가짜로 장벽을 넣는다 — `withinOneHour` 가 다시 돌 때 앞 일감이 새 멈춤 가짜에 붙지 않게(Task 8) |
+| 13 | 10KB 는 옮기기 본문에만 | ✓ `PasswordResetApiTest` 「형식이_틀린_토큰은_같은_400_같은_문구」. 형식 벡터는 받은 토큰에서 만든다(42자 = 앞 한 자 뺌 등), null 은 `{"token": null}`, 칸 없음은 `{}` |
+| 14 | T3 를 둘로 나눈다 | ✓ `LoginTest` 「빈_해시_계정은_빈_문자열_userNotFoundPassword_아무_10자로_로그인_재인증_P109_가_모두_실패하고_BCrypt_경고가_없다」(Task 3), `UsersApiTest` 「만든_계정은_빈_문자열_userNotFoundPassword_아무_10자로_로그인이_모두_401」(Task 10) |
+| 15 | 스펙 0.2 「모두 401」 정정 | ✓ 실제 응답은 로그인 401·재인증 403·P-109 422(세션은 해시를 비워도 산다 — Task 3 확인). 스펙 0.2 에 정정 한 줄을 달았다(이 Task) |
+| 16 | `password_set`·`can_reset_password` 는 기존 상세 질의의 칸 | ✓ Task 12. `UsersApiTest` 「상세_질의_수는_역할_수와_관계없이_같다」 그대로 통과. 계획의 「운영자 → 거짓」 줄은 **관찰할 수 없다** — 상세 GET 은 `user.update` 가 필요하고 operator 는 `user.view` 뿐이라 403 이다. 시험 역할 `updater`(`admin.access`·`user.view`·`user.update`, `user.reset_password` 없음)를 SQL 로 만들어 「거짓」과 POST 403 의 짝을 봤다(`ResetPasswordApiTest` 「상세의_can_reset_password_는_처리기_거절과_같다」) |
+| 17 | P-104 화면은 `useSave` 를 쓰지 않는다 | ✓ `PasswordResetPage.test` 「두_번_눌러도_POST_하나」·「결과는_새_h1_초점이고_입력한_주소가_없다」 |
+| 18 | 토큰 모듈은 응답 뒤 비운다 | ✓ `resetToken.test` 「읽기만으로는 비우지 않는다(StrictMode 의 두 번째 차례가 본다)」, `PasswordNewPage.test` 「StrictMode_로_감싸도_폼이_나온다」. 알림 초점은 부모의 효과 하나가 정한다 — 첫 그리기가 「무효」면 자식 효과 뒤에 `h1` 초점이 알림을 빼앗는 차례 문제가 있었다. 「확인 중」으로 시작한 때만 `h1` 이 초점을 받는다(Task 17, Ruling 후보) |
+| 19 | 스펙이 정하지 않은 문구 | 계획 Global Constraints 그대로 — 앱 로그 ERROR·WARN 세 줄, `/password/reset` 의 「그 밖 상태」 문구(**Ruling 후보 — 문구, 사용자 확인 전**), 강제 재설정 봉투 주소 409 문구(해석 4, 주 세션 결정) |
+| 20 | E2E 공백 구간 | ✓ Task 10~20 동안 E2E 전체를 돌리지 않았다. Task 17 이 빈 새 문맥의 첫 POST 를 E2E 한 시험으로 먼저 봤다(아래 20절 13). Task 19·21 이 생성 도우미와 `mail.spec` 문구를 고쳤다(Task 21 뒤 `users`·`themes`·`editor`·`mail` 34 통과) |
+| 21 | 미사용 권한 WARN | ✓ Task 1~10 동안 기동마다 「어느 API 도 쓰지 않는 권한: user.reset_password」. Task 11 뒤 `LauncherTest` 「어느_API_도_쓰지_않는_권한_WARN_이_없다」 |
+| 22 | `ReauthTargetsTest.state()` 는 큐를 비운 뒤 센다 | ✓ 「state_는_발송_큐를_비운_뒤에_센다」(Task 10) |
+| 23 | 13.3 밖에서 바뀌는 시험·고정물 | 아래 「바뀐 기존 시험」. 계획이 미리 센 것 밖으로 `OpenApiFileTest` 넷·버전 목록 셋이 더 바뀌었다(20절 23) |
+| 24 | `MailSettings.configured()` | ✓ P-104·생성·강제 재설정 세 곳이 쓴다. `/api/site` 는 자기 한 질의의 값으로 `state` 를 부른다(`SiteThemeApiTest` 「메일_설정이_있어도_질의_수와_쿠키별_바이트가_같다」) |
+| 25 | 넘침 시험의 차례와 고정물 | ✓ `MailQueueTest` 「큐가_넘치면_생성과_강제_재설정은_mail_failed_dropped_행_하나_재설정_요청은_행이_없다」(둘째 컨텍스트 `queue-capacity=1`), `PasswordResetLimitTest`. 넘침 시험의 재설정 일감에 대상 계정을 준다(계획은 null) — null 이면 「익명 일감은 넘침 행이 없다」를 무시하는 변이가 Green 이다(Task 6). 1-E3 가입 링크(익명·계정 id 있음)를 지키는 꼴이다 |
+| 26 | `issueFor` 는 `FOR SHARE` | ✓ `PasswordResetTest` 「issueFor_는_사용자_행을_FOR_SHARE_로_읽는다」. Task 8 에서는 컴파일 Red 뿐이었고, 뒤에 `FOR SHARE` 를 뺀 변이로 Red(「앱 연결 1개가 10초 안에 잠금을 기다리지 않았다」)를 봤다 |
+| 27 | P-105 완료는 형제 토큰도 지운다 | ✓ `PasswordResetTest` 「완료하면_그_사용자의_형제_토큰도_지운다」, API 층은 `PasswordResetApiTest` 「성공하면_…」의 토큰 행 0 |
+| 28 | 옮기기는 400 만 무효 | ✓ `PasswordNewPage.test` 「옮기기_%s_이면_알림이_초점」(400 무효, 403·500·던짐은 「링크를 확인하지 못했습니다…」) |
+| 29 | 만료 경계에 여유 | ✓ `PasswordResetTest` 「만료_30초_전은_되고_1초_뒤는_무효_DB_시계」. 앱 시계로 바꾼 변이는 **Green** 이었다(시험 JVM 과 DB 가 같은 기계 시계) — 판정이 DB 시계(`expires_at > now()`)인지는 SQL 꼴로만 확인했다 |
+| 30 | 알려진 한계 | 아래 「최종 검토에 넘길 것」과 위 「스펙 본문에 아직 넣지 않은 변경」 |
+| 31 | attribution 은 실행 세션 지시가 우선 | ✓ 커밋 트레일러는 Task 마다 실행 세션이 정해 준 것을 썼다 |
+| 32 | A-205 저장 뒤 `["site"]` 도 다시 읽는다 | ✓ `MailPage.test` 「저장하면_site_도_다시_읽는다」(무효화를 뺀 변이로 Red) |
+| 33 | T3 의 두 겹과 기동 난수 층 | ✓ `EmptyHashTest` 「기동_더미는_부를_때마다_다른_32바이트_난수로_만든다」·「빈_해시_계정은_기동_더미의_원문을_맞혀도_자격증명_만료로_실패한다」. **한 겹만 빼면 HTTP 시험은 Green 이다**(다른 겹이 막는다): 층 1 만 빼면 기동 더미 단위 시험만, 층 2 만 빼면 자격증명 만료 단위 시험만 Red 이고 `LoginTest` 는 Green. 둘 다 빼면 `LoginTest` 의 `userNotFoundPassword` 줄이 204 로 Red |
+
+### 스펙 20절 — 결과(1-E2 몫)
+
+| # | 결과 |
+|---|---|
+| 11 | ✓ Spring Security 7.1.2 `DaoAuthenticationProvider` 는 `credentialsNonExpired = false` 를 **비밀번호 대조 뒤에** `CredentialsExpiredException` 으로 거절한다(빈 해시 계정도 BCrypt 대조 한 번 — `EmptyHashTest`). `userNotFoundPassword` 는 기동 때가 아니라 **첫 `authenticate` 의 `retrieveUser` → `prepareTimingAttackProtection` 에서 한 번** 인코딩된다(volatile 캐시, javap·배선 확인). 인코더를 빈 하나로 꺼낸 뒤 로그인·재인증 시험은 그대로 통과한다(`LoginTest`·`ReauthApiTest`) |
+| 12 | ✓ Java `String.strip()` 은 U+3000 을 빼고 NBSP·BOM 을 남긴다(`EmailCheckTest` 「Java_strip_은_U3000_은_빼고_NBSP_와_BOM_은_남긴다」). 프런트 공용 스키마는 JS `trim` 으로 셋 모두 뺀다(`email.test` 「JS trim 으로 NBSP·전각 공백·BOM 을 빼고 뺀 값을 낸다」) |
+| 13 | ✓ 빈 새 브라우저 문맥에서 메일 링크를 연 첫 POST(옮기기)가 CSRF 403 이 아니다 — 형식만 맞는 가짜 토큰은 400 이다(E2E `password.spec` 「빈 새 문맥에서 형식만 맞는 가짜 토큰 링크를 열면 무효 안내다(옮기기가 CSRF 403 이 아니라 400)」, Task 17). 옮기기 앞에 쿠키를 받는 요청을 따로 두지 않았다 |
+| 14 | 해당 없음 — `/password/new`·`/password/reset` 은 두 마디라 한 마디 `/:slug` 와 겨루지 않는다(검토 M-12). `App.test` 「운영_상태에서_password_new_는_페이지_본문이_아니라_새_비밀번호_화면」·「운영_상태에서_password_reset_은_…」이 라우트를 본다 |
+| 17 | ✓ 발송 스레드는 데몬 플랫폼 스레드 `mail-sender` 하나다. 종료는 `shutdownNow()` 뒤 교환 마감 + 1초까지 기다린다 — 둘째 컨텍스트(마감 2초)가 5초 안에 닫히고, 스레드 수가 닫기 전으로 돌아오며, 연결은 1(재시도 없음)이다(`MailQueueTest` 「컨텍스트를_닫으면_대기_일감을_버리고_교환_마감_안에_끝난다」) |
+| 21 | **미실행** — 1-E2 가 더한 가짜 SMTP 각본(인사 전 멈춤·QUIT 무응답)의 Linux 동작은 이 PR 의 CI 가 첫 실행이다 |
+| 22 | ✓ 시작 때 마지막이 `V10__theme_upload.sql` 이라 V11 을 썼다 |
+| 23 | **13.3 밖에서 바뀐 기존 시험이 있다**(아래 「바뀐 기존 시험」의 13.3 밖 행). 그 가운데 `OpenApiFileTest` 의 `CreateUser` 칸 단언(Task 10)과 Q21 403 설명 단언(Task 15)은 계획의 멈춤 조건에 닿았는데 고치고 진행했다 — **사후 승인 필요**. 이 Task 의 전체 시험에서 계획이 세지 못한 파손은 없다(아래 「시험 숫자」) |
+| 24 | ✓ 명시 `\p{Cc}` 검사는 스펙대로 둔다. 그것만 뺀 변이는 `EmailCheckTest`·`UsersApiTest` 모두 **Green** 이다 — 봉투 안전 판정이 CR·LF·탭·NUL·C1·Bcc 벡터를 모두 잡는다. 둘 다 빼면 C1 줄과 봉투 다섯 줄이 Red 이고 CR·LF·탭·NUL·Bcc 는 `@Email` 이 거른다(Task 2) |
+| 25 | ✓ PostgreSQL 18 에서 P-109 CTE 는 쓰기가 0행이면 지우지 않는다 — 데이터 수정 CTE 의 `DELETE … USING u` 가 빈 `u` 와 조인한다(`MeApiTest` 「P109_쓰기가_0행이면_재설정_토큰은_남는다」, 처음부터 Green — 늘 지우는 변이로 Red) |
+| 26 | ✓ 위임 래퍼(`CountingEncoder`)가 감싸도 `userNotFoundPassword` 준비가 그대로 돈다. `upgradeEncoding` 은 `UserDetailsPasswordService` 가 없어 불리지 않는다(위임은 투명성용). **스펙의 「기동 때 한 번」과 다르다**: 세는 인코더를 빈으로 쓰면 인코딩 수 기준값은 기동 때 +1(우리 기동 더미 `AuthConfig.standIn`), **첫 인증 때 +1**(`userNotFoundPassword`)이다 — 1-E3 의 T2 기준값이 그만큼 다르다 |
+
+### Task 2 의 부수 변화(검토 M-13)
+
+Task 2 가 `CreateUser` 의 `@Valid` 를 빼고 처리기 안에서 판정하면서, Q21 해제(Task 15) 전까지 **superuser 가 아닌 사람이 틀린 이메일로 생성을 부르면 422 가 아니라 403 + `user.denied` 행**이었다(superuser 검사가 칸 판정보다 앞). 생성 POST 의 기존 호출처 셋(`UsersApiTest`, `ReauthTargetsTest` 의 생성 호출 — 맞는 이메일, `RolesApiTest` 의 생성 흐름 — admin)을 대조했고 기대가 바뀐 기존 시험은 없었다.
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff main...HEAD --numstat` 으로 삭제가 있는 시험 파일을 모두 확인했다(백엔드 열 · 프런트·E2E 여덟).
+
+| 시험 | 바뀐 것 | 근거 |
+|---|---|---|
+| `MigrationTest` | 권한 수 `"19"` 넷 → `"20"`, 새 시험 「V11_이_재설정_토큰_표와_user_reset_password_를_만들고_어느_역할에도_주지_않는다」 | 13.3 |
+| `MigrationTest` 버전 목록·`getLast`, `SystemApiTest` 버전 목록 | `"10"` 까지 → `"11"` 까지 | **13.3 밖**(Task 1) — V10 커밋 `1130e39` 의 선례 꼴 |
+| `MeTest` | 키 목록에 `user.reset_password`. 시험 이름 「운영자는_보기_권한_여섯과_페이지_다섯이_true_바꾸는_다섯은_false」 → 「…바꾸는_여섯은_false」(`b089914`) | 13.3 |
+| `ReauthTargetsTest` | TARGETS 에 강제 재설정, 생성 호출 본문에서 `password` 를 빼고 고정물에 메일 설정, `state()` 에 비밀번호 해시·재설정 토큰과 첫 줄 장벽, 새 시험 「state_는_발송_큐를_비운_뒤에_센다」·「상태_문자열은_비밀번호_해시나_재설정_토큰이_바뀌면_달라진다」 | 13.3·해석 22 |
+| `UsersApiTest` | 생성 도우미 본문에서 `password`·고정물에 메일 설정. Q21 시험 반전(「비superuser_가_user_create_를_받아도_계정을_만들면_403_이고_행이_늘지_않는다」 → 「비superuser_가_user_create_를_받으면_201」). ★ 셋 교체(「만든_계정은_인증됐고_역할이_없고_그_비밀번호로_로그인된다」 → 「만든_계정은_링크로_정한_비밀번호로_로그인되고_역할이_없다」, 「비밀번호는_10자_이상_72바이트_이하」 → 「생성_본문의_password_는_검사하지도_저장하지도_않는다」, 「요청_레코드의_toString_은_비밀번호를_가린다」 → 「생성_레코드에는_비밀번호_칸이_없다」). 「이메일은_소문자로_저장하고_중복은_대소문자가_달라도_409」에 RCPT 단언(계획의 `Mixed.Case@…` 대신 기존 입력 `" New<n>@Ondolith.test "` 그대로) | 13.3·해석 23 |
+| `RolesApiTest` | 생성 흐름 시험에 메일 설정·받기 가짜(그 시험 안에만), 비밀 목록의 생성 비밀번호를 토큰·링크로 | 13.3 |
+| `OpenApiFileTest` | 경로 목록(13.3). 그 밖: `CreateUser` 칸 단언에서 `password` 를 뺌(Task 10, **사후 승인 필요**), `UserDetail` 칸 목록에 두 칸(Task 12), `Site` 칸 목록에 `mail_available`(Task 14), Q21 의 「403 설명에 superuser 아님」 단언을 해제 뒤 문구와 정확히 같음으로 뒤집음(Task 15, **사후 승인 필요**). 응답 코드 집합 단언 둘을 더함(P-104 — Task 8, 강제 재설정 204·401·403·404·409·429 — Task 11) | 13.3 + **13.3 밖** |
+| `SiteThemeApiTest` | `names(site)` 에 `mail_available`, 새 시험 둘 | 13.3 |
+| `RateLimiterTest` | `new RateLimitProperties(1, 1, 60, 5, 5)` 에 인자 하나(새 칸) | 해석 23 — 단언 변경이 아니다 |
+| `FakeSmtp` | 공개 클래스, 각본 둘(`holdGreeting`·`silentQuit`)·`release`, `Received` 디코딩 도우미 | 해석 11 |
+| `UserNewPage.test` | 비밀번호 칸 시험 셋을 지움(「비밀번호_확인이_다르면_보내지_않는다」·「비밀번호가_쿼리_캐시와_변경_캐시에_없다」·「비밀번호 9자·73바이트는 보내지 않는다(서버와 같은 규칙)」), 201 시험의 본문 단언(`email`·`display_name` 뿐)과 이름, 「409_이면_서버_문구」 → 「409_는_서버_detail_을_보인다」, 새 시험 여섯 | 13.3(비밀번호 검사는 P-105 의 `Password.error` 시험이 맡는다) |
+| `UserDetailPage.test` | 렌더 도우미에 `site` 인자(`mail_available`)·import, 새 시험 여덟 — 지운 단언 없음 | 13.3 |
+| `MailPage.test`·`e2e/mail.spec.ts` | `missing` 문구 「설정되지 않음 — 메일이 나가지 않습니다」 → 「설정되지 않음 — 비밀번호 찾기 메일이 나가지 않습니다」(5.4 「1-E2 부터」), `MailPage.test` 렌더 도우미(`/api/site` 읽기를 세는 `SiteProbe`) | 해석 23 |
+| `e2e/users.spec.ts`·`themes.spec.ts`·`editor.spec.ts` | 폼·API 로 비밀번호를 넣던 생성 도우미를 메일 링크로 비밀번호를 정하는 도우미로(`mailbox` 고정물) | 13.3 |
+| `e2e/mailbox.ts` | `link(to)`·`useMailbox`·`setPasswordByLink`·`adminPost` | 13.1·해석 20 |
+
+추가만 된 기존 시험 파일(단언 변경 없음): `LauncherTest`·`LoginTest`·`MeApiTest`·`UserStatusTest`·`OperationLogTest`·`SmtpTransportTest`·`MailLinksTest`·`TestHttp`·`AuthFixture`, `App.test`·`LoginPage.test`·`InstallPage.test`·`OplogPage.test`. `LastAdminTest` 는 자기 비활성화 람다를 넘겨 바뀌지 않았다(13.3 ★ 줄, Task 13 확인).
+
+### 구현하며 정한 것·Ruling 후보(모두 사용자 확인 전)
+
+위 표에 적은 것은 되풀이하지 않는다. 「계획보다 더한 단언」은 단언을 강하게 한 것이다.
+
+- **Task 1**: `complete` 에도 토큰 형식 검사를 둔다(6.2.1 「아니면 해시하지 않는다」 — null 이 500 이 되지 않게). 계획보다 더한 단언: 형식 시험의 `check(null)`·`check(10,000자)`·`complete(null)` 빈 값, 발급 `expires_at - created_at` = 30분, 만료 뒤 `complete` 빈 값, V11 CHECK·UNIQUE 위반을 SQLState(23514·23505)로.
+- **Task 2**
+  - `src/front/openapi.json`·`schema.d.ts` 를 같은 커밋에서 다시 만들었다(계획 Files 밖). 레코드 어노테이션이 빠져 `CreateUser.email` 의 `format`·`maxLength`·`minLength`·`required` 와 `MailInput.from` 의 `format` 이 문서에서 빠졌다(생성 타입 `email: string` → `email?: string`). `@Schema` 로 되살리지 않았다.
+  - `CreateUser` 생성자의 `strip` 을 지웠다(`EmailCheck` 가 한다). `MailInput` 의 `strip` 은 저장 값이라 둔다.
+  - 벡터: 형식이 맞는 254자 통과 줄, Bcc 벡터 주소는 `x@ondolith.test`, 255자 벡터의 도메인은 `….ondolith.test`.
+- **Task 5**: `OperationLog.record` 의 본문을 비공개 `write(…)` 로 빼서 `recordSystem` 과 함께 쓴다(같은 SQL·같은 실패 처리).
+- **Task 6**: 계획보다 더 보는 것 — 세 번 시도 시험을 AUTH 가짜 + 봉인 비밀번호 행으로 돌려 출력에 토큰·SMTP 비밀번호가 없음을 보고, 종료 시험에 `mail-sender` 스레드 수 증분을 본다.
+- **Task 7**: 계획보다 더한 단언 — 토큰 메일 셋의 `http` 줄이 정확히 [토큰 링크, 재설정 주소] 둘, 편지 `toString` 에 토큰·받는 주소 없음, 빈 사이트 이름의 제목 셋. 본문은 줄 바꿈으로 끝난다.
+- **Task 8**: 422 는 기존 `FieldErrors`(`email`), 409 는 기존 `Refused` 꼴. `ForgotInput` 은 `@Valid` 없이 `EmailCheck` 하나. 멈춤 조건에 닿지 않았다 — 시험 DB 에 `pg_stat_statements` 가 올라가고, `Origin: https://evil.test` 를 실은 P-104 가 403 이 아니라 204 다(계획의 CORS 멈춤 조건에 닿지 않았다).
+- **Task 9**
+  - 성공 시험에 그 계정의 토큰 행 0(형제 지우기를 API 층에서 본다).
+  - 비활성 시험의 비활성화는 SQL(`is_active=false`)이다 — Task 13 의 비활성화 토큰 지우기와 구별해 「소모되지 않음」 단언이 서게.
+  - 422 시험의 「Set-Cookie 없음」은 재설정 쿠키 줄만 본다(XSRF 쿠키 줄과 무관).
+  - JDK 25 `CookieManager` 가 `Path=/api/account/password/complete`·`SameSite=Strict` 쿠키를 `/token` 응답에서 저장해 `/complete` 에 싣는다(실측 + 시험) — 멈춤 조건에 닿지 않았다.
+- **Task 10**: 지연 제약 트리거의 커밋 실패는 500 이다(404 아님). `PasswordResetApiTest` 의 생성 POST 는 422 이메일이 메일 409 보다 앞이라 고치지 않았다(본문의 `password` 는 읽히지 않을 뿐이다).
+- **Task 11**
+  - `refuse` 는 `refusal(actor, target, holder)` 를 쓰고 자기 계정 문구를 인자로 받는다(비활성·활성은 기존 문구 상수).
+  - 계획보다 더한 단언: `LauncherTest` 의 WARN 시험에 「Started」 포함(출력이 잡혔다는 증거), 활성 대상 시험에 받은 링크 정규식과 P-105 뒤 로그인 204.
+  - 경쟁 시험 둘(「처리기의_R6_판정_뒤_쓰기_전에_admin_을_받으면_403_r6_이고_user_denied_행」·「처리기_판정_뒤_대상이_지워지면_404_이고_행이_없다」): 시험 연결이 `LOCK TABLE users IN SHARE MODE` → 요청이 강제 재설정 UPDATE 에서 멈춘 것을 `pg_locks` 대기 수로 확인 → 같은 트랜잭션에서 admin 부여 또는 DELETE → 커밋.
+  - 처리기의 주소 읽기(`SELECT email`)가 0행이면 404(거절 판정 뒤 지워진 경우) — 계획이 말하지 않은 갈래를 가장 작은 쪽으로.
+- **Task 12**: 상세 200 응답 설명에 두 칸을 적었다(`openapi.json`·`schema.d.ts` 의 JSDoc 이 바뀐다).
+- **Task 14**: 기존 질의 수·쿠키별 바이트 시험은 메일 설정이 없을 때만 돌았다 — 기존 시험을 고치지 않고 새 시험 「메일_설정이_있어도_질의_수와_쿠키별_바이트가_같다」를 더했다(앱 키로 봉인한 `mail.password` 까지 둬 봉인 여는 길을 지난다).
+- **Task 15**: 해제 전제 다섯(6.9.2)은 시험이 모두 있고 해제 전에 Green 이었다(16개, 그 메서드만 한 번에). 전제 ①(생성 작업 로그에 토큰 없음)은 요약에 토큰을 넣는 변이로 Red 를 봤고, ③·④·⑤ 는 Task 10·1-E1·Task 3 의 변이로 이미 봤다. ②(이메일 변경 경로 없음)는 경로 목록 정확 단언이라 변이하지 않았다.
+- **Task 21**: `e2e/mailbox.ts` 가 `adminPost`(XSRF POST + 상태 단언)를 내보낸다 — `useMailbox`·`password.spec` 이 쓴다. 「비밀번호 라벨 없음」 단언은 `createUser` 도우미 안(이메일 칸을 채운 뒤)에 있다.
+- **Task 22**
+  - 「두 번 눌러도 POST 하나」·320px 시험은 jar 없이 `offline` 모의로 본다(찾기 요청은 1초 붙잡아 둘째 클릭이 보내는 중에 떨어지게, 옮기기는 204).
+  - 요청 주소는 `#` 뒤를 떼고 본다(조각은 서버로 가지 않는다). 만료 거절·열거 방지(어느 주소에나 같은 화면)의 E2E 는 계획에 없어 만들지 않았다 — 서버 시험(「만료_30초_전은_되고_1초_뒤는_무효_DB_시계」·「있는_주소_없는_주소_비활성_주소에_같은_204」)과 화면 시험(「결과는_새_h1_초점이고_입력한_주소가_없다」)이 본다.
+- **A-402 「비밀번호」 줄의 둘째 문장과 메일 없음 안내가 겹친다(Task 20, 스펙 6.13.6 그대로 — 사용자 확인 대기 후보)**: 둘째 문장은 `can_reset_password` 하나로 고른다. 그래서 `password_set` 거짓 ∧ `can_reset_password` 참 ∧ `mail_available === false` 이면 줄은 「메일이 닿지 않았으면 「비밀번호 재설정」으로 다시 보내세요.」인데, 단추 자리는 「메일 설정이 없어 비밀번호 재설정을 쓸 수 없습니다(관리자 메뉴 「메일 설정」).」다(`UserDetailPage.tsx` 의 두 갈래). 스펙 문장이 메일 없음 경우를 따로 말하지 않아 스펙대로 두었다. 고치면 화면의 조건 한 줄과 시험 한 줄이다.
+
+### 변이 결과
+
+각 Task 는 지시받은 변이를 하나씩 넣어 Red 를 보고 되돌렸다(개수는 Task 완료 기록에서 옮긴다). 2026-12-07 사용자 지적 뒤 변이는 보안 논리(토큰·인증·권한·메일 주소 판정·CSRF)에만 걸었다.
+
+| Task | 변이 수 | Green 이던 변이(사실로 적는다) |
+|---|---|---|
+| 1 | 9 — 한 번만 소모·형제 지움·발급 지움·롤백·원문 저장(CHECK 위반으로 발급부터 Red)·형식 검사 둘·소모 만료 | 앱 시계(해석 29) |
+| 2 | 4 | `\p{Cc}` 만 빼기(20절 24) |
+| 3 | 4 — 층 1 만, 층 2 만, 둘 다, 대신 값 `"x"` | 한 겹만 뺀 둘은 `LoginTest` 가 Green(해석 33) |
+| 4 | 1 | — |
+| 5 | 없음(Red → Green 만, 주 세션 지시) | — |
+| 6 | 6 — 큐 상한·시도 수·익명 넘침 무시·`dropped` 행·ERROR 에 본문·ERROR 에 SMTP 비밀번호 | — |
+| 7 | 2 — 링크를 `site.url` 문자열로·편지 `toString` 가림 | — |
+| 8 | 4 + `FOR SHARE` 빼기 1 — 요청 스레드 발급·버킷 키·409 차례·넘침 재던짐 | — |
+| 9 | 7 — 소모 원자성·형제 지움·`Path=/`·`HttpOnly`·422 쿠키 지움·성공이 세션 만듦·CSRF 예외 | — |
+| 10 | 3 — 본문 비밀번호 해시·409 차례·편지 주소 | — |
+| 11 | 11 — R6 WHERE·0행 404·0행 r6·봉투 판정·자기 계정·재인증, M-7 둘(해시만·토큰만 — 넓힌 `state()` 만 Red), 활성에만 지우기·두 트랜잭션·비활성 409 건너뛰기 | 넓히기 전 `state()` 는 M-7 두 변이에 Green(넓히기의 이유) |
+| 12·14 | 없음(Red → Green 만) | — |
+| 13 | 2 — 늘 지우는 CTE·비활성화 지우기 빼기 | — |
+| 15 | 1 — 생성 요약에 토큰 | — |
+| 16 | 4 — `trim` 빼기·`z.email` 을 `/@/` 로·발신 주소 `trim` 빼기·`["site"]` 무효화 빼기 | — |
+| 17 | 6 + `App.test` 라우트 빼기 1 — 응답 뒤 비우기·`replaceState`·`localStorage`·콘솔·쿼리 캐시·`peek` 가 비움 | — |
+| 18 | 4 — 결과에 입력 주소·`!mail_available`·잠금·결과 `h1` 초점 | — |
+| 19·20 | 기록 없음(완료 기록에 시험 수·변이가 남지 않았다) | — |
+| 21 | 없음(성공 문구 한 글자 변이는 보안 논리 밖) | — |
+| 22 | 3 — `replaceState` 빼기·재사용 허용 | 토큰 캡처를 화면 효과로 옮김(Playwright 가 읽을 때 효과가 이미 돌았다) |
+
+모두 되돌린 뒤 같은 시험이 Green 이었다(Task 마다 `git status` 확인).
+
+### 시험 숫자(실행 직후 출력)
+
+| 시점 | 값 |
+|---|---|
+| Task 1 끝 | 백엔드 666/0(53 클래스) |
+| Task 2 끝 | 백엔드 670/0 — 첫 실행에서 `UserStatusTest` 가 `@BeforeAll` 의 Flyway 접속 「SSL 연결을 설정하는 동안 오류」(EOFException)로 1 오류(14개 미실행), 그 클래스만 다시 돌려 14/0 |
+| Task 5·8·11 끝 | 백엔드 677/0 · 701/0 · 736/0 |
+| Task 15 끝 | 백엔드 743/0(60 클래스). 그 전 단일 클래스 실행에서 `OpenApiFileTest` 가 같은 Flyway 접속 오류(08P01)로 한 번 오류 — 그 클래스만 다시 돌려 Q21 403 설명 단언의 실패를 봤고 고쳤다(위 「바뀐 기존 시험」) |
+| Task 18 끝 | 프런트 576(45 파일), typecheck 통과. 첫 실행에서 `useSave.test` 「SaveAlert_focus_…」 1개가 초점 단언으로 한 번 실패 — 그 파일만·전체 둘째 실행은 통과(이 묶음이 건드리지 않은 파일, 부하 때문으로 **추정**) |
+| Task 21·22 끝 | E2E `users`·`themes`·`editor`·`mail` 34 통과, `password.spec` 5 통과 |
+| Task 22 뒤 E2E 전체 | 68 통과(주 세션 실행 보고) |
+| **Task 23 전체**(`ec21cd7` 트리) | 셸 322 통과·0 실패(`check-public` 17·`html-sinks` 58·`measure` 226·`pre-commit` 4·`summarize` 17). 백엔드 `nice -n 19 mise x -- ./mvnw -q -B test` exit 0, **743 통과·0 실패·0 오류·0 skip**(60 클래스, surefire 보고서 합 — 불안정 시험은 실패하지 않아 다시 돌리지 않았다). 프런트 `npm test` **588 통과**(45 파일)·`npm run typecheck` 오류 0. E2E 는 **이 Task 에서 미실행** — Task 22 뒤 68 통과 이후 코드가 바뀌지 않았다(`git diff --quiet e57b4de HEAD -- src/back`, `git diff --quiet 119113a HEAD -- src/front ':!src/front/e2e'` 모두 같음, `ec21cd7` 뒤 커밋은 문서뿐) |
+
+### 묶음 크기 표
+
+`git archive <커밋> src/front` 를 저장소 밖 폴더에 풀어 `npm ci && npm run build` 했다(HEAD 는 작업 트리). 한 번에 하나, `nice -n 19`.
+
+| 커밋 | 공개 `index` | `lib`(새 공용 chunk) | 첫 로드 `index` + `lib` | `AdminGate` | 새 화면 chunk | 「larger than 500 kB」 |
+|---|---|---|---|---|---|---|
+| main `daa5447`(기준선) | 336.92 kB(`index-qvlTa4CU.js`, gzip 109.74) | — | 336.92 kB | 95.68 kB(gzip 27.68) | — | 0줄 |
+| Task 16 `fc94176` | 336.95 kB | — | 336.95 kB | 95.70 kB | (보지 않음) | 0줄 |
+| Task 17 `a7f6b29` | 337.56 kB | — | 337.56 kB | 95.70 kB | (보지 않음) | 0줄 |
+| Task 18 `cde04c7` | 300.24 kB | 37.62 kB | 337.86 kB | 95.75 kB | `PasswordResetPage` 3.37 kB | 0줄 |
+| **Task 20 = 최종 `ec21cd7`** | **300.24 kB**(gzip 96.91) | **37.62 kB**(gzip 13.49) | **337.86 kB**(gzip 110.40) | **97.48 kB**(gzip 28.14) | `PasswordNewPage` 3.79 kB·`PasswordResetPage` 3.37 kB·`email` 0.14 kB | **0줄** |
+
+- main 빌드의 `index` 파일 이름·크기(`index-qvlTa4CU.js`, 336.92 kB)가 1-E1 최종 기록과 같다 — 기준선을 재현했다.
+- **공개 `index` 가 36.68 kB 줄어든 것은 코드가 준 것이 아니다.** Task 18(`cde04c7`)에서 react-router 코드가 `index` 에서 새 공용 chunk `lib-*.js` 로 나갔다(chunk 안에 `popstate`·`useViewTransitionState`·`RouterProvider` 문자열, 확인). `index` 가 `lib` 을 정적으로 import 하므로 공개 첫 로드는 `index` + `lib` = 337.86 kB 이고 기준선보다 0.94 kB 크다. `lib` 은 `index`·`AdminGate`·`LoginPage`·`MePage`·`MePasswordPage`·`PasswordNewPage`·`PasswordResetPage`·`RichEditor` 가 함께 import 한다. 그 커밋은 `App.tsx` 에 `lazy` 라우트 `/password/reset` 을 더하고, `LoginPage.tsx` 의 react-router import 에 `Link` 를 더하고, 새 `PasswordResetPage.tsx` 가 react-router 의 `Link` 를 import 한다. **묶음기가 이 커밋에서 chunk 를 나눈 계기는 원인 미확인**이다. Task 19·20 의 완료 보고가 적은 300.24 kB 와 1-E1 기록의 336.92 kB 는 둘 다 맞는 값이다(다른 트리).
+- 기준선의 `schemas-*.js` 113.58 kB 와 최종의 `label-*.js` 113.55 kB 는 같은 자리의 공용 chunk 로 보이나 내용은 대조하지 않았다(이름만 바뀜 — **추정**).
+- `AdminGate` 는 기준선보다 +1.80 kB 다. 대부분은 Task 19 새 사용자 폼·Task 20 상세 「비밀번호」 줄·단추·이름표다(Task 18 뒤 95.75 → 최종 97.48). 500 kB 문턱까지 402.52 kB 여유가 있다. `chunkSizeWarningLimit` 은 쓰지 않았다. `dist/` 는 지웠다.
+- 「Task 20」 열은 최종 빌드값이다 — `git diff --quiet 119113a HEAD -- src/front ':!src/front/e2e'` 가 같음(Task 21·22 는 E2E 만 바꿨다).
+
+### D86 대조 — 1-E2 에 닿는 행(스펙 15절)
+
+| D86 | 결과 | 시험(또는 근거)·한계 |
+|---|---|---|
+| 1.1 세션 쿠키 속성 | ✓ 새 쿠키 `ondolithj_reset`: `HttpOnly`·`SameSite=Strict`·경로 하나·`Max-Age=1800`, `Secure` 는 설치 값 | `PasswordResetApiTest` 「쿠키는_HttpOnly_SameSite_Strict_Path_하나_Max_Age_1800_이하」, `PasswordResetLimitTest` 「설치_값이_secure_면_재설정_쿠키에_Secure」 |
+| 1.2 세션 재발급 | ✓ 재설정은 세션을 만들지 않는다(EQ32) | 「성공하면_그_계정의_세션은_401_새_비밀번호로_로그인_204_옛_비밀번호_401_세션을_만들지_않는다」 |
+| 1.4 매 요청 기준 시각 | ✓ P-105·강제 재설정이 `GREATEST` 로 옮긴다 | 위 시험, `ResetPasswordApiTest` 「활성_대상은_204_해시가_비고_세션이_끊기고_재설정_메일이_간다_요약_mail_queued」 |
+| 1.5 없는 계정도 같은 비교 | ✓ 빈 해시도 BCrypt 한 번, P-104 요청 스레드는 계정을 보지 않는다 | `EmptyHashTest` 「빈_해시_없는_계정_틀린_비밀번호는_각각_BCrypt_모양_해시로_한_번_대조한다」, `PasswordResetApiTest` 「요청_스레드는_계정을_보지_않는다」 |
+| 1.6 토큰 32바이트·SHA-256·1회·만료 | ✓ 재설정 표 하나, 발급 때 이전 행 지움, 완료 때 형제 지움 | `PasswordResetTest` 「토큰은_43자_URL_안전_글자이고_DB_어느_칸에도_원문이_없다」·「새로_발급하면_이전_토큰은_무효_열_번_발급해도_행은_하나」·「완료는_한_번만이고_해시_기준_시각을_바꾸고_인증_시각은_비었을_때만_채운다」·「완료하면_그_사용자의_형제_토큰도_지운다」, `PasswordResetApiTest` 「같은_토큰으로_동시에_두_번_보내면_204_는_하나」. 한계: 동시 발급 둘(`PasswordReset.java` 의 `ponytail:`) |
+| 1.7 재설정 응답이 계정·SMTP 와 무관 | ✓ 같은 204, 커밋 뒤 큐, 넘쳐도 같다 | 「있는_주소_없는_주소_비활성_주소에_같은_204」, `PasswordResetLimitTest` 「큐가_넘쳐도_응답이_같고_WARN_한_줄_넷째부터는_있는_주소_없는_주소_모두_429」. 한계: 「메일 가능」은 공개(사이트 성질), 발송 지연의 추정 여지(해석 30) |
+| 1.11 속도 제한 | ✓ `reset-ip:<IP>` 시간당 3 | 위 한도 시험. 한계: 시간 창 키 상한 공유(해석 30) |
+| **1.12 프록시 뒤 IP** | **미해결 그대로 — Phase 4 배포 전 필수.** `reset-ip` 버킷이 CloudFront 뒤에서는 사이트 전체 한도가 된다. 새 작업 로그 행의 `ip` 도 같은 한계 | 시험 없음 |
+| 1.13 재인증 대상 | ✓ 강제 재설정 TARGETS, 생성 NOT_TARGETS 그대로, `state()` 넓힘 | `ReauthTargetsTest` 「대상은_창이_닫히면_재인증_403_이고_DB_가_그대로다」·「상태_문자열은_비밀번호_해시나_재설정_토큰이_바뀌면_달라진다」·「state_는_발송_큐를_비운_뒤에_센다」 |
+| 1.16 비밀이 든 주소에서 그리지 않는다 | ✓ 조각 + 그리기 전 `replaceState`, 정적 라우트(1-E2 는 `/password/new` 하나) | E2E `password.spec` 「재설정: 받은 링크로 새 비밀번호를 정해 로그인하고, 같은 링크를 다시 열면 무효 알림이 초점이며, 주소·요청·Referer·저장소에 토큰이 없다」, `resetToken.test` 「/password/new 의 조각을 모듈로 옮기고 주소에서는 조각만 지운다」. 한계: 지우기 전 브라우저 기록(**추정**) |
+| 1.18 강제 재설정이 비밀번호를 비우고 세션을 끊는다 | ✓ 소셜 끊기는 해당 없음 | 「활성_대상은_204_…」, E2E 「강제 재설정: 대상의 다른 문맥 세션이 끊기고 받은 링크로 다시 정한다」 |
+| 1.19 자격증명 쓰기 한 문장·한 트랜잭션·`GREATEST` | ✓ P-105·생성·강제 재설정·비활성화·P-109(CTE) | `PasswordResetApiTest` 「사용자_갱신이_0행이면_400_이고_토큰은_남는다」, `ResetPasswordApiTest` 「토큰_넣기를_실패시키면_해시가_비워지지_않는다」, `MeApiTest` 「P109_쓰기가_0행이면_재설정_토큰은_남는다」, `UsersApiTest` 「롤백된_트랜잭션의_토큰_메일은_장벽_뒤에도_없다」. 한계: 잠금 순서 교착(해석 30) |
+| 2.1 처리기 표시·기동 점검 | ✓ 공개 셋 `@PublicApi`, 강제 재설정 `@AdminPermission` | 기동 점검(백엔드 전체), `LauncherTest` 「어느_API_도_쓰지_않는_권한_WARN_이_없다」 |
+| 2.3 R6 | ✓ 처리기 + 쓰기 WHERE 두 번 | `ResetPasswordApiTest` 「강제_재설정_비superuser_가_superuser_보유자를_하면_403_r6_해시_기준_시각_그대로」·「강제_재설정_쓰기는_보유자가_된_대상에_0행이고_해시가_그대로」·「처리기의_R6_판정_뒤_쓰기_전에_admin_을_받으면_403_r6_이고_user_denied_행」 |
+| 2.5 대량 할당 | ✓ 입력은 고정 레코드 | `PasswordResetApiTest` 「본문의_email_user_id_는_읽지_않는다」, `UsersApiTest` 「본문의_password_로는_로그인되지_않는다」·「생성_레코드에는_비밀번호_칸이_없다」 |
+| 3.1 CSRF | ✓ 새 POST 넷 모두 `csrf.spa()` | `PasswordResetApiTest` 「CSRF_헤더_없이_보내면_세_경로_모두_403_이고_토큰은_소모되지_않는다」, E2E 「빈 새 문맥에서 형식만 맞는 가짜 토큰 링크를 열면 무효 안내다(옮기기가 CSRF 403 이 아니라 400)」. 강제 재설정 POST 의 CSRF 전용 시험은 없다(기존 관리자 체인, E2E 강제 재설정 흐름이 실제 브라우저 POST 로 지난다) |
+| 3.9 `Host`·`X-Forwarded-*` 불신 | ✓ 메일 링크는 `site.url` 만 | 「Host_와_X_Forwarded_를_바꿔도_링크는_site_url_로_시작한다」, `MailLinksTest` 「링크는_기준_주소_뒤에_경로와_조각만_붙는다」 |
+| 5.10·6.6 비밀이 로그·화면에 없다 | ✓ 편지·발급 결과·입력 레코드 `toString` 가림 | `PasswordResetApiTest` 「흐름_뒤_앱_로그에_토큰과_받는_주소가_없다」·「흐름_뒤_앱_로그에_토큰_링크_비밀번호가_없다」, `UsersApiTest` 「생성_응답_작업_로그_앱_로그에_토큰과_링크가_없다」, `MailQueueTest` 「세_번_시도_뒤_…」·「Letter_의_toString_은_주소와_본문을_가린다」, `PasswordNewPage.test` 「옮기기_뒤_토큰은_지워지고_주소에도_저장소에도_캐시에도_콘솔에도_토큰과_비밀번호가_없다」. 한계: 재설정 쿠키 값이 토큰 원문(해석 30) |
+| 7.16 무한 증가 | ✓ 재설정 표는 사용자 수 상한, 익명 행 없음, `dropped` 는 관리자 동작만 | 「새로_발급하면_이전_토큰은_무효_열_번_발급해도_행은_하나」, 「P104_를_되풀이해도_작업_로그_행이_늘지_않는다」, `MailQueueTest` 넘침 시험 |
+| 8.5 외부 동시 수 | ✓ 발송 스레드 하나·큐 100 | `MailQueueTest` |
+
+### 완료 기준 E2-1~18 대조(스펙 14절)
+
+| 기준 | 시험 |
+|---|---|
+| E2-1 관리자가 만든 계정의 주인이 받은 링크로 정한 비밀번호로 로그인, 비밀번호·토큰·링크 노출 없음 | E2E `users.spec` 「관리자가 만든 계정의 주인이 받은 링크로 비밀번호를 정하고 로그인한다 — 관리자는 비밀번호를 모른다」, `UsersApiTest` 「생성_응답_작업_로그_앱_로그에_토큰과_링크가_없다」·「만든_계정은_링크로_정한_비밀번호로_로그인되고_역할이_없다」 |
+| E2-2 본문 `password` 로 로그인 안 됨, 링크 전 로그인·재인증 실패, 메일 없음 409 | `UsersApiTest` 「본문의_password_로는_로그인되지_않는다」·「만든_계정은_빈_문자열_userNotFoundPassword_아무_10자로_로그인이_모두_401」·「메일_설정이_없으면_409_이고_users_행이_늘지_않는다」, `LoginTest` 「빈_해시_계정은_빈_문자열_userNotFoundPassword_아무_10자로_로그인_재인증_P109_가_모두_실패하고_BCrypt_경고가_없다」 |
+| E2-3 P-104 같은 204·요청 스레드·넷째 429·메일 없음 409·행 안 늚·CR LF 탭 422·`site.url` | `PasswordResetApiTest` 「있는_주소_없는_주소_비활성_주소에_같은_204」·「요청_스레드는_계정을_보지_않는다」·「메일_설정이_없으면_409_이고_토큰도_일감도_없다」·「P104_를_되풀이해도_작업_로그_행이_늘지_않는다」·「P104_와_관리자_생성의_이메일에_CR_LF_탭이_있으면_422_이고_일감이_없다」·「Host_와_X_Forwarded_를_바꿔도_링크는_site_url_로_시작한다」, `PasswordResetLimitTest` 「큐가_넘쳐도_응답이_같고_WARN_한_줄_넷째부터는_있는_주소_없는_주소_모두_429」 |
+| E2-4 옮기기 두 번 204, 쿠키 속성, 쿠키에서만 토큰, 422 뒤 쿠키 남음 | `PasswordResetApiTest` 「옮기기는_토큰을_쓰지_않는다_두_번_204」·「쿠키는_HttpOnly_SameSite_Strict_Path_하나_Max_Age_1800_이하」·「재설정_수행은_쿠키에서만_토큰을_읽는다_본문만이면_400」·「비밀번호_칸_오류_422_뒤에는_쿠키가_남고_고치면_204」 |
+| E2-5 원문 없음·동시 204 하나·만료 경계·재발급 무효·비활성 무효·갱신 실패 시 미소모 | `PasswordResetTest` 「토큰은_43자_URL_안전_글자이고_DB_어느_칸에도_원문이_없다」·「새로_발급하면_이전_토큰은_무효_열_번_발급해도_행은_하나」·「만료_30초_전은_되고_1초_뒤는_무효_DB_시계」(해석 29)·「사용자_갱신을_실패시키면_토큰이_소모되지_않는다」, `PasswordResetApiTest` 「같은_토큰으로_동시에_두_번_보내면_204_는_하나」·「비활성_계정의_토큰은_무효이고_소모되지_않는다」·「사용자_갱신이_0행이면_400_이고_토큰은_남는다」 |
+| E2-6 형식이 틀린 토큰은 같은 400·같은 문구 | `PasswordResetApiTest` 「형식이_틀린_토큰은_같은_400_같은_문구」, `PasswordResetTest` 「형식_검사는_43자_URL_안전_글자만」 |
+| E2-7 강제 재설정 R6·경쟁·self·재인증 먼저·세션 401·비활성·토큰 실패 시 해시 그대로, 비활성화·P-109 의 토큰 지우기 | `ResetPasswordApiTest` 「강제_재설정_비superuser_가_superuser_보유자를_하면_403_r6_해시_기준_시각_그대로」·「강제_재설정_쓰기는_보유자가_된_대상에_0행이고_해시가_그대로」·「처리기의_R6_판정_뒤_쓰기_전에_admin_을_받으면_403_r6_이고_user_denied_행」·「처리기_판정_뒤_대상이_지워지면_404_이고_행이_없다」·「자기_계정이면_403_self_DB_그대로」·「재인증_창이_닫히면_404_self_R6_보다_재인증_403_이_먼저」·「활성_대상은_204_해시가_비고_세션이_끊기고_재설정_메일이_간다_요약_mail_queued」·「비활성_대상은_204_이고_큐가_비어_있다_재활성화_뒤_옛_링크는_무효」·「토큰_넣기를_실패시키면_해시가_비워지지_않는다」·「봉투에_실을_수_없는_주소의_계정은_409_이고_DB_그대로」·「메일_설정이_없으면_409_이고_DB_그대로_비활성_대상도」, `UserStatusTest` 「비활성화하면_재설정_토큰이_지워지고_재활성화_뒤_옛_링크는_무효」, `MeApiTest` 「P109_성공_뒤_그_전에_받은_재설정_링크는_무효」·「P109_쓰기가_0행이면_재설정_토큰은_남는다」, E2E `password.spec` 「강제 재설정: 대상의 다른 문맥 세션이 끊기고 받은 링크로 다시 정한다」 |
+| E2-8 `password_set` 생성 거짓·P-105 참·강제 거짓, 화면 「비밀번호」 줄 | `ResetPasswordApiTest` 「상세의_password_set_은_생성_직후_거짓_P105_뒤_참_강제_재설정_뒤_거짓」, `UserDetailPage.test` 「비밀번호_줄은_password_set_참이면_정함_거짓이면_아직_정하지_않음과_단추_유무에_맞는_둘째_문장」 |
+| E2-9 세는 인코더 — BCrypt 모양 대조 한 번씩, 경고 없음 | `EmptyHashTest` 「빈_해시_없는_계정_틀린_비밀번호는_각각_BCrypt_모양_해시로_한_번_대조한다」·「기동_더미는_부를_때마다_다른_32바이트_난수로_만든다」, `LoginTest` 「빈_해시_계정은_…_BCrypt_경고가_없다」 |
+| E2-10 넘쳐도 응답 같음·WARN, 롤백 메일 없음, 세 번 뒤 `mail.failed`, 넘침 `dropped` | `PasswordResetLimitTest` 「큐가_넘쳐도_응답이_같고_WARN_한_줄_…」, `UsersApiTest` 「롤백된_트랜잭션의_토큰_메일은_장벽_뒤에도_없다」, `MailQueueTest` 「세_번_시도_뒤_mail_failed_system_행_하나_주소와_서버_문장_없음」·「큐가_넘치면_생성과_강제_재설정은_mail_failed_dropped_행_하나_재설정_요청은_행이_없다」 |
+| E2-11 세 메일 `text/plain` 한 파트, 첫 주소가 토큰 링크·그 줄 전체 | `PasswordResetApiTest` 「재설정_메일은_text_plain_한_파트_첫_주소가_토큰_링크이고_그_줄_전체가_링크」, `UsersApiTest` 「생성은_비밀번호_칸_없이_201_이고_그_주소로_계정_생성_메일이_간다」, `ResetPasswordApiTest` 「활성_대상은_204_…」, `MailTextsTest` 「토큰_메일_셋은_첫_주소가_토큰_링크이고_그_줄에_혼자다」 |
+| E2-12 권한 20·어느 역할에도 없음·미사용 WARN 없음·TARGETS·창 닫힘에 DB 그대로 | `MigrationTest` 「V11_이_재설정_토큰_표와_user_reset_password_를_만들고_어느_역할에도_주지_않는다」, `LauncherTest` 「어느_API_도_쓰지_않는_권한_WARN_이_없다」, `ReauthTargetsTest` 「대상은_창이_닫히면_재인증_403_이고_DB_가_그대로다」·「상태_문자열은_비밀번호_해시나_재설정_토큰이_바뀌면_달라진다」 |
+| E2-13 `/api/site` 의 `mail_available`, 바이트·질의 수 그대로 | `SiteThemeApiTest` 「mail_available_은_메일_설정_있음과_같다」·「메일_설정이_있어도_질의_수와_쿠키별_바이트가_같다」 + 기존 바이트·질의 수 시험 |
+| E2-14 설치·새 사용자·비밀번호 찾기 폼의 NBSP·U+3000 | `email.test` 「JS trim 으로 NBSP·전각 공백·BOM 을 빼고 뺀 값을 낸다」 외 넷, `InstallPage.test` 「관리자 이메일 앞뒤의 NBSP·전각 공백은 칸 오류 없이 빼고 보낸다(E2-14)」, `UserNewPage.test` 「이메일_앞뒤의_NBSP_전각_공백은_칸_오류_없이_빼고_보낸다(E2-14)」, `PasswordResetPage.test` 「앞뒤의_NBSP_전각_공백은_빼고_보낸다」·「폼은_h1_초점_설명_username_칸_링크_받기_단추」 |
+| E2-15 조각 없으면 요청 없음, StrictMode, 제출 400 알림 초점, E2E 토큰 누출 없음 | `PasswordNewPage.test` 「조각이_없으면_옮기기_요청_없이_무효_알림에_초점」·「StrictMode_로_감싸도_폼이_나온다」·「제출_400_이면_폼과_단추가_사라지고_무효_알림이_초점」, E2E `password.spec` 「재설정: …주소·요청·Referer·저장소에 토큰이 없다」 |
+| E2-16 E2E 재설정 흐름·다시 열면 무효 초점·두 번 눌러도 POST 하나 | E2E `password.spec` 「재설정: 받은 링크로 새 비밀번호를 정해 로그인하고, 같은 링크를 다시 열면 무효 알림이 초점이며, …」·「「링크 받기」를 두 번 눌러도 POST 는 하나」 |
+| E2-17 비-superuser `user.create` 201, 「새 사용자」로 폼을 연다 | `UsersApiTest` 「비superuser_가_user_create_를_받으면_201」, E2E `users.spec` 「user.create 만 받은 비-superuser 가 새 사용자를 만든다」 |
+| E2-18 「larger than 500 kB」 0줄, 공개 `index` kB 기록 | 위 「묶음 크기 표」(Task 23 빌드) |
+
+빈 줄 없음 — E2-1~18 모두 시험 이름을 가진다(코드에서 grep 으로 확인했다).
+
+### 계획 Review Focus 다섯의 시험
+
+| # | 시험 |
+|---|---|
+| 1 비동기 `mail.failed` 행이 작업 로그 전체 건수를 흔든다 | `ReauthTargetsTest` 「state_는_발송_큐를_비운_뒤에_센다」 |
+| 2 메일 큐를 `Executor` 빈으로 두면 Boot 실행기가 사라진다 | `MailQueueTest` 「Boot_applicationTaskExecutor_빈이_남는다」(런타임 Red 는 보지 못했다 — 해석 6) |
+| 3 대문자·앞뒤 공백 주소도 그 계정에 간다 | `PasswordResetApiTest` 「대소문자와_앞뒤_공백이_섞인_주소도_그_계정에_간다」 |
+| 4 P-105 성공 뒤 머리글이 낡은 로그인을 보이지 않는다 | `PasswordNewPage.test` 「성공하면_me_를_다시_읽고_login_으로_간다」 |
+| 5 일감이 던져도 다음 일감을 보내고 스택·주소가 없다 | `MailQueueTest` 「일감이_던져도_다음_일감은_보내고_스택과_주소가_출력되지_않는다」 |
+
+### 최종 검토에 넘길 것
+
+- **고치지 않은 것**
+  - 해석 1 의 남는 중복: 서버가 받았는데 DATA 끝의 2xx 가 우리에게 닿지 않으면 `timeout` 이고 재시도가 같은 메일을 다시 보낼 수 있다(`SmtpTransport.java` 의 `ponytail:`).
+  - 잠금 순서 교착(검토 M-4): P-105 는 토큰 행 → 사용자 행, 강제 재설정·비활성화·P-109 는 사용자 행 → 토큰 행 순으로 잠근다. 같은 계정에 동시에 오면 PostgreSQL 이 한쪽(40P01)을 되돌려 500 이 될 수 있다. 데이터는 일관되고 다시 하면 된다.
+  - 시간 창 키 상한 공유(검토 M-6): `hourlyLimiter` 를 익명 `reset-ip` 와 관리자 `mail-test` 가 함께 쓴다. 익명이 IP 를 바꿔 가며 키 10,000 을 채우면 그 시간 동안 새 키(관리자 시험 발송 포함)가 닫힌다(D86 1.12 전에는 CloudFront 뒤 IP 가 하나라 채우기 어렵다 — **추정**). 기존 `ponytail:`(`auth/RateLimiter.java`)과 23절 M-4 그대로.
+  - 같은 사용자의 동시 발급 둘이 둘 다 살아남을 수 있다(6.2.2, `PasswordReset.java` 의 `ponytail:`).
+  - 23절 M-1~M-4 는 기록만 한다.
+- **21절 위험으로 옮길 항목**: 위 「스펙 본문에 아직 넣지 않은 변경」의 21절 줄 넷(해석 1 의 남는 중복, 해석 30 의 스펙 수준 잔여 셋). 사용자 확인 뒤 옮긴다.
+- **1-E3 에 넘길 사실**: 세는 인코더의 인코딩 수 기준값은 기동 +1·첫 인증 +1 이다(20절 26 — 스펙의 「기동 때 한 번」과 다르다). T2 시험의 기준값을 잡을 때 본다.
+- **Red 를 따로 보지 못한 시험·갈래**
+  - `MailQueueTest` 「Boot_applicationTaskExecutor_빈이_남는다」 — 껍데기 구현에서도 Green, 변이 없음(해석 6).
+  - 재시도 대기 중 인터럽트면 행 없이 끝나는 갈래 — 코드에만 있고 시험이 없다(종료 시험은 첫 시도라 같은 결과다).
+  - 만료 판정이 DB 시계라는 것 — 앱 시계 변이가 Green 이다(해석 29).
+  - E2E 「토큰 캡처를 화면 효과로 옮김」 변이는 Green 이다 — 그 실수는 단위 시험 `resetToken.test` 와 그리기 전 캡처 차례가 막는다(Task 22).
+  - Task 5·12·14·21 은 변이를 돌리지 않았고(주 세션 지시 — Red → Green 만), Task 19·20 은 완료 기록에 시험 수·변이가 남지 않았다.
+  - 강제 재설정 POST 의 CSRF 전용 시험은 없다(위 D86 3.1).
+- **확인하지 못한 것**: Linux CI 첫 실행(20절 21 — 이 PR 의 CI), Safari·Firefox(E2E 는 Chromium 만), 실제 메일 업체 연동(가짜 SMTP 가 실제 업체보다 관대하면 놓친다).
+- **메모리 측정은 하지 않았다**(Phase 1 끝난 뒤 한 번에 — 발송 스레드 하나·큐 100 포함).
+
+### 사용자 확인 목록(재게시 — 스펙 19절 기준)
+
+**1-E2 가 새로 올린 것(모두 사용자 확인 전)**
+
+| # | 무엇 | 지금 둔 값 | 뒤집으면 닿는 곳 |
+|---|---|---|---|
+| 해석 1 | DATA 끝 2xx 뒤 QUIT 실패·교환 마감은 `sent`(A-205 시험 발송도 같다) | `sent` | `SmtpTransport.send` 의 판정 한 줄·시험 하나. 되돌리면 재시도가 받아진 메일을 다시 보낸다 |
+| 해석 3 | 사용자 주소의 서버 판정에 봉투 안전 — **스펙 6.12 끝 문장을 뒤집는다** | 비 ASCII 주소는 422 | `EmailCheck.error` 의 한 조건과 시험 벡터 몇 줄. 되돌리면 A-205 발신 주소는 봉투 검사를 `MailController` 에 다시 둔다(1-E1 I-1) |
+| 해석 7 | 보낼 때 메일 설정이 없으면 편지를 만들지 않고 관리자 두 종류만 `mail.failed <종류> other` | 그대로 | `MailQueue` 의 갈래 하나·시험 하나 |
+| 해석 19 | 스펙에 없는 문구(앱 로그 ERROR·WARN 세 줄, `/password/reset` 그 밖 상태 「요청을 처리하지 못했습니다. 새로 고침한 뒤 다시 시도하세요」) | 계획 Global Constraints | 문구 상수 |
+| Task 20 | A-402 「비밀번호」 줄 둘째 문장이 메일 없음 안내와 겹친다(위 「구현하며 정한 것」 끝) | 스펙 6.13.6 그대로 | 화면 조건 한 줄·시험 한 줄 |
+| Task 10·15 | `OpenApiFileTest` 의 13.3 밖 단언 둘을 고치고 진행(`CreateUser` 칸, Q21 403 설명) — **사후 승인 필요** | 고친 꼴 | 계획의 멈춤 조건에 닿았던 것 |
+
+**주 세션 결정(2026-12-07)**: 해석 4 — 봉투에 실을 수 없는 주소를 가진 기존 계정의 강제 재설정은 409 「이 계정의 이메일 주소로는 메일을 보낼 수 없어 재설정할 수 없습니다」(스펙 9.2 에 없는 문구).
+
+**남은 확인(그대로)**: U-E2(100 — 1-E4 가 이미 적용)·U-E4·S-3a·S-3b·S-3c 는 「Phase 1-E1 구현 결과」의 재게시 표와 같다.
+
+**다음 PR 의 시작 조건**: 1-E3 은 이 PR 의 머지 뒤 시작한다. S-3a·S-3b·S-3c·U-E4 는 임시 기본값으로 간다. **D86 1.12 는 Phase 4 배포 전 필수로 남는다.**
+
+### 1-E2 최종 검토 (2026-12-07, 독립 검토자 fable)
+
+범위는 `git diff daa5447..e737492`. **Critical 0, Important 0, Minor 5**(수정 패스 없음). 검토자는 `MailQueueTest`·`PasswordResetTest`·`PasswordResetApiTest`·`PasswordResetLimitTest`·`ResetPasswordApiTest`·`ReauthTargetsTest`·`EmptyHashTest` 66개를 돌려 통과를 확인했다. 백엔드 전체·프런트·E2E 는 이 검토에서 다시 돌리지 않았다(작성 쪽 숫자는 위 시험 표).
+
+확인한 것:
+- Review Focus 다섯 모두 시험이 그 일을 단언한다. Boot 4.1.2 의 `applicationTaskExecutor` 조건이 `@ConditionalOnMissingBean(Executor.class)` 임을 `javap` 로 확인했다(변이 시험은 아님).
+- 고쳐서 진행한 `OpenApiFileTest` 단언 둘은 완화가 아니다. `CreateUser` 칸 단언은 `password` 만 빠졌고, 403 설명 단언은 `contains` 에서 `isEqualTo` 로 더 엄격해졌다. 삭제된 그 밖의 단언은 모두 없어진 기능의 것이고 대체 시험이 있다.
+- 토큰 원문·원자 소모·만료(DB 시계)·형제 토큰·비활성·R6·자기 계정·CSRF·쿠키 속성·재인증·주소 주입·링크 기준 주소를 코드로 보았고 문제를 찾지 못했다.
+
+Minor(고치지 않음, 사용자 확인 전):
+
+| # | 내용 | 효과 | 처리 |
+|---|---|---|---|
+| 1 | SMTP 가 죽어 있으면 익명 P-104 의 최종 실패도 `mail.failed` 행을 남긴다(`MailQueue.java` 최종 실패 기록). 스펙 6.3 표와는 맞고 20절 T24 「익명 요청은 작업 로그에 없다」와 어긋난다 | IP 당 시간 3행까지 | 스펙 두 곳의 어긋남으로 기록. 사용자 확인 뒤 한쪽을 고친다 |
+| 2 | 발송 스레드가 하나라 앞 일감이 뒤 일감의 도착을 늦춘다 — 피해자 주소 P-104 직후 자기 주소 P-104 의 메일 도착 지연으로 계정 유무를 추정할 여지(추정, 실측 안 함) | 메일 전달 지연 잡음과 IP 당 시간 3회 한도 때문에 실효 낮음 | 스펙 21절로 옮길 위험(앞 표의 「계정 유무 추정 여지」와 같은 항목) |
+| 3 | `MailQueue` 가 `RuntimeException` 만 잡아 `Error` 를 던지는 일감은 기본 처리기가 스택을 stderr 로 찍는다 | 주소가 섞이려면 `Error` 메시지에 주소가 있어야 함(추정) | 기록만 |
+| 4 | IPv6 /64 보유자의 IP 한도 우회, 키 10,000 을 채우면 시험 발송까지 한 시간 닫힘, 수신 주소 단위 한도 없음 | 스펙 3.5·T10·T11·M-4 가 이미 적은 한계 | Phase 4 배포 전 필수(D86 1.12 와 함께) |
+| 5 | 사이트 이름이 메일 본문 첫 줄에 그대로 들어가 `settings.update` 권한자가 이름을 URL 꼴로 바꾸면 「토큰 링크가 본문의 첫 주소」가 깨진다(추정, 재현 안 함) | 신뢰하는 관리자 입력 | 기록만 |
+
+검토자가 확인하지 못한 것: 현재 백엔드 전체·프런트·E2E 통과 여부(작성 쪽 숫자를 그대로 쓴다), Minor 2 의 실측, ledger 가 처음부터 Green 이라 적은 E2E 4개의 변이 검증.

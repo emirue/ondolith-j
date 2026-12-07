@@ -4,6 +4,7 @@ import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { REAUTH_TYPE } from "@/shared/api/useSave";
 import { json, mockApi, renderWithQuery } from "@/test-api";
+import { useSite } from "@/features/home/useSite";
 import { MailPage } from "./MailPage";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -28,18 +29,29 @@ const NO_CONTENT = () => new Response(null, { status: 204 });
 const REAUTH = () => problem(403, { type: REAUTH_TYPE, status: 403, detail: "비밀번호를 다시 입력하세요" });
 const STATE_TEXT = {
   configured: "설정됨",
-  missing: "설정되지 않음 — 메일이 나가지 않습니다",
+  missing: "설정되지 않음 — 비밀번호 찾기 메일이 나가지 않습니다",
   unreadable: "저장된 비밀번호를 열 수 없습니다. 다시 입력하세요",
 };
 
 type Post = { path: string; body: unknown };
 
+/** 같은 탭의 다른 화면이 ["site"] 를 보고 있는 꼴 — 저장 뒤 다시 읽는지 본다. */
+function SiteProbe() {
+  useSite();
+  return null;
+}
+
 /** GET 은 view 를, POST 는 차례대로 replies 를 답한다(replies 가 비면 204). 보낸 본문을 모은다. /api/me 는 email 이 있을 때만 로그인 상태이고 gets 에 세지 않는다. */
 function renderMail(view: Record<string, unknown> = VIEW, replies: (() => Response | Promise<Response>)[] = [], email?: string) {
   const posts: Post[] = [];
   let gets = 0;
+  let siteGets = 0;
   const f = mockApi(async (req) => {
     const path = new URL(req.url).pathname;
+    if (path === "/api/site") {
+      siteGets++;
+      return json(200, { mail_available: true });
+    }
     if (path === "/api/me") return email ? json(200, { user: { id: "u1", email, role: "superuser" }, can: {} }) : json(401, {});
     if (req.method === "GET") {
       gets++;
@@ -49,13 +61,16 @@ function renderMail(view: Record<string, unknown> = VIEW, replies: (() => Respon
     return (replies.shift() ?? NO_CONTENT)();
   });
   renderWithQuery(
-    <Routes>
-      <Route path="/admin/mail" element={<MailPage />} />
-    </Routes>,
+    <>
+      <SiteProbe />
+      <Routes>
+        <Route path="/admin/mail" element={<MailPage />} />
+      </Routes>
+    </>,
     "/admin/mail",
     { notice: true },
   );
-  return { f, posts, gets: () => gets };
+  return { f, posts, gets: () => gets, siteGets: () => siteGets };
 }
 
 const heading = () => screen.findByRole("heading", { level: 2, name: "메일 설정" });
@@ -212,6 +227,15 @@ describe("메일 설정 화면", () => {
     expect(field("SMTP 비밀번호")).toHaveValue("");
   });
 
+  it("저장하면_site_도_다시_읽는다", async () => {
+    const { siteGets } = renderMail();
+    await screen.findByLabelText("SMTP 호스트");
+    await waitFor(() => expect(siteGets()).toBe(1));
+    await userEvent.setup().click(save());
+    await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("메일 설정을 저장했습니다"));
+    await waitFor(() => expect(siteGets()).toBe(2));
+  });
+
   it("Enter_로_제출된다", async () => {
     const { posts } = renderMail();
     await screen.findByLabelText("SMTP 호스트");
@@ -271,6 +295,37 @@ describe("메일 설정 화면", () => {
     const error = await screen.findByText("이메일 형식이 아닙니다");
     expect(field("발신 주소")).toHaveAttribute("aria-invalid", "true");
     expect(field("발신 주소").getAttribute("aria-describedby")).toContain(error.id);
+    await settle();
+    expect(posts).toHaveLength(0);
+  });
+
+  it("발신_주소_앞뒤의_NBSP_전각_공백은_칸_오류_없이_빼고_보낸다", async () => {
+    const { posts } = renderMail();
+    await screen.findByLabelText("발신 주소");
+    const u = userEvent.setup();
+    await paste(u, "발신 주소", "\u00A0noreply@ondolith.test\u3000");
+    await u.click(save());
+    await waitFor(() => expect(mailPosts(posts)).toHaveLength(1));
+    expect(mailPosts(posts)[0]!.body).toMatchObject({ from: "noreply@ondolith.test" });
+  });
+
+  it("발신_주소가_NBSP_뿐이면_빈_값으로_통과한다", async () => {
+    const { posts } = renderMail();
+    await screen.findByLabelText("발신 주소");
+    const u = userEvent.setup();
+    await paste(u, "발신 주소", "\u00A0\u3000");
+    await u.click(save());
+    await waitFor(() => expect(mailPosts(posts)).toHaveLength(1));
+    expect(mailPosts(posts)[0]!.body).toMatchObject({ from: "" });
+  });
+
+  it("발신_주소_255자는_254자_이하_오류", async () => {
+    const { posts } = renderMail();
+    await screen.findByLabelText("발신 주소");
+    const u = userEvent.setup();
+    await paste(u, "발신 주소", "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(48) + ".ondolith.test");
+    await u.click(save());
+    expect(await screen.findByText("254자 이하")).toBeInTheDocument();
     await settle();
     expect(posts).toHaveLength(0);
   });

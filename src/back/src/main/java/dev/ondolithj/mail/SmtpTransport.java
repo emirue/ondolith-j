@@ -1,5 +1,6 @@
 package dev.ondolithj.mail;
 
+import dev.ondolithj.shared.EmailCheck;
 import jakarta.mail.Address;
 import jakarta.mail.AuthenticationFailedException;
 import jakarta.mail.Message;
@@ -79,7 +80,7 @@ public class SmtpTransport {
 
 	public Result send(Config c, String to, String subject, String body) {
 		// 손으로 넣은 DB 값도 여기를 지난다. 실행기를 만들기 전에 돌아간다
-		if (!envelopeSafe(c.from()) || !envelopeSafe(to)) {
+		if (!EmailCheck.envelopeSafe(c.from()) || !EmailCheck.envelopeSafe(to)) {
 			return fail("other", 0);
 		}
 		Exchange x = new Exchange(c);
@@ -117,6 +118,10 @@ public class SmtpTransport {
 				&& !c.password().isEmpty();
 		// 교환 전체 마감(5.1): 조작마다의 시한은 바이트가 조금씩 오면 풀린다. 마감이 오면 우리 소켓을 닫아 막힌 읽기·쓰기를 끝낸다
 		timer.schedule(x::expire, exchangeTimeout.toMillis(), TimeUnit.MILLISECONDS);
+		// DATA 끝에 2xx 를 받았다 = 받는 서버가 책임을 넘겨받았다. 그 뒤 QUIT·close() 의 실패와 마감은 결과를 바꾸지 않는다.
+		// ponytail: 서버가 받았는데 그 2xx 가 우리에게 닿지 않으면(흘리기·끊김) timeout 이고 재시도가 같은 메일을 다시 보낼 수
+		// 있다 — SMTP 에는 중복을 막는 장치가 없다(1-E 스펙 21절)
+		boolean accepted = false;
 		try (Transport t = session.getTransport("smtp")) {
 			MimeMessage m = new MimeMessage(session);
 			InternetAddress rcpt = new InternetAddress(to);
@@ -127,24 +132,19 @@ public class SmtpTransport {
 			m.setText(body, "UTF-8");
 			t.connect(c.host(), c.port(), auth ? c.username() : null, auth ? c.password() : null);
 			t.sendMessage(m, new Address[] { rcpt });
+			accepted = true;
 			return new Result(true, null, null);
 		}
 		catch (MessagingException | UnsupportedEncodingException e) {
+			if (accepted) {
+				return new Result(true, null, null);
+			}
 			// 마감이 닫은 소켓의 예외는 SocketException·SSLException 등 무엇이든 될 수 있다 — 사슬보다 먼저 본다
 			return x.expired() ? fail("timeout", 0) : failure(e);
 		}
 		finally {
 			timer.shutdownNow();
 		}
-	}
-
-	/**
-	 * 봉투(MAIL FROM·RCPT TO)에 실을 수 있는 주소 — 출력 가능한 ASCII(0x21~0x7E)만. 라이브러리는 봉투에 글자의 하위 바이트만
-	 * 쓴다(U+2028 은 {@code (}, U+010D U+010A 는 CR LF) — 헤더와 다른 주소가 된다. A-205 저장의 발신 주소 검사도 이것을 쓴다.
-	 * ponytail: SMTPUTF8·국제화 도메인은 받지 않는다(도메인은 xn-- 꼴로 넣는다). 필요해지면 서버 광고를 보고 싣는다.
-	 */
-	static boolean envelopeSafe(String address) {
-		return address.chars().allMatch(ch -> ch >= 0x21 && ch <= 0x7E);
 	}
 
 	/** 예외 사슬을 따라 분류한다. {@code MessagingException.getCause()} 는 다음 예외를 돌려준다. */

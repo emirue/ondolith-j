@@ -71,7 +71,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
 	}
 
 	@Test
@@ -139,8 +139,8 @@ class MigrationTest {
 		f.migrate();
 		List<String> pagePerms = List.of("page.view", "page.create", "page.update", "page.delete", "page.publish");
 		assertThat(rows("SELECT key FROM permissions WHERE key LIKE 'page.%'")).containsExactlyInAnyOrderElementsOf(pagePerms);
-		// V7 의 menu.manage, V8 의 theme.view·theme.activate, V10 의 theme.upload 까지 19
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("19");
+		// V7 의 menu.manage, V8 의 theme.view·theme.activate, V10 의 theme.upload, V11 의 user.reset_password 까지 20
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("20");
 		for (String role : List.of("editor", "operator")) {
 			assertThat(rows(permsOf(role) + " AND p.key LIKE 'page.%'")).as(role).containsExactlyInAnyOrderElementsOf(pagePerms);
 		}
@@ -209,7 +209,7 @@ class MigrationTest {
 
 		assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
 				+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = 'menu.manage'")).containsExactly("operator");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("19");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("20");
 	}
 
 	/** 1-D 스펙 4절: definition 은 객체·4096 B 이하, 키는 소문자 형식. 선언의 의미는 DB 가 아니라 ThemeSpec 이 검사한다. */
@@ -237,7 +237,7 @@ class MigrationTest {
 			assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
 					+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = '" + perm + "'")).as(perm).containsExactly("operator");
 		}
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("19");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("20");
 	}
 
 	/** 1-D 스펙 4절: theme.upload 는 어떤 내장 역할에도 없다(admin 은 superuser 라 행이 없다). 내장 키는 표에 둘 수 없다(M-2). */
@@ -249,7 +249,7 @@ class MigrationTest {
 		assertThat(rows("SELECT key FROM permissions WHERE key = 'theme.upload'")).containsExactly("theme.upload");
 		assertThat(rows("SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
 				+ "WHERE p.key = 'theme.upload'")).containsExactly("0");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("19");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("20");
 		for (String key : List.of("default", "dark")) {
 			assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES (?, '{}'::jsonb)", key)).as(key)
 				.isInstanceOf(SQLException.class);
@@ -268,9 +268,34 @@ class MigrationTest {
 		exec("INSERT INTO themes (key, definition) VALUES ('dark', '{}'::jsonb)");
 		flyway("classpath:db/migration").migrate();
 		assertThat(rows("SELECT key FROM themes")).containsExactly("dark");
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("10");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("11");
 		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('default', '{}'::jsonb)"))
 			.isInstanceOf(SQLException.class);
+	}
+
+	/** 1-E 스펙 6.1: 토큰은 SHA-256(32바이트)만 저장하고 같은 해시는 하나뿐, 사용자를 지우면 함께 사라진다. 권한은 어떤 내장 역할에도 없다. */
+	@Test
+	void V11_이_재설정_토큰_표와_user_reset_password_를_만들고_어느_역할에도_주지_않는다() throws SQLException {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		UUID user = UUID.fromString(rows("INSERT INTO users (email, password_hash) VALUES ('reset@ondolith.test', 'x') RETURNING id").get(0));
+		String insert = "INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, now())";
+		assertThatThrownBy(() -> exec(insert, user, new byte[31]))
+			.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23514"));
+		exec(insert, user, new byte[32]);
+		assertThatThrownBy(() -> exec(insert, user, new byte[32]))
+			.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23505"));
+		assertThat(rows("SELECT count(*) FROM password_reset_tokens")).containsExactly("1");
+		exec("DELETE FROM users WHERE id = ?", user);
+		assertThat(rows("SELECT count(*) FROM password_reset_tokens")).containsExactly("0");
+		assertThat(rows("SELECT indexname FROM pg_indexes WHERE tablename = 'password_reset_tokens' AND indexname LIKE '%user_id%'"))
+			.containsExactly("password_reset_tokens_user_id_idx");
+
+		assertThat(rows("SELECT key FROM permissions WHERE key = 'user.reset_password'")).containsExactly("user.reset_password");
+		assertThat(rows("SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
+				+ "WHERE p.key = 'user.reset_password'")).containsExactly("0");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("20");
 	}
 
 	/** 1-D 스펙 4절: 열 형식만 CHECK 한다(열거는 코드). 기존 행은 default. */

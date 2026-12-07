@@ -67,13 +67,14 @@ class MeTest {
 	}
 
 	@Test
-	void 운영자는_보기_권한_여섯과_페이지_다섯이_true_바꾸는_다섯은_false() throws Exception {
+	void 운영자는_보기_권한_여섯과_페이지_다섯이_true_바꾸는_여섯은_false() throws Exception {
 		JsonNode can = me(as("operator@ondolith.test")).get("can");
 		for (String key : new String[] { "admin.access", "settings.view", "settings.update", "log.view", "user.view",
 				"role.view", "page.view", "page.create", "page.update", "page.delete", "page.publish", "menu.manage", "theme.view", "theme.activate" }) {
 			assertThat(can.get(key).asBoolean(false)).as(key).isTrue();
 		}
-		for (String key : new String[] { "user.create", "user.update", "role.assign", "role.manage", "theme.upload" }) {
+		for (String key : new String[] { "user.create", "user.update", "role.assign", "role.manage", "theme.upload",
+				"user.reset_password" }) {
 			assertThat(can.get(key).asBoolean(true)).as(key).isFalse();
 		}
 	}
@@ -83,7 +84,7 @@ class MeTest {
 		assertThat(me(f.http()).get("can").propertyNames()).containsExactlyInAnyOrder("admin.access", "settings.view",
 				"settings.update", "log.view", "user.view", "user.create", "user.update", "role.view", "role.assign",
 				"role.manage", "page.view", "page.create", "page.update", "page.delete", "page.publish", "menu.manage", "theme.view",
-				"theme.activate", "theme.upload");
+				"theme.activate", "theme.upload", "user.reset_password");
 	}
 
 	@Test
@@ -94,7 +95,8 @@ class MeTest {
 			assertThat(can.get(key).asBoolean(false)).as(key).isTrue();
 		}
 		for (String key : new String[] { "settings.view", "settings.update", "log.view", "user.view", "user.create",
-				"user.update", "role.view", "role.assign", "role.manage", "menu.manage", "theme.view", "theme.activate", "theme.upload" }) {
+				"user.update", "role.view", "role.assign", "role.manage", "menu.manage", "theme.view", "theme.activate", "theme.upload",
+				"user.reset_password" }) {
 			assertThat(can.get(key).asBoolean(true)).as(key).isFalse();
 		}
 	}
