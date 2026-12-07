@@ -1,5 +1,9 @@
 package dev.ondolithj.account;
 
+import dev.ondolithj.mail.MailLinks;
+import dev.ondolithj.mail.MailQueue;
+import dev.ondolithj.mail.MailTexts;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -53,9 +57,12 @@ public class PasswordReset {
 
 	private final TransactionTemplate tx;
 
-	PasswordReset(JdbcClient jdbc, TransactionTemplate tx) {
+	private final MailLinks links;
+
+	PasswordReset(JdbcClient jdbc, TransactionTemplate tx, MailLinks links) {
 		this.jdbc = jdbc;
 		this.tx = tx;
+		this.links = links;
 	}
 
 	static String newToken() {
@@ -124,5 +131,20 @@ public class PasswordReset {
 			revoke(id.get());
 			return Optional.of(new Completed(id.get(), email.get()));
 		});
+	}
+
+	/**
+	 * 1-E2 의 편지는 모두 여기서 만든다 — 만료 숫자가 {@link #MINUTES} 한 곳에서 온다(5.2). {@code to} 는 부르는 쪽이 넘기는
+	 * 저장된 주소다(1-E2 계획 해석 5).
+	 */
+	public MailQueue.Letter letter(MailQueue.Kind kind, UUID userId, String to, String token, String siteName) {
+		URI link = links.link("/password/new", token);
+		URI resetPage = links.link("/password/reset", null);
+		MailTexts.Text t = switch (kind) {
+			case PASSWORD_RESET -> MailTexts.passwordReset(siteName, link, resetPage, MINUTES);
+			case PASSWORD_RESET_FORCED -> MailTexts.passwordResetForced(siteName, link, resetPage, MINUTES);
+			case ACCOUNT_CREATED -> MailTexts.accountCreated(siteName, link, resetPage, MINUTES);
+		};
+		return new MailQueue.Letter(userId, to, t.subject(), t.body());
 	}
 }

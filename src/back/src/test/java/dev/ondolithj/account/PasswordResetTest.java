@@ -3,6 +3,8 @@ package dev.ondolithj.account;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.mail.MailQueue.Kind;
+import dev.ondolithj.mail.MailQueue.Letter;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.OffsetDateTime;
@@ -172,5 +174,28 @@ class PasswordResetTest {
 		assertThat(reset.check(null)).isEmpty();
 		assertThat(reset.check("b".repeat(10_000))).isEmpty();
 		assertThat(reset.complete(null, "reset-hash-not-real")).isEmpty();
+	}
+
+	@Test
+	void 편지는_종류마다_제목과_토큰_링크와_재설정_주소를_싣는다() {
+		String token = PasswordReset.newToken();
+		for (Kind kind : Kind.values()) {
+			UUID id = UUID.randomUUID();
+			String to = email(SEQ.incrementAndGet());
+			Letter l = reset.letter(kind, id, to, token, "편지 사이트");
+			assertThat(l.userId()).isEqualTo(id);
+			assertThat(l.to()).isEqualTo(to);
+			assertThat(l.subject()).startsWith("[편지 사이트] ");
+			assertThat(l.body().lines().filter(x -> x.startsWith("http")).toList()).containsExactly(
+					"http://site.ondolith.test/password/new#" + token, "http://site.ondolith.test/password/reset");
+			assertThat(l.body()).contains(PasswordReset.MINUTES + "분");
+			assertThat(l.toString()).doesNotContain(token).doesNotContain(to);
+		}
+		assertThat(reset.letter(Kind.PASSWORD_RESET, UUID.randomUUID(), "x@ondolith.test", token, "").subject())
+			.isEqualTo("비밀번호 재설정");
+		assertThat(reset.letter(Kind.PASSWORD_RESET_FORCED, UUID.randomUUID(), "x@ondolith.test", token, "").subject())
+			.isEqualTo("비밀번호를 다시 정하세요");
+		assertThat(reset.letter(Kind.ACCOUNT_CREATED, UUID.randomUUID(), "x@ondolith.test", token, "").subject())
+			.isEqualTo("계정이 만들어졌습니다");
 	}
 }
