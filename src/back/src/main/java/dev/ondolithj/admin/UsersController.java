@@ -87,7 +87,8 @@ class UsersController {
 			WHERE id = ?""";
 
 	static final String NO_MAIL = "메일 설정이 없어 계정을 만들 수 없습니다. 비밀번호를 정하는 링크를 메일로 보내야 합니다. "
-			+ "관리자 메뉴 「메일 설정」에서 먼저 설정하세요.";
+			+ "관리자 메뉴 「메일 설정」에서 먼저 설정하세요. "
+			+ "또는 「사이트 설정」에서 회원가입을 받으면서 이메일 인증을 끄면 가입으로 계정을 받을 수 있습니다.";
 
 	/**
 	 * 고정 레코드 — 비밀번호·역할·활성 상태·기준 시각은 받지 않는다(D19, D86 2.5, 1-E 스펙 6.9.1). 이메일은 처리기가 EmailCheck 로
@@ -112,12 +113,14 @@ class UsersController {
 	record RoleRef(UUID id, String key, String name, boolean isSuperuser) {
 	}
 
+	/** {@code emailVerifiedAt} 은 NULL 이면 「확인하지 않았다」만 뜻한다 — 값이 있어도 「확인됨」이 아니다(1-E 스펙 7.0). */
 	record UserDetail(UUID id, String email, String displayName, boolean isActive, Instant createdAt, List<RoleRef> roles,
-			List<RoleRef> assignableRoles, boolean passwordSet, boolean canResetPassword) {
+			List<RoleRef> assignableRoles, @Schema(nullable = true) Instant emailVerifiedAt, boolean passwordSet,
+			boolean canResetPassword) {
 	}
 
-	record UserRow(UUID id, String email, String displayName, boolean isActive, Instant createdAt, boolean passwordSet,
-			boolean holder) {
+	record UserRow(UUID id, String email, String displayName, boolean isActive, Instant createdAt, Instant emailVerifiedAt,
+			boolean passwordSet, boolean holder) {
 	}
 
 	private final JdbcClient jdbc;
@@ -221,14 +224,15 @@ class UsersController {
 
 	@AdminPermission(Permission.USER_UPDATE)
 	@GetMapping("/api/admin/users/{id}")
-	@ApiResponse(responseCode = "200", description = "사용자와 가진 역할, 줄 수 있는 역할, 비밀번호를 정했는지(password_set), 요청자가 강제 재설정할 수 있는지(can_reset_password)")
+	@ApiResponse(responseCode = "200", description = "사용자와 가진 역할, 줄 수 있는 역할, 인증 시각(email_verified_at, 없으면 null), 비밀번호를 정했는지(password_set), 요청자가 강제 재설정할 수 있는지(can_reset_password)")
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "user.update 권한 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "없는 사용자·UUID 가 아닌 경로", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	UserDetail detail(@PathVariable UUID id, @AuthenticationPrincipal Actor actor) {
 		// 비밀번호 설정 여부와 superuser 보유는 같은 행 질의의 칸이다 — 상세 질의 수가 그대로다(1-E2 계획 해석 16)
-		UserRow u = jdbc.sql("SELECT u.id, u.email, u.display_name, u.is_active, u.created_at, u.password_hash <> '' AS password_set, "
+		UserRow u = jdbc.sql("SELECT u.id, u.email, u.display_name, u.is_active, u.created_at, u.email_verified_at, "
+				+ "u.password_hash <> '' AS password_set, "
 				+ ActorQuery.HOLDS_SUPERUSER + " AS holder FROM users u WHERE u.id = ?").param(id)
 			.query(UserRow.class).optional().orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
 		List<RoleRef> roles = jdbc.sql("SELECT " + ROLE_COLUMNS
@@ -241,7 +245,7 @@ class UsersController {
 		boolean canReset = actor.permissions().contains(Permission.USER_RESET_PASSWORD)
 				&& refusal(actor, id, u.holder()).isEmpty();
 		return new UserDetail(u.id(), u.email(), u.displayName(), u.isActive(), u.createdAt(), roles, assignable,
-				u.passwordSet(), canReset);
+				u.emailVerifiedAt(), u.passwordSet(), canReset);
 	}
 
 	@AdminPermission(Permission.USER_UPDATE)

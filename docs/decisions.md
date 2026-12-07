@@ -2895,6 +2895,7 @@ Minor(고치지 않음, 사용자 확인 전):
 | `OperationLogTest` 「로그인_성공은_그_계정의_auth_login_행_하나를_남긴다」 | 계정에 `operator` 역할을 준다(단언 그대로) | 13.3 ★ — 7.7(EQ25) 회원 로그인은 `auth.login` 을 남기지 않는다(계획 해석 19) |
 | `RateLimiterTest:104`, `EmptyHashTest` | `RateLimitProperties` 인자 하나 더(`verifyResendPerHour`), `LoginUser.of` 인자 하나 더(`verified`) | 계획 Task 5 Files — 단언 변경이 아니다 |
 | `OpenApiFileTest` A-201 응답 코드 목록 | `409` 를 더함 | 7.6 — 인증을 켜는데 요청자 본인이 미확인이면 409(N-30). API 모양 갱신 |
+| `UsersApiTest` `NO_MAIL` 상수, `OpenApiFileTest` `UserDetail` 칸 목록 | 9.2 의 1-E3 문장을 덧붙임, `email_verified_at` 을 더함 | 9.2 생성 409 행·7.6 A-402 상세 — 문구·API 모양 갱신 |
 
 ### Ruling 후보(사용자 확인 전)
 

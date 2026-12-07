@@ -1102,6 +1102,8 @@ export interface components {
             created_at?: string;
             display_name?: string;
             email?: string;
+            /** Format: date-time */
+            email_verified_at?: string | null;
             /** Format: uuid */
             id?: string;
             is_active?: boolean;
@@ -3428,7 +3430,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 사용자와 가진 역할, 줄 수 있는 역할, 비밀번호를 정했는지(password_set), 요청자가 강제 재설정할 수 있는지(can_reset_password) */
+            /** @description 사용자와 가진 역할, 줄 수 있는 역할, 인증 시각(email_verified_at, 없으면 null), 비밀번호를 정했는지(password_set), 요청자가 강제 재설정할 수 있는지(can_reset_password) */
             200: {
                 headers: {
                     [name: string]: unknown;
