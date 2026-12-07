@@ -756,11 +756,23 @@
       },
       "Site" : {
         "properties" : {
+          "email_verification_required" : {
+            "type" : "boolean"
+          },
           "mail_available" : {
             "type" : "boolean"
           },
           "name" : {
             "type" : "string"
+          },
+          "signup_closed" : {
+            "type" : "boolean"
+          },
+          "signup_method" : {
+            "type" : "string"
+          },
+          "signup_open" : {
+            "type" : "boolean"
           },
           "theme" : {
             "$ref" : "#/components/schemas/SiteTheme"

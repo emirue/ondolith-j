@@ -266,8 +266,9 @@ class OpenApiFileTest {
 			.isEqualTo("#/components/schemas/MenuNode");
 		// 공개 /api/site 의 테마(1-D 스펙 5.1). colors 는 null 일 수 있고, 색 키는 선언과 같은 하이픈 이름이다
 		assertThat(fieldNames(written.at("/paths/~1api~1site/get/responses"))).containsExactly("200");
-		assertThat(fieldNames(written.at("/components/schemas/Site/properties"))).containsExactly("mail_available", "name", "theme",
-				"type");
+		assertThat(fieldNames(written.at("/components/schemas/Site/properties"))).containsExactly(
+				"email_verification_required", "mail_available", "name", "signup_closed", "signup_method", "signup_open",
+				"theme", "type");
 		assertThat(written.at("/components/schemas/Site/properties/theme/$ref").asString())
 			.isEqualTo("#/components/schemas/SiteTheme");
 		assertThat(fieldNames(written.at("/components/schemas/SiteTheme/properties"))).containsExactlyInAnyOrder("key",

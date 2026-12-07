@@ -1000,8 +1000,12 @@ export interface components {
             name?: string;
         };
         Site: {
+            email_verification_required?: boolean;
             mail_available?: boolean;
             name?: string;
+            signup_closed?: boolean;
+            signup_method?: string;
+            signup_open?: boolean;
             theme?: components["schemas"]["SiteTheme"];
             type?: string;
         };
