@@ -1,7 +1,8 @@
 import type { Browser, Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { ADMIN_PASSWORD, expect, installSite, loginAdmin, test, watch } from "./stack";
+import { ADMIN_PASSWORD, expect, installSite, loginAdmin, watch } from "./stack";
+import { setPasswordByLink, test, useMailbox } from "./mailbox";
 
 /**
  * 1-D3 스펙 10절 17~20: 실제 jar + 빌드 산출물(CSP) 위에서 /admin/themes 의 올리기·미리보기·켜기·지우기가 방문자 화면까지 흐른다.
@@ -60,9 +61,8 @@ async function createUserWith(page: Page, email: string, role: string) {
   await page.getByRole("link", { name: "새 사용자" }).click();
   await page.getByLabel("이메일").fill(email);
   await page.getByLabel("표시 이름").fill("시험 사용자");
-  await page.getByLabel("비밀번호", { exact: true }).fill(USER_PASSWORD);
-  await page.getByLabel("비밀번호 확인").fill(USER_PASSWORD);
   await page.getByRole("button", { name: "만들기" }).click();
+  await expect(page.getByRole("status")).toHaveText("사용자를 만들었습니다. 비밀번호를 정하는 메일을 그 주소로 보냅니다.");
   await expect(page.getByRole("heading", { name: "사용자 상세" })).toBeVisible();
   await page.getByLabel("줄 역할").selectOption({ label: role });
   await page.getByRole("button", { name: "부여" }).click();
@@ -173,11 +173,14 @@ test("나쁜 선언은 거부되고 화면이 안 바뀐다", async ({ page, sta
   await ctx.close();
 });
 
-test("권한: operator 는 목록·켜기만, editor 는 메뉴가 없다", async ({ page, stack }) => {
+test("권한: operator 는 목록·켜기만, editor 는 메뉴가 없다", async ({ page, stack, browser, mailbox }) => {
   await installSite(page, stack);
   await loginAdmin(page);
+  await useMailbox(page, mailbox);
   await createUserWith(page, "op@ondolith.test", "운영자");
   await createUserWith(page, "ed@ondolith.test", "편집자");
+  await setPasswordByLink(browser, mailbox, "op@ondolith.test", USER_PASSWORD);
+  await setPasswordByLink(browser, mailbox, "ed@ondolith.test", USER_PASSWORD);
 
   await page.getByRole("main").getByRole("button", { name: "로그아웃" }).click(); // 머리글에도 하나 있다
   await loginAdmin(page, "op@ondolith.test", USER_PASSWORD);

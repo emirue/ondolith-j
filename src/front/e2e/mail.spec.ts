@@ -21,7 +21,7 @@ test("관리자 → 메일 설정 → 재인증 → 저장 → 시험 발송이 
   await page.getByRole("navigation", { name: "관리자 메뉴" }).getByRole("link", { name: "메일 설정" }).click();
   await expect(page.getByRole("heading", { name: "메일 설정", exact: true })).toBeFocused();
   await expect(page.getByText("http://127.0.0.1:4173", { exact: true })).toBeVisible();
-  await expect(page.getByText("설정되지 않음 — 메일이 나가지 않습니다", { exact: true })).toBeVisible();
+  await expect(page.getByText("설정되지 않음 — 비밀번호 찾기 메일이 나가지 않습니다", { exact: true })).toBeVisible();
 
   await page.getByLabel("SMTP 호스트").fill("127.0.0.1");
   await page.getByLabel("포트").fill(String(mailbox.port));

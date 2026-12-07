@@ -1,7 +1,8 @@
 import type { BrowserContext, CDPSession, Locator, Page } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import { ALLOWED_TAGS, editorInvariant, vectors } from "../src/test-vectors";
-import { ADMIN_EMAIL, ADMIN_PASSWORD, expect, installSite, loginAdmin, offline, test, watch, type CspViolation } from "./stack";
+import { ADMIN_EMAIL, ADMIN_PASSWORD, expect, installSite, loginAdmin, offline, watch, type CspViolation } from "./stack";
+import { setPasswordByLink, test, useMailbox } from "./mailbox";
 
 /**
  * 한글 IME 관문(1-C2 스펙 2절). 실제 입력기 대신 CDP 조합 입력으로 흉내 낸다 — 스택 없이 빌드 산출물 + CSP 위에서.
@@ -520,7 +521,7 @@ test("쓰기에서 공개까지: 도구 막대로 쓴 본문을 방문자가 같
   await visitor.close();
 });
 
-test("I-2: 승인자가 연 뒤 본문이 바뀌면 발행이 멈추고 바뀐 본문을 다시 보인다", async ({ page, stack, browser, guard }) => {
+test("I-2: 승인자가 연 뒤 본문이 바뀌면 발행이 멈추고 바뀐 본문을 다시 보인다", async ({ page, stack, browser, guard, mailbox }) => {
   await installSite(page, stack);
   const role = (key: string, perms: string[]) => {
     const keys = perms.map((p) => `'${p}'`).join(", ");
@@ -533,9 +534,11 @@ test("I-2: 승인자가 연 뒤 본문이 바뀌면 발행이 멈추고 바뀐 �
   const updaterRole = role("updater", ["admin.access", "page.update"]);
 
   await loginAdmin(page);
+  await useMailbox(page, mailbox);
   for (const [email, roleId] of [["approver@ondolith.test", approverRole], ["updater@ondolith.test", updaterRole]]) {
-    const { id } = await (await post(page, "/api/admin/users", 201, { email, display_name: email, password: USER_PASSWORD })).json();
+    const { id } = await (await post(page, "/api/admin/users", 201, { email, display_name: email })).json();
     await post(page, `/api/admin/users/${id}/roles`, 204, { role_id: roleId });
+    await setPasswordByLink(browser, mailbox, email, USER_PASSWORD);
   }
   const { id } = await (await post(page, "/api/admin/pages", 201, { slug: "race", title: "경쟁", body_html: "<p>처음 본문</p>" })).json();
 
