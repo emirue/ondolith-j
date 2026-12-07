@@ -730,7 +730,6 @@ export interface components {
         CreateUser: {
             display_name?: string;
             email?: string;
-            password?: string;
         };
         Created: {
             /** Format: uuid */
@@ -3161,7 +3160,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 만듦. 역할 없음, 이메일은 인증된 것으로 둔다 */
+            /** @description 만듦. 역할 없음, 비밀번호는 비어 있고 이메일은 인증된 것으로 둔다. 비밀번호를 정하는 링크를 그 주소로 보낸다 */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -3197,7 +3196,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 이미 사용 중인 이메일 */
+            /** @description 이미 사용 중인 이메일·메일 설정 없음 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3206,7 +3205,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.email·errors.display_name·errors.password */
+            /** @description 입력 오류. errors.email·errors.display_name */
             422: {
                 headers: {
                     [name: string]: unknown;

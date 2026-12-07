@@ -4,12 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.mail.FakeSmtp;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -498,16 +500,25 @@ class RolesApiTest {
 	@Test
 	void 생성_재인증_부여_흐름_뒤_작업_로그에_비밀번호_세션_토큰이_없다() throws Exception {
 		Login admin = login("admin");
-		HttpResponse<String> created = admin.http().post("/api/admin/users", json.writeValueAsString(java.util.Map.of(
-				"email", email(), "display_name", "새 사용자", "password", "created-pass-5e8b")));
-		assertThat(created.statusCode()).isEqualTo(201);
+		String to = email();
+		HttpResponse<String> created;
+		String link;
+		// 생성은 링크 방식이다(1-E 스펙 6.9) — 받은 메일의 토큰·링크가 비밀 목록에 든다
+		try (FakeSmtp smtp = FakeSmtp.start(new FakeSmtp.Script())) {
+			f.mail(smtp.port());
+			created = admin.http().post("/api/admin/users",
+					json.writeValueAsString(java.util.Map.of("email", to, "display_name", "새 사용자")));
+			assertThat(created.statusCode()).isEqualTo(201);
+			f.drainMail();
+			link = smtp.await(to, Duration.ofSeconds(10)).firstLink();
+		}
 		UUID t = UUID.fromString(json.readTree(created.body()).get("id").asString());
 		f.reauthAt(admin.http(), null);
 		assertThat(admin.http().post("/api/admin/reauth", "{\"password\": \"" + AuthFixture.PASSWORD + "\"}").statusCode())
 			.isEqualTo(204);
 		assertThat(grantRole(admin.http(), t, role("editor")).statusCode()).isEqualTo(204);
 		String cookie = admin.http().cookie("SESSION");
-		List<String> secrets = List.of("created-pass-5e8b", AuthFixture.PASSWORD, cookie,
+		List<String> secrets = List.of(link, link.substring(link.indexOf('#') + 1), AuthFixture.PASSWORD, cookie,
 				new String(Base64.getDecoder().decode(cookie), StandardCharsets.UTF_8), admin.http().xsrf());
 		List<String> logged = strings("SELECT row_to_json(l)::text FROM operation_logs l "
 				+ "WHERE actor_user_id IN (?, ?) OR target_id IN (?, ?)", admin.id(), t, admin.id().toString(), t.toString());

@@ -1,10 +1,11 @@
 package dev.ondolithj.admin;
 
-import static dev.ondolithj.auth.AuthFixture.PASSWORD;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.mail.FakeSmtp;
+import jakarta.mail.Multipart;
 import java.net.URLEncoder;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -18,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -27,14 +29,25 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * A-401 목록·A-402 생성(1-B2 스펙 4절). 목록은 DB 전체를 보므로 시험마다 고유 접두사를 q 로 걸러 센다.
- * operation_logs 는 비울 수 없으니 시험마다 새 계정으로 센다.
+ * A-401 목록·A-402 생성(1-B2 스펙 4절, 링크 방식 생성은 1-E 스펙 6.9). 목록은 DB 전체를 보므로 시험마다 고유 접두사를 q 로 걸러
+ * 센다. operation_logs 는 비울 수 없으니 시험마다 새 계정으로 센다. 생성 메일은 받기 가짜로 가고 「안 왔다」는 장벽 뒤에 본다.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class UsersApiTest {
+
+	static final String NO_MAIL = "메일 설정이 없어 계정을 만들 수 없습니다. 비밀번호를 정하는 링크를 메일로 보내야 합니다. "
+			+ "관리자 메뉴 「메일 설정」에서 먼저 설정하세요.";
+
+	static final String NEW_PASSWORD = "reset-pass-7c1d-not-real";
+
+	static final Duration WAIT = Duration.ofSeconds(10);
 
 	static final AtomicInteger SEQ = new AtomicInteger();
 
@@ -42,13 +55,17 @@ class UsersApiTest {
 
 	static AuthFixture f;
 
+	static FakeSmtp smtp;
+
 	@BeforeAll
 	static void start() throws Exception {
 		f = new AuthFixture();
 		// 질의 수를 세려고 pg_stat_statements 를 올린다(OplogApiTest 와 같다)
 		f.pg.withCommand("postgres", "-c", "fsync=off", "-c", "shared_preload_libraries=pg_stat_statements");
-		f.start(false);
+		f.start(false, "--ondolithj.mail.retry-delays=50ms,50ms");
 		f.sql("CREATE EXTENSION pg_stat_statements");
+		smtp = FakeSmtp.start(new FakeSmtp.Script());
+		f.mail(smtp.port());
 		// user.create 를 받은 비-superuser(Q21). 한 번만 넣는다 — key 는 UNIQUE 다
 		f.sql("INSERT INTO roles (key, name) VALUES ('probe_create', '시험')");
 		f.sql("INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r, permissions p "
@@ -56,8 +73,13 @@ class UsersApiTest {
 	}
 
 	@AfterAll
-	static void stop() {
-		f.close();
+	static void stop() throws InterruptedException {
+		try {
+			smtp.close();
+		}
+		finally {
+			f.close();
+		}
 	}
 
 	static String email() {
@@ -96,12 +118,37 @@ class UsersApiTest {
 		return out;
 	}
 
-	static String body(String email, String displayName, String password) {
+	static String body(String email, String displayName) {
 		Map<String, Object> m = new LinkedHashMap<>();
 		m.put("email", email);
 		m.put("display_name", displayName);
-		m.put("password", password);
 		return json.writeValueAsString(m);
+	}
+
+	static String hash(String email) throws SQLException {
+		try (Connection c = f.db(); PreparedStatement s = c.prepareStatement("SELECT password_hash FROM users WHERE email = ?")) {
+			s.setString(1, email);
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				return r.getString(1);
+			}
+		}
+	}
+
+	static boolean rcpt(String to) {
+		return smtp.commands().stream().anyMatch(c -> c.toUpperCase(Locale.ROOT).startsWith("RCPT") && c.contains("<" + to + ">"));
+	}
+
+	/** 만들고(201 단언) 장벽 뒤 그 주소로 온 메일. */
+	static FakeSmtp.Received created(TestHttp http, String email) throws Exception {
+		HttpResponse<String> r = create(http, body(email, "새 사용자"));
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(201);
+		f.drainMail();
+		return smtp.await(email, WAIT);
+	}
+
+	static String token(String link) {
+		return link.substring(link.indexOf('#') + 1);
 	}
 
 	static HttpResponse<String> create(TestHttp http, String body) throws Exception {
@@ -303,7 +350,7 @@ class UsersApiTest {
 	@Test
 	void 생성은_관리자_201_과_user_create_행_운영자는_403() throws Exception {
 		Login admin = login("admin");
-		HttpResponse<String> r = create(admin.http(), body(email(), "새 사용자", PASSWORD));
+		HttpResponse<String> r = create(admin.http(), body(email(), "새 사용자"));
 		assertThat(r.statusCode()).as(r.body()).isEqualTo(201);
 		String id = json.readTree(r.body()).get("id").asString();
 		assertThat(one("SELECT count(*) FROM users WHERE id = ?::uuid", id)).isEqualTo(1);
@@ -314,7 +361,7 @@ class UsersApiTest {
 
 		String other = email();
 		Login op = login("operator");
-		assertThat(create(op.http(), body(other, "새 사용자", PASSWORD)).statusCode()).isEqualTo(403);
+		assertThat(create(op.http(), body(other, "새 사용자")).statusCode()).isEqualTo(403);
 		assertThat(one("SELECT count(*) FROM users WHERE email = ?", other)).isZero();
 		assertThat(one("SELECT count(*) FROM operation_logs WHERE actor_user_id = ? AND action <> 'auth.login'",
 				op.id())).isZero();
@@ -325,7 +372,7 @@ class UsersApiTest {
 	void 비superuser_가_user_create_를_받아도_계정을_만들면_403_이고_행이_늘지_않는다() throws Exception {
 		Login probe = login("probe_create");
 		String other = email();
-		HttpResponse<String> r = create(probe.http(), body(other, "새 사용자", PASSWORD));
+		HttpResponse<String> r = create(probe.http(), body(other, "새 사용자"));
 		assertThat(r.statusCode()).as(r.body()).isEqualTo(403);
 		assertThat(json.readTree(r.body()).get("detail").asString()).isEqualTo("지금은 관리자만 계정을 만들 수 있습니다");
 		assertThat(one("SELECT count(*) FROM users WHERE email = ?", other)).isZero();
@@ -337,15 +384,125 @@ class UsersApiTest {
 	}
 
 	@Test
-	void 만든_계정은_인증됐고_역할이_없고_그_비밀번호로_로그인된다() throws Exception {
+	void 만든_계정은_링크로_정한_비밀번호로_로그인되고_역할이_없다() throws Exception {
 		String email = email();
-		HttpResponse<String> r = create(login("admin").http(), body(email, " 새 이름 ", PASSWORD));
+		HttpResponse<String> r = create(login("admin").http(), body(email, " 새 이름 "));
 		assertThat(r.statusCode()).as(r.body()).isEqualTo(201);
+		f.drainMail();
+		String t = token(smtp.await(email, WAIT).firstLink());
+		TestHttp owner = f.http();
+		assertThat(owner.post("/api/account/password/token", json.writeValueAsString(Map.of("token", t))).statusCode())
+			.isEqualTo(204);
+		assertThat(owner.post("/api/account/password/complete", json.writeValueAsString(Map.of("password", NEW_PASSWORD)))
+			.statusCode()).isEqualTo(204);
 		assertThat(one("SELECT count(*) FROM users WHERE email = ? AND email_verified_at IS NOT NULL "
 				+ "AND display_name = '새 이름' AND is_active", email)).isEqualTo(1);
 		assertThat(one("SELECT count(*) FROM user_roles ur JOIN users u ON u.id = ur.user_id WHERE u.email = ?", email))
 			.isZero();
-		assertThat(f.http().post("/api/auth/login", AuthFixture.loginBody(email, PASSWORD)).statusCode()).isEqualTo(204);
+		assertThat(f.http().post("/api/auth/login", AuthFixture.loginBody(email, NEW_PASSWORD)).statusCode()).isEqualTo(204);
+	}
+
+	@Test
+	void 생성은_비밀번호_칸_없이_201_이고_그_주소로_계정_생성_메일이_간다() throws Exception {
+		String email = email();
+		FakeSmtp.Received got = created(login("admin").http(), email);
+		assertThat(got.rcpts()).containsExactly(email);
+		assertThat(got.message().getContentType().toLowerCase(Locale.ROOT)).startsWith("text/plain; charset=utf-8");
+		assertThat(got.message().getContent()).isNotInstanceOf(Multipart.class);
+		assertThat(got.message().getSubject()).endsWith("계정이 만들어졌습니다");
+		assertThat(got.firstLink()).matches("^http://site\\.ondolith\\.test/password/new#[A-Za-z0-9_-]{43}$");
+		assertThat(one("SELECT count(*) FROM users WHERE email = ? AND password_hash = '' AND email_verified_at IS NOT NULL",
+				email)).isEqualTo(1);
+	}
+
+	@Test
+	void 생성_응답_작업_로그_앱_로그에_토큰과_링크가_없다(CapturedOutput out) throws Exception {
+		Login admin = login("admin");
+		String email = email();
+		HttpResponse<String> r = create(admin.http(), body(email, "새 사용자"));
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(201);
+		f.drainMail();
+		String link = smtp.await(email, WAIT).firstLink();
+		String t = token(link);
+		JsonNode created = json.readTree(r.body());
+		assertThat(created.propertyNames()).containsExactly("id");
+		assertThat(r.body()).doesNotContain(t).doesNotContain("password/new");
+		String rows;
+		try (Connection c = f.db();
+				PreparedStatement q = c.prepareStatement("SELECT coalesce(string_agg(row_to_json(o)::text, ','), '') "
+						+ "FROM operation_logs o WHERE o.target_id = ? OR o.actor_user_id = ?")) {
+			q.setString(1, created.get("id").asString());
+			q.setObject(2, admin.id());
+			try (ResultSet rs = q.executeQuery()) {
+				rs.next();
+				rows = rs.getString(1);
+			}
+		}
+		assertThat(rows).contains("user.create").doesNotContain(t).doesNotContain("password/new");
+		assertThat(out.getAll()).doesNotContain(t).doesNotContain(link);
+	}
+
+	@Test
+	void 본문의_password_로는_로그인되지_않는다() throws Exception {
+		String email = email();
+		HttpResponse<String> r = create(login("admin").http(), json.writeValueAsString(
+				Map.of("email", email, "display_name", "새 사용자", "password", "created-pass-5e8b")));
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(201);
+		assertThat(hash(email)).isEmpty();
+		assertThat(f.http().post("/api/auth/login", AuthFixture.loginBody(email, "created-pass-5e8b")).statusCode())
+			.isEqualTo(401);
+	}
+
+	@Test
+	void 메일_설정이_없으면_409_이고_users_행이_늘지_않는다() throws Exception {
+		Login admin = login("admin");
+		String email = email();
+		long users = one("SELECT count(*) FROM users");
+		long tokens = one("SELECT count(*) FROM password_reset_tokens");
+		try {
+			f.sql("DELETE FROM settings WHERE key LIKE 'mail.%'");
+			HttpResponse<String> r = create(admin.http(), body(email, "새 사용자"));
+			assertThat(r.statusCode()).as(r.body()).isEqualTo(409);
+			assertThat(json.readTree(r.body()).get("detail").asString()).isEqualTo(NO_MAIL);
+			assertThat(one("SELECT count(*) FROM users")).isEqualTo(users);
+			assertThat(one("SELECT count(*) FROM password_reset_tokens")).isEqualTo(tokens);
+			assertThat(one("SELECT count(*) FROM operation_logs WHERE actor_user_id = ? AND action = 'user.create'",
+					admin.id())).isZero();
+		}
+		finally {
+			f.mail(smtp.port());
+		}
+	}
+
+	@Test
+	void 만든_계정은_빈_문자열_userNotFoundPassword_아무_10자로_로그인이_모두_401() throws Exception {
+		String email = email();
+		created(login("admin").http(), email);
+		for (String p : List.of("", "userNotFoundPassword", "any-ten-chars-0000")) {
+			assertThat(f.http().post("/api/auth/login", AuthFixture.loginBody(email, p)).statusCode()).as(p).isEqualTo(401);
+		}
+	}
+
+	@Test
+	void 롤백된_트랜잭션의_토큰_메일은_장벽_뒤에도_없다() throws Exception {
+		TestHttp http = login("admin").http();
+		String email = email();
+		long users = one("SELECT count(*) FROM users");
+		// 커밋 때 던진다(지연 제약 트리거) — 사용자 INSERT·토큰 INSERT 는 지나고 커밋이 실패한다
+		f.sql("CREATE FUNCTION reset_reject() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'reset rejected'; END $$");
+		f.sql("CREATE CONSTRAINT TRIGGER reset_reject AFTER INSERT ON password_reset_tokens DEFERRABLE INITIALLY DEFERRED "
+				+ "FOR EACH ROW EXECUTE FUNCTION reset_reject()");
+		try {
+			HttpResponse<String> r = create(http, body(email, "새 사용자"));
+			assertThat(r.statusCode()).as(r.body()).isEqualTo(500);
+		}
+		finally {
+			f.sql("DROP TRIGGER reset_reject ON password_reset_tokens");
+			f.sql("DROP FUNCTION reset_reject()");
+		}
+		f.drainMail();
+		assertThat(rcpt(email)).isFalse();
+		assertThat(one("SELECT count(*) FROM users")).isEqualTo(users);
 	}
 
 	@Test
@@ -354,7 +511,6 @@ class UsersApiTest {
 		Map<String, Object> m = new LinkedHashMap<>();
 		m.put("email", email);
 		m.put("display_name", "새 사용자");
-		m.put("password", PASSWORD);
 		m.put("is_active", false);
 		m.put("roles", List.of("admin"));
 		m.put("sessions_valid_from", "2000-01-01T00:00:00Z");
@@ -371,11 +527,11 @@ class UsersApiTest {
 	void 이메일은_소문자로_저장하고_중복은_대소문자가_달라도_409() throws Exception {
 		int n = SEQ.incrementAndGet();
 		Login admin = login("admin");
-		assertThat(create(admin.http(), body(" New" + n + "@Ondolith.test ", "새 사용자", PASSWORD)).statusCode())
+		assertThat(create(admin.http(), body(" New" + n + "@Ondolith.test ", "새 사용자")).statusCode())
 			.isEqualTo(201);
 		assertThat(one("SELECT count(*) FROM users WHERE email = ?", "new" + n + "@ondolith.test")).isEqualTo(1);
 
-		HttpResponse<String> dup = create(admin.http(), body("NEW" + n + "@ondolith.test", "다른 사용자", PASSWORD));
+		HttpResponse<String> dup = create(admin.http(), body("NEW" + n + "@ondolith.test", "다른 사용자"));
 		assertThat(dup.statusCode()).isEqualTo(409);
 		assertThat(dup.headers().firstValue("Content-Type")).hasValue("application/problem+json");
 		assertThat(json.readTree(dup.body()).get("detail").asString()).isEqualTo("이미 사용 중인 이메일입니다");
@@ -383,6 +539,10 @@ class UsersApiTest {
 		// 409 는 남기지 않는다(스펙 8절)
 		assertThat(one("SELECT count(*) FROM operation_logs WHERE actor_user_id = ? AND action = 'user.create'",
 				admin.id())).isEqualTo(1);
+		// 메일은 저장된(소문자) 주소 하나로 간다(1-E2 계획 해석 5, 검토 I-4)
+		f.drainMail();
+		assertThat(smtp.await("new" + n + "@ondolith.test", WAIT).rcpts()).containsExactly("new" + n + "@ondolith.test");
+		assertThat(smtp.commands()).noneMatch(c -> c.contains("New" + n) || c.contains("NEW" + n));
 	}
 
 	@Test
@@ -390,7 +550,7 @@ class UsersApiTest {
 	void 같은_이메일_동시_생성은_201_하나_409_하나() throws Exception {
 		String email = email();
 		TestHttp http = login("admin").http();
-		String b = body(email, "새 사용자", PASSWORD);
+		String b = body(email, "새 사용자");
 		CompletableFuture<HttpResponse<String>> a = http.postAsync("/api/admin/users", b, Duration.ofSeconds(30));
 		CompletableFuture<HttpResponse<String>> c = http.postAsync("/api/admin/users", b, Duration.ofSeconds(30));
 		List<Integer> codes = new ArrayList<>(
@@ -405,32 +565,27 @@ class UsersApiTest {
 		TestHttp http = login("admin").http();
 		for (String bad : new String[] { null, "", "가".repeat(101), "   ", " ", "​", "a\u0000b", "a\nb" }) {
 			String email = email();
-			HttpResponse<String> r = create(http, body(email, bad, PASSWORD));
+			HttpResponse<String> r = create(http, body(email, bad));
 			fieldError(r, "display_name");
 			assertThat(one("SELECT count(*) FROM users WHERE email = ?", email)).isZero();
 		}
-		assertThat(create(http, body(email(), "가".repeat(100), PASSWORD)).statusCode()).isEqualTo(201);
+		assertThat(create(http, body(email(), "가".repeat(100))).statusCode()).isEqualTo(201);
 	}
 
 	@Test
-	void 비밀번호는_10자_이상_72바이트_이하() throws Exception {
-		TestHttp http = login("admin").http();
-		for (String bad : new String[] { null, "a".repeat(9), "a".repeat(73), "가".repeat(25) }) {
-			String email = email();
-			HttpResponse<String> r = create(http, body(email, "새 사용자", bad));
-			fieldError(r, "password");
-			if (bad != null) {
-				assertThat(r.body()).doesNotContain(bad);
-			}
-			assertThat(one("SELECT count(*) FROM users WHERE email = ?", email)).isZero();
-		}
+	void 생성_본문의_password_는_검사하지도_저장하지도_않는다() throws Exception {
+		String email = email();
+		HttpResponse<String> r = create(login("admin").http(),
+				json.writeValueAsString(Map.of("email", email, "display_name", "새 사용자", "password", "abc")));
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(201);
+		assertThat(hash(email)).isEmpty();
 	}
 
 	@Test
 	void 이메일은_설치와_같은_검사() throws Exception {
 		TestHttp http = login("admin").http();
 		for (String bad : new String[] { null, "", "not-an-email", "a".repeat(250) + "@ondolith.test" }) {
-			fieldError(create(http, body(bad, "새 사용자", PASSWORD)), "email");
+			fieldError(create(http, body(bad, "새 사용자")), "email");
 		}
 	}
 
@@ -446,7 +601,7 @@ class UsersApiTest {
 				"a\tb@ondolith.test", "a\u0085b@ondolith.test", "a b@ondolith.test", " someone@ondolith.test");
 		List<String> wrong = new ArrayList<>();
 		for (int i = 0; i < bad.size(); i++) {
-			HttpResponse<String> r = create(http, body(bad.get(i), "새 사용자", PASSWORD));
+			HttpResponse<String> r = create(http, body(bad.get(i), "새 사용자"));
 			if (r.statusCode() != 422 || !json.readTree(r.body()).at("/errors/email").isString()) {
 				wrong.add(i + "번 줄: " + r.statusCode());
 			}
@@ -456,9 +611,9 @@ class UsersApiTest {
 	}
 
 	@Test
-	void 요청_레코드의_toString_은_비밀번호를_가린다() {
-		assertThat(new UsersController.CreateUser("a@ondolith.test", "이름", "tostring-secret-7c1d").toString())
-			.doesNotContain("tostring-secret-7c1d");
+	void 생성_레코드에는_비밀번호_칸이_없다() {
+		assertThat(java.util.Arrays.stream(UsersController.CreateUser.class.getRecordComponents())
+			.map(java.lang.reflect.RecordComponent::getName)).containsExactly("email", "displayName");
 	}
 
 	// ---- A-402 표시 이름 수정(1-E4 스펙 4.4, N-19) ----

@@ -1,16 +1,18 @@
 package dev.ondolithj.admin;
 
+import dev.ondolithj.account.PasswordReset;
 import dev.ondolithj.auth.Actor;
 import dev.ondolithj.auth.ActorQuery;
 import dev.ondolithj.auth.AdminPermission;
 import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.Reauth;
+import dev.ondolithj.mail.MailQueue;
+import dev.ondolithj.mail.MailSettings;
 import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.EmailCheck;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.OperationLog;
 import dev.ondolithj.shared.OperationLog.Action;
-import dev.ondolithj.shared.Password;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.SiteName;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -22,6 +24,7 @@ import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -29,7 +32,6 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -74,14 +76,14 @@ class UsersController {
 			    sessions_valid_from = GREATEST(now(), sessions_valid_from + interval '1 microsecond'), updated_at = now()
 			WHERE id = ?""";
 
-	/** 고정 레코드 — 역할·활성 상태·기준 시각은 받지 않는다(D19, D86 2.5). 이메일은 처리기가 EmailCheck 로 본다. */
-	record CreateUser(String email, String displayName, String password) {
+	static final String NO_MAIL = "메일 설정이 없어 계정을 만들 수 없습니다. 비밀번호를 정하는 링크를 메일로 보내야 합니다. "
+			+ "관리자 메뉴 「메일 설정」에서 먼저 설정하세요.";
 
-		/** 비밀번호가 로그(DEBUG 의 요청 본문 등)에 새지 않게 가린다. */
-		@Override
-		public String toString() {
-			return "CreateUser[email=" + email + ", displayName=" + displayName + "]";
-		}
+	/**
+	 * 고정 레코드 — 비밀번호·역할·활성 상태·기준 시각은 받지 않는다(D19, D86 2.5, 1-E 스펙 6.9.1). 이메일은 처리기가 EmailCheck 로
+	 * 본다.
+	 */
+	record CreateUser(String email, String displayName) {
 	}
 
 	/** 이름이 MeController.DisplayNameInput 과 달라야 OpenAPI 스키마가 하나로 합쳐지지 않는다. */
@@ -119,16 +121,23 @@ class UsersController {
 
 	private final EmailCheck emailCheck;
 
-	private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+	private final MailSettings mailSettings;
+
+	private final MailQueue queue;
+
+	private final PasswordReset reset;
 
 	UsersController(JdbcClient jdbc, OperationLog operationLog, Reauth reauth, LastAdmin lastAdmin, ActorQuery actorQuery,
-			EmailCheck emailCheck) {
+			EmailCheck emailCheck, MailSettings mailSettings, MailQueue queue, PasswordReset reset) {
 		this.jdbc = jdbc;
 		this.operationLog = operationLog;
 		this.reauth = reauth;
 		this.lastAdmin = lastAdmin;
 		this.actorQuery = actorQuery;
 		this.emailCheck = emailCheck;
+		this.mailSettings = mailSettings;
+		this.queue = queue;
+		this.reset = reset;
 	}
 
 	@AdminPermission(Permission.USER_VIEW)
@@ -165,12 +174,12 @@ class UsersController {
 
 	@AdminPermission(Permission.USER_CREATE)
 	@PostMapping("/api/admin/users")
-	@ApiResponse(responseCode = "201", description = "만듦. 역할 없음, 이메일은 인증된 것으로 둔다")
+	@ApiResponse(responseCode = "201", description = "만듦. 역할 없음, 비밀번호는 비어 있고 이메일은 인증된 것으로 둔다. 비밀번호를 정하는 링크를 그 주소로 보낸다")
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "user.create 권한 없음·superuser 아님(1-E 전, Q21)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "409", description = "이미 사용 중인 이메일", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.email·errors.display_name·errors.password", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "409", description = "이미 사용 중인 이메일·메일 설정 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.email·errors.display_name", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Created> create(@RequestBody CreateUser req, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
@@ -184,23 +193,26 @@ class UsersController {
 		Map<String, String> errors = new HashMap<>();
 		emailCheck.error(req.email()).ifPresent(m -> errors.put("email", m));
 		SiteName.error(req.displayName(), SiteName.DISPLAY_NAME_MAX).ifPresent(m -> errors.put("display_name", m));
-		Password.error(req.password()).ifPresent(m -> errors.put("password", m));
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
 		}
-		UUID id;
+		// 링크를 보낼 수 없으면 행도 토큰도 만들지 않는다(6.9.1)
+		if (!mailSettings.configured()) {
+			throw new Refused(HttpStatus.CONFLICT, NO_MAIL);
+		}
+		PasswordReset.NewAccount n;
 		// 먼저 세지 않는다 — 동시 생성 둘이 다 지나간다. UNIQUE 가 막는다
 		try {
-			id = jdbc.sql("INSERT INTO users (email, display_name, password_hash, email_verified_at) VALUES (?, ?, ?, now()) RETURNING id")
-				.params(EmailCheck.normalize(req.email()), SiteName.strip(req.displayName()), encoder.encode(req.password()))
-				.query(UUID.class)
-				.single();
+			n = reset.create(EmailCheck.normalize(req.email()), SiteName.strip(req.displayName()));
 		}
 		catch (DuplicateKeyException e) {
 			throw new Refused(HttpStatus.CONFLICT, "이미 사용 중인 이메일입니다");
 		}
-		operationLog.record(actor, Action.USER_CREATE, id.toString(), "", ClientIp.of(request));
-		return ResponseEntity.status(HttpStatus.CREATED).body(new Created(id));
+		// 커밋 뒤에 넣는다 — 롤백된 토큰의 메일이 나가지 않는다. 받는 주소는 저장된 값이다
+		queue.enqueue(MailQueue.Kind.ACCOUNT_CREATED, n.id(), site -> Optional
+			.of(reset.letter(MailQueue.Kind.ACCOUNT_CREATED, n.id(), n.email(), n.token(), site)));
+		operationLog.record(actor, Action.USER_CREATE, n.id().toString(), "", ClientIp.of(request));
+		return ResponseEntity.status(HttpStatus.CREATED).body(new Created(n.id()));
 	}
 
 	@AdminPermission(Permission.USER_UPDATE)

@@ -51,6 +51,10 @@ public class PasswordReset {
 
 	private static final String FIND = "SELECT id, email FROM users WHERE email = ? AND is_active FOR SHARE";
 
+	private static final String CREATE = """
+			INSERT INTO users (email, display_name, password_hash, email_verified_at) VALUES (?, ?, '', now())
+			RETURNING id, email""";
+
 	/** P-104 발송 스레드가 발급한 것. {@code toString} 은 id 만 보인다(주소·토큰 가림). */
 	public record Issued(UUID userId, String email, String token) {
 
@@ -61,6 +65,15 @@ public class PasswordReset {
 	}
 
 	private record Account(UUID id, String email) {
+	}
+
+	/** 링크 방식으로 만든 계정. {@code email} 은 저장된 값이다(1-E2 계획 해석 5). {@code toString} 은 id 만 보인다. */
+	public record NewAccount(UUID id, String email, String token) {
+
+		@Override
+		public String toString() {
+			return "NewAccount[id=" + id + "]";
+		}
 	}
 
 	/** P-105 가 바꾼 계정 — 작업 로그의 주체(id·이메일 스냅샷)다. */
@@ -119,6 +132,17 @@ public class PasswordReset {
 	public Optional<Issued> issueFor(String email) {
 		return tx.execute(s -> jdbc.sql(FIND).param(email).query(Account.class).optional()
 			.map(a -> new Issued(a.id(), a.email(), issue(a.id()))));
+	}
+
+	/**
+	 * A-402 링크 방식 생성(6.2.4 생성 행): 빈 해시 사용자 INSERT 와 토큰 발급을 한 트랜잭션에서 한다. 이메일 중복은
+	 * {@code DuplicateKeyException} 이 그대로 나간다(먼저 세지 않는다 — UNIQUE 가 막는다).
+	 */
+	public NewAccount create(String email, String displayName) {
+		return tx.execute(s -> {
+			Account a = jdbc.sql(CREATE).params(email, displayName).query(Account.class).single();
+			return new NewAccount(a.id(), a.email(), issue(a.id()));
+		});
 	}
 
 	public void revoke(UUID userId) {

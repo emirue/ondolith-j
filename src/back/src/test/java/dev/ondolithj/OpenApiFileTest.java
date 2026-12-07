@@ -157,8 +157,9 @@ class OpenApiFileTest {
 				"page", "page_size", "has_next");
 		assertThat(fieldNames(written.at("/components/schemas/UserItem/properties"))).containsExactlyInAnyOrder("id",
 				"email", "display_name", "is_active", "roles", "created_at");
+		// 링크 방식 생성 — 비밀번호 칸이 없다(1-E 스펙 6.9.1)
 		assertThat(fieldNames(written.at("/components/schemas/CreateUser/properties"))).containsExactlyInAnyOrder("email",
-				"display_name", "password");
+				"display_name");
 		assertThat(fieldNames(written.at("/components/schemas/Created/properties"))).containsExactly("id");
 		// A-403·A-404·A-405(1-B2 스펙 7절). 빼기의 422 는 칸이 비었을 때(필수)
 		JsonNode roles = written.at("/paths/~1api~1admin~1roles/get/responses");
