@@ -54,6 +54,13 @@
 - 시험 HTTP·가짜 SMTP 는 `127.0.0.1` 에서만 쓴다.
 - 오류는 Problem Details, JSON 은 snake_case, 422 는 `errors{칸: 문구}` 다. `detail` 은 코드 상수다.
 - `operation_logs` 는 지울 수 없다. 행 단언은 새 계정으로, 증분으로 한다. 기록기를 부르는 처리기에는 `@Transactional` 을 달지 않는다(쓰기는 `TransactionTemplate`, 기록·큐는 커밋 뒤).
+- **`auth.%` 설정 행을 바꾸는 시험은 `finally` 에서 그 행을 지운다**(SQL 이든 A-201 이든). `mail.%` 를 `finally` 에서 `f.mail(…)` 로 돌리는 1-E2 규칙과 같은 꼴이다.
+  - 고정물이 클래스마다 하나라, 남긴 값은 같은 클래스의 뒤 시험을 닫힌 사이트·인증 끔 사이트에서 돌게 한다(차례에 기대는 실패).
+  - A-201 의 「켜는 저장」은 DB 의 모든 미확인 계정 세션을 끊는다. 같은 클래스에서 미확인 계정의 살아 있는 세션을 기대하는 시험은 켠 뒤에 그 세션을 만든다.
+- **고정 창 경계**: 시간 창·분 창 한도를 세는 시나리오는 기존 꼴로 경계를 넘은 실패만 한 번 다시 돈다.
+  - 시간 창: `MailApiTest.withinOneHour`. 분 창: `RateLimitTest.withinOneWindow`.
+  - 도우미는 패키지 전용이라 `account` 시험에는 `PasswordResetLimitTest:67` 처럼 열 줄을 옮겨 둔다.
+  - 시나리오는 계정·주소를 스스로 새로 만든다(다시 돌 때 겹치지 않게).
 - **API 모양을 바꾸는 커밋은 그 커밋 안에서 맞춘다.** `OpenApiFileTest` 의 목록을 고치고 `OpenApiFileTest` 실행 → `cd src/front && npm run gen:api` 로 `openapi.json`·`schema.d.ts` 를 다시 만든다.
 - 작업 파일(빌드 출력·grep 결과)은 저장소 밖 스크래치에 두고 끝나면 지운다.
 - 커밋
@@ -428,9 +435,10 @@
     - 「표시_이름은_앞뒤_공백과_NBSP_를_빼고_저장하고_공백만이면_422」
     - 「끝내지_못한_링크_가입은_다시_가입하면_알림이_가고_P104_로_새_링크를_받아_정한다」
   - `SignupLimitTest`(`AuthFixture.startWith(false, "--ondolithj.mail.retry-delays=50ms,50ms")` — 기본 한도, 받기 가짜 + `f.mail`, 비밀번호 방식은 SQL)
-    - 「여섯째는_429_이고_인코더를_부르지_않는다」(E3-3)
-      - 비밀번호 갈래, 직접 만든 처리기로 여섯 번 보낸다.
-      - 다섯째까지 `encodes` 가 5, 여섯째는 429 + `Retry-After` 이고 셈이 5 그대로다.
+    - 「여섯째는_429_이고_인코더를_부르지_않으며_닫힘은_버킷보다_먼저」(E3-3·E3-12) — `withinOneHour` 꼴(Global Constraints)
+      - 비밀번호 갈래, 직접 만든 처리기로 다섯 번 보낸다 → `encodes` 5.
+      - SQL 로 가입을 닫고 한 번 → **403**(429 가 아니다), 셈 5. 닫힘이 버킷보다 앞이라 버킷을 태우지 않는다.
+      - 닫힘 행을 지우고 한 번 → 429 + `Retry-After`, 셈 5 그대로.
 - [ ] **Step 2: Red** — `-Dtest='SignupApiTest,SignupLimitTest'`. Expected: 컴파일 실패 → 처리기가 생기면 단언 실패.
 - [ ] **Step 3: 구현 → Green** — 같은 명령 + `EmailVerificationTest,RateLimiterTest,OpenApiFileTest`, `gen:api`·`typecheck`. Expected: 실패 0.
 - [ ] **Step 4: 변이**(하나씩)
@@ -438,6 +446,7 @@
   - 중복일 때 인코딩 건너뛰기 → T2 Red
   - 링크 갈래 요청 스레드에서 `reset.issue` → 발급 시험 Red
   - 닫힘 검사를 칸 검사 뒤로 → 닫힘 시험 Red
+  - 닫힘 검사를 버킷 뒤로 → `SignupLimitTest` 의 닫힘 줄이 429 로 Red(13.2 의 「429 로 빨개진다」)
   - settings 를 두 번 읽기 → 한 번 시험 Red
   - 링크 갈래에 BCrypt(password) 저장 → C-1 Red
   - `signup-ip` 버킷 빼기 → 여섯째 Red
@@ -536,7 +545,7 @@
     - 「본문의_token_이나_password_가_null_이면_500_이_아니라_400_또는_422」(Review Focus 2)
     - 「CSRF_헤더_없이_보내면_403_이고_토큰은_소모되지_않는다」
     - 「확인_흐름_뒤_앱_로그에_토큰과_비밀번호가_없고_작업_로그_행이_늘지_않는다」(T23·T24)
-  - `SignupLimitTest` 「확인_API_는_로그인_버킷을_공유한다_로그인을_틀린_비밀번호로_보낸_같은_분_안에서_맞는_확인은_429」(E3-7, T33)
+  - `SignupLimitTest` 「확인_API_는_로그인_버킷을_공유한다_로그인을_틀린_비밀번호로_보낸_같은_분_안에서_맞는_확인은_429」(E3-7, T33) — 분 창이라 `RateLimitTest.withinOneWindow` 꼴(Global Constraints). 시나리오가 계정을 새로 만든다
     - `f.user` → NULL → 맞는 비밀번호 로그인 403(재발송 메일에서 토큰)
     - → 틀린 비밀번호 로그인 넷 → 맞는 확인 429
     - → 토큰 행은 미사용 그대로
@@ -721,6 +730,8 @@
   - `PublicShell.test` 「공개_머리글의_회원가입_링크는_signup_open_이_true_일_때만」
 - [ ] **Step 2: Red** — `npx vitest run src/features/account/SignupPage.test.tsx src/app/App.test.tsx src/features/auth/LoginPage.test.tsx src/features/site/PublicShell.test.tsx`.
 - [ ] **Step 3: 구현 → Green** — 같은 명령 + `npm run typecheck`. Expected: 실패 0.
+  - `LoginPage` 가 `useSite()` 를 읽게 되면, `/api/site` 를 모의하지 않던 기존 `LoginPage.test` 의 시험이 시험 하네스의 미모의 요청 처리 때문에 깨질 수 있다.
+  - 그때는 렌더 도우미에 `/api/site` 모의를 더한다. 단언 변경이 아니므로 결정 문서의 「바뀐 기존 시험」에 적는다.
 - [ ] **Step 4: 변이** — 「가입」 잠금 빼기 → POST 둘 Red(시간당 버킷을 태운다, 10.5). 되돌린다.
 - [ ] **Step 5: 커밋** `가입 10: /signup 회원가입 화면(세 모양·결과 다섯 갈래), 로그인 화면과 공개 머리글의 회원가입 링크`
 
@@ -863,7 +874,7 @@
 | E3-9 로그인 기록 범위 | `LoginTest` 「회원_로그인은…」 | 5 |
 | E3-10 A-201 저장 | `SettingsApiTest` 저장·재인증·켜기 | 7 |
 | E3-11 모르는 값·`/api/site` | `SettingsApiTest` 「알_수_없는_설정_값은…」, `AuthSettingsTest`, `SiteThemeApiTest` 새 둘 + 기존 바이트·질의 수 | 2·7 |
-| E3-12 가입 닫기 | `SignupApiTest` 「가입을_닫으면…」, `VerifyApiTest` 「가입을_닫아도…」, E2E 「가입 닫기: …」 | 4·6·12 |
+| E3-12 가입 닫기 | `SignupApiTest` 「가입을_닫으면…」, `SignupLimitTest` 「…닫힘은_버킷보다_먼저」, `VerifyApiTest` 「가입을_닫아도…」, E2E 「가입 닫기: …」 | 4·6·12 |
 | E3-13 화면 | `SignupPage.test`, `PasswordNewPage.test` 가입 문장, `SettingsPage.test`, `LoginPage.test` | 9·10·11 |
 | E3-14 `/verify` | `VerifyPage.test`, `resetToken.test` | 9 |
 | E3-15 E2E | `signup.spec` 링크·비밀번호·끔·두 번·어둠·320px | 12 |
