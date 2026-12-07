@@ -36,6 +36,20 @@ describe("설치 화면", () => {
     expect(await f.mock.calls[0]![0].json()).toMatchObject({ db_host: "localhost", db_port: 5432, site_type: "cms" });
   });
 
+  it("관리자 이메일 앞뒤의 NBSP·전각 공백은 칸 오류 없이 빼고 보낸다(E2-14)", async () => {
+    const f = mockApi(() => new Response(null, { status: 202 }));
+    const onSubmitted = vi.fn();
+    renderWithQuery(<InstallPage onSubmitted={onSubmitted} />);
+    const u = await fillValid();
+    await u.clear(screen.getByLabelText("관리자 이메일"));
+    await u.click(screen.getByLabelText("관리자 이메일"));
+    await u.paste("\u00A0someone@ondolith.test\u3000");
+    await u.click(screen.getByRole("button", { name: "설치" }));
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalled());
+    expect(screen.queryByText("이메일 형식이 아닙니다")).toBeNull();
+    expect((await f.mock.calls[0]![0].json()).admin_email).toBe("someone@ondolith.test");
+  });
+
   it("422 의 칸별 오류를 그 칸 옆에 보인다", async () => {
     mockApi(() => json(422, { detail: "입력이 올바르지 않습니다", errors: { db_port: "1~65535" } }));
     renderWithQuery(<InstallPage onSubmitted={() => {}} />);

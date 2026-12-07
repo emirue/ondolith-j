@@ -7,6 +7,7 @@ import { z } from "zod";
 import { api } from "@/shared/api/client";
 import type { components } from "@/shared/api/schema";
 import { SaveAlert, useSave } from "@/shared/api/useSave";
+import { emailSchema } from "@/shared/lib/email";
 import { passwordSchema } from "@/shared/lib/password";
 import { DISPLAY_NAME_MAX, nameSchema } from "@/shared/lib/siteName";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
@@ -20,7 +21,7 @@ import { Label } from "@/shared/ui/label";
  */
 const newUserSchema = z
   .object({
-    email: z.email("이메일 형식이 아닙니다").max(254, "254자 이하"),
+    email: emailSchema,
     display_name: nameSchema(DISPLAY_NAME_MAX),
     password: passwordSchema,
     password_confirm: z.string(),

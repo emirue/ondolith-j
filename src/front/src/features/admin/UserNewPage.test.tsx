@@ -76,6 +76,14 @@ describe("새 사용자", () => {
     expect(screen.getByTestId("notice")).toBeEmptyDOMElement();
   });
 
+  it("이메일_앞뒤의_NBSP_전각_공백은_칸_오류_없이_빼고_보낸다(E2-14)", async () => {
+    const f = renderNew(() => json(201, { id: ID }));
+    await fill({ email: "\u00A0someone@ondolith.test\u3000" });
+    await screen.findByTestId("location");
+    expect(screen.queryByText("이메일 형식이 아닙니다")).toBeNull();
+    expect((await posts(f)[0]![0].json()).email).toBe("someone@ondolith.test");
+  });
+
   it("비밀번호가_쿼리_캐시와_변경_캐시에_없다", async () => {
     renderNew(() => json(201, { id: ID }));
     await fill();
