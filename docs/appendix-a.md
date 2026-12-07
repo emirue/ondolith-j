@@ -23,7 +23,7 @@ ondolith `docs/10-requirements.md` 의 FR·NFR 행을 기계적으로 뽑았다.
 | FR-204 | 로그인 시 세션 ID를 재발급한다 | 필수 | 1 | 그대로 | 1-A 구현(심은 쿠키·재로그인 시험, CSRF 토큰도 교체) |
 | FR-205 | 역할 기반 접근 제어(RBAC) | 필수 | 1 | 그대로 | 1-A: 표·시드·판정·기동 점검·R9. 역할 관리 화면은 1-B, 게시판 범위는 Phase 2 |
 | FR-206 | ~~회원 레벨 개념 병행~~ | 폐기 | – | 그대로 | 원문에서 폐기된 행. 폐기 유지 |
-| FR-207 | 비밀번호 재설정 (이메일) | 선택 | 1 | 그대로 |  |
+| FR-207 | 비밀번호 재설정 (이메일) | 선택 | 1 | 그대로 | 1-E2: P-104 `/password/reset`(어느 주소에나 같은 204, IP 시간당 3) → 메일 링크 `/password/new#토큰` → HttpOnly 쿠키 옮기기 → P-105(30분 1회, 세션을 만들지 않음). 관리자 생성은 링크 방식, A-402 강제 재설정(`user.reset_password`). 시험: `PasswordResetApiTest` 「있는_주소_없는_주소_비활성_주소에_같은_204」·「옮기기는_토큰을_쓰지_않는다_두_번_204」·「같은_토큰으로_동시에_두_번_보내면_204_는_하나」·「성공하면_그_계정의_세션은_401_새_비밀번호로_로그인_204_옛_비밀번호_401_세션을_만들지_않는다」, `PasswordResetLimitTest` 「큐가_넘쳐도_응답이_같고_WARN_한_줄_넷째부터는_있는_주소_없는_주소_모두_429」, `PasswordResetTest`, `ResetPasswordApiTest` 「활성_대상은_204_해시가_비고_세션이_끊기고_재설정_메일이_간다_요약_mail_queued」, `UsersApiTest` 「만든_계정은_링크로_정한_비밀번호로_로그인되고_역할이_없다」, `PasswordResetPage.test`·`PasswordNewPage.test`, E2E `password.spec`·`users.spec` |
 | FR-208 | 소셜 로그인 (`goth`) | 선택 | 1 | 그대로 | goth → Spring 의 OAuth2 클라이언트 등 |
 | FR-209 | 관리자 경로 rate limiting | 필수 | 1 | 그대로 | 1-A 구현. **CloudFront 뒤 실제 IP 판정은 Phase 4 배포 전 필수**(D86 1.12) |
 | FR-210 | 회원가입 | 필수 | 1 | 그대로 |  |
@@ -98,7 +98,7 @@ ondolith `docs/10-requirements.md` 의 FR·NFR 행을 기계적으로 뽑았다.
 | FR-701 | 관리자 셸 (레이아웃·메뉴·권한별 노출) | 필수 | 1 | 그대로 | 1-B1 구현: 메뉴는 `/api/me` 의 `can` 이 true 인 항목만 DOM 에 그린다(`AdminLayout.test`), 주소를 직접 치면 서버 403·화면 「권한이 없습니다」 |
 | FR-702 | 대시보드 | 선택 | 1 | 그대로 |  |
 | FR-703 | 사이트 설정 | 필수 | 1 | 그대로 | 1-B1 은 사이트 이름(`site.name`)만(`SettingsApiTest`). 기본 메타·테마 선택과 그 밖의 칸은 아직 없다(Q5). 테마 선택은 A-202(1-D3) |
-| FR-704 | 사용자·역할 관리 | 필수 | 1 | 그대로 | 1-B2 구현: 사용자 목록·검색(A-401)·생성·상세·비활성·활성(A-402), 역할 화면(A-403), 권한 부여·빼기(A-404), 역할 부여·빼기(A-405), R1~R6·R9 거절과 기록, 마지막 관리자 잠금(`UsersApiTest`·`UserStatusTest`·`RolesApiTest`·`LastAdminTest`, E2E `users.spec`). 1-E4: A-402 표시 이름 수정(`user.update`, 재인증 대상 아님 — `UsersApiTest` 「표시_이름_수정은_NOT_TARGETS_요약은_display_name」·「표시_이름_수정은_운영자가_403_이고_행이_늘지_않는다」, `ReauthTargetsTest`, `UserDetailPage.test`). 삭제·비밀번호 재설정은 미룬다 |
+| FR-704 | 사용자·역할 관리 | 필수 | 1 | 그대로 | 1-B2 구현: 사용자 목록·검색(A-401)·생성·상세·비활성·활성(A-402), 역할 화면(A-403), 권한 부여·빼기(A-404), 역할 부여·빼기(A-405), R1~R6·R9 거절과 기록, 마지막 관리자 잠금(`UsersApiTest`·`UserStatusTest`·`RolesApiTest`·`LastAdminTest`, E2E `users.spec`). 1-E4: A-402 표시 이름 수정(`user.update`, 재인증 대상 아님 — `UsersApiTest` 「표시_이름_수정은_NOT_TARGETS_요약은_display_name」·「표시_이름_수정은_운영자가_403_이고_행이_늘지_않는다」, `ReauthTargetsTest`, `UserDetailPage.test`). 1-E2: 생성은 링크 방식(비밀번호 칸 없음, 메일 설정이 없으면 409), Q21 해제(`UsersApiTest` 「비superuser_가_user_create_를_받으면_201」), A-402 강제 재설정·「비밀번호」 줄(`ResetPasswordApiTest`). 삭제는 미룬다 |
 | FR-705 | 게시판 설정 UI | 필수 | 2 | 그대로 |  |
 | FR-706 | 상품·주문 관리 UI | 필수 | 3 | 그대로 |  |
 | FR-707 | 작업 로그 (operation log) | 선택 | 1-B1 | 그대로 | 원문 Phase 2 를 앞당겼다(첫 관리 작업이 1-B). 기록은 `auth.login`·`settings.update`, append-only 트리거, A-601 목록(쪽당 100). 기간 조회(FR-712)는 Phase 3 |
