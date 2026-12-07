@@ -1036,6 +1036,17 @@
           }
         },
         "type" : "object"
+      },
+      "VerifyInput" : {
+        "properties" : {
+          "password" : {
+            "type" : "string"
+          },
+          "token" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
       }
     }
   },
@@ -1275,6 +1286,67 @@
           }
         },
         "tags" : [ "signup-controller" ]
+      }
+    },
+    "/api/account/verify" : {
+      "post" : {
+        "operationId" : "verify",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/VerifyInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "확인됨. 세션을 만들지 않는다"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "링크가 유효하지 않거나 만료됨(형식·불일치·만료·사용됨·비활성, 한 문구)·본문이 JSON 이 아님"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "CSRF 토큰 없음"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "비밀번호가 맞지 않음. errors.password(토큰은 그대로)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "시도가 너무 많음(로그인과 같은 버킷). Retry-After"
+          }
+        },
+        "tags" : [ "verify-controller" ]
       }
     },
     "/api/admin" : {

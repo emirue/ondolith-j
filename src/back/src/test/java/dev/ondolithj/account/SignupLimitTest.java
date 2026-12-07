@@ -7,6 +7,12 @@ import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.auth.CountingEncoder;
 import dev.ondolithj.mail.FakeSmtp;
 import dev.ondolithj.shared.Refused;
+import java.net.http.HttpResponse;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.time.Duration;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -62,8 +68,52 @@ class SignupLimitTest {
 		}
 	}
 
+	/** 분 창이 바뀐 실패만 한 번 다시 돈다(RateLimitTest.withinOneWindow 꼴 — 그 도우미는 auth 패키지 전용이다). */
+	static void withinOneWindow(Scenario s) throws Exception {
+		long window = System.currentTimeMillis() / 60_000;
+		try {
+			s.run();
+		}
+		catch (AssertionError | Exception e) {
+			if (System.currentTimeMillis() / 60_000 == window) {
+				throw e;
+			}
+			s.run();
+		}
+	}
+
 	static String email() {
 		return "signuplimit" + SEQ.incrementAndGet() + "@ondolith.test";
+	}
+
+	static HttpResponse<String> login(String email, String password) throws Exception {
+		return f.http().post("/api/auth/login", AuthFixture.loginBody(email, password));
+	}
+
+	/** 인증 시각이 NULL 인 계정을 만들고 맞는 비밀번호로 로그인해(403) 재발송 메일의 확인 토큰을 받는다. */
+	static String unverifiedToken(String email) throws Exception {
+		UUID id = f.user(email);
+		f.sql("UPDATE users SET email_verified_at = NULL WHERE id = ?", id);
+		assertThat(login(email, AuthFixture.PASSWORD).statusCode()).isEqualTo(403);
+		f.drainMail();
+		return VerifyApiTest.token(smtp.await(email, Duration.ofSeconds(10)).firstLink());
+	}
+
+	static void tooMany(HttpResponse<String> r) {
+		assertThat(r.statusCode()).as("%s", r.body()).isEqualTo(429);
+		assertThat(r.headers().firstValue("Retry-After")).isPresent();
+	}
+
+	static long unusedTokens(String email) throws Exception {
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement("SELECT count(*) FROM email_verification_tokens t "
+						+ "JOIN users u ON u.id = t.user_id WHERE u.email = ? AND t.used_at IS NULL AND u.email_verified_at IS NULL")) {
+			s.setString(1, email);
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				return r.getLong(1);
+			}
+		}
 	}
 
 	/** E3-3·E3-12: 여섯째는 BCrypt 앞에서 429. 닫힘은 버킷보다 앞이라 닫힌 요청은 버킷을 태우지 않는다(13.2). */
@@ -96,6 +146,30 @@ class SignupLimitTest {
 			finally {
 				f.sql("DELETE FROM settings WHERE key LIKE 'auth.%'");
 			}
+		});
+	}
+
+	/**
+	 * E3-7·T33(1-E 스펙 7.5·3.5): 확인 API 는 로그인과 같은 키(login-account·login-ip, 분 창, 기본 5·10)를 쓴다. 한 분 안에서
+	 * 계정 키(a)와 IP 키(b) 차례로 막힌다. 막힌 확인은 토큰을 소모하지 않는다.
+	 */
+	@Test
+	void 확인_API_는_로그인_버킷을_공유한다_로그인을_틀린_비밀번호로_보낸_같은_분_안에서_맞는_확인은_429() throws Exception {
+		withinOneWindow(() -> {
+			String a = email();
+			String b = email();
+			String ta = unverifiedToken(a); // IP 1, a 1
+			String tb = unverifiedToken(b); // IP 2, b 1
+			for (int i = 0; i < 4; i++) {
+				assertThat(login(a, "wrong-pass-0000").statusCode()).isEqualTo(401); // IP 6, a 5
+			}
+			tooMany(f.http().post("/api/account/verify", VerifyApiTest.body(ta, AuthFixture.PASSWORD))); // IP 7, a 6
+			for (int i = 0; i < 3; i++) {
+				assertThat(login(email(), "wrong-pass-0000").statusCode()).isEqualTo(401); // IP 10
+			}
+			tooMany(f.http().post("/api/account/verify", VerifyApiTest.body(tb, AuthFixture.PASSWORD))); // IP 11
+			assertThat(unusedTokens(a)).isEqualTo(1);
+			assertThat(unusedTokens(b)).isEqualTo(1);
 		});
 	}
 }
