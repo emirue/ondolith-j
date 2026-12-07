@@ -83,6 +83,26 @@ describe("첫 진입 분기", () => {
     expect(f.mock.calls.some(([r]) => new URL(r.url).pathname.startsWith("/api/pages"))).toBe(false);
   });
 
+  it("운영_상태에서_signup_은_페이지_본문이_아니라_회원가입_화면", async () => {
+    const f = mockApi((req) => (req.url.endsWith("/api/me") ? json(200, { user: null, can: {} }) : json(200, { state: "running", version: "t" })));
+    renderWithQuery(<App />, "/signup");
+    expect(await screen.findByRole("heading", { level: 1, name: "회원가입" })).toBeInTheDocument();
+    expect(f.mock.calls.some(([r]) => new URL(r.url).pathname.startsWith("/api/pages"))).toBe(false);
+  });
+
+  it("관리자_머리글에는_회원가입_링크가_없다", async () => {
+    mockApi((req) => {
+      if (req.url.endsWith("/api/admin")) return json(403, { status: 403, detail: "권한이 없습니다" });
+      if (req.url.endsWith("/api/me")) return json(200, { user: null, can: {} });
+      if (req.url.endsWith("/api/site")) return json(200, { name: "사이트", signup_open: true });
+      return json(200, { state: "running", version: "t" });
+    });
+    renderWithQuery(<App />, "/admin/oplog");
+    expect(await screen.findByRole("heading", { name: "권한이 없습니다" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "로그인" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "회원가입" })).toBeNull();
+  });
+
   it("관리자 하위 주소에서 로그인하지 않았으면 로그인 화면", async () => {
     mockApi((req) => {
       if (req.url.endsWith("/api/admin")) return json(401, { status: 401, detail: "로그인이 필요합니다" });

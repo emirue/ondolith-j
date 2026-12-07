@@ -44,6 +44,10 @@ const VerifyPage = lazy(() =>
   import("@/features/account/VerifyPage").then((m) => ({ default: m.VerifyPage })).catch(() => ({ default: () => <LoadFailed name="이메일 확인" /> })),
 );
 
+const SignupPage = lazy(() =>
+  import("@/features/account/SignupPage").then((m) => ({ default: m.SignupPage })).catch(() => ({ default: () => <LoadFailed name="회원가입" /> })),
+);
+
 function LoadFailed({ name }: { name: string }) {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   return (
@@ -81,6 +85,7 @@ function Running() {
           <Route path="/login" element={<Suspense fallback={null}><LoginPage /></Suspense>} />
           <Route path="/password/reset" element={<Suspense fallback={null}><PasswordResetPage /></Suspense>} />
           <Route path="/password/new" element={<Suspense fallback={null}><PasswordNewPage /></Suspense>} />
+          <Route path="/signup" element={<Suspense fallback={null}><SignupPage /></Suspense>} />
           <Route path="/verify" element={<Suspense fallback={null}><VerifyPage /></Suspense>} />
           <Route path="/me" element={<Suspense fallback={null}><MePage /></Suspense>} />
           <Route path="/me/password" element={<Suspense fallback={null}><MePasswordPage /></Suspense>} />

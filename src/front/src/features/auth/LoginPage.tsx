@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { z } from "zod";
+import { useSite } from "@/features/home/useSite";
 import { api } from "@/shared/api/client";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { Button } from "@/shared/ui/button";
@@ -26,6 +27,7 @@ export function LoginPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const queries = useQueryClient();
+  const signupOpen = useSite().data?.signup_open === true; // 링크는 정확히 true 일 때만 — 값을 모르면 늘 실패할 수 있는 링크를 내놓지 않는다
   const form = useForm<LoginValues>({ resolver: zodResolver(loginSchema), defaultValues: { email: "", password: "" } });
   const { register, formState: { errors, isSubmitting } } = form;
 
@@ -72,7 +74,10 @@ export function LoginPage() {
         ))}
         <Button type="submit" disabled={isSubmitting}>로그인</Button>
       </form>
-      <p className="mt-4 text-sm"><Link to="/password/reset" className="underline">비밀번호 찾기</Link></p>
+      <p className="mt-4 text-sm">
+        {signupOpen && <><Link to="/signup" className="underline">회원가입</Link> · </>}
+        <Link to="/password/reset" className="underline">비밀번호 찾기</Link>
+      </p>
     </main>
   );
 }

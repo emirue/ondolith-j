@@ -33,6 +33,37 @@ describe("로그인 화면", () => {
     expect(document.querySelector("form")!.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("회원가입_링크는_signup_open_이_true_일_때만_순서는_회원가입_비밀번호_찾기", async () => {
+    for (const [site, shows] of [[{ signup_open: true }, true], [{ signup_open: false }, false], [{}, false], ["fail", false]] as const) {
+      mockApi((req) => (new URL(req.url).pathname === "/api/site" ? (site === "fail" ? json(500, { status: 500 }) : json(200, site)) : json(200, { user: null, can: {} })));
+      const { unmount } = renderLogin();
+      const find = screen.getByRole("link", { name: "비밀번호 찾기" });
+      if (shows) {
+        const signup = await screen.findByRole("link", { name: "회원가입" });
+        expect(signup).toHaveAttribute("href", "/signup");
+        expect(signup.compareDocumentPosition(find) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      } else {
+        await new Promise((r) => setTimeout(r, 30));
+        expect(screen.queryByRole("link", { name: "회원가입" })).toBeNull();
+      }
+      unmount();
+    }
+  });
+
+  it("email_unverified_403_이면_서버_문구_알림_초점", async () => {
+    const detail = "이메일 확인이 끝나지 않았습니다. 확인 메일을 다시 보냈습니다.";
+    mockApi((req) =>
+      req.url.endsWith("/api/auth/login")
+        ? new Response(JSON.stringify({ type: "urn:ondolithj:problem:email-unverified", status: 403, detail }), { status: 403, headers: { "Content-Type": "application/problem+json" } })
+        : json(200, { user: null, can: {} }),
+    );
+    renderLogin();
+    await submit();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(detail);
+    expect(alert).toHaveFocus();
+  });
+
   it("성공하면 next 로 간다", async () => {
     const api = mockApi((req) => (req.url.endsWith("/api/auth/login") ? new Response(null, { status: 204 }) : json(200, { user: null, can: {} })));
     renderLogin();
