@@ -929,3 +929,17 @@
    - Task 13개다(스펙 24절 가늠 13 — 보안 재결정 2 뒤에도 묶어서 그대로).
    - 코드 블록이 없다. 시그니처·SQL 자리(스펙 절 번호)·시험 이름·명령만 적었다.
    - 문구는 스펙 절을 가리키고, 계획이 정한 문구만 Global Constraints 에 적었다.
+
+---
+
+## 독립 검토 반영 (2026-12-07, 구현 전 — 위 본문과 충돌하면 이 절이 우선)
+
+독립 검토자가 스펙·코드로 대조했다. 보안 구멍은 없고, 구현을 막는 것 하나와 권고 여섯이 나왔다.
+
+- **필수 R-1 (Task 3)**: `account/PasswordResetTest` 「편지는_종류마다…」(`:187` 근처)가 `Kind.values()` 전부로 `reset.letter` 를 부른다. 해석 10 대로 `SIGNUP_EXISTS`·`SIGNUP_VERIFY` 가 예외를 던지면 이 시험이 깨진다. Task 3 에서 이 루프를 `letter` 가 만드는 네 종류로 좁힌다(단언은 약해지지 않는다 — 대상 종류만 줄고, 새 종류는 `EmailVerification` 시험이 따로 지킨다). 결정 문서 「바뀐 기존 시험」에 적는다. `SIGNUP_LINK` 는 스펙 8절 1번 문구로 그 루프의 단언(`/password/new#`·`/password/reset` 두 줄, 「30분」)을 통과한다.
+- **R-2 (Task 5)**: `loginBlocked` 의 계약은 「인증 켬이면 늘 참, 메일·버킷은 **재발송을 보내는지만** 가른다」다. 메일이 없거나 버킷이 막혀도 로그인은 403 이다(스펙 7.3·7.6, C-1). Step 4 변이에 「메일 없으면 거짓」과 「버킷 막히면 거짓」 둘을 더하고 각각 Red 를 확인한다.
+- **R-3 (Task 4, 해석 8)**: 익명 일감 셋(`SIGNUP_EXISTS`·`SIGNUP_VERIFY`·`SIGNUP_LINK` 중 익명인 것)이 설정 없음 갈래에서 `mail.failed … other` 행을 남기지 않게 한다. 먼저 `MailQueue.deliver` 의 갈래를 읽어 target 을 null 로 주면 행이 안 생기는지 확인한다. 안 생기면 익명 일감의 target 은 null 로 한다(관리자 종류만 행을 남긴다는 1-E2 해석 7·`MailQueueTest:223` 와 같게). 그렇지 않으면 이 갈래를 R2 에 적고 사용자 확인으로 올린다.
+- **R-4 (Task 11, 해석 13)**: A-201 의 `ConfirmButton submit` 이 제출 알림을 그리므로 `SettingsPage.tsx` 의 기존 `SaveAlert` 는 지운다. 시험으로 `role="alert"` 가 하나뿐임을 단언한다.
+- **R-5 (Task 4, 해석 6)**: 「설정 한 번 읽기」 시험은 끔·새 주소 갈래만이 아니라 **세 갈래 × 새/중복 모두**에서 `MailSettings` 읽기 증분 1 을 본다(Task 4 의 래치 일감으로 발송 스레드를 멈춘 채). 끔·중복에서 두 번째 읽기(`configured()`)를 쓰는 구현이 Red 여야 한다.
+- **R-6 (해석 14)**: A-201 의 참·거짓 칸에 `"true"`·`1` 이 오면 Jackson 3 이 변환해 204 가 될 수 있다. 실제 상태를 사실로 적되, 스펙 7.6 「아니면 400」보다 약한 것이면 **Ruling 후보(사용자 확인 전)** 로 결정 문서에 올린다. 보안 영향은 없다(변환 값도 재인증을 거치고 저장된 값과 견준다).
+- **R-7 (Task 6 차례 4)**: 로그인 호출의 `catch` 는 `LoginController` 와 같게 한다 — `InternalAuthenticationServiceException` 은 500, `AuthenticationException`·`IllegalArgumentException` 은 422.
