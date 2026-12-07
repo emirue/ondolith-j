@@ -80,11 +80,11 @@ public final class AuthFixture implements AutoCloseable {
 		return DriverManager.getConnection(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
 	}
 
-	/** 계정을 만들고 역할을 준다(역할 키). */
+	/** 계정을 만들고 역할을 준다(역할 키). 인증 시각이 있다(1-E3 — 로그인 403 밖). NULL 이 필요한 시험은 SQL 한 줄로 비운다. */
 	public UUID user(String email, String... roles) throws SQLException {
 		try (Connection c = db();
 				PreparedStatement u = c.prepareStatement(
-						"INSERT INTO users (email, password_hash) VALUES (?, ?) RETURNING id")) {
+						"INSERT INTO users (email, password_hash, email_verified_at) VALUES (?, ?, now()) RETURNING id")) {
 			u.setString(1, email);
 			u.setString(2, bcrypt.encode(PASSWORD));
 			UUID id;

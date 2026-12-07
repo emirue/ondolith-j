@@ -173,6 +173,14 @@ class InstallApiTest {
 		assertThat(filesIn(config().getParent())).containsExactly("ondolith-j.properties");
 	}
 
+	/** 1-E 스펙 7.2: 설치하는 사람이 보증한 주소 — 인증 켬(기본)에서 새 설치의 관리자가 로그인 403 으로 잠기지 않는다. */
+	@Test
+	void 새_설치_관리자의_인증_시각이_채워진다() throws Exception {
+		confDir();
+		assertThat(install(valid()).statusCode()).isEqualTo(202);
+		assertThat(rows("SELECT count(*) FROM users WHERE email_verified_at IS NOT NULL")).containsExactly("1");
+	}
+
 	@Test
 	void 검증_실패는_422_와_칸별_오류() throws Exception {
 		HttpResponse<String> r = install(with("db_port", 0, "admin_password", "short", "admin_password_confirm",

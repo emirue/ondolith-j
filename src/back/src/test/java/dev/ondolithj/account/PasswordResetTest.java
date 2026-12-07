@@ -134,6 +134,7 @@ class PasswordResetTest {
 	void 완료는_한_번만이고_해시_기준_시각을_바꾸고_인증_시각은_비었을_때만_채운다() throws Exception {
 		int n = SEQ.incrementAndGet();
 		UUID id = f.user(email(n));
+		f.sql("UPDATE users SET email_verified_at = NULL WHERE id = ?", id);
 		OffsetDateTime before = validFrom(id);
 		assertThat(is("SELECT email_verified_at IS NULL FROM users WHERE id = ?", id)).isTrue();
 		String t = reset.issue(id);
