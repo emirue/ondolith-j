@@ -3206,7 +3206,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description user.create 권한 없음·superuser 아님(1-E 전, Q21)·CSRF 토큰 없음 */
+            /** @description user.create 권한 없음·CSRF 토큰 없음 */
             403: {
                 headers: {
                     [name: string]: unknown;

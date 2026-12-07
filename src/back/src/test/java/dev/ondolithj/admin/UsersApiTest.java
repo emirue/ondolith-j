@@ -367,18 +367,18 @@ class UsersApiTest {
 				op.id())).isZero();
 	}
 
-	/** Q21: 1-E 전에는 만든 사람이 비밀번호를 안다 — 더 넓은 부여자가 그 계정에 역할을 주면 권한이 오른다. */
+	/** Q21 해제(1-E 스펙 6.9.4, S-2 승인): 만든 사람은 비밀번호를 모른다 — 링크는 저장된 주소로만 간다(전제 다섯, 6.9.2). */
 	@Test
-	void 비superuser_가_user_create_를_받아도_계정을_만들면_403_이고_행이_늘지_않는다() throws Exception {
+	void 비superuser_가_user_create_를_받으면_201() throws Exception {
 		Login probe = login("probe_create");
 		String other = email();
-		HttpResponse<String> r = create(probe.http(), body(other, "새 사용자"));
-		assertThat(r.statusCode()).as(r.body()).isEqualTo(403);
-		assertThat(json.readTree(r.body()).get("detail").asString()).isEqualTo("지금은 관리자만 계정을 만들 수 있습니다");
-		assertThat(one("SELECT count(*) FROM users WHERE email = ?", other)).isZero();
-		assertThat(one("SELECT count(*) FROM operation_logs WHERE actor_user_id = ? AND action = 'user.denied' "
-				+ "AND target_type = 'user' AND target_id IS NULL AND summary = 'user.create superuser_only'", probe.id()))
-			.isEqualTo(1);
+		FakeSmtp.Received got = created(probe.http(), other);
+		assertThat(got.message().getSubject()).endsWith("계정이 만들어졌습니다");
+		assertThat(one("SELECT count(*) FROM users WHERE email = ?", other)).isEqualTo(1);
+		assertThat(one("SELECT count(*) FROM operation_logs o JOIN users u ON o.target_id = u.id::text WHERE "
+				+ "o.actor_user_id = ? AND o.action = 'user.create' AND u.email = ?", probe.id(), other)).isEqualTo(1);
+		assertThat(one("SELECT count(*) FROM operation_logs WHERE actor_user_id = ? AND action = 'user.denied'", probe.id()))
+			.isZero();
 		assertThat(one("SELECT count(*) FROM operation_logs WHERE actor_user_id = ? AND action <> 'auth.login'",
 				probe.id())).isEqualTo(1);
 	}

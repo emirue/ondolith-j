@@ -188,19 +188,12 @@ class UsersController {
 	@ApiResponse(responseCode = "201", description = "만듦. 역할 없음, 비밀번호는 비어 있고 이메일은 인증된 것으로 둔다. 비밀번호를 정하는 링크를 그 주소로 보낸다")
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "403", description = "user.create 권한 없음·superuser 아님(1-E 전, Q21)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "user.create 권한 없음·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "409", description = "이미 사용 중인 이메일·메일 설정 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "422", description = "입력 오류. errors.email·errors.display_name", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Created> create(@RequestBody CreateUser req, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
-		// Q21: 만든 사람이 초기 비밀번호를 안다 — 더 넓은 부여자가 그 계정에 역할을 주면 만든 사람의 권한이 오른다.
-		// ponytail: 1-E 에서 계정 주인이 메일 링크로 비밀번호를 정하게 되면 이 제한을 풀고 user.create 권한으로 돌린다
-		if (!actor.superuser()) {
-			operationLog.record(actor, Action.USER_DENIED, null, Action.USER_CREATE.key() + " superuser_only",
-					ClientIp.of(request));
-			throw new Refused(HttpStatus.FORBIDDEN, "지금은 관리자만 계정을 만들 수 있습니다");
-		}
 		Map<String, String> errors = new HashMap<>();
 		emailCheck.error(req.email()).ifPresent(m -> errors.put("email", m));
 		SiteName.error(req.displayName(), SiteName.DISPLAY_NAME_MAX).ifPresent(m -> errors.put("display_name", m));

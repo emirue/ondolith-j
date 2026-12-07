@@ -151,8 +151,8 @@ class OpenApiFileTest {
 		assertThat(fieldNames(list)).containsExactlyInAnyOrder("200", "400", "401", "403", "422", "429");
 		JsonNode create = written.at("/paths/~1api~1admin~1users/post/responses");
 		assertThat(fieldNames(create)).containsExactlyInAnyOrder("201", "400", "401", "403", "409", "422", "429");
-		// Q21: 1-E 전에는 superuser 만 만든다
-		assertThat(create.at("/403/description").asString()).contains("superuser 아님");
+		// Q21 해제(1-E 스펙 6.9.4): user.create 권한 그대로 효력 — 403 은 권한 없음·CSRF 뿐이다
+		assertThat(create.at("/403/description").asString()).isEqualTo("user.create 권한 없음·CSRF 토큰 없음");
 		for (JsonNode r : java.util.List.of(list.get("400"), list.get("422"), create.get("409"), create.get("422"))) {
 			assertThat(r.at("/content/application~1problem+json/schema/$ref").asString())
 				.isEqualTo("#/components/schemas/ProblemDetail");
