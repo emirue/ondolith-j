@@ -2880,3 +2880,14 @@ Minor(고치지 않음, 사용자 확인 전):
 | 5 | 사이트 이름이 메일 본문 첫 줄에 그대로 들어가 `settings.update` 권한자가 이름을 URL 꼴로 바꾸면 「토큰 링크가 본문의 첫 주소」가 깨진다(추정, 재현 안 함) | 신뢰하는 관리자 입력 | 기록만 |
 
 검토자가 확인하지 못한 것: 현재 백엔드 전체·프런트·E2E 통과 여부(작성 쪽 숫자를 그대로 쓴다), Minor 2 의 실측, ledger 가 처음부터 Green 이라 적은 E2E 4개의 변이 검증.
+
+## Phase 1-E3 구현 결과 (작성 중 — 계획 Task 13 이 채운다)
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+| 시험 | 바뀐 것 | 근거 |
+|---|---|---|
+| `PasswordResetTest` 「완료는_한_번만이고_해시_기준_시각을_바꾸고_인증_시각은_비었을_때만_채운다」 | 고정물 계정을 만든 직후 인증 시각을 NULL 로 비우는 한 줄(단언은 그대로) | 13.3 ★ — `AuthFixture.user()` 기본 「인증됨」(계획 해석 18) |
+| `MigrationTest` 버전 목록·`getLast`, `SystemApiTest` 버전 목록 | `"11"` 까지 → `"12"` 까지 | 13.3 밖 — 1-E2 와 같은 선례 꼴(V12) |
+| `SiteThemeApiTest` `names(site)`, `OpenApiFileTest` `Site` 칸 목록 | 가입 칸 넷(`signup_open`·`email_verification_required`·`signup_method`·`signup_closed`) | 7.6 `/api/site` 칸 |
+| `PasswordResetTest` 「편지는_종류마다_제목과_토큰_링크와_재설정_주소를_싣는다」 | 루프 대상 `Kind.values()` → `letter` 가 만드는 넷(`PASSWORD_RESET`·`PASSWORD_RESET_FORCED`·`ACCOUNT_CREATED`·`SIGNUP_LINK`). 단언은 그대로이고 `SIGNUP_LINK` 가 그 단언을 통과한다. 가입 확인·가입 시도 알림은 `EmailVerificationTest`·`MailTextsTest` 가 따로 본다 | 계획 독립 검토 R-1(해석 10 — 두 종류는 재설정 표의 편지가 아니라 `letter` 가 던진다) |

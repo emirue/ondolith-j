@@ -31,7 +31,8 @@ public class MailQueue implements DisposableBean {
 	public enum Kind {
 
 		PASSWORD_RESET("password_reset", false), PASSWORD_RESET_FORCED("password_reset_forced", true),
-		ACCOUNT_CREATED("account_created", true);
+		ACCOUNT_CREATED("account_created", true), SIGNUP_LINK("signup_link", false),
+		SIGNUP_EXISTS("signup_exists", false), SIGNUP_VERIFY("signup_verify", false);
 
 		private final String key;
 

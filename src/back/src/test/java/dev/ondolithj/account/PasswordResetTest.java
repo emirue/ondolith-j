@@ -185,7 +185,8 @@ class PasswordResetTest {
 	@Test
 	void 편지는_종류마다_제목과_토큰_링크와_재설정_주소를_싣는다() {
 		String token = PasswordReset.newToken();
-		for (Kind kind : Kind.values()) {
+		// 이 함수가 만드는 재설정 표의 편지 넷(1-E3 계획 R-1). 가입 확인·가입 시도 알림은 EmailVerificationTest·MailTextsTest 가 본다
+		for (Kind kind : List.of(Kind.PASSWORD_RESET, Kind.PASSWORD_RESET_FORCED, Kind.ACCOUNT_CREATED, Kind.SIGNUP_LINK)) {
 			UUID id = UUID.randomUUID();
 			String to = email(SEQ.incrementAndGet());
 			Letter l = reset.letter(kind, id, to, token, "편지 사이트");
@@ -203,6 +204,48 @@ class PasswordResetTest {
 			.isEqualTo("비밀번호를 다시 정하세요");
 		assertThat(reset.letter(Kind.ACCOUNT_CREATED, UUID.randomUUID(), "x@ondolith.test", token, "").subject())
 			.isEqualTo("계정이 만들어졌습니다");
+		assertThat(reset.letter(Kind.SIGNUP_LINK, UUID.randomUUID(), "x@ondolith.test", token, "").subject())
+			.isEqualTo("가입을 마치려면 비밀번호를 정하세요");
+	}
+
+	/** N-24: 가입 링크 일감은 활성이고 비밀번호가 빈 계정에만 발급한다 — 그 사이 P-104 로 정했거나 비활성이면 아무것도 하지 않는다. */
+	@Test
+	void 가입_링크_발급은_활성이고_비밀번호가_빈_계정에만() throws Exception {
+		String email = email(SEQ.incrementAndGet());
+		UUID id = f.user(email);
+		f.sql("UPDATE users SET password_hash = '', email_verified_at = NULL WHERE id = ?", id);
+		PasswordReset.Issued i = reset.issueForSignup(id).orElseThrow();
+		assertThat(i.userId()).isEqualTo(id);
+		assertThat(i.email()).isEqualTo(email);
+		assertThat(reset.check(i.token())).contains(id);
+
+		UUID withPassword = user();
+		UUID inactive = user();
+		f.sql("UPDATE users SET password_hash = '', is_active = false WHERE id = ?", inactive);
+		for (UUID other : List.of(withPassword, inactive, UUID.randomUUID())) {
+			assertThat(reset.issueForSignup(other)).as("%s", other).isEmpty();
+			assertThat(tokens(other)).as("%s", other).isZero();
+		}
+	}
+
+	/** 1-E3 계획 해석 7: 비활성화가 발급 트랜잭션 뒤에 오게 한다(issueFor 와 같은 경쟁). */
+	@Test
+	void 가입_링크_발급은_사용자_행을_FOR_SHARE_로_읽는다() throws Exception {
+		UUID id = user();
+		f.sql("UPDATE users SET password_hash = '' WHERE id = ?", id);
+		try (Connection c = f.db()) {
+			c.setAutoCommit(false);
+			try (PreparedStatement s = c.prepareStatement("UPDATE users SET updated_at = now() WHERE id = ?")) {
+				s.setObject(1, id);
+				s.executeUpdate();
+			}
+			CompletableFuture<Optional<PasswordReset.Issued>> got = CompletableFuture.supplyAsync(() -> reset.issueForSignup(id));
+			f.awaitLockWaiters(1);
+			assertThat(got).isNotDone();
+			c.rollback();
+			PasswordReset.Issued i = got.get(10, TimeUnit.SECONDS).orElseThrow();
+			assertThat(reset.check(i.token())).contains(id);
+		}
 	}
 
 	/** 1-E2 계획 해석 26: 비활성화가 발급 트랜잭션 뒤에 오게 한다(발급 뒤 비활성 계정에 산 링크가 남지 않게). */
