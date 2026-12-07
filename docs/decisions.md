@@ -3412,3 +3412,167 @@ Phase 2 끝 메모리 측정은 2-G 뒤에 한 번 한다(BQ10 은 그때 정한
 13. **원문 기능을 줄인 두 곳을 되돌림**: A-308 「수정」을 2-D 에 되살림(결정 2-F 행은 A-307 만 다룬다, S-13). 2-G 모르는 키는 원문 19 A-406 대로 버린다(BQ18 은 글에만 그대로 — 원문 A-406 의 이유가 글에도 있다는 비대칭은 스펙 15절에 적었다), A-402 상세에 값 표시(S-20·S-34). A-401 목록 열은 두지 않는다.
 
 완료 기준 85 → 96(2-A 19·2-B 14·2-C 10·2-D 14·2-E 20·2-F 10·2-G 9).
+
+## Phase 2-A1 구현 결과 (2026-12-08)
+
+스펙 `docs/superpowers/specs/2026-12-07-phase2-boards-design.md`(2절 2-A1), 계획 `docs/superpowers/plans/2026-12-07-phase2a1-boards.md`(Task 1~8, 계획 커밋 `6484cfa`·`222837f`). 브랜치 `feat/phase2a1-boards` 의 커밋: Task 1 `765e983`(V13·권한 여덟·편집자·운영자 전역 시드·시드에 묶인 기존 시험), Task 2 `fdb5548`(읽기 술어 `BoardAccess`·`@BoardScope`·기동 점검·공개 정의 API), Task 3 `9d15bcd`(`Actor` 의 `anyBoard`·`covers`, `ActorQuery` 집계 셋, authority 는 전역만, `/api/me` 는 어느 게시판에서든), Task 4 `6f6fc94`(A-404 부여·빼기의 `board_id`, 범위 검사 422), Task 5 `dd7fbda`(A-403 목록의 (키, 게시판)·`boards`·`scoped`, R2 는 범위 행도 키로 셈), Task 6 `908cf00`(읽기 시험 표 — 판정 함수·손으로 쓴 표 셋·정의 API 열·대조·익명 무질의), Task 7 `d228925`(A-403·A-404 화면), Task 8(이 절). 앞 절들의 결정은 그대로이고, 이 절은 2-A1 이 끝난 뒤의 결과를 적는다. 「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이며 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 시험 이름은 코드에서 grep 으로 확인했다. 메모리 측정은 하지 않았다(2-G 뒤 Phase 2 끝에 한 번 — BQ10).
+
+- **마이그레이션은 `V13__boards.sql` 하나다.** `boards` 표, `role_permissions.board_id`(FK `ON DELETE CASCADE`)·부분 인덱스, 유일성 `UNIQUE (role_id, permission_id)` → `UNIQUE NULLS NOT DISTINCT (role_id, permission_id, board_id)`(`pg_get_constraintdef` 실제 값이 스펙 문자열과 같다 — 확인), 권한 여덟과 전역 시드(editor 에 `board.manage` 를 뺀 일곱, operator 에 여덟). 기존 부여 행은 `board_id` NULL, 곧 **전역으로 그대로 이행**했다. 권한 20 → 28.
+- **새 의존성이 없다.** `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 이 비어 있다(확인).
+- 이 PR 에는 앞 단계에서 커밋한 Phase 2 개요·결정·스펙·이 계획 문서도 함께 실린다 — 코드 커밋 앞의 `문서:`·`범위 권한 계획:` 커밋 열두 개, 4 파일 2,227줄(개요 384·결정 168·스펙 982·계획 693, `git diff --shortstat main 222837f`).
+
+### 계획 「스펙 해석」 1~19 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| 1 | 그대로. Task 1 은 스키마·시드뿐이고 첫 행동 시험은 Task 2 의 `BoardReadMatrixTest` 「P2A_1_…」이다. Task 1~3 사이에 범위 행을 넣는 API 가 없었다 |
+| 2 | 그대로이고 **한 줄 더**: 표 밖의 `RolesApiTest:363`(R4 시험 끝의 editor `permKeys`)도 editor 시드에 묶여 깨졌다 — `:404`·`:406` 과 같은 이유로 게시판 일곱을 더한 새 정확한 값(Task 1 Ruling). 아래 「바뀐 기존 시험」 |
+| 3 | 그대로 — `PermissionView.scoped`. 화면(Task 7)이 그 칸으로 게시판 고르기를 보인다 |
+| 4 | 그대로 — 순서 `p.key, b.name NULLS FIRST, rp.board_id`, `boards` 는 이름·id 순 `{id, name}`. 시험 「같은_키의_전역과_범위_부여는_두_줄이고_전역이_먼저」(`boards` 전체 문자열까지 단언) |
+| 5 | 그대로 — summary `<동작> <키> board_missing`·`not_scoped`, 요청 UUID 없음(변이 M7 Red). **한계**: `not_scoped` 가 빼기에도 걸려, SQL 로 잘못 들어간 범위 불가 키의 범위 행은 A-404 로 뺄 수 없다(아래 Ruling 후보) |
+| 6 | 그대로 — 「board_id_가_UUID_가_아니면_400_null_은_전역」. INSERT·DELETE 의 바인드에 `?::uuid` 를 붙였다(null 바인드의 형 추론 — 뜻은 스펙 SQL 그대로) |
+| 7 | 그대로 — 「형식이_틀린_슬러그는_DB_에_가지_않고_없는_게시판과_같은_404」. 못 읽는 게시판·형식 틀린 슬러그의 404 몸(`instance` 뺀 JSON 전체)이 없는 슬러그의 404 와 같다 |
+| 8 | 그대로 — `ActorQuery.permissions(UUID)` 는 이름을 두고 `held` 를 돌려준다. 부르는 곳은 `UsersController.activate` 하나 |
+| 9 | 그대로 — A-403 질의 수 3 → 4. 셈 도우미 `calls()` 의 ILIKE 에 `%boards%` 를 더했다(새 게시판 목록 질의에 roles·permissions 글자가 없어 그대로면 3 으로 남는다 — 세는 범위가 넓어질 뿐). 「많을 때」에 게시판 하나·범위 부여 하나 |
+| 10 | 그대로 — `board/Expect.java`. 손으로 쓴 표 셋이 처음부터 판정 함수와 칸마다 같았다(멈춤 조건 없음) |
+| 11 | **결과**: 경로마다 SQL 활성 → `f.loginAs` → SQL 비활성 → 요청으로 로그인 한도(시험 기동의 100000)에 걸리지 않는다. 정의 API 열 요청 60·로그인 14, 1.66초 |
+| 12 | 그대로 — 조각을 직접 돌리는 시험 둘: 「canOn_조각을_직접_돌리면_R9_범위_superuser_가_맞다」(Task 2), 「canOn_조각이_고정_데이터의_모든_칸에서_판정_함수와_같다」(Task 6, 요청자 아홉 × 게시판 다섯 × 범위 가능 키 여섯 — canOn R9 줄 변이 T6-M7 이 HTTP 열로는 Red 가 나지 않기 때문) |
+| 13 | **확인**: `any_board` 의 COALESCE 를 빼는 변이(T8)에서 `MeTest`·`RolesApiTest` 41 이 모두 Green — NULL 이 될 길이 없다는 사실을 실측했다. 스펙대로 COALESCE 는 둔다. `perms`·`held` 의 COALESCE 빼기(T6·T7)와 A-403 `grants` 의 COALESCE 빼기(T5-M2)는 Red |
+| 14 | 그대로 — `LauncherTest` 「미사용_권한_WARN_은_정해진_집합이다」(Task 1 뒤 여덟 → Task 2 뒤 일곱), `GuardCheckTest` 단위 둘. 새 `fixture.guard` 설정 없음 |
+| 15 | 그대로 |
+| 16 | 그대로(Task 7). 더한 것은 아래 Ruling 후보 |
+| 17 | 그대로 — 「편집자는_admin_access_와_페이지_다섯과_게시판_일곱이_true_이다」 |
+| 18 | **R1 — 사용자 확인 전 그대로.** 익명 정의 요청은 `ActorQuery` 질의 0, 로그인 요청은 1(「익명_정의_요청은_ActorQuery_를_부르지_않고_로그인은_한_번」) |
+| 19 | 그대로 — `params(Actor)` 없음 |
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff main...HEAD --numstat` 에서 삭제 줄이 있는 시험 파일은 아래 열이 전부다(확인). 모두 새 정확한 값이거나 호출 모양만 바뀌었고, 단언의 의도는 그대로다.
+
+| 시험 | 바꿈 | 근거 |
+|---|---|---|
+| `MigrationTest` | 판 목록에 `"13"`, 권한 수 `"28"`(일곱 곳), editor `hasSize(13)` | V13 시드(계획 해석 2, 스펙 12절 8항) |
+| `SystemApiTest:61` | 판 목록에 `"13"` | 스펙 목록에 없던 자리(계획 「자리 가정 정정」) |
+| `LauncherTest` | 「어느_API_도_쓰지_않는_권한_WARN_이_없다」 → 「미사용_권한_WARN_은_정해진_집합이다」 — 로그의 WARN 줄에서 뽑은 키 집합을 **정확히** 단언(일곱) | BQ17·스펙 0.2 「PR 마다 시험」. 「없다」가 「정해진 집합이다」로 바뀐 것은 스펙 변경이고, 정확한 집합이라 느슨해지지 않았다 |
+| `MeTest` | `can` 키 28, 편집자 시험 이름과 true 목록에 게시판 일곱·false 목록에 `board.manage` | 해석 17 — 단언이 강해질 뿐 |
+| `RolesApiTest` | `:193` R2 요청자 역할에 게시판 일곱(의도 「editor 는 덮고 operator 는 못 덮는다」 그대로), `:363`·`:404`·`:406` editor `permKeys` 에 게시판 일곱, `:427` JSON 전체 문자열에 `"board_id":null,"board_name":null`(실제 직렬화), `:450` operator 목록 22, `:477` `visitor` 는 정확히 방문자 셋, 「역할의_visitor_only…」에 `scoped` 정확히 여섯, `:496` 질의 수 3 → 4 | 해석 2·9. `:363` 은 계획 표 밖(Task 1 Ruling) |
+| `CoversTest`·`OperationLogTest` | `Actor` 7인자, `a.covers(…)` 호출 | 호출 모양만. 단언 그대로 |
+| `ReauthTargetsTest:179` | 해시에 `board_id`, `boards` 해시 한 줄 | 스펙 1.4 |
+| `OpenApiFileTest` | 경로 목록에 `/api/boards/{slug}`, `RolesView` 에 `boards`, `Grant` 에 `board_id`·`board_name`, `PermissionView` 에 `scoped`, `PermissionRequest` 는 `board_id, permission`(containsExactly), `BoardRef`·`PublicBoard` 칸과 정의 API 200/404 단언 추가 | API 모양. 칸이 늘고 단언이 더해졌다 |
+| `RolesPage.test` | 고정 데이터 형 `Grant` 에 `board_id`·`board_name`(선택 칸), `renderRoles` 에 `list`(시작 역할 목록) 인자. **단언은 하나도 바꾸지 않았다** | 계획 Task 7 Step 1 의 「`PERMISSIONS` 에 `post.read` 를 더한다」 대신 새 시험 전용 `SCOPED`·`BOARDS` 를 따로 두었다 — 공유 목록에 넣으면 기존 두 시험의 정확한 고르기 목록이 바뀐다(「기존 열셋 그대로」를 지키려고) |
+
+### 구현하며 정한 것·Ruling 후보(모두 사용자 확인 전)
+
+| # | 자리 | 정한 것 |
+|---|---|---|
+| R1 | 공개 정의 API(해석 18, 검토 반영 11) | 로그인 요청자는 세션과 `ActorQuery` 를 읽는다(요청당 한 번). **1-A 스펙(사용자 승인) 3.4 「공개 API 는 읽지 않는다」를 좁히는 첫 PR** 이다. 익명·`/api/health`·다른 공개 API 는 그대로 |
+| T4-1 | A-404 빼기의 범위 검사 | `not_scoped` 가 빼기에도 걸린다(계획 해석 5). 그래서 SQL 로 잘못 들어간 범위 불가 키의 범위 행은 A-404 로 뺄 수 없다 — R9 「빼기는 막지 않는다」와 반대 방향. 화면 쪽 한계는 아래 「넘길 것」 |
+| T4-2 | P2A-6 R4 | 요청자에게 X 게시판 범위 `post.moderate` 를 SQL 로 줘도 Y·X 범위 부여와 X 범위 빼기 모두 403 r4 — 요청자 쪽은 전역 보유만 센다(BQ13 (다)). 지시문의 「(키, 범위)로 비교」보다 결정을 따랐다 |
+| T5-1 | P2A-7 R2 | 요청자에게 같은 게시판 범위 `post.moderate` 를 줘도 403 r2(BQ13 (다)) |
+| T2-1 | canOn 직접 시험 | member 범위 `post.write`(방문자 키) 한 쌍 — uid 있음 참·익명 거짓. `a.uid IS NOT NULL` 변이가 직접 시험에서도 Red 가 나게 |
+| T3-1 | `MeTest` P2A-9 | 같은 회원의 `GET /api/boards/{공개}` 200 한 줄(스펙 P2A-9 문언 — 계획은 Task 6 M 열로 미뤘다) |
+| T6-1 | 매트릭스 보강 | ① 조각 × 범위 가능 키 여섯 대조(해석 12) ② 정의 API 열에 표 밖 게시판 Z 를 모든 요청자에 ③ 소스 검사 금지어에 `dev.ondolithj.auth`(import 없이 쓰는 완전한 이름)와 읽은 파일이 진짜인지(`final class Expect`) ④ `Expect.moderate` 는 C·E·P·A 밖이면 예외 |
+| T6-2 | 판정 함수의 거절 값 | `Act` 셋이 「404」와 「404·행 없음」을 한 값(`NOT_FOUND`)으로 읽는다 — 응답이 같고, 행은 대상이 있는지로 갈린다(스펙 1.7). 2-D 에서 `*.denied` 행 유무를 단언하기 전에 넷째 값이 필요한지 정한다 |
+| T6-3 | 「다른 게시판 슬러그」 열 | 스펙 1.6 경로 표에서 정의 API 는 「—」다(슬러그와 글 id 를 함께 받는 경로가 2-A1 에 없다). 꾸며 넣지 않고, 대조 시험이 그런 처리기 집합 `OTHER_SLUG` 가 비었음을 단언한다 — 2-B 단건 경로가 생기면 그 열을 더하지 않고는 지나지 않는다 |
+| T7-1 | 재인증 경로 시험 | 계획 여섯에 하나 더: 「재인증_뒤_다시_보내는_범위_부여도_고른_board_id_를_싣고_board_id_422_면_부여_단추가_그_오류를_읽는다」 |
+| T7-2 | 빼기 대화상자 | 설명에 「(게시판: 이름)」 — 「이 역할에서 post.read(게시판: 시험 공개) 권한을 뺍니다」(스펙에 문구 없음, 계획 시그니처의 `boardName`) |
+| T7-3 | 부여 뒤 초점 | 범위 부여는 고르기에서 키를 없애지 않으므로, 마지막 항목을 **전역으로** 줄 때만 초점을 h2 로 옮긴다(`done(options.length === 1 && !board)`) |
+| T7-4 | 게시판 칸 오류 | 범위 불가 키로 바꾸면 게시판 고르기와 함께 그 칸 오류도 숨긴다 — 보이지 않는 칸을 `aria-describedby` 가 가리키지 않게 |
+
+### 변이 결과
+
+| Task | 변이 | 결과 |
+|---|---|---|
+| 1 | 없음(스키마·시드 — 계획대로). Red 는 V13 없음·권한 20·WARN 빈 집합 | — |
+| 2 | 9 — 범위 조건 → TRUE, 방문자 칸 끔, R9 줄, `a.uid IS NOT NULL`, `a.su OR`, `check` 값 검사, `used` 셈, (계획 밖) `r.key = 'anonymous'` 갈래, 형식 사전검사 | 모두 Red |
+| 3 | 8 — perms FILTER 빼기, token 이 anyBoard, `/api/me` 를 permissions 로, held 전역만, held 를 any_board 로, perms COALESCE 빼기, held COALESCE 빼기, any_board COALESCE 빼기 | 7 Red, **any_board COALESCE 빼기만 Green** — Red 를 만들 수 없다(해석 13) |
+| 4 | 9 — ③ board_id 빼기, ④ `board_id = ?`, ④ 조건 빼기, `!scoped` 빼기, 게시판 존재 검사 빼기, R4 를 anyBoard 로, board_missing summary 에 요청 UUID, 성공 summary 에 board 없음, 재인증을 검사 뒤로 | 모두 Red |
+| 5 | 4 — perms 에 전역 FILTER, grants COALESCE 빼기, R2 를 anyBoard 로, grants 순서 `NULLS LAST` | 모두 Red |
+| 6 | 8 — canOn 범위 조건 → TRUE, `a.uid IS NOT NULL` 빼기, `a.su OR` 빼기, ActorQuery 의 is_active 빼기, Expect 의 R9 빼기, `@BoardScope` 지우기, canOn R9 줄 무력화, Expect 에 `Permission` import | 모두 Red |
+| 7 | 6 — 부여 본문에서 board_id 빼기(전역으로 보냄), 고른 게시판을 범위 가능 여부와 상관없이 보냄, 범위 불가 키에도 게시판 고르기, 빼기 본문에서 board_id 빼기, 재인증 뒤 다시 보낼 값에서 board_id 를 잃음(`useSave`), 부여 단추 `describedBy` 가 permission 오류만 | 모두 Red. 계획 Step 4 는 「없음」이었으나 실행 세션 지시(보안 논리: 범위를 실어 보내는지·범위 불가 키·재인증 경로)를 따랐다 |
+| E2E | **미실행** — 2-A1 계획에 새 E2E spec 이 없다. 범위 흐름은 `RolesPage.test`(화면)·`RolesApiTest`(서버)가 덮는다 | — |
+
+합계 44 변이(2:9·3:8·4:9·5:4·6:8·7:6), 43 Red·1 Green(any_board COALESCE, 사실로 기록). 모든 변이는 원복 뒤 다시 Green(Task 6 은 묶음 B 끝 백엔드 전체 실행이 대신).
+
+처음부터 Green 이던 시험과 대신한 변이(확인):
+- Task 2: `BoardReadMatrixTest` 넷 — 처리기가 생기자 Green. 변이 M1~M5·M8·M9 로 Red.
+- Task 3: P2A-8 둘. 둘째는 계획이 Red 를 예상했으나 옛 질의가 요청자 쪽에도 `member`·`anonymous` 범위 방문자 행을 똑같이 세어(대칭) 옛 코드로는 Red 를 만들 수 없었다 → T4·T5·T7 로 Red.
+- Task 4: 재인증 시험(재인증이 이미 첫 줄) → M9.
+- Task 5: P2A-7 의 403 절반·P2A-9 빈 배열 → T5-M1~M3.
+- Task 6: HTTP·대조·질의 수 시험(Task 2·3 구현 위) → T6-M1~M8. 손으로 쓴 표 셋은 처음부터 같았다(멈춤 조건 아님).
+- Task 7: 없음 — 새 일곱 모두 Red(게시판 고르기 없음 넷, 「(게시판: 이름)」 없음 둘, 범위 행이 고르기에서 빠짐 하나).
+- Review Focus 5 의 `/api/admin` 403 줄은 단독 Red 미확인 — 같은 시험의 authority 단언이 먼저 실패해 가려진다(같은 기제: 전역만 읽는 perms → token).
+
+### 시험 숫자(실행 직후 출력)
+
+| 묶음 | 명령 | 결과 |
+|---|---|---|
+| 셸 | `for t in tests/*.test.sh; do bash "$t" \|\| exit 1; done` | check-public 17·html-sinks 58·measure 226·pre-commit 4·summarize 17, 실패 0 |
+| 백엔드 | `cd src/back && nice -n 19 mise x -- ./mvnw -q -B test`(HEAD `908cf00`) | **852 통과**, 실패·오류·건너뜀 0(기준 827 + 새 25). Task 7·8 은 `src/back` 을 바꾸지 않아(`git diff --stat 908cf00 -- src/back` 빈 값 — 확인) 다시 돌리지 않았다 |
+| 프런트 | `npm test && npm run typecheck` | **661 통과**(47 파일, 기준 654 + 새 7), typecheck 0. 첫 전체 실행에서 `MePage.test` 「연결_실패면_서버에_연결하지_못했습니다_알림이_초점」 1건 실패(초점이 h1) — 이 브랜치가 건드리지 않은 파일이다. 단독 세 번 13/13, 전체 다시 661/661 |
+| E2E | `cd src/front && nice -n 19 npx playwright test`(jar 새로 만든 뒤) | **75 통과**, 실패 0(10.0분) — 2-A1 은 새 E2E spec 이 없어 1-E3 의 75 그대로다. 기존 `users.spec` 「역할 화면에서 편집자에게 권한을 준다」가 V13 시드(editor 에 게시판 일곱) 위에서 그대로 지난다 |
+
+`BoardReadMatrixTest` 걸린 시간(R2-18): 클래스 11.32초(기동 포함), 정의 API 열 1.66초, canOn 조각 대조 0.11초(질의 270), 손으로 쓴 표 셋 각 0.01초 이하.
+
+### 묶음 크기 표
+
+`cd src/front && nice -n 19 npm run build`, 「larger than 500 kB」 0줄.
+
+| 묶음 | 1-E3 최종 | 2-A1 최종 | 차이 |
+|---|---|---|---|
+| `index` | 301.25 kB | 301.25 kB | 0 |
+| `lib` | 37.62 kB | 37.62 kB | 0 |
+| `AdminGate` | 101.59 kB | 102.70 kB | +1.11 kB(게시판 고르기·범위 줄) |
+
+### D86 대조 — 2-A1 에 닿는 행(스펙 14절)
+
+원문 86 점검표의 Phase 2 행 가운데 2-A1 에 닿는 것만 적는다. 1.14·2.9·4.2·4.5·4.8·4.11·4.14·7.5·7.11~7.14 는 글·댓글·첨부·검색 행이라 2-A1 에 해당하는 코드가 없다(2-B 이후).
+
+| 행 | 원문 | 2-A1 |
+|---|---|---|
+| 2.2 | 게시판 범위 권한이 범위째 저장된다 | ✓ A-404 ③ 이 `board_id` 를 넣는다 — `RolesApiTest` 「P2A_3_…」, 변이 M1(③ board_id 빼기) Red |
+| 2.6 | 소유권·읽기는 SQL 술어로 | ✓ 게시판 읽기는 `BoardAccess.canOn` 술어 하나를 WHERE 에 넣는다(읽은 뒤 Java 에서 거르지 않는다). 읽기 경로 grep(`FROM boards`·`JOIN boards`)은 `BoardController` 하나이고 WHERE 가 canOn 이다 |
+| 3.7 | 보안 헤더 | 새 헤더 설정 없음. `SecurityConfig` 의 체인은 하나이고 `securityMatcher` 없이 모든 요청에 `headers(…)` 를 건다(코드 확인). 새 경로 `GET /api/boards/{slug}` 의 응답 헤더를 단언하는 시험은 이 PR 에 없다 — 기존 단언은 `SecurityDefaultsTest` 「헬스_응답에_보안_헤더」(`/api/health`) 하나라, 새 경로에도 걸린다는 것은 추정이다 |
+| 4.1 | SQL 은 바인딩, 결합은 허용목록·닫힌 열거·상수뿐 | ✓ `canOn` 이 SQL 에 넣는 것은 enum 키·SQL 식 상수(`b.id`)·`VISITOR_KEYS` 상수뿐이고, uid·superuser·슬러그·`board_id` 는 바인드다 |
+| 7.3 | 목록 질의가 한 번(역할) | ✓ A-403 질의 수는 행 수와 무관한 상수 4(해석 9) — `RolesApiTest` 질의 수 시험 |
+
+### 완료 기준 P2A-1~11 대조(스펙 2.5)
+
+| 기준 | 시험 |
+|---|---|
+| P2A-1 | `BoardReadMatrixTest` 「P2A_1_게시판_A_범위_부여로는_B_가_404_이고_전역으로_주면_B_도_200」 |
+| P2A-2 | `MeTest` 「P2A_2_범위_부여만_가진_사용자는_authority_에_없고_me_의_can_은_참이다」 |
+| P2A-3 | `RolesApiTest` 「P2A_3_범위_빼기는_전역을_전역_빼기는_범위를_지우지_않고_두_번_줘도_한_행」 |
+| P2A-4 | 위 「바뀐 기존 시험」 + 백엔드 전체 852(계획 밖 파손 없음). 스펙의 「`RolesApiTest` 는 그대로」는 사실과 달랐다(해석 2) |
+| P2A-5 | `BoardReadMatrixTest` 「P2A_5_공개_프리셋은_익명과_회원이_회원전용은_회원만_읽는다」 + 방문자 칸 변이 Red |
+| P2A-6 | `RolesApiTest` 「P2A_6_범위_불가_키와_없는_게시판은_422_R9_는_422_R4_는_403_이고_모두_role_denied」 |
+| P2A-7 | `RolesApiTest` 「P2A_7_범위_조정_행만_가진_역할을_전역으로_갖지_않은_요청자가_주면_403_r2_이고_A403_에는_범위_줄이다」 |
+| P2A-8 | `RolesApiTest` 「P2A_8_범위_조정_행만_가진_역할의_비활성_계정은_전역으로_갖지_않은_요청자가_못_연다」·「P2A_8_공개_프리셋의_member_범위_행이_있어도_역할_없는_비활성_회원은_다시_연다」 + 변이 둘(held 전역만·any_board) Red |
+| P2A-9 | `MeTest` 「P2A_9_공개_프리셋_행만_있어도_역할_없는_회원의_로그인과_me_가_200_이고_authority_는_비었다」, `RolesApiTest` 「P2A_8_공개_프리셋…」(활성화 500 아님)·「P2A_9_부여_없는_역할도_permissions_는_빈_배열」, `BoardReadMatrixTest` 정의 API 열 M |
+| P2A-10 | `BoardReadMatrixTest` 「판정_함수가_손으로_쓴_게시판_읽기_표와_같다」·「판정_함수가_손으로_쓴_공개_모드_글_표와_같다」·「판정_함수가_손으로_쓴_조정_모드_글_표와_같다」·「판정_함수_소스는_구현의_권한_출처를_읽지_않는다」·「정의_API_는_요청자_열_모두에서_판정_함수와_같다」·「BoardScope_처리기_집합이_시험_표의_경로와_같다」, `GuardCheckTest` 「BoardScope_값이_범위_가능이_아니면_문제다」·「BoardScope_값도_쓰는_권한으로_센다」, `LauncherTest` 「미사용_권한_WARN_은_정해진_집합이다」 |
+| P2A-11 | `RolesPage.test` 「범위_가능_권한을_고르면_게시판_고르기가_보이고_고른_게시판의_board_id_를_보낸다」·「범위_가능이_아닌_권한을_고르면_게시판_고르기가_없고_board_id_를_보내지_않는다」·「범위_부여_줄은_키_옆에_게시판_이름을_글자로_보인다」·「같은_키의_전역_줄과_범위_줄은_따로_보이고_각_빼기가_자기_board_id_만_보낸다」·「전역으로_가진_키만_고르기에서_빠지고_범위로만_가진_키는_남는다」·「board_id_422_는_게시판_고르기_옆_칸_오류이고_초점은_게시판_고르기」·「재인증_뒤_다시_보내는_범위_부여도_고른_board_id_를_싣고_board_id_422_면_부여_단추가_그_오류를_읽는다」 |
+
+### 계획 Review Focus 다섯의 시험
+
+1. `BoardReadMatrixTest` 「익명_정의_요청은_ActorQuery_를_부르지_않고_로그인은_한_번」
+2. `BoardReadMatrixTest` 「형식이_틀린_슬러그는_DB_에_가지_않고_없는_게시판과_같은_404」
+3. `RolesApiTest` 「board_id_가_UUID_가_아니면_400_null_은_전역」
+4. `RolesApiTest` 「같은_키의_전역과_범위_부여는_두_줄이고_전역이_먼저」, `RolesPage.test` 「같은_키의_전역_줄과_범위_줄은_따로_보이고_각_빼기가_자기_board_id_만_보낸다」
+5. `MeTest` 「P2A_2_…」 안의 줄(SQL 범위 `admin.access` 행 뒤 같은 세션 `GET /api/admin` 403) — 단독 Red 는 미확인(위 변이 절)
+
+### 최종 검토에 넘길 것
+
+- 해석 13 의 사실: `any_board` 의 COALESCE 는 NULL 이 될 길이 없어 변이로 Red 를 만들 수 없다. 스펙대로 두었다.
+- **범위 줄 빼기의 422**: 서버는 빼기에도 `not_scoped`(T4-1)를 걸고, 2-A2 의 게시판 삭제(A-305)가 생기면 낡은 화면에서 `board_missing` 도 닿는다. 그런데 화면의 `RevokePermission` 은 칸 오류를 그리지 않아 대화상자가 열린 채 표시 없이 멈춘다. `shared/ui/confirm.tsx` 머리 주석의 「빼기의 422 는 칸 null 과 모르는 권한 키뿐」도 2-A1 뒤로는 맞지 않는다. T4-1 과 묶어 정한다.
+- 판정 함수의 거절 값 넷째(T6-2) — 2-D 전에.
+- 「다른 게시판 슬러그」 열은 2-B 에서 채운다(T6-3, `OTHER_SLUG` 빈 집합 단언이 그때 깨진다).
+- 미사용 WARN 이 일곱이다(`board.view`·`board.manage`·`post.write`·`post.read_secret`·`comment.write`·`post.moderate`·`comment.moderate`) — 2-A2 에서 `board.*` 둘이 빠진다(BQ17).
+- 2-A2 가 할 일: A-304·A-305(게시판 생성·수정·삭제), `board/Preset.java`, 공개 메뉴 숨김, `ADMIN_SCREENS`, 위 WARN 둘. `BoardAccess` 바인드 도우미는 둘째 호출처가 생길 때(해석 19).
+- 프런트 `MePage.test` 초점 시험이 전체 실행에서 한 번 실패했다(단독·재실행은 통과) — 불안정 후보.
+
+### 사용자 확인 목록
+
+- **R1**(위 표) — 로그인 요청자가 공개 게시판 정의 API 에서 권한을 읽는다. 1-A 스펙(사용자 승인) 3.4 「공개 API 는 읽지 않는다」를 좁힌다. 익명은 그대로다. 사용자에게 알릴지는 주 세션이 고른다.
+- 「Phase 2 결정」 결정 표(역할 에이전트 결정 — 사용자 확인 전)와 「사용자에게 알릴 것」(BQ2 (라)·BQ7·BQ17·BQ20·BQ8), 조건부 BQ23 — 그대로.
+- 「Phase 2 스펙 해석(S-1~S-28)과 검토 반영」의 S-1~S-35 와 Ruling 1~13 — 그대로 사용자 확인 전.
+- 위 「구현하며 정한 것·Ruling 후보」 전부.

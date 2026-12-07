@@ -99,8 +99,8 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | A-310 | 페이지 사진 올리기 | 그대로 |  |
 | A-401 | 사용자 목록 | 그대로 |  |
 | A-402 | 사용자 상세·편집 | 그대로 | 1-E4: 표시 이름 수정 칸(`POST /api/admin/users/{id}/display-name`, `user.update`, 재인증 대상 아님, 상한 100). 시험: `UsersApiTest`, `UserDetailPage.test`. 1-E2: 상세의 「비밀번호」 줄(`password_set`)과 「비밀번호 재설정」 단추(`POST /api/admin/users/{id}/reset-password`, `user.reset_password`, 재인증 대상, 자기 계정·R6 403, 메일 설정이 없거나 봉투에 실을 수 없는 주소면 409, 비활성 대상은 메일 없이 비우기만). 새 사용자는 링크 방식(비밀번호 칸 없음, 메일 설정이 없으면 안내·409). 원문과 다른 곳(16.2): 강제 재설정의 회수·발급이 한 트랜잭션, 비활성 대상에 메일을 보내지 않는다. 시험: `ResetPasswordApiTest`, `UsersApiTest`, `UserDetailPage.test`·`UserNewPage.test`, E2E `users.spec`·`password.spec`. 경고 줄은 1-E3. 1-E3: 상세에 `email_verified_at`, 확인하지 않은 계정(인증 시각 없음 ∧ 비밀번호 있음)에 경고 줄 「이메일 주소를 확인하지 않은 계정입니다. …」(인증 켬이면 한 문장을 잇고, 「역할 부여」 칸의 설명에 든다). 시험: `UsersApiTest`, `UserDetailPage.test`, E2E `signup.spec` 「인증 끔: …」 |
-| A-403 | 역할 목록·정의 | 그대로 |  |
-| A-404 | 역할 권한 편집 | 그대로 |  |
+| A-403 | 역할 목록·정의 | 그대로 | 2-A1: 부여 줄이 (키, 게시판)이고 범위 줄은 키 옆에 「(게시판: 이름)」. 같은 키의 전역 줄과 범위 줄은 따로 보이고 전역이 먼저다. 응답에 `boards`·`scoped`(범위 가능 권한), 질의 수 4(행 수와 무관). 시험 `RolesApiTest` 「같은_키의_전역과_범위_부여는_두_줄이고_전역이_먼저」, `RolesPage.test` |
+| A-404 | 역할 권한 편집 | 그대로 | 2-A1: 범위 가능 권한을 고르면 게시판 고르기(기본 「모든 게시판」 = 전역)가 보이고, 빼기는 그 줄의 `board_id` 만 보낸다. 고르기에서 빠지는 것은 전역으로 가진 키뿐이다. 없는 게시판·범위 불가 키는 422 `errors.board_id`. 시험 `RolesApiTest` 「P2A_3_…」·「P2A_6_…」, `RolesPage.test` 새 일곱 |
 | A-405 | 사용자 역할 부여 | 그대로 |  |
 | A-406 | 회원 프로필 항목 정의 | 그대로 |  |
 | A-501 | 상품 목록 | 그대로 |  |
