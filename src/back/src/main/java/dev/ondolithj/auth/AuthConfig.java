@@ -1,8 +1,10 @@
 package dev.ondolithj.auth;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -17,6 +19,7 @@ import org.springframework.security.authentication.dao.DaoAuthenticationProvider
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.authentication.session.ChangeSessionIdAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.CompositeSessionAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
@@ -66,22 +69,45 @@ class AuthConfig {
 		return new SessionContextRepository(actors);
 	}
 
+	/** 로그인 대조와 처리기(P-109 등)가 함께 쓰는 인코더 하나(1-E 스펙 6.10). */
+	@Bean
+	PasswordEncoder passwordEncoder() {
+		return new BCryptPasswordEncoder();
+	}
+
 	/**
 	 * 비활성 계정은 「없는 계정」으로 조회한다 — DaoAuthenticationProvider 는 비활성 검사를 비밀번호 대조 전에 해서,
 	 * 그대로 두면 비활성 계정만 BCrypt 를 건너뛰어 응답 시간으로 존재가 드러난다. 없는 계정은 Spring 이 가짜 BCrypt 비교를 한다.
+	 * 빈 해시 계정은 기동 때 한 번 만든 난수 해시로 대조하고 자격증명 만료로 거절한다(1-E 스펙 6.10, {@link LoginUser#of}).
 	 */
 	@Bean
-	AuthenticationManager loginAuthentication(JdbcClient jdbc) {
+	AuthenticationManager loginAuthentication(JdbcClient jdbc, PasswordEncoder encoder) {
+		String standIn = standIn(encoder);
 		UserDetailsService users = email -> jdbc
 			.sql("SELECT id, email, password_hash, sessions_valid_from FROM users WHERE email = ? AND is_active")
 			.param(email)
-			.query((rs, n) -> new LoginUser(rs.getObject("id", UUID.class), rs.getString("email"),
-					rs.getString("password_hash"), rs.getObject("sessions_valid_from", OffsetDateTime.class).toInstant()))
+			.query((rs, n) -> LoginUser.of(rs.getObject("id", UUID.class), rs.getString("email"),
+					rs.getString("password_hash"), rs.getObject("sessions_valid_from", OffsetDateTime.class).toInstant(),
+					standIn))
 			.optional()
 			.orElseThrow(() -> new UsernameNotFoundException("없는 계정"));
+		return manager(users, encoder);
+	}
+
+	static AuthenticationManager manager(UserDetailsService users, PasswordEncoder encoder) {
 		DaoAuthenticationProvider provider = new DaoAuthenticationProvider(users);
-		provider.setPasswordEncoder(new BCryptPasswordEncoder());
+		provider.setPasswordEncoder(encoder);
 		return new ProviderManager(provider);
+	}
+
+	/**
+	 * 빈 해시 대신 넘길 BCrypt 해시. 원문은 32바이트 난수이고 이 함수 밖으로 나가지 않는다 — 고정 해시(저장소에 박힌 값·Spring 의
+	 * userNotFoundPassword)면 그 원문을 아는 사람이 빈 해시 계정 전부의 대조를 맞힌다.
+	 */
+	static String standIn(PasswordEncoder encoder) {
+		byte[] raw = new byte[32];
+		new SecureRandom().nextBytes(raw);
+		return encoder.encode(Base64.getEncoder().encodeToString(raw));
 	}
 
 	/** 로그인 때 세션 ID 를 새로 받고(FR-204) CSRF 토큰을 바꾼다. REST 로그인에서는 Spring 이 이것을 자동으로 걸지 않는다. */

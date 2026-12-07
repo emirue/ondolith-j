@@ -12,10 +12,19 @@ class LoginUser extends User {
 
 	private final Instant validFrom;
 
-	LoginUser(UUID id, String email, String passwordHash, Instant validFrom) {
-		super(email, passwordHash, List.of());
+	private LoginUser(UUID id, String email, String passwordHash, Instant validFrom, boolean credentialsNonExpired) {
+		super(email, passwordHash, true, true, credentialsNonExpired, true, List.of());
 		this.id = id;
 		this.validFrom = validFrom;
+	}
+
+	/**
+	 * 빈 해시(강제 재설정·링크 방식 생성 뒤 아직 정하지 않은 계정)는 기동 난수 해시로 바꿔 BCrypt 를 한 번 돌리고(없는 계정과 같은 일
+	 * 양), 자격증명 만료로 표시해 대조 뒤 검사가 거절한다 — 대조가 맞아도 실패한다(1-E 스펙 6.10, 두 겹).
+	 */
+	static LoginUser of(UUID id, String email, String passwordHash, Instant validFrom, String standIn) {
+		boolean empty = passwordHash.isEmpty();
+		return new LoginUser(id, email, empty ? standIn : passwordHash, validFrom, !empty);
 	}
 
 	UUID id() {
