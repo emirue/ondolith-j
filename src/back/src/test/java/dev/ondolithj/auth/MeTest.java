@@ -84,19 +84,21 @@ class MeTest {
 		assertThat(me(f.http()).get("can").propertyNames()).containsExactlyInAnyOrder("admin.access", "settings.view",
 				"settings.update", "log.view", "user.view", "user.create", "user.update", "role.view", "role.assign",
 				"role.manage", "page.view", "page.create", "page.update", "page.delete", "page.publish", "menu.manage", "theme.view",
-				"theme.activate", "theme.upload", "user.reset_password");
+				"theme.activate", "theme.upload", "user.reset_password", "board.view", "board.manage", "post.read", "post.write",
+				"post.moderate", "post.read_secret", "comment.write", "comment.moderate");
 	}
 
 	@Test
-	void 편집자는_admin_access_와_페이지_다섯만_true_이다() throws Exception {
+	void 편집자는_admin_access_와_페이지_다섯과_게시판_일곱이_true_이다() throws Exception {
 		JsonNode can = me(as("editor@ondolith.test")).get("can");
 		for (String key : new String[] { "admin.access", "page.view", "page.create", "page.update", "page.delete",
-				"page.publish" }) {
+				"page.publish", "board.view", "post.read", "post.write", "post.moderate", "post.read_secret", "comment.write",
+				"comment.moderate" }) {
 			assertThat(can.get(key).asBoolean(false)).as(key).isTrue();
 		}
 		for (String key : new String[] { "settings.view", "settings.update", "log.view", "user.view", "user.create",
 				"user.update", "role.view", "role.assign", "role.manage", "menu.manage", "theme.view", "theme.activate", "theme.upload",
-				"user.reset_password" }) {
+				"user.reset_password", "board.manage" }) {
 			assertThat(can.get(key).asBoolean(true)).as(key).isFalse();
 		}
 	}

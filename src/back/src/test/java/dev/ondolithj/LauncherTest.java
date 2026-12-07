@@ -12,8 +12,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -50,14 +53,21 @@ class LauncherTest {
 				.contains("db.url");
 	}
 
-	/** 권한 20개 모두 처리기가 쓴다 — 기동 점검의 WARN 이 없다(1-E 스펙 3.7, E2-12). */
+	/**
+	 * 기동 점검의 미사용 권한 WARN 은 PR 마다 정해진 집합이다(Phase 2 스펙 1.5·BQ17 — 2-E2 뒤 0). 1-E 까지는 「WARN 이 없다」였다(E2-12).
+	 * 2-A1 의 게시판 여덟은 아직 쓰는 처리기가 없다.
+	 */
 	@Test
 	@ExtendWith(OutputCaptureExtension.class)
-	void 어느_API_도_쓰지_않는_권한_WARN_이_없다(CapturedOutput out) throws Exception {
+	void 미사용_권한_WARN_은_정해진_집합이다(CapturedOutput out) throws Exception {
 		try (AuthFixture f = new AuthFixture().start(false)) {
 			assertThat(f.ctx.isRunning()).isTrue();
 		}
-		assertThat(out.getAll()).contains("Started").doesNotContain("어느 API 도 쓰지 않는 권한");
+		assertThat(out.getAll()).contains("Started");
+		Set<String> unused = Pattern.compile("어느 API 도 쓰지 않는 권한: ([a-z._]+)").matcher(out.getAll()).results()
+			.map(m -> m.group(1)).collect(Collectors.toSet());
+		assertThat(unused).containsExactlyInAnyOrder("board.view", "board.manage", "post.read", "post.write",
+				"post.read_secret", "comment.write", "post.moderate", "comment.moderate");
 	}
 
 	@Test

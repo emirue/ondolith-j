@@ -191,9 +191,10 @@ class RolesApiTest {
 
 	@Test
 	void R2_자기에게_없는_권한이_든_operator_를_주면_403_r2() throws Exception {
-		// editor 의 권한(admin.access, V5 의 page.* 다섯)은 모두 가졌다
+		// editor 의 권한(admin.access, V5 의 page.* 다섯, V13 의 게시판 일곱)은 모두 가졌다
 		Login p = login(testRole("admin.access", "role.assign", "page.view", "page.create", "page.update",
-				"page.delete", "page.publish"));
+				"page.delete", "page.publish", "board.view", "post.read", "post.write", "post.moderate", "post.read_secret",
+				"comment.write", "comment.moderate"));
 		UUID t = f.user(email());
 		refused(grantRole(p.http(), t, role("operator")), 403, "보유하지 않은 권한이 포함된 역할입니다");
 		assertThat(grantRole(p.http(), t, role("editor")).statusCode()).isEqualTo(204);
@@ -360,7 +361,8 @@ class RolesApiTest {
 		assertThat(grantPerm(p.http(), r, "admin.access").statusCode()).isEqualTo(204);
 		assertThat(rows(p.id())).containsExactly("role.denied|" + r + "|role.grant_permission user.update r4",
 				"role.denied|" + r + "|role.revoke_permission user.update r4", "role.grant_permission|" + r + "|admin.access");
-		assertThat(permKeys(r)).containsExactly("admin.access", "page.create", "page.delete", "page.publish", "page.update", "page.view");
+		assertThat(permKeys(r)).containsExactly("admin.access", "board.view", "comment.moderate", "comment.write", "page.create", "page.delete", "page.publish",
+				"page.update", "page.view", "post.moderate", "post.read", "post.read_secret", "post.write");
 	}
 
 	@Test
@@ -401,9 +403,11 @@ class RolesApiTest {
 		UUID r = role("editor");
 		assertThat(grantPerm(admin.http(), r, "log.view").statusCode()).isEqualTo(204);
 		// editor 는 V5 의 page.* 다섯도 갖는다
-		assertThat(permKeys(r)).containsExactly("admin.access", "log.view", "page.create", "page.delete", "page.publish", "page.update", "page.view");
+		assertThat(permKeys(r)).containsExactly("admin.access", "board.view", "comment.moderate", "comment.write", "log.view", "page.create",
+				"page.delete", "page.publish", "page.update", "page.view", "post.moderate", "post.read", "post.read_secret", "post.write");
 		assertThat(revokePerm(admin.http(), r, "log.view").statusCode()).isEqualTo(204);
-		assertThat(permKeys(r)).containsExactly("admin.access", "page.create", "page.delete", "page.publish", "page.update", "page.view");
+		assertThat(permKeys(r)).containsExactly("admin.access", "board.view", "comment.moderate", "comment.write", "page.create", "page.delete", "page.publish",
+				"page.update", "page.view", "post.moderate", "post.read", "post.read_secret", "post.write");
 		assertThat(rows(admin.id())).containsExactly("role.grant_permission|" + r + "|log.view",
 				"role.revoke_permission|" + r + "|log.view");
 	}
@@ -449,7 +453,8 @@ class RolesApiTest {
 		roleIn(list, "operator").get("permissions").forEach(p -> operatorPerms.add(p.get("key").asString()));
 		assertThat(operatorPerms).containsExactlyInAnyOrder("admin.access", "settings.view", "settings.update", "log.view",
 				"user.view", "role.view", "page.view", "page.create", "page.update", "page.delete", "page.publish",
-				"menu.manage", "theme.view", "theme.activate");
+				"menu.manage", "theme.view", "theme.activate", "board.view", "board.manage", "post.read", "post.write",
+				"post.moderate", "post.read_secret", "comment.write", "comment.moderate");
 		List<String> editorPerms = new ArrayList<>();
 		roleIn(list, "editor").get("permissions").forEach(p -> editorPerms.add(p.get("key").asString()));
 		assertThat(editorPerms).doesNotContain("theme.view", "theme.activate", "theme.upload");
@@ -474,12 +479,16 @@ class RolesApiTest {
 			assertThat(r.get("visitor_only").isBoolean()).as(key).isTrue();
 			assertThat(r.get("visitor_only").asBoolean()).as(key).isEqualTo(key.equals("anonymous") || key.equals("member"));
 		}
-		// 1-C1 에는 방문자 권한이 없다
+		// 방문자 권한은 post.read·post.write·comment.write 셋뿐이다(D15 R9, Phase 2 스펙 1.5)
 		assertThat(list.get("permissions")).hasSize(dev.ondolithj.auth.Permission.values().length);
+		List<String> visitors = new ArrayList<>();
 		for (JsonNode p : list.get("permissions")) {
 			assertThat(p.get("visitor").isBoolean()).as(p.toString()).isTrue();
-			assertThat(p.get("visitor").asBoolean()).as(p.toString()).isFalse();
+			if (p.get("visitor").asBoolean()) {
+				visitors.add(p.get("key").asString());
+			}
 		}
+		assertThat(visitors).containsExactly("comment.write", "post.read", "post.write");
 	}
 
 	@Test
