@@ -111,6 +111,7 @@
    | `MigrationTest` | :143 주석·:144·:213·:241·:253·:299·:331 | 권한 수 `"28"` | 1 |
    | `MigrationTest` | :148 | editor `hasSize(13)` | 1 |
    | `SystemApiTest` | :61 | 판 목록 `"13"` — 스펙 목록에 없다 | 1 |
+   | `LauncherTest` | :53-60 「어느_API_도_쓰지_않는_권한_WARN_이_없다」(E2-12) | 이름을 「미사용_권한_WARN_은_정해진_집합이다」로 바꾸고, 로그의 WARN 줄에서 뽑은 키 집합을 정확히 단언한다. Task 1 뒤 여덟, Task 2 뒤 일곱(해석 14) — 스펙 목록에 없다 | 1·2 |
    | `MeTest` | :84 | `can` 키 28 | 1 |
    | `MeTest` | :91 | 편집자 시험 — 해석 17 | 1 |
    | `RolesApiTest` | :193 R2 시험 | 시험 역할에 게시판 키 일곱을 더한다. 의도(「editor 는 덮고 operator 는 못 덮는다」)와 단언은 그대로 | 1 |
@@ -156,7 +157,8 @@
     - A-403 의 `grants` 는 부여 없는 역할에서 NULL 이 된다 — 변이 Red 가 난다.
 14. **기동 점검**
     - `@BoardScope` 값 검사는 `check()`(처리기 고리, DataSource 와 무관)에 둔다. 단위 시험이 그 문제를 본다. 「문제가 있으면 기동이 멈춘다」는 기존 시험이 이미 보므로 새 `fixture.guard` 설정을 만들지 않는다.
-    - WARN 집합 시험은 `GuardCheckTest` 에서 `AuthFixture` 로 띄운 컨텍스트의 처리기로 `GuardCheck.used(…)` 를 부르고, 보집합을 정확히 단언한다. 로그를 캡처하지 않는다. `used` 가 패키지 전용이라 `auth` 패키지 시험이어야 한다.
+    - WARN 집합의 단언은 기존 `LauncherTest:53-60`(E2-12) 한 곳에 둔다. 그 시험은 이미 `AuthFixture` 를 띄우고 실제 기동 로그를 캡처해 「WARN 이 없다」를 본다. V13 뒤 반드시 깨지므로, 로그의 「어느 API 도 쓰지 않는 권한: <key>」 줄에서 뽑은 키 집합을 정확히 단언하도록 바꾼다(스펙 0.2 「PR 마다 시험」).
+    - 스펙 12절 4의 「`GuardCheckTest` 가 단언한다」는 자리만 다르다. `GuardCheckTest` 에는 단위 시험(값 검사·셈)만 두고, 같은 일을 하는 통합 시험을 하나 더 만들지 않는다. 되돌리는 비용: 시험 하나 옮기기.
 15. **시험의 집**
     - P2A-2 와 P2A-9 의 로그인·`/api/me`·authority 는 `MeTest` 에 둔다. `auth` 패키지라 `SessionContextRepository.token` 을 부를 수 있다.
     - P2A-3·6·7·8 과 P2A-9 의 A-403·활성화는 `RolesApiTest` 에 둔다. `testRole`·`strings`·`active` 도우미가 있고, 역할 목록을 `contains` 로만 본다.
@@ -181,7 +183,7 @@
 |---|---|---|
 | P2A-4·12절 8항 「`RolesApiTest` 단언은 바뀌지 않는다」 | 여섯 곳이 시드·방문자·응답 칸에 묶여 있다(`:193`·`:404`·`:427`·`:450`·`:477`·`:496`) | 해석 2 |
 | 12절 8항 「판 목록은 `MigrationTest`」 | `SystemApiTest:61` 도 판 목록이다 | 해석 2 |
-| 12절 4·P2A-10 「`GuardCheckTest` 가 WARN 집합을 단언한다」 | 지금 WARN 시험이 없다 — 새로 만든다 | 해석 14 |
+| 12절 4·P2A-10 「`GuardCheckTest` 가 WARN 집합을 단언한다」 | `GuardCheckTest` 에는 WARN 시험이 없다. WARN 을 단언하는 곳은 `LauncherTest:53-60`(「WARN 이 없다」) 하나이고, V13 뒤 깨진다 — 스펙 목록에 없다 | 해석 2·14 |
 | 1.3 「`COALESCE` 를 빼면 안 된다(셋 모두)」 | `any_board` 는 NULL 이 될 수 없다. `perms`·`held` 는 `anonymous`·`member` 둘 다 범위 행일 때만 NULL 이다 | 해석 13 |
 | 1.4 ② 의 `COALESCE(…, '[]')` | 기존 `perms`(text[], R2 용)는 FILTER 가 없어 `{}` 다 — 그대로 둔다. 새 `grants` 에만 COALESCE 를 건다 | Task 5 |
 | 1.6 「W 는 모든 고정 글의 작성자」 | 2-A1 에 글이 없다 | 해석 10 |
@@ -229,6 +231,7 @@
 - 시험
   - `MigrationTest.java` — 새 시험 하나, 해석 2 의 Task 1 줄
   - `admin/SystemApiTest.java:61`
+  - `LauncherTest.java:53-60`
   - `auth/MeTest.java:84`·`:91`
   - `admin/RolesApiTest.java:193`·`:404`·`:406`·`:450`·`:477`
 
@@ -255,9 +258,9 @@
        - 권한은 28 이다.
        - editor 의 키는 정확히 열셋이다: `admin.access`, `page.*` 다섯, `board.view`·`post.read`·`post.write`·`post.moderate`·`post.read_secret`·`comment.write`·`comment.moderate`.
        - operator 는 게시판 여덟을 전역으로 갖는다. `anonymous`·`member`·`admin` 에는 부여가 없다.
-  - 해석 2 의 Task 1 줄을 새 값으로 고친다.
-- [ ] **Step 2: Red** — `-Dtest='MigrationTest'`. Expected: V13 이 없어 실패한다.
-- [ ] **Step 3: 구현 → Green** — `-Dtest='MigrationTest,SystemApiTest,MeTest,RolesApiTest'`. Expected: 실패 0.
+  - 해석 2 의 Task 1 줄을 새 값으로 고친다. `LauncherTest` 의 기대 집합은 이 Task 뒤 새 키 여덟 전부다(아직 쓰는 처리기가 없다).
+- [ ] **Step 2: Red** — `-Dtest='MigrationTest,LauncherTest'`. Expected: V13 이 없어 실패하고, WARN 줄이 없어 집합 단언이 실패한다.
+- [ ] **Step 3: 구현 → Green** — `-Dtest='MigrationTest,SystemApiTest,LauncherTest,MeTest,RolesApiTest'`. Expected: 실패 0.
 - [ ] **Step 4: 변이** — 없음(스키마·시드다. 범위 SQL 은 Task 2~5 가 본다).
 - [ ] **Step 5: 커밋** `범위 권한 1: V13 게시판 표·범위 부여 칸과 유일성 교체, 권한 여덟과 편집자·운영자 전역 시드, 시드에 묶인 기존 시험`
 
@@ -270,7 +273,7 @@
 - Modify
   - `auth/ActorQuery.java` — `VISITOR_KEYS` 를 `public` 으로
   - `auth/GuardCheck.java` — `check`·`used`
-- 시험: `auth/GuardCheckTest.java`, `OpenApiFileTest.java:69`(경로 하나), 새 스키마 `PublicBoard` 칸
+- 시험: `auth/GuardCheckTest.java`, `LauncherTest.java`(기대 집합 여덟 → 일곱), `OpenApiFileTest.java:69`(경로 하나), 새 스키마 `PublicBoard` 칸
 - 생성 파일: `src/front/openapi.json`·`src/front/src/shared/api/schema.d.ts`
 
 **Interfaces:**
@@ -318,11 +321,9 @@
       - 단위 처리기 `@PublicApi @BoardScope(BOARD_VIEW)` → `check` 의 문제 한 줄에 `@BoardScope` 와 `board.view` 가 있다.
       - `@BoardScope(POST_READ)` 는 문제가 없다.
     - 「BoardScope_값도_쓰는_권한으로_센다」 — `used` 가 `POST_READ` 를 담는다.
-    - 「미사용_권한은_2A1_집합이다」(해석 14)
-      - `try (AuthFixture f = new AuthFixture().start(false))` 로 띄운다.
-      - `RequestMappingHandlerMapping` 들의 처리기에 대해 `EnumSet.allOf − used(…)` 가 Global Constraints 의 일곱과 정확히 같다.
+  - `LauncherTest` 「미사용_권한_WARN_은_정해진_집합이다」의 기대를 Global Constraints 의 일곱으로 바꾼다(해석 14).
   - `OpenApiFileTest`: 경로 목록에 `/api/boards/{slug}` 를 더하고(`/api/auth/logout` 다음), `PublicBoard` 칸이 `slug, name, skin, per_page` 다.
-- [ ] **Step 2: Red** — `-Dtest='BoardReadMatrixTest,GuardCheckTest'`. Expected: 컴파일 실패 → 처리기가 생기면 단언 실패(WARN 집합에 `post.read` 가 남는다).
+- [ ] **Step 2: Red** — `-Dtest='BoardReadMatrixTest,GuardCheckTest,LauncherTest'`. Expected: 컴파일 실패 → 처리기가 생기면 단언 실패(`used` 가 `@BoardScope` 를 세기 전에는 WARN 에 `post.read` 가 남는다).
 - [ ] **Step 3: 구현 → Green** — 같은 명령 + `OpenApiFileTest`, `gen:api`·`typecheck`. Expected: 실패 0.
 - [ ] **Step 4: 변이**(하나씩, 되돌린다)
   - `canOn` 의 `(rp.board_id IS NULL OR rp.board_id = …)` → `TRUE` → P2A-1 Red
@@ -331,7 +332,7 @@
   - `a.uid IS NOT NULL AND` 빼기 → `canOn` 직접 시험과 P2A-5 의 익명 회원전용 Red
   - `a.su OR` 빼기 → `canOn` 직접 시험 Red
   - `check` 의 `@BoardScope` 값 검사 빼기 → 단위 Red
-  - `used` 에서 `@BoardScope` 빼기 → WARN 집합 Red
+  - `used` 에서 `@BoardScope` 빼기 → 단위와 `LauncherTest` 의 WARN 집합 Red
 - [ ] **Step 5: 커밋** `범위 권한 2: 읽기 술어 조각 하나(머리 CTE·canOn)와 @BoardScope, 기동 점검이 값을 검사하고 세며, 공개 게시판 정의 API(못 읽으면 없는 것과 같은 404)`
 
 ### Task 3: `Actor`(anyBoard·covers)·`ActorQuery` 집계 셋·`/api/me`·활성화 R2 (스펙 1.3·0.2 의 해당 행·S-5·S-6·S-7, P2A-2·P2A-8, P2A-9 의 로그인·활성화 절반, 해석 8·13·15, Review Focus 5)
@@ -614,7 +615,7 @@
 - [ ] **Step 2: 전체 시험·빌드**
   - 명령
     - `nice -n 19 mise run test`
-    - E2E 는 jar 를 먼저 만든 뒤 `users.spec.ts`·`admin.spec.ts` — 역할 화면·메뉴만 바뀌었다
+    - `nice -n 19 mise run e2e`(전체 — PR 경계에서 한 번)
     - `cd src/front && nice -n 19 npm run build`
   - 셸·백엔드·프런트·E2E 의 통과·실패 숫자를 적는다. 못 돌린 것은 「미실행」과 이유를 적는다.
   - 빌드는 「larger than 500 kB」 0줄이어야 한다.
@@ -654,7 +655,7 @@
 | P2A-7 R2 가 범위 행도 키로 센다 | `RolesApiTest` 「P2A_7_…」 | 5 |
 | P2A-8 활성화 R2 두 방향 | `RolesApiTest` 「P2A_8_…」 둘 + 변이 둘 | 3 |
 | P2A-9 COALESCE | `MeTest` 「P2A_9_…」, `RolesApiTest` 「P2A_8_공개_프리셋…」·「P2A_9_부여_없는_역할…」, 매트릭스 M 열 | 3·5·6 |
-| P2A-10 시험 표·소스 검사·기동·대조·WARN | `BoardReadMatrixTest` 표 시험 다섯과 대조, `GuardCheckTest` 셋 | 2·6 |
+| P2A-10 시험 표·소스 검사·기동·대조·WARN | `BoardReadMatrixTest` 표 시험 다섯과 대조, `GuardCheckTest` 단위 둘, `LauncherTest` 「미사용_권한_WARN_은_정해진_집합이다」 | 1·2·6 |
 | P2A-11 A-404 화면 | `RolesPage.test` 새 여섯 | 7 |
 
 ## 묶음 경계 제안(구현 에이전트가 한 번에 돌리는 단위)
@@ -663,7 +664,7 @@
 |---|---|---|---|
 | A 기반 | 1~3 | V13·권한 여덟, 읽기 술어·정의 API·기동 점검, 주체 집계 셋 | 각 Task 의 클래스. 백엔드 전체는 돌리지 않는다 |
 | B 역할 API·시험 표 | 4~6 | A-404 ③④, A-403 ②, 읽기 시험 표 | 각 Task 의 클래스 |
-| C 화면·마감 | 7~8 | A-403·A-404 화면, 문서·전체 시험·빌드·공개 점검 | 전체(`mise run test`·E2E 둘·빌드) |
+| C 화면·마감 | 7~8 | A-403·A-404 화면, 문서·전체 시험·빌드·공개 점검 | 전체(`mise run test`·`mise run e2e`·빌드) |
 
 - A 안의 차례는 바꾸지 않는다. Task 2 가 첫 행동 시험이다(해석 1). Task 3 의 Green 이 Task 2 의 `BoardReadMatrixTest` 를 다시 돈다.
 - B 는 A 의 `Actor.covers` 와 `canOn` 에 기댄다. C 의 화면은 B 의 `schema.d.ts`(Task 4·5)에 기댄다.
@@ -675,7 +676,7 @@
    - 12절 1~4·8 의 시험은 Task 2·3·4·5·6 에 있다. 12절 5~7(질의 수 표·판정 순서·경쟁)은 2-A1 에 해당하는 것이 없다 — 2-A1 은 쓰기 경로가 A-404 하나이고, 그 차례는 스펙 1.4 가 정했다.
    - 경계: 2-A2 몫(A-304·A-305·프리셋·메뉴·`ADMIN_SCREENS`)은 어느 Task 에도 없다 — 의도다.
 2. **보안 Red**(변이를 거는 곳)
-   - 범위 조건·R9·익명 갈래·superuser·방문자 칸·`@BoardScope` 검사와 셈: Task 2
+   - 범위 조건·R9·익명 갈래·superuser·방문자 칸·`@BoardScope` 검사와 셈(단위·`LauncherTest`): Task 2
    - 집계 FILTER·authority·`can`·`held` 두 방향·COALESCE: Task 3
    - ③ 의 `board_id`·④ 의 `IS NOT DISTINCT FROM`·범위 검사·게시판 존재: Task 4
    - R2 의 키 셈·`grants` 의 COALESCE: Task 5
