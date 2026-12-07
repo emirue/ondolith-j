@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.ondolithj.Launcher;
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.config.ConfigFile;
+import dev.ondolithj.mail.MailQueue;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -19,7 +20,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -115,6 +118,21 @@ public final class AuthFixture implements AutoCloseable {
 		sql("DELETE FROM settings WHERE key LIKE 'mail.%'");
 		sql("INSERT INTO settings (key, value) VALUES ('mail.host', '127.0.0.1'), ('mail.port', ?), ('mail.tls', 'none'), "
 				+ "('mail.from', 'noreply@ondolith.test')", Integer.toString(port));
+	}
+
+	/**
+	 * 발송 큐의 장벽(1-E 스펙 13.1, 1-E2 계획 해석 6): 빈 편지 일감을 넣고 그 일감이 돌기를 기다린다. 스레드 하나·FIFO 라 그때 앞
+	 * 일감(재시도·실패 행 포함)은 끝나 있다. 일감은 메일 설정을 먼저 보므로 설정이 있을 때만 부른다.
+	 */
+	public void drainMail() throws InterruptedException {
+		CountDownLatch done = new CountDownLatch(1);
+		ctx.getBean(MailQueue.class).enqueue(MailQueue.Kind.PASSWORD_RESET, null, site -> {
+			done.countDown();
+			return Optional.empty();
+		});
+		if (!done.await(60, TimeUnit.SECONDS)) {
+			throw new AssertionError("메일 큐가 비지 않았습니다");
+		}
 	}
 
 	/** 로그인하고(204 를 단언) 그 쿠키를 가진 클라이언트를 돌려준다. */
