@@ -9,9 +9,9 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 |---|---|---|---|
 | P-001 | 설치 마법사 | 재설계 | D-3 재작성 문장 승인(`docs/decisions.md`). Phase 0 스펙 |
 | P-002 | 설치 유도 리다이렉트 | 재설계 | SPA 가 health 를 보고 설치 화면으로 보냄. API 는 설치 트리만(Phase 0 스펙) |
-| P-101 | 로그인 | 그대로 |  |
+| P-101 | 로그인 | 그대로 | 1-E3: 이메일 확인 전 계정이 맞는 비밀번호로 로그인하면 403(`urn:ondolithj:problem:email-unverified`, 세션 없음)이고 확인 메일을 다시 보낸다(계정 시간당 3, 메일이 없어도 같은 응답). 틀린 비밀번호는 401. 로그인 성공 작업 로그는 `admin.access` 보유자만(EQ25). 폼 아래 「회원가입」 링크(가입 가능할 때만). 시험: `LoginTest`, `LoginPage.test` |
 | P-102 | 로그아웃 | 그대로 |  |
-| P-103 | 회원가입 | 그대로 |  |
+| P-103 | 회원가입 | 그대로 | 1-E3: `/signup` — `/api/site` 의 인증·방식으로 칸 둘(링크) 또는 넷(비밀번호·끔), 결과는 같은 주소의 새 `h1`(새 주소·중복에 같은 문장). 닫히면 폼 대신 안내. 원문과 다른 곳(1-E 스펙 16절): 링크 방식은 가입 때 비밀번호를 받지 않는다(C-1). 시험: `SignupApiTest`, `SignupLimitTest`, `SignupPage.test`, E2E `signup.spec` |
 | P-104 | 비밀번호 재설정 요청 | 그대로 | 1-E2: `/password/reset`(로그인 화면 폼 아래 「비밀번호 찾기」 링크). 어느 주소에나 같은 204·같은 결과 화면, IP 시간당 3, 메일 설정이 없으면 폼 대신 안내. 원문과 다른 곳(1-E 스펙 16.2): 계정 조회·토큰 발급은 요청 안이 아니라 발송 스레드, 발급 때 그 사용자의 이전 토큰을 지운다. 시험: `PasswordResetApiTest`, `PasswordResetLimitTest`, `PasswordResetPage.test`, E2E `password.spec` |
 | P-105 | 비밀번호 재설정 수행 | 그대로 | 1-E2: `/password/new`. 원문과 다른 곳(1-E 스펙 16.2): 메일 링크의 토큰은 조각(`#`)이고, SPA 가 그리기 전에 조각을 옮겨 지운 뒤 소모하지 않는 POST(옮기기)로 HttpOnly 경로 쿠키에 싣는다(원문: 경로의 토큰을 API GET 이 쿠키로 옮기고 303). 완료는 30분 1회이고 그 사용자의 다른 토큰도 지우며 세션을 만들지 않는다. 시험: `PasswordResetApiTest`, `PasswordResetTest`, `PasswordNewPage.test`, `resetToken.test`, E2E `password.spec` |
 | P-106 | 소셜 로그인 시작 | 그대로 |  |
@@ -20,8 +20,8 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | P-109 | 비밀번호 변경 | 그대로 | 1-E4: `POST /api/me/password`(`@SignedIn`). 매번 현재 비밀번호(불일치는 422 `errors.current_password`), 재인증 버킷(`reauth:<id>`) 공유, 성공하면 다른 세션은 끊기고 이 세션은 새 ID·새 CSRF 토큰으로 이어진다. 재설정 토큰 지우기는 1-E2. 시험: `MeApiTest`, `MePasswordPage.test`, E2E `me.spec` |
 | P-110 | 회원 탈퇴 | 그대로 |  |
 | P-111 | 소셜 계정 연결 관리 | 그대로 |  |
-| P-112 | 이메일 인증 확인 | 그대로 |  |
-| P-113 | 인증 메일 재발송 | 그대로 |  |
+| P-112 | 이메일 인증 확인 | 그대로 | 1-E3: `/verify#토큰`(비밀번호 방식) — 조각은 그리기 전에 모듈 변수로 옮겨 주소에서 지우고, 토큰과 가입 때 정한 비밀번호가 함께 맞을 때만 확인한다(24시간 1회, 로그인 버킷 공유, 세션 없음). 원문과 다른 곳: 링크를 여는 것만으로 확인하지 않는다(C-1, S-3b 임시 기본값). 시험: `VerifyApiTest`, `EmailVerificationTest`, `VerifyPage.test`, E2E `signup.spec` |
+| P-113 | 인증 메일 재발송 | 그대로 | 1-E3: 화면 없음(S-3b 임시 기본값) — 확인 메일 재발송은 확인 전 로그인의 403 이 한다(계정 시간당 3). 시험: `LoginTest` 「로그인_403_은_확인_메일_일감을_넣고_넷째는_넣지_않는다_응답은_같다」 |
 | P-201 | 홈 | 그대로 |  |
 | P-202 | 정적 페이지 | 그대로 |  |
 | P-203 | 게시판 목록 | 그대로 |  |
@@ -76,7 +76,7 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | P-907 | 헬스체크 | 재설계 | SPA 화면이 아니라 서버 엔드포인트 |
 | A-101 | 대시보드 | 그대로 |  |
 | A-102 | 관리자 셸 (레이아웃·메뉴) | 그대로 |  |
-| A-201 | 사이트 설정 | 그대로 |  |
+| A-201 | 사이트 설정 | 그대로 | 1-E3: 「이메일 인증 필수」(끄는 저장만 재인증, 켜는 저장은 미확인 계정 세션을 끊고 요청자 본인이 미확인이면 409)·「가입 방식」(링크·비밀번호, 인증 켬일 때만 고름)·「회원가입 받지 않음」. 요약은 바뀐 키 이름. 저장 단추는 서버가 재인증을 물을 때만 대화상자를 연다. 시험: `SettingsApiTest`, `AuthSettingsTest`, `SettingsPage.test`, E2E `signup.spec` |
 | A-202 | 테마 목록·활성화 | 재설계 | D-1 (가) 런타임 토큰·레이아웃으로 결정. 1-D3: `/admin/themes` 목록·켜기·미리보기(`theme.view`·`theme.activate`) |
 | A-203 | 테마 업로드 | 재설계 | D-1 (가) 런타임 토큰·레이아웃으로 결정. 업로드는 설정·자산만, JS 실행 없음. 1-D3: JSON 선언 한 파일 올리기·삭제(`theme.upload`, 재인증, 활성·내장 409, 20개 상한) |
 | A-204 | 메뉴 관리 | 그대로 |  |
@@ -98,7 +98,7 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | A-309 | 첨부파일 관리 | 그대로 |  |
 | A-310 | 페이지 사진 올리기 | 그대로 |  |
 | A-401 | 사용자 목록 | 그대로 |  |
-| A-402 | 사용자 상세·편집 | 그대로 | 1-E4: 표시 이름 수정 칸(`POST /api/admin/users/{id}/display-name`, `user.update`, 재인증 대상 아님, 상한 100). 시험: `UsersApiTest`, `UserDetailPage.test`. 1-E2: 상세의 「비밀번호」 줄(`password_set`)과 「비밀번호 재설정」 단추(`POST /api/admin/users/{id}/reset-password`, `user.reset_password`, 재인증 대상, 자기 계정·R6 403, 메일 설정이 없거나 봉투에 실을 수 없는 주소면 409, 비활성 대상은 메일 없이 비우기만). 새 사용자는 링크 방식(비밀번호 칸 없음, 메일 설정이 없으면 안내·409). 원문과 다른 곳(16.2): 강제 재설정의 회수·발급이 한 트랜잭션, 비활성 대상에 메일을 보내지 않는다. 시험: `ResetPasswordApiTest`, `UsersApiTest`, `UserDetailPage.test`·`UserNewPage.test`, E2E `users.spec`·`password.spec`. 경고 줄은 1-E3 |
+| A-402 | 사용자 상세·편집 | 그대로 | 1-E4: 표시 이름 수정 칸(`POST /api/admin/users/{id}/display-name`, `user.update`, 재인증 대상 아님, 상한 100). 시험: `UsersApiTest`, `UserDetailPage.test`. 1-E2: 상세의 「비밀번호」 줄(`password_set`)과 「비밀번호 재설정」 단추(`POST /api/admin/users/{id}/reset-password`, `user.reset_password`, 재인증 대상, 자기 계정·R6 403, 메일 설정이 없거나 봉투에 실을 수 없는 주소면 409, 비활성 대상은 메일 없이 비우기만). 새 사용자는 링크 방식(비밀번호 칸 없음, 메일 설정이 없으면 안내·409). 원문과 다른 곳(16.2): 강제 재설정의 회수·발급이 한 트랜잭션, 비활성 대상에 메일을 보내지 않는다. 시험: `ResetPasswordApiTest`, `UsersApiTest`, `UserDetailPage.test`·`UserNewPage.test`, E2E `users.spec`·`password.spec`. 경고 줄은 1-E3. 1-E3: 상세에 `email_verified_at`, 확인하지 않은 계정(인증 시각 없음 ∧ 비밀번호 있음)에 경고 줄 「이메일 주소를 확인하지 않은 계정입니다. …」(인증 켬이면 한 문장을 잇고, 「역할 부여」 칸의 설명에 든다). 시험: `UsersApiTest`, `UserDetailPage.test`, E2E `signup.spec` 「인증 끔: …」 |
 | A-403 | 역할 목록·정의 | 그대로 |  |
 | A-404 | 역할 권한 편집 | 그대로 |  |
 | A-405 | 사용자 역할 부여 | 그대로 |  |

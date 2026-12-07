@@ -2881,22 +2881,231 @@ Minor(고치지 않음, 사용자 확인 전):
 
 검토자가 확인하지 못한 것: 현재 백엔드 전체·프런트·E2E 통과 여부(작성 쪽 숫자를 그대로 쓴다), Minor 2 의 실측, ledger 가 처음부터 Green 이라 적은 E2E 4개의 변이 검증.
 
-## Phase 1-E3 구현 결과 (작성 중 — 계획 Task 13 이 채운다)
+## Phase 1-E3 구현 결과 (2026-12-07)
+
+스펙 `docs/superpowers/specs/2026-12-05-phase1e-accounts-design.md`(7절 1-E3), 계획 `docs/superpowers/plans/2026-12-07-phase1e3-signup.md`(Task 1~13, 계획 커밋 `6aaaa68`·`21bc4c6`·`6b0e174` — 마지막은 독립 검토 반영 R-1~R-7). 브랜치 `feat/phase1e3-signup` 의 커밋: Task 1 `9b06373`(V12·설치 인증 시각·고정물 기본 「인증됨」), Task 2 `33655d6`(`AuthSettings`·`/api/site` 칸 넷), Task 3 `c89b3e4`(확인 토큰·메일 종류 셋·문구 1·2·7·가입 링크 발급), Task 4 `f6deb07`(P-103 세 갈래), Task 5 `43dd530`(로그인 403·재발송·로그인 기록 범위·업그레이드 로그인), Task 6 `e8059cc`(P-112), Task 7 `4e12da0`(A-201 저장), Task 8 `e4fa14e`(A-402 `email_verified_at`·생성 409 문장), Task 9 `814077b`(조각 모듈 `/verify`·`/verify` 화면·P-105 가입 문장), Task 10 `808bc5c`(`/signup`·「회원가입」 링크), Task 11 `50cce20`(A-201·A-402 화면·PR 마다 느는 문장), Task 12 `398d6c1`(E2E `signup.spec`), Task 13(이 절). 앞 절들의 결정은 그대로이고, 이 절은 1-E3 이 끝난 뒤의 결과를 적는다. 「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이며 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 시험 이름은 코드에서 grep 으로 확인했다. 메모리 측정은 하지 않았다(Phase 1 끝난 뒤 한 번에 — 사용자 지시 2026-12-03). 마이그레이션은 `V12__signup.sql` 하나(목록 인덱스·`email_verification_tokens`·인증 시각 백필, 권한 수 20 그대로)이고, **새 의존성이 없다**(`git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 이 비어 있다).
+
+### 스펙 본문에 아직 넣지 않은 변경(사용자 확인 전)
+
+스펙 본문은 0.2 정정 한 줄과 20절 결과 줄만 고쳤다(1-E2 와 같은 자리 규칙). 아래는 사용자 확인 뒤에 스펙에 옮긴다.
+
+| 자리 | 바꿀 것 | 근거 | 상태 |
+|---|---|---|---|
+| 스펙 7.6 「참·거짓이 아니면 400」 | 문자열 `"true"`·숫자 `1` 은 Jackson 3 이 변환해 204 이고 저장값은 `true` 다(`"maybe"`·객체는 400). 스펙보다 약하다 | 계획 해석 14·독립 검토 R-6, 아래 「구현하며 정한 것」 R-6 | **Ruling 후보, 사용자 확인 전** |
+| 스펙 3.6 의 `mail.failed` 종류 목록 ↔ 11절 T24 | 익명 가입 일감 셋(가입 링크·가입 확인·가입 시도 알림)의 **최종 실패**(세 번 시도 뒤)는 편지의 사용자 id 로 `mail.failed` 행을 남긴다. 「보낼 때 설정 없음」 갈래는 행이 없다(R-3, target null). 3.6 과는 맞고 T24 「익명 요청은 작업 로그에 없다」와는 어긋난다 — 1-E2 최종 검토 Minor 1 이 익명 종류 셋으로 넓어진 것 | 계획 해석 9(R2)·R-3, `MailQueue.failed`(`m.userId()`) | **Ruling 후보 R2, 사용자 확인 전** |
+| 스펙 21절 | 「A-201 의 끔 → 켬 저장이 미확인 계정의 세션을 끊는 것과 그 사이에 그 계정이 새로 로그인하는 경쟁을 결정적으로 재현하는 시험이 없다. 세션 끊기는 켜는 쓰기와 같은 트랜잭션이고(코드), 경쟁 변이(끊기를 다른 트랜잭션으로 옮기기)는 걸지 않았다」 | Task 7 | 사용자 확인 전 |
+| 스펙 21절 | 「`auth` → `account` import(`LoginController` → `EmailVerification`)로 패키지 순환이 생겼다(이미 `account` → `auth`). ArchUnit 이 없어 컴파일된다. 되돌리는 비용: `loginBlocked` 를 `auth` 로 옮기고 일감만 넘기는 함수 하나」 | 계획 해석 3 | 사용자 확인 전 |
+
+스펙 21절이 이미 적은 1-E3 위험은 그대로 둔다(옮길 것 없음, 확인): 인증 끔 사이트의 가입 계정은 주소가 확인되지 않는다(S6 — A-402 경고만, 서버 거절 없음), 직원을 속여 공격자의 비밀번호를 확인 화면에 넣게 하면 확인된다(S2 부류), 켬 → 끔이면 확인을 기다리던 비밀번호 방식 계정이 풀린다, 로그인 403 이 「가입 때 새 주소였는지」를 비밀번호를 아는 사람에게 알린다, 재발송으로 피해자 주소에 시간당 세 통, 확인 API 가 로그인 버킷을 태운다, 미확인·미완료 가입 계정이 남는다(M-6), D86 1.12.
+
+### 계획 「스펙 해석」 1~24 — 실제 결과
+
+| # | 해석 | 결과 |
+|---|---|---|
+| 1 | 확인 토큰 코드는 새 파일 `account/EmailVerification` | ✓ Task 3. `PasswordReset` 의 `newToken`·`wellFormed`·`hash` 를 다시 쓴다(매개변수화하지 않았다). 스펙 0.2 의 「토큰 코드를 표 이름·만료만 넓혀 쓴다」에 정정 한 줄을 달았다(이 Task) |
+| 2 | 설정 읽기 한 함수 `AuthSettings.of(Map)` | ✓ Task 2. 읽는 곳 넷 — `/api/site`·가입은 자기 한 질의 값으로 `of`, 로그인 403(`EmailVerification`)·A-201 견주기(`SettingsController`)는 `read(jdbc)`(코드 grep). `SettingsApiTest` 「알_수_없는_설정_값은_켬_링크_닫힘으로_읽는다」가 넷을 한 번에 본다. `AuthSettingsTest` 켬 판정 변이(`"true".equals`)로 Red |
+| 3 | 로그인 403 은 대조 뒤·세션 전략 앞, 공유 관리자 밖 | ✓ Task 5. 계정 질의 한 곳에 `verified` 칸, `!verified` 일 때만 `loginBlocked` 가 설정을 한 번 읽는다. 403 을 `authenticate` 앞으로 옮긴 변이·`isEnabled` 로 막는 변이 모두 Red. 패키지 순환은 위 표 |
+| 4 | 세는 인코더는 처리기 생성자로 | ✓ Task 4·6. `SignupController` 를 `f.ctx` 빈 + `CountingEncoder` 로 직접 만들고 호출마다 `reset()` 뒤 증분을 본다. 확인 API 의 「인코더를 부르지 않는다」는 세는 `AuthenticationManager` 로 본다(`VerifyApiTest` 「확인_토큰이_무효면_인증_관리자를_부르지_않는다」). 20절 26 의 기준값(기동 +1·첫 인증 +1)은 이 셈에 닿지 않았다 |
+| 5 | 버킷 시험 고정물 둘 | ✓ `SignupApiTest`·`VerifyApiTest`(한도 100000)·`SignupLimitTest`(기본 한도). `AuthFixture.startWith` 를 `public` 으로. P-112 는 로그인 키를 같은 문자열로 쓴다 — T33 시험이 IP 키 변이(`verify-ip:`)와 계정 키 변이(`verify-account:`)를 모두 Red 로 잡도록 한 분 안에 둘째 계정으로 IP 단계(한도 10)를 더 두었다(Task 6, 계획 밖 하나 더) |
+| 6 | 「설정 한 번 읽기」는 `pg_stat_statements` | ✓ R-5 대로 **세 갈래 × 새·중복 모두**에서 `FROM settings` calls 증분 1(래치 일감으로 발송 스레드를 멈춘 채). 두 번 읽기·끔 중복에서만 다시 읽기 변이 둘 다 Red(`SignupApiTest` 「가입_처리기는_settings_를_한_번_읽는다」) |
+| 7 | 가입 링크 일감은 `FOR SHARE` | ✓ `PasswordReset.issueForSignup`(`PasswordResetTest` 「가입_링크_발급은_사용자_행을_FOR_SHARE_로_읽는다」, 빼는 변이로 Red). `EmailVerification.issueFor` 에는 `FOR SHARE`·바깥 트랜잭션이 없다(비활성화가 확인 표를 지우지 않는다, N-27) |
+| 8 | 일감의 `target` | **바뀜(R-3)**: 익명 일감 셋 모두 `target` null 이다. `MailQueue.deliver` 의 설정 없음 갈래는 target 이 null 이면 행을 남기지 않음을 먼저 읽어 확인했다. `SignupApiTest` 「익명_가입_일감은_보낼_때_메일_설정이_없어도_작업_로그_행이_없다」(계획 목록 밖, 가입 링크 일감에 target 을 준 변이로 Red). 가입 시도 알림은 발송 스레드가 `SELECT id, email FROM users WHERE email = ?` 로 찾는다. 1-E2 최종 검토 Minor 1 중 이 갈래(설정 없음)는 닫혔고, 최종 실패 갈래는 R2 로 남았다(위 표) |
+| 9 | R2 — 익명 가입 일감의 최종 실패 행 | 그대로 둔다. **Ruling 후보, 사용자 확인 전**(위 표). `signup-ip` 시간당 5·`verify-resend` 시간당 3 이 묶는다 |
+| 10 | `PasswordReset.letter` 의 switch | ✓ Task 3. `SIGNUP_LINK` 만 만들고 `SIGNUP_EXISTS`·`SIGNUP_VERIFY` 는 `IllegalArgumentException`. R-1 로 `PasswordResetTest` 편지 루프를 네 종류로 좁혔다(아래 「바뀐 기존 시험」) |
+| 11 | 조각 모듈 이름 그대로 | ✓ Task 9. `captureResetToken` 이 `/verify` 도 옮기고 `peekVerifyToken`·`clearVerifyToken` 을 더했다. `startsWith("/verify")` 변이로 `/verifyx`·`/verify/x` 시험 Red |
+| 12 | `UserMenu({ signup })` | ✓ Task 10. 공개 셸만 켠다(`App.test` 「관리자_머리글에는_회원가입_링크가_없다」 — 처음부터 Green, 회귀 방지) |
+| 13 | A-201 재인증 대화상자 | ✓ Task 11. `ConfirmButton submit` 으로 바꾸고 R-4 대로 `SaveAlert` 를 지웠다(`SettingsPage.test` 「켜는_저장의_409_는_서버_detail_이고_알림은_하나뿐」). `Button` + `SaveAlert` 로 되돌린 변이로 대화상자 시험 Red |
+| 14 | 참·거짓 칸의 다른 형 | **사실**: `"maybe"`·객체 400, `"true"`·`1` 은 204·저장값 `true`(`SettingsApiTest` 「참거짓_칸에_참거짓이_아닌_값이면_400_이고_값이_그대로」). R-6 **Ruling 후보, 사용자 확인 전** |
+| 15 | A-201 저장 꼴 | ✓ 키마다 「값이 바뀐 행만 돌려받는」 UPSERT(`SettingsController.UPSERT` — `ON CONFLICT … WHERE settings.value IS DISTINCT FROM EXCLUDED.value RETURNING key`, INSERT 갈래는 늘 키를 돌려준다). **행 단위 변화라 행이 없던 키에 기본과 같은 값을 처음 저장해도 요약에 든다**(예: 새 설치에서 화면이 칸 넷을 그대로 보내는 첫 저장은 요약이 `auth.email_verification_required,auth.signup_method,auth.signup_closed` 를 포함한다 — 값은 바뀌지 않았다). 해석 15 의 「바뀐 행만」 그대로이고 스펙은 이 경우를 말하지 않는다 |
+| 16 | `/signup`·`/verify` 와 `/:slug` | ✓ `App.test` 「운영_상태에서_verify_는_페이지_본문이_아니라_이메일_확인_화면」·「운영_상태에서_signup_은_페이지_본문이_아니라_회원가입_화면」(20절 14) |
+| 17 | 업그레이드 시험은 `MigrationTest` | ✓ 「업그레이드_뒤_설치_관리자가_403_없이_로그인_204」(V12 백필을 뺀 변이로 403, Red — Task 5). testcontainers 2.0.5 `start()` 재호출이 곧바로 돌아오는 것은 계획 작성 때 javap 로 확인 |
+| 18 | `AuthFixture.user()` 기본 「인증됨」은 Task 1 | ✓ 숫자 확인: `f.user(` 를 부르는 시험 파일 29개, 그 가운데 로그인하는 27개(Task 1 에서 453/453 통과), 기본값 때문에 단언이 바뀐 곳은 `PasswordResetTest` 하나(NULL 로 비우는 한 줄을 더함 — 단언 그대로). 스펙 13.3 의 「약 24」는 맞지 않았다 |
+| 19 | EQ25 | ✓ `OperationLogTest` 계정에 `operator`(13.3 ★), 회원 시험은 `LoginTest` 「회원_로그인은_auth_login_을_남기지_않고_admin_access_보유자는_남긴다_superuser_포함」(`role_permissions` 만 보는 변이로 Red) |
+| 20 | P-112 의 빈 값 | ✓ `VerifyApiTest` 「본문의_token_이나_password_가_null_이면_500_이_아니라_400_또는_422」·「비활성_계정의_확인_링크는_400_이다」. 검사와 대조 사이에 비활성화되는 경쟁의 422 는 시험하지 않았다(코드: R-7 의 `catch` — `AuthenticationException` 은 422) |
+| 21 | 화면의 `useSave` 쓰임 | ✓ `/verify` 는 `useSave`, `/signup` 은 쓰지 않는다. 로그인 화면의 `email-unverified` 403 은 기존 코드가 그린다(`LoginPage.test` 「email_unverified_403_이면_서버_문구_알림_초점」 — 처음부터 Green, 회귀 방지) |
+| 22 | R1 — 문구 묶음 | 스펙 초안 그대로 썼다. 계획이 정한 문구 셋(A-201 재인증 대화상자 제목·설명, 로그인 403 INFO 「이메일 확인 전 로그인」, `/signup` 그 밖 상태)도 같다. **Ruling 후보 R1, 사용자 확인 전** |
+| 23 | A-402 경고 둘째 문장 조건 | ✓ `email_verification_required === true`(`UserDetailPage.test` 「인증_켬이_정확히_true_가_아니면_둘째_문장은_없다」). 계획과 다른 곳: `useSite` 를 경고가 있을 때만 그리는 자식(`UnverifiedWarning`)에 두었다 — 본체에 두면 `adminCache.test` 의 관리자 쿼리 키 목록에 `["site"]` 가 더해져 깨진다 |
+| 24 | E2E 공백 | ✓ Task 11 이 `e2e/mail.spec.ts:24` 를 같은 커밋에서 바꿨고, Task 12 에서 `mail`·`admin`·`login`·`install`·`password` 13 통과(개별), 아래 E2E 전체 |
+
+### 스펙 20절 — 결과(1-E3 몫)
+
+| # | 결과 |
+|---|---|
+| 13 | ✓ 빈 새 브라우저 문맥에서 확인 링크를 연 첫 POST(`/api/account/verify`)가 CSRF 403 이 아니다 — E2E `signup.spec` 「비밀번호 방식: …」(새 문맥 204)·「C-1: …」(새 문맥 422 칸 오류). 쿠키를 받는 요청을 따로 두지 않았다 |
+| 14 | ✓ `/signup`·`/verify` 는 한 마디라 `/:slug` 와 겨룬다 — 정적 라우트가 먼저 잡힌다(`App.test` 두 시험, 위 해석 16) |
+| 21 | **미실행** — 이 PR 의 CI 가 새 `signup.spec` 의 첫 Linux 실행이다(가짜 SMTP 각본은 1-E2 그대로) |
+| 22 | ✓ 시작 때 마지막이 `V11__password_reset.sql` 이라 V12 를 썼다 |
+| 23 | **13.3 밖에서 바뀐 기존 시험이 있다**(아래 「바뀐 기존 시험」의 13.3 밖 행 — 버전 목록·`OpenApiFileTest` 칸·응답 목록, `PasswordResetTest` 편지 루프(R-1)). 모두 계획 Files·해석·독립 검토가 미리 적은 것이다. 이 Task 의 전체 시험에서 계획이 세지 못한 파손은 없다(아래 「시험 숫자」) |
+| 26 | 1-E3 은 세는 인코더를 컨텍스트 빈이 아니라 처리기 생성자로 넣어 기준값(기동 +1·첫 인증 +1)을 쓰지 않았다(해석 4) |
+| 27 | 스펙 초안 문구를 그대로 썼다 — **R1, 사용자 확인 전**(해석 22). 메일 7번·`/verify` 의 「가입할 때 정한 비밀번호」는 인증 끔 동안 가입한 뒤 P-109 로 바꾼 회원에게는 맞지 않는 문장이다. 메일 2번에 「이메일 확인을 마치지 않았다면…」을 더하지 않았다 |
+| 28 | ✓ A-201 폼은 `useSave` 를 썼지만 대화상자는 `ConfirmButton` 만 그렸다(추정이 틀림). `ConfirmButton submit` 으로 바꿨다(해석 13, `SettingsPage.test` 「끄는_저장의_재인증_403_이면_대화상자가_열리고_비밀번호_뒤에_원_요청을_다시_보낸다」) |
+| 29 | ✓ 읽기 검사가 `u.is_active` 를 보므로 비활성 계정은 400 이다(`VerifyApiTest` 「비활성_계정의_확인_링크는_400_이다」). 빈 해시 계정에는 확인 토큰을 발급하지 않는다(`EmailVerificationTest` 「확인_발급은_활성_미인증_비밀번호_있는_계정에만」). 발급 뒤 강제 재설정으로 해시가 비거나 검사와 대조 사이에 비활성화되면 대조가 실패해 422 다(코드 — `CredentialsExpiredException`·`DisabledException` 은 `AuthenticationException`, 시험 없음) |
+| 30 | ✓ `resetToken.test` 「%s 의 조각은 건드리지 않는다」(`/verifyx`·`/verify/x`·`/signup`·`/Verify`)·「/password/new 의 조각은 확인 토큰으로 가지 않는다」 |
+| 31 | ✓ `LoginController` 는 `EmailVerification` 하나를 더 받는다(생성자 주입). 시간 창 제한기·「메일 설정 있음」·발송 큐는 `EmailVerification` 안에 있다(코드) |
 
 ### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
 
+`git diff main...HEAD --numstat` 으로 삭제가 있는 시험 파일을 모두 확인했다(백엔드 열셋 · 프런트 넷 · E2E 둘).
+
 | 시험 | 바뀐 것 | 근거 |
 |---|---|---|
+| `AuthFixture` | `user()` 의 INSERT 에 `email_verified_at = now()`(기본 「인증됨」), `startWith` 를 `public` 으로(기본 한도 고정물 `SignupLimitTest`) | 13.3 ★·해석 5·18 |
 | `PasswordResetTest` 「완료는_한_번만이고_해시_기준_시각을_바꾸고_인증_시각은_비었을_때만_채운다」 | 고정물 계정을 만든 직후 인증 시각을 NULL 로 비우는 한 줄(단언은 그대로) | 13.3 ★ — `AuthFixture.user()` 기본 「인증됨」(계획 해석 18) |
 | `MigrationTest` 버전 목록·`getLast`, `SystemApiTest` 버전 목록 | `"11"` 까지 → `"12"` 까지 | 13.3 밖 — 1-E2 와 같은 선례 꼴(V12) |
 | `SiteThemeApiTest` `names(site)`, `OpenApiFileTest` `Site` 칸 목록 | 가입 칸 넷(`signup_open`·`email_verification_required`·`signup_method`·`signup_closed`) | 7.6 `/api/site` 칸 |
 | `PasswordResetTest` 「편지는_종류마다_제목과_토큰_링크와_재설정_주소를_싣는다」 | 루프 대상 `Kind.values()` → `letter` 가 만드는 넷(`PASSWORD_RESET`·`PASSWORD_RESET_FORCED`·`ACCOUNT_CREATED`·`SIGNUP_LINK`). 단언은 그대로이고 `SIGNUP_LINK` 가 그 단언을 통과한다. 가입 확인·가입 시도 알림은 `EmailVerificationTest`·`MailTextsTest` 가 따로 본다 | 계획 독립 검토 R-1(해석 10 — 두 종류는 재설정 표의 편지가 아니라 `letter` 가 던진다) |
-| `RateLimiterTest:104`, `OpenApiFileTest` 경로 목록, `AuthFixture.startWith` | `RateLimitProperties` 인자 하나(`signupIpPerHour`), 경로 `/api/account/signup`, `startWith` 를 `public` 으로(기본 한도 고정물 `SignupLimitTest`) | 계획 Task 4 Files·해석 5 — 단언 변경이 아니다 |
+| `RateLimiterTest:104`, `OpenApiFileTest` 경로 목록 | `RateLimitProperties` 인자 둘(`signupIpPerHour`·`verifyResendPerHour`), 경로 `/api/account/signup`·`/api/account/verify` | 계획 Task 4·5·6 Files — 단언 변경이 아니다 |
 | `OperationLogTest` 「로그인_성공은_그_계정의_auth_login_행_하나를_남긴다」 | 계정에 `operator` 역할을 준다(단언 그대로) | 13.3 ★ — 7.7(EQ25) 회원 로그인은 `auth.login` 을 남기지 않는다(계획 해석 19) |
-| `RateLimiterTest:104`, `EmptyHashTest` | `RateLimitProperties` 인자 하나 더(`verifyResendPerHour`), `LoginUser.of` 인자 하나 더(`verified`) | 계획 Task 5 Files — 단언 변경이 아니다 |
+| `EmptyHashTest` | `LoginUser.of` 인자 하나 더(`verified`) | 계획 Task 5 Files — 단언 변경이 아니다 |
+| `LoginTest`·`SettingsApiTest` 고정물 | 클래스 고정물에 가짜 SMTP·메일 설정(`f.mail(smtp.port())`), `@AfterAll` 이 가짜 SMTP 를 닫은 뒤 고정물을 닫는다 | 로그인 403 재발송·켜기 흐름이 메일을 보낸다 — 단언 변경이 아니다 |
+| `MailTextsTest` | 클래스 설명 주석 「3·4·5번」 → 「1·2·3·4·5·7번」 | 주석만 |
 | `OpenApiFileTest` A-201 응답 코드 목록 | `409` 를 더함 | 7.6 — 인증을 켜는데 요청자 본인이 미확인이면 409(N-30). API 모양 갱신 |
 | `UsersApiTest` `NO_MAIL` 상수, `OpenApiFileTest` `UserDetail` 칸 목록 | 9.2 의 1-E3 문장을 덧붙임, `email_verified_at` 을 더함 | 9.2 생성 409 행·7.6 A-402 상세 — 문구·API 모양 갱신 |
+| `SettingsPage.test` 「204…」 | 저장 본문 `{name}` → 칸 넷 `{name, email_verification_required: true, signup_method: "link", signup_closed: false}`(기본 site 에 새 칸이 없을 때의 기본값), 렌더 도우미에 `site` 인자·재인증 응답 | 7.6 A-201 칸 셋 — API 모양 갱신 |
+| `UserNewPage.test:73·123` | 메일 없음 안내·409 문구에 1-E3 문장 | 6.13.5·9.2 「1-E3 부터」 |
+| `MailPage.test:32`·`e2e/mail.spec.ts:24` | `missing` 문구 「…비밀번호 찾기 메일이…」 → 「설정되지 않음 — 회원가입·비밀번호 찾기 메일이 나가지 않습니다」 | 5.4 「1-E3 부터」(해석 24) |
+| `resetToken.test` | import 에 `peekVerifyToken`·`clearVerifyToken`(새 시험 셋) | 해석 11 |
+| `e2e/password.spec.ts` | 로그인 상태 코드 도우미 `login` 을 `e2e/stack.ts` 로 옮겨 함께 쓴다(내용 그대로) | Task 12 — `signup.spec` 이 같은 도우미를 쓴다 |
 
-### Ruling 후보(사용자 확인 전)
+새 시험만 더한 기존 시험 파일(위 표의 줄 밖은 단언 변경 없음): `InstallApiTest`·`MigrationTest`·`UsersApiTest`·`LoginTest`·`SettingsApiTest`·`SiteThemeApiTest`·`MailTextsTest`·`PasswordResetTest`, `App.test`·`LoginPage.test`·`PublicShell.test`·`PasswordNewPage.test`·`UserDetailPage.test`. `LoginPage.test` 는 `/api/site` 를 모의하지 않아도 통과했다(Task 10).
+
+### 구현하며 정한 것·Ruling 후보(모두 사용자 확인 전)
+
+위 표에 적은 것은 되풀이하지 않는다.
 
 - **R-6 — A-201 참·거짓 칸의 느슨한 값**(계획 해석 14·독립 검토 R-6). 스펙 7.6 은 `email_verification_required`·`signup_closed` 가 참·거짓이 아니면 400 이라 적었다. 실제(Jackson 3, Spring Boot 4.1.2 기본 설정)는 `"maybe"`·객체는 400 이지만 문자열 `"true"`·숫자 `1` 은 변환되어 204 이고 저장값은 `true` 다(`SettingsApiTest` 「참거짓_칸에_참거짓이_아닌_값이면_400_이고_값이_그대로」가 출력으로 확인, 2026-12-07). 스펙보다 약하다. 보안 영향은 없다 — 변환된 값도 저장된 값과 견줘 끄는 쪽이면 재인증을 거치고, 저장값은 늘 `true`/`false` 다. 그대로 둘지(지금), 레코드 칸에 엄격 변환을 걸지 사용자 확인이 필요하다.
+- **Task 4**: `SignupApiTest` 의 `auth.%` 정리는 시험마다 `@AfterEach` 다(계획의 `finally` 와 같은 보장). 계획 Step 의 「스텁 단계」는 생략했다(컴파일 Red 로 시작).
+- **Task 5**: 로그인 403 응답 설명을 OpenAPI 에 더했다(`openapi.json`·`schema.d.ts` 설명 한 줄, 계획 밖).
+- **Task 6**: T33 에 IP 단계를 더했다(위 해석 5). 400 은 처리기가 `ResponseEntity` 로 돌려주고(세는 관리자 시험이 처리기를 직접 부른다), 422 는 `FieldErrors` 다.
+- **Task 10**: `/signup` 은 `/api/site` 읽기가 끝나기 전(pending)에는 폼을 그리지 않고 `h1` 만 둔다 — 모양이 바뀌며 깜빡이지 않게(스펙이 말하지 않음).
+- **Task 11**: A-201 방식 라디오는 `register` 없이 `setValue` 다(비활성 라디오는 RHF 가 값을 읽지 않아 저장 값이 비어 버린다). A-402 경고의 `useSite` 자리는 위 해석 23.
+- **Task 12**: 「두 번 눌러도 POST 하나」·어두운 테마·320px 시험은 jar 없이 `offline` 모의로 본다(어둠은 `/api/site` 의 `theme.base = "dark"` 모의 — 실제 테마 켜기 경로는 기존 `theme.spec` 이 본다). 비밀번호 방식 시험은 가입 확인 메일을 먼저 받아 둔 뒤 로그인 403 을 보낸다 — 재발송이 새 토큰을 내며 앞 링크를 무효로 만든다(「재발급하면_이전_확인_토큰은_무효이고_행은_하나」의 E2E 쪽 결과). 쓴 링크를 다시 열어 확인하면 무효 알림이 초점이다(계획 목록 밖 단언 하나).
+
+### 변이 결과
+
+각 Task 는 지시받은 변이를 하나씩 넣어 Red 를 보고 되돌렸다(개수는 Task 완료 기록에서 옮긴다). 변이는 보안 논리(토큰·인증·권한·열거 방지·제한기·CSRF·미인증 로그인 차단·조건부 재인증)에만 걸었다(2026-12-07 사용자 지시).
+
+| Task | 변이 수 | 처음부터 Green 이던 보안 시험 · Green 이던 변이(사실로 적는다) |
+|---|---|---|
+| 1 | 없음(Red 4 → Green — 백필 변이는 Task 5 의 업그레이드 시험이 봄) | — |
+| 2 | 1 — 켬 판정을 `"true".equals` 로 | — |
+| 3 | 6 — `used_at IS NULL` 빼기·발급 지우기 빼기·`issueFor` 해시 조건 빼기·`issueForSignup` 빈 해시 조건 빼기·`FOR SHARE` 빼기·원문 저장(CHECK 위반) | — |
+| 4 | 10 — `getSession(true)`·중복이면 인코딩 건너뛰기·요청 스레드 발급·닫힘을 칸 검사 뒤로·닫힘을 버킷 뒤로·settings 두 번 읽기·끔 중복에서만 다시 읽기(R-5)·링크 갈래 BCrypt 저장·`signup-ip` 빼기·가입 링크 일감에 target(R-3) | CSRF 403(필터가 막는다 — 회귀 방지) |
+| 5 | 7 — 403 을 `authenticate` 앞으로·`isEnabled` 로 막기·`verify-resend` 빼기·기록 조건 `role_permissions` 직접·V12 백필 빼기·R-2 메일 없으면 거짓·R-2 버킷 막히면 거짓 | 업그레이드 로그인·틀린 비밀번호 401·빈 해시 401·인증 끔 204·공유 관리자 통과 — 앞의 넷은 변이로 Red 를 봤다 |
+| 6 | 6 — 대조 전 소모(C-1)·읽기 검사 앞에 대조·IP 키 `verify-ip:`·계정 키 `verify-account:`·재설정 `check` 가 확인 표도·`confirm` 이 지금 설정을 봄 | CSRF 403(회귀 방지) |
+| 7 | 6 — 늘 재인증·재인증 빼기·요청 값만 보고 재인증·세션 끊기 빼기·409 빼기·저장 값을 `"true".equals` 로 | 이름만 저장·이미 끈 사이트(계획대로 — 「늘 재인증」·「요청 값만」 변이로 Red) |
+| 8 | 없음(읽기 칸·문구) | — |
+| 9 | 5 — `peek` 이 읽으며 비움·400 뒤 토큰 남김·`startsWith("/verify")`·`replaceState` 빼기·요청에서 `password` 빼기 | — |
+| 10 | 5 — 동기 잠금 빼기·`open !== true`·`linkShape` 늘 거짓·끔 갈래가 주소 되비춤·`asked` 가 `required` 무시 | `email-unverified` 403 알림·관리자 머리글에 링크 없음(회귀 방지, 변이 없음) |
+| 11 | 2 — 경고 조건을 `email_verified_at === null` 하나로·`ConfirmButton` 을 `Button` + `SaveAlert` 로 | — |
+| 12 | 2(E2E) — 프런트 `/verify` 의 `replaceState` 빼기(비밀번호 방식 시험이 `/verify#…` 주소로 Red), 서버 로그인 403 갈래 빼기(jar 다시 빌드 — 비밀번호 방식·C-1 둘 다 403 대신 204 로 Red) | E2E 일곱은 구현 뒤에 써서 처음부터 Green 이었다 |
+
+모두 되돌린 뒤 같은 시험이 Green 이었다(Task 마다 `git status` 확인, Task 12 는 서버 변이를 되돌린 뒤 jar 를 다시 빌드해 개별 E2E 를 돌렸다).
+
+### 시험 숫자(실행 직후 출력)
+
+| 시점 | 값 |
+|---|---|
+| Task 1~3 끝 | 각 Task 의 클래스만: 58/58 · 31/31 · 33/33 |
+| Task 4 뒤 백엔드 전체 | 788 통과·0 실패·0 오류·0 skip(기준 743 + 새 45) |
+| Task 8 뒤 백엔드 전체 | 826 통과·0 실패·0 오류·0 skip(+38) |
+| Task 9 시작 때 프런트 | vitest 588/588·typecheck 통과(앞 묶음의 Site 칸 넷은 모두 선택 칸이라 고친 프런트 시험 0) |
+| Task 11 뒤 프런트 전체 | `npm test` 47 파일 654/654·typecheck 통과·빌드 500 kB 경고 0줄 |
+| Task 12 개별 E2E | `signup.spec` 7 통과, `admin`·`mail`·`login`·`install`·`password` 13 통과 |
+| **Task 13 전체**(`398d6c1` 트리 — 그 뒤는 문서뿐) | 셸 322 통과·0 실패(`check-public` 17·`html-sinks` 58·`measure` 226·`pre-commit` 4·`summarize` 17). 백엔드 `nice -n 19 mise x -- ./mvnw -q -B test` 826 실행(65 클래스, surefire 보고서 합) — 첫 실행에서 `MailSettingsTest` 「열리는_비밀번호나_행_없음은_WARN_이_없다」가 컨텍스트 기동 중 Flyway 접속 오류(08P01 「SSL 연결을 설정하는 동안 오류」)로 **1 오류**(825 통과·0 실패·0 skip, exit 1). 그 클래스만 다시 돌려 6/6 통과(0 오류) — 1-E2 의 `UserStatusTest`·`OpenApiFileTest` 와 같은 접속 오류이고 이번에는 다른 클래스에 났다. Task 8 뒤 826 과 같다(Task 9~12 는 백엔드 시험을 더하지 않았다). 프런트 `npm test` **654 통과**(47 파일)·`npm run typecheck` 오류 0. **E2E `nice -n 19 mise run e2e` 75 통과·0 실패**(1-E2 의 68 + `signup.spec` 7, 11.2분) |
+
+### 묶음 크기 표
+
+`npm run build`(한 번에 하나, `nice -n 19`). 기준선은 1-E2 최종 빌드값(「Phase 1-E2 구현 결과」의 묶음 크기 표 — main 을 따로 빌드하지 않았다, 1-E2 가 두 번 확인했다).
+
+| 빌드 | 공개 `index` | `lib` | 첫 로드 `index` + `lib` | `AdminGate` | 새 화면 chunk | 「larger than 500 kB」 |
+|---|---|---|---|---|---|---|
+| 1-E2 최종 `ec21cd7`(기준선) | 300.24 kB(gzip 96.91) | 37.62 kB(gzip 13.49) | 337.86 kB(gzip 110.40) | 97.48 kB(gzip 28.14) | `PasswordNewPage` 3.79 kB·`PasswordResetPage` 3.37 kB | 0줄 |
+| Task 11 `50cce20`(완료 기록) | 301.25 kB | 37.62 kB | 338.87 kB | 101.59 kB | `VerifyPage` 2.69 kB·`SignupPage` 6.09 kB | 0줄 |
+| **최종(Task 13 빌드, `398d6c1` 트리)** | **301.25 kB**(gzip 97.17) | **37.62 kB**(gzip 13.49) | **338.87 kB**(gzip 110.66) | **101.59 kB**(gzip 29.35) | **`VerifyPage` 2.69 kB(gzip 1.38)·`SignupPage` 6.09 kB(gzip 2.55)**, `PasswordNewPage` 3.92 kB(가입 문장 +0.13)·`PasswordResetPage` 3.37 kB | **0줄** |
+
+- 공개 첫 로드는 +1.01 kB 다(`index` 만 늘었다 — 로그인 화면·공개 머리글의 「회원가입」 링크, 조각 모듈의 `/verify`, 라우트 둘). `/signup`·`/verify` 화면은 `lazy` chunk 다.
+- `AdminGate` 는 +4.11 kB 다(A-201 칸 셋·설명·재인증 대화상자, A-402 경고 줄). 500 kB 문턱까지 398.41 kB 여유가 있다. `chunkSizeWarningLimit` 은 쓰지 않았다. `dist/` 는 지웠다.
+- 최종 빌드는 Task 11 완료 기록의 값과 같다 — Task 12·13 은 프런트 코드(`src/front/src`)를 바꾸지 않았다(E2E·문서뿐).
+
+### D86 대조 — 1-E3 에 닿는 행(스펙 15절)
+
+| D86 | 결과 | 시험(또는 근거)·한계 |
+|---|---|---|
+| 1.2 세션 재발급 | ✓ 가입·이메일 확인은 세션을 만들지 않는다(해당 없음, EQ14) | `SignupApiTest` 「세_갈래_각각_새_중복_비활성_중복의_상태_본문_Set_Cookie_이름이_같고_세션_행이_늘지_않는다」, `VerifyApiTest` 「확인_링크에_맞는_비밀번호면_204_인증_시각이_채워지고_같은_토큰_두_번째는_400_그_뒤_로그인_204」 |
+| 1.5 없는 계정도 같은 비교 | ✓ 가입 갈래별로 새·중복이 같은 인코딩 수(링크 0·비밀번호 1·끔 1), 링크 갈래 요청 스레드는 발급하지 않는다, 확인 API 는 토큰이 무효면 대조하지 않는다 | 「BCrypt_인코딩은_링크_0_비밀번호_1_끔_1_새_중복_모두」·「링크_갈래의_요청_스레드는_토큰을_발급하지_않는다」, `SignupLimitTest` 「여섯째는_429_이고_인코더를_부르지_않으며_닫힘은_버킷보다_먼저」, `VerifyApiTest` 「확인_토큰이_무효면_인증_관리자를_부르지_않는다」. 한계: 가입 INSERT 의 쓰기·충돌 차이(ms 이하 **추정**), 로그인 403 갈래의 일감 하나는 비밀번호를 아는 사람에게만 보인다 |
+| 1.6 토큰 32바이트·SHA-256·1회·만료 | ✓ 확인 표(24시간) — 재설정 표와 같은 꼴, 발급 때 이전 행 지움, 표 나눔 | `EmailVerificationTest` 「확인_토큰은_43자이고_확인_표_어느_칸에도_원문이_없다」·「재발급하면_이전_확인_토큰은_무효이고_행은_하나」·「만료는_24시간이고_30초_전은_되고_1초_뒤는_무효_DB_시계」·「같은_토큰으로_동시에_두_번_확인하면_참은_하나」·「확인_표와_재설정_표는_서로의_토큰을_받지_않는다」, `VerifyApiTest` 「확인_토큰으로_옮기기_POST_는_400_재설정_토큰으로_확인_POST_는_400」. 한계: 동시 발급 둘(1-E2 그대로) |
+| 1.7 응답이 계정 존재·SMTP 와 무관 | ✓ P-103 세 갈래 같은 204, 메일은 커밋 뒤 큐, 로그인 403 의 재발송은 보냈다고 단정하지 않는 같은 응답 | 「세_갈래_각각_…」, `LoginTest` 「로그인_403_은_확인_메일_일감을_넣고_넷째는_넣지_않는다_응답은_같다」·「메일이_없어도_403_응답이_같다」. 한계: 「가입 가능」(사이트 성질)은 공개 |
+| 1.11 속도 제한 | ✓ `signup-ip` 시간당 5, `verify-resend` 계정 시간당 3, 확인 API 는 로그인 버킷 공유 | `SignupLimitTest` 두 시험, `LoginTest` 「로그인_403_은_…넷째는_넣지_않는다…」. 한계: 고정 창 경계 두 배, 재시작에 사라짐 |
+| **1.12 프록시 뒤 IP** | **미해결 그대로 — Phase 4 배포 전 필수.** `signup-ip` 가 그 목록에 더해진다 | 시험 없음. CloudFront 뒤에서는 익명 한 명이 사이트 전체의 가입을 한 시간씩 막는다 |
+| 1.13 재인증 대상 | ✓ A-201 의 「인증 끄기」만 처리기 안 조건부 재인증(`ReauthTargetsTest` 밖) | `SettingsApiTest` 「인증을_끄는_저장은_재인증_창이_닫혀_있으면_403_reauth_required_이고_값이_그대로」·「이름만_저장은_창이_닫혀도_204」·「이미_끈_사이트에서_끔을_다시_실어_보내도_재인증_없이_204」, `ReauthTargetsTest` 그대로(Task 7). 한계: 새 조건을 더하는 사람이 전용 시험을 놓칠 수 있다(`SettingsController` 의 `ponytail:`) |
+| 1.14 미인증 계정 | **해당 없음 — 막을 화면이 없다**(Phase 2·3). 인증 켬이면 두 방식 모두 확인 전에는 로그인되지 않고, 끔 → 켬이면 미확인 계정 세션을 끊는다 | `SignupApiTest` 「링크_방식_남의_주소로_가입한_계정은_빈_문자열_userNotFoundPassword_아무_10자로_로그인이_모두_401」, `LoginTest` 「미확인_계정이_맞는_비밀번호로_로그인하면_403_email_unverified_세션_행_세션_쿠키_auth_login_없음」, `SettingsApiTest` 「켜는_저장은_인증_시각_없는_계정의_세션을_끊고_확인된_계정의_세션은_둔다」. 한계: 인증 끔 동안 가입한 계정은 끔인 동안 로그인된다 |
+| 1.16 비밀이 든 주소에서 그리지 않는다 | ✓ 토큰 든 주소 둘 — `/password/new`(1-E2)·`/verify`(모듈 변수 → 확인 POST 본문) | E2E `signup.spec` 「비밀번호 방식: …주소·요청·Referer·저장소에 토큰이 없고 쓴 링크는 무효」, `resetToken.test` 「/verify 의 조각은 확인 토큰으로 옮기고 재설정 토큰과 섞이지 않는다」, `VerifyPage.test` 「토큰과_비밀번호가_저장소_쿼리_캐시_변경_캐시_콘솔에_없다」. 한계: 지우기 전 브라우저 기록(**추정**) |
+| 2.5 대량 할당 | ✓ 새 요청 레코드 고정 | `SignupApiTest` 「본문의_역할_is_active_인증_시각_id_는_무시된다」 |
+| 3.1 CSRF | ✓ 새 POST 둘 모두 `csrf.spa()` | `SignupApiTest` 「CSRF_헤더_없이_보내면_403_이고_행이_늘지_않는다」, `VerifyApiTest` 「CSRF_헤더_없이_보내면_403_이고_토큰은_소모되지_않는다」, E2E 빈 새 문맥의 확인 POST(20절 13) |
+| 5.10·6.6 비밀이 로그·화면에 없다 | ✓ 입력 레코드 `toString` 가림, 앱 로그 INFO 에 주소·IP·토큰 없음 | `SignupApiTest` 「요청_레코드의_toString_은_비밀번호를_가리고_앱_로그에_주소와_비밀번호가_없다」, `VerifyApiTest` 「확인_흐름_뒤_앱_로그에_토큰과_비밀번호가_없고_작업_로그_행이_늘지_않는다」 |
+| 7.16 무한 증가 | ✓ 확인 표는 사용자당 한 행, 익명 가입 일감은 설정 없음 갈래에 행이 없다. 남는 것: 최종 실패 행(R2), 미확인·미완료 계정(M-6) | 「재발급하면_이전_확인_토큰은_무효이고_행은_하나」, 「익명_가입_일감은_보낼_때_메일_설정이_없어도_작업_로그_행이_없다」. 한계: `signup-ip` 가 묶는다(D86 1.12 전에는 사이트 전체 한도) |
+
+### 완료 기준 E3-1~15 대조(스펙 14절)
+
+| 기준 | 시험 |
+|---|---|
+| E3-1 V12·업그레이드 로그인·상세 인증 시각 | `MigrationTest` 「V12_가_확인_표와_목록_인덱스를_만들고_인증_시각이_빈_행만_채운다」·「업그레이드_뒤_설치_관리자가_403_없이_로그인_204」, `UsersApiTest` 「관리자가_만든_계정과_기본_고정물_계정의_상세는_email_verified_at_이_있다」, `UserDetailPage.test` 「값이_있으면_확인됨_글자가_없다」. 백필된 설치 관리자의 상세를 직접 여는 시험은 없다 — 백필(앞)·상세 칸(가운데)·경고 조건(뒤)의 조합으로 본다 |
+| E3-2 설치 인증 시각 | `InstallApiTest` 「새_설치_관리자의_인증_시각이_채워진다」 |
+| E3-3 세 갈래 같은 응답·T2·발급 위치·메일·429·한 번 읽기·일감 조건 | `SignupApiTest` 「세_갈래_각각_새_중복_비활성_중복의_상태_본문_Set_Cookie_이름이_같고_세션_행이_늘지_않는다」·「BCrypt_인코딩은_링크_0_비밀번호_1_끔_1_새_중복_모두」·「링크_갈래의_요청_스레드는_토큰을_발급하지_않는다」·「새_주소는_링크면_가입_링크_비밀번호면_확인_메일_중복은_가입_시도_알림」·「가입_처리기는_settings_를_한_번_읽는다」·「메일이_없고_인증_필수면_403_이고_행이_늘지_않는다」·「표시_이름에_링크와_줄바꿈을_넣어도_받은_메일에_없다」, `SignupLimitTest` 「여섯째는_429_이고_인코더를_부르지_않으며_닫힘은_버킷보다_먼저」, `EmailVerificationTest` 「확인_발급은_활성_미인증_비밀번호_있는_계정에만」, `PasswordResetTest` 「가입_링크_발급은_활성이고_비밀번호가_빈_계정에만」 |
+| E3-4 C-1 링크 | `SignupApiTest` 「링크_방식_가입은_password_를_실어_보내도_그_값으로_로그인_재인증이_되지_않는다」·「링크_방식_남의_주소로_가입한_계정은_빈_문자열_userNotFoundPassword_아무_10자로_로그인이_모두_401」·「링크_방식_가입_링크로_정한_비밀번호로_로그인_204_이고_인증_시각이_채워진다」, `LoginTest` 「빈_해시_미확인_계정은_어떤_비밀번호로도_401_이고_403_이_아니다」, E2E 「링크 방식: …」 |
+| E3-5 C-1 비밀번호 | `VerifyApiTest` 「비밀번호_방식_남의_주소로_가입한_뒤_링크를_연_사람이_빈_값_userNotFoundPassword_아무_10자를_넣으면_모두_422_토큰_그대로_인증_시각_NULL」·「확인_링크에_맞는_비밀번호면_204_인증_시각이_채워지고_같은_토큰_두_번째는_400_그_뒤_로그인_204」·「주인이_P104_P105_로_정하면_인증_시각이_채워지고_가입자_비밀번호는_401」, E2E 「C-1: …」 |
+| E3-6 로그인 403 | `LoginTest` 「미확인_계정이_맞는_비밀번호로_로그인하면_403_email_unverified_세션_행_세션_쿠키_auth_login_없음」·「미확인_계정에_틀린_비밀번호면_401_이고_403_이_아니다」·「로그인_403_은_확인_메일_일감을_넣고_넷째는_넣지_않는다_응답은_같다」·「메일이_없어도_403_응답이_같다」 |
+| E3-7 확인 API | `SignupLimitTest` 「확인_API_는_로그인_버킷을_공유한다_로그인을_틀린_비밀번호로_보낸_같은_분_안에서_맞는_확인은_429」, `VerifyApiTest` 「확인_토큰이_무효면_인증_관리자를_부르지_않는다」·「확인_토큰으로_옮기기_POST_는_400_재설정_토큰으로_확인_POST_는_400」·「방식을_링크로_바꾼_뒤_인증을_끈_뒤_가입을_닫은_뒤에도_받아_둔_확인_링크로_확인된다」, `EmailVerificationTest` 「확인_토큰은_43자이고_확인_표_어느_칸에도_원문이_없다」·「만료는_24시간이고_30초_전은_되고_1초_뒤는_무효_DB_시계」·「재발급하면_이전_확인_토큰은_무효이고_행은_하나」 |
+| E3-8 A-402 경고 조건 | `UsersApiTest` 「인증_끔_가입_계정과_비밀번호_방식_미확인_계정은_상세_email_verified_at_이_null_이고_password_set_참」·「링크_방식_가입_직후_상세는_password_set_거짓이고_email_verified_at_null_링크로_정한_뒤_채워진다」, `UserDetailPage.test` 「경고_줄은_email_verified_at_null_이고_password_set_참일_때만」·「경고_문장이_줄_역할_칸의_접근_가능한_설명에_든다」·「인증이_켜져_있으면_둘째_문장을_잇는다」·「인증_켬이_정확히_true_가_아니면_둘째_문장은_없다」·「값이_있으면_확인됨_글자가_없다」·「password_set_거짓이면_경고_없이_아직_정하지_않음만」, E2E 「인증 끔: …」 |
+| E3-9 로그인 기록 범위 | `LoginTest` 「회원_로그인은_auth_login_을_남기지_않고_admin_access_보유자는_남긴다_superuser_포함」 |
+| E3-10 A-201 저장 | `SettingsApiTest` 「키_셋을_저장하면_바뀐_키_이름이_요약이고_빠지면_그대로」·「signup_method_가_틀리면_422_이고_값이_그대로」·「인증을_끄는_저장은_재인증_창이_닫혀_있으면_403_reauth_required_이고_값이_그대로」·「이름만_저장은_창이_닫혀도_204」·「이미_끈_사이트에서_끔을_다시_실어_보내도_재인증_없이_204」·「방식만_바꾸는_저장은_재인증_없이_204_요약은_auth_signup_method」·「켜는_저장은_인증_시각_없는_계정의_세션을_끊고_확인된_계정의_세션은_둔다」·「요청자_본인의_인증_시각이_NULL_이면_켜는_저장은_409_이고_값이_그대로」·「가입_닫기와_열기는_재인증_없이_204」·「재인증_403_과_409_는_작업_로그를_남기지_않는다」 |
+| E3-11 모르는 값·`/api/site` | `SettingsApiTest` 「알_수_없는_설정_값은_켬_링크_닫힘으로_읽는다」, `AuthSettingsTest` 넷(「행이_없으면_켬_link_받음」·「알_수_없는_값은_켬_link_닫힘」·「가입_가능은_닫히지_않았고_인증_끔이거나_메일_있음」·「끔이면_방식을_읽지_않고_OFF」), `SiteThemeApiTest` 「signup_open_은_닫히지_않았고_인증_끔_또는_메일_있음」·「가입_칸은_키가_없으면_켬_link_닫히지_않음」 + 기존 바이트·질의 수 시험 |
+| E3-12 가입 닫기 | `SignupApiTest` 「가입을_닫으면_세_갈래_모두_403_이고_행이_늘지_않으며_다른_검사보다_먼저」, `SignupLimitTest` 「…닫힘은_버킷보다_먼저」, `VerifyApiTest` 「가입을_닫아도_가입_링크_P105_P104_로그인_403_재발송은_된다」, `LoginPage.test` 「회원가입_링크는_signup_open_이_true_일_때만_순서는_회원가입_비밀번호_찾기」, `PublicShell.test` 「공개_머리글의_회원가입_링크는_signup_open_이_true_일_때만」, E2E 「가입 닫기: …」 |
+| E3-13 화면 | `SignupPage.test`(「켬_link_면_칸_둘과_설명」·「켬_password_면_칸_넷과_설명」·「닫히면_폼_대신_안내」·「칸의_autocomplete_는_username_nickname_new_password_둘」·「켬_결과는_입력한_주소를_되비추고_끔_결과는_되비추지_않는다」·「두_번_눌러도_POST_하나」·「칸_없는_422_password_는_알림_초점」 등), `PasswordNewPage.test` 「폼_설명에_가입_문장」, `SettingsPage.test`(「끔이면_방식_라디오를_고를_수_없다」·「켬_끔_설명_끌_때_켤_때_경고_방식_설명_메일_없음_경고가_칸의_접근_가능한_설명에_든다」·「끄는_저장의_재인증_403_이면_대화상자가_열리고_비밀번호_뒤에_원_요청을_다시_보낸다」·「회원가입_받지_않음_값은_signup_closed_로_읽는다」 등), `LoginPage.test` 둘, `App.test` 셋 |
+| E3-14 `/verify` | `VerifyPage.test`(「조각이_없으면_요청_없이_무효_알림에_초점」·「StrictMode_로_감싸도_폼이_나온다」·「422_면_폼과_토큰을_남기고_칸_초점_다시_보내면_같은_토큰」·「400_이면_폼이_사라지고_무효_알림이_초점_토큰을_비운다」·「토큰과_비밀번호가_저장소_쿼리_캐시_변경_캐시_콘솔에_없다」·「폼은_h1_초점_설명_current_password_칸_확인_단추_비밀번호_찾기_링크」 등), `resetToken.test` 셋 |
+| E3-15 E2E | `signup.spec` 「링크 방식: …」·「비밀번호 방식: …」·「인증 끔: …」·「「가입」을 두 번 눌러도 POST 는 하나」·「어두운 테마에서 /signup 의 <html> 에 dark 와 lang=ko, 320px 에서 /signup·/verify 가로 스크롤이 없다」(+ 「C-1: …」·「가입 닫기: …」) |
+
+빈 줄 없음 — E3-1~15 모두 시험 이름을 가진다(코드에서 grep 으로 확인했다).
+
+### 계획 Review Focus 다섯의 시험
+
+| # | 시험 |
+|---|---|
+| 1 대문자·앞뒤 공백이 섞인 기존 주소로 가입 | `SignupApiTest` 「대소문자와_앞뒤_공백이_섞인_기존_주소로_가입하면_행이_늘지_않고_저장된_주소로_가입_시도_알림」 |
+| 2 본문 칸이 빠지거나 null 이어도 500 이 아니다 | `SignupApiTest` 「본문_칸이_빠지거나_null_이면_500_이_아니라_422」, `VerifyApiTest` 「본문의_token_이나_password_가_null_이면_500_이_아니라_400_또는_422」 |
+| 3 표시 이름의 앞뒤 공백·NBSP | `SignupApiTest` 「표시_이름은_앞뒤_공백과_NBSP_를_빼고_저장하고_공백만이면_422」 |
+| 4 끝내지 못한 링크 가입의 출구 | `SignupApiTest` 「끝내지_못한_링크_가입은_다시_가입하면_알림이_가고_P104_로_새_링크를_받아_정한다」 |
+| 5 인증 끔 동안 가입한 회원이 켬 뒤에 돌아오는 길 | `SettingsApiTest` 「끔_동안_가입한_계정은_켜면_세션이_끊기고_로그인_403_재발송_메일의_링크와_지금_비밀번호로_확인한_뒤_로그인_204」 |
+
+### 최종 검토에 넘길 것
+
+- **사용자 확인 전 Ruling**: R1(문구 묶음, 해석 22·20절 27), R2(익명 가입 일감 최종 실패의 `mail.failed` 행, 해석 9), R-6(A-201 참·거짓 칸의 느슨한 값, 해석 14).
+- **고치지 않은 것**
+  - 패키지 순환 `auth` ↔ `account`(해석 3, 위 「스펙 본문에 아직 넣지 않은 변경」).
+  - A-201 작업 로그 요약은 행 단위 변화라 행이 없던 키에 기본과 같은 값을 처음 저장해도 요약에 든다(해석 15) — 새 설치에서 화면으로 이름만 바꿔 저장해도 첫 저장의 요약에 `auth.%` 키 셋이 같이 든다(값은 바뀌지 않았다).
+  - 「끔 → 켬」 저장과 미확인 계정의 새 로그인이 겹치는 경쟁을 결정적으로 재현하는 시험이 없다. T35 변이 둘(세션 끊기 빼기·409 빼기)로 봤고, 끊기를 쓰기와 다른 트랜잭션으로 옮기는 경쟁 변이는 걸지 않았다(Task 7).
+  - 1-E2 의 남은 것(잠금 순서 교착 M-4, 시간 창 키 상한 공유 M-6, 동시 발급 둘, 23절 M-1~M-4)은 그대로다.
+- **1-E2 최종 검토 Minor 1 의 결과**: 해석 8(R-3)로 익명 가입 일감은 「보낼 때 설정 없음」에 행을 남기지 않는다. 최종 실패 행은 재설정 요청(1-E2)과 가입 셋(1-E3) 모두 남는다 — R2 로 사용자 확인에 올린다.
+- **21절의 남는 위험**: 스펙 21절이 이미 적은 1-E3 위험 그대로(위 「스펙 본문에 아직 넣지 않은 변경」 끝 문단). 새로 옮길 후보는 그 표의 21절 줄 둘이다.
+- **Red 를 따로 보지 못한 시험·갈래**
+  - 확인 API 의 「검사와 대조 사이 비활성화」·「발급 뒤 강제 재설정」의 422(20절 29) — 코드로만 확인.
+  - E2E 일곱은 구현 뒤에 써서 처음부터 Green 이었다. 변이는 둘(위 「변이 결과」 Task 12)만 걸었다. 「가입 닫기」·「인증 끔」 E2E 는 변이를 걸지 않았다(서버 `SignupApiTest`·화면 `LoginPage.test`·`PublicShell.test` 의 변이가 본다).
+  - 어두운 테마 E2E 는 `/api/site` 모의로 본다(위 Task 12).
+- **확인하지 못한 것**: Linux CI 첫 실행(20절 21), Safari·Firefox(E2E 는 Chromium 만), 실제 메일 업체 연동.
+- **메모리 측정은 하지 않았다**(Phase 1 끝난 뒤 한 번에).
+
+### 사용자 확인 목록(재게시 — 스펙 19절 기준)
+
+**1-E3 이 새로 올린 것(모두 사용자 확인 전)**
+
+| # | 무엇 | 지금 둔 값 | 뒤집으면 닿는 곳 |
+|---|---|---|---|
+| **R1**(해석 22) | 스펙 20절 27 의 UX 문구 전부와 계획이 정한 문구 셋(A-201 재인증 대화상자 제목·설명, 로그인 403 INFO 「이메일 확인 전 로그인」, `/signup` 그 밖 상태) | 스펙 초안 그대로 | 문구 상수와 그 문구를 단언하는 시험 |
+| **R2**(해석 9) | 익명 가입 일감 셋의 최종 실패도 `mail.failed` 행을 남긴다(3.6 과 맞고 T24 와 어긋남) | 그대로 둔다 | `MailQueue.failed` 의 조건 한 줄·시험 하나 |
+| **R-6**(해석 14) | A-201 참·거짓 칸의 `"true"`·`1` 이 204(스펙 7.6 「아니면 400」보다 약함) | 그대로 둔다 | 레코드 칸의 엄격 변환 설정과 시험 한 줄 |
+| 해석 15 | A-201 요약이 행 단위 변화(처음 저장하는 기본값도 든다) | 그대로 둔다 | `SettingsController` 의 UPSERT 조건과 시험 하나 |
+
+**남은 확인(그대로)**: U-E2(100 — 1-E4 가 이미 적용)·U-E4(`admin.access` 보유자만 — 1-E3 이 적용, E3-9)·S-3a(끄기 남김 — 1-E3 이 적용)·S-3b(확인 화면이 비밀번호를 받고 P-113 없음 — 1-E3 이 적용)·S-3c(기본 링크 방식 — 1-E3 이 적용)는 「Phase 1-E1 구현 결과」의 재게시 표와 같다. 1-E2 가 올린 것(해석 1·3·7·19, Task 20 의 A-402 문장 겹침, Task 10·15 의 `OpenApiFileTest` 사후 승인)은 「Phase 1-E2 구현 결과」의 사용자 확인 목록 그대로다.
+
+**다음 조건**: 1-E 는 이 PR 로 끝난다(1-E4·1-E1·1-E2·1-E3). **D86 1.12 는 Phase 4 배포 전 필수로 남는다**(`signup-ip` 포함). 메모리 측정은 Phase 1 끝에 한 번 한다.
