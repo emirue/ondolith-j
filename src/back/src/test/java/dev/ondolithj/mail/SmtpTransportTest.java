@@ -2,6 +2,7 @@ package dev.ondolithj.mail;
 
 import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
@@ -288,6 +289,35 @@ class SmtpTransportTest {
 		}
 		assertThat(got).containsExactly(Map.entry("io PT1S 마감 PT5S", new Result(true, null, null)),
 				Map.entry("io PT5S 마감 PT1S", new Result(true, null, null)));
+	}
+
+	/** 1-E 스펙 13.1: 인사(220) 전에 멈춘 가짜는 풀기 전에는 받지 못하고, 풀면 받는다. 받은 메일의 디코딩 도우미도 본다. */
+	@Test
+	void 인사_전_멈춤이면_풀기_전에는_받지_못하고_풀면_받는다() throws Exception {
+		SmtpTransport tr = new SmtpTransport(FakeSmtp.trusting(), Duration.ofSeconds(2), Duration.ofSeconds(10),
+				Duration.ofSeconds(20));
+		try (FakeSmtp smtp = FakeSmtp.start(new FakeSmtp.Script().holdGreeting())) {
+			String to = to();
+			// 끝 줄 바꿈까지 — 없으면 QP 본문에 SMTP 가 붙인 줄 끝이 남는다(Received.text)
+			String body = "안내 문장\nhttps://site.ondolith.test/password/new#token-not-real\n끝 줄 https://other.ondolith.test\n";
+			AtomicReference<Result> sent = new AtomicReference<>();
+			Thread sender = Thread.ofPlatform()
+				.daemon()
+				.start(() -> sent.set(tr.send(none(smtp.port(), null, null), to, "제목", body)));
+			long end = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+			while (smtp.connections() < 1) {
+				assertThat(System.nanoTime()).as("5초 안에 접속하지 않았다").isLessThan(end);
+				Thread.sleep(20);
+			}
+			assertThatThrownBy(() -> smtp.await(to, Duration.ofSeconds(1))).isInstanceOf(AssertionError.class);
+
+			smtp.release();
+			FakeSmtp.Received got = smtp.await(to, Duration.ofSeconds(5));
+			sender.join(5_000);
+			assertThat(sent.get()).isEqualTo(new Result(true, null, null));
+			assertThat(got.text()).isEqualTo(body);
+			assertThat(got.firstLink()).isEqualTo("https://site.ondolith.test/password/new#token-not-real");
+		}
 	}
 
 	/**

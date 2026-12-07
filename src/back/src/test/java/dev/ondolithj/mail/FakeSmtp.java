@@ -1,6 +1,10 @@
 package dev.ondolithj.mail;
 
+import jakarta.mail.MessagingException;
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
 import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -21,9 +25,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -35,9 +41,29 @@ import javax.net.ssl.TrustManagerFactory;
  * 시험용 받는 SMTP(1-E 스펙 13.1). {@code 127.0.0.1:0} 에만 열고, 연결마다 데몬 스레드 하나.
  * 아무것도 출력하지 않는다 — 기록은 메모리에만 두고 연결 스레드의 예외는 삼킨다(출력 잡기 시험이 JVM 전체를 본다).
  */
-final class FakeSmtp implements AutoCloseable {
+public final class FakeSmtp implements AutoCloseable {
 
-	record Received(List<String> rcpts, byte[] raw) {
+	public record Received(List<String> rcpts, byte[] raw) {
+
+		public MimeMessage message() throws MessagingException {
+			return new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(raw));
+		}
+
+		/**
+		 * 디코딩한 본문, 줄 끝은 {@code \n}. SMTP 는 데이터를 늘 줄 끝으로 마치므로, 줄 바꿈으로 끝나지 않는 본문이
+		 * quoted-printable 로 오면 끝에 {@code \n} 하나가 붙는다(base64 는 붙지 않는다).
+		 */
+		public String text() throws MessagingException, IOException {
+			return ((String) message().getContent()).replace("\r\n", "\n");
+		}
+
+		/** 본문에서 {@code http} 로 시작하는 첫 줄(토큰 링크는 본문의 첫 주소이고 그 줄에 혼자다 — 1-E 스펙 8절). */
+		public String firstLink() throws MessagingException, IOException {
+			return text().lines()
+				.filter(l -> l.startsWith("http"))
+				.findFirst()
+				.orElseThrow(() -> new AssertionError("본문에 링크 줄이 없습니다"));
+		}
 	}
 
 	/** {@code IP}·{@code OTHER} 는 {@link #trusting()} 의 신뢰 저장소 안, {@code UNTRUSTED} 는 밖. */
@@ -53,7 +79,7 @@ final class FakeSmtp implements AutoCloseable {
 	}
 
 	/** 기본은 받기 모드·평문·STARTTLS·AUTH 광고 없음. */
-	static final class Script {
+	public static final class Script {
 
 		private String user;
 		private String pass;
@@ -62,6 +88,7 @@ final class FakeSmtp implements AutoCloseable {
 		private Cert implicitTls;
 		private Duration trickle;
 		private boolean silentQuit;
+		private boolean holdGreeting;
 
 		/** EHLO 에 {@code AUTH PLAIN LOGIN} 을 광고한다. 맞으면 235, 틀리면 535. */
 		Script auth(String user, String pass) {
@@ -95,8 +122,14 @@ final class FakeSmtp implements AutoCloseable {
 		}
 
 		/** QUIT 을 기록하고 답하지 않은 채 상대가 닫을 때까지 읽는다. */
-		Script silentQuit() {
+		public Script silentQuit() {
 			silentQuit = true;
+			return this;
+		}
+
+		/** 인사(220)를 보내기 전에 {@link #release()} 를 기다린다 — 발송 스레드를 한 통에 묶어 둔다(1-E 스펙 13.1). */
+		public Script holdGreeting() {
+			holdGreeting = true;
 			return this;
 		}
 	}
@@ -108,6 +141,7 @@ final class FakeSmtp implements AutoCloseable {
 	private final List<String> commands = new CopyOnWriteArrayList<>();
 	private final List<Received> inbox = new ArrayList<>();
 	private final AtomicInteger connections = new AtomicInteger();
+	private final CountDownLatch greeting = new CountDownLatch(1);
 
 	private FakeSmtp(Script script) throws IOException {
 		this.script = script;
@@ -119,27 +153,27 @@ final class FakeSmtp implements AutoCloseable {
 		return Certs.TRUSTING;
 	}
 
-	static FakeSmtp start(Script s) throws IOException {
+	public static FakeSmtp start(Script s) throws IOException {
 		FakeSmtp f = new FakeSmtp(s);
 		f.spawn(f::acceptLoop);
 		return f;
 	}
 
-	int port() {
+	public int port() {
 		return server.getLocalPort();
 	}
 
-	int connections() {
+	public int connections() {
 		return connections.get();
 	}
 
 	/** 받은 명령 줄을 차례대로. AUTH 는 인자를 지우고 {@code "AUTH"} 만 남긴다. */
-	List<String> commands() {
+	public List<String> commands() {
 		return List.copyOf(commands);
 	}
 
 	/** 봉투 RCPT 에 {@code to} 가 든 다음 메일. 가져간 메일은 지운다. 시한 안에 없으면 실패. */
-	Received await(String to, Duration timeout) throws InterruptedException {
+	public Received await(String to, Duration timeout) throws InterruptedException {
 		long end = System.nanoTime() + timeout.toNanos();
 		synchronized (inbox) {
 			while (true) {
@@ -158,8 +192,15 @@ final class FakeSmtp implements AutoCloseable {
 		}
 	}
 
+	/** {@link Script#holdGreeting()} 로 멈춘 연결을 푼다. */
+	public void release() {
+		greeting.countDown();
+	}
+
+	/** 멈춘 연결을 먼저 푼다 — 그래야 연결 스레드가 2초 안에 끝난다. */
 	@Override
 	public void close() throws InterruptedException {
+		release();
 		quietly(server);
 		open.forEach(FakeSmtp::quietly);
 		for (Thread t : threads) {
@@ -197,6 +238,9 @@ final class FakeSmtp implements AutoCloseable {
 			Socket s = tls ? secure(raw, script.implicitTls) : raw;
 			InputStream in = new BufferedInputStream(s.getInputStream());
 			OutputStream out = s.getOutputStream();
+			if (script.holdGreeting) {
+				greeting.await();
+			}
 			say(out, "220 fake.ondolith.test ESMTP");
 			List<String> rcpts = new ArrayList<>();
 			String line;
