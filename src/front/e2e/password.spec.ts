@@ -1,5 +1,5 @@
 import type { Browser, Page } from "@playwright/test";
-import { ADMIN_PASSWORD, installSite, loginAdmin, offline, watch } from "./stack";
+import { ADMIN_PASSWORD, installSite, login, loginAdmin, offline, watch } from "./stack";
 import { adminPost, expect, setPasswordByLink, test, useMailbox, type Mailbox } from "./mailbox";
 
 /** 1-E2: 비밀번호 재설정 화면(실제 jar + Node 가짜 SMTP, 1-E 스펙 13.2 E2E·10.5·10.6). */
@@ -8,16 +8,6 @@ const OWNER = "owner@ondolith.test";
 const USER_PASSWORD = "e2e-user-pass-not-real";
 const NEW_PASSWORD = "reset-pass-7c1d-not-real";
 const NO_REAUTH = "DELETE FROM spring_session_attributes WHERE attribute_name = 'ondolithj.reauth_at'";
-
-/** 로그인 화면에서 로그인하고 로그인 API 의 상태 코드를 돌려준다(관리자가 아니라 「관리자」 제목을 기다리지 않는다). */
-async function login(page: Page, email: string, password: string) {
-  await page.goto("/login");
-  await page.getByLabel("이메일").fill(email);
-  await page.getByLabel("비밀번호").fill(password);
-  const res = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/auth/login");
-  await page.getByRole("button", { name: "로그인" }).click();
-  return (await res).status();
-}
 
 /** 관리자가 OWNER 를 만들고 주인이 받은 링크로 USER_PASSWORD 를 정해 둔다. 만든 계정의 id 를 돌려준다. */
 async function ownerWithPassword(page: Page, browser: Browser, mailbox: Mailbox) {
