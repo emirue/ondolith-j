@@ -1,0 +1,40 @@
+2026-12-07T10:00:27.445Z  INFO 1 --- [ondolith-j] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Schema history table "public"."flyway_schema_history" does not exist yet
+2026-12-07T10:00:27.448Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 12 migrations (execution time 00:00.019s)
+2026-12-07T10:00:27.459Z  INFO 1 --- [ondolith-j] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Creating Schema History table "public"."flyway_schema_history" ...
+2026-12-07T10:00:27.550Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "public": << Empty Schema >>
+2026-12-07T10:00:27.560Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "1 - init"
+2026-12-07T10:00:27.636Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "2 - auth"
+2026-12-07T10:00:27.657Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "3 - admin shell"
+2026-12-07T10:00:27.726Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "4 - users roles"
+2026-12-07T10:00:27.734Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "5 - pages"
+2026-12-07T10:00:27.744Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "6 - media"
+2026-12-07T10:00:27.752Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "7 - menus"
+2026-12-07T10:00:27.760Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "8 - themes"
+2026-12-07T10:00:27.767Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "9 - page template"
+2026-12-07T10:00:27.824Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "10 - theme upload"
+2026-12-07T10:00:27.830Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "11 - password reset"
+2026-12-07T10:00:27.839Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "12 - signup"
+2026-12-07T10:00:27.850Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 12 migrations to schema "public", now at version v12 (execution time 00:00.065s)
+2026-12-07T10:00:28.064Z  INFO 1 --- [ondolith-j] [           main] org.hibernate.orm.jpa                    : HHH008540: Processing PersistenceUnitInfo [name: default]
+2026-12-07T10:00:28.163Z  INFO 1 --- [ondolith-j] [           main] org.hibernate.orm.core                   : HHH000001: Hibernate ORM core version 7.4.13.Final
+2026-12-07T10:00:28.771Z  INFO 1 --- [ondolith-j] [           main] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-12-07T10:00:28.927Z  INFO 1 --- [ondolith-j] [           main] org.hibernate.orm.connections.pooling    : HHH10001005: Database info:
+	Database JDBC URL [jdbc:postgresql://bench-db:5432/m]
+	Database driver: PostgreSQL JDBC Driver
+	Database dialect: PostgreSQLDialect
+	Database version: 18.7
+	Default catalog/schema: m/public
+	Autocommit mode: undefined/unknown
+	Isolation level: READ_COMMITTED [default READ_COMMITTED]
+	JDBC fetch size: none
+	Pool: DataSourceConnectionProvider
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-12-07T10:00:29.650Z  INFO 1 --- [ondolith-j] [           main] org.hibernate.orm.core                   : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-12-07T10:00:29.727Z  INFO 1 --- [ondolith-j] [           main] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-12-07T10:00:30.328Z  INFO 1 --- [ondolith-j] [           main] d.ondolithj.admin.MediaUploadController  : JPEG 리더: com.twelvemonkeys.imageio.plugins.jpeg.JPEGImageReader
+2026-12-07T10:00:31.864Z  INFO 1 --- [ondolith-j] [           main] o.s.boot.tomcat.TomcatWebServer          : Tomcat started on port 8080 (http) with context path '/'
+2026-12-07T10:00:31.873Z  INFO 1 --- [ondolith-j] [           main] dev.ondolithj.Launcher                   : Started Launcher in 9.804 seconds (process running for 10.999)
+2026-12-07T10:00:32.495Z  INFO 1 --- [ondolith-j] [nio-8080-exec-1] o.a.c.c.C.[Tomcat].[localhost].[/]       : Initializing Spring DispatcherServlet 'dispatcherServlet'
+2026-12-07T10:00:32.495Z  INFO 1 --- [ondolith-j] [nio-8080-exec-1] o.s.web.servlet.DispatcherServlet        : Initializing Servlet 'dispatcherServlet'
+2026-12-07T10:00:32.496Z  INFO 1 --- [ondolith-j] [nio-8080-exec-1] o.s.web.servlet.DispatcherServlet        : Completed initialization in 1 ms

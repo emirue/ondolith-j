@@ -1,0 +1,6 @@
+# 측정 시작 전 Docker VM /proc/meminfo (하네스 HTTPD 이미지로 읽음) 2026-12-07T09:37:18Z
+SwapTotal:       1048572 kB
+SwapFree:         585512 kB
+# 측정 끝 뒤 Docker VM /proc/meminfo (같은 방법) 2026-12-07T10:01:21Z
+SwapTotal:       1048572 kB
+SwapFree:         428944 kB
