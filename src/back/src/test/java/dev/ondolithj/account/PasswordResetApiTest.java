@@ -1,5 +1,7 @@
 package dev.ondolithj.account;
 
+import static dev.ondolithj.auth.AuthFixture.PASSWORD;
+import static dev.ondolithj.auth.AuthFixture.loginBody;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
@@ -12,11 +14,15 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,7 +33,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * P-104 비밀번호 찾기(1-E 스펙 6.4·6.5). 버킷은 크게 준다 — 한도·넘침은 PasswordResetLimitTest. 받는 주소는 시험마다 고유하고,
+ * P-104 비밀번호 찾기(1-E 스펙 6.4·6.5)와 토큰 옮기기·P-105 재설정 수행(6.6·6.7). 버킷은 크게 준다 — 한도·넘침은 PasswordResetLimitTest. 받는 주소는 시험마다 고유하고,
  * 「안 왔다」는 장벽(drainMail) 뒤 가짜가 받은 RCPT 명령으로 본다.
  */
 @ExtendWith(OutputCaptureExtension.class)
@@ -36,6 +42,16 @@ class PasswordResetApiTest {
 	static final String PATH = "/api/account/password/forgot";
 
 	static final String NO_MAIL = "이 사이트는 아직 메일을 보낼 수 없어 비밀번호를 재설정할 수 없습니다. 사이트 관리자에게 문의하세요.";
+
+	static final String TOKEN = "/api/account/password/token";
+
+	static final String COMPLETE = "/api/account/password/complete";
+
+	static final String COOKIE = "ondolithj_reset";
+
+	static final String INVALID = "링크가 유효하지 않거나 만료되었습니다";
+
+	static final String NEW_PASSWORD = "reset-pass-7c1d-not-real";
 
 	static final String LINK = "^http://site\\.ondolith\\.test/password/new#([A-Za-z0-9_-]{43})$";
 
@@ -88,6 +104,58 @@ class PasswordResetApiTest {
 	/** 새 클라이언트로 보낸다 — 응답 쿠키를 견줄 수 있게. */
 	static HttpResponse<String> forgot(String email) throws Exception {
 		return f.http().post(PATH, body(email));
+	}
+
+	/** P-104 → 장벽 → 받은 메일의 첫 링크. */
+	static String mailedLink(String email) throws Exception {
+		assertThat(forgot(email).statusCode()).isEqualTo(204);
+		f.drainMail();
+		return smtp.await(email, WAIT).firstLink();
+	}
+
+	static String mailedToken(String email) throws Exception {
+		String link = mailedLink(email);
+		return link.substring(link.indexOf('#') + 1);
+	}
+
+	/** 옮기기. token 이 null 이면 {"token": null}. */
+	static HttpResponse<String> transfer(TestHttp http, String token) throws Exception {
+		Map<String, Object> b = new HashMap<>();
+		b.put("token", token);
+		return http.post(TOKEN, JSON.writeValueAsString(b));
+	}
+
+	static String password(String p) {
+		return JSON.writeValueAsString(Map.of("password", p));
+	}
+
+	/** 재설정 쿠키의 Set-Cookie 줄. */
+	static List<String> resetCookies(HttpResponse<String> r) {
+		return r.headers().allValues("set-cookie").stream().filter(c -> c.startsWith(COOKIE + "=")).toList();
+	}
+
+	static List<String> attrs(String setCookie) {
+		return Arrays.stream(setCookie.split(";")).map(String::strip).toList();
+	}
+
+	static void invalid(HttpResponse<String> r) {
+		assertThat(r.statusCode()).as("%s", r.body()).isEqualTo(400);
+		assertThat(JSON.readTree(r.body()).get("detail").asString()).isEqualTo(INVALID);
+	}
+
+	static String hash(UUID id) throws SQLException {
+		try (Connection c = f.db(); PreparedStatement s = c.prepareStatement("SELECT password_hash FROM users WHERE id = ?")) {
+			s.setObject(1, id);
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				return r.getString(1);
+			}
+		}
+	}
+
+	/** 쓰지 않은 토큰 행 수. */
+	static long unused(UUID id) throws SQLException {
+		return one("SELECT count(*) FROM password_reset_tokens WHERE user_id = ? AND used_at IS NULL", id);
 	}
 
 	static List<String> cookieNames(HttpResponse<String> r) {
@@ -299,5 +367,228 @@ class PasswordResetApiTest {
 		String link = smtp.await(to, WAIT).firstLink();
 		String token = link.substring(link.indexOf('#') + 1);
 		assertThat(out.getAll()).doesNotContain(token).doesNotContain(to).doesNotContain(none).contains("재설정 요청");
+	}
+
+	@Test
+	void 옮기기는_토큰을_쓰지_않는다_두_번_204() throws Exception {
+		String to = email();
+		UUID id = f.user(to);
+		String t = mailedToken(to);
+		assertThat(transfer(f.http(), t).statusCode()).isEqualTo(204);
+		assertThat(transfer(f.http(), t).statusCode()).isEqualTo(204);
+		assertThat(unused(id)).isEqualTo(1);
+		assertThat(tokens(id)).isEqualTo(1);
+	}
+
+	@Test
+	void 쿠키는_HttpOnly_SameSite_Strict_Path_하나_Max_Age_1800_이하() throws Exception {
+		String to = email();
+		f.user(to);
+		String t = mailedToken(to);
+		HttpResponse<String> ok = transfer(f.http(), t);
+		assertThat(ok.statusCode()).isEqualTo(204);
+		assertThat(resetCookies(ok)).hasSize(1);
+		List<String> a = attrs(resetCookies(ok).get(0));
+		assertThat(a.get(0)).isEqualTo(COOKIE + "=" + t);
+		assertThat(a).contains("HttpOnly", "SameSite=Strict").noneMatch(x -> x.equalsIgnoreCase("Secure"));
+		assertThat(a.stream().filter(x -> x.startsWith("Path="))).containsExactly("Path=" + COMPLETE);
+		assertThat(a.stream().filter(x -> x.startsWith("Max-Age=")).map(x -> Long.parseLong(x.substring(8))))
+			.singleElement().satisfies(m -> assertThat(m).isBetween(1L, 1800L));
+
+		HttpResponse<String> bad = transfer(f.http(), "A".repeat(43));
+		invalid(bad);
+		assertThat(resetCookies(bad)).hasSize(1);
+		List<String> b = attrs(resetCookies(bad).get(0));
+		assertThat(b.get(0)).isEqualTo(COOKIE + "=");
+		assertThat(b).contains("HttpOnly", "SameSite=Strict", "Path=" + COMPLETE, "Max-Age=0");
+	}
+
+	@Test
+	void 재설정_수행은_쿠키에서만_토큰을_읽는다_본문만이면_400() throws Exception {
+		String to = email();
+		UUID id = f.user(to);
+		String t = mailedToken(to);
+		String before = hash(id);
+		invalid(f.http().post(COMPLETE, JSON.writeValueAsString(Map.of("token", t, "password", NEW_PASSWORD))));
+		assertThat(hash(id)).isEqualTo(before);
+		assertThat(unused(id)).isEqualTo(1);
+	}
+
+	@Test
+	void 본문의_email_user_id_는_읽지_않는다() throws Exception {
+		String a = email();
+		String b = email();
+		UUID aid = f.user(a);
+		UUID bid = f.user(b);
+		String t = mailedToken(a);
+		String bHash = hash(bid);
+		TestHttp http = f.http();
+		assertThat(transfer(http, t).statusCode()).isEqualTo(204);
+		HttpResponse<String> r = http.post(COMPLETE,
+				JSON.writeValueAsString(Map.of("password", NEW_PASSWORD, "email", b, "user_id", bid.toString())));
+		assertThat(r.statusCode()).as("%s", r.body()).isEqualTo(204);
+		assertThat(hash(bid)).isEqualTo(bHash);
+		assertThat(hash(aid)).isNotEqualTo(bHash);
+		assertThat(f.http().post("/api/auth/login", loginBody(a, NEW_PASSWORD)).statusCode()).isEqualTo(204);
+	}
+
+	@Test
+	void 비밀번호_칸_오류_422_뒤에는_쿠키가_남고_고치면_204() throws Exception {
+		String to = email();
+		UUID id = f.user(to);
+		String t = mailedToken(to);
+		TestHttp http = f.http();
+		assertThat(transfer(http, t).statusCode()).isEqualTo(204);
+		HttpResponse<String> r = http.post(COMPLETE, password("short"));
+		assertThat(r.statusCode()).as("%s", r.body()).isEqualTo(422);
+		assertThat(JSON.readTree(r.body()).at("/errors/password").isString()).isTrue();
+		assertThat(resetCookies(r)).isEmpty();
+		assertThat(http.cookie(COOKIE)).isEqualTo(t);
+		assertThat(unused(id)).isEqualTo(1);
+
+		HttpResponse<String> ok = http.post(COMPLETE, password(NEW_PASSWORD));
+		assertThat(ok.statusCode()).as("%s", ok.body()).isEqualTo(204);
+		assertThat(resetCookies(ok)).singleElement().satisfies(c -> assertThat(attrs(c)).contains("Max-Age=0"));
+		assertThat(http.cookie(COOKIE)).isNull();
+	}
+
+	@Test
+	void CSRF_헤더_없이_보내면_세_경로_모두_403_이고_토큰은_소모되지_않는다() throws Exception {
+		String to = email();
+		UUID id = f.user(to);
+		String t = mailedToken(to);
+		String before = hash(id);
+		String other = email();
+		f.user(other);
+		TestHttp http = f.http();
+		assertThat(transfer(http, t).statusCode()).isEqualTo(204);
+
+		assertThat(http.postRaw(PATH, body(other)).statusCode()).isEqualTo(403);
+		assertThat(http.postRaw(TOKEN, JSON.writeValueAsString(Map.of("token", t))).statusCode()).isEqualTo(403);
+		assertThat(http.postRaw(COMPLETE, password(NEW_PASSWORD)).statusCode()).isEqualTo(403);
+		assertThat(unused(id)).isEqualTo(1);
+		assertThat(hash(id)).isEqualTo(before);
+		f.drainMail();
+		assertThat(rcpt(smtp, other)).isFalse();
+
+		assertThat(http.post(COMPLETE, password(NEW_PASSWORD)).statusCode()).isEqualTo(204);
+	}
+
+	@Test
+	void 같은_토큰으로_동시에_두_번_보내면_204_는_하나() throws Exception {
+		String to = email();
+		f.user(to);
+		String t = mailedToken(to);
+		TestHttp one = f.http();
+		TestHttp two = f.http();
+		one.plant(COOKIE, t);
+		two.plant(COOKIE, t);
+		CompletableFuture<HttpResponse<String>> a = one.postAsync(COMPLETE, password(NEW_PASSWORD), WAIT);
+		CompletableFuture<HttpResponse<String>> b = two.postAsync(COMPLETE, password(NEW_PASSWORD), WAIT);
+		assertThat(Stream.of(a.get(), b.get()).map(HttpResponse::statusCode).sorted()).containsExactly(204, 400);
+	}
+
+	@Test
+	void 형식이_틀린_토큰은_같은_400_같은_문구() throws Exception {
+		String to = email();
+		UUID id = f.user(to);
+		String t = mailedToken(to);
+		String rest = t.substring(1);
+		for (String bad : Arrays.asList(rest, t + "A", "+" + rest, "/" + rest, rest + "=", "A".repeat(10_000), null)) {
+			invalid(transfer(f.http(), bad));
+		}
+		invalid(f.http().post(TOKEN, "{}"));
+		for (String bad : List.of(rest, t + "A", "+" + rest, rest + "=")) {
+			TestHttp http = f.http();
+			http.plant(COOKIE, bad);
+			invalid(http.post(COMPLETE, password(NEW_PASSWORD)));
+		}
+		assertThat(unused(id)).isEqualTo(1);
+	}
+
+	@Test
+	void 비활성_계정의_토큰은_무효이고_소모되지_않는다() throws Exception {
+		String to = email();
+		UUID id = f.user(to);
+		String t = mailedToken(to);
+		f.sql("UPDATE users SET is_active = false WHERE id = ?", id);
+		invalid(transfer(f.http(), t));
+		TestHttp http = f.http();
+		http.plant(COOKIE, t);
+		invalid(http.post(COMPLETE, password(NEW_PASSWORD)));
+		assertThat(unused(id)).isEqualTo(1);
+	}
+
+	@Test
+	void 사용자_갱신이_0행이면_400_이고_토큰은_남는다() throws Exception {
+		String to = email();
+		UUID id = f.user(to);
+		String t = mailedToken(to);
+		String before = hash(id);
+		f.sql("CREATE FUNCTION reset_skip() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+		f.sql("CREATE TRIGGER reset_skip BEFORE UPDATE ON users FOR EACH ROW WHEN (OLD.id = '" + id
+				+ "') EXECUTE FUNCTION reset_skip()");
+		try {
+			TestHttp http = f.http();
+			assertThat(transfer(http, t).statusCode()).isEqualTo(204);
+			invalid(http.post(COMPLETE, password(NEW_PASSWORD)));
+			assertThat(unused(id)).isEqualTo(1);
+			assertThat(hash(id)).isEqualTo(before);
+		}
+		finally {
+			f.sql("DROP TRIGGER reset_skip ON users");
+			f.sql("DROP FUNCTION reset_skip()");
+		}
+	}
+
+	@Test
+	void 성공하면_그_계정의_세션은_401_새_비밀번호로_로그인_204_옛_비밀번호_401_세션을_만들지_않는다() throws Exception {
+		String to = email();
+		UUID id = f.user(to);
+		TestHttp old = f.loginAs(to);
+		String t = mailedToken(to);
+		long sessions = one("SELECT count(*) FROM spring_session");
+		TestHttp http = f.http();
+		assertThat(transfer(http, t).statusCode()).isEqualTo(204);
+		HttpResponse<String> r = http.post(COMPLETE, password(NEW_PASSWORD));
+		assertThat(r.statusCode()).as("%s", r.body()).isEqualTo(204);
+		assertThat(r.headers().allValues("set-cookie")).noneMatch(c -> c.startsWith("SESSION="));
+		assertThat(http.cookie("SESSION")).isNull();
+		assertThat(one("SELECT count(*) FROM spring_session")).isEqualTo(sessions);
+		// 소모한 행과 형제 토큰이 함께 지워진다(1-E2 계획 해석 27)
+		assertThat(tokens(id)).isZero();
+
+		assertThat(old.post("/api/me/display-name", JSON.writeValueAsString(Map.of("display_name", "새 이름"))).statusCode())
+			.isEqualTo(401);
+		assertThat(JSON.readTree(old.get("/api/me").body()).get("user").isNull()).isTrue();
+		assertThat(f.http().post("/api/auth/login", loginBody(to, NEW_PASSWORD)).statusCode()).isEqualTo(204);
+		assertThat(f.http().post("/api/auth/login", loginBody(to, PASSWORD)).statusCode()).isEqualTo(401);
+
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement("SELECT actor_user_id, actor_email, target_type, summary "
+						+ "FROM operation_logs WHERE action = 'auth.password_reset' AND target_id = ?")) {
+			s.setString(1, id.toString());
+			try (ResultSet rs = s.executeQuery()) {
+				assertThat(rs.next()).isTrue();
+				assertThat(rs.getObject(1, UUID.class)).isEqualTo(id);
+				assertThat(rs.getString(2)).isEqualTo(to);
+				assertThat(rs.getString(3)).isEqualTo("user");
+				assertThat(rs.getString(4)).isEmpty();
+				assertThat(rs.next()).isFalse();
+			}
+		}
+	}
+
+	@Test
+	void 흐름_뒤_앱_로그에_토큰_링크_비밀번호가_없다(CapturedOutput out) throws Exception {
+		String to = email();
+		f.user(to);
+		String link = mailedLink(to);
+		String t = link.substring(link.indexOf('#') + 1);
+		TestHttp http = f.http();
+		assertThat(transfer(http, t).statusCode()).isEqualTo(204);
+		assertThat(http.post(COMPLETE, password("short")).statusCode()).isEqualTo(422);
+		assertThat(http.post(COMPLETE, password(NEW_PASSWORD)).statusCode()).isEqualTo(204);
+		assertThat(out.getAll()).doesNotContain(t).doesNotContain(link).doesNotContain(NEW_PASSWORD);
 	}
 }

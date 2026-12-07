@@ -22,6 +22,7 @@ public class OperationLog {
 	/** 동작 이름과 target_type 을 함께 정한다. */
 	public enum Action {
 		AUTH_LOGIN("auth.login", "user"), AUTH_PASSWORD_CHANGE("auth.password_change", "user"),
+		AUTH_PASSWORD_RESET("auth.password_reset", "user"),
 		SETTINGS_UPDATE("settings.update", "settings"), SETTINGS_DENIED("settings.denied", "settings"),
 		USER_CREATE("user.create", "user"), USER_DEACTIVATE("user.deactivate", "user"), USER_ACTIVATE("user.activate", "user"), USER_UPDATE("user.update", "user"), USER_DENIED("user.denied", "user"),
 		USER_GRANT_ROLE("user.grant_role", "user"), USER_REVOKE_ROLE("user.revoke_role", "user"),
@@ -67,15 +68,16 @@ public class OperationLog {
 	}
 
 	public void record(Actor actor, Action action, String targetId, String summary, String ip) {
-		write(actor.id(), actor.email(), action, targetId, summary, ip);
+		record(actor.id(), actor.email(), action, targetId, summary, ip);
 	}
 
 	/** 시스템 주체 행(1-E 스펙 3.6): actor_user_id NULL, actor_email {@code ''}, ip NULL. 발송 스레드처럼 요청 밖의 일이 남긴다. */
 	public void recordSystem(Action action, String targetId, String summary) {
-		write(null, "", action, targetId, summary, null);
+		record(null, "", action, targetId, summary, null);
 	}
 
-	private void write(UUID actorId, String actorEmail, Action action, String targetId, String summary, String ip) {
+	/** 세션 없는 주체(1-E 스펙 3.6): P-105 는 토큰의 계정 id·이메일 스냅샷으로 남긴다. */
+	public void record(UUID actorId, String actorEmail, Action action, String targetId, String summary, String ip) {
 		try {
 			jdbc.sql(SQL).params(ip, actorId, actorEmail, action.key(), action.targetType(), targetId, summary).update();
 		}

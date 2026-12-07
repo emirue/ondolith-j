@@ -136,6 +136,29 @@ class OperationLogTest {
 	}
 
 	@Test
+	void 세션_없는_주체의_행은_id_와_이메일_스냅샷() throws Exception {
+		String email = email();
+		UUID id = f.user(email);
+		f.ctx.getBean(OperationLog.class)
+			.record(id, email, OperationLog.Action.AUTH_PASSWORD_RESET, id.toString(), "", "127.0.0.1");
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement(
+						"SELECT actor_user_id, actor_email, action, target_type, summary, host(ip) FROM operation_logs WHERE target_id = ?")) {
+			s.setString(1, id.toString());
+			try (ResultSet r = s.executeQuery()) {
+				assertThat(r.next()).isTrue();
+				assertThat(r.getObject(1, UUID.class)).isEqualTo(id);
+				assertThat(r.getString(2)).isEqualTo(email);
+				assertThat(r.getString(3)).isEqualTo("auth.password_reset");
+				assertThat(r.getString(4)).isEqualTo("user");
+				assertThat(r.getString(5)).isEmpty();
+				assertThat(r.getString(6)).isEqualTo("127.0.0.1");
+				assertThat(r.next()).isFalse();
+			}
+		}
+	}
+
+	@Test
 	void 기록이_실패해도_로그인은_204_이고_ERROR_줄에_이메일과_IP_가_없다(CapturedOutput out) throws Exception {
 		String email = email();
 		f.user(email, "admin");

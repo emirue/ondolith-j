@@ -4,6 +4,22 @@
  */
 
 export interface paths {
+    "/api/account/password/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/password/forgot": {
         parameters: {
             query?: never;
@@ -14,6 +30,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["forgot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/password/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["token"];
         delete?: never;
         options?: never;
         head?: never;
@@ -692,6 +724,9 @@ export interface components {
             primary?: string;
             "primary-foreground"?: string;
         };
+        CompleteInput: {
+            password?: string;
+        };
         CreateUser: {
             display_name?: string;
             email?: string;
@@ -990,6 +1025,9 @@ export interface components {
             state?: string;
             version?: string;
         };
+        TokenInput: {
+            token?: string;
+        };
         Uploaded: {
             key?: string;
         };
@@ -1038,6 +1076,57 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    complete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                ondolithj_reset?: string;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteInput"];
+            };
+        };
+        responses: {
+            /** @description 비밀번호를 정함(쿠키 지움). 그 계정의 세션은 모두 끝나고 새 세션은 만들지 않는다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 쿠키 없음·링크가 무효·만료(쿠키 지움) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 비밀번호 오류(쿠키 유지). errors.password */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     forgot: {
         parameters: {
             query?: never;
@@ -1096,6 +1185,46 @@ export interface operations {
             };
             /** @description 요청이 너무 많음(IP 시간당). Retry-After */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenInput"];
+            };
+        };
+        responses: {
+            /** @description 유효함. Set-Cookie ondolithj_reset(HttpOnly, SameSite=Strict, P-105 경로 하나) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 링크가 무효·만료(쿠키 지움) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -48,8 +48,8 @@ class PasswordResetLimitTest {
 
 	@BeforeAll
 	static void start() throws Exception {
-		// reset-ip 는 기본값(3) 그대로 — start 는 로그인·관리자 한도만 올린다
-		f = new AuthFixture().start(false, "--ondolithj.mail.queue-capacity=1", "--ondolithj.mail.retry-delays=50ms,50ms",
+		// reset-ip 는 기본값(3) 그대로 — start 는 로그인·관리자 한도만 올린다. 쿠키 Secure 는 재설정 쿠키 시험용(이 클래스는 로그인하지 않는다)
+		f = new AuthFixture().start(false, "--server.servlet.session.cookie.secure=true", "--ondolithj.mail.queue-capacity=1", "--ondolithj.mail.retry-delays=50ms,50ms",
 				"--ondolithj.mail.io-timeout=10s", "--ondolithj.mail.exchange-timeout=10s");
 		smtp = FakeSmtp.start(new FakeSmtp.Script());
 	}
@@ -101,6 +101,15 @@ class PasswordResetLimitTest {
 			}
 			Thread.sleep(20);
 		}
+	}
+
+	@Test
+	void 설치_값이_secure_면_재설정_쿠키에_Secure() throws Exception {
+		String token = f.ctx.getBean(PasswordReset.class).issue(f.user(email()));
+		HttpResponse<String> r = f.http().post("/api/account/password/token", JSON.writeValueAsString(Map.of("token", token)));
+		assertThat(r.statusCode()).as("%s", r.body()).isEqualTo(204);
+		assertThat(r.headers().allValues("set-cookie").stream().filter(c -> c.startsWith("ondolithj_reset=")))
+			.singleElement().satisfies(c -> assertThat(c.split(";")).extracting(String::strip).contains("Secure"));
 	}
 
 	@Test
