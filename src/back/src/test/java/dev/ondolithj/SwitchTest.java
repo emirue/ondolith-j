@@ -34,7 +34,7 @@ class SwitchTest {
 	static final AtomicInteger SEQ = new AtomicInteger();
 
 	@Container
-	static PostgreSQLContainer pg = new PostgreSQLContainer("postgres:18-alpine");
+	static PostgreSQLContainer pg = new TestPostgres("postgres:18-alpine");
 
 	@TempDir
 	Path dir;

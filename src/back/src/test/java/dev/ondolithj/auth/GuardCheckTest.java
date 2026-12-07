@@ -26,6 +26,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.method.HandlerMethod;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import dev.ondolithj.TestPostgres;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** 기동 점검(1-A 스펙 5절). 규칙은 단위로, 「실제로 기동이 멈춘다」는 컨텍스트로 본다. */
@@ -33,7 +34,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 class GuardCheckTest {
 
 	@Container
-	static PostgreSQLContainer pg = new PostgreSQLContainer("postgres:18-alpine");
+	static PostgreSQLContainer pg = new TestPostgres("postgres:18-alpine");
 
 	@TempDir
 	Path dir;

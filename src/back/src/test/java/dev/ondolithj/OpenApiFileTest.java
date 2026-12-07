@@ -31,7 +31,7 @@ class OpenApiFileTest {
 	static final Path OUT = Path.of("../front/openapi.json");
 
 	@Container
-	static PostgreSQLContainer pg = new PostgreSQLContainer("postgres:18-alpine");
+	static PostgreSQLContainer pg = new TestPostgres("postgres:18-alpine");
 
 	@TempDir
 	Path dir;
