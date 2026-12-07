@@ -113,10 +113,11 @@ class UsersController {
 	}
 
 	record UserDetail(UUID id, String email, String displayName, boolean isActive, Instant createdAt, List<RoleRef> roles,
-			List<RoleRef> assignableRoles) {
+			List<RoleRef> assignableRoles, boolean passwordSet, boolean canResetPassword) {
 	}
 
-	record UserRow(UUID id, String email, String displayName, boolean isActive, Instant createdAt) {
+	record UserRow(UUID id, String email, String displayName, boolean isActive, Instant createdAt, boolean passwordSet,
+			boolean holder) {
 	}
 
 	private final JdbcClient jdbc;
@@ -227,13 +228,15 @@ class UsersController {
 
 	@AdminPermission(Permission.USER_UPDATE)
 	@GetMapping("/api/admin/users/{id}")
-	@ApiResponse(responseCode = "200", description = "사용자와 가진 역할, 줄 수 있는 역할")
+	@ApiResponse(responseCode = "200", description = "사용자와 가진 역할, 줄 수 있는 역할, 비밀번호를 정했는지(password_set), 요청자가 강제 재설정할 수 있는지(can_reset_password)")
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "user.update 권한 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "없는 사용자·UUID 가 아닌 경로", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	UserDetail detail(@PathVariable UUID id, @AuthenticationPrincipal Actor actor) {
-		UserRow u = jdbc.sql("SELECT id, email, display_name, is_active, created_at FROM users WHERE id = ?").param(id)
+		// 비밀번호 설정 여부와 superuser 보유는 같은 행 질의의 칸이다 — 상세 질의 수가 그대로다(1-E2 계획 해석 16)
+		UserRow u = jdbc.sql("SELECT u.id, u.email, u.display_name, u.is_active, u.created_at, u.password_hash <> '' AS password_set, "
+				+ ActorQuery.HOLDS_SUPERUSER + " AS holder FROM users u WHERE u.id = ?").param(id)
 			.query(UserRow.class).optional().orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
 		List<RoleRef> roles = jdbc.sql("SELECT " + ROLE_COLUMNS
 				+ " FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ? ORDER BY r.key")
@@ -241,7 +244,11 @@ class UsersController {
 		// 요청자가 superuser 가 아니면 superuser 역할을 내놓지 않는다 — R3 이 늘 거절한다(1-C1 스펙 9절 M-12)
 		List<RoleRef> assignable = jdbc.sql("SELECT " + ROLE_COLUMNS + " FROM roles r WHERE r.is_assignable AND (? OR NOT "
 				+ ActorQuery.SUPERUSER_ROLE + ") ORDER BY r.key").param(actor.superuser()).query(RoleRef.class).list();
-		return new UserDetail(u.id(), u.email(), u.displayName(), u.isActive(), u.createdAt(), roles, assignable);
+		// 강제 재설정 처리기의 거절과 같은 함수로 정한다(1-C1 M-12 선례)
+		boolean canReset = actor.permissions().contains(Permission.USER_RESET_PASSWORD)
+				&& refusal(actor, id, u.holder()).isEmpty();
+		return new UserDetail(u.id(), u.email(), u.displayName(), u.isActive(), u.createdAt(), roles, assignable,
+				u.passwordSet(), canReset);
 	}
 
 	@AdminPermission(Permission.USER_UPDATE)

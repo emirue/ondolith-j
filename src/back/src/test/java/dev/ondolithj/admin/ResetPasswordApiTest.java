@@ -75,6 +75,10 @@ class ResetPasswordApiTest {
 		f.sql("INSERT INTO roles (key, name) VALUES ('resetter', '시험')");
 		f.sql("INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r, permissions p "
 				+ "WHERE r.key = 'resetter' AND p.key IN ('admin.access', 'user.view', 'user.update', 'user.reset_password')");
+		// 상세는 읽지만 강제 재설정 권한은 없는 역할 — operator 는 user.update 가 없어 상세가 403 이다
+		f.sql("INSERT INTO roles (key, name) VALUES ('updater', '시험')");
+		f.sql("INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r, permissions p "
+				+ "WHERE r.key = 'updater' AND p.key IN ('admin.access', 'user.view', 'user.update')");
 	}
 
 	@AfterAll
@@ -369,6 +373,58 @@ class ResetPasswordApiTest {
 		assertThat(credentials(x)).isEqualTo(before);
 		f.drainMail();
 		assertThat(rcpt(to)).isFalse();
+	}
+
+	/** A-402 상세의 참·거짓 칸(1-E 스펙 6.8 끝 두 항목). 칸이 없으면 이름과 본문으로 실패한다. */
+	static boolean flag(TestHttp http, UUID id, String name) throws Exception {
+		HttpResponse<String> r = http.get("/api/admin/users/" + id);
+		assertThat(r.statusCode()).as("%s", r.body()).isEqualTo(200);
+		JsonNode v = JSON.readTree(r.body()).path(name);
+		assertThat(v.isBoolean()).as("%s %s", name, r.body()).isTrue();
+		return v.asBoolean();
+	}
+
+	@Test
+	void 상세의_password_set_은_생성_직후_거짓_P105_뒤_참_강제_재설정_뒤_거짓() throws Exception {
+		Login admin = login("admin");
+		String to = email();
+		HttpResponse<String> c = admin.http().post("/api/admin/users",
+				JSON.writeValueAsString(Map.of("email", to, "display_name", "새 사용자")));
+		assertThat(c.statusCode()).as("%s", c.body()).isEqualTo(201);
+		UUID x = UUID.fromString(JSON.readTree(c.body()).get("id").asString());
+		assertThat(flag(admin.http(), x, "password_set")).isFalse();
+
+		f.drainMail();
+		String link = smtp.await(to, WAIT).firstLink();
+		TestHttp owner = f.http();
+		assertThat(owner.post("/api/account/password/token",
+				JSON.writeValueAsString(Map.of("token", link.substring(link.indexOf('#') + 1)))).statusCode()).isEqualTo(204);
+		assertThat(owner.post("/api/account/password/complete", JSON.writeValueAsString(Map.of("password", NEW_PASSWORD)))
+			.statusCode()).isEqualTo(204);
+		assertThat(flag(admin.http(), x, "password_set")).isTrue();
+
+		assertThat(force(admin.http(), x).statusCode()).isEqualTo(204);
+		assertThat(flag(admin.http(), x, "password_set")).isFalse();
+	}
+
+	/** 상세의 「할 수 있음」과 같은 요청자·대상의 POST 가 짝이다 — 참이면 204, 거짓이면 403(1-C1 M-12 선례). */
+	static void same(Login who, UUID target, boolean can) throws Exception {
+		assertThat(flag(who.http(), target, "can_reset_password")).as("%s", target).isEqualTo(can);
+		HttpResponse<String> r = force(who.http(), target);
+		assertThat(r.statusCode()).as("%s %s", target, r.body()).isEqualTo(can ? 204 : 403);
+	}
+
+	@Test
+	void 상세의_can_reset_password_는_처리기_거절과_같다() throws Exception {
+		Login admin = login("admin");
+		same(admin, f.user(email()), true);
+		same(admin, admin.id(), false);
+
+		same(login("updater"), f.user(email()), false);
+
+		Login resetter = login("resetter");
+		same(resetter, f.user(email()), true);
+		same(resetter, f.user(email(), "admin"), false);
 	}
 
 	@Test

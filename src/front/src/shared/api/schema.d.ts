@@ -1052,6 +1052,7 @@ export interface components {
         };
         UserDetail: {
             assignable_roles?: components["schemas"]["RoleRef"][];
+            can_reset_password?: boolean;
             /** Format: date-time */
             created_at?: string;
             display_name?: string;
@@ -1059,6 +1060,7 @@ export interface components {
             /** Format: uuid */
             id?: string;
             is_active?: boolean;
+            password_set?: boolean;
             roles?: components["schemas"]["RoleRef"][];
         };
         UserDisplayNameInput: {
@@ -3252,7 +3254,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 사용자와 가진 역할, 줄 수 있는 역할 */
+            /** @description 사용자와 가진 역할, 줄 수 있는 역할, 비밀번호를 정했는지(password_set), 요청자가 강제 재설정할 수 있는지(can_reset_password) */
             200: {
                 headers: {
                     [name: string]: unknown;

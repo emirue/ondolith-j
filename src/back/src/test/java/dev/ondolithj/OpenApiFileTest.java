@@ -142,7 +142,8 @@ class OpenApiFileTest {
 		assertThat(detail.at("/404/content/application~1problem+json/schema/$ref").asString())
 			.isEqualTo("#/components/schemas/ProblemDetail");
 		assertThat(fieldNames(written.at("/components/schemas/UserDetail/properties"))).containsExactlyInAnyOrder("id",
-				"email", "display_name", "is_active", "created_at", "roles", "assignable_roles");
+				"email", "display_name", "is_active", "created_at", "roles", "assignable_roles", "password_set",
+				"can_reset_password");
 		assertThat(fieldNames(written.at("/components/schemas/RoleRef/properties"))).containsExactlyInAnyOrder("id",
 				"key", "name", "is_superuser");
 		// A-401 목록·A-402 생성(1-B2 스펙 7절). 생성 본문은 고정 레코드 — 역할·활성 상태·기준 시각 칸이 없다
