@@ -130,7 +130,7 @@
 
 ### 1.3 유효 권한 — `Actor`·`ActorQuery`·`/api/me`
 
-- `ActorQuery.SQL`(4.3-1 ①): `perms` 를 `array_agg(DISTINCT p.key) FILTER (WHERE rp.board_id IS NULL)` 로 바꾸고, `any_board` = `array_agg(DISTINCT p.key)` 를 더한다(R9 필터는 지금처럼 JOIN 조건에 있다). 질의는 하나 그대로다.
+- `ActorQuery.SQL`(4.3-1 ①): `perms` = `COALESCE(array_remove(array_agg(DISTINCT p.key) FILTER (WHERE rp.board_id IS NULL), NULL), '{}')`, `any_board` = `COALESCE(array_remove(array_agg(DISTINCT p.key), NULL), '{}')` (R9 필터는 지금처럼 JOIN 조건에 있다). 질의는 하나 그대로다. **`COALESCE` 를 빼면 안 된다** — `FILTER` 가 행을 모두 거르면 `array_agg` 는 빈 배열이 아니라 NULL 이다. 공개 프리셋 게시판이 하나라도 생기면 역할 없는 회원의 JOIN 행은 모두 범위 행(`anonymous`·`member` 의 ◐)이라 `perms` 가 NULL 이 되고, `rs.getArray("perms").getArray()` 가 NPE 로 그 회원의 모든 요청을 500 으로 만든다(P2A-17).
 - `Actor` 에 `Set<Permission> anyBoard` 를 더한다(superuser 면 전부). authority(`SessionContextRepository.token`)는 `permissions`(전역)만 — 범위 부여만 가진 사람은 `@AdminPermission(POST_MODERATE)` 를 지나지 못한다. 그래서 범위 권한 API 는 그 표시를 쓰지 않는다(1.5).
 - `ActorQuery.permissions(UUID)`(Q20 활성화의 R2)는 **전역**을 돌려준다 — 결정 4.3-1 ① 문언(「authority 는 `board_id IS NULL` 만」)을 따른다. 느슨해지는 칸은 10절 R2-17.
 - `Actor.covers(Set<Permission> needed)` = `superuser || permissions.containsAll(needed)` — `RolesController.covers` 를 옮긴다. R2·R4(BQ13: 요청자는 전역만)·Q20·프리셋 R4(BQ14)가 이것 하나를 쓴다.
@@ -144,7 +144,7 @@
 | # | 자리 | 바꾸는 것 |
 |---|---|---|
 | ① | `ActorQuery.SQL` | 1.3 — 전역 `perms` 와 `any_board` 두 집계 |
-| ② | `RolesController.ROLES`(LIST·ONE) | 부여를 (키, `board_id`, 게시판 이름)으로 모은다(`boards` LEFT JOIN, 키·이름 순). 응답 `Grant(key, boardId, boardName, effective)`, 목록 응답에 `boards: [{id, name}]`(A-404 고르기용). R2 의 「역할이 주는 권한」(`perms`)은 범위 행도 키로 센다(BQ13) — 기존 `permissionsOf` 그대로 |
+| ② | `RolesController.ROLES`(LIST·ONE) | 부여를 (키, `board_id`, 게시판 이름)으로 모은다(`boards` LEFT JOIN, 키·이름 순, `FILTER (WHERE p.key IS NOT NULL)` + `COALESCE(…, '[]')` — 부여 없는 역할이 NULL 이 되지 않게, ①과 같은 부류). 응답 `Grant(key, boardId, boardName, effective)`, 목록 응답에 `boards: [{id, name}]`(A-404 고르기용). R2 의 「역할이 주는 권한」(`perms`)은 범위 행도 키로 센다(BQ13) — 기존 `permissionsOf` 그대로 |
 | ③ | 부여 INSERT | `INSERT INTO role_permissions (role_id, permission_id, board_id) SELECT ?, id, ? FROM permissions WHERE key = ? ON CONFLICT DO NOTHING` — 새 유일성이 전역 중복도 막는다 |
 | ④ | 빼기 DELETE | `… AND board_id IS NOT DISTINCT FROM ?` — 전역 빼기가 범위 행을, 범위 빼기가 전역 행을 지우지 않는다 |
 
@@ -342,6 +342,7 @@ CREATE INDEX role_permissions_board_id_idx ON role_permissions (board_id) WHERE 
 - **P2A-14** `@BoardScope(BOARD_VIEW)` 를 단 처리기가 있으면 기동이 멈춘다. 2-A 뒤 미사용 WARN 집합이 1.5 의 2-A 집합과 같다. `@BoardScope` 처리기 집합이 시험 표와 같다(1.6 대조 시험).
 - **P2A-15** 1.6 시험 표의 2-A 열(정의 API·공개 메뉴) × 게시판 다섯 × 요청자 아홉이 독립 판정 함수와 같고, 그 함수가 손으로 쓴 게시판 읽기 표와 같다.
 - **P2A-16** A-304 가 부여 없는 게시판을 글자로 표시하고, A-404 에서 게시판을 골라 범위 부여·빼기를 화면으로 한다(컴포넌트 시험). 범위 가능이 아닌 권한을 고르면 게시판 고르기가 없다.
+- **P2A-17** 공개 프리셋 게시판이 있는 상태에서 역할 없는 회원의 로그인·`/api/me`·공개 게시판 요청이 200 이고 authority 는 빈 집합이다. 부여가 하나도 없는 역할도 A-403 목록에서 `permissions: []` 다(1.3·1.4 의 `COALESCE` 를 빼는 변이로 Red).
 
 ---
 
@@ -766,7 +767,7 @@ A-406 `/admin/user-fields`(`UserFieldsPage.tsx`, 메뉴 「회원 항목」, `us
 
 | # | 위험 | 대응·시험 |
 |---|---|---|
-| R2-1 | 범위 부여가 전역으로 새는 이행(`board_id` 를 모르는 SQL) | SQL 넷을 V13 과 같은 PR, P2A-1 이 첫 시험, P2A-2·3 |
+| R2-1 | 범위 부여가 전역으로 새는 이행(`board_id` 를 모르는 SQL), 또는 이행이 기존 요청을 깨는 것(전역 부여가 없는 회원의 집계가 NULL → 500) | SQL 넷을 V13 과 같은 PR, P2A-1 이 첫 시험, P2A-2·3·17 |
 | R2-2 | 비공개·비밀·숨김이 목록·건수·단건·검색·댓글·첨부·갤러리·메뉴·`can` 중 한 곳으로 샌다 | 술어 조각 하나(1.2), 시험 표 하나(1.6), `@BoardScope` 대조 |
 | R2-3 | 시험 표가 구현과 같은 조각으로 기대값을 내 항진이 된다 | 독립 판정 함수 + 손으로 쓴 게시판 읽기 표(P2A-15) |
 | R2-4 | 허용 방향의 조용한 실패 — 방문자 칸을 안 켜면 모든 공개 게시판 404 | P2A-5(변이로 Red 확인) |
@@ -804,7 +805,7 @@ A-406 `/admin/user-fields`(`UserFieldsPage.tsx`, 메뉴 「회원 항목」, `us
 ## 12. Review Focus — 구현 계획이 시험으로 옮길 입력
 
 1. **시험 표 하나**(1.6): 경로 열이 단계마다 는다. 기대값은 독립 판정 함수, 그 함수는 손으로 쓴 표로 검증. `@BoardScope` 처리기 ↔ 표 대조. A-307·A-308 의 숨김·비밀 칸 따로. 첨부 다운로드 행의 메서드 이름 고정.
-2. **SQL 넷**(1.4): `ActorQuery` 전역·`any_board` 두 집계, ROLES 의 (키, 범위) 모음과 R2 의 키 셈이 다르다는 것을 시험으로 드러낸다(P2A-10). 범위·전역 빼기가 서로를 지우지 않는다(P2A-3). 기존 시험 무변경(P2A-4).
+2. **SQL 넷**(1.4): `ActorQuery` 전역·`any_board` 두 집계, ROLES 의 (키, 범위) 모음과 R2 의 키 셈이 다르다는 것을 시험으로 드러낸다(P2A-10). 범위·전역 빼기가 서로를 지우지 않는다(P2A-3). 집계가 NULL 이 되지 않는다(P2A-17). 기존 시험 무변경(P2A-4).
 3. **허용 방향**(P2A-5): 방문자 칸 변이로 Red 를 확인한다.
 4. **단계별 WARN 집합**(1.5): `GuardCheckTest` 가 집합을 정확히 단언한다.
 5. **질의 수**(NFR-105): 2-B 의 시험 하나에 2-C·2-D·2-E 가 열을 더해도 수가 같아야 한다(P2B-1·P2C-8·P2D-8·P2E-14).
