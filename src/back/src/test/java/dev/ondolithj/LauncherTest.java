@@ -55,7 +55,7 @@ class LauncherTest {
 
 	/**
 	 * 기동 점검의 미사용 권한 WARN 은 PR 마다 정해진 집합이다(Phase 2 스펙 1.5·BQ17 — 2-E2 뒤 0). 1-E 까지는 「WARN 이 없다」였다(E2-12).
-	 * 2-A1 의 게시판 여덟은 아직 쓰는 처리기가 없다.
+	 * 2-A1 뒤 일곱: post.read 만 공개 정의 API(@BoardScope)가 쓴다. board.* 둘은 2-A2 에서 빠진다.
 	 */
 	@Test
 	@ExtendWith(OutputCaptureExtension.class)
@@ -66,8 +66,8 @@ class LauncherTest {
 		assertThat(out.getAll()).contains("Started");
 		Set<String> unused = Pattern.compile("어느 API 도 쓰지 않는 권한: ([a-z._]+)").matcher(out.getAll()).results()
 			.map(m -> m.group(1)).collect(Collectors.toSet());
-		assertThat(unused).containsExactlyInAnyOrder("board.view", "board.manage", "post.read", "post.write",
-				"post.read_secret", "comment.write", "post.moderate", "comment.moderate");
+		assertThat(unused).containsExactlyInAnyOrder("board.view", "board.manage", "post.write", "post.read_secret",
+				"comment.write", "post.moderate", "comment.moderate");
 	}
 
 	@Test

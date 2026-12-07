@@ -629,6 +629,24 @@
         },
         "type" : "object"
       },
+      "PublicBoard" : {
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "per_page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "skin" : {
+            "type" : "string"
+          },
+          "slug" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "PublicPage" : {
         "properties" : {
           "body_html" : {
@@ -4200,6 +4218,42 @@
           }
         },
         "tags" : [ "login-controller" ]
+      }
+    },
+    "/api/boards/{slug}" : {
+      "get" : {
+        "operationId" : "board",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "slug",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicBoard"
+                }
+              }
+            },
+            "description" : "게시판 정의. skin 은 허용 목록 밖이면 default"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 게시판·읽을 수 없는 게시판·형식이 틀린 슬러그(모두 같은 몸)"
+          }
+        },
+        "tags" : [ "board-controller" ]
       }
     },
     "/api/health" : {

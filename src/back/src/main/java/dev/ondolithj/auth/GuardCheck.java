@@ -121,6 +121,12 @@ public class GuardCheck implements SmartInitializingSingleton {
 			else if (Modifier.isStatic(m.getModifiers())) {
 				problems.add(name + ": static 처리 메서드는 권한 검사가 걸리지 않는다");
 			}
+			// 범위 판정을 전역 키에 쓰지 않는다(Phase 2 스펙 1.5)
+			BoardScope scope = AnnotatedElementUtils.findMergedAnnotation(m, BoardScope.class);
+			if (scope != null) {
+				Arrays.stream(scope.value()).filter(p -> !p.scoped())
+					.forEach(p -> problems.add(name + ": @BoardScope 는 범위 가능 권한만 된다(" + p.key() + ")"));
+			}
 		}
 		return problems;
 	}
@@ -180,6 +186,10 @@ public class GuardCheck implements SmartInitializingSingleton {
 			}
 			if (a != null) {
 				used.add(a.value());
+			}
+			BoardScope scope = AnnotatedElementUtils.findMergedAnnotation(h.getMethod(), BoardScope.class);
+			if (scope != null) {
+				used.addAll(Arrays.asList(scope.value()));
 			}
 		}
 		return used;

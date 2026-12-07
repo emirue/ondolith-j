@@ -154,6 +154,22 @@ class GuardCheckTest {
 		}
 	}
 
+	static class BoardScopeNotScoped {
+		@PublicApi
+		@BoardScope(Permission.BOARD_VIEW)
+		public String m() {
+			return "";
+		}
+	}
+
+	static class BoardScopeRead {
+		@PublicApi
+		@BoardScope(Permission.POST_READ)
+		public String m() {
+			return "";
+		}
+	}
+
 	static HandlerMethod handler(Class<?> type) throws Exception {
 		return new HandlerMethod(type.getDeclaredConstructor().newInstance(), type.getDeclaredMethod("m"));
 	}
@@ -253,6 +269,19 @@ class GuardCheckTest {
 	@Test
 	void 쓰는_권한에_AdminPermission_의_값도_센다() throws Exception {
 		assertThat(GuardCheck.used(List.of(handler(LogView.class)))).containsExactly(Permission.LOG_VIEW);
+	}
+
+	/** Phase 2 스펙 1.5: 범위 판정을 전역 키에 쓰지 않는다 — 값이 범위 가능이 아니면 기동이 멈춘다. */
+	@Test
+	void BoardScope_값이_범위_가능이_아니면_문제다() throws Exception {
+		assertThat(problems(BoardScopeNotScoped.class)).singleElement().asString().contains("BoardScopeNotScoped#m")
+			.contains("@BoardScope").contains("board.view");
+		assertThat(problems(BoardScopeRead.class)).isEmpty();
+	}
+
+	@Test
+	void BoardScope_값도_쓰는_권한으로_센다() throws Exception {
+		assertThat(GuardCheck.used(List.of(handler(BoardScopeRead.class)))).containsExactly(Permission.POST_READ);
 	}
 
 	@Test

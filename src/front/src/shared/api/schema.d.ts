@@ -612,6 +612,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/boards/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["board"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -987,6 +1003,13 @@ export interface components {
             title?: string;
             /** Format: uri */
             type?: string;
+        };
+        PublicBoard: {
+            name?: string;
+            /** Format: int32 */
+            per_page?: number;
+            skin?: string;
+            slug?: string;
         };
         PublicPage: {
             body_html?: string;
@@ -3982,6 +4005,37 @@ export interface operations {
             };
             /** @description CSRF 토큰 없음 */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    board: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 게시판 정의. skin 은 허용 목록 밖이면 default */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PublicBoard"];
+                };
+            };
+            /** @description 없는 게시판·읽을 수 없는 게시판·형식이 틀린 슬러그(모두 같은 몸) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
