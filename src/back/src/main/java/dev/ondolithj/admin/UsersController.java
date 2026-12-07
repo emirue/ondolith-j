@@ -264,7 +264,14 @@ class UsersController {
 		reauth.require(request);
 		refuse(id, actor, Action.USER_DEACTIVATE, SELF, request);
 		// 위에서 읽은 보유 여부로 건너뛰지 않는다 — 잠금 아래서 다시 읽는다(스펙 5절). 기록은 커밋·롤백 뒤
-		switch (lastAdmin.run(id, actor.superuser(), () -> jdbc.sql(DEACTIVATE).param(id).update())) {
+		switch (lastAdmin.run(id, actor.superuser(), () -> {
+			int n = jdbc.sql(DEACTIVATE).param(id).update();
+			// 같은 트랜잭션에서 재설정 토큰을 지운다 — 재활성화 뒤 옛 링크가 살아나지 않게(1-E 스펙 6.2.4, I-7)
+			if (n == 1) {
+				reset.revoke(id);
+			}
+			return n;
+		})) {
 			case R6 -> deny(actor, Action.USER_DEACTIVATE, id, "r6", DENIED, request);
 			case REFUSED -> {
 				operationLog.record(actor, Action.USER_DENIED, id.toString(),
