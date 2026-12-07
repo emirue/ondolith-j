@@ -5,9 +5,17 @@ import static dev.ondolithj.auth.AuthFixture.loginBody;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.core.GrantedAuthority;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -42,6 +50,71 @@ class MeTest {
 		TestHttp http = f.http();
 		assertThat(http.post("/api/auth/login", loginBody(email, PASSWORD)).statusCode()).isEqualTo(204);
 		return http;
+	}
+
+	/** 역할 key 에 게시판 slug 범위로 권한을 준다(SQL — 게시판을 지우면 CASCADE 로 간다). */
+	static void grantOn(String role, String perm, String board) throws SQLException {
+		f.sql("INSERT INTO role_permissions (role_id, permission_id, board_id) SELECT r.id, p.id, b.id "
+				+ "FROM roles r, permissions p, boards b WHERE r.key = ? AND p.key = ? AND b.slug = ?", role, perm, board);
+	}
+
+	/** 그 계정의 세션이 만드는 authority(SessionContextRepository.token). */
+	static Set<String> authorities(UUID id) {
+		return SessionContextRepository.token(f.ctx.getBean(ActorQuery.class).load(id, Instant.now().plusSeconds(60)).orElseThrow())
+			.getAuthorities().stream().map(GrantedAuthority::getAuthority).collect(Collectors.toSet());
+	}
+
+	/** BQ13·BQ15: authority 는 전역 부여만, /api/me 의 can 은 전역 또는 어느 게시판에서든. superuser 는 둘 다 전부다. */
+	@Test
+	void P2A_2_범위_부여만_가진_사용자는_authority_에_없고_me_의_can_은_참이다() throws Exception {
+		f.sql("INSERT INTO boards (slug, name) VALUES ('me-p2a2', '시험')");
+		f.sql("INSERT INTO roles (key, name) VALUES ('me_p2a2', '시험')");
+		try {
+			grantOn("me_p2a2", "post.read", "me-p2a2");
+			UUID id = f.user("p2a2@ondolith.test", "me_p2a2");
+			TestHttp http = as("p2a2@ondolith.test");
+			assertThat(me(http).at("/can/post.read").asBoolean(false)).isTrue();
+			assertThat(authorities(id)).doesNotContain("POST_READ").isEmpty();
+			// Review Focus 5: SQL 로 넣은 범위 불가 키의 범위 행도 관리자 경로를 열지 않는다(API 는 422 로 막는다)
+			grantOn("me_p2a2", "admin.access", "me-p2a2");
+			assertThat(http.get("/api/admin").statusCode()).isEqualTo(403);
+			assertThat(authorities(id)).isEmpty();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE slug = 'me-p2a2'");
+		}
+		UUID admin = f.user("p2a2-admin@ondolith.test", "admin");
+		JsonNode can = me(as("p2a2-admin@ondolith.test")).get("can");
+		assertThat(can.propertyNames()).hasSize(28);
+		can.propertyNames().forEach(k -> assertThat(can.get(k).asBoolean(false)).as(k).isTrue());
+		assertThat(authorities(admin)).isEqualTo(Arrays.stream(Permission.values()).map(Enum::name).collect(Collectors.toSet()))
+			.hasSize(28);
+	}
+
+	/** 스펙 1.3: 공개 프리셋 게시판이 있으면 역할 없는 회원의 JOIN 행은 모두 범위 행이다 — 집계가 NULL 이 되면 그 회원의 모든 요청이 500 이다. */
+	@Test
+	void P2A_9_공개_프리셋_행만_있어도_역할_없는_회원의_로그인과_me_가_200_이고_authority_는_비었다() throws Exception {
+		f.sql("INSERT INTO boards (slug, name) VALUES ('me-p2a9', '시험')");
+		try {
+			grantOn("anonymous", "post.read", "me-p2a9");
+			for (String p : List.of("post.read", "post.write", "comment.write")) {
+				grantOn("member", p, "me-p2a9");
+			}
+			for (String p : List.of("post.moderate", "comment.moderate")) {
+				grantOn("operator", p, "me-p2a9");
+			}
+			UUID id = f.user("p2a9@ondolith.test");
+			TestHttp http = as("p2a9@ondolith.test");
+			JsonNode can = me(http).get("can");
+			assertThat(can.get("post.read").asBoolean(false)).isTrue();
+			assertThat(can.get("post.read_secret").asBoolean(true)).isFalse();
+			assertThat(f.ctx.getBean(ActorQuery.class).load(id, Instant.now().plusSeconds(60)).orElseThrow().permissions())
+				.isEmpty();
+			assertThat(http.get("/api/boards/me-p2a9").statusCode()).isEqualTo(200);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE slug = 'me-p2a9'");
+		}
 	}
 
 	@Test

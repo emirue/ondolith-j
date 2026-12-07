@@ -4367,7 +4367,7 @@
                 }
               }
             },
-            "description" : "OK"
+            "description" : "로그인 상태와 화면 표시용 can(익명은 모두 false). 게시판 범위 가능 키(post.*·comment.*)는 전역 또는 어느 게시판에서든 가졌으면 true 다. 공개 화면의 단추는 이 값이 아니라 게시판 응답의 can(그 게시판에서)을 쓴다"
           }
         },
         "tags" : [ "me-controller" ]

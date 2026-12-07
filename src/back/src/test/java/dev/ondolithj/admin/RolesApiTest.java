@@ -540,6 +540,60 @@ class RolesApiTest {
 		}
 	}
 
+	// ---- 활성화 R2 의 대상 쪽(Phase 2 스펙 1.3, 검토 반영 3) ----
+
+	/** 역할 key 에 게시판 slug 범위로 권한을 준다(SQL — 게시판을 지우면 CASCADE 로 간다). */
+	static void grantOn(String role, String perm, String board) throws SQLException {
+		f.sql("INSERT INTO role_permissions (role_id, permission_id, board_id) SELECT r.id, p.id, b.id "
+				+ "FROM roles r, permissions p, boards b WHERE r.key = ? AND p.key = ? AND b.slug = ?", role, perm, board);
+	}
+
+	static HttpResponse<String> activate(TestHttp http, Object id) throws Exception {
+		return http.post("/api/admin/users/" + id + "/activate", "");
+	}
+
+	@Test
+	void P2A_8_범위_조정_행만_가진_역할의_비활성_계정은_전역으로_갖지_않은_요청자가_못_연다() throws Exception {
+		f.sql("INSERT INTO boards (slug, name) VALUES ('p2a8-x', '시험')");
+		try {
+			String scoped = testRole();
+			grantOn(scoped, "post.moderate", "p2a8-x");
+			UUID t = f.user(email(), scoped);
+			f.sql("UPDATE users SET is_active = false WHERE id = ?", t);
+			Login p = login(testRole("admin.access", "user.update"));
+			refused(activate(p.http(), t), 403, "권한이 없습니다");
+			assertThat(rows(p.id())).containsExactly("user.denied|" + t + "|user.activate r2");
+			assertThat(active(t)).isFalse();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE slug = 'p2a8-x'");
+		}
+	}
+
+	/** 공개 프리셋의 anonymous·member 범위 행(방문자 부여)은 대상 쪽에 세지 않는다 — 세면 아무 회원도 다시 열지 못한다. 500 도 아니다(P2A-9). */
+	@Test
+	void P2A_8_공개_프리셋의_member_범위_행이_있어도_역할_없는_비활성_회원은_다시_연다() throws Exception {
+		f.sql("INSERT INTO boards (slug, name) VALUES ('p2a8-public', '시험')");
+		try {
+			grantOn("anonymous", "post.read", "p2a8-public");
+			for (String perm : List.of("post.read", "post.write", "comment.write")) {
+				grantOn("member", perm, "p2a8-public");
+			}
+			for (String perm : List.of("post.moderate", "comment.moderate")) {
+				grantOn("operator", perm, "p2a8-public");
+			}
+			UUID t = f.user(email());
+			f.sql("UPDATE users SET is_active = false WHERE id = ?", t);
+			Login p = login(testRole("admin.access", "user.update"));
+			assertThat(activate(p.http(), t).statusCode()).isEqualTo(204);
+			assertThat(active(t)).isTrue();
+			assertThat(rows(p.id())).containsExactly("user.activate|" + t + "|");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE slug = 'p2a8-public'");
+		}
+	}
+
 	// ---- 검사 순서(스펙 6절) ----
 
 	@Test

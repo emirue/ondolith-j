@@ -121,11 +121,6 @@ class RolesController {
 		return out;
 	}
 
-	/** R2·R4: 요청자의 유효 권한이 needed 를 모두 갖는가. */
-	static boolean covers(Actor actor, Set<Permission> needed) {
-		return actor.superuser() || actor.permissions().containsAll(needed);
-	}
-
 	@AdminPermission(Permission.ROLE_VIEW)
 	@GetMapping("/api/admin/roles")
 	@ApiResponse(responseCode = "200", description = "역할(키 순)과 A-404 가 고를 권한 목록. superuser 역할은 permissions 가 비어 있다")
@@ -211,7 +206,7 @@ class RolesController {
 			throw deny(actor, Action.ROLE_DENIED, id, tried + " r9", request,
 					new FieldErrors(Map.of("permission", "모두가 갖는 역할에는 방문자 권한만 줄 수 있습니다")));
 		}
-		if (!covers(actor, EnumSet.of(p))) {
+		if (!actor.covers(EnumSet.of(p))) {
 			throw deny(actor, Action.ROLE_DENIED, id, tried + " r4", request, new Refused(HttpStatus.FORBIDDEN,
 					action == Action.ROLE_GRANT_PERMISSION ? "보유하지 않은 권한은 부여할 수 없습니다" : "보유하지 않은 권한은 뺄 수 없습니다"));
 		}
@@ -300,7 +295,7 @@ class RolesController {
 			throw deny(actor, Action.USER_DENIED, id, tried + " r3", request,
 					new Refused(HttpStatus.FORBIDDEN, "이 역할은 관리자만 부여할 수 있습니다"));
 		}
-		if (!covers(actor, permissionsOf(role.superuser(), role.perms()))) {
+		if (!actor.covers(permissionsOf(role.superuser(), role.perms()))) {
 			throw deny(actor, Action.USER_DENIED, id, tried + " r2", request,
 					new Refused(HttpStatus.FORBIDDEN, "보유하지 않은 권한이 포함된 역할입니다"));
 		}
