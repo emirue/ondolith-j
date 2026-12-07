@@ -25,6 +25,14 @@ async function submit(email = "admin@ondolith.test", password = "login-pass-4b2e
 }
 
 describe("로그인 화면", () => {
+  it("비밀번호_찾기_링크가_폼_아래에_있다", () => {
+    mockApi(() => json(200, { user: null, can: {} }));
+    renderLogin();
+    const link = screen.getByRole("link", { name: "비밀번호 찾기" });
+    expect(link).toHaveAttribute("href", "/password/reset");
+    expect(document.querySelector("form")!.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("성공하면 next 로 간다", async () => {
     const api = mockApi((req) => (req.url.endsWith("/api/auth/login") ? new Response(null, { status: 204 }) : json(200, { user: null, can: {} })));
     renderLogin();

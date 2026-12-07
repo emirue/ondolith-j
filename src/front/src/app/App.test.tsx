@@ -69,6 +69,13 @@ describe("첫 진입 분기", () => {
     expect(f.mock.calls.some(([r]) => new URL(r.url).pathname.startsWith("/api/pages"))).toBe(false);
   });
 
+  it("운영_상태에서_password_reset_은_페이지_본문이_아니라_비밀번호_찾기_화면", async () => {
+    const f = mockApi((req) => (req.url.endsWith("/api/me") ? json(200, { user: null, can: {} }) : json(200, { state: "running", version: "t" })));
+    renderWithQuery(<App />, "/password/reset");
+    expect(await screen.findByRole("heading", { level: 1, name: "비밀번호 찾기" })).toBeInTheDocument();
+    expect(f.mock.calls.some(([r]) => new URL(r.url).pathname.startsWith("/api/pages"))).toBe(false);
+  });
+
   it("관리자 하위 주소에서 로그인하지 않았으면 로그인 화면", async () => {
     mockApi((req) => {
       if (req.url.endsWith("/api/admin")) return json(401, { status: 401, detail: "로그인이 필요합니다" });

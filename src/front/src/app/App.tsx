@@ -36,6 +36,10 @@ const PasswordNewPage = lazy(() =>
   import("@/features/account/PasswordNewPage").then((m) => ({ default: m.PasswordNewPage })).catch(() => ({ default: () => <LoadFailed name="새 비밀번호" /> })),
 );
 
+const PasswordResetPage = lazy(() =>
+  import("@/features/account/PasswordResetPage").then((m) => ({ default: m.PasswordResetPage })).catch(() => ({ default: () => <LoadFailed name="비밀번호 찾기" /> })),
+);
+
 function LoadFailed({ name }: { name: string }) {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   return (
@@ -71,6 +75,7 @@ function Running() {
         <Route element={<PublicErrorBoundary><PublicShell /></PublicErrorBoundary>}>
           <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<Suspense fallback={null}><LoginPage /></Suspense>} />
+          <Route path="/password/reset" element={<Suspense fallback={null}><PasswordResetPage /></Suspense>} />
           <Route path="/password/new" element={<Suspense fallback={null}><PasswordNewPage /></Suspense>} />
           <Route path="/me" element={<Suspense fallback={null}><MePage /></Suspense>} />
           <Route path="/me/password" element={<Suspense fallback={null}><MePasswordPage /></Suspense>} />
