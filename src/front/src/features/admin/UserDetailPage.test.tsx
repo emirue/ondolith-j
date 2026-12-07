@@ -1,5 +1,5 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +26,8 @@ const user = (over: Partial<User> = {}): User => ({
   created_at: AT,
   roles: [EDITOR],
   assignable_roles: [ADMIN, EDITOR, OPERATOR],
+  password_set: true,
+  can_reset_password: true,
   ...over,
 });
 
@@ -42,11 +44,12 @@ function Grab() {
 type State = { user: User; gate?: Promise<void>; sent: { path: string; body: string }[] };
 
 /** GET 은 state.user 를 낸다(state.gate 가 있으면 풀릴 때까지 기다린다). POST 는 post 가 답하고 state 를 바꿀 수 있다. */
-function renderDetail({ can = ALL as Record<string, boolean>, post = (_p: string, _s: State): Response | Promise<Response> => NO_CONTENT(), initial = user() } = {}) {
+function renderDetail({ can = ALL as Record<string, boolean>, post = (_p: string, _s: State): Response | Promise<Response> => NO_CONTENT(), initial = user(), site = { mail_available: true } as Record<string, unknown> } = {}) {
   const state: State = { user: initial, sent: [] };
   const f = mockApi(async (req) => {
     const path = new URL(req.url).pathname;
     if (path === "/api/me") return json(200, { can });
+    if (path === "/api/site") return json(200, site);
     if (req.method === "GET") {
       await state.gate;
       return json(200, state.user);
@@ -322,6 +325,112 @@ describe("사용자 상세", () => {
     expect(await screen.findByRole("button", { name: "활성화" })).toBeInTheDocument();
     expect(state.sent.map((s) => s.path)).toEqual([`/api/admin/users/${ID}/deactivate`, "/api/admin/reauth", `/api/admin/users/${ID}/deactivate`]);
     expect(screen.getByTestId("notice")).toHaveTextContent("사용자를 비활성화했습니다");
+  });
+
+  describe("비밀번호 줄과 재설정 단추(스펙 6.13.6)", () => {
+    const RESET = `/api/admin/users/${ID}/reset-password`;
+    const row = () => screen.getByText("비밀번호", { selector: "dt" }).nextElementSibling!;
+    const resetButton = () => screen.queryByRole("button", { name: "비밀번호 재설정" });
+    const NO_MAIL = "메일 설정이 없어 비밀번호 재설정을 쓸 수 없습니다(관리자 메뉴 「메일 설정」).";
+
+    it("비밀번호_줄은_password_set_참이면_정함_거짓이면_아직_정하지_않음과_단추_유무에_맞는_둘째_문장", async () => {
+      renderDetail();
+      await screen.findByText("target@ondolith.test");
+      expect(row()).toHaveTextContent(/^정함$/);
+      cleanup();
+      renderDetail({ initial: user({ password_set: false }) });
+      await screen.findByText("target@ondolith.test");
+      expect(row()).toHaveTextContent("아직 정하지 않음 — 메일의 링크를 기다립니다. 메일이 닿지 않았으면 「비밀번호 재설정」으로 다시 보내세요.");
+      cleanup();
+      renderDetail({ initial: user({ password_set: false, can_reset_password: false }) });
+      await screen.findByText("target@ondolith.test");
+      expect(row()).toHaveTextContent("아직 정하지 않음 — 메일의 링크를 기다립니다. 주인에게 「비밀번호 찾기」를 안내하세요.");
+      expect(row()).not.toHaveTextContent("「비밀번호 재설정」으로");
+    });
+
+    it("can_reset_password_가_거짓이면_단추가_없다", async () => {
+      renderDetail({ initial: user({ can_reset_password: false }), can: { ...ALL, "user.reset_password": true } });
+      await screen.findByText("target@ondolith.test");
+      await screen.findByRole("button", { name: "비활성화" });
+      await settle();
+      expect(resetButton()).toBeNull();
+      expect(screen.queryByText(NO_MAIL)).toBeNull();
+    });
+
+    it("can_reset_password_가_없으면_단추가_없다", async () => {
+      renderDetail({ initial: { ...user(), can_reset_password: undefined } });
+      await screen.findByRole("button", { name: "비활성화" });
+      await settle();
+      expect(resetButton()).toBeNull();
+    });
+
+    it("메일이_없으면_단추_대신_안내", async () => {
+      renderDetail({ site: { mail_available: false } });
+      expect(await screen.findByText(NO_MAIL)).toBeInTheDocument();
+      expect(resetButton()).toBeNull();
+    });
+
+    it("대화상자_설명은_활성_비활성_두_문장", async () => {
+      const u = userEvent.setup();
+      renderDetail();
+      await u.click(await screen.findByRole("button", { name: "비밀번호 재설정" }));
+      const dialog = screen.getByRole("alertdialog", { name: "비밀번호를 재설정할까요?" });
+      expect(dialog).toHaveTextContent("이 사용자의 로그인이 모두 끊기고 비밀번호가 비워집니다. 계정 주인에게 새 비밀번호를 정하는 메일을 보냅니다(링크 30분).");
+      cleanup();
+      renderDetail({ initial: user({ is_active: false }) });
+      await u.click(await screen.findByRole("button", { name: "비밀번호 재설정" }));
+      expect(screen.getByRole("alertdialog", { name: "비밀번호를 재설정할까요?" })).toHaveTextContent(
+        "이 사용자의 로그인이 모두 끊기고 비밀번호가 비워집니다. 비활성 계정이라 메일은 보내지 않습니다. 활성화한 뒤 주인이 비밀번호 찾기로 정합니다.",
+      );
+    });
+
+    it("성공_알림은_활성_비활성에_맞고_상세를_다시_읽는다", async () => {
+      const u = userEvent.setup();
+      const { f, state } = renderDetail({
+        initial: user(),
+        post: (_p, s) => {
+          s.user = { ...s.user, password_set: false };
+          return NO_CONTENT();
+        },
+      });
+      await u.click(await screen.findByRole("button", { name: "비밀번호 재설정" }));
+      await u.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "확인" }));
+      await waitFor(() => expect(row()).toHaveTextContent("아직 정하지 않음"));
+      expect(state.sent).toEqual([{ path: RESET, body: "" }]);
+      expect(screen.getByTestId("notice")).toHaveTextContent("비밀번호를 재설정했습니다. 계정 주인에게 메일을 보냅니다.");
+      expect(gets(f)).toHaveLength(2);
+      cleanup();
+      renderDetail({ initial: user({ is_active: false }) });
+      await u.click(await screen.findByRole("button", { name: "비밀번호 재설정" }));
+      await u.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "확인" }));
+      await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("비밀번호를 비웠습니다. 비활성 계정이라 메일은 보내지 않았습니다."));
+    });
+
+    it("409_는_서버_detail_을_보인다", async () => {
+      const u = userEvent.setup();
+      renderDetail({ post: () => problem(409, { status: 409, detail: "이 계정의 이메일 주소로는 메일을 보낼 수 없어 재설정할 수 없습니다" }) });
+      await u.click(await screen.findByRole("button", { name: "비밀번호 재설정" }));
+      await u.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "확인" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("이 계정의 이메일 주소로는 메일을 보낼 수 없어 재설정할 수 없습니다");
+    });
+
+    it("재인증_403_이면_같은_대화상자가_비밀번호를_묻고_재인증_뒤에야_원_요청이_성공한다", async () => {
+      let calls = 0;
+      const { state } = renderDetail({
+        post: (path) => {
+          if (path === "/api/admin/reauth") return NO_CONTENT();
+          if (calls++ === 0) return problem(403, { type: REAUTH_TYPE, status: 403, detail: "비밀번호를 다시 입력하세요" });
+          return NO_CONTENT();
+        },
+      });
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole("button", { name: "비밀번호 재설정" }));
+      await u.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "확인" }));
+      expect(screen.getByTestId("notice")).toBeEmptyDOMElement();
+      await u.type(await screen.findByLabelText("관리자 비밀번호 재확인"), `${PASSWORD}{Enter}`);
+      await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("비밀번호를 재설정했습니다"));
+      expect(state.sent.map((s) => s.path)).toEqual([RESET, "/api/admin/reauth", RESET]);
+    });
   });
 
   it("can_role_assign_이_false_면_부여와_빼기가_없다", async () => {

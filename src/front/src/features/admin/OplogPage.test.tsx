@@ -121,6 +121,20 @@ describe("작업 로그", () => {
     expect(cells).toEqual(Object.values(labels));
   });
 
+  it("1-E2 동작 셋의 이름표(스펙 3.6)", async () => {
+    const labels = { "auth.password_reset": "비밀번호 재설정", "user.reset_password": "비밀번호 재설정 강제", "mail.failed": "메일 발송 실패" };
+    renderOplog(() => json(200, { items: Object.keys(labels).map((action) => row({ action })), page: 1, page_size: 100, total: 3 }));
+    const table = await screen.findByRole("table", { name: "작업 로그" });
+    const cells = within(table).getAllByRole("row").slice(1).map((tr) => within(tr).getAllByRole("cell")[2]!.textContent);
+    expect(cells).toEqual(Object.values(labels));
+  });
+
+  it("mail.failed_행의_주체_칸은_시스템", async () => {
+    renderOplog(() => json(200, { items: [row({ action: "mail.failed", actor_user_id: null, actor_email: "", ip: null })], page: 1, page_size: 100, total: 1 }));
+    const table = await screen.findByRole("table", { name: "작업 로그" });
+    expect(within(within(table).getAllByRole("row")[1]!).getAllByRole("cell")[1]).toHaveTextContent("시스템");
+  });
+
   it("1-E1 동작 하나의 이름표(스펙 3.6)", async () => {
     const labels = { "settings.denied": "설정 작업 거절" };
     renderOplog(() => json(200, { items: Object.keys(labels).map((action) => row({ action })), page: 1, page_size: 100, total: 1 }));
