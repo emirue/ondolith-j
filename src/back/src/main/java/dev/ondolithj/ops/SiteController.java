@@ -1,6 +1,8 @@
 package dev.ondolithj.ops;
 
 import dev.ondolithj.auth.PublicApi;
+import dev.ondolithj.mail.MailSettings;
+import dev.ondolithj.shared.Seal;
 import dev.ondolithj.shared.ThemeSpec.Colors;
 import dev.ondolithj.shared.ThemeSpec.Layout;
 import dev.ondolithj.shared.ThemeSpec.Resolved;
@@ -13,13 +15,13 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * GET /api/site — 사이트 이름·유형과 해결된 활성 테마(운영 컨텍스트에만 있다, 1-D 스펙 5.1).
+ * GET /api/site — 사이트 이름·유형과 해결된 활성 테마(운영 컨텍스트에만 있다, 1-D 스펙 5.1), 「메일 설정 있음」(1-E 스펙 6.11).
  * 세션·권한·요청을 읽지 않는다 — 쿠키가 있든 없든 같은 바이트다. 로그를 남기지 않는다.
  */
 @RestController
 public class SiteController {
 
-	record Site(String name, String type, SiteTheme theme) {
+	record Site(String name, String type, SiteTheme theme, boolean mailAvailable) {
 	}
 
 	/** 관리 상세(ThemesController)도 같은 모양으로 내보낸다. */
@@ -35,21 +37,26 @@ public class SiteController {
 
 	private final Themes themes;
 
-	SiteController(JdbcClient jdbc, Themes themes) {
+	private final Seal seal;
+
+	SiteController(JdbcClient jdbc, Themes themes, Seal seal) {
 		this.jdbc = jdbc;
 		this.themes = themes;
+		this.seal = seal;
 	}
 
 	@PublicApi
 	@GetMapping("/api/site")
 	Site site() {
-		// 질의 하나로 세 설정을 읽는다. 활성 테마가 사용자 정의일 때만 themes 를 한 번 더 읽는다
+		// 질의 하나로 세 설정과 메일 판정 키 넷을 읽는다(1-E 스펙 3.4). 활성 테마가 사용자 정의일 때만 themes 를 한 번 더 읽는다
 		Map<String, String> values = new HashMap<>();
-		jdbc.sql("SELECT key, value FROM settings WHERE key IN ('site.name', 'site.type', 'theme.active')")
+		jdbc.sql("SELECT key, value FROM settings WHERE key IN ('site.name', 'site.type', 'theme.active', "
+				+ "'mail.host', 'mail.port', 'mail.from', 'mail.password')")
 			.query(rs -> {
 				values.put(rs.getString(1), rs.getString(2));
 			});
 		return new Site(values.getOrDefault("site.name", ""), values.getOrDefault("site.type", ""),
-				SiteTheme.of(themes.effective(values.get("theme.active"))));
+				SiteTheme.of(themes.effective(values.get("theme.active"))),
+				MailSettings.state(values, seal) == MailSettings.State.CONFIGURED);
 	}
 }

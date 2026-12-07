@@ -1000,6 +1000,7 @@ export interface components {
             name?: string;
         };
         Site: {
+            mail_available?: boolean;
             name?: string;
             theme?: components["schemas"]["SiteTheme"];
             type?: string;

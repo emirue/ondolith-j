@@ -756,6 +756,9 @@
       },
       "Site" : {
         "properties" : {
+          "mail_available" : {
+            "type" : "boolean"
+          },
           "name" : {
             "type" : "string"
           },
