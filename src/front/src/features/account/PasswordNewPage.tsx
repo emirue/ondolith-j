@@ -110,6 +110,7 @@ function NewPasswordForm({ onInvalid }: { onInvalid: () => void }) {
     <>
       <SaveAlert failure={save.failure} focus />
       <form onSubmit={form.handleSubmit(save.save)} noValidate className="space-y-4">
+        <p>회원가입 메일의 링크로 왔다면 여기서 비밀번호를 정하면 가입이 끝납니다.</p>
         {field("password", "새 비밀번호", HINT)}
         {field("password_confirm", "새 비밀번호 확인")}
         <Button type="submit" aria-disabled={save.pending || undefined} className="aria-disabled:opacity-50">

@@ -76,6 +76,13 @@ describe("첫 진입 분기", () => {
     expect(f.mock.calls.some(([r]) => new URL(r.url).pathname.startsWith("/api/pages"))).toBe(false);
   });
 
+  it("운영_상태에서_verify_는_페이지_본문이_아니라_이메일_확인_화면", async () => {
+    const f = mockApi((req) => (req.url.endsWith("/api/me") ? json(200, { user: null, can: {} }) : json(200, { state: "running", version: "t" })));
+    renderWithQuery(<App />, "/verify");
+    expect(await screen.findByRole("heading", { level: 1, name: "이메일 확인" })).toBeInTheDocument();
+    expect(f.mock.calls.some(([r]) => new URL(r.url).pathname.startsWith("/api/pages"))).toBe(false);
+  });
+
   it("관리자 하위 주소에서 로그인하지 않았으면 로그인 화면", async () => {
     mockApi((req) => {
       if (req.url.endsWith("/api/admin")) return json(401, { status: 401, detail: "로그인이 필요합니다" });

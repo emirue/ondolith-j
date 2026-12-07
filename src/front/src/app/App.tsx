@@ -40,6 +40,10 @@ const PasswordResetPage = lazy(() =>
   import("@/features/account/PasswordResetPage").then((m) => ({ default: m.PasswordResetPage })).catch(() => ({ default: () => <LoadFailed name="비밀번호 찾기" /> })),
 );
 
+const VerifyPage = lazy(() =>
+  import("@/features/account/VerifyPage").then((m) => ({ default: m.VerifyPage })).catch(() => ({ default: () => <LoadFailed name="이메일 확인" /> })),
+);
+
 function LoadFailed({ name }: { name: string }) {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   return (
@@ -77,6 +81,7 @@ function Running() {
           <Route path="/login" element={<Suspense fallback={null}><LoginPage /></Suspense>} />
           <Route path="/password/reset" element={<Suspense fallback={null}><PasswordResetPage /></Suspense>} />
           <Route path="/password/new" element={<Suspense fallback={null}><PasswordNewPage /></Suspense>} />
+          <Route path="/verify" element={<Suspense fallback={null}><VerifyPage /></Suspense>} />
           <Route path="/me" element={<Suspense fallback={null}><MePage /></Suspense>} />
           <Route path="/me/password" element={<Suspense fallback={null}><MePasswordPage /></Suspense>} />
           <Route path="/:slug" element={<PageView />} />
