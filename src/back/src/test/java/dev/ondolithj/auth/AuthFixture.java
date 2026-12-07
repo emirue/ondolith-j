@@ -59,7 +59,7 @@ public final class AuthFixture implements AutoCloseable {
 	}
 
 	/** 횟수 제한 시험용: 주어진 인자만(없으면 기본 한도). */
-	AuthFixture startWith(boolean secureCookies, String... args) throws Exception {
+	public AuthFixture startWith(boolean secureCookies, String... args) throws Exception {
 		pg.start();
 		Path dir = Files.createTempDirectory("auth");
 		uploads = dir.resolve("u");

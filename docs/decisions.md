@@ -2891,3 +2891,4 @@ Minor(고치지 않음, 사용자 확인 전):
 | `MigrationTest` 버전 목록·`getLast`, `SystemApiTest` 버전 목록 | `"11"` 까지 → `"12"` 까지 | 13.3 밖 — 1-E2 와 같은 선례 꼴(V12) |
 | `SiteThemeApiTest` `names(site)`, `OpenApiFileTest` `Site` 칸 목록 | 가입 칸 넷(`signup_open`·`email_verification_required`·`signup_method`·`signup_closed`) | 7.6 `/api/site` 칸 |
 | `PasswordResetTest` 「편지는_종류마다_제목과_토큰_링크와_재설정_주소를_싣는다」 | 루프 대상 `Kind.values()` → `letter` 가 만드는 넷(`PASSWORD_RESET`·`PASSWORD_RESET_FORCED`·`ACCOUNT_CREATED`·`SIGNUP_LINK`). 단언은 그대로이고 `SIGNUP_LINK` 가 그 단언을 통과한다. 가입 확인·가입 시도 알림은 `EmailVerificationTest`·`MailTextsTest` 가 따로 본다 | 계획 독립 검토 R-1(해석 10 — 두 종류는 재설정 표의 편지가 아니라 `letter` 가 던진다) |
+| `RateLimiterTest:104`, `OpenApiFileTest` 경로 목록, `AuthFixture.startWith` | `RateLimitProperties` 인자 하나(`signupIpPerHour`), 경로 `/api/account/signup`, `startWith` 를 `public` 으로(기본 한도 고정물 `SignupLimitTest`) | 계획 Task 4 Files·해석 5 — 단언 변경이 아니다 |

@@ -7,5 +7,5 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties("ondolithj.rate-limit")
 public record RateLimitProperties(@DefaultValue("10") int loginIp, @DefaultValue("5") int loginAccount,
 		@DefaultValue("60") int adminIp, @DefaultValue("5") int reauth, @DefaultValue("5") int mailTestPerHour,
-		@DefaultValue("3") int resetIpPerHour) {
+		@DefaultValue("3") int resetIpPerHour, @DefaultValue("5") int signupIpPerHour) {
 }

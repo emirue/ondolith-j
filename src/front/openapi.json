@@ -754,6 +754,20 @@
         },
         "type" : "object"
       },
+      "SignupInput" : {
+        "properties" : {
+          "display_name" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "password" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Site" : {
         "properties" : {
           "email_verification_required" : {
@@ -1200,6 +1214,67 @@
           }
         },
         "tags" : [ "password-reset-controller" ]
+      }
+    },
+    "/api/account/signup" : {
+      "post" : {
+        "operationId" : "signup",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SignupInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "받았음(갈래마다 새 주소·중복이 같다)"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "가입 불가(닫힘·메일 없음)·CSRF 토큰 없음"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.email·errors.display_name·errors.password(비밀번호·끔 갈래)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "요청이 너무 많음(IP 시간당). Retry-After"
+          }
+        },
+        "tags" : [ "signup-controller" ]
       }
     },
     "/api/admin" : {

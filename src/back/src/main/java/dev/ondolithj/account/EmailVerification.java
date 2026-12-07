@@ -58,10 +58,13 @@ public class EmailVerification {
 
 	private final MailLinks links;
 
-	EmailVerification(JdbcClient jdbc, TransactionTemplate tx, MailLinks links) {
+	private final MailQueue queue;
+
+	EmailVerification(JdbcClient jdbc, TransactionTemplate tx, MailLinks links, MailQueue queue) {
 		this.jdbc = jdbc;
 		this.tx = tx;
 		this.links = links;
+		this.queue = queue;
 	}
 
 	/** 그 사용자의 이전 확인 토큰을 지우고 새 토큰을 넣는다(한 트랜잭션) — 사용자당 행이 하나를 넘지 않는다. */
@@ -78,6 +81,15 @@ public class EmailVerification {
 	public Optional<PasswordReset.Issued> issueFor(UUID userId) {
 		return jdbc.sql(FIND).param(userId).query(Account.class).optional()
 			.map(a -> new PasswordReset.Issued(a.id(), a.email(), issue(a.id())));
+	}
+
+	/**
+	 * 「가입 확인」 일감(6.3)을 넣는다. 발급은 발송 스레드가 한다. 익명 일감이라 target 이 없다 — 보낼 때 메일 설정이 없어도 작업 로그
+	 * 행을 남기지 않는다(1-E3 계획 R-3, T24).
+	 */
+	public void send(UUID userId) {
+		queue.enqueue(MailQueue.Kind.SIGNUP_VERIFY, null,
+				site -> issueFor(userId).map(i -> letter(i.userId(), i.email(), i.token(), site)));
 	}
 
 	/** 읽기만 한다(P-112 의 앞 검사, BCrypt 앞). 형식이 틀리면 해시하지 않는다. */
