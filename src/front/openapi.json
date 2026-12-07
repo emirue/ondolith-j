@@ -41,16 +41,12 @@
             "type" : "string"
           },
           "email" : {
-            "format" : "email",
-            "maxLength" : 254,
-            "minLength" : 0,
             "type" : "string"
           },
           "password" : {
             "type" : "string"
           }
         },
-        "required" : [ "email" ],
         "type" : "object"
       },
       "Created" : {
@@ -194,7 +190,6 @@
       "MailInput" : {
         "properties" : {
           "from" : {
-            "format" : "email",
             "type" : "string"
           },
           "from_name" : {

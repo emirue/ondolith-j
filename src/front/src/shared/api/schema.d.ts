@@ -678,8 +678,7 @@ export interface components {
         };
         CreateUser: {
             display_name?: string;
-            /** Format: email */
-            email: string;
+            email?: string;
             password?: string;
         };
         Created: {
@@ -725,7 +724,6 @@ export interface components {
             password: string;
         };
         MailInput: {
-            /** Format: email */
             from?: string;
             from_name?: string;
             host?: string;

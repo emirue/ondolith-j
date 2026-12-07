@@ -434,6 +434,27 @@ class UsersApiTest {
 		}
 	}
 
+	/**
+	 * 받는 주소는 SMTP RCPT·To 로 간다(1-E 스펙 6.12·M-7). @Email 은 로컬 부분의 C1·U+2028·NBSP 를 통과시킨다(20절 24) —
+	 * 봉투에 실을 수 없는 주소는 1-E2 계획 해석 3(Ruling 후보)으로 422 다.
+	 */
+	@Test
+	void 생성_이메일에_CR_LF_탭_C1_U2028_NBSP_가_있으면_422_이고_행이_늘지_않는다() throws Exception {
+		TestHttp http = login("admin").http();
+		long before = one("SELECT count(*) FROM users");
+		List<String> bad = List.of("a\r\nb@ondolith.test", "a@ondolith.test\r\nBcc: x@ondolith.test",
+				"a\tb@ondolith.test", "a\u0085b@ondolith.test", "a b@ondolith.test", " someone@ondolith.test");
+		List<String> wrong = new ArrayList<>();
+		for (int i = 0; i < bad.size(); i++) {
+			HttpResponse<String> r = create(http, body(bad.get(i), "새 사용자", PASSWORD));
+			if (r.statusCode() != 422 || !json.readTree(r.body()).at("/errors/email").isString()) {
+				wrong.add(i + "번 줄: " + r.statusCode());
+			}
+		}
+		assertThat(wrong).isEmpty();
+		assertThat(one("SELECT count(*) FROM users")).isEqualTo(before);
+	}
+
 	@Test
 	void 요청_레코드의_toString_은_비밀번호를_가린다() {
 		assertThat(new UsersController.CreateUser("a@ondolith.test", "이름", "tostring-secret-7c1d").toString())

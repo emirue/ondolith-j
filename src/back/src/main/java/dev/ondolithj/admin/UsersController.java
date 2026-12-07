@@ -6,6 +6,7 @@ import dev.ondolithj.auth.AdminPermission;
 import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.Reauth;
 import dev.ondolithj.shared.ClientIp;
+import dev.ondolithj.shared.EmailCheck;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.OperationLog;
 import dev.ondolithj.shared.OperationLog.Action;
@@ -16,15 +17,10 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
@@ -78,14 +74,8 @@ class UsersController {
 			    sessions_valid_from = GREATEST(now(), sessions_valid_from + interval '1 microsecond'), updated_at = now()
 			WHERE id = ?""";
 
-	/** 고정 레코드 — 역할·활성 상태·기준 시각은 받지 않는다(D19, D86 2.5). 이메일은 검사 전에 앞뒤 공백을 뺀다. */
-	record CreateUser(
-			@NotBlank(message = "필수입니다") @Email(message = "이메일 형식이 아닙니다") @Size(max = 254, message = "254자 이하") String email,
-			String displayName, String password) {
-
-		CreateUser {
-			email = email == null ? null : email.strip();
-		}
+	/** 고정 레코드 — 역할·활성 상태·기준 시각은 받지 않는다(D19, D86 2.5). 이메일은 처리기가 EmailCheck 로 본다. */
+	record CreateUser(String email, String displayName, String password) {
 
 		/** 비밀번호가 로그(DEBUG 의 요청 본문 등)에 새지 않게 가린다. */
 		@Override
@@ -127,14 +117,18 @@ class UsersController {
 
 	private final ActorQuery actorQuery;
 
+	private final EmailCheck emailCheck;
+
 	private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
-	UsersController(JdbcClient jdbc, OperationLog operationLog, Reauth reauth, LastAdmin lastAdmin, ActorQuery actorQuery) {
+	UsersController(JdbcClient jdbc, OperationLog operationLog, Reauth reauth, LastAdmin lastAdmin, ActorQuery actorQuery,
+			EmailCheck emailCheck) {
 		this.jdbc = jdbc;
 		this.operationLog = operationLog;
 		this.reauth = reauth;
 		this.lastAdmin = lastAdmin;
 		this.actorQuery = actorQuery;
+		this.emailCheck = emailCheck;
 	}
 
 	@AdminPermission(Permission.USER_VIEW)
@@ -178,7 +172,7 @@ class UsersController {
 	@ApiResponse(responseCode = "409", description = "이미 사용 중인 이메일", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "422", description = "입력 오류. errors.email·errors.display_name·errors.password", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	ResponseEntity<Created> create(@Valid @RequestBody CreateUser req, @AuthenticationPrincipal Actor actor,
+	ResponseEntity<Created> create(@RequestBody CreateUser req, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
 		// Q21: 만든 사람이 초기 비밀번호를 안다 — 더 넓은 부여자가 그 계정에 역할을 주면 만든 사람의 권한이 오른다.
 		// ponytail: 1-E 에서 계정 주인이 메일 링크로 비밀번호를 정하게 되면 이 제한을 풀고 user.create 권한으로 돌린다
@@ -188,6 +182,7 @@ class UsersController {
 			throw new Refused(HttpStatus.FORBIDDEN, "지금은 관리자만 계정을 만들 수 있습니다");
 		}
 		Map<String, String> errors = new HashMap<>();
+		emailCheck.error(req.email()).ifPresent(m -> errors.put("email", m));
 		SiteName.error(req.displayName(), SiteName.DISPLAY_NAME_MAX).ifPresent(m -> errors.put("display_name", m));
 		Password.error(req.password()).ifPresent(m -> errors.put("password", m));
 		if (!errors.isEmpty()) {
@@ -197,7 +192,7 @@ class UsersController {
 		// 먼저 세지 않는다 — 동시 생성 둘이 다 지나간다. UNIQUE 가 막는다
 		try {
 			id = jdbc.sql("INSERT INTO users (email, display_name, password_hash, email_verified_at) VALUES (?, ?, ?, now()) RETURNING id")
-				.params(req.email().toLowerCase(Locale.ROOT), SiteName.strip(req.displayName()), encoder.encode(req.password()))
+				.params(EmailCheck.normalize(req.email()), SiteName.strip(req.displayName()), encoder.encode(req.password()))
 				.query(UUID.class)
 				.single();
 		}

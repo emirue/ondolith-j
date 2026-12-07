@@ -67,7 +67,7 @@ class MeTest {
 	}
 
 	@Test
-	void 운영자는_보기_권한_여섯과_페이지_다섯이_true_바꾸는_다섯은_false() throws Exception {
+	void 운영자는_보기_권한_여섯과_페이지_다섯이_true_바꾸는_여섯은_false() throws Exception {
 		JsonNode can = me(as("operator@ondolith.test")).get("can");
 		for (String key : new String[] { "admin.access", "settings.view", "settings.update", "log.view", "user.view",
 				"role.view", "page.view", "page.create", "page.update", "page.delete", "page.publish", "menu.manage", "theme.view", "theme.activate" }) {
