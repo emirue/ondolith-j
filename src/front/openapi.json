@@ -580,6 +580,10 @@
       },
       "PermissionRequest" : {
         "properties" : {
+          "board_id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
           "permission" : {
             "type" : "string"
           }
@@ -2823,7 +2827,7 @@
                 }
               }
             },
-            "description" : "칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission"
+            "description" : "칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id"
           },
           "429" : {
             "content" : {
@@ -2913,7 +2917,7 @@
                 }
               }
             },
-            "description" : "칸이 비었음·모르는 권한. errors.permission"
+            "description" : "칸이 비었음·모르는 권한. errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id"
           },
           "429" : {
             "content" : {

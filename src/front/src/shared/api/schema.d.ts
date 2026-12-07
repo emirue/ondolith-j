@@ -984,6 +984,8 @@ export interface components {
             new_password?: string;
         };
         PermissionRequest: {
+            /** Format: uuid */
+            board_id?: string;
             permission?: string;
         };
         PermissionView: {
@@ -2740,7 +2742,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission */
+            /** @description 칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2818,7 +2820,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 칸이 비었음·모르는 권한. errors.permission */
+            /** @description 칸이 비었음·모르는 권한. errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id */
             422: {
                 headers: {
                     [name: string]: unknown;

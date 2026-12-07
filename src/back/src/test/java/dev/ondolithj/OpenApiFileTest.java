@@ -195,7 +195,8 @@ class OpenApiFileTest {
 				"effective");
 		assertThat(fieldNames(written.at("/components/schemas/PermissionView/properties"))).containsExactlyInAnyOrder("key",
 				"description", "visitor");
-		assertThat(fieldNames(written.at("/components/schemas/PermissionRequest/properties"))).containsExactly("permission");
+		assertThat(fieldNames(written.at("/components/schemas/PermissionRequest/properties"))).containsExactly("board_id",
+				"permission");
 		assertThat(fieldNames(written.at("/components/schemas/RoleRequest/properties"))).containsExactly("role_id");
 		// A-302 작성·A-303 발행·발행 취소·P-202 공개 조회(1-C1 스펙 6절). status 는 거절하려고 받는 칸이라 문서에 적지 않는다
 		JsonNode createPage = written.at("/paths/~1api~1admin~1pages/post/responses");
