@@ -70,7 +70,7 @@ describe("새 사용자", () => {
 
   it("메일이_없으면_폼_없이_안내", async () => {
     const f = renderNew(() => json(201, { id: ID }), () => json(200, { mail_available: false }));
-    expect(await screen.findByText("메일 설정이 없어 계정을 만들 수 없습니다. 관리자 메뉴 「메일 설정」에서 먼저 설정하세요.")).toBeInTheDocument();
+    expect(await screen.findByText("메일 설정이 없어 계정을 만들 수 없습니다. 관리자 메뉴 「메일 설정」에서 먼저 설정하세요. 또는 「사이트 설정」에서 회원가입을 받으면서 이메일 인증을 끄면 가입으로 계정을 받을 수 있습니다.")).toBeInTheDocument();
     expect(screen.queryByLabelText("이메일")).toBeNull();
     expect(screen.queryByRole("button", { name: "만들기" })).toBeNull();
     expect(posts(f)).toHaveLength(0);
@@ -120,7 +120,7 @@ describe("새 사용자", () => {
   });
 
   it("409_는_서버_detail_을_보인다", async () => {
-    renderNew(() => json(409, { status: 409, detail: "메일 설정이 없어 계정을 만들 수 없습니다. 비밀번호를 정하는 링크를 메일로 보내야 합니다. 관리자 메뉴 「메일 설정」에서 먼저 설정하세요." }));
+    renderNew(() => json(409, { status: 409, detail: "메일 설정이 없어 계정을 만들 수 없습니다. 비밀번호를 정하는 링크를 메일로 보내야 합니다. 관리자 메뉴 「메일 설정」에서 먼저 설정하세요. 또는 「사이트 설정」에서 회원가입을 받으면서 이메일 인증을 끄면 가입으로 계정을 받을 수 있습니다." }));
     await fill();
     expect(await screen.findByRole("alert")).toHaveTextContent("비밀번호를 정하는 링크를 메일로 보내야 합니다");
   });

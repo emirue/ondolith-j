@@ -29,7 +29,7 @@ const NO_CONTENT = () => new Response(null, { status: 204 });
 const REAUTH = () => problem(403, { type: REAUTH_TYPE, status: 403, detail: "비밀번호를 다시 입력하세요" });
 const STATE_TEXT = {
   configured: "설정됨",
-  missing: "설정되지 않음 — 비밀번호 찾기 메일이 나가지 않습니다",
+  missing: "설정되지 않음 — 회원가입·비밀번호 찾기 메일이 나가지 않습니다",
   unreadable: "저장된 비밀번호를 열 수 없습니다. 다시 입력하세요",
 };
 

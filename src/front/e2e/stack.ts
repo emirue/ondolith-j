@@ -175,6 +175,16 @@ export async function loginAdmin(page: Page, email = ADMIN_EMAIL, password = ADM
   await baseExpect(page.getByRole("heading", { name: "관리자", exact: true })).toBeVisible();
 }
 
+/** 로그인 화면에서 로그인하고 로그인 API 의 상태 코드를 돌려준다(관리자가 아니라 「관리자」 제목을 기다리지 않는다). */
+export async function login(page: Page, email: string, password: string) {
+  await page.goto("/login");
+  await page.getByLabel("이메일").fill(email);
+  await page.getByLabel("비밀번호").fill(password);
+  const res = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/auth/login");
+  await page.getByRole("button", { name: "로그인" }).click();
+  return (await res).status();
+}
+
 /** 관리자 세션의 쿠키로 활성 테마를 바꾼다(CSRF 는 앱처럼 XSRF-TOKEN 쿠키를 헤더로). 상태 코드를 단언한다. */
 export async function activateTheme(page: Page, key: string, status = 204) {
   const token = (await page.context().cookies()).find((c) => c.name === "XSRF-TOKEN")?.value;

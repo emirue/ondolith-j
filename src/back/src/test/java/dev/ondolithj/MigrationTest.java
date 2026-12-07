@@ -3,6 +3,7 @@ package dev.ondolithj;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.ondolithj.auth.AuthFixture;
 import java.io.InputStream;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -71,7 +72,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12");
 	}
 
 	@Test
@@ -268,7 +269,7 @@ class MigrationTest {
 		exec("INSERT INTO themes (key, definition) VALUES ('dark', '{}'::jsonb)");
 		flyway("classpath:db/migration").migrate();
 		assertThat(rows("SELECT key FROM themes")).containsExactly("dark");
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("11");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("12");
 		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('default', '{}'::jsonb)"))
 			.isInstanceOf(SQLException.class);
 	}
@@ -296,6 +297,65 @@ class MigrationTest {
 		assertThat(rows("SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
 				+ "WHERE p.key = 'user.reset_password'")).containsExactly("0");
 		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("20");
+	}
+
+	/** 1-E 스펙 7.1: 확인 표는 재설정 표와 모양이 같다. 백필은 인증 시각이 빈 행(비활성 포함)만 채운다 — 업그레이드 로그인이 403 으로 잠기지 않게. */
+	@Test
+	void V12_가_확인_표와_목록_인덱스를_만들고_인증_시각이_빈_행만_채운다() throws SQLException {
+		Flyway to11 = Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword())
+			.locations("classpath:db/migration").target("11").cleanDisabled(false).load();
+		to11.clean();
+		to11.migrate();
+		exec("INSERT INTO users (email, password_hash) VALUES ('v12-active@ondolith.test', 'x')");
+		exec("INSERT INTO users (email, password_hash, is_active) VALUES ('v12-inactive@ondolith.test', 'x', false)");
+		exec("INSERT INTO users (email, password_hash, email_verified_at) VALUES ('v12-kept@ondolith.test', 'x', '2026-01-02T03:04:05Z')");
+		flyway("classpath:db/migration").migrate();
+		assertThat(rows("SELECT count(*) FROM users WHERE email IN ('v12-active@ondolith.test', 'v12-inactive@ondolith.test') "
+				+ "AND email_verified_at IS NOT NULL")).containsExactly("2");
+		assertThat(rows("SELECT email_verified_at = timestamptz '2026-01-02T03:04:05Z' FROM users WHERE email = 'v12-kept@ondolith.test'"))
+			.containsExactly("t");
+
+		UUID user = UUID.fromString(rows("SELECT id FROM users WHERE email = 'v12-active@ondolith.test'").get(0));
+		String insert = "INSERT INTO email_verification_tokens (user_id, token_hash, expires_at) VALUES (?, ?, now())";
+		assertThatThrownBy(() -> exec(insert, user, new byte[31]))
+			.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23514"));
+		exec(insert, user, new byte[32]);
+		assertThatThrownBy(() -> exec(insert, user, new byte[32]))
+			.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23505"));
+		assertThat(rows("SELECT count(*) FROM email_verification_tokens")).containsExactly("1");
+		exec("DELETE FROM users WHERE id = ?", user);
+		assertThat(rows("SELECT count(*) FROM email_verification_tokens")).containsExactly("0");
+		assertThat(rows("SELECT indexname FROM pg_indexes WHERE indexname IN "
+				+ "('email_verification_tokens_user_id_idx', 'users_created_at_id_idx') ORDER BY indexname"))
+			.containsExactly("email_verification_tokens_user_id_idx", "users_created_at_id_idx");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("20");
+	}
+
+	/**
+	 * 1-E 스펙 7.1·13.2(E3-1, T25): V11 에서 인증 시각이 NULL 인 설치 관리자가 업그레이드 뒤 403 없이 로그인한다. 운영 컨텍스트가
+	 * V12 를 올린다(계획 해석 17 — 컨테이너를 먼저 띄우고 V11 까지 올린 뒤 앱을 띄운다).
+	 */
+	@Test
+	void 업그레이드_뒤_설치_관리자가_403_없이_로그인_204() throws Exception {
+		String email = "upgrade-admin@ondolith.test";
+		try (AuthFixture f = new AuthFixture()) {
+			f.pg.start();
+			Flyway.configure().dataSource(f.pg.getJdbcUrl(), f.pg.getUsername(), f.pg.getPassword())
+				.locations("classpath:db/migration").target("11").load().migrate();
+			UUID id = f.user(email, "admin");
+			f.sql("UPDATE users SET email_verified_at = NULL WHERE id = ?", id);
+			f.start(false);
+			assertThat(f.http().post("/api/auth/login", AuthFixture.loginBody(email, AuthFixture.PASSWORD)).statusCode())
+				.isEqualTo(204);
+			try (Connection c = f.db();
+					PreparedStatement s = c.prepareStatement("SELECT email_verified_at IS NOT NULL FROM users WHERE id = ?")) {
+				s.setObject(1, id);
+				try (ResultSet r = s.executeQuery()) {
+					r.next();
+					assertThat(r.getBoolean(1)).isTrue();
+				}
+			}
+		}
 	}
 
 	/** 1-D 스펙 4절: 열 형식만 CHECK 한다(열거는 코드). 기존 행은 default. */

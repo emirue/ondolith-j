@@ -433,6 +433,60 @@ describe("사용자 상세", () => {
     });
   });
 
+  describe("이메일 미확인 경고(스펙 7.6)", () => {
+    const WARNING = "이메일 주소를 확인하지 않은 계정입니다. 역할을 주기 전에 본인인지 따로 확인하세요.";
+    const SECOND = "이메일 인증이 켜져 있는 동안에는 확인을 마치기 전까지 로그인할 수 없습니다.";
+    const unverified = user({ email_verified_at: null, password_set: true });
+
+    it("경고_줄은_email_verified_at_null_이고_password_set_참일_때만", async () => {
+      renderDetail({ initial: unverified });
+      expect(await screen.findByText(WARNING)).toBeInTheDocument();
+      cleanup();
+      renderDetail({ initial: user({ email_verified_at: null, password_set: false }) });
+      await screen.findByText("target@ondolith.test");
+      expect(screen.queryByText(WARNING)).toBeNull();
+      cleanup();
+      renderDetail({ initial: user({ email_verified_at: AT, password_set: true }) });
+      await screen.findByText("target@ondolith.test");
+      expect(screen.queryByText(WARNING)).toBeNull();
+      cleanup();
+      renderDetail({ initial: user() }); // 칸이 없으면(모름) 그리지 않는다
+      await screen.findByText("target@ondolith.test");
+      expect(screen.queryByText(WARNING)).toBeNull();
+    });
+
+    it("경고_문장이_줄_역할_칸의_접근_가능한_설명에_든다", async () => {
+      renderDetail({ initial: unverified });
+      await screen.findByText(WARNING);
+      expect(screen.getByLabelText("줄 역할")).toHaveAccessibleDescription(WARNING);
+      expect(screen.getByRole("button", { name: "부여" })).toHaveAccessibleDescription(WARNING);
+    });
+
+    it("인증이_켜져_있으면_둘째_문장을_잇는다", async () => {
+      renderDetail({ initial: unverified, site: { mail_available: true, email_verification_required: true } });
+      expect(await screen.findByText(`${WARNING} ${SECOND}`)).toBeInTheDocument();
+      expect(screen.getByLabelText("줄 역할")).toHaveAccessibleDescription(`${WARNING} ${SECOND}`);
+    });
+
+    it("인증_켬이_정확히_true_가_아니면_둘째_문장은_없다", async () => {
+      renderDetail({ initial: unverified, site: { mail_available: true, email_verification_required: false } });
+      await screen.findByText(WARNING);
+      expect(screen.queryByText(SECOND, { exact: false })).toBeNull();
+    });
+
+    it("값이_있으면_확인됨_글자가_없다", async () => {
+      renderDetail({ initial: user({ email_verified_at: AT }) });
+      await screen.findByText("target@ondolith.test");
+      expect(document.body.textContent).not.toContain("확인됨");
+    });
+
+    it("password_set_거짓이면_경고_없이_아직_정하지_않음만", async () => {
+      renderDetail({ initial: user({ email_verified_at: null, password_set: false }) });
+      expect(await screen.findByText(/아직 정하지 않음/)).toBeInTheDocument();
+      expect(screen.queryByText(WARNING, { exact: false })).toBeNull();
+    });
+  });
+
   it("can_role_assign_이_false_면_부여와_빼기가_없다", async () => {
     renderDetail({ can: { "user.update": true, "role.assign": false } });
     await screen.findByRole("button", { name: "비활성화" });

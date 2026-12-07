@@ -43,7 +43,8 @@ import tools.jackson.databind.json.JsonMapper;
 class UsersApiTest {
 
 	static final String NO_MAIL = "메일 설정이 없어 계정을 만들 수 없습니다. 비밀번호를 정하는 링크를 메일로 보내야 합니다. "
-			+ "관리자 메뉴 「메일 설정」에서 먼저 설정하세요.";
+			+ "관리자 메뉴 「메일 설정」에서 먼저 설정하세요. "
+			+ "또는 「사이트 설정」에서 회원가입을 받으면서 이메일 인증을 끄면 가입으로 계정을 받을 수 있습니다.";
 
 	static final String NEW_PASSWORD = "reset-pass-7c1d-not-real";
 
@@ -712,5 +713,79 @@ class UsersApiTest {
 		assertThat(f.http().post(path, nameBody("새 이름")).statusCode()).isEqualTo(401);
 		assertThat(name(target)).isEmpty();
 		assertThat(nameLogs(admin.id(), target)).isZero();
+	}
+
+	// --- 1-E3 A-402 상세의 email_verified_at(스펙 7.6) ---
+
+	static JsonNode detailOf(TestHttp http, String email) throws Exception {
+		UUID id = f.ctx.getBean(org.springframework.jdbc.core.simple.JdbcClient.class)
+			.sql("SELECT id FROM users WHERE email = ?").param(email).query(UUID.class).single();
+		return ok(http.get("/api/admin/users/" + id));
+	}
+
+	/** 지금 갈래로 가입한다(가입 API — 인증 시각 NULL 로 INSERT). */
+	static void signup(String email) throws Exception {
+		Map<String, Object> m = new LinkedHashMap<>();
+		m.put("email", email);
+		m.put("display_name", "가입 회원");
+		m.put("password", "signup-pass-3f9a-not-real");
+		assertThat(f.http().post("/api/account/signup", json.writeValueAsString(m)).statusCode()).isEqualTo(204);
+	}
+
+	/** E3-1: 관리자 생성·설치·백필은 만든 사람이 보증한 주소라 시각이 있다(7.0). */
+	@Test
+	void 관리자가_만든_계정과_기본_고정물_계정의_상세는_email_verified_at_이_있다() throws Exception {
+		Login admin = login("admin");
+		String made = email();
+		created(admin.http(), made);
+		String fixture = email();
+		f.user(fixture);
+		for (String e : List.of(made, fixture)) {
+			assertThat(detailOf(admin.http(), e).get("email_verified_at").isString()).as(e).isTrue();
+		}
+	}
+
+	/** E3-8: 경고 조건(NULL ∧ password_set 참)의 두 부류 — 인증 끔 동안 가입·비밀번호 방식 미확인. */
+	@Test
+	void 인증_끔_가입_계정과_비밀번호_방식_미확인_계정은_상세_email_verified_at_이_null_이고_password_set_참() throws Exception {
+		Login admin = login("admin");
+		String off = email();
+		String pending = email();
+		try {
+			f.sql("INSERT INTO settings (key, value) VALUES ('auth.email_verification_required', 'false')");
+			signup(off);
+			f.sql("DELETE FROM settings WHERE key LIKE 'auth.%'");
+			f.sql("INSERT INTO settings (key, value) VALUES ('auth.signup_method', 'password')");
+			signup(pending);
+		}
+		finally {
+			f.sql("DELETE FROM settings WHERE key LIKE 'auth.%'");
+		}
+		for (String e : List.of(off, pending)) {
+			JsonNode d = detailOf(admin.http(), e);
+			assertThat(d.get("email_verified_at").isNull()).as(e).isTrue();
+			assertThat(d.get("password_set").asBoolean()).as(e).isTrue();
+		}
+		f.drainMail();
+	}
+
+	@Test
+	void 링크_방식_가입_직후_상세는_password_set_거짓이고_email_verified_at_null_링크로_정한_뒤_채워진다() throws Exception {
+		Login admin = login("admin");
+		String e = email();
+		signup(e);
+		JsonNode before = detailOf(admin.http(), e);
+		assertThat(before.get("password_set").asBoolean()).isFalse();
+		assertThat(before.get("email_verified_at").isNull()).isTrue();
+		f.drainMail();
+		String link = smtp.await(e, WAIT).firstLink();
+		TestHttp owner = f.http();
+		assertThat(owner.post("/api/account/password/token", json.writeValueAsString(Map.of("token", token(link))))
+			.statusCode()).isEqualTo(204);
+		assertThat(owner.post("/api/account/password/complete", json.writeValueAsString(Map.of("password", NEW_PASSWORD)))
+			.statusCode()).isEqualTo(204);
+		JsonNode after = detailOf(admin.http(), e);
+		assertThat(after.get("password_set").asBoolean()).isTrue();
+		assertThat(after.get("email_verified_at").isString()).isTrue();
 	}
 }

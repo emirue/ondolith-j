@@ -60,7 +60,8 @@ class OperationLogTest {
 	@Test
 	void 로그인_성공은_그_계정의_auth_login_행_하나를_남긴다() throws Exception {
 		String email = email();
-		UUID id = f.user(email);
+		// 1-E3: auth.login 은 admin.access 보유자만 남긴다(스펙 7.7, 13.3 ★)
+		UUID id = f.user(email, "operator");
 		f.loginAs(email);
 		try (Connection c = f.db();
 				PreparedStatement s = c.prepareStatement(

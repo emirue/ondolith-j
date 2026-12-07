@@ -7,7 +7,7 @@ import java.net.URI;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** 메일 문구 3·4·5번(1-E 스펙 8절). 문구 전체가 아니라 형식·첫 링크·사이트 이름·만료 숫자만 본다(5.2). */
+/** 메일 문구 1·2·3·4·5·7번(1-E 스펙 8절). 문구 전체가 아니라 형식·첫 링크·사이트 이름·만료 숫자만 본다(5.2). */
 class MailTextsTest {
 
 	interface TokenMail {
@@ -51,6 +51,37 @@ class MailTextsTest {
 	void 만료_분은_인자에서_온다() {
 		for (TokenMail m : ALL) {
 			assertThat(m.make("시험 사이트", LINK, RESET, 17).body()).contains("17분").doesNotContain("30분");
+		}
+	}
+	static final URI VERIFY = URI.create("https://site.ondolith.test/verify#" + "V".repeat(43));
+
+	static final URI LOGIN = URI.create("https://site.ondolith.test/login");
+
+	/** 1·2·7번(1-E 스펙 8절). 2번은 토큰 링크가 없다. */
+	@Test
+	void 가입_메일_셋의_제목과_주소() {
+		Text link = MailTexts.signupLink("시험 사이트", LINK, RESET, 30);
+		Text exists = MailTexts.signupExists("시험 사이트", LOGIN, RESET);
+		Text verify = MailTexts.signupVerify("시험 사이트", VERIFY, RESET, 24);
+		assertThat(link.subject()).isEqualTo("[시험 사이트] 가입을 마치려면 비밀번호를 정하세요");
+		assertThat(exists.subject()).isEqualTo("[시험 사이트] 가입 시도 알림");
+		assertThat(verify.subject()).isEqualTo("[시험 사이트] 이메일 주소를 확인하세요");
+		assertThat(link.body().lines().filter(l -> l.contains("http")).toList()).containsExactly(LINK.toString(),
+				RESET.toString());
+		assertThat(verify.body().lines().filter(l -> l.contains("http")).toList()).containsExactly(VERIFY.toString(),
+				RESET.toString());
+		assertThat(exists.body().lines().filter(l -> l.contains("http")).toList()).containsExactly(LOGIN.toString(),
+				RESET.toString());
+		assertThat(exists.body()).doesNotContain("#");
+		assertThat(link.body()).contains("30분").startsWith("시험 사이트 ");
+		assertThat(verify.body()).contains("24시간").startsWith("시험 사이트 ");
+		assertThat(MailTexts.signupVerify("시험 사이트", VERIFY, RESET, 7).body()).contains("7시간").doesNotContain("24시간");
+		for (String empty : new String[] { "", null }) {
+			for (Text t : List.of(MailTexts.signupLink(empty, LINK, RESET, 30), MailTexts.signupExists(empty, LOGIN, RESET),
+					MailTexts.signupVerify(empty, VERIFY, RESET, 24))) {
+				assertThat(t.subject()).doesNotStartWith("[").isNotBlank();
+				assertThat(t.body()).contains("이 사이트 ");
+			}
 		}
 	}
 }

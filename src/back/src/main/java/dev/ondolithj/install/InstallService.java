@@ -184,7 +184,7 @@ class InstallService {
 					"INSERT INTO settings (key, value) VALUES ('site.name', ?), ('site.type', ?) "
 							+ "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()");
 					PreparedStatement user = c.prepareStatement(
-							"INSERT INTO users (email, password_hash) VALUES (?, ?) RETURNING id");
+							"INSERT INTO users (email, password_hash, email_verified_at) VALUES (?, ?, now()) RETURNING id");
 					PreparedStatement role = c.prepareStatement(
 							"INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE key = 'admin'")) {
 				settings.setString(1, SiteName.strip(req.siteName()));

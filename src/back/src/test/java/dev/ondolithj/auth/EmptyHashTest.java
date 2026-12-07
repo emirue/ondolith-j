@@ -33,8 +33,8 @@ class EmptyHashTest {
 	private final String setHash = enc.encode(PASSWORD);
 
 	private final UserDetailsService users = email -> switch (email) {
-		case EMPTY -> LoginUser.of(UUID.randomUUID(), EMPTY, "", Instant.now(), standIn);
-		case SET -> LoginUser.of(UUID.randomUUID(), SET, setHash, Instant.now(), standIn);
+		case EMPTY -> LoginUser.of(UUID.randomUUID(), EMPTY, "", Instant.now(), true, standIn);
+		case SET -> LoginUser.of(UUID.randomUUID(), SET, setHash, Instant.now(), true, standIn);
 		default -> throw new UsernameNotFoundException("없는 계정");
 	};
 

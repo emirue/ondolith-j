@@ -151,6 +151,13 @@ describe("/password/new 화면", () => {
     expect(screen.getByRole("heading", { level: 1, name: "새 비밀번호 정하기" })).toHaveFocus();
   });
 
+  it("폼_설명에_가입_문장", async () => {
+    arrive();
+    renderNew();
+    await pw();
+    expect(screen.getByText("회원가입 메일의 링크로 왔다면 여기서 비밀번호를 정하면 가입이 끝납니다.")).toBeInTheDocument();
+  });
+
   it("확인_칸이_다르면_요청_0", async () => {
     arrive();
     const f = renderNew();

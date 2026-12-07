@@ -35,7 +35,7 @@ export function PublicShell() {
 
   return (
     <>
-      <SiteHeader name={name} layout={theme?.layout?.header} menu={<SiteMenu layout={theme?.layout?.menu} />} user={<UserMenu />} />
+      <SiteHeader name={name} layout={theme?.layout?.header} menu={<SiteMenu layout={theme?.layout?.menu} />} user={<UserMenu signup={site.data?.signup_open === true} />} />
       <Outlet />
       <SiteFooter name={name} layout={theme?.layout?.header} />
     </>

@@ -21,7 +21,7 @@ type MailView = components["schemas"]["MailView"];
 const TLS_LABELS: Record<string, string> = { starttls: "STARTTLS(권장)", tls: "TLS", none: "암호화 안 함" };
 const STATE_TEXT: Record<string, string> = {
   configured: "설정됨",
-  missing: "설정되지 않음 — 비밀번호 찾기 메일이 나가지 않습니다",
+  missing: "설정되지 않음 — 회원가입·비밀번호 찾기 메일이 나가지 않습니다",
   unreadable: "저장된 비밀번호를 열 수 없습니다. 다시 입력하세요",
 };
 const CATEGORY_TEXT: Record<string, string> = {

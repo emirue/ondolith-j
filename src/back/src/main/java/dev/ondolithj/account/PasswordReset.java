@@ -52,6 +52,8 @@ public class PasswordReset {
 
 	private static final String FIND = "SELECT id, email FROM users WHERE email = ? AND is_active FOR SHARE";
 
+	private static final String FIND_SIGNUP = "SELECT id, email FROM users WHERE id = ? AND is_active AND password_hash = '' FOR SHARE";
+
 	// R6 를 쓰기 문장에서 다시 본다 — 처리기의 판정 뒤 대상이 보유자가 되는 틈(6.8). 기준 시각은 앞으로만
 	private static final String FORCE = "UPDATE users u SET password_hash = '', "
 			+ "sessions_valid_from = GREATEST(now(), u.sessions_valid_from + interval '1 microsecond'), updated_at = now() "
@@ -153,6 +155,15 @@ public class PasswordReset {
 	}
 
 	/**
+	 * 가입 링크 일감의 발송 스레드(6.3, N-24): 활성이고 비밀번호가 빈 계정이면 발급한다. 그 사이 P-104 로 비밀번호를 정했거나
+	 * 비활성이면 빈 값. 사용자 행을 FOR SHARE 로 읽는 이유는 {@link #issueFor} 와 같다(1-E3 계획 해석 7).
+	 */
+	public Optional<Issued> issueForSignup(UUID userId) {
+		return tx.execute(s -> jdbc.sql(FIND_SIGNUP).param(userId).query(Account.class).optional()
+			.map(a -> new Issued(a.id(), a.email(), issue(a.id()))));
+	}
+
+	/**
 	 * A-402 링크 방식 생성(6.2.4 생성 행): 빈 해시 사용자 INSERT 와 토큰 발급을 한 트랜잭션에서 한다. 이메일 중복은
 	 * {@code DuplicateKeyException} 이 그대로 나간다(먼저 세지 않는다 — UNIQUE 가 막는다).
 	 */
@@ -211,8 +222,8 @@ public class PasswordReset {
 	}
 
 	/**
-	 * 1-E2 의 편지는 모두 여기서 만든다 — 만료 숫자가 {@link #MINUTES} 한 곳에서 온다(5.2). {@code to} 는 부르는 쪽이 넘기는
-	 * 저장된 주소다(1-E2 계획 해석 5).
+	 * 재설정 표의 편지(3·4·5번과 가입 링크 1번)는 모두 여기서 만든다 — 만료 숫자가 {@link #MINUTES} 한 곳에서 온다(5.2).
+	 * {@code to} 는 부르는 쪽이 넘기는 저장된 주소다(1-E2 계획 해석 5). 가입 확인·가입 시도 알림은 이 표의 편지가 아니다.
 	 */
 	public MailQueue.Letter letter(MailQueue.Kind kind, UUID userId, String to, String token, String siteName) {
 		URI link = links.link("/password/new", token);
@@ -221,6 +232,8 @@ public class PasswordReset {
 			case PASSWORD_RESET -> MailTexts.passwordReset(siteName, link, resetPage, MINUTES);
 			case PASSWORD_RESET_FORCED -> MailTexts.passwordResetForced(siteName, link, resetPage, MINUTES);
 			case ACCOUNT_CREATED -> MailTexts.accountCreated(siteName, link, resetPage, MINUTES);
+			case SIGNUP_LINK -> MailTexts.signupLink(siteName, link, resetPage, MINUTES);
+			case SIGNUP_EXISTS, SIGNUP_VERIFY -> throw new IllegalArgumentException("재설정 표의 편지가 아니다: " + kind.key());
 		};
 		return new MailQueue.Letter(userId, to, t.subject(), t.body());
 	}

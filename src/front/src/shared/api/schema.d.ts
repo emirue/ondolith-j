@@ -52,6 +52,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/signup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["signup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["verify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin": {
         parameters: {
             query?: never;
@@ -997,11 +1029,23 @@ export interface components {
             roles?: components["schemas"]["RoleView"][];
         };
         SettingsRequest: {
+            email_verification_required?: boolean;
             name?: string;
+            signup_closed?: boolean;
+            signup_method?: string;
+        };
+        SignupInput: {
+            display_name?: string;
+            email?: string;
+            password?: string;
         };
         Site: {
+            email_verification_required?: boolean;
             mail_available?: boolean;
             name?: string;
+            signup_closed?: boolean;
+            signup_method?: string;
+            signup_open?: boolean;
             theme?: components["schemas"]["SiteTheme"];
             type?: string;
         };
@@ -1058,6 +1102,8 @@ export interface components {
             created_at?: string;
             display_name?: string;
             email?: string;
+            /** Format: date-time */
+            email_verified_at?: string | null;
             /** Format: uuid */
             id?: string;
             is_active?: boolean;
@@ -1084,6 +1130,10 @@ export interface components {
             page?: number;
             /** Format: int32 */
             page_size?: number;
+        };
+        VerifyInput: {
+            password?: string;
+            token?: string;
         };
     };
     responses: never;
@@ -1243,6 +1293,122 @@ export interface operations {
             };
             /** @description CSRF 토큰 없음 */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    signup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignupInput"];
+            };
+        };
+        responses: {
+            /** @description 받았음(갈래마다 새 주소·중복이 같다) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 가입 불가(닫힘·메일 없음)·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.email·errors.display_name·errors.password(비밀번호·끔 갈래) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 요청이 너무 많음(IP 시간당). Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    verify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyInput"];
+            };
+        };
+        responses: {
+            /** @description 확인됨. 세션을 만들지 않는다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 링크가 유효하지 않거나 만료됨(형식·불일치·만료·사용됨·비활성, 한 문구)·본문이 JSON 이 아님 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 비밀번호가 맞지 않음. errors.password(토큰은 그대로) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 시도가 너무 많음(로그인과 같은 버킷). Retry-After */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2669,7 +2835,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 본문이 JSON 이 아님 */
+            /** @description 본문이 JSON 이 아님·참거짓 칸이 참거짓이 아님 */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2687,7 +2853,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description settings.update 권한 없음·CSRF 토큰 없음 */
+            /** @description settings.update 권한 없음·CSRF 토큰 없음·이메일 인증을 끄는데 재인증 필요(type urn:ondolithj:problem:reauth-required) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2696,7 +2862,16 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.name */
+            /** @description 이메일 인증을 켜는데 요청자 본인의 이메일 확인이 끝나지 않음 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.name·errors.signup_method */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3255,7 +3430,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 사용자와 가진 역할, 줄 수 있는 역할, 비밀번호를 정했는지(password_set), 요청자가 강제 재설정할 수 있는지(can_reset_password) */
+            /** @description 사용자와 가진 역할, 줄 수 있는 역할, 인증 시각(email_verified_at, 없으면 null), 비밀번호를 정했는지(password_set), 요청자가 강제 재설정할 수 있는지(can_reset_password) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3760,7 +3935,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description CSRF 토큰 없음 */
+            /** @description CSRF 토큰 없음·이메일 확인 전(type urn:ondolithj:problem:email-unverified, 비밀번호가 맞을 때만) */
             403: {
                 headers: {
                     [name: string]: unknown;

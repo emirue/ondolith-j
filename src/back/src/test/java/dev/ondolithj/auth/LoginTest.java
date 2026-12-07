@@ -5,15 +5,21 @@ import static dev.ondolithj.auth.AuthFixture.loginBody;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
+import dev.ondolithj.mail.FakeSmtp;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.ResultSet;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,6 +27,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.session.Session;
 import org.springframework.session.SessionRepository;
 
@@ -30,7 +39,21 @@ class LoginTest {
 
 	static final String ADMIN = "admin@ondolith.test";
 
+	static final String UNVERIFIED = "이메일 확인이 끝나지 않았습니다. 받은 메일의 링크를 열고 비밀번호를 넣어 확인하세요. "
+			+ "확인 메일은 로그인을 시도할 때 다시 보냅니다(한 시간에 세 번까지). 메일이 오지 않으면 비밀번호 찾기를 쓰거나 사이트 관리자에게 문의하세요.";
+
+	static final Duration WAIT = Duration.ofSeconds(10);
+
+	static final AtomicInteger SEQ = new AtomicInteger();
+
 	static AuthFixture f;
+
+	static FakeSmtp smtp;
+
+	interface Scenario {
+
+		void run() throws Exception;
+	}
 
 	@BeforeAll
 	static void start() throws Exception {
@@ -38,11 +61,18 @@ class LoginTest {
 		f.user(ADMIN, "admin");
 		f.user("inactive@ondolith.test", "admin");
 		f.sql("UPDATE users SET is_active = false WHERE email = 'inactive@ondolith.test'");
+		smtp = FakeSmtp.start(new FakeSmtp.Script());
+		f.mail(smtp.port());
 	}
 
 	@AfterAll
-	static void stop() {
-		f.close();
+	static void stop() throws InterruptedException {
+		try {
+			smtp.close();
+		}
+		finally {
+			f.close();
+		}
 	}
 
 	@BeforeEach
@@ -52,6 +82,56 @@ class LoginTest {
 
 	static HttpResponse<String> login(TestHttp http, String email, String password) throws Exception {
 		return http.post("/api/auth/login", loginBody(email, password));
+	}
+
+	static String email() {
+		return "login" + SEQ.incrementAndGet() + "@ondolith.test";
+	}
+
+	/** 인증 시각이 NULL 인 계정(1-E3 — 고정물 기본은 인증됨). */
+	static UUID unverified(String email, String... roles) throws Exception {
+		UUID id = f.user(email, roles);
+		f.sql("UPDATE users SET email_verified_at = NULL WHERE id = ?", id);
+		return id;
+	}
+
+	static long logins(UUID id) throws Exception {
+		try (Connection c = f.db();
+				java.sql.PreparedStatement s = c.prepareStatement(
+						"SELECT count(*) FROM operation_logs WHERE action = 'auth.login' AND actor_user_id = ?")) {
+			s.setObject(1, id);
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				return r.getLong(1);
+			}
+		}
+	}
+
+	static long rcpts(String to) {
+		return smtp.commands().stream()
+			.filter(c -> c.toUpperCase(Locale.ROOT).startsWith("RCPT") && c.contains("<" + to + ">")).count();
+	}
+
+	static void unverified403(HttpResponse<String> r) {
+		assertThat(r.statusCode()).as("%s", r.body()).isEqualTo(403);
+		assertThat(ReauthApiTest.JSON.readTree(r.body()).get("type").asString())
+			.isEqualTo("urn:ondolithj:problem:email-unverified");
+		assertThat(ReauthApiTest.JSON.readTree(r.body()).get("detail").asString()).isEqualTo(UNVERIFIED);
+		assertThat(r.headers().allValues("Set-Cookie")).noneMatch(v -> v.startsWith("SESSION="));
+	}
+
+	/** 시간 창(한 시간)이 바뀐 실패만 한 번 다시 돈다(MailApiTest.withinOneHour 꼴). 시나리오가 계정을 스스로 새로 만든다. */
+	static void withinOneHour(Scenario s) throws Exception {
+		long window = System.currentTimeMillis() / 3_600_000;
+		try {
+			s.run();
+		}
+		catch (AssertionError | Exception e) {
+			if (System.currentTimeMillis() / 3_600_000 == window) {
+				throw e;
+			}
+			s.run();
+		}
 	}
 
 	@Test
@@ -222,5 +302,117 @@ class LoginTest {
 		login(f.http(), ADMIN, PASSWORD);
 		login(f.http(), ADMIN, "wrong-pass-0000");
 		assertThat(out.getAll()).doesNotContain(ADMIN).doesNotContain(PASSWORD).doesNotContain("wrong-pass-0000");
+	}
+
+	// --- 1-E3 로그인 미인증 403(스펙 7.3)·로그인 기록 범위(7.7) ---
+
+	/** E3-6: 대조가 맞은 뒤에만 403 이다. 세션 전략·saveContext·재인증 창·auth.login 이 없다. */
+	@Test
+	void 미확인_계정이_맞는_비밀번호로_로그인하면_403_email_unverified_세션_행_세션_쿠키_auth_login_없음() throws Exception {
+		String e = email();
+		UUID id = unverified(e, "admin");
+		unverified403(login(f.http(), e, PASSWORD));
+		assertThat(f.sessions()).isZero();
+		assertThat(logins(id)).isZero();
+		f.drainMail();
+	}
+
+	@Test
+	void 미확인_계정에_틀린_비밀번호면_401_이고_403_이_아니다() throws Exception {
+		String e = email();
+		unverified(e);
+		HttpResponse<String> r = login(f.http(), e, "wrong-pass-0000");
+		assertThat(r.statusCode()).isEqualTo(401);
+		assertThat(r.body()).isEqualTo(login(f.http(), "nobody@ondolith.test", PASSWORD).body());
+	}
+
+	/** E3-4: 링크 방식 미완료(빈 해시)는 T3 가 대조에서 401 을 낸다 — 403 에 닿지 않는다. */
+	@Test
+	void 빈_해시_미확인_계정은_어떤_비밀번호로도_401_이고_403_이_아니다() throws Exception {
+		String e = email();
+		UUID id = unverified(e);
+		f.sql("UPDATE users SET password_hash = '' WHERE id = ?", id);
+		for (String pw : List.of("", "userNotFoundPassword", "any-ten-chars-1", PASSWORD)) {
+			assertThat(login(f.http(), e, pw).statusCode()).as(pw).isEqualTo(401);
+		}
+	}
+
+	/** E3-6: 계정 시간당 3 — 넷째는 장벽 뒤에도 메일이 없다. 네 응답은 같다(보냈다고 단정하지 않는다). */
+	@Test
+	void 로그인_403_은_확인_메일_일감을_넣고_넷째는_넣지_않는다_응답은_같다() throws Exception {
+		withinOneHour(() -> {
+			String e = email();
+			unverified(e);
+			List<HttpResponse<String>> rs = new ArrayList<>();
+			for (int i = 0; i < 4; i++) {
+				rs.add(login(f.http(), e, PASSWORD));
+				f.drainMail();
+				if (i < 3) {
+					assertThat(smtp.await(e, WAIT).firstLink())
+						.matches("^http://site\\.ondolith\\.test/verify#[A-Za-z0-9_-]{43}$");
+				}
+			}
+			assertThat(rcpts(e)).isEqualTo(3);
+			for (HttpResponse<String> r : rs) {
+				unverified403(r);
+				assertThat(r.body()).isEqualTo(rs.get(0).body());
+			}
+		});
+	}
+
+	/** E3-6·계획 R-2: 메일이 없어도 403 이다 — 메일 상태로 C-1 이 다시 열리지 않는다. */
+	@Test
+	void 메일이_없어도_403_응답이_같다() throws Exception {
+		String a = email();
+		unverified(a);
+		HttpResponse<String> withMail = login(f.http(), a, PASSWORD);
+		f.drainMail();
+		String b = email();
+		unverified(b);
+		f.sql("DELETE FROM settings WHERE key LIKE 'mail.%'");
+		try {
+			HttpResponse<String> without = login(f.http(), b, PASSWORD);
+			unverified403(without);
+			assertThat(without.body()).isEqualTo(withMail.body());
+		}
+		finally {
+			f.mail(smtp.port());
+		}
+	}
+
+	@Test
+	void 인증이_꺼져_있으면_미확인_계정도_로그인_204() throws Exception {
+		String e = email();
+		unverified(e);
+		f.sql("INSERT INTO settings (key, value) VALUES ('auth.email_verification_required', 'false')");
+		try {
+			assertThat(login(f.http(), e, PASSWORD).statusCode()).isEqualTo(204);
+		}
+		finally {
+			f.sql("DELETE FROM settings WHERE key LIKE 'auth.%'");
+		}
+	}
+
+	/** 7.3: 403 은 공유 관리자 밖이다 — 확인 API·재인증·P-109 가 같은 관리자로 대조한다. */
+	@Test
+	void 공유_인증_관리자는_미확인_계정의_맞는_비밀번호를_통과시킨다() throws Exception {
+		String e = email();
+		unverified(e);
+		Authentication a = f.ctx.getBean(AuthenticationManager.class)
+			.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(e, PASSWORD));
+		assertThat(a.isAuthenticated()).isTrue();
+		assertThat(((LoginUser) a.getPrincipal()).verified()).isFalse();
+	}
+
+	/** E3-9(EQ25): 로그인 시점 권한에 admin.access 가 있는 계정만 남긴다. admin 은 superuser 라 역할 권한 행이 없다. */
+	@Test
+	void 회원_로그인은_auth_login_을_남기지_않고_admin_access_보유자는_남긴다_superuser_포함() throws Exception {
+		Map<String, Long> expected = Map.of("", 0L, "operator", 1L, "admin", 1L);
+		for (Map.Entry<String, Long> x : expected.entrySet()) {
+			String e = email();
+			UUID id = x.getKey().isEmpty() ? f.user(e) : f.user(e, x.getKey());
+			f.loginAs(e);
+			assertThat(logins(id)).as(x.getKey()).isEqualTo(x.getValue());
+		}
 	}
 }

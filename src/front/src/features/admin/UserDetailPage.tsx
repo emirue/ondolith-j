@@ -24,6 +24,9 @@ type Done = (gone: boolean) => void;
 const nameFormSchema = z.object({ display_name: nameSchema(DISPLAY_NAME_MAX) });
 type NameValues = z.infer<typeof nameFormSchema>;
 
+const UNVERIFIED = "이메일 주소를 확인하지 않은 계정입니다. 역할을 주기 전에 본인인지 따로 확인하세요.";
+const UNVERIFIED_LOGIN = "이메일 인증이 켜져 있는 동안에는 확인을 마치기 전까지 로그인할 수 없습니다.";
+
 /**
  * /admin/users/:id — 사용자 상세(A-402)와 역할 부여·빼기(A-405). 생성 알림이 이 주소에서 보이므로 다른 주소로 옮기지 않는다.
  * 단추마다 부품과 useSave 를 따로 둔다(ConfirmButton 하나에 useSave 하나). /api/me 가 실패하면 단추만 숨긴다(사용자 목록과 같다).
@@ -58,6 +61,8 @@ export function UserDetailPage() {
   };
 
   const u = user.data;
+  // 이메일 인증 시각이 없는 계정(비밀번호가 있는 것만 — 링크 방식 미완료는 비밀번호 줄이 말한다). 역할 부여 칸의 설명에도 잇는다
+  const warned = u?.email_verified_at === null && u.password_set === true;
   const assign = can?.["role.assign"] === true;
   const held = new Set(u?.roles?.map((r) => r.id));
   const assignable = new Set(u?.assignable_roles?.map((r) => r.id));
@@ -68,6 +73,7 @@ export function UserDetailPage() {
       {user.isError && <LoadFailure error={user.error} failed="사용자를 불러오지 못했습니다" />}
       {u && (
         <>
+          {warned && <UnverifiedWarning />}
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt>이메일</dt>
             <dd>{u.email}</dd>
@@ -99,11 +105,17 @@ export function UserDetailPage() {
               </li>
             ))}
           </ul>
-          {assign && options.length > 0 && <GrantRole id={id} options={options} done={done} />}
+          {assign && options.length > 0 && <GrantRole id={id} options={options} done={done} warned={warned} />}
         </>
       )}
     </>
   );
+}
+
+/** 인증이 켜져 있으면(확인 전 계정은 로그인하지 못한다) 한 문장을 잇는다 — /api/site 를 경고가 있을 때만 읽는다(스펙 7.6). */
+function UnverifiedWarning() {
+  const verifyOn = useSite().data?.email_verification_required === true;
+  return <p id="unverified" className="mb-2 text-sm">{UNVERIFIED}{verifyOn && ` ${UNVERIFIED_LOGIN}`}</p>;
 }
 
 /** A-402 표시 이름 수정. 확인·재인증 없음. 알림은 초점을 옮기지 않는다(관리 화면). 처음 값이 온 뒤 그리므로 defaultValues 가 현재 값이다. */
@@ -191,7 +203,7 @@ function RevokeRole({ id, role, done }: { id: string; role: RoleRef; done: Done 
   return <ConfirmButton label="빼기" title="역할을 뺄까요?" description={`이 사용자에게서 ${role.name} 역할을 뺍니다`} destructive save={save} values={{ role_id: role.id }} />;
 }
 
-function GrantRole({ id, options, done }: { id: string; options: RoleRef[]; done: Done }) {
+function GrantRole({ id, options, done, warned }: { id: string; options: RoleRef[]; done: Done; warned: boolean }) {
   const field = useId();
   const select = useRef<HTMLSelectElement>(null);
   const [picked, setPicked] = useState<string>();
@@ -204,6 +216,7 @@ function GrantRole({ id, options, done }: { id: string; options: RoleRef[]; done
     focus: () => select.current?.focus(),
   });
   const error = save.fieldErrors.role_id;
+  const described = [error && `${field}-error`, warned && "unverified"].filter(Boolean).join(" ") || undefined;
   return (
     <div className="mt-4 flex items-end gap-2">
       <div className="space-y-1">
@@ -215,13 +228,13 @@ function GrantRole({ id, options, done }: { id: string; options: RoleRef[]; done
           onChange={(e) => setPicked(e.target.value)}
           className="h-9 rounded-md border px-2"
           aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${field}-error` : undefined}
+          aria-describedby={described}
         >
           {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
         </select>
         {error && <p id={`${field}-error`} className="text-sm text-destructive">{error}</p>}
       </div>
-      <ConfirmButton label="부여" title="역할을 부여할까요?" save={save} values={{ role_id: value }} describedBy={error ? `${field}-error` : undefined} />
+      <ConfirmButton label="부여" title="역할을 부여할까요?" save={save} values={{ role_id: value }} describedBy={described} />
     </div>
   );
 }

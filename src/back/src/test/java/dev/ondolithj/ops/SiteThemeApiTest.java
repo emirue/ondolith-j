@@ -113,7 +113,8 @@ class SiteThemeApiTest {
 		HttpResponse<String> r = get(f.http());
 		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
 		JsonNode site = json.readTree(r.body());
-		assertThat(names(site)).containsExactly("name", "type", "theme", "mail_available");
+		assertThat(names(site)).containsExactly("name", "type", "theme", "mail_available", "signup_open",
+				"email_verification_required", "signup_method", "signup_closed");
 		assertThat(site.get("theme")).isEqualTo(json.readTree(DEFAULT_THEME));
 		// 키 순서가 고정이고 colors 는 빠지지 않고 null 로 나간다
 		assertThat(names(site.get("theme"))).containsExactly("key", "base", "colors", "font", "density", "radius", "layout");
@@ -308,6 +309,66 @@ class SiteThemeApiTest {
 		}
 		finally {
 			f.sql("DELETE FROM settings WHERE key LIKE 'mail.%'");
+		}
+	}
+	static JsonNode site() throws Exception {
+		HttpResponse<String> r = get(f.http());
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+		return json.readTree(r.body());
+	}
+
+	static void auth(String key, String value) throws SQLException {
+		f.sql("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", key,
+				value);
+	}
+
+	/** 「가입 가능」(1-E 스펙 3.4) = 닫히지 않음 ∧ (인증 끔 ∨ 메일 설정 있음). */
+	@Test
+	void signup_open_은_닫히지_않았고_인증_끔_또는_메일_있음() throws Exception {
+		try {
+			f.sql("DELETE FROM settings WHERE key LIKE 'mail.%' OR key LIKE 'auth.%'");
+			assertThat(site().get("signup_open").asBoolean()).as("켬·메일 없음").isFalse();
+			f.mail(2525);
+			assertThat(site().get("signup_open").asBoolean()).as("켬·메일 있음").isTrue();
+			auth("auth.signup_closed", "true");
+			JsonNode closed = site();
+			assertThat(closed.get("signup_open").asBoolean()).as("닫힘·메일 있음").isFalse();
+			assertThat(closed.get("signup_closed").asBoolean()).isTrue();
+			auth("auth.signup_closed", "false");
+			f.sql("DELETE FROM settings WHERE key LIKE 'mail.%'");
+			auth("auth.email_verification_required", "false");
+			JsonNode off = site();
+			assertThat(off.get("signup_open").asBoolean()).as("끔·메일 없음").isTrue();
+			assertThat(off.get("email_verification_required").asBoolean()).isFalse();
+			auth("auth.signup_closed", "yes");
+			assertThat(site().get("signup_open").asBoolean()).as("모르는 닫힘 값·끔").isFalse();
+		}
+		finally {
+			f.sql("DELETE FROM settings WHERE key LIKE 'mail.%' OR key LIKE 'auth.%'");
+		}
+	}
+
+	/** 3.1 규칙의 원래 값(7.6): 행이 없으면 켬·link·받음, 모르는 값은 켬·link. */
+	@Test
+	void 가입_칸은_키가_없으면_켬_link_닫히지_않음() throws Exception {
+		try {
+			f.sql("DELETE FROM settings WHERE key LIKE 'auth.%'");
+			JsonNode none = site();
+			assertThat(none.get("email_verification_required").isBoolean()).isTrue();
+			assertThat(none.get("email_verification_required").asBoolean()).isTrue();
+			assertThat(none.get("signup_method").asString()).isEqualTo("link");
+			assertThat(none.get("signup_closed").isBoolean()).isTrue();
+			assertThat(none.get("signup_closed").asBoolean()).isFalse();
+			auth("auth.email_verification_required", "FALSE");
+			auth("auth.signup_method", "PASSWORD");
+			JsonNode odd = site();
+			assertThat(odd.get("email_verification_required").asBoolean()).isTrue();
+			assertThat(odd.get("signup_method").asString()).isEqualTo("link");
+			auth("auth.signup_method", "password");
+			assertThat(site().get("signup_method").asString()).isEqualTo("password");
+		}
+		finally {
+			f.sql("DELETE FROM settings WHERE key LIKE 'auth.%'");
 		}
 	}
 }

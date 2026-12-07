@@ -51,6 +51,21 @@ describe("PublicShell", () => {
     }
   });
 
+  it("공개_머리글의_회원가입_링크는_signup_open_이_true_일_때만", async () => {
+    for (const [site, shows] of [[{ name: "내 사이트", signup_open: true }, true], [{ name: "내 사이트", signup_open: false }, false], [{ name: "내 사이트" }, false]] as const) {
+      mockApi((req) => (new URL(req.url).pathname === "/api/site" ? json(200, site) : ok(req)));
+      const { unmount } = renderShell("/login");
+      const header = await screen.findByRole("banner");
+      expect(await within(header).findByRole("link", { name: "로그인" })).toHaveAttribute("href", "/login");
+      if (shows) expect(await within(header).findByRole("link", { name: "회원가입" })).toHaveAttribute("href", "/signup");
+      else {
+        await act(() => new Promise((r) => setTimeout(r, 30)));
+        expect(within(header).queryByRole("link", { name: "회원가입" })).toBeNull();
+      }
+      unmount();
+    }
+  });
+
   it("로그인했으면_머리글에_내_정보_링크와_로그아웃", async () => {
     mockApi((req) =>
       new URL(req.url).pathname === "/api/me" ? json(200, { user: { email: "u@ondolith.test", display_name: "이름" }, can: {} }) : ok(req),
