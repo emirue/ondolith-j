@@ -2858,3 +2858,24 @@ Task 2 가 `CreateUser` 의 `@Valid` 를 빼고 처리기 안에서 판정하면
 **남은 확인(그대로)**: U-E2(100 — 1-E4 가 이미 적용)·U-E4·S-3a·S-3b·S-3c 는 「Phase 1-E1 구현 결과」의 재게시 표와 같다.
 
 **다음 PR 의 시작 조건**: 1-E3 은 이 PR 의 머지 뒤 시작한다. S-3a·S-3b·S-3c·U-E4 는 임시 기본값으로 간다. **D86 1.12 는 Phase 4 배포 전 필수로 남는다.**
+
+### 1-E2 최종 검토 (2026-12-07, 독립 검토자 fable)
+
+범위는 `git diff daa5447..e737492`. **Critical 0, Important 0, Minor 5**(수정 패스 없음). 검토자는 `MailQueueTest`·`PasswordResetTest`·`PasswordResetApiTest`·`PasswordResetLimitTest`·`ResetPasswordApiTest`·`ReauthTargetsTest`·`EmptyHashTest` 66개를 돌려 통과를 확인했다. 백엔드 전체·프런트·E2E 는 이 검토에서 다시 돌리지 않았다(작성 쪽 숫자는 위 시험 표).
+
+확인한 것:
+- Review Focus 다섯 모두 시험이 그 일을 단언한다. Boot 4.1.2 의 `applicationTaskExecutor` 조건이 `@ConditionalOnMissingBean(Executor.class)` 임을 `javap` 로 확인했다(변이 시험은 아님).
+- 고쳐서 진행한 `OpenApiFileTest` 단언 둘은 완화가 아니다. `CreateUser` 칸 단언은 `password` 만 빠졌고, 403 설명 단언은 `contains` 에서 `isEqualTo` 로 더 엄격해졌다. 삭제된 그 밖의 단언은 모두 없어진 기능의 것이고 대체 시험이 있다.
+- 토큰 원문·원자 소모·만료(DB 시계)·형제 토큰·비활성·R6·자기 계정·CSRF·쿠키 속성·재인증·주소 주입·링크 기준 주소를 코드로 보았고 문제를 찾지 못했다.
+
+Minor(고치지 않음, 사용자 확인 전):
+
+| # | 내용 | 효과 | 처리 |
+|---|---|---|---|
+| 1 | SMTP 가 죽어 있으면 익명 P-104 의 최종 실패도 `mail.failed` 행을 남긴다(`MailQueue.java` 최종 실패 기록). 스펙 6.3 표와는 맞고 20절 T24 「익명 요청은 작업 로그에 없다」와 어긋난다 | IP 당 시간 3행까지 | 스펙 두 곳의 어긋남으로 기록. 사용자 확인 뒤 한쪽을 고친다 |
+| 2 | 발송 스레드가 하나라 앞 일감이 뒤 일감의 도착을 늦춘다 — 피해자 주소 P-104 직후 자기 주소 P-104 의 메일 도착 지연으로 계정 유무를 추정할 여지(추정, 실측 안 함) | 메일 전달 지연 잡음과 IP 당 시간 3회 한도 때문에 실효 낮음 | 스펙 21절로 옮길 위험(앞 표의 「계정 유무 추정 여지」와 같은 항목) |
+| 3 | `MailQueue` 가 `RuntimeException` 만 잡아 `Error` 를 던지는 일감은 기본 처리기가 스택을 stderr 로 찍는다 | 주소가 섞이려면 `Error` 메시지에 주소가 있어야 함(추정) | 기록만 |
+| 4 | IPv6 /64 보유자의 IP 한도 우회, 키 10,000 을 채우면 시험 발송까지 한 시간 닫힘, 수신 주소 단위 한도 없음 | 스펙 3.5·T10·T11·M-4 가 이미 적은 한계 | Phase 4 배포 전 필수(D86 1.12 와 함께) |
+| 5 | 사이트 이름이 메일 본문 첫 줄에 그대로 들어가 `settings.update` 권한자가 이름을 URL 꼴로 바꾸면 「토큰 링크가 본문의 첫 주소」가 깨진다(추정, 재현 안 함) | 신뢰하는 관리자 입력 | 기록만 |
+
+검토자가 확인하지 못한 것: 현재 백엔드 전체·프런트·E2E 통과 여부(작성 쪽 숫자를 그대로 쓴다), Minor 2 의 실측, ledger 가 처음부터 Green 이라 적은 E2E 4개의 변이 검증.
