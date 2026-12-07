@@ -2894,3 +2894,8 @@ Minor(고치지 않음, 사용자 확인 전):
 | `RateLimiterTest:104`, `OpenApiFileTest` 경로 목록, `AuthFixture.startWith` | `RateLimitProperties` 인자 하나(`signupIpPerHour`), 경로 `/api/account/signup`, `startWith` 를 `public` 으로(기본 한도 고정물 `SignupLimitTest`) | 계획 Task 4 Files·해석 5 — 단언 변경이 아니다 |
 | `OperationLogTest` 「로그인_성공은_그_계정의_auth_login_행_하나를_남긴다」 | 계정에 `operator` 역할을 준다(단언 그대로) | 13.3 ★ — 7.7(EQ25) 회원 로그인은 `auth.login` 을 남기지 않는다(계획 해석 19) |
 | `RateLimiterTest:104`, `EmptyHashTest` | `RateLimitProperties` 인자 하나 더(`verifyResendPerHour`), `LoginUser.of` 인자 하나 더(`verified`) | 계획 Task 5 Files — 단언 변경이 아니다 |
+| `OpenApiFileTest` A-201 응답 코드 목록 | `409` 를 더함 | 7.6 — 인증을 켜는데 요청자 본인이 미확인이면 409(N-30). API 모양 갱신 |
+
+### Ruling 후보(사용자 확인 전)
+
+- **R-6 — A-201 참·거짓 칸의 느슨한 값**(계획 해석 14·독립 검토 R-6). 스펙 7.6 은 `email_verification_required`·`signup_closed` 가 참·거짓이 아니면 400 이라 적었다. 실제(Jackson 3, Spring Boot 4.1.2 기본 설정)는 `"maybe"`·객체는 400 이지만 문자열 `"true"`·숫자 `1` 은 변환되어 204 이고 저장값은 `true` 다(`SettingsApiTest` 「참거짓_칸에_참거짓이_아닌_값이면_400_이고_값이_그대로」가 출력으로 확인, 2026-12-07). 스펙보다 약하다. 보안 영향은 없다 — 변환된 값도 저장된 값과 견줘 끄는 쪽이면 재인증을 거치고, 저장값은 늘 `true`/`false` 다. 그대로 둘지(지금), 레코드 칸에 엄격 변환을 걸지 사용자 확인이 필요하다.

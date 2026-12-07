@@ -100,7 +100,7 @@ class OpenApiFileTest {
 			.containsExactlyInAnyOrder("204", "400", "403", "422");
 		// A-201(1-B1 스펙 5절)
 		JsonNode settings = written.at("/paths/~1api~1admin~1settings/post/responses");
-		assertThat(fieldNames(settings)).containsExactlyInAnyOrder("204", "400", "401", "403", "422", "429");
+		assertThat(fieldNames(settings)).containsExactlyInAnyOrder("204", "400", "401", "403", "409", "422", "429");
 		assertThat(settings.at("/204/content").isMissingNode()).isTrue();
 		for (String code : java.util.List.of("401", "403", "422")) {
 			assertThat(settings.at("/" + code + "/content/application~1problem+json/schema/$ref").asString())

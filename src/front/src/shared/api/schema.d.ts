@@ -1029,7 +1029,10 @@ export interface components {
             roles?: components["schemas"]["RoleView"][];
         };
         SettingsRequest: {
+            email_verification_required?: boolean;
             name?: string;
+            signup_closed?: boolean;
+            signup_method?: string;
         };
         SignupInput: {
             display_name?: string;
@@ -2830,7 +2833,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 본문이 JSON 이 아님 */
+            /** @description 본문이 JSON 이 아님·참거짓 칸이 참거짓이 아님 */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2848,7 +2851,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description settings.update 권한 없음·CSRF 토큰 없음 */
+            /** @description settings.update 권한 없음·CSRF 토큰 없음·이메일 인증을 끄는데 재인증 필요(type urn:ondolithj:problem:reauth-required) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2857,7 +2860,16 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.name */
+            /** @description 이메일 인증을 켜는데 요청자 본인의 이메일 확인이 끝나지 않음 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.name·errors.signup_method */
             422: {
                 headers: {
                     [name: string]: unknown;

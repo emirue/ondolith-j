@@ -3,25 +3,35 @@ package dev.ondolithj.admin;
 import dev.ondolithj.auth.Actor;
 import dev.ondolithj.auth.AdminPermission;
 import dev.ondolithj.auth.Permission;
+import dev.ondolithj.auth.Reauth;
+import dev.ondolithj.shared.AuthSettings;
 import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.OperationLog;
+import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.SiteName;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * A-201 사이트 설정 저장(1-B1 스펙 5절). 기록기를 부르므로 @Transactional 을 달지 않는다 — 기록 실패가 저장을 되돌리지 않게.
+ * A-201 사이트 설정 저장(1-B1 스펙 5절, 1-E 스펙 7.6·7.8). 기록기를 부르므로 @Transactional 을 달지 않는다 — 쓰기만
+ * TransactionTemplate 으로 감싸고 기록은 커밋 뒤에 한다(기록 실패가 저장을 되돌리지 않게).
  * ponytail: A-201 이 공개 칸(site.name)만 가져 조회 API 를 따로 두지 않는다(폼은 GET /api/site 를 읽는다) —
  * 비공개 칸(사업자·Turnstile)이 생기면 GET /api/admin/settings(settings.update, D19)를 더한다.
  */
@@ -30,43 +40,98 @@ class SettingsController {
 
 	private static final String PROBLEM = "application/problem+json";
 
+	static final String UNVERIFIED_SELF = "이 계정의 이메일 확인이 끝나지 않아 이메일 인증을 켤 수 없습니다. 비밀번호 찾기로 먼저 확인하세요.";
+
+	static final String BAD_METHOD = "고를 수 있는 값이 아닙니다";
+
 	// 값이 실제로 바뀌었을 때만 행을 돌려준다 — 문장 하나라 동시 저장에도 기록 수가 맞다
 	private static final String UPSERT = """
-			INSERT INTO settings (key, value) VALUES ('site.name', ?)
+			INSERT INTO settings (key, value) VALUES (?, ?)
 			ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
 			WHERE settings.value IS DISTINCT FROM EXCLUDED.value
 			RETURNING key
 			""";
 
-	/** 고정 레코드 — 다른 칸(type 등)은 읽지 않는다(D86 2.5). */
-	record SettingsRequest(String name) {
+	// 끔 → 켬: 403 은 로그인 순간에만 걸리므로 이미 열린 미확인 계정의 세션을 끊는다(1-E 스펙 7.6)
+	private static final String CUT_UNVERIFIED = "UPDATE users SET sessions_valid_from = "
+			+ "GREATEST(now(), sessions_valid_from + interval '1 microsecond') WHERE email_verified_at IS NULL";
+
+	/** 고정 레코드 — 다른 칸(type·mail.* 등)은 읽지 않는다(D86 2.5). 새 칸 셋은 빠지거나 null 이면 그대로다(N-21). */
+	record SettingsRequest(String name, Boolean emailVerificationRequired, String signupMethod, Boolean signupClosed) {
 	}
 
 	private final JdbcClient jdbc;
 
 	private final OperationLog operationLog;
 
-	SettingsController(JdbcClient jdbc, OperationLog operationLog) {
+	private final Reauth reauth;
+
+	private final TransactionTemplate tx;
+
+	SettingsController(JdbcClient jdbc, OperationLog operationLog, Reauth reauth, TransactionTemplate tx) {
 		this.jdbc = jdbc;
 		this.operationLog = operationLog;
+		this.reauth = reauth;
+		this.tx = tx;
 	}
 
+	/**
+	 * 차례는 16절 N-8: 칸 검사 → 저장된 값(3.1 한 함수) → 켬 → 끔이면 재인증 → 끔 → 켬이면 요청자 미확인 409 → 한 트랜잭션에서 키마다
+	 * UPSERT(+ 끔 → 켬이면 세션 끊기) → 커밋 뒤 바뀐 키를 기록. 「바뀜」은 요청이 아니라 저장된 값과 견준다.
+	 * ponytail: 인증 끄기만 조건부 재인증 — ReauthTargetsTest 밖, 전용 시험 둘(SettingsApiTest)이 지킨다
+	 */
 	@AdminPermission(Permission.SETTINGS_UPDATE)
 	@PostMapping("/api/admin/settings")
 	@ApiResponse(responseCode = "204", description = "저장됨(값이 같아도)", content = @Content)
-	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·참거짓 칸이 참거짓이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.name", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음·CSRF 토큰 없음·이메일 인증을 끄는데 재인증 필요(type urn:ondolithj:problem:reauth-required)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "409", description = "이메일 인증을 켜는데 요청자 본인의 이메일 확인이 끝나지 않음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.name·errors.signup_method", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> save(@RequestBody SettingsRequest req, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
-		SiteName.error(req.name(), 100).ifPresent(m -> {
-			throw new FieldErrors(Map.of("name", m));
+		Map<String, String> errors = new HashMap<>();
+		SiteName.error(req.name(), 100).ifPresent(m -> errors.put("name", m));
+		if (req.signupMethod() != null && !List.of("link", "password").contains(req.signupMethod())) {
+			errors.put("signup_method", BAD_METHOD);
+		}
+		if (!errors.isEmpty()) {
+			throw new FieldErrors(errors);
+		}
+		AuthSettings saved = AuthSettings.read(jdbc);
+		if (saved.verificationRequired() && Boolean.FALSE.equals(req.emailVerificationRequired())) {
+			reauth.require(request);
+		}
+		boolean turningOn = !saved.verificationRequired() && Boolean.TRUE.equals(req.emailVerificationRequired());
+		if (turningOn && jdbc.sql("SELECT email_verified_at IS NULL FROM users WHERE id = ?").param(actor.id())
+			.query(Boolean.class).single()) {
+			throw new Refused(HttpStatus.CONFLICT, UNVERIFIED_SELF);
+		}
+		// 요약 차례: site.name 다음 3.1 표 차례(AuthSettings.KEYS)
+		Map<String, String> values = new LinkedHashMap<>();
+		values.put("site.name", SiteName.strip(req.name()));
+		if (req.emailVerificationRequired() != null) {
+			values.put("auth.email_verification_required", req.emailVerificationRequired().toString());
+		}
+		if (req.signupMethod() != null) {
+			values.put("auth.signup_method", req.signupMethod());
+		}
+		if (req.signupClosed() != null) {
+			values.put("auth.signup_closed", req.signupClosed().toString());
+		}
+		List<String> changed = tx.execute(s -> {
+			List<String> keys = new ArrayList<>();
+			values.forEach((k, v) -> jdbc.sql(UPSERT).params(k, v).query(String.class).optional().ifPresent(keys::add));
+			if (turningOn) {
+				jdbc.sql(CUT_UNVERIFIED).update();
+			}
+			return keys;
 		});
-		boolean changed = jdbc.sql(UPSERT).param(SiteName.strip(req.name())).query(String.class).optional().isPresent();
-		if (changed) {
-			operationLog.record(actor, OperationLog.Action.SETTINGS_UPDATE, null, "site.name", ClientIp.of(request));
+		// 기록기는 커밋 뒤 트랜잭션 밖이다 — 기록 실패가 저장을 되돌리지 않게
+		if (!changed.isEmpty()) {
+			operationLog.record(actor, OperationLog.Action.SETTINGS_UPDATE, null, String.join(",", changed),
+					ClientIp.of(request));
 		}
 		return ResponseEntity.noContent().build();
 	}

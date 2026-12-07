@@ -4,17 +4,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.mail.FakeSmtp;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,17 +37,38 @@ class SettingsApiTest {
 
 	static final JsonMapper json = JsonMapper.builder().build();
 
+	static final String UNVERIFIED_SELF = "이 계정의 이메일 확인이 끝나지 않아 이메일 인증을 켤 수 없습니다. 비밀번호 찾기로 먼저 확인하세요.";
+
+	static final String BAD_METHOD = "고를 수 있는 값이 아닙니다";
+
+	static final String MEMBER_PASS = "signup-pass-3f9a-not-real";
+
 	static AuthFixture f;
+
+	static FakeSmtp smtp;
 
 	@BeforeAll
 	static void start() throws Exception {
 		f = new AuthFixture().start(false);
 		f.sql("INSERT INTO settings (key, value) VALUES ('site.type', 'cms')");
+		smtp = FakeSmtp.start(new FakeSmtp.Script());
+		f.mail(smtp.port());
 	}
 
 	@AfterAll
-	static void stop() {
-		f.close();
+	static void stop() throws InterruptedException {
+		try {
+			smtp.close();
+		}
+		finally {
+			f.close();
+		}
+	}
+
+	/** auth.% 를 바꾼 시험 뒤에 지운다 — 남으면 같은 클래스의 뒤 시험이 끔·닫힘 사이트에서 돈다(계획 Global Constraints). */
+	@AfterEach
+	void defaults() throws SQLException {
+		f.sql("DELETE FROM settings WHERE key LIKE 'auth.%'");
 	}
 
 	static String email() {
@@ -56,6 +83,65 @@ class SettingsApiTest {
 
 	static HttpResponse<String> save(TestHttp http, String name) throws Exception {
 		return http.post("/api/admin/settings", json.writeValueAsString(Map.of("name", name)));
+	}
+
+	/** 이름에 칸을 더해 저장한다(빠진 칸은 보내지 않는다). */
+	static HttpResponse<String> save(TestHttp http, String name, Object... kv) throws Exception {
+		Map<String, Object> m = new LinkedHashMap<>();
+		m.put("name", name);
+		for (int i = 0; i < kv.length; i += 2) {
+			m.put((String) kv[i], kv[i + 1]);
+		}
+		return http.post("/api/admin/settings", json.writeValueAsString(m));
+	}
+
+	static void auth(String key, String value) throws SQLException {
+		f.sql("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", key,
+				value);
+	}
+
+	/** 저장된 값(행이 없으면 null). */
+	static String value(String key) throws SQLException {
+		try (Connection c = f.db(); PreparedStatement s = c.prepareStatement("SELECT value FROM settings WHERE key = ?")) {
+			s.setString(1, key);
+			try (ResultSet r = s.executeQuery()) {
+				return r.next() ? r.getString(1) : null;
+			}
+		}
+	}
+
+	static List<String> summaries(UUID actor) throws SQLException {
+		List<String> out = new ArrayList<>();
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement("SELECT summary FROM operation_logs "
+						+ "WHERE action = 'settings.update' AND actor_user_id = ? ORDER BY created_at, id")) {
+			s.setObject(1, actor);
+			try (ResultSet r = s.executeQuery()) {
+				while (r.next()) {
+					out.add(r.getString(1));
+				}
+			}
+		}
+		return out;
+	}
+
+	static UUID unverified(String email, String... roles) throws SQLException {
+		UUID id = f.user(email, roles);
+		f.sql("UPDATE users SET email_verified_at = NULL WHERE id = ?", id);
+		return id;
+	}
+
+	static void reauthRequired(HttpResponse<String> r) {
+		assertThat(r.statusCode()).as("%s", r.body()).isEqualTo(403);
+		assertThat(json.readTree(r.body()).get("type").asString()).isEqualTo("urn:ondolithj:problem:reauth-required");
+	}
+
+	static boolean signedIn(TestHttp http) throws Exception {
+		return !json.readTree(http.get("/api/me").body()).get("user").isNull();
+	}
+
+	static String name() {
+		return "가입 설정-" + SEQ.incrementAndGet();
 	}
 
 	static JsonNode site() throws Exception {
@@ -199,5 +285,210 @@ class SettingsApiTest {
 		assertThat(lines).isNotEmpty();
 		assertThat(lines).allSatisfy(l -> assertThat(l).contains("settings.update").doesNotContain(email)
 			.doesNotContain("127.0.0.1").doesNotContain("rejected"));
+	}
+
+	// --- 1-E3 A-201 이메일 인증·가입 방식·가입 닫기(스펙 7.6·7.8) ---
+
+	/** E3-10: 요약은 바뀐 키 이름을 site.name 다음 3.1 표 차례로 잇는다. 빠진 칸은 그대로다(N-21). */
+	@Test
+	void 키_셋을_저장하면_바뀐_키_이름이_요약이고_빠지면_그대로() throws Exception {
+		String email = email();
+		UUID id = f.user(email, "operator");
+		TestHttp http = f.loginAs(email);
+		String name = name();
+		assertThat(save(http, name, "email_verification_required", true, "signup_method", "password", "signup_closed", true)
+			.statusCode()).isEqualTo(204);
+		assertThat(summaries(id))
+			.containsExactly("site.name,auth.email_verification_required,auth.signup_method,auth.signup_closed");
+		assertThat(save(http, name).statusCode()).isEqualTo(204);
+		assertThat(value("auth.email_verification_required")).isEqualTo("true");
+		assertThat(value("auth.signup_method")).isEqualTo("password");
+		assertThat(value("auth.signup_closed")).isEqualTo("true");
+		assertThat(summaries(id)).hasSize(1);
+		Map<String, Object> nulls = new HashMap<>();
+		nulls.put("name", name);
+		nulls.put("email_verification_required", null);
+		nulls.put("signup_method", null);
+		nulls.put("signup_closed", null);
+		assertThat(http.post("/api/admin/settings", json.writeValueAsString(nulls)).statusCode()).isEqualTo(204);
+		assertThat(value("auth.signup_method")).isEqualTo("password");
+		assertThat(summaries(id)).hasSize(1);
+		assertThat(save(http, name, "signup_closed", false).statusCode()).isEqualTo(204);
+		assertThat(summaries(id)).last().isEqualTo("auth.signup_closed");
+	}
+
+	@Test
+	void signup_method_가_틀리면_422_이고_값이_그대로() throws Exception {
+		TestHttp http = as(email(), "operator");
+		for (String bad : List.of("", "closed", "LINK", "Password")) {
+			HttpResponse<String> r = save(http, name(), "signup_method", bad);
+			assertThat(r.statusCode()).as("[%s] %s", bad, r.body()).isEqualTo(422);
+			assertThat(json.readTree(r.body()).at("/errors/signup_method").asString()).isEqualTo(BAD_METHOD);
+			assertThat(value("auth.signup_method")).isNull();
+		}
+	}
+
+	/** 계획 해석 14·R-6: "maybe"·객체는 400 이다. "true"·1 은 Jackson 3 의 변환에 달렸다 — 실제 상태를 출력해 사실로 적는다. */
+	@Test
+	void 참거짓_칸에_참거짓이_아닌_값이면_400_이고_값이_그대로() throws Exception {
+		TestHttp http = as(email(), "operator");
+		for (String field : List.of("email_verification_required", "signup_closed")) {
+			for (Object bad : List.of("maybe", Map.of("a", 1))) {
+				assertThat(save(http, name(), field, bad).statusCode()).as("%s %s", field, bad).isEqualTo(400);
+				assertThat(value("auth." + field)).isNull();
+			}
+			for (Object loose : List.of("true", 1)) {
+				int status = save(http, name(), field, loose).statusCode();
+				String stored = value("auth." + field);
+				System.out.println("R-6 사실: " + field + " = " + json.writeValueAsString(loose) + " → " + status + ", 저장값 " + stored);
+				assertThat(status == 400 && stored == null || status == 204 && List.of("true", "false").contains(stored))
+					.as("%s %s → %s %s", field, loose, status, stored).isTrue();
+				f.sql("DELETE FROM settings WHERE key LIKE 'auth.%'");
+			}
+		}
+	}
+
+	@Test
+	void 가입_닫기와_열기는_재인증_없이_204() throws Exception {
+		TestHttp http = as(email(), "operator");
+		f.reauthAt(http, null);
+		assertThat(save(http, name(), "signup_closed", true).statusCode()).isEqualTo(204);
+		assertThat(value("auth.signup_closed")).isEqualTo("true");
+		assertThat(save(http, name(), "signup_closed", false).statusCode()).isEqualTo(204);
+		assertThat(value("auth.signup_closed")).isEqualTo("false");
+	}
+
+	/** T34: 인증 켬 → 끔만 처리기 안에서 조건부로 재인증한다(N-29). */
+	@Test
+	void 인증을_끄는_저장은_재인증_창이_닫혀_있으면_403_reauth_required_이고_값이_그대로() throws Exception {
+		TestHttp http = as(email(), "operator");
+		f.reauthAt(http, null);
+		reauthRequired(save(http, name(), "email_verification_required", false));
+		assertThat(value("auth.email_verification_required")).isNull();
+		f.reauthAt(http, Instant.now());
+		assertThat(save(http, name(), "email_verification_required", false).statusCode()).isEqualTo(204);
+		assertThat(value("auth.email_verification_required")).isEqualTo("false");
+	}
+
+	@Test
+	void 이름만_저장은_창이_닫혀도_204() throws Exception {
+		TestHttp http = as(email(), "operator");
+		f.reauthAt(http, null);
+		assertThat(save(http, name()).statusCode()).isEqualTo(204);
+	}
+
+	/** 「바뀜」은 저장된 값과 견준다 — 요청이 false 를 실었다는 것만으로 묻지 않는다. */
+	@Test
+	void 이미_끈_사이트에서_끔을_다시_실어_보내도_재인증_없이_204() throws Exception {
+		auth("auth.email_verification_required", "false");
+		TestHttp http = as(email(), "operator");
+		f.reauthAt(http, null);
+		assertThat(save(http, name(), "email_verification_required", false).statusCode()).isEqualTo(204);
+	}
+
+	@Test
+	void 방식만_바꾸는_저장은_재인증_없이_204_요약은_auth_signup_method() throws Exception {
+		String email = email();
+		UUID id = f.user(email, "operator");
+		TestHttp http = f.loginAs(email);
+		String name = name();
+		assertThat(save(http, name).statusCode()).isEqualTo(204);
+		f.reauthAt(http, null);
+		assertThat(save(http, name, "signup_method", "password").statusCode()).isEqualTo(204);
+		assertThat(summaries(id)).containsExactly("site.name", "auth.signup_method");
+	}
+
+	/** T35: 같은 트랜잭션에서 인증 시각 NULL 계정의 기준 시각을 옮긴다(N-30). */
+	@Test
+	void 켜는_저장은_인증_시각_없는_계정의_세션을_끊고_확인된_계정의_세션은_둔다() throws Exception {
+		auth("auth.email_verification_required", "false");
+		String u = email();
+		unverified(u);
+		TestHttp pending = f.loginAs(u);
+		String v = email();
+		f.user(v);
+		TestHttp verified = f.loginAs(v);
+		TestHttp admin = as(email(), "operator");
+		assertThat(signedIn(pending)).isTrue();
+		assertThat(save(admin, name(), "email_verification_required", true).statusCode()).isEqualTo(204);
+		assertThat(value("auth.email_verification_required")).isEqualTo("true");
+		assertThat(signedIn(pending)).isFalse();
+		assertThat(signedIn(verified)).isTrue();
+		assertThat(signedIn(admin)).isTrue();
+	}
+
+	@Test
+	void 요청자_본인의_인증_시각이_NULL_이면_켜는_저장은_409_이고_값이_그대로() throws Exception {
+		auth("auth.email_verification_required", "false");
+		String email = email();
+		unverified(email, "operator");
+		HttpResponse<String> r = save(f.loginAs(email), name(), "email_verification_required", true);
+		assertThat(r.statusCode()).as("%s", r.body()).isEqualTo(409);
+		assertThat(json.readTree(r.body()).get("detail").asString()).isEqualTo(UNVERIFIED_SELF);
+		assertThat(value("auth.email_verification_required")).isEqualTo("false");
+	}
+
+	@Test
+	void 재인증_403_과_409_는_작업_로그를_남기지_않는다() throws Exception {
+		String a = email();
+		UUID ida = f.user(a, "operator");
+		TestHttp http = f.loginAs(a);
+		f.reauthAt(http, null);
+		reauthRequired(save(http, name(), "email_verification_required", false));
+		assertThat(summaries(ida)).isEmpty();
+
+		auth("auth.email_verification_required", "false");
+		String b = email();
+		UUID idb = unverified(b, "operator");
+		assertThat(save(f.loginAs(b), name(), "email_verification_required", true).statusCode()).isEqualTo(409);
+		assertThat(summaries(idb)).isEmpty();
+	}
+
+	/** E3-11(계획 해석 2): 손으로 넣은 값은 읽는 곳 넷 모두에서 강한 쪽(켬·link·닫힘)이다. */
+	@Test
+	void 알_수_없는_설정_값은_켬_링크_닫힘으로_읽는다() throws Exception {
+		auth("auth.email_verification_required", "yes");
+		auth("auth.signup_method", "PASSWORD");
+		auth("auth.signup_closed", "1");
+		JsonNode s = site();
+		assertThat(s.get("email_verification_required").asBoolean()).isTrue();
+		assertThat(s.get("signup_method").asString()).isEqualTo("link");
+		assertThat(s.get("signup_closed").asBoolean()).isTrue();
+		assertThat(s.get("signup_open").asBoolean()).isFalse();
+		assertThat(f.http().post("/api/account/signup", json.writeValueAsString(
+				Map.of("email", email(), "display_name", "회원", "password", MEMBER_PASS))).statusCode()).isEqualTo(403);
+		String u = email();
+		unverified(u);
+		assertThat(f.http().post("/api/auth/login", AuthFixture.loginBody(u, AuthFixture.PASSWORD)).statusCode())
+			.isEqualTo(403);
+		TestHttp http = as(email(), "operator");
+		f.reauthAt(http, null);
+		reauthRequired(save(http, name(), "email_verification_required", false));
+		f.drainMail();
+	}
+
+	/** Review Focus 5(7.6 전환 표 마지막 행): 끔 동안 가입 → 켬 → 세션 끊김 → 403 재발송 → 확인 → 로그인. */
+	@Test
+	void 끔_동안_가입한_계정은_켜면_세션이_끊기고_로그인_403_재발송_메일의_링크와_지금_비밀번호로_확인한_뒤_로그인_204()
+			throws Exception {
+		auth("auth.email_verification_required", "false");
+		String m = email();
+		assertThat(f.http().post("/api/account/signup",
+				json.writeValueAsString(Map.of("email", m, "display_name", "끔 회원", "password", MEMBER_PASS))).statusCode())
+			.isEqualTo(204);
+		TestHttp member = f.http();
+		assertThat(member.post("/api/auth/login", AuthFixture.loginBody(m, MEMBER_PASS)).statusCode()).isEqualTo(204);
+		assertThat(signedIn(member)).isTrue();
+
+		assertThat(save(as(email(), "operator"), name(), "email_verification_required", true).statusCode()).isEqualTo(204);
+		assertThat(signedIn(member)).isFalse();
+		assertThat(f.http().post("/api/auth/login", AuthFixture.loginBody(m, MEMBER_PASS)).statusCode()).isEqualTo(403);
+		f.drainMail();
+		String link = smtp.await(m, Duration.ofSeconds(10)).firstLink();
+		assertThat(link).matches("^http://site\\.ondolith\\.test/verify#[A-Za-z0-9_-]{43}$");
+		assertThat(f.http().post("/api/account/verify",
+				json.writeValueAsString(Map.of("token", link.substring(link.indexOf('#') + 1), "password", MEMBER_PASS)))
+			.statusCode()).isEqualTo(204);
+		assertThat(f.http().post("/api/auth/login", AuthFixture.loginBody(m, MEMBER_PASS)).statusCode()).isEqualTo(204);
 	}
 }

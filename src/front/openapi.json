@@ -748,7 +748,16 @@
       },
       "SettingsRequest" : {
         "properties" : {
+          "email_verification_required" : {
+            "type" : "boolean"
+          },
           "name" : {
+            "type" : "string"
+          },
+          "signup_closed" : {
+            "type" : "boolean"
+          },
+          "signup_method" : {
             "type" : "string"
           }
         },
@@ -2923,7 +2932,7 @@
                 }
               }
             },
-            "description" : "본문이 JSON 이 아님"
+            "description" : "본문이 JSON 이 아님·참거짓 칸이 참거짓이 아님"
           },
           "401" : {
             "content" : {
@@ -2943,7 +2952,17 @@
                 }
               }
             },
-            "description" : "settings.update 권한 없음·CSRF 토큰 없음"
+            "description" : "settings.update 권한 없음·CSRF 토큰 없음·이메일 인증을 끄는데 재인증 필요(type urn:ondolithj:problem:reauth-required)"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "이메일 인증을 켜는데 요청자 본인의 이메일 확인이 끝나지 않음"
           },
           "422" : {
             "content" : {
@@ -2953,7 +2972,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.name"
+            "description" : "입력 오류. errors.name·errors.signup_method"
           },
           "429" : {
             "content" : {
