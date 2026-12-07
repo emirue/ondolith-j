@@ -317,7 +317,7 @@
 
 - `shared/Unverified.java` — `static boolean blocks(JdbcClient jdbc, UUID userId)` = `AuthSettings.read(jdbc).verificationRequired()` ∧ 그 계정의 `email_verified_at IS NULL`. 참이면 403 「이메일을 확인한 뒤 쓸 수 있습니다」. 부르는 곳은 넷: P-205 글 작성(2-B), P-208 댓글 작성(2-D), P-214 사진(2-E1), 첨부 올리기(2-E2). 수정은 부르지 않는다(결정 BQ26 의 목록). R10 은 두지 않는다.
 - **판정 순서 — 모든 Phase 2 쓰기·관리 경로가 하나로 쓴다**(검토 반영 9): 로그인(401) → **존재**(404 — 없음·못 읽음·주소 묶음·1.7 ⓒ) → **권한**(403 — 관문, 1.7 ⓑ) → **상태**(409 — `allow_comments`·`allow_attachments` 끔, 툼스톤 수정) → 한도(429) → 자원(503 — 디스크 여유) → **입력 검증**(413·415·422). 404 가 관문보다 앞이다 — 미인증 계정에게도 못 쓰는 게시판의 존재를 알리지 않는다.
-  - 예외 둘: ① 요청 봉투의 모양(JSON 해석, `ids` 배열 1~100개·UUID, `action` 허용 목록)은 존재를 찾기 전에 본다 — 대상을 찾을 수 없는 요청이다. ② 첨부 「글마다 10개」 409 는 맨 끝이다 — 글 행을 잠근 트랜잭션 안에서만 확정된다(6.5 ⑪).
+  - 예외 셋: ① 대상과 무관한 권한 검사(보안 표시 `@SignedIn`·`@RequiresPermission(ADMIN_ACCESS)`·`@AdminPermission` 의 401·403, 관리 처리기 첫 줄의 `anyBoard` 403)는 존재보다 먼저다 — 대상에 대해 아무것도 알리지 않는다(1.6 의 M·W·O·S 가 관리 경로에서 대상과 무관하게 403 인 까닭). ② 요청 봉투의 모양(JSON 해석, `ids` 배열 1~100개·UUID, `action` 허용 목록, `move` 의 `targetBoardId`)은 존재를 찾기 전에 본다 — 대상을 찾을 수 없는 요청이다. ③ 첨부 「글마다 10개」 409 는 맨 끝이다 — 글 행을 잠근 트랜잭션 안에서만 확정된다(6.5 ⑪).
 - **올리기 한도**(2-E1 부터): 기존 시간 창 제한기(`hourlyLimiter`)의 키 `upload:<userId>`, 한도 `ondolithj.rate-limit.upload-per-hour` 기본 60(사진·첨부 합산 — 2-E2 가 첨부를 더한다, 원문에 없는 정책값). A-310(관리자 페이지 사진)은 세지 않는다.
 
 ---
@@ -400,7 +400,7 @@ CREATE INDEX role_permissions_board_id_idx ON role_permissions (board_id) WHERE 
 - **P2A-1** (첫 시험, 원문 W2-12) SQL 로 넣은 부여 없는 게시판 A·B 에서 시험 역할에 A 범위 `post.read` 만 준다. 그 보유자는 `GET /api/boards/A` 200, `GET /api/boards/B` 404 다. 같은 키를 전역으로 주면 B 도 200 이다.
 - **P2A-2** 범위 부여만 가진 사용자의 authority 에 `POST_READ` 가 없고(`SessionContextRepository.token`), `/api/me` 의 `can["post.read"]` 는 true 다. superuser 는 둘 다 전부다.
 - **P2A-3** 범위 부여를 빼도 같은 키의 전역 부여가 남고, 전역을 빼도 범위 부여가 남는다. 같은 (역할, 권한, 게시판)과 같은 전역 부여를 두 번 주면 각각 한 행이다.
-- **P2A-4** 기존 `RolesApiTest`·`UsersApiTest`·`AdminPermissionTest`·`RevocationTest`·`CoversTest`·`MenusApiTest` 의 단언이 바뀌지 않고 지난다(`covers` 이동은 호출만 바뀐다). `MigrationTest` 는 12절 8항대로 바뀐다(스펙 변경).
+- **P2A-4** 기존 `RolesApiTest`·`UsersApiTest`·`AdminPermissionTest`·`RevocationTest`·`CoversTest`·`MenusApiTest` 의 단언이 바뀌지 않고 지난다(`covers` 이동은 호출만 바뀐다). `MigrationTest`·`MeTest` 의 해당 단언은 12절 8항대로 바뀐다(스펙 변경).
 - **P2A-5** (허용 방향, Review Focus 3) 원문 15 2.4 공개·회원전용 프리셋 행을 SQL 로 넣은 게시판을 익명·회원이(공개), 회원이(회원전용) `GET /api/boards/{slug}` 200 으로 읽는다. 익명은 회원전용이 404 다. `Permission` 의 방문자 칸을 끄는 변이로 Red 다.
 - **P2A-6** 범위 부여 검사: `board.manage` 에 `boardId` 422 `errors.board_id`, 없는 `boardId` 422, `anonymous` 에 범위 `post.moderate` 422(R9), 요청자가 전역으로 갖지 않은 키는 범위로도 403(R4·BQ13) — 거절은 모두 `role.denied` 행이다.
 - **P2A-7** (R2·BQ13 — 역할 부여) 범위 `post.moderate` 행만 가진 역할을, `post.moderate` 를 전역으로 갖지 않은 `role.assign` 보유자가 사용자에게 주면 403 「보유하지 않은 권한이 포함된 역할입니다」다.
@@ -707,7 +707,7 @@ CREATE INDEX attachments_post_id_idx ON attachments (post_id, created_at);
 ### 6.5 규칙
 
 - **요청 크기(`RequestSizeLimit.limit`)**: POST 이고 원본 `getRequestURI()` 가 정확히 맞을 때만 큰 상한이다 — `/api/admin/pages/media`(10 MiB, 그대로), `^/api/boards/[a-z0-9][a-z0-9-]{0,63}/media$`(10 MiB, 2-E1), `^/api/boards/[a-z0-9][a-z0-9-]{0,63}/posts/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/attachments$`(20 MiB = 20,971,520바이트 — 본문이 파일 그대로라 여유를 두지 않는다, 2-E2). 끝 `/`·`;x`·`//`·대문자·퍼센트 인코딩 변형은 1 MiB 다(fail-closed, 1-C1 과 같다). 큰 상한은 익명에게도 걸리므로 처리기는 권한을 본 뒤에만 본문을 읽는다.
-- **첨부 올리기 순서**(1.10 순서): ① `@SignedIn`(401) ② 한 질의로 글이 주소 묶음(1.2) ∧ 공개 모드 ∧ `author_id = a.uid` ∧ `canOn(POST_WRITE, 글의 게시판)` 인지(아니면 404) ③ 관문 403 ④ **글의 게시판**의 `allow_attachments` 가 거짓이면 409 「이 게시판에는 파일을 첨부할 수 없습니다」 ⑤ 올리기 한도 429 ⑥ 디스크 여유(`ondolithj.media.min-free`) 503 ⑦ 원본 이름: `X-File-Name` 을 UTF-8 로 풀고 `SiteName.error(raw, 255)`, `/`·`\` 거부(422 `errors.name`) ⑧ 본문을 임시 파일(0600, 같은 폴더)로 스트리밍 — 힙에 싣지 않는다, 20 MiB 넘으면 413 ⑨ 확장자가 허용 목록(`.jpg .jpeg .png .gif .webp .pdf .zip .txt .csv`, 원문 60)에 있고, 선언 MIME 이 6.4 대조표의 그 확장자 선언 집합 안에 있고, 라이브러리가 임시 파일 앞부분으로(이름 힌트 없이) 판별한 형식이 그 확장자의 판별 값과 같아야 한다 — 하나라도 어긋나면 422 「허용되지 않는 파일 형식입니다」(어느 검사인지 말하지 않는다, WARN 한 줄에 확장자와 판별 결과만) ⑩ 임시 파일을 `attachments/YYYY/MM/<uuid>` 로 원자 이동(폴더 0700, 파일 0600) ⑪ 트랜잭션: 글 행을 `FOR UPDATE` 로 잡고 ②를 다시 본 뒤(주소 묶음 포함 — ②와 ⑪ 사이에 A-307 이동이 끼면 404) 첨부 수가 10 이면 409 「첨부는 글마다 10개까지입니다」(원문 GAP-41, 1.10 예외 ②), 아니면 INSERT(`mime_type` 은 대조표의 저장 MIME). 실패하면 옮긴 파일을 지운다(고아 파일이 고아 행보다 낫다).
+- **첨부 올리기 순서**(1.10 순서): ① `@SignedIn`(401) ② 한 질의로 글이 주소 묶음(1.2) ∧ 공개 모드 ∧ `author_id = a.uid` ∧ `canOn(POST_WRITE, 글의 게시판)` 인지(아니면 404) ③ 관문 403 ④ **글의 게시판**의 `allow_attachments` 가 거짓이면 409 「이 게시판에는 파일을 첨부할 수 없습니다」 ⑤ 올리기 한도 429 ⑥ 디스크 여유(`ondolithj.media.min-free`) 503 ⑦ 원본 이름: `X-File-Name` 을 UTF-8 로 풀고 `SiteName.error(raw, 255)`, `/`·`\` 거부(422 `errors.name`) ⑧ 본문을 임시 파일(0600, 같은 폴더)로 스트리밍 — 힙에 싣지 않는다, 20 MiB 넘으면 413 ⑨ 확장자가 허용 목록(`.jpg .jpeg .png .gif .webp .pdf .zip .txt .csv`, 원문 60)에 있고, 선언 MIME 이 6.4 대조표의 그 확장자 선언 집합 안에 있고, 라이브러리가 임시 파일 앞부분으로(이름 힌트 없이) 판별한 형식이 그 확장자의 판별 값과 같아야 한다 — 하나라도 어긋나면 422 「허용되지 않는 파일 형식입니다」(어느 검사인지 말하지 않는다, WARN 한 줄에 확장자와 판별 결과만) ⑩ 임시 파일을 `attachments/YYYY/MM/<uuid>` 로 원자 이동(폴더 0700, 파일 0600) ⑪ 트랜잭션: 글 행을 `FOR UPDATE` 로 잡고 ②를 다시 본 뒤(주소 묶음 포함 — ②와 ⑪ 사이에 A-307 이동이 끼면 404) 첨부 수가 10 이면 409 「첨부는 글마다 10개까지입니다」(원문 GAP-41, 1.10 예외 ③), 아니면 INSERT(`mime_type` 은 대조표의 저장 MIME). 실패하면 옮긴 파일을 지운다(고아 파일이 고아 행보다 낫다).
 - **내려받기(P-211)**: 한 질의로 첨부 → 글 → 게시판을 잇고 공개 모드 술어를 건다(원문 15 8절 1순위). 응답 `Content-Type` = 저장된 `mime_type`, `Content-Disposition: attachment` + `filename*=UTF-8''…`(ASCII 대체 이름 포함 — Spring `ContentDisposition` 의 인코딩은 구현 때 확인), `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`. 스트리밍으로 보낸다. 디스크에 파일이 없으면 404 + WARN.
 - **자기 첨부 지우기**: 글 공개 모드 ∧ 글 작성자 = 나 → `DELETE … RETURNING stored_path` → 커밋 뒤 파일 삭제.
 - **파일 실물 삭제**(2-E2): P-207 글 삭제, A-305 게시판 삭제, A-309, 자기 첨부 지우기가 같은 요청에서 지운다. 같은 트랜잭션에서 `stored_path` 를 모으고(글: `DELETE … RETURNING` 전에 `SELECT … FOR UPDATE`, 게시판: 그 게시판 글의 첨부 전부), 커밋 뒤 하나씩 지운다. 디스크 실패는 DB 를 되돌리지 않고 `stored_path` 만 담은 WARN 한 줄이다(BQ24, S-18).
@@ -774,7 +774,7 @@ A-307(숨김·보이기·고정·고정 풀기·삭제·이동 — 이동은 양
 
 - **A-307 동작**: `hide`·`show`·`pin`·`unpin`·`delete`·`move`(밖이면 422 `errors.action`). 원문의 「수정」은 두지 않는다(결정 2-F 행 네 동작, S-13).
   - 대상: ids 전부가 조정 술어(`POST_MODERATE`)를 지나야 한다. 1.7 의 셋 — 보이는 대상의 범위 밖 403 + `post.denied`(`<동작> scope`), 보이지 않는 대상(비밀 조건을 못 지나는 비밀글, 조정할 수 없는 게시판의 숨긴 글, 읽지도 조정하지도 못하는 게시판의 글) 404 + `post.denied`, 없으면 404 — 이고, 하나라도 걸리면 아무것도 바꾸지 않는다(원문 19 A-307 「복수 선택 중 일부만 권한 → 전체 거부」, 404 가 403 보다 앞).
-  - `move`: `targetBoardId` 필수(봉투 모양 — 1.10 예외 ①, 422). 대상 게시판이 없거나 읽지도 조정하지도 못하면 같은 404(못 하는 쪽은 `post.denied` `move target_scope`), 읽을 수 있지만 `canOn(POST_MODERATE, 대상)` 이 거짓이면 403 + `post.denied`(`move target_scope`)(S-32). 원래·대상 양쪽 범위가 있어야 한다(스코프 빠져나가기 방지). 글의 `custom_fields`·댓글·첨부는 따라간다(값은 남고 대상 게시판의 정의로만 보인다). 옮긴 뒤 옛 슬러그로 오는 글·댓글·첨부 요청은 404 다(1.2 주소 묶음).
+  - `move`: `targetBoardId` 필수(봉투 모양 — 1.10 예외 ②, 422). 대상 게시판이 없거나 읽지도 조정하지도 못하면 같은 404(못 하는 쪽은 `post.denied` `move target_scope`), 읽을 수 있지만 `canOn(POST_MODERATE, 대상)` 이 거짓이면 403 + `post.denied`(`move target_scope`)(S-32). 원래·대상 양쪽 범위가 있어야 한다(스코프 빠져나가기 방지). 글의 `custom_fields`·댓글·첨부는 따라간다(값은 남고 대상 게시판의 정의로만 보인다). 옮긴 뒤 옛 슬러그로 오는 글·댓글·첨부 요청은 404 다(1.2 주소 묶음).
   - `delete`: 물리 삭제, 첨부 파일 실물까지(2-E2). 글마다 `post.delete` 행(요약 글 id 와 게시판 id). 그 밖의 동작도 글마다 한 행.
   - 판정·쓰기는 한 트랜잭션(대상 글 행 `FOR UPDATE`), 기록은 커밋 뒤.
 - **검색어(`q`)**: 앞뒤 공백을 떼고, 유니코드 글자·숫자(`\p{L}\p{N}`) 묶음만 낱말로 뽑는다(그 밖의 글자는 구분자 — `&`·`|`·`!`·`:`·`*`·`'`·`(`·`\` 가 사라진다, 원문 86 4.2). 낱말 10개·낱말당 50자까지. 각 낱말을 `<낱말>:*` 로 `&` 로 잇고 `to_tsquery('simple', ?)` 에 바인드한다. 낱말이 없으면 통합 검색은 422 `errors.q` 「검색어를 입력하세요」, 게시판 목록은 `q` 가 없는 것과 같다.
@@ -943,12 +943,14 @@ A-406 `/admin/user-fields`(`UserFieldsPage.tsx`, 메뉴 「회원 항목」, `us
 3. **허용 방향**(P2A-5·P2A-12): 방문자 칸 변이로 Red 를 확인한다.
 4. **PR 별 WARN 집합**(1.5): `GuardCheckTest` 가 집합을 정확히 단언한다.
 5. **질의 수**(NFR-105): 2-B 의 시험 하나에 2-C·2-D·2-E1·2-E2 가 열을 더해도 수가 같아야 한다(P2B-1·P2C-8·P2D-8·P2E-6·P2E-19). 익명과 로그인 요청자 둘로 돈다(1.2).
-6. **판정 순서**(1.10): 401 → 404(존재·주소 묶음·1.7 ⓒ) → 403(관문·1.7 ⓑ) → 409(상태) → 429 → 503 → 413/415/422. 예외 둘(봉투 모양 먼저, 첨부 10개 409 는 잠금 안 맨 끝). 올리기는 본문을 읽기 전 — 각 경계에 시험 하나.
+6. **판정 순서**(1.10): 401 → 404(존재·주소 묶음·1.7 ⓒ) → 403(관문·1.7 ⓑ) → 409(상태) → 429 → 503 → 413/415/422. 예외 셋(대상과 무관한 권한 검사·봉투 모양이 먼저, 첨부 10개 409 는 잠금 안 맨 끝). 올리기는 본문을 읽기 전 — 각 경계에 시험 하나.
 7. **경쟁**: 슬러그 중복(P2A-17), 첨부 개수(P2E-11), 첨부 ②~⑪ 사이 이동(P2E-12), 본인 댓글 삭제(P2D-2), A-308 일괄 삭제와 답글(P2D-13), 생성 롤백(P2A-14).
 8. **바뀌는 기존 시험**(스펙 변경이며 단언 완화가 아니다): `ReauthTargetsTest`(분류·`state()` 해시), `GuardCheckTest`(WARN 집합), `MenusApiTest`(새 시험 추가 — 기존 「바이트까지 같다」는 게시판 링크 없는 데이터라 그대로), `MediaApiTest`(썸네일·공용 자리), `RequestSizeLimitTest`(예외 경로), 1-E3 가입 시험(2-G, 단언 무변경 확인), **`MigrationTest`**(검토 반영 8 — 줄은 확인했다):
    - 판 목록 `containsExactly("1", …, "12")`(75행)과 마지막 판 `getLast()).isEqualTo("12")`(272행) — 마이그레이션이 있는 PR 마다(2-A1 V13 … 2-G V19) 그 번호로 바뀐다.
    - 권한 수 `containsExactly("20")` 여섯(144·213·241·253·299·331행) — 2-A1(V13)에서 28 로. 144행 위 주석(「… 까지 20」)도 고친다.
    - editor 권한 수 `hasSize(6)`(148행) — 2-A1 에서 13(`admin.access` + `page.*` 다섯 + 원문 15 2.5 의 게시판 ● 일곱). 같은 시험의 `admin`·`member`·`anonymous` 「전역 부여 없음」(149~151행)은 그대로 지난다(◐ 는 게시판이 생길 때 프리셋이 넣는다).
+   - **`MeTest.can_의_키가_권한_열이다`**(84행): `can` 의 키 20개를 정확히 단언한다 — 2-A1 에서 게시판 키 여덟을 더한다. 같은 클래스의 편집자·운영자 시험은 나열한 키만 보므로 그대로 지난다(편집자 시험 이름의 「만」은 2-A1 뒤 사실과 어긋난다 — 이름도 고친다).
+   - 확인한 나머지: `RolesApiTest` 의 권한 목록 단언은 `Permission.values().length` 라 그대로 지난다. 프런트 시험의 `can` 은 `Record<string, boolean>` 고정 데이터라 영향이 없다(grep 확인).
 
 ## 13. 알려진 미결·구현 때 확인
 
