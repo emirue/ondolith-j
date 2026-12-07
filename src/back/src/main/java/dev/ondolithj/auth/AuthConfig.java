@@ -84,11 +84,12 @@ class AuthConfig {
 	AuthenticationManager loginAuthentication(JdbcClient jdbc, PasswordEncoder encoder) {
 		String standIn = standIn(encoder);
 		UserDetailsService users = email -> jdbc
-			.sql("SELECT id, email, password_hash, sessions_valid_from FROM users WHERE email = ? AND is_active")
+			.sql("SELECT id, email, password_hash, sessions_valid_from, email_verified_at IS NOT NULL AS verified "
+					+ "FROM users WHERE email = ? AND is_active")
 			.param(email)
 			.query((rs, n) -> LoginUser.of(rs.getObject("id", UUID.class), rs.getString("email"),
 					rs.getString("password_hash"), rs.getObject("sessions_valid_from", OffsetDateTime.class).toInstant(),
-					standIn))
+					rs.getBoolean("verified"), standIn))
 			.optional()
 			.orElseThrow(() -> new UsernameNotFoundException("없는 계정"));
 		return manager(users, encoder);

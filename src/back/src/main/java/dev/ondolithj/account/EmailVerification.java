@@ -1,10 +1,15 @@
 package dev.ondolithj.account;
 
+import dev.ondolithj.auth.RateLimitProperties;
+import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.mail.MailLinks;
 import dev.ondolithj.mail.MailQueue;
+import dev.ondolithj.mail.MailSettings;
 import dev.ondolithj.mail.MailTexts;
+import dev.ondolithj.shared.AuthSettings;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -60,11 +65,35 @@ public class EmailVerification {
 
 	private final MailQueue queue;
 
-	EmailVerification(JdbcClient jdbc, TransactionTemplate tx, MailLinks links, MailQueue queue) {
+	private final MailSettings mail;
+
+	private final RateLimiter hourly;
+
+	private final RateLimitProperties limits;
+
+	EmailVerification(JdbcClient jdbc, TransactionTemplate tx, MailLinks links, MailQueue queue, MailSettings mail,
+			@Qualifier("hourlyLimiter") RateLimiter hourly, RateLimitProperties limits) {
 		this.jdbc = jdbc;
 		this.tx = tx;
 		this.links = links;
 		this.queue = queue;
+		this.mail = mail;
+		this.hourly = hourly;
+		this.limits = limits;
+	}
+
+	/**
+	 * 로그인 403 갈래(1-E 스펙 7.3): 대조가 맞은 미확인 계정에서만 부른다. 인증 켬이면 늘 참이다 — 메일·버킷은 확인 메일을 다시 보내는지만
+	 * 가른다(계획 R-2). 메일이 없으면 버킷을 태우지 않는다. 메일 상태를 403 조건에 넣으면 메일이 사라질 때 C-1 이 다시 열린다(7.6).
+	 */
+	public boolean loginBlocked(UUID userId) {
+		if (!AuthSettings.read(jdbc).verificationRequired()) {
+			return false;
+		}
+		if (mail.configured() && hourly.hit("verify-resend:" + userId, limits.verifyResendPerHour()).allowed()) {
+			send(userId);
+		}
+		return true;
 	}
 
 	/** 그 사용자의 이전 확인 토큰을 지우고 새 토큰을 넣는다(한 트랜잭션) — 사용자당 행이 하나를 넘지 않는다. */

@@ -3843,7 +3843,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description CSRF 토큰 없음 */
+            /** @description CSRF 토큰 없음·이메일 확인 전(type urn:ondolithj:problem:email-unverified, 비밀번호가 맞을 때만) */
             403: {
                 headers: {
                     [name: string]: unknown;

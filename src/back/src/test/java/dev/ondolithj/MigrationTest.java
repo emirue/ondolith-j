@@ -3,6 +3,7 @@ package dev.ondolithj;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.ondolithj.auth.AuthFixture;
 import java.io.InputStream;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -328,6 +329,33 @@ class MigrationTest {
 				+ "('email_verification_tokens_user_id_idx', 'users_created_at_id_idx') ORDER BY indexname"))
 			.containsExactly("email_verification_tokens_user_id_idx", "users_created_at_id_idx");
 		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("20");
+	}
+
+	/**
+	 * 1-E 스펙 7.1·13.2(E3-1, T25): V11 에서 인증 시각이 NULL 인 설치 관리자가 업그레이드 뒤 403 없이 로그인한다. 운영 컨텍스트가
+	 * V12 를 올린다(계획 해석 17 — 컨테이너를 먼저 띄우고 V11 까지 올린 뒤 앱을 띄운다).
+	 */
+	@Test
+	void 업그레이드_뒤_설치_관리자가_403_없이_로그인_204() throws Exception {
+		String email = "upgrade-admin@ondolith.test";
+		try (AuthFixture f = new AuthFixture()) {
+			f.pg.start();
+			Flyway.configure().dataSource(f.pg.getJdbcUrl(), f.pg.getUsername(), f.pg.getPassword())
+				.locations("classpath:db/migration").target("11").load().migrate();
+			UUID id = f.user(email, "admin");
+			f.sql("UPDATE users SET email_verified_at = NULL WHERE id = ?", id);
+			f.start(false);
+			assertThat(f.http().post("/api/auth/login", AuthFixture.loginBody(email, AuthFixture.PASSWORD)).statusCode())
+				.isEqualTo(204);
+			try (Connection c = f.db();
+					PreparedStatement s = c.prepareStatement("SELECT email_verified_at IS NOT NULL FROM users WHERE id = ?")) {
+				s.setObject(1, id);
+				try (ResultSet r = s.executeQuery()) {
+					r.next();
+					assertThat(r.getBoolean(1)).isTrue();
+				}
+			}
+		}
 	}
 
 	/** 1-D 스펙 4절: 열 형식만 CHECK 한다(열거는 코드). 기존 행은 default. */

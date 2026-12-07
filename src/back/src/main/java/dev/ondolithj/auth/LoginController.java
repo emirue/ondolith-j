@@ -1,5 +1,6 @@
 package dev.ondolithj.auth;
 
+import dev.ondolithj.account.EmailVerification;
 import dev.ondolithj.shared.ApiErrors;
 import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.OperationLog;
@@ -9,6 +10,7 @@ import io.swagger.v3.oas.annotations.media.Content;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import java.net.URI;
 import java.util.Locale;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -53,9 +55,16 @@ class LoginController {
 
 	private final Reauth reauth;
 
+	private final EmailVerification verification;
+
+	static final String UNVERIFIED = "이메일 확인이 끝나지 않았습니다. 받은 메일의 링크를 열고 비밀번호를 넣어 확인하세요. "
+			+ "확인 메일은 로그인을 시도할 때 다시 보냅니다(한 시간에 세 번까지). 메일이 오지 않으면 비밀번호 찾기를 쓰거나 사이트 관리자에게 문의하세요.";
+
+	private static final URI EMAIL_UNVERIFIED = URI.create("urn:ondolithj:problem:email-unverified");
+
 	LoginController(AuthenticationManager authentication, SessionAuthenticationStrategy sessionStrategy,
 			SecurityContextRepository contexts, ActorQuery actors, RateLimiter limiter, RateLimitProperties limits,
-			OperationLog operationLog, Reauth reauth) {
+			OperationLog operationLog, Reauth reauth, EmailVerification verification) {
 		this.authentication = authentication;
 		this.sessionStrategy = sessionStrategy;
 		this.contexts = contexts;
@@ -64,6 +73,7 @@ class LoginController {
 		this.limits = limits;
 		this.operationLog = operationLog;
 		this.reauth = reauth;
+		this.verification = verification;
 	}
 
 	/** 응답 코드는 OpenApiFileTest 가 문서를 확인한다. 애너테이션은 실행 jar 에 없어도 무시된다. */
@@ -71,7 +81,7 @@ class LoginController {
 	@PostMapping("/api/auth/login")
 	@ApiResponse(responseCode = "204", description = "로그인됨. 세션 쿠키와 새 CSRF 토큰", content = @Content)
 	@ApiResponse(responseCode = "401", description = "이메일 또는 비밀번호가 맞지 않음(원인과 관계없이 같다)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음·이메일 확인 전(type urn:ondolithj:problem:email-unverified, 비밀번호가 맞을 때만)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "422", description = "입력 오류", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "시도가 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<?> login(@Valid @RequestBody LoginRequest req, HttpServletRequest request, HttpServletResponse response) {
@@ -98,6 +108,13 @@ class LoginController {
 			return failed();
 		}
 		LoginUser user = (LoginUser) result.getPrincipal();
+		// 대조가 맞은 뒤·세션 앞이다(1-E 스펙 7.3). 공유 관리자에 넣지 않는다 — 확인 API·재인증·P-109 가 같은 관리자로 대조한다
+		if (!user.verified() && verification.loginBlocked(user.id())) {
+			log.info("이메일 확인 전 로그인");
+			ProblemDetail p = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, UNVERIFIED);
+			p.setType(EMAIL_UNVERIFIED);
+			return ResponseEntity.status(HttpStatus.FORBIDDEN).body(p);
+		}
 		// authAt 은 비밀번호 해시와 같은 질의에서 읽은 sessions_valid_from 이다(앱 시계가 아니다, D15 5.4)
 		Optional<Actor> actor = actors.load(user.id(), user.validFrom());
 		if (actor.isEmpty()) {
@@ -117,8 +134,12 @@ class LoginController {
 			csrf.getToken();
 		}
 		log.info("로그인 성공: 사용자 {}", user.id());
-		// 세션 저장 뒤 따로 남긴다 — 기록 실패는 로그인을 되돌리지 않는다(실패 경로는 남기지 않는다, 1-B1 스펙 4.2)
-		operationLog.record(actor.get(), OperationLog.Action.AUTH_LOGIN, actor.get().id().toString(), "", ip);
+		// 세션 저장 뒤 따로 남긴다 — 기록 실패는 로그인을 되돌리지 않는다(실패 경로는 남기지 않는다, 1-B1 스펙 4.2).
+		// admin.access 보유자만(superuser 포함) 남긴다 — 회원 로그인은 지울 수 없는 표를 회원 수만큼 불린다(1-E 스펙 7.7).
+		// ponytail: 회원 로그인 시각·IP 는 남지 않는다 — 회원이 글·주문을 갖는 Phase 2·3 에서 다시 본다
+		if (actor.get().permissions().contains(Permission.ADMIN_ACCESS)) {
+			operationLog.record(actor.get(), OperationLog.Action.AUTH_LOGIN, actor.get().id().toString(), "", ip);
+		}
 		return ResponseEntity.noContent().build();
 	}
 
