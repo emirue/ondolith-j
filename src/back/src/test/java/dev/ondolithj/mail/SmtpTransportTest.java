@@ -268,6 +268,29 @@ class SmtpTransportTest {
 	}
 
 	/**
+	 * 계획 해석 1: DATA 끝의 2xx 를 받으면 메일은 받아졌다 — 그 뒤 QUIT 이 막혀 조작 시한이나 교환 마감에 걸려도 sent 다(재시도가
+	 * 같은 메일을 다시 보내지 않게). 두 줄: 조작 시한 먼저(io 1초·마감 5초), 교환 마감 먼저(io 5초·마감 1초).
+	 */
+	@Test
+	void 메일이_받아진_뒤_QUIT_에_답하지_않아도_sent_이고_한_통이다() throws Exception {
+		Map<String, Result> got = new LinkedHashMap<>();
+		for (Duration[] t : List.of(new Duration[] { Duration.ofSeconds(1), Duration.ofSeconds(5) },
+				new Duration[] { Duration.ofSeconds(5), Duration.ofSeconds(1) })) {
+			SmtpTransport tr = new SmtpTransport(FakeSmtp.trusting(), Duration.ofSeconds(2), t[0], t[1]);
+			try (FakeSmtp smtp = FakeSmtp.start(new FakeSmtp.Script().silentQuit())) {
+				String to = to();
+				got.put("io " + t[0] + " 마감 " + t[1], assertTimeoutPreemptively(Duration.ofSeconds(15),
+						() -> tr.send(none(smtp.port(), null, null), to, "제목", "본문")));
+				assertThat(smtp.await(to, Duration.ofSeconds(5)).rcpts()).containsExactly(to);
+				assertThat(smtp.commands()).filteredOn("DATA"::equals).hasSize(1);
+				assertThat(smtp.commands()).last().isEqualTo("QUIT");
+			}
+		}
+		assertThat(got).containsExactly(Map.entry("io PT1S 마감 PT5S", new Result(true, null, null)),
+				Map.entry("io PT5S 마감 PT1S", new Result(true, null, null)));
+	}
+
+	/**
 	 * 169.254 로 가는 호스트 넷(해석기 이름 둘·리터럴 둘)을 세 모드로 받는 쪽 가짜의 포트에 보낸다. 결과와 해석기 이름의 조회
 	 * 증가분을 모은다. 리터럴 ::ffff: 꼴은 JDK 가 Inet4Address 로 접지만, 해석기가 준 IPv4 사상 Inet6Address 는 그대로 오고
 	 * IPv4 로 접속된다.

@@ -1976,6 +1976,7 @@ Critical 0, Important 1(centered 머리글 아래 stacked 메뉴의 하위 들�
 | 이메일 칸 앞뒤 공백(1-B2 최종 검토 (d)) | 프런트가 막는다 | 공용 스키마가 JS `trim` 뒤 검사 | 1-E2 | EQ28 |
 | 「새 사용자」 링크 403(1-B2 최종 검토 「미룬 Minor」) | 비-superuser 에게 늘 403 | 저절로 풀린다 | 1-E2 | S-2 승인 |
 | 관리자 메뉴 | 여덟 | 아홉(「메일 설정」) | 1-E1 | — |
+| SMTP 전송 결과(1-E1) | DATA 끝 2xx 뒤 QUIT 실패·교환 마감이면 `timeout` | `sent` — A-205 시험 발송도 같다(재시도가 받아진 메일을 다시 보내지 않게) | 1-E2 | 계획 해석 1, **Ruling 후보, 사용자 확인 전** |
 | 권한 수 | 19 | 20(`user.reset_password`) | 1-E2 | — |
 | 로그인(1-A) | 인증 시각을 보지 않는다 | 「이메일 인증 필수」 켬 ∧ 인증 시각 NULL 이면 비밀번호 대조 뒤 403(별도 problem `type`) + 확인 메일 재발송(`verify-resend` 3/시간). 세션·`auth.login` 없음 | 1-E3 | 보안 재결정 2. V12 백필·`AuthFixture.user()` 기본 「인증됨」과 같은 PR |
 | A-201 저장(1-B1) | `site.name` 만, 재인증·트랜잭션 없음 | 새 칸 셋(`email_verification_required`·`signup_method`·`signup_closed`). 인증 켬 → 끔만 처리기 안 조건부 재인증, 끔 → 켬은 같은 트랜잭션에서 인증 시각 NULL 계정의 세션 끊기·요청자 본인이 미확인이면 409 | 1-E3 | 보안 재결정 2, U-E1 승인 |

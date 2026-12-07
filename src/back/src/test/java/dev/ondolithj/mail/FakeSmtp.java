@@ -61,6 +61,7 @@ final class FakeSmtp implements AutoCloseable {
 		private Cert starttls;
 		private Cert implicitTls;
 		private Duration trickle;
+		private boolean silentQuit;
 
 		/** EHLO 에 {@code AUTH PLAIN LOGIN} 을 광고한다. 맞으면 235, 틀리면 535. */
 		Script auth(String user, String pass) {
@@ -90,6 +91,12 @@ final class FakeSmtp implements AutoCloseable {
 		/** DATA 끝 점 뒤의 응답을 {@code every} 마다 한 바이트씩 끝없이 흘린다(줄이 끝나지 않는다). */
 		Script trickleAfterData(Duration every) {
 			trickle = every;
+			return this;
+		}
+
+		/** QUIT 을 기록하고 답하지 않은 채 상대가 닫을 때까지 읽는다. */
+		Script silentQuit() {
+			silentQuit = true;
 			return this;
 		}
 	}
@@ -244,6 +251,12 @@ final class FakeSmtp implements AutoCloseable {
 						say(out, "250 Ok");
 					}
 					case "QUIT" -> {
+						if (script.silentQuit) {
+							while (readLine(in) != null) {
+								// 상대(시한·마감)나 close() 가 닫을 때까지
+							}
+							return;
+						}
 						say(out, "221 Bye");
 						return;
 					}
