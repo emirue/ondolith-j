@@ -55,7 +55,7 @@ export function UserNewPage() {
     <>
       <h2 ref={heading} tabIndex={-1} className="mb-4 text-xl font-semibold outline-none">새 사용자</h2>
       {site.data?.mail_available === false ? (
-        <p>메일 설정이 없어 계정을 만들 수 없습니다. 관리자 메뉴 「메일 설정」에서 먼저 설정하세요.</p> // 정확히 false 일 때만 막는다 — 서버 409 가 다시 막는다
+        <p>메일 설정이 없어 계정을 만들 수 없습니다. 관리자 메뉴 「메일 설정」에서 먼저 설정하세요. 또는 「사이트 설정」에서 회원가입을 받으면서 이메일 인증을 끄면 가입으로 계정을 받을 수 있습니다.</p> // 정확히 false 일 때만 막는다 — 서버 409 가 다시 막는다
       ) : (
         <form onSubmit={form.handleSubmit(save.save)} noValidate className="max-w-lg space-y-4">
           <p>계정을 만들면 그 주소로 비밀번호를 정하는 메일을 보냅니다. 링크는 30분 동안 쓸 수 있습니다. 관리자는 비밀번호를 정하지 않습니다.</p>
