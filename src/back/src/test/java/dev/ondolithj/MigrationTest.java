@@ -26,7 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
 class MigrationTest {
 
 	@Container
-	static PostgreSQLContainer pg = new PostgreSQLContainer("postgres:18-alpine");
+	static PostgreSQLContainer pg = new TestPostgres("postgres:18-alpine");
 
 	Flyway flyway(String... locations) {
 		return Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword()).locations(locations)

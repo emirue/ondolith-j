@@ -328,9 +328,9 @@ class SettingsApiTest {
 		}
 	}
 
-	/** 계획 해석 14·R-6: "maybe"·객체는 400 이다. "true"·1 은 Jackson 3 의 변환에 달렸다 — 실제 상태를 출력해 사실로 적는다. */
+	/** 계획 해석 14·R-6: "maybe"·객체는 400 이다. "true"·1 은 Jackson 3 이 참으로 바꿔 204 로 받는다(사용자 승인 2026-12-07). */
 	@Test
-	void 참거짓_칸에_참거짓이_아닌_값이면_400_이고_값이_그대로() throws Exception {
+	void 참거짓_칸에_maybe_나_객체면_400_이고_true_와_1_은_참으로_204() throws Exception {
 		TestHttp http = as(email(), "operator");
 		for (String field : List.of("email_verification_required", "signup_closed")) {
 			for (Object bad : List.of("maybe", Map.of("a", 1))) {
@@ -338,11 +338,9 @@ class SettingsApiTest {
 				assertThat(value("auth." + field)).isNull();
 			}
 			for (Object loose : List.of("true", 1)) {
-				int status = save(http, name(), field, loose).statusCode();
-				String stored = value("auth." + field);
-				System.out.println("R-6 사실: " + field + " = " + json.writeValueAsString(loose) + " → " + status + ", 저장값 " + stored);
-				assertThat(status == 400 && stored == null || status == 204 && List.of("true", "false").contains(stored))
-					.as("%s %s → %s %s", field, loose, status, stored).isTrue();
+				// 사용자 승인(2026-12-07, R-6): Jackson 3 이 "true"·1 을 참으로 바꿔 받는다 — 스펙 7.6 「아니면 400」보다 약하지만 그대로 둔다
+				assertThat(save(http, name(), field, loose).statusCode()).as("%s %s", field, loose).isEqualTo(204);
+				assertThat(value("auth." + field)).as("%s %s 의 저장값", field, loose).isEqualTo("true");
 				f.sql("DELETE FROM settings WHERE key LIKE 'auth.%'");
 			}
 		}

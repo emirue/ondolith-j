@@ -42,6 +42,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import dev.ondolithj.TestPostgres;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -57,7 +58,7 @@ class InstallApiTest {
 	static final AtomicInteger SEQ = new AtomicInteger();
 
 	@Container
-	static PostgreSQLContainer pg = new PostgreSQLContainer("postgres:18-alpine");
+	static PostgreSQLContainer pg = new TestPostgres("postgres:18-alpine");
 
 	@TempDir
 	Path dir;

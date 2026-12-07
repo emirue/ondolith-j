@@ -28,6 +28,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.session.Session;
 import org.springframework.session.SessionRepository;
+import dev.ondolithj.TestPostgres;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -37,7 +38,7 @@ public final class AuthFixture implements AutoCloseable {
 	public static final String PASSWORD = "login-pass-4b2e";
 
 	// 기본 계정·비밀번호 test 는 시험 이메일(…@ondolith.test)에 들어 있어 「DB 계정·비밀번호 없음」 단언이 거짓 실패한다
-	public final PostgreSQLContainer pg = new PostgreSQLContainer("postgres:18-alpine").withUsername("fixture_owner")
+	public final PostgreSQLContainer pg = new TestPostgres("postgres:18-alpine").withUsername("fixture_owner")
 		.withPassword("pg-pass-2b7e");
 
 	public ConfigurableApplicationContext ctx;

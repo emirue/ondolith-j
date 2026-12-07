@@ -17,13 +17,14 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
+import dev.ondolithj.TestPostgres;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** 운영 컨텍스트의 권한 검사(스펙 5·6절). */
 @ExtendWith(OutputCaptureExtension.class)
 class GuardTest {
 
-	static PostgreSQLContainer pg = new PostgreSQLContainer("postgres:18-alpine");
+	static PostgreSQLContainer pg = new TestPostgres("postgres:18-alpine");
 
 	static ConfigurableApplicationContext ctx;
 
