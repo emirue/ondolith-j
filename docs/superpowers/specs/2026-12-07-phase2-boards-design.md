@@ -384,7 +384,7 @@ CREATE INDEX role_permissions_board_id_idx ON role_permissions (board_id) WHERE 
   WHERE substring(lower(m.url) FROM '^/board/([a-z0-9][a-z0-9-]*)(?:[/?#]|$)') IS NULL
      OR (b.id IS NOT NULL AND <canOn(POST_READ, b.id)>)
   ```
-  빠진 항목의 자식은 기존 조립(뿌리에서 내려감)이 저절로 뺀다. 클래스 주석의 「세션·권한을 읽지 않는다 — 같은 바이트」를 「같은 권한이면 같은 바이트」로 고친다.
+  빠진(hidden) 항목의 자식은 부모 자리로 올라온다(2-A2 최종 검토 I-1 — 원문 A-305 「하위 메뉴를 올림」과 같은 취급. 초안은 자식도 함께 빼는 것이었다: 읽을 수 있는 페이지로 가는 길이 사라지기 때문에 고쳤다). 숨긴 항목의 이름은 나오지 않는다. 클래스 주석의 「세션·권한을 읽지 않는다 — 같은 바이트」를 「같은 권한이면 같은 바이트」로 고친다.
 
 ### 2.4 화면
 

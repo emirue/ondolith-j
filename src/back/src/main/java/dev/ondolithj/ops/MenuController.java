@@ -35,16 +35,20 @@ class MenuController {
 	record Menus(List<MenuNode> items) {
 	}
 
-	private record Row(UUID id, UUID parentId, String title, String url) {
+	private record Row(UUID id, UUID parentId, String title, String url, boolean hidden) {
 	}
 
 	/** 링크의 게시판 슬러그(게시판 링크가 아니면 NULL). 첫 묶음이 캡처라 substring 이 슬러그를 돌려준다. */
 	private static final String SLUG = "substring(lower(m.url) FROM '^/board/([a-z0-9][a-z0-9-]*)(?:[/?#]|$)')";
 
-	/** 게시판 링크가 아니거나, 있는 게시판을 요청자가 읽을 수 있는 항목만. 빠진 항목의 자식은 조립(nodes)이 뺀다. */
+	/**
+	 * 모든 항목을 가져오고, 게시판 링크인데 없는 게시판이거나 요청자가 읽을 수 없으면 hidden. hidden 항목은 응답에 내보내지 않고(이름·
+	 * 존재가 새지 않는다) 그 자식은 부모 자리로 올라온다(원문 A-305 「하위 메뉴를 올림」과 같은 취급).
+	 */
 	private static final String MENUS = BoardAccess.ACTOR
-			+ " SELECT m.id, m.parent_id, m.title, m.url FROM menus m CROSS JOIN actor a LEFT JOIN boards b ON b.slug = " + SLUG
-			+ " WHERE " + SLUG + " IS NULL OR (b.id IS NOT NULL AND " + BoardAccess.canOn(Permission.POST_READ, "b.id") + ")"
+			+ " SELECT m.id, m.parent_id, m.title, m.url, (" + SLUG + " IS NOT NULL AND NOT (b.id IS NOT NULL AND "
+			+ BoardAccess.canOn(Permission.POST_READ, "b.id") + ")) AS hidden"
+			+ " FROM menus m CROSS JOIN actor a LEFT JOIN boards b ON b.slug = " + SLUG
 			+ " ORDER BY m.sort_order, m.created_at, m.id";
 
 	private final JdbcClient jdbc;
@@ -62,7 +66,7 @@ class MenuController {
 		List<Row> rows = jdbc.sql(MENUS)
 			.params(BoardAccess.binds(actor))
 			.query((rs, n) -> new Row(rs.getObject("id", UUID.class), rs.getObject("parent_id", UUID.class),
-					rs.getString("title"), rs.getString("url")))
+					rs.getString("title"), rs.getString("url"), rs.getBoolean("hidden")))
 			.list();
 		Map<UUID, List<Row>> children = new HashMap<>(); // 부모 id(뿌리는 null 키) → 응답 순서의 자식
 		for (Row r : rows) {
@@ -81,7 +85,12 @@ class MenuController {
 			return out;
 		}
 		for (Row r : children.getOrDefault(parent, List.of())) {
-			out.add(new MenuNode(r.title(), LinkCheck.ok(r.url()) ? r.url() : null, nodes(children, r.id(), depth + 1)));
+			if (r.hidden()) {
+				out.addAll(nodes(children, r.id(), depth)); // 숨긴 항목은 깊이를 더하지 않고 자식을 그 자리에 올린다
+			}
+			else {
+				out.add(new MenuNode(r.title(), LinkCheck.ok(r.url()) ? r.url() : null, nodes(children, r.id(), depth + 1)));
+			}
 		}
 		return out;
 	}

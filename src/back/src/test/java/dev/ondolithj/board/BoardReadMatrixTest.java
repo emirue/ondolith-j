@@ -547,15 +547,16 @@ class BoardReadMatrixTest {
 				for (var n : json.readTree(r.body()).get("items")) {
 					String title = n.get("title").asString();
 					seen.add(title);
-					if (n.get("children").size() != 1 || !n.get("children").get(0).get("title").asString().equals(title + "-1")) {
+					// 읽을 수 있는 게시판 항목은 자식 하나를 그대로 갖고, 읽을 수 없는 항목은 빠지며 그 자식("<이름>-1")이 뿌리로 올라온다
+					int kids = title.endsWith("-1") ? 0 : 1;
+					if (n.get("children").size() != kids
+							|| (kids == 1 && !n.get("children").get(0).get("title").asString().equals(title + "-1"))) {
 						wrong.add(w + " " + title + " 자식");
 					}
 				}
 				Set<String> expected = new TreeSet<>();
 				for (Board b : Board.values()) {
-					if (Expect.boardRead(w, b)) {
-						expected.add(b.name());
-					}
+					expected.add(Expect.boardRead(w, b) ? b.name() : b.name() + "-1");
 				}
 				if (!seen.equals(expected)) {
 					wrong.add(w + " " + seen + " ≠ " + expected);

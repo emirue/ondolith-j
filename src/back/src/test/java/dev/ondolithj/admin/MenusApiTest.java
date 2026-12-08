@@ -1010,7 +1010,7 @@ class MenusApiTest {
 	}
 
 	@Test
-	void P2A_16_비공개_게시판_링크와_자식은_익명_회원에게_없고_editor_에게_있으며_없는_게시판과_대문자도_같다() throws Exception {
+	void P2A_16_비공개_게시판_링크는_익명_회원에게_없고_그_자식은_부모_자리로_올라오며_editor_에게는_원래대로_있고_없는_게시판과_대문자도_같다() throws Exception {
 		board("mn-priv", PRIVATE);
 		try {
 			UUID priv = insert("비공개", "/board/mn-priv", null, 0);
@@ -1019,7 +1019,10 @@ class MenusApiTest {
 			insert("없음", "/board/mn-nope", null, 2);
 			insert("소개", "/about", null, 3);
 			for (TestHttp http : List.of(f.http(), login().http())) {
-				assertThat(titles(published(http).get("items"))).containsExactly("소개");
+				// 읽을 수 없는 게시판 항목만 빠지고 그 자식은 부모 자리로 올라온다(원문 「하위 메뉴를 올림」). 부모 이름은 나오지 않는다
+				JsonNode items = published(http).get("items");
+				assertThat(titles(items)).containsExactly("비공개-1", "소개");
+				assertThat(items.toString()).doesNotContain("비공개\"");
 			}
 			for (TestHttp http : List.of(login("editor").http(), login("admin").http())) {
 				JsonNode items = published(http).get("items");
@@ -1098,7 +1101,7 @@ class MenusApiTest {
 
 	/** BQ24 (나): 게시판 삭제는 메뉴를 건드리지 않는다 — 공개에서는 술어로 빠지고(자식은 조립에서) A-204 목록에는 남는다. */
 	@Test
-	void 지운_게시판의_메뉴_항목과_자식은_공개에서_빠지고_A_204_목록에는_남는다() throws Exception {
+	void 지운_게시판의_메뉴_항목은_공개에서_빠지고_그_자식은_올라오며_A_204_목록에는_둘_다_남는다() throws Exception {
 		board("mn-priv", PRIVATE);
 		try {
 			UUID priv = insert("비공개", "/board/mn-priv", null, 0);
@@ -1106,7 +1109,8 @@ class MenusApiTest {
 			TestHttp editor = login("editor").http();
 			assertThat(titles(published(editor).get("items"))).containsExactly("비공개");
 			f.sql("DELETE FROM boards WHERE slug = 'mn-priv'");
-			assertThat(published(editor).get("items")).isEmpty();
+			// 없는 게시판 항목은 숨김과 같다 — 항목만 빠지고 자식은 그 자리로 올라온다
+			assertThat(titles(published(editor).get("items"))).containsExactly("비공개-1");
 			List<String> ids = new ArrayList<>();
 			list(login("operator").http()).get("items").forEach(n -> ids.add(n.get("id").asString()));
 			assertThat(ids).containsExactly(priv.toString(), child.toString());
