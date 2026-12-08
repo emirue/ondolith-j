@@ -50,8 +50,8 @@ class BoardReadMatrixTest {
 
 	static AuthFixture f;
 
-	/** 시험 표의 경로 열(스펙 1.6). 2-A1 은 정의 API 하나다. */
-	static final Set<String> PATHS = Set.of("GET /api/boards/{slug}");
+	/** 시험 표의 경로 열(스펙 1.6). 2-A1 은 정의 API, 2-A2 가 공개 메뉴를 더했다. */
+	static final Set<String> PATHS = Set.of("GET /api/boards/{slug}", "GET /api/menus");
 
 	/** 「다른 슬러그」 열을 도는 경로 — 슬러그와 글 id 를 함께 받는다. 2-A1 에는 없다(첫 칸은 2-B 단건). */
 	static final Set<String> OTHER_SLUG = Set.of();
@@ -203,12 +203,19 @@ class BoardReadMatrixTest {
 
 	/** 앱이 boards 를 읽은 횟수(이 시험의 통계 질의는 뺀다). */
 	static long boardReads() throws SQLException {
+		return reads("%FROM boards%");
+	}
+
+	/** 앱이 보낸 질의 중 like 에 맞는 것의 수(이 시험의 통계 질의는 뺀다). */
+	static long reads(String like) throws SQLException {
 		try (Connection c = f.db();
 				PreparedStatement s = c.prepareStatement("SELECT coalesce(sum(calls), 0) FROM pg_stat_statements "
-						+ "WHERE query ILIKE '%FROM boards%' AND query NOT ILIKE '%pg_stat_statements%'");
-				ResultSet r = s.executeQuery()) {
-			r.next();
-			return r.getLong(1);
+						+ "WHERE query ILIKE ? AND query NOT ILIKE '%pg_stat_statements%'")) {
+			s.setString(1, like);
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				return r.getLong(1);
+			}
 		}
 	}
 
@@ -519,5 +526,61 @@ class BoardReadMatrixTest {
 		ok(get(member, "mx-public"), "mx-public");
 		assertThat(actorQueries() - actor).isEqualTo(1);
 		assertThat(boardReads() - boards).isEqualTo(1);
+	}
+
+	/**
+	 * P2A-16(해석 19): 고정 게시판 여섯(MISSING·Z 포함)마다 /board/<slug> 항목과 자식 하나. 요청자 열 열 개의 공개 메뉴에서 항목이 있는지가
+	 * 판정 함수와 같고, 있는 항목은 자식을 하나 가진다. 메뉴 판정 = 게시판 읽기라 Expect 를 그대로 쓴다.
+	 */
+	@Test
+	void 공개_메뉴는_요청자_열_모두에서_판정_함수와_같다() throws Exception {
+		try {
+			for (Board b : Board.values()) {
+				UUID m = uuid("INSERT INTO menus (title, url) VALUES (?, ?) RETURNING id", b.name(), "/board/" + SLUG.get(b));
+				uuid("INSERT INTO menus (title, url, parent_id) VALUES (?, '/a', ?) RETURNING id", b.name() + "-1", m);
+			}
+			List<String> wrong = new ArrayList<>();
+			for (Who w : Who.values()) {
+				HttpResponse<String> r = session(w).get("/api/menus");
+				assertThat(r.statusCode()).as("%s %s", w, r.body()).isEqualTo(200);
+				Set<String> seen = new TreeSet<>();
+				for (var n : json.readTree(r.body()).get("items")) {
+					String title = n.get("title").asString();
+					seen.add(title);
+					if (n.get("children").size() != 1 || !n.get("children").get(0).get("title").asString().equals(title + "-1")) {
+						wrong.add(w + " " + title + " 자식");
+					}
+				}
+				Set<String> expected = new TreeSet<>();
+				for (Board b : Board.values()) {
+					if (Expect.boardRead(w, b)) {
+						expected.add(b.name());
+					}
+				}
+				if (!seen.equals(expected)) {
+					wrong.add(w + " " + seen + " ≠ " + expected);
+				}
+			}
+			assertThat(wrong).isEmpty();
+		}
+		finally {
+			f.sql("DELETE FROM menus");
+		}
+	}
+
+	/** 해석 15(R1 확장): 공개 메뉴도 정의 API 와 같다 — 익명은 권한 질의가 없고 로그인 요청자는 세션 복원의 한 번. 메뉴 질의는 둘 다 하나. */
+	@Test
+	void 익명_메뉴_요청은_ActorQuery_를_부르지_않고_로그인은_한_번() throws Exception {
+		TestHttp member = session(Who.M);
+		long actor = actorQueries();
+		long menus = reads("%FROM menus%");
+		assertThat(f.http().get("/api/menus").statusCode()).isEqualTo(200);
+		assertThat(actorQueries() - actor).isZero();
+		assertThat(reads("%FROM menus%") - menus).isEqualTo(1);
+		actor = actorQueries();
+		menus = reads("%FROM menus%");
+		assertThat(member.get("/api/menus").statusCode()).isEqualTo(200);
+		assertThat(actorQueries() - actor).isEqualTo(1);
+		assertThat(reads("%FROM menus%") - menus).isEqualTo(1);
 	}
 }

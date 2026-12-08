@@ -55,7 +55,7 @@ class BoardController {
 		if (slug.length() > SLUG_MAX || !Slug.FORMAT.matcher(slug).matches()) {
 			throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
 		}
-		return jdbc.sql(BOARD).params(actor == null ? null : actor.id(), actor != null && actor.superuser(), slug)
+		return jdbc.sql(BOARD).params(BoardAccess.binds(actor, slug))
 			.query((rs, n) -> new PublicBoard(rs.getString("slug"), rs.getString("name"),
 					PageTemplates.orDefault(rs.getString("skin")), rs.getInt("per_page")))
 			.optional()

@@ -14,7 +14,7 @@ export function useMe() {
   });
 }
 
-/** 로그아웃하고 로그인 상태를 잊은 뒤 홈으로. */
+/** 로그아웃하고 로그인 상태·관리 캐시를 잊고 공개 메뉴를 다시 읽은 뒤 홈으로. */
 export function useLogout() {
   const queries = useQueryClient();
   const navigate = useNavigate();
@@ -22,6 +22,7 @@ export function useLogout() {
     await api.POST("/api/auth/logout");
     queries.removeQueries({ queryKey: ["me"] });
     queries.removeQueries({ queryKey: ["admin"] });
+    queries.resetQueries({ queryKey: ["menus"] }); // 공개 메뉴는 요청자마다 다르다(BQ7) — 떠 있는 메뉴도 다시 읽는다
     navigate("/", { replace: true });
   };
 }

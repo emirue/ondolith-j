@@ -991,4 +991,128 @@ class MenusApiTest {
 		assertThat(one("SELECT count(*) FROM operation_logs WHERE action LIKE 'menu.%'")).isEqualTo(menuLogs);
 		assertThat(published(f.http()).get("items").get(0).get("url").asString()).isEqualTo("/mn-x");
 	}
+
+	// ---- 공개 메뉴의 게시판 링크 숨김(Phase 2 스펙 2.3, BQ7, P2A-16). 게시판·부여는 SQL 로 넣고 finally 에서 게시판을 지운다 ----
+
+	/** 원문 D15 2.4 「프리셋의 정확한 구성」의 비공개·회원전용 행(역할 키, 권한 키 짝). */
+	static final List<String> PRIVATE = List.of("editor", "post.read", "editor", "post.write", "editor", "comment.write", "operator",
+			"post.read", "operator", "post.moderate", "operator", "comment.moderate");
+
+	static final List<String> MEMBERS = List.of("member", "post.read", "member", "post.write", "member", "comment.write", "operator",
+			"post.moderate", "operator", "comment.moderate");
+
+	static void board(String slug, List<String> preset) throws SQLException {
+		UUID id = UUID.fromString(text("INSERT INTO boards (slug, name) VALUES (?, '시험') RETURNING id::text", slug));
+		for (int i = 0; i < preset.size(); i += 2) {
+			f.sql("INSERT INTO role_permissions (role_id, permission_id, board_id) SELECT r.id, p.id, ? FROM roles r, permissions p "
+					+ "WHERE r.key = ? AND p.key = ?", id, preset.get(i), preset.get(i + 1));
+		}
+	}
+
+	@Test
+	void P2A_16_비공개_게시판_링크와_자식은_익명_회원에게_없고_editor_에게_있으며_없는_게시판과_대문자도_같다() throws Exception {
+		board("mn-priv", PRIVATE);
+		try {
+			UUID priv = insert("비공개", "/board/mn-priv", null, 0);
+			insert("비공개-1", "/a", priv, 0);
+			insert("대문자", "/Board/MN-PRIV", null, 1);
+			insert("없음", "/board/mn-nope", null, 2);
+			insert("소개", "/about", null, 3);
+			for (TestHttp http : List.of(f.http(), login().http())) {
+				assertThat(titles(published(http).get("items"))).containsExactly("소개");
+			}
+			for (TestHttp http : List.of(login("editor").http(), login("admin").http())) {
+				JsonNode items = published(http).get("items");
+				assertThat(titles(items)).containsExactly("비공개", "대문자", "소개");
+				assertThat(titles(items.get(0).get("children"))).containsExactly("비공개-1");
+			}
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE slug = 'mn-priv'");
+		}
+	}
+
+	@Test
+	void P2A_16_게시판_링크가_섞여도_질의는_하나이고_행_수와_무관_익명_로그인_둘_다() throws Exception {
+		board("mn-priv", PRIVATE);
+		try {
+			TestHttp anon = f.http();
+			TestHttp editor = login("editor").http();
+			for (int rows : new int[] { 3, 30 }) {
+				f.sql("DELETE FROM menus");
+				f.sql("INSERT INTO menus (title, url) SELECT '메뉴' || g, CASE WHEN g % 2 = 0 THEN '/board/mn-priv' ELSE '/m' || g END "
+						+ "FROM generate_series(1, ?) g", rows);
+				for (TestHttp http : List.of(anon, editor)) {
+					// 연결이 데워진 뒤에 센다
+					assertThat(pub(http).statusCode()).isEqualTo(200);
+					long before = queries("%menus%");
+					JsonNode items = published(http).get("items");
+					assertThat(queries("%menus%") - before).as("%d행", rows).isEqualTo(1);
+					assertThat(items).as("%d행", rows).hasSize(http == anon ? rows - rows / 2 : rows);
+				}
+			}
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE slug = 'mn-priv'");
+		}
+	}
+
+	/** Review Focus 2: 꼴 변형은 같은 게시판 판정이고(editor 에게는 모두 보인다), 비슷한 주소는 게시판 링크가 아니다. */
+	@Test
+	void 게시판_링크_꼴_변형은_같은_판정이고_비슷한_주소는_판정_밖이다() throws Exception {
+		board("mn-priv", PRIVATE);
+		try {
+			List<String> same = List.of("/board/mn-priv/", "/board/mn-priv?a=1", "/board/mn-priv#x", "/BOARD/mn-priv/x");
+			List<String> outside = List.of("/boards/mn-priv", "/board-mn-priv", "/board/");
+			int i = 0;
+			for (String url : same) {
+				insert("같음" + i, url, null, i++);
+			}
+			for (String url : outside) {
+				insert(url, url, null, i++);
+			}
+			assertThat(titles(published(f.http()).get("items"))).containsExactlyElementsOf(outside);
+			assertThat(published(login("editor").http()).get("items")).hasSize(7);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE slug = 'mn-priv'");
+		}
+	}
+
+	/** Review Focus 3·스펙 2.3 수정: 메뉴 행은 그대로이고 판정만 새 슬러그를 따른다. */
+	@Test
+	void 슬러그를_바꾸면_옛_주소_메뉴는_빠지고_새_주소_메뉴가_보인다() throws Exception {
+		board("mn-old", MEMBERS);
+		try {
+			insert("옛", "/board/mn-old", null, 0);
+			insert("새", "/board/mn-new", null, 1);
+			TestHttp member = login().http();
+			assertThat(titles(published(member).get("items"))).containsExactly("옛");
+			f.sql("UPDATE boards SET slug = 'mn-new' WHERE slug = 'mn-old'");
+			assertThat(titles(published(member).get("items"))).containsExactly("새");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE slug IN ('mn-old', 'mn-new')");
+		}
+	}
+
+	/** BQ24 (나): 게시판 삭제는 메뉴를 건드리지 않는다 — 공개에서는 술어로 빠지고(자식은 조립에서) A-204 목록에는 남는다. */
+	@Test
+	void 지운_게시판의_메뉴_항목과_자식은_공개에서_빠지고_A_204_목록에는_남는다() throws Exception {
+		board("mn-priv", PRIVATE);
+		try {
+			UUID priv = insert("비공개", "/board/mn-priv", null, 0);
+			UUID child = insert("비공개-1", "/a", priv, 0);
+			TestHttp editor = login("editor").http();
+			assertThat(titles(published(editor).get("items"))).containsExactly("비공개");
+			f.sql("DELETE FROM boards WHERE slug = 'mn-priv'");
+			assertThat(published(editor).get("items")).isEmpty();
+			List<String> ids = new ArrayList<>();
+			list(login("operator").http()).get("items").forEach(n -> ids.add(n.get("id").asString()));
+			assertThat(ids).containsExactly(priv.toString(), child.toString());
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE slug = 'mn-priv'");
+		}
+	}
 }
