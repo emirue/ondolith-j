@@ -6,7 +6,7 @@ import { LoadError, LoadFailure } from "@/shared/api/load";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 
 /**
- * /admin/boards — 게시판 목록(A-304). 쪽은 나누지 않는다(S-28). 부여는 그 게시판의 범위 부여 행 수이고, 0 이면 글자로 알린다(색에만 기대지 않는다).
+ * /admin/boards — 게시판 목록(A-304). 쪽은 나누지 않는다(S-28). 글은 숨긴 글·비밀글까지 센 수다. 부여는 그 게시판의 범위 부여 행 수이고, 0 이면 글자로 알린다(색에만 기대지 않는다).
  * 「관리자만」은 관리자 화면 역할로 읽는다 — V13 시드로 editor·operator 도 전역 post.read 를 가진다.
  */
 export function BoardsPage() {
@@ -31,7 +31,7 @@ export function BoardsPage() {
         <table aria-label="게시판 목록" className="my-4 w-full text-left text-sm">
           <thead>
             <tr>
-              {["이름", "주소", "부여"].map((h) => <th key={h} scope="col">{h}</th>)}
+              {["이름", "주소", "글", "부여"].map((h) => <th key={h} scope="col">{h}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -39,6 +39,7 @@ export function BoardsPage() {
               <tr key={b.id}>
                 <td><Link to={`/admin/boards/${b.id}`} className="underline">{b.name}</Link></td>
                 <td>/board/{b.slug}</td>
+                <td>{b.post_count}</td>
                 <td>{b.grant_count ? b.grant_count : "부여 없음 — 관리자만 봅니다"}</td>
               </tr>
             ))}

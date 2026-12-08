@@ -360,7 +360,7 @@ class BoardsApiTest {
 				}
 			}
 			assertThat(seen).containsExactly("가 bd-ls-ga 2", "나 bd-ls-na 0");
-			assertThat(names(list(op).get(0))).containsExactly("id", "slug", "name", "grant_count");
+			assertThat(names(list(op).get(0))).containsExactly("id", "slug", "name", "grant_count", "post_count");
 			long before = calls();
 			list(op);
 			long few = calls() - before;
@@ -375,7 +375,7 @@ class BoardsApiTest {
 			HttpResponse<String> detail = op.get("/api/admin/boards/" + ga);
 			assertThat(detail.statusCode()).isEqualTo(200);
 			JsonNode d = json.readTree(detail.body());
-			assertThat(names(d)).containsExactly("id", "slug", "name", "skin", "per_page", "grant_count");
+			assertThat(names(d)).containsExactly("id", "slug", "name", "skin", "per_page", "grant_count", "allow_secret", "post_count");
 			assertThat(d.get("id").asString()).isEqualTo(ga.toString());
 			assertThat(d.get("slug").asString()).isEqualTo("bd-ls-ga");
 			assertThat(d.get("name").asString()).isEqualTo("가");
@@ -529,6 +529,62 @@ class BoardsApiTest {
 		}
 		finally {
 			f.sql("DELETE FROM boards WHERE slug = 'bd-del-out'");
+		}
+	}
+
+	static JsonNode detail(TestHttp http, UUID id) throws Exception {
+		HttpResponse<String> r = http.get("/api/admin/boards/" + id);
+		assertThat(r.statusCode()).as("%s", r.body()).isEqualTo(200);
+		return json.readTree(r.body());
+	}
+
+	/** P2B-13(해석 16): 글 수는 상태·비밀을 거르지 않는다 — 삭제 대화상자의 「함께 지워질 글」이다. 게시판을 지우면 글은 CASCADE 로 간다. */
+	@Test
+	void P2B_13_목록과_상세의_글_수이고_게시판_삭제는_글을_CASCADE_로_지운다() throws Exception {
+		UUID x = insert("bd-pc", "시험");
+		try {
+			String post = "INSERT INTO posts (board_id, title, body, body_html, status, is_secret) VALUES (?, '시험 글', 'a', '<p>a</p>', ?, ?)";
+			f.sql(post, x, "published", false);
+			f.sql(post, x, "hidden", false);
+			f.sql(post, x, "published", true);
+			Login admin = login("admin");
+			List<Long> listed = new ArrayList<>();
+			for (JsonNode item : list(admin.http())) {
+				if (item.get("id").asString().equals(x.toString())) {
+					listed.add(item.get("post_count").asLong());
+				}
+			}
+			assertThat(listed).containsExactly(3L);
+			assertThat(detail(admin.http(), x).get("post_count").asLong()).isEqualTo(3);
+			assertThat(delete(admin.http(), x).statusCode()).isEqualTo(204);
+			assertThat(strings("SELECT count(*) FROM posts WHERE board_id = ?", x)).containsExactly("0");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", x);
+		}
+	}
+
+	/** 해석 12: 만들기의 null 은 거짓, 수정의 null 은 그대로다. 바뀌면 summary 에 allow_secret(칸 순서 name,slug,skin,per_page,allow_secret). */
+	@Test
+	void 비밀글_허용은_만들기에서_기본_거짓이고_수정에서_빠지면_그대로_바뀌면_요약에_allow_secret() throws Exception {
+		try {
+			Login admin = login("admin");
+			UUID id = created(create(admin.http(), board("bd-sec", "public")));
+			assertThat(detail(admin.http(), id).get("allow_secret").asBoolean()).isFalse();
+			UUID on = created(create(admin.http(), with(board("bd-sec-on", "public"), "allow_secret", true)));
+			assertThat(detail(admin.http(), on).get("allow_secret").asBoolean()).isTrue();
+			assertThat(update(admin.http(), id, with(input("시험", "bd-sec"), "allow_secret", true)).statusCode()).isEqualTo(204);
+			assertThat(detail(admin.http(), id).get("allow_secret").asBoolean()).isTrue();
+			assertThat(update(admin.http(), id, input("시험", "bd-sec")).statusCode()).isEqualTo(204);
+			assertThat(detail(admin.http(), id).get("allow_secret").asBoolean()).isTrue();
+			assertThat(update(admin.http(), id, with(input("새 이름", "bd-sec"), "allow_secret", false)).statusCode()).isEqualTo(204);
+			assertThat(detail(admin.http(), id).get("allow_secret").asBoolean()).isFalse();
+			String u = "board.update|board|" + id + "|";
+			assertThat(logs(admin.id())).containsExactly("board.create|board|" + id + "|bd-sec", "board.create|board|" + on + "|bd-sec-on",
+					u + "allow_secret", u, u + "name,allow_secret");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE slug IN ('bd-sec', 'bd-sec-on')");
 		}
 	}
 

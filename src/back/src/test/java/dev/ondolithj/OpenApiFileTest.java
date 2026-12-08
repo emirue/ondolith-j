@@ -267,14 +267,14 @@ class OpenApiFileTest {
 		// A-304 목록·상세, A-305 만들기(Phase 2 스펙 2.3)
 		assertThat(fieldNames(written.at("/components/schemas/BoardList/properties"))).containsExactly("items");
 		assertThat(fieldNames(written.at("/components/schemas/BoardItem/properties"))).containsExactlyInAnyOrder("id",
-				"slug", "name", "grant_count");
+				"slug", "name", "grant_count", "post_count");
 		assertThat(fieldNames(written.at("/components/schemas/BoardDetail/properties"))).containsExactlyInAnyOrder("id",
-				"slug", "name", "skin", "per_page", "grant_count");
+				"slug", "name", "skin", "per_page", "grant_count", "allow_secret", "post_count");
 		assertThat(fieldNames(written.at("/components/schemas/CreateBoard/properties"))).containsExactlyInAnyOrder("name",
-				"slug", "skin", "per_page", "preset");
+				"slug", "skin", "per_page", "preset", "allow_secret");
 		assertThat(fieldNames(written.at("/components/schemas/BoardCreated/properties"))).containsExactly("id");
 		assertThat(fieldNames(written.at("/components/schemas/BoardInput/properties"))).containsExactlyInAnyOrder("name",
-				"slug", "skin", "per_page");
+				"slug", "skin", "per_page", "allow_secret");
 		// 공개 메뉴(1-C4 스펙 5.3). 인자가 없고 200 하나, url 은 null 일 수 있다
 		JsonNode publicMenus = written.at("/paths/~1api~1menus/get");
 		assertThat(fieldNames(publicMenus.get("responses"))).containsExactly("200");

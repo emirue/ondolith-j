@@ -832,6 +832,7 @@ export interface components {
             id?: string;
         };
         BoardDetail: {
+            allow_secret?: boolean;
             /** Format: int64 */
             grant_count?: number;
             /** Format: uuid */
@@ -839,10 +840,13 @@ export interface components {
             name?: string;
             /** Format: int32 */
             per_page?: number;
+            /** Format: int64 */
+            post_count?: number;
             skin?: string;
             slug?: string;
         };
         BoardInput: {
+            allow_secret?: boolean;
             name?: string;
             /** Format: int32 */
             per_page?: number;
@@ -855,6 +859,8 @@ export interface components {
             /** Format: uuid */
             id?: string;
             name?: string;
+            /** Format: int64 */
+            post_count?: number;
             slug?: string;
         };
         BoardList: {
@@ -879,6 +885,7 @@ export interface components {
             password?: string;
         };
         CreateBoard: {
+            allow_secret?: boolean;
             name?: string;
             /** Format: int32 */
             per_page?: number;
@@ -1601,7 +1608,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 모든 게시판(이름 순)과 범위 부여 행 수. 0 이면 관리자만 본다 */
+            /** @description 모든 게시판(이름 순)과 범위 부여 행 수(0 이면 관리자만 본다)·글 수(숨긴 글·비밀글 포함) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1873,7 +1880,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 지움. 범위 부여는 CASCADE 로 함께 간다. 메뉴는 건드리지 않는다(BQ24) */
+            /** @description 지움. 범위 부여·글은 CASCADE 로 함께 간다. 메뉴는 건드리지 않는다(BQ24) */
             204: {
                 headers: {
                     [name: string]: unknown;

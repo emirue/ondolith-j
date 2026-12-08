@@ -13,7 +13,7 @@ const NEW_ID = "00000000-0000-4000-8000-0000000000b2";
 const PASSWORD = "reauth-pass-fake-9";
 const MANAGER = { "board.view": true, "board.manage": true };
 const VIEWER = { "board.view": true };
-const BOARD = { id: ID, name: "자유", slug: "free", skin: "default", per_page: 20, grant_count: 6 };
+const BOARD = { id: ID, name: "자유", slug: "free", skin: "default", per_page: 20, grant_count: 6, allow_secret: false, post_count: 3 };
 
 const problem = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/problem+json" } });
@@ -21,9 +21,10 @@ const NO_CONTENT = () => new Response(null, { status: 204 });
 
 type Sent = { path: string; body: string };
 
-/** GET 상세는 BOARD 를 낸다. POST 는 post 가 답한다. 보낸 것은 sent 에 남는다. */
+/** GET 상세는 board(기본 BOARD)를 낸다. POST 는 post 가 답한다. 보낸 것은 sent 에 남는다. */
 function renderEdit({
   can = MANAGER as Record<string, boolean>,
+  board = BOARD,
   post = (_path: string): Response | Promise<Response> => NO_CONTENT(),
   route = `/admin/boards/${ID}`,
 } = {}) {
@@ -31,7 +32,7 @@ function renderEdit({
   mockApi(async (req) => {
     const path = new URL(req.url).pathname;
     if (path === "/api/me") return json(200, { can });
-    if (req.method === "GET") return json(200, BOARD);
+    if (req.method === "GET") return json(200, board);
     sent.push({ path, body: await req.text() });
     return post(path);
   });
@@ -76,7 +77,7 @@ describe("게시판 만들기·편집(A-305)", () => {
     expect(await screen.findByRole("heading", { name: "게시판 편집" })).toBeInTheDocument();
     expect(sent).toHaveLength(1);
     expect(sent[0]!.path).toBe("/api/admin/boards");
-    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "공지", slug: "notice", skin: "wide", per_page: 30, preset: "members" });
+    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "공지", slug: "notice", skin: "wide", per_page: 30, allow_secret: false, preset: "members" });
     expect(screen.getByTestId("notice")).toHaveTextContent("게시판을 만들었습니다");
   });
 
@@ -118,10 +119,10 @@ describe("게시판 만들기·편집(A-305)", () => {
     await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("게시판을 저장했습니다"));
     expect(sent).toHaveLength(1);
     expect(sent[0]!.path).toBe(`/api/admin/boards/${ID}`);
-    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "자유게시판", slug: "free", skin: "default", per_page: 20 });
+    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "자유게시판", slug: "free", skin: "default", per_page: 20, allow_secret: false });
   });
 
-  it("삭제는_부여_행_수를_말하는_확인_대화상자이고_재인증_403_이면_비밀번호를_물은_뒤_지우고_목록으로", async () => {
+  it("삭제는_글_수와_부여_행_수를_말하는_확인_대화상자이고_재인증_403_이면_비밀번호를_물은_뒤_지우고_목록으로", async () => {
     let calls = 0;
     const sent = renderEdit({
       post: (path) => {
@@ -133,7 +134,7 @@ describe("게시판 만들기·편집(A-305)", () => {
     const u = userEvent.setup();
     await u.click(await screen.findByRole("button", { name: "삭제" }));
     const dialog = await screen.findByRole("alertdialog", { name: "게시판을 지울까요?" });
-    expect(dialog).toHaveTextContent("/board/free 게시판과 이 게시판의 범위 부여 6행을 지웁니다. 이 주소를 가리키는 메뉴 항목은 남지만 공개 메뉴에서는 빠집니다");
+    expect(dialog).toHaveTextContent("/board/free 게시판을 지웁니다. 글 3개와 범위 부여 6행이 함께 지워집니다. 이 주소를 가리키는 메뉴 항목은 남지만 공개 메뉴에서는 빠집니다");
     // 묻기 전에는 보내지 않는다(재인증 403 도 같은 대화상자를 열어 이것이 없으면 헛통과한다)
     expect(sent).toEqual([]);
     await u.click(within(dialog).getByRole("button", { name: "확인" }));
@@ -142,6 +143,17 @@ describe("게시판 만들기·편집(A-305)", () => {
     expect(sent.map((s) => s.path)).toEqual([`/api/admin/boards/${ID}/delete`, "/api/admin/reauth", `/api/admin/boards/${ID}/delete`]);
     expect(JSON.parse(sent[1]!.body)).toEqual({ password: PASSWORD });
     expect(screen.getByTestId("notice")).toHaveTextContent("게시판을 지웠습니다");
+  });
+
+  it("비밀글_허용_체크는_상세의_값으로_채워지고_바꾸면_보낸다", async () => {
+    const sent = renderEdit({ board: { ...BOARD, allow_secret: true } });
+    const box = await screen.findByRole("checkbox", { name: "비밀글 허용" });
+    await waitFor(() => expect(box).toBeChecked());
+    const u = userEvent.setup();
+    await u.click(box);
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "자유", slug: "free", skin: "default", per_page: 20, allow_secret: false });
   });
 
   it("board_manage_가_없으면_저장_삭제_단추가_없다", async () => {

@@ -20,6 +20,9 @@
       },
       "BoardDetail" : {
         "properties" : {
+          "allow_secret" : {
+            "type" : "boolean"
+          },
           "grant_count" : {
             "format" : "int64",
             "type" : "integer"
@@ -35,6 +38,10 @@
             "format" : "int32",
             "type" : "integer"
           },
+          "post_count" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "skin" : {
             "type" : "string"
           },
@@ -46,6 +53,9 @@
       },
       "BoardInput" : {
         "properties" : {
+          "allow_secret" : {
+            "type" : "boolean"
+          },
           "name" : {
             "type" : "string"
           },
@@ -74,6 +84,10 @@
           },
           "name" : {
             "type" : "string"
+          },
+          "post_count" : {
+            "format" : "int64",
+            "type" : "integer"
           },
           "slug" : {
             "type" : "string"
@@ -143,6 +157,9 @@
       },
       "CreateBoard" : {
         "properties" : {
+          "allow_secret" : {
+            "type" : "boolean"
+          },
           "name" : {
             "type" : "string"
           },
@@ -1580,7 +1597,7 @@
                 }
               }
             },
-            "description" : "모든 게시판(이름 순)과 범위 부여 행 수. 0 이면 관리자만 본다"
+            "description" : "모든 게시판(이름 순)과 범위 부여 행 수(0 이면 관리자만 본다)·글 수(숨긴 글·비밀글 포함)"
           },
           "401" : {
             "content" : {
@@ -1881,7 +1898,7 @@
         } ],
         "responses" : {
           "204" : {
-            "description" : "지움. 범위 부여는 CASCADE 로 함께 간다. 메뉴는 건드리지 않는다(BQ24)"
+            "description" : "지움. 범위 부여·글은 CASCADE 로 함께 간다. 메뉴는 건드리지 않는다(BQ24)"
           },
           "401" : {
             "content" : {
