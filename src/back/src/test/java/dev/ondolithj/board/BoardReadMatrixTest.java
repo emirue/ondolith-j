@@ -21,6 +21,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -33,7 +34,9 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.util.ClassUtils;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -71,6 +74,12 @@ class BoardReadMatrixTest {
 	/** 고정 계정의 id. N 은 없다(익명). */
 	static final Map<Who, UUID> ID = new EnumMap<>(Who.class);
 
+	/** 고정 게시판의 id. MISSING 은 없다. */
+	static final Map<Board, UUID> BOARD_ID = new EnumMap<>(Board.class);
+
+	/** 고정 글(스펙 1.6 글 상태 열): MISSING 을 뺀 게시판마다 상태 넷, 작성자는 W. DELETED 는 넣은 뒤 지운 id 다. */
+	static final Map<Board, Map<Post, UUID>> POSTS = new EnumMap<>(Board.class);
+
 	/** 범위 가능 키 여섯(원문 D15 2.4) — 조각을 직접 돌리는 대조의 키 축. */
 	static final List<String> SCOPED = List.of("post.read", "post.write", "post.moderate", "post.read_secret",
 			"comment.write", "comment.moderate");
@@ -82,18 +91,17 @@ class BoardReadMatrixTest {
 		f.pg.withCommand("postgres", "-c", "fsync=off", "-c", "shared_preload_libraries=pg_stat_statements");
 		f.start(false);
 		f.sql("CREATE EXTENSION pg_stat_statements");
-		// 읽기 시험 표의 고정 데이터(스펙 1.6): 게시판 다섯, 시험 역할 셋, 판정 함수와 같은 글자 목록의 부여 행, 계정 아홉
-		Map<Board, UUID> boards = new EnumMap<>(Board.class);
+		// 읽기 시험 표의 고정 데이터(스펙 1.6): 게시판 다섯, 시험 역할 셋, 판정 함수와 같은 글자 목록의 부여 행, 계정 아홉, 글 스물
 		for (Board b : Board.values()) {
 			if (b != Board.MISSING) {
-				boards.put(b, board(SLUG.get(b)));
+				BOARD_ID.put(b, board(SLUG.get(b)));
 			}
 		}
 		for (String r : List.of("mx_o", "mx_s", "mx_c")) {
 			role(r);
 		}
 		for (Expect.Grant g : Expect.grants()) {
-			grant(g.role(), g.key(), g.board() == null ? null : boards.get(g.board()));
+			grant(g.role(), g.key(), g.board() == null ? null : BOARD_ID.get(g.board()));
 		}
 		for (Who w : Who.values()) {
 			if (w != Who.N) {
@@ -107,6 +115,16 @@ class BoardReadMatrixTest {
 					default -> new String[0];
 				}));
 			}
+		}
+		for (Board b : BOARD_ID.keySet()) {
+			Map<Post, UUID> posts = new EnumMap<>(Post.class);
+			for (Post p : Post.values()) {
+				posts.put(p, uuid("INSERT INTO posts (board_id, author_id, title, body, body_html, status, is_secret) "
+						+ "VALUES (?, ?, ?, 'a', '<p>a</p>', ?, ?) RETURNING id", BOARD_ID.get(b), ID.get(Who.W), b + " " + p,
+						p == Post.HIDDEN ? "hidden" : "published", p == Post.SECRET));
+			}
+			f.sql("DELETE FROM posts WHERE id = ?", posts.get(Post.DELETED));
+			POSTS.put(b, posts);
 		}
 	}
 
@@ -198,11 +216,29 @@ class BoardReadMatrixTest {
 
 	/** 404 몸에서 경로가 든 instance 만 뺀 것. 없는 게시판·못 읽는 게시판·형식이 틀린 슬러그가 같아야 한다. */
 	static ObjectNode notFound(HttpResponse<String> r) {
+		return notFound(r, "게시판을 찾을 수 없습니다");
+	}
+
+	/** 글 경로의 404(없는 글·못 읽는 글·다른 슬러그가 같아야 한다). */
+	static ObjectNode noPost(HttpResponse<String> r) {
+		return notFound(r, "글을 찾을 수 없습니다");
+	}
+
+	static ObjectNode notFound(HttpResponse<String> r, String detail) {
 		assertThat(r.statusCode()).as("%s %s", r.uri(), r.body()).isEqualTo(404);
 		ObjectNode body = (ObjectNode) json.readTree(r.body());
-		assertThat(body.get("detail").asString()).isEqualTo("게시판을 찾을 수 없습니다");
+		assertThat(body.get("detail").asString()).isEqualTo(detail);
 		body.remove("instance");
 		return body;
+	}
+
+	/** I 는 요청마다 새 세션이다(그 세션의 첫 요청이 세션을 지운다). 나머지는 h 를 다시 쓴다. */
+	static HttpResponse<String> as(Who w, TestHttp h, String path) throws Exception {
+		return (w == Who.I ? session(w) : h).get(path);
+	}
+
+	static String postPath(String slug, UUID id) {
+		return "/api/boards/" + slug + "/posts/" + id;
 	}
 
 	static void ok(HttpResponse<String> r, String slug) {
@@ -342,6 +378,14 @@ class BoardReadMatrixTest {
 			Board.NONE, "××××××○○○",
 			Board.MISSING, "×××××××××");
 
+	/** 스펙 3.4·S-25 can.write(○ 참 · × 거짓). 열은 COLS. 게시판 키만 본다 — HTTP 는 정의 API 의 200 칸에서 대조한다. */
+	static final Map<Board, String> CAN_WRITE = Map.of(
+			Board.PUBLIC, "×○○○○○○○○",
+			Board.MEMBERS, "×○○○○○○○○",
+			Board.PRIVATE, "××××××○○○",
+			Board.NONE, "××××××○○○",
+			Board.MISSING, "×××××××××");
+
 	/** 스펙 1.6 공개 모드 글(○ 있음·200 · × 없음·404). 게시판 「*」는 지움(모든 게시판). */
 	static final List<String> PUBLIC_POST = List.of(
 			"PUBLIC PUBLISHED ○○○○○○○○○",
@@ -404,6 +448,20 @@ class BoardReadMatrixTest {
 	}
 
 	@Test
+	void 판정_함수가_손으로_쓴_can_write_표와_같다() {
+		List<String> wrong = new ArrayList<>();
+		CAN_WRITE.forEach((b, cells) -> {
+			for (int i = 0; i < COLS.size(); i++) {
+				if (Expect.canWrite(COLS.get(i), b) != (cells.charAt(i) == '○')) {
+					wrong.add(b + " " + COLS.get(i));
+				}
+			}
+		});
+		assertThat(CAN_WRITE).hasSize(5);
+		assertThat(wrong).isEmpty();
+	}
+
+	@Test
 	void 판정_함수가_손으로_쓴_공개_모드_글_표와_같다() {
 		List<String> wrong = new ArrayList<>();
 		for (String row : PUBLIC_POST) {
@@ -450,7 +508,10 @@ class BoardReadMatrixTest {
 			.doesNotContain("import dev.ondolithj", "dev.ondolithj.auth", "Permission", "Preset", "role_permissions");
 	}
 
-	/** P2A-10·P2A-9(M 열): 요청자 열 열 개 × 게시판(표 밖 Z 포함). 200 이면 판정이 참이고, 404 의 몸은 모두 없는 게시판과 같다. */
+	/**
+	 * P2A-10·P2A-9(M 열): 요청자 열 열 개 × 게시판(표 밖 Z 포함). 200 이면 판정이 참이고 can.write 가 판정 함수와 같으며, 404 의 몸은 모두
+	 * 없는 게시판과 같다.
+	 */
 	@Test
 	void 정의_API_는_요청자_열_모두에서_판정_함수와_같다() throws Exception {
 		ObjectNode missing = notFound(get(f.http(), SLUG.get(Board.MISSING)));
@@ -461,6 +522,11 @@ class BoardReadMatrixTest {
 				HttpResponse<String> r = get(w == Who.I ? session(w) : h, SLUG.get(b));
 				if (r.statusCode() == 200) {
 					ok(r, SLUG.get(b));
+					JsonNode write = json.readTree(r.body()).at("/can/write");
+					assertThat(write.isBoolean()).as("%s %s %s", w, b, r.body()).isTrue();
+					if (write.asBoolean() != Expect.canWrite(w, b)) {
+						wrong.add(w + " " + b + " can.write " + write);
+					}
 				}
 				else {
 					assertThat(notFound(r)).as("%s %s", w, b).isEqualTo(missing);
@@ -600,5 +666,148 @@ class BoardReadMatrixTest {
 		assertThat(member.get("/api/menus").statusCode()).isEqualTo(200);
 		assertThat(actorQueries() - actor).isEqualTo(1);
 		assertThat(reads("%FROM menus%") - menus).isEqualTo(1);
+	}
+
+	// ---- 읽기 시험 표의 2-B 열(스펙 1.6, P2B-5) ----
+
+	/** 목록: 200 은 게시판 읽기와 같고, 항목은 공개 모드 글이며 「전체 N건」이 그 수다. 404 몸은 없는 게시판과 같다. */
+	@Test
+	void 목록은_요청자_열_모두에서_판정_함수와_같다() throws Exception {
+		ObjectNode missing = notFound(f.http().get("/api/boards/" + SLUG.get(Board.MISSING) + "/posts"));
+		List<String> wrong = new ArrayList<>();
+		for (Who w : Who.values()) {
+			TestHttp h = w == Who.I ? null : session(w);
+			for (Board b : Board.values()) {
+				HttpResponse<String> r = as(w, h, "/api/boards/" + SLUG.get(b) + "/posts");
+				if ((r.statusCode() == 200) != Expect.boardRead(w, b)) {
+					wrong.add(w + " " + b + " " + r.statusCode());
+					continue;
+				}
+				if (r.statusCode() != 200) {
+					assertThat(notFound(r)).as("%s %s", w, b).isEqualTo(missing);
+					continue;
+				}
+				JsonNode l = json.readTree(r.body());
+				Set<String> got = new TreeSet<>();
+				l.get("items").forEach(i -> got.add(i.get("id").asString()));
+				Set<String> want = new TreeSet<>();
+				for (Post p : List.of(Post.PUBLISHED, Post.HIDDEN, Post.SECRET)) {
+					if (Expect.publicPost(w, b, p)) {
+						want.add(POSTS.get(b).get(p).toString());
+					}
+				}
+				if (!got.equals(want) || l.get("total").asLong() != Expect.listed(w, b)) {
+					wrong.add(w + " " + b + " 항목 " + got.size() + "/" + want.size() + " total " + l.get("total"));
+				}
+			}
+		}
+		assertThat(wrong).isEmpty();
+	}
+
+	@Test
+	void 단건은_요청자_열_모두에서_판정_함수와_같고_404_몸은_하나다() throws Exception {
+		ObjectNode missing = noPost(f.http().get(postPath(SLUG.get(Board.PUBLIC), UUID.randomUUID())));
+		List<String> wrong = new ArrayList<>();
+		for (Who w : Who.values()) {
+			TestHttp h = w == Who.I ? null : session(w);
+			for (Board b : POSTS.keySet()) {
+				for (Post p : Post.values()) {
+					UUID id = POSTS.get(b).get(p);
+					HttpResponse<String> r = as(w, h, postPath(SLUG.get(b), id));
+					if (r.statusCode() == 200) {
+						if (!json.readTree(r.body()).get("id").asString().equals(id.toString())) {
+							wrong.add(w + " " + b + " " + p + " 다른 글");
+						}
+					}
+					else {
+						assertThat(noPost(r)).as("%s %s %s", w, b, p).isEqualTo(missing);
+					}
+					if ((r.statusCode() == 200) != Expect.publicPost(w, b, p)) {
+						wrong.add(w + " " + b + " " + p + " " + r.statusCode());
+					}
+				}
+			}
+		}
+		assertThat(wrong).isEmpty();
+	}
+
+	/** 스펙 1.6 「다른 슬러그」 열: PUBLIC 의 글은 MEMBERS 슬러그로, 나머지는 PUBLIC 슬러그로 부른다 — 둘 다 넓게 읽히는 게시판이다. */
+	@Test
+	void 다른_슬러그로_부른_단건은_모든_칸_404() throws Exception {
+		ObjectNode missing = noPost(f.http().get(postPath(SLUG.get(Board.PUBLIC), UUID.randomUUID())));
+		List<String> wrong = new ArrayList<>();
+		for (Who w : Who.values()) {
+			TestHttp h = w == Who.I ? null : session(w);
+			for (Board b : POSTS.keySet()) {
+				String other = SLUG.get(b == Board.PUBLIC ? Board.MEMBERS : Board.PUBLIC);
+				for (Post p : Post.values()) {
+					HttpResponse<String> r = as(w, h, postPath(other, POSTS.get(b).get(p)));
+					if (r.statusCode() != 404) {
+						wrong.add(w + " " + b + " " + p + " " + r.statusCode());
+					}
+					else {
+						assertThat(noPost(r)).as("%s %s %s", w, b, p).isEqualTo(missing);
+					}
+				}
+			}
+		}
+		assertThat(wrong).isEmpty();
+	}
+
+	/** 해석 21: 공유 고정 데이터라 이 시험 안에서 옮기고 finally 에서 되돌린다(A-307 이동과 같은 결과). */
+	@Test
+	void 옮긴_글의_옛_슬러그는_모든_칸_404이고_새_슬러그는_판정_함수와_같다() throws Exception {
+		UUID id = POSTS.get(Board.PUBLIC).get(Post.PUBLISHED);
+		ObjectNode missing = noPost(f.http().get(postPath(SLUG.get(Board.PUBLIC), UUID.randomUUID())));
+		f.sql("UPDATE posts SET board_id = ? WHERE id = ?", BOARD_ID.get(Board.MEMBERS), id);
+		try {
+			List<String> wrong = new ArrayList<>();
+			for (Who w : Who.values()) {
+				TestHttp h = w == Who.I ? null : session(w);
+				HttpResponse<String> old = as(w, h, postPath(SLUG.get(Board.PUBLIC), id));
+				if (old.statusCode() != 404) {
+					wrong.add(w + " 옛 슬러그 " + old.statusCode());
+				}
+				else {
+					assertThat(noPost(old)).as("%s", w).isEqualTo(missing);
+				}
+				HttpResponse<String> now = as(w, h, postPath(SLUG.get(Board.MEMBERS), id));
+				if ((now.statusCode() == 200) != Expect.publicPost(w, Board.MEMBERS, Post.PUBLISHED)) {
+					wrong.add(w + " 새 슬러그 " + now.statusCode());
+				}
+			}
+			assertThat(wrong).isEmpty();
+		}
+		finally {
+			f.sql("UPDATE posts SET board_id = ? WHERE id = ?", BOARD_ID.get(Board.PUBLIC), id);
+		}
+	}
+
+	/**
+	 * 해석 20(2-A1 최종 검토 Minor 6): 술어 조각을 쓰는 처리기 클래스와 @BoardScope 처리기를 가진 클래스가 같다 — 표시 없이 술어를 쓰는 새
+	 * 처리기 클래스(예: 2-F 검색)와 표시만 단 클래스를 잡는다. ponytail: 클래스 단위다 — 한 클래스 안에서 표시를 빠뜨린 처리기는 경로 대조가 잡는다.
+	 */
+	@Test
+	void BoardAccess_를_쓰는_처리기_클래스와_BoardScope_처리기_클래스가_같다() throws Exception {
+		Set<Class<?>> types = new HashSet<>();
+		Set<String> scoped = new TreeSet<>();
+		f.ctx.getBeansOfType(RequestMappingHandlerMapping.class).values().forEach(m -> m.getHandlerMethods().forEach((info, h) -> {
+			Class<?> type = ClassUtils.getUserClass(h.getBeanType());
+			if (type.getPackageName().startsWith("dev.ondolithj")) {
+				types.add(type);
+				if (AnnotatedElementUtils.hasAnnotation(h.getMethod(), BoardScope.class)) {
+					scoped.add(type.getSimpleName());
+				}
+			}
+		}));
+		Set<String> access = new TreeSet<>();
+		for (Class<?> type : types) {
+			Path src = Path.of("src/main/java/" + type.getName().replace('.', '/') + ".java");
+			assertThat(src).as("처리기 소스").exists();
+			if (Files.readString(src).contains("BoardAccess.")) {
+				access.add(type.getSimpleName());
+			}
+		}
+		assertThat(access).isEqualTo(scoped).containsExactly("BoardController", "MenuController", "PostsController");
 	}
 }

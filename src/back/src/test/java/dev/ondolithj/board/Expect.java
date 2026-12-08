@@ -8,7 +8,7 @@ import java.util.stream.Stream;
  * 읽기 시험 표(Phase 2 스펙 1.6)의 독립 판정 함수. 구현의 SQL 조각을 부르지 않고 Java 로 계산한다 — 같은 조각으로 기대값을 내면 항진
  * 시험이다. 입력은 모두 이 파일 안의 글자다: 원문 D15 5.1 R9 의 방문자 키, 2.5 시드의 게시판 키, 2.4 「프리셋의 정확한 구성」 표,
  * 스펙 1.6 의 시험 역할·R9 행. 구현의 권한 enum·프리셋 코드·DB 의 부여 표를 읽지 않는다(BoardReadMatrixTest 가 이 소스를 검사한다).
- * 이 함수가 맞는지는 손으로 쓴 표 셋이 따로 단언한다.
+ * 이 함수가 맞는지는 손으로 쓴 표 넷이 따로 단언한다. can.write 는 로그인 ∧ post.write 다(S-25 — 비회원 쓰기는 범위 밖).
  */
 final class Expect {
 
@@ -78,7 +78,9 @@ final class Expect {
 				// R9 로 효력이 없어야 할 행(스펙 1.6, 검토 반영 12)
 				new Grant("member", "post.read_secret", Board.PUBLIC), new Grant("member", "post.moderate", Board.MEMBERS),
 				new Grant("member", "comment.moderate", Board.MEMBERS),
-				new Grant("anonymous", "post.read_secret", Board.PRIVATE));
+				new Grant("anonymous", "post.read_secret", Board.PRIVATE),
+				// S-25: 방문자 키라 R9 를 지나 조각은 익명에게 참이다 — 이 행이 없으면 can.write 의 로그인 조건이 아무 일도 하지 않는다
+				new Grant("anonymous", "post.write", Board.PUBLIC));
 	}
 
 	/** 유효 역할(원문 D15 1.1): 익명 {anonymous}, 로그인 {anonymous, member} ∪ 시험 역할. */
@@ -121,6 +123,16 @@ final class Expect {
 	/** ① 공개 모드 글(스펙 1.2): 게시판 읽기 ∧ 발행(숨김·지움 아님) ∧ 비밀 조건. superuser 도 숨긴 글은 보지 않는다. */
 	static boolean publicPost(Who w, Board b, Post p) {
 		return (p == Post.PUBLISHED || p == Post.SECRET) && boardRead(w, b) && secretOk(w, b, p);
+	}
+
+	/** 고정 데이터는 게시판마다 발행·숨김·비밀 글을 하나씩 둔다 — 그 가운데 공개 모드로 보이는 수가 「전체 N건」이다. */
+	static long listed(Who w, Board b) {
+		return Stream.of(Post.PUBLISHED, Post.HIDDEN, Post.SECRET).filter(p -> publicPost(w, b, p)).count();
+	}
+
+	/** can.write(스펙 3.4, S-25): 로그인 ∧ 그 게시판의 post.write. 익명(N)과 비활성 세션(I)은 키가 있어도 거짓이다. */
+	static boolean canWrite(Who w, Board b) {
+		return w != Who.N && w != Who.I && canOn(w, "post.write", b);
 	}
 
 	/** ② 조정 모드 글(스펙 1.2): 그 게시판의 조정 키 ∧ 비밀 조건. 상태를 거르지 않는다(지운 글은 없다). */
