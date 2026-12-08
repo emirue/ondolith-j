@@ -13,7 +13,7 @@ const R_MEMBER = "00000000-0000-0000-0000-0000000000a2";
 const R_OPERATOR = "00000000-0000-0000-0000-0000000000a3";
 const PASSWORD = "reauth-pass-fake-4";
 
-type Grant = { key: string; effective: boolean };
+type Grant = { key: string; effective: boolean; board_id?: string | null; board_name?: string | null };
 type Role = { id: string; key: string; name: string; description: string; is_superuser: boolean; permissions: Grant[] };
 const roles = (): Role[] => [
   { id: R_ADMIN, key: "admin", name: "관리자", description: "설치 관리자", is_superuser: true, permissions: [] },
@@ -33,14 +33,22 @@ const PERMISSIONS = [
   { key: "user.view", description: "사용자 목록 보기" },
 ];
 
+const B1 = "00000000-0000-0000-0000-0000000000b1";
+const B2 = "00000000-0000-0000-0000-0000000000b2";
+const BOARDS = [{ id: B1, name: "시험 공개" }, { id: B2, name: "시험 회원" }];
+// 범위 시험만 쓴다 — 기존 시험의 고르기 목록(PERMISSIONS)을 그대로 두려고 따로 둔다
+const SCOPED = [...PERMISSIONS, { key: "post.read", description: "글 읽기", scoped: true }];
+const view = (permissions: unknown[] = SCOPED) => (s: State) => json(200, { roles: s.roles, permissions, boards: BOARDS });
+const withGrants = (id: string, add: Grant[]) => roles().map((r) => (r.id === id ? { ...r, permissions: [...r.permissions, ...add] } : r));
+
 const problem = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/problem+json" } });
 const NO_CONTENT = () => new Response(null, { status: 204 });
 
 type State = { roles: Role[]; sent: { path: string; body: string }[] };
 
-function renderRoles({ can = { "role.manage": true } as Record<string, boolean>, post = (_p: string, _s: State): Response => NO_CONTENT(), get = (s: State) => json(200, { roles: s.roles, permissions: PERMISSIONS }) } = {}) {
-  const state: State = { roles: roles(), sent: [] };
+function renderRoles({ can = { "role.manage": true } as Record<string, boolean>, post = (_p: string, _s: State): Response => NO_CONTENT(), get = (s: State) => json(200, { roles: s.roles, permissions: PERMISSIONS }), list = roles() } = {}) {
+  const state: State = { roles: list, sent: [] };
   const f = mockApi(async (req) => {
     const path = new URL(req.url).pathname;
     if (path === "/api/me") return json(200, { can });
@@ -56,6 +64,8 @@ const role = async (name: string) => screen.findByRole("region", { name });
 const grant = (section: HTMLElement, key: string) => within(within(section).getByRole("list", { name: "권한" })).getByText(key).closest("li")!;
 const heading = () => screen.getByRole("heading", { level: 2, name: "역할" });
 const settle = () => act(() => new Promise((r) => setTimeout(r, 50)));
+const bodies = (s: State) => s.sent.map((x) => [x.path, JSON.parse(x.body)]);
+const options = (select: HTMLElement) => within(select).getAllByRole("option").map((o) => o.textContent);
 
 describe("역할", () => {
   it("역할마다 이름·설명과 권한 목록", async () => {
@@ -192,6 +202,139 @@ describe("역할", () => {
     expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["user.view"]);
     const op = within(await role("운영자")).getByRole("combobox", { name: "줄 권한" });
     expect(within(op).getAllByRole("option").map((o) => o.textContent)).toEqual(["user.view"]);
+  });
+
+  it("범위_가능_권한을_고르면_게시판_고르기가_보이고_고른_게시판의_board_id_를_보낸다 — 기본 「모든 게시판」이면 본문에 board_id 가 없다", async () => {
+    // 운영자에게 남는 고르기는 post.read 하나 — 범위 부여는 그 키를 남기고, 전역 부여는 고르기를 없앤다
+    const { state } = renderRoles({
+      get: view(SCOPED.filter((p) => p.key !== "user.view")),
+      post: (_p, s) => {
+        const body = JSON.parse(s.sent.at(-1)!.body) as { permission: string; board_id?: string };
+        const row = { key: body.permission, effective: true, board_id: body.board_id ?? null, board_name: BOARDS.find((b) => b.id === body.board_id)?.name ?? null };
+        s.roles = s.roles.map((r) => (r.id === R_OPERATOR ? { ...r, permissions: [...r.permissions, row] } : r));
+        return NO_CONTENT();
+      },
+    });
+    const u = userEvent.setup();
+    const op = await role("운영자");
+    expect(options(within(op).getByRole("combobox", { name: "줄 권한" }))).toEqual(["post.read"]);
+    const board = within(op).getByRole("combobox", { name: "게시판" });
+    expect(options(board)).toEqual(["모든 게시판", "시험 공개", "시험 회원"]);
+    expect(board).toHaveValue("");
+    await u.selectOptions(board, B2);
+    const button = within(op).getByRole("button", { name: "부여" });
+    await u.click(button);
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "운영자" })).getByText("(게시판: 시험 회원)")).toBeInTheDocument());
+    // 범위 부여 뒤에도 단추가 남는다 — 초점은 그대로 단추에
+    await settle();
+    expect(button).toHaveFocus();
+    await u.selectOptions(within(op).getByRole("combobox", { name: "게시판" }), "");
+    await u.click(within(op).getByRole("button", { name: "부여" }));
+    await waitFor(() => expect(within(op).queryByRole("button", { name: "부여" })).toBeNull());
+    await waitFor(() => expect(heading()).toHaveFocus());
+    expect(bodies(state)).toEqual([
+      [`/api/admin/roles/${R_OPERATOR}/permissions`, { permission: "post.read", board_id: B2 }],
+      [`/api/admin/roles/${R_OPERATOR}/permissions`, { permission: "post.read" }],
+    ]);
+  });
+
+  it("범위_가능이_아닌_권한을_고르면_게시판_고르기가_없고_board_id_를_보내지_않는다 — 게시판을 고른 뒤 키를 바꿔도", async () => {
+    const { state } = renderRoles({ get: view() });
+    const u = userEvent.setup();
+    const op = await role("운영자");
+    const key = within(op).getByRole("combobox", { name: "줄 권한" });
+    expect(key).toHaveValue("user.view");
+    expect(within(op).queryByRole("combobox", { name: "게시판" })).toBeNull();
+    await u.selectOptions(key, "post.read");
+    await u.selectOptions(within(op).getByRole("combobox", { name: "게시판" }), B1);
+    await u.selectOptions(key, "user.view");
+    expect(within(op).queryByRole("combobox", { name: "게시판" })).toBeNull();
+    await u.click(within(op).getByRole("button", { name: "부여" }));
+    await waitFor(() => expect(state.sent).toHaveLength(1));
+    expect(bodies(state)).toEqual([[`/api/admin/roles/${R_OPERATOR}/permissions`, { permission: "user.view" }]]);
+  });
+
+  it("범위_부여_줄은_키_옆에_게시판_이름을_글자로_보인다", async () => {
+    renderRoles({ get: view(), list: withGrants(R_OPERATOR, [{ key: "post.read", effective: true, board_id: B1, board_name: "시험 공개" }]) });
+    const op = await role("운영자");
+    expect(grant(op, "post.read")).toHaveTextContent("post.read(게시판: 시험 공개)");
+    expect(grant(op, "admin.access")).not.toHaveTextContent("게시판");
+  });
+
+  it("같은_키의_전역_줄과_범위_줄은_따로_보이고_각_빼기가_자기_board_id_만_보낸다", async () => {
+    const { state } = renderRoles({
+      get: view(),
+      list: withGrants(R_OPERATOR, [
+        { key: "post.read", effective: true, board_id: null, board_name: null },
+        { key: "post.read", effective: true, board_id: B1, board_name: "시험 공개" },
+      ]),
+    });
+    const u = userEvent.setup();
+    const rows = () => within(within(screen.getByRole("region", { name: "운영자" })).getByRole("list", { name: "권한" })).getAllByText("post.read").map((e) => e.closest("li")!);
+    await role("운영자");
+    expect(rows().map((li) => li.textContent?.includes("(게시판: 시험 공개)"))).toEqual([false, true]);
+    await u.click(within(rows()[1]).getByRole("button", { name: "빼기" }));
+    const dialog = screen.getByRole("alertdialog", { name: "권한을 뺄까요?" });
+    expect(dialog).toHaveTextContent("이 역할에서 post.read(게시판: 시험 공개) 권한을 뺍니다");
+    await u.click(within(dialog).getByRole("button", { name: "확인" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await u.click(within(rows()[0]).getByRole("button", { name: "빼기" }));
+    await u.click(within(screen.getByRole("alertdialog", { name: "권한을 뺄까요?" })).getByRole("button", { name: "확인" }));
+    await waitFor(() => expect(state.sent).toHaveLength(2));
+    expect(bodies(state)).toEqual([
+      [`/api/admin/roles/${R_OPERATOR}/permissions/revoke`, { permission: "post.read", board_id: B1 }],
+      [`/api/admin/roles/${R_OPERATOR}/permissions/revoke`, { permission: "post.read" }],
+    ]);
+  });
+
+  it("전역으로_가진_키만_고르기에서_빠지고_범위로만_가진_키는_남는다", async () => {
+    const list = withGrants(R_OPERATOR, [{ key: "post.read", effective: true, board_id: B1, board_name: "시험 공개" }]).map((r) =>
+      r.id === R_MEMBER ? { ...r, permissions: [...r.permissions, { key: "post.read", effective: true, board_id: null, board_name: null }] } : r,
+    );
+    renderRoles({ get: view(), list });
+    expect(options(within(await role("운영자")).getByRole("combobox", { name: "줄 권한" }))).toEqual(["user.view", "post.read"]);
+    expect(options(within(await role("회원")).getByRole("combobox", { name: "줄 권한" }))).toEqual(["admin.access", "user.view"]);
+  });
+
+  it("board_id_422_는_게시판_고르기_옆_칸_오류이고_초점은_게시판_고르기 — role=alert 없음", async () => {
+    renderRoles({ get: view(), post: () => problem(422, { status: 422, errors: { board_id: "없는 게시판입니다" } }) });
+    const u = userEvent.setup();
+    const op = await role("운영자");
+    await u.selectOptions(within(op).getByRole("combobox", { name: "줄 권한" }), "post.read");
+    const board = within(op).getByRole("combobox", { name: "게시판" });
+    await u.selectOptions(board, B1);
+    await u.click(within(op).getByRole("button", { name: "부여" }));
+    await waitFor(() => expect(board).toHaveFocus());
+    const error = within(op).getByText("없는 게시판입니다");
+    expect(error).toHaveAttribute("id", board.getAttribute("aria-describedby"));
+    expect(board).toHaveAttribute("aria-invalid", "true");
+    expect(within(op).getByRole("combobox", { name: "줄 권한" })).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("재인증_뒤_다시_보내는_범위_부여도_고른_board_id_를_싣고_board_id_422_면_부여_단추가_그_오류를_읽는다", async () => {
+    let calls = 0;
+    const { state } = renderRoles({
+      get: view(),
+      post: (path) => {
+        if (path === "/api/admin/reauth") return NO_CONTENT();
+        if (calls++ === 0) return problem(403, { type: REAUTH_TYPE, status: 403, detail: "비밀번호를 다시 입력하세요" });
+        return problem(422, { status: 422, errors: { board_id: "없는 게시판입니다" } });
+      },
+    });
+    const u = userEvent.setup();
+    const op = await role("운영자");
+    await u.selectOptions(within(op).getByRole("combobox", { name: "줄 권한" }), "post.read");
+    await u.selectOptions(within(op).getByRole("combobox", { name: "게시판" }), B1);
+    await u.click(within(op).getByRole("button", { name: "부여" }));
+    await u.type(await screen.findByLabelText("관리자 비밀번호 재확인"), `${PASSWORD}{Enter}`);
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    const grants = state.sent.filter((s) => s.path !== "/api/admin/reauth").map((s) => JSON.parse(s.body));
+    expect(state.sent.map((s) => s.path)).toEqual([`/api/admin/roles/${R_OPERATOR}/permissions`, "/api/admin/reauth", `/api/admin/roles/${R_OPERATOR}/permissions`]);
+    expect(grants).toEqual([{ permission: "post.read", board_id: B1 }, { permission: "post.read", board_id: B1 }]);
+    const button = within(op).getByRole("button", { name: "부여" });
+    await waitFor(() => expect(button).toHaveFocus());
+    expect(button.getAttribute("aria-describedby")).toBe(within(op).getByText("없는 게시판입니다").id);
   });
 
   it("그 밖의 실패 → 「역할을 불러오지 못했습니다」", async () => {

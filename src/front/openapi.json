@@ -9,6 +9,18 @@
         },
         "type" : "object"
       },
+      "BoardRef" : {
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Colors" : {
         "properties" : {
           "background" : {
@@ -89,6 +101,13 @@
       },
       "Grant" : {
         "properties" : {
+          "board_id" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
+          },
+          "board_name" : {
+            "type" : [ "string", "null" ]
+          },
           "effective" : {
             "type" : "boolean"
           },
@@ -580,6 +599,10 @@
       },
       "PermissionRequest" : {
         "properties" : {
+          "board_id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
           "permission" : {
             "type" : "string"
           }
@@ -593,6 +616,9 @@
           },
           "key" : {
             "type" : "string"
+          },
+          "scoped" : {
+            "type" : "boolean"
           },
           "visitor" : {
             "type" : "boolean"
@@ -624,6 +650,24 @@
           },
           "type" : {
             "format" : "uri",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PublicBoard" : {
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "per_page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "skin" : {
+            "type" : "string"
+          },
+          "slug" : {
             "type" : "string"
           }
         },
@@ -731,6 +775,12 @@
       },
       "RolesView" : {
         "properties" : {
+          "boards" : {
+            "items" : {
+              "$ref" : "#/components/schemas/BoardRef"
+            },
+            "type" : "array"
+          },
           "permissions" : {
             "items" : {
               "$ref" : "#/components/schemas/PermissionView"
@@ -2695,7 +2745,7 @@
                 }
               }
             },
-            "description" : "역할(키 순)과 A-404 가 고를 권한 목록. superuser 역할은 permissions 가 비어 있다"
+            "description" : "역할(키 순)과 A-404 가 고를 권한·게시판 목록. 부여는 (키, 게시판) 한 줄씩(전역 먼저). superuser 역할은 permissions 가 비어 있다"
           },
           "401" : {
             "content" : {
@@ -2805,7 +2855,7 @@
                 }
               }
             },
-            "description" : "칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission"
+            "description" : "칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id"
           },
           "429" : {
             "content" : {
@@ -2895,7 +2945,7 @@
                 }
               }
             },
-            "description" : "칸이 비었음·모르는 권한. errors.permission"
+            "description" : "칸이 비었음·모르는 권한. errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id"
           },
           "429" : {
             "content" : {
@@ -4202,6 +4252,42 @@
         "tags" : [ "login-controller" ]
       }
     },
+    "/api/boards/{slug}" : {
+      "get" : {
+        "operationId" : "board",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "slug",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicBoard"
+                }
+              }
+            },
+            "description" : "게시판 정의. skin 은 허용 목록 밖이면 default"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 게시판·읽을 수 없는 게시판·형식이 틀린 슬러그(모두 같은 몸)"
+          }
+        },
+        "tags" : [ "board-controller" ]
+      }
+    },
     "/api/health" : {
       "get" : {
         "operationId" : "health",
@@ -4313,7 +4399,7 @@
                 }
               }
             },
-            "description" : "OK"
+            "description" : "로그인 상태와 화면 표시용 can(익명은 모두 false). 게시판 범위 가능 키(post.*·comment.*)는 전역 또는 어느 게시판에서든 가졌으면 true 다. 공개 화면의 단추는 이 값이 아니라 게시판 응답의 can(그 게시판에서)을 쓴다"
           }
         },
         "tags" : [ "me-controller" ]

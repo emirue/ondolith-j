@@ -612,6 +612,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/boards/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["board"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -763,6 +779,11 @@ export interface components {
         ActivateInput: {
             key?: string;
         };
+        BoardRef: {
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+        };
         Colors: {
             background?: string;
             border?: string;
@@ -793,6 +814,9 @@ export interface components {
             email?: string;
         };
         Grant: {
+            /** Format: uuid */
+            board_id?: string | null;
+            board_name?: string | null;
             effective?: boolean;
             key?: string;
         };
@@ -968,11 +992,14 @@ export interface components {
             new_password?: string;
         };
         PermissionRequest: {
+            /** Format: uuid */
+            board_id?: string;
             permission?: string;
         };
         PermissionView: {
             description?: string;
             key?: string;
+            scoped?: boolean;
             visitor?: boolean;
         };
         ProblemDetail: {
@@ -987,6 +1014,13 @@ export interface components {
             title?: string;
             /** Format: uri */
             type?: string;
+        };
+        PublicBoard: {
+            name?: string;
+            /** Format: int32 */
+            per_page?: number;
+            skin?: string;
+            slug?: string;
         };
         PublicPage: {
             body_html?: string;
@@ -1025,6 +1059,7 @@ export interface components {
             visitor_only?: boolean;
         };
         RolesView: {
+            boards?: components["schemas"]["BoardRef"][];
             permissions?: components["schemas"]["PermissionView"][];
             roles?: components["schemas"]["RoleView"][];
         };
@@ -2621,7 +2656,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 역할(키 순)과 A-404 가 고를 권한 목록. superuser 역할은 permissions 가 비어 있다 */
+            /** @description 역할(키 순)과 A-404 가 고를 권한·게시판 목록. 부여는 (키, 게시판) 한 줄씩(전역 먼저). superuser 역할은 permissions 가 비어 있다 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2717,7 +2752,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission */
+            /** @description 칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2795,7 +2830,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 칸이 비었음·모르는 권한. errors.permission */
+            /** @description 칸이 비었음·모르는 권한. errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3991,6 +4026,37 @@ export interface operations {
             };
         };
     };
+    board: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 게시판 정의. skin 은 허용 목록 밖이면 default */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PublicBoard"];
+                };
+            };
+            /** @description 없는 게시판·읽을 수 없는 게시판·형식이 틀린 슬러그(모두 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     health: {
         parameters: {
             query?: never;
@@ -4096,7 +4162,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description 로그인 상태와 화면 표시용 can(익명은 모두 false). 게시판 범위 가능 키(post.*·comment.*)는 전역 또는 어느 게시판에서든 가졌으면 true 다. 공개 화면의 단추는 이 값이 아니라 게시판 응답의 can(그 게시판에서)을 쓴다 */
             200: {
                 headers: {
                     [name: string]: unknown;

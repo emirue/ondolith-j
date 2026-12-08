@@ -58,7 +58,7 @@ class SystemApiTest {
 			assertThat(m.get("description").asString()).isNotBlank();
 			OffsetDateTime.parse(m.get("installed_on").asString());
 		}
-		assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12");
+		assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13");
 		assertThat(s.get("pending_count").asInt()).isZero();
 		assertThat(s.at("/database/server_version").asString()).isNotBlank();
 	}

@@ -101,9 +101,32 @@ class RolesApiTest {
 		return http.post("/api/admin/roles/" + roleId + "/permissions/revoke", "{\"permission\": \"" + permission + "\"}");
 	}
 
+	/** 게시판 범위 부여(본문 board_id). */
+	static HttpResponse<String> grantPerm(TestHttp http, Object roleId, String permission, Object board) throws Exception {
+		return http.post("/api/admin/roles/" + roleId + "/permissions",
+				"{\"permission\": \"" + permission + "\", \"board_id\": \"" + board + "\"}");
+	}
+
+	static HttpResponse<String> revokePerm(TestHttp http, Object roleId, String permission, Object board) throws Exception {
+		return http.post("/api/admin/roles/" + roleId + "/permissions/revoke",
+				"{\"permission\": \"" + permission + "\", \"board_id\": \"" + board + "\"}");
+	}
+
 	static List<String> permKeys(UUID roleId) throws SQLException {
 		return strings("SELECT p.key FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
 				+ "WHERE rp.role_id = ? ORDER BY p.key", roleId);
+	}
+
+	/** 역할의 부여 행 `키|board_id`(전역은 빈칸), 키·전역 먼저 순. */
+	static List<String> grants(UUID roleId) throws SQLException {
+		return strings("SELECT p.key || '|' || coalesce(rp.board_id::text, '') FROM role_permissions rp "
+				+ "JOIN permissions p ON p.id = rp.permission_id WHERE rp.role_id = ? ORDER BY p.key, rp.board_id NULLS FIRST",
+				roleId);
+	}
+
+	/** SQL 로 게시판을 넣는다. 시험의 finally 에서 지운다(범위 행은 CASCADE). */
+	static UUID board(String slug) throws SQLException {
+		return UUID.fromString(strings("INSERT INTO boards (slug, name) VALUES (?, '시험') RETURNING id::text", slug).getFirst());
 	}
 
 	static boolean active(UUID id) throws SQLException {
@@ -115,10 +138,11 @@ class RolesApiTest {
 		assertThat(json.readTree(r.body()).at("/errors/" + field).asString()).as("%s", r.body()).isEqualTo(message);
 	}
 
-	/** 앱이 roles·permissions 가 든 문장을 보낸 횟수(이 시험의 통계 질의는 뺀다). */
+	/** 앱이 roles·permissions·boards 가 든 문장을 보낸 횟수(이 시험의 통계 질의는 뺀다). */
 	static long calls() throws SQLException {
 		return Long.parseLong(strings("SELECT coalesce(sum(calls), 0) FROM pg_stat_statements "
-				+ "WHERE (query ILIKE '%roles%' OR query ILIKE '%permissions%') AND query NOT ILIKE '%pg_stat_statements%'")
+				+ "WHERE (query ILIKE '%roles%' OR query ILIKE '%permissions%' OR query ILIKE '%boards%') "
+				+ "AND query NOT ILIKE '%pg_stat_statements%'")
 			.getFirst());
 	}
 
@@ -191,9 +215,10 @@ class RolesApiTest {
 
 	@Test
 	void R2_자기에게_없는_권한이_든_operator_를_주면_403_r2() throws Exception {
-		// editor 의 권한(admin.access, V5 의 page.* 다섯)은 모두 가졌다
+		// editor 의 권한(admin.access, V5 의 page.* 다섯, V13 의 게시판 일곱)은 모두 가졌다
 		Login p = login(testRole("admin.access", "role.assign", "page.view", "page.create", "page.update",
-				"page.delete", "page.publish"));
+				"page.delete", "page.publish", "board.view", "post.read", "post.write", "post.moderate", "post.read_secret",
+				"comment.write", "comment.moderate"));
 		UUID t = f.user(email());
 		refused(grantRole(p.http(), t, role("operator")), 403, "보유하지 않은 권한이 포함된 역할입니다");
 		assertThat(grantRole(p.http(), t, role("editor")).statusCode()).isEqualTo(204);
@@ -360,7 +385,8 @@ class RolesApiTest {
 		assertThat(grantPerm(p.http(), r, "admin.access").statusCode()).isEqualTo(204);
 		assertThat(rows(p.id())).containsExactly("role.denied|" + r + "|role.grant_permission user.update r4",
 				"role.denied|" + r + "|role.revoke_permission user.update r4", "role.grant_permission|" + r + "|admin.access");
-		assertThat(permKeys(r)).containsExactly("admin.access", "page.create", "page.delete", "page.publish", "page.update", "page.view");
+		assertThat(permKeys(r)).containsExactly("admin.access", "board.view", "comment.moderate", "comment.write", "page.create", "page.delete", "page.publish",
+				"page.update", "page.view", "post.moderate", "post.read", "post.read_secret", "post.write");
 	}
 
 	@Test
@@ -401,11 +427,108 @@ class RolesApiTest {
 		UUID r = role("editor");
 		assertThat(grantPerm(admin.http(), r, "log.view").statusCode()).isEqualTo(204);
 		// editor 는 V5 의 page.* 다섯도 갖는다
-		assertThat(permKeys(r)).containsExactly("admin.access", "log.view", "page.create", "page.delete", "page.publish", "page.update", "page.view");
+		assertThat(permKeys(r)).containsExactly("admin.access", "board.view", "comment.moderate", "comment.write", "log.view", "page.create",
+				"page.delete", "page.publish", "page.update", "page.view", "post.moderate", "post.read", "post.read_secret", "post.write");
 		assertThat(revokePerm(admin.http(), r, "log.view").statusCode()).isEqualTo(204);
-		assertThat(permKeys(r)).containsExactly("admin.access", "page.create", "page.delete", "page.publish", "page.update", "page.view");
+		assertThat(permKeys(r)).containsExactly("admin.access", "board.view", "comment.moderate", "comment.write", "page.create", "page.delete", "page.publish",
+				"page.update", "page.view", "post.moderate", "post.read", "post.read_secret", "post.write");
 		assertThat(rows(admin.id())).containsExactly("role.grant_permission|" + r + "|log.view",
 				"role.revoke_permission|" + r + "|log.view");
+	}
+
+	// ---- A-404 게시판 범위(Phase 2 스펙 1.4) ----
+
+	@Test
+	void P2A_3_범위_빼기는_전역을_전역_빼기는_범위를_지우지_않고_두_번_줘도_한_행() throws Exception {
+		UUID x = board("p2a3-x");
+		try {
+			Login admin = login("admin");
+			UUID r = role(testRole());
+			assertThat(grantPerm(admin.http(), r, "post.read").statusCode()).isEqualTo(204);
+			assertThat(grantPerm(admin.http(), r, "post.read", x).statusCode()).isEqualTo(204);
+			assertThat(grants(r)).containsExactly("post.read|", "post.read|" + x);
+			assertThat(revokePerm(admin.http(), r, "post.read", x).statusCode()).isEqualTo(204);
+			assertThat(grants(r)).containsExactly("post.read|");
+			assertThat(grantPerm(admin.http(), r, "post.read", x).statusCode()).isEqualTo(204);
+			assertThat(revokePerm(admin.http(), r, "post.read").statusCode()).isEqualTo(204);
+			assertThat(grants(r)).containsExactly("post.read|" + x);
+			// 같은 범위·같은 전역을 두 번 줘도 각각 한 행
+			assertThat(grantPerm(admin.http(), r, "post.read", x).statusCode()).isEqualTo(204);
+			assertThat(grantPerm(admin.http(), r, "post.read").statusCode()).isEqualTo(204);
+			assertThat(grantPerm(admin.http(), r, "post.read").statusCode()).isEqualTo(204);
+			assertThat(grants(r)).containsExactly("post.read|", "post.read|" + x);
+			String g = "role.grant_permission|" + r + "|post.read";
+			String v = "role.revoke_permission|" + r + "|post.read";
+			String on = " board=" + x;
+			assertThat(rows(admin.id())).containsExactly(g, g + on, v + on, g + on, v, g + on, g, g);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", x);
+		}
+	}
+
+	@Test
+	void P2A_6_범위_불가_키와_없는_게시판은_422_R9_는_422_R4_는_403_이고_모두_role_denied() throws Exception {
+		UUID x = board("p2a6-x");
+		UUID y = board("p2a6-y");
+		try {
+			Login admin = login("admin");
+			UUID r = role(testRole());
+			UUID anonymous = role("anonymous");
+			UUID nope = UUID.randomUUID();
+			String scopeOnly = "게시판 범위로 줄 수 없는 권한입니다";
+			fieldError(grantPerm(admin.http(), r, "board.manage", x), "board_id", scopeOnly);
+			fieldError(revokePerm(admin.http(), r, "board.manage", x), "board_id", scopeOnly);
+			fieldError(grantPerm(admin.http(), r, "post.read", nope), "board_id", "없는 게시판입니다");
+			fieldError(revokePerm(admin.http(), r, "post.read", nope), "board_id", "없는 게시판입니다");
+			// 없는 게시판이 범위 불가 키보다 먼저
+			fieldError(grantPerm(admin.http(), r, "board.manage", nope), "board_id", "없는 게시판입니다");
+			// R9 가 범위 검사보다 먼저
+			fieldError(grantPerm(admin.http(), anonymous, "post.moderate", x), "permission",
+					"모두가 갖는 역할에는 방문자 권한만 줄 수 있습니다");
+			String d = "role.denied|" + r + "|role.";
+			assertThat(rows(admin.id())).containsExactly(d + "grant_permission board.manage not_scoped",
+					d + "revoke_permission board.manage not_scoped", d + "grant_permission post.read board_missing",
+					d + "revoke_permission post.read board_missing", d + "grant_permission board.manage board_missing",
+					"role.denied|" + anonymous + "|role.grant_permission post.moderate r9");
+			// 요청 본문의 UUID 는 남기지 않는다(summary 는 enum·DB 값만)
+			assertThat(strings("SELECT row_to_json(l)::text FROM operation_logs l WHERE actor_user_id = ?", admin.id()))
+				.isNotEmpty().allSatisfy(row -> assertThat(row).doesNotContain(nope.toString()));
+			// R4(BQ13 (다)): 요청자 쪽은 전역 보유만 센다 — X 범위 post.moderate 로는 Y 범위도, X 범위도 주거나 빼지 못한다
+			String holder = testRole("admin.access", "role.manage");
+			grantOn(holder, "post.moderate", "p2a6-x");
+			Login p = login(holder);
+			refused(grantPerm(p.http(), r, "post.moderate", y), 403, "보유하지 않은 권한은 부여할 수 없습니다");
+			refused(grantPerm(p.http(), r, "post.moderate", x), 403, "보유하지 않은 권한은 부여할 수 없습니다");
+			refused(revokePerm(p.http(), r, "post.moderate", x), 403, "보유하지 않은 권한은 뺄 수 없습니다");
+			refused(grantPerm(p.http(), r, "post.read", x), 403, "보유하지 않은 권한은 부여할 수 없습니다");
+			assertThat(rows(p.id())).containsExactly(d + "grant_permission post.moderate r4",
+					d + "grant_permission post.moderate r4", d + "revoke_permission post.moderate r4",
+					d + "grant_permission post.read r4");
+			assertThat(grants(r)).isEmpty();
+			assertThat(grants(anonymous)).isEmpty();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", x, y);
+		}
+	}
+
+	/** Review Focus 3: UUID 꼴이 아니면 Jackson 400(500 이 아니다), null 은 칸이 없을 때와 같은 전역 부여. */
+	@Test
+	void board_id_가_UUID_가_아니면_400_null_은_전역() throws Exception {
+		Login admin = login("admin");
+		UUID r = role(testRole());
+		String path = "/api/admin/roles/" + r + "/permissions";
+		assertThat(admin.http().post(path, "{\"permission\": \"post.read\", \"board_id\": \"x\"}").statusCode())
+			.isEqualTo(400);
+		assertThat(admin.http().post(path + "/revoke", "{\"permission\": \"post.read\", \"board_id\": \"x\"}").statusCode())
+			.isEqualTo(400);
+		assertThat(rows(admin.id())).isEmpty();
+		assertThat(grants(r)).isEmpty();
+		assertThat(admin.http().post(path, "{\"permission\": \"post.read\", \"board_id\": null}").statusCode())
+			.isEqualTo(204);
+		assertThat(grants(r)).containsExactly("post.read|");
+		assertThat(rows(admin.id())).containsExactly("role.grant_permission|" + r + "|post.read");
 	}
 
 	// ---- A-403 ----
@@ -425,9 +548,10 @@ class RolesApiTest {
 		try {
 			JsonNode list = roles(login("operator").http());
 			assertThat(roleIn(list, "member").get("permissions").toString())
-				.isEqualTo("[{\"key\":\"log.view\",\"effective\":false}]");
+				.isEqualTo("[{\"key\":\"log.view\",\"board_id\":null,\"board_name\":null,\"effective\":false}]");
 			assertThat(roleIn(list, other).get("permissions").toString())
-				.isEqualTo("[{\"key\":\"admin.access\",\"effective\":true},{\"key\":\"log.view\",\"effective\":true}]");
+				.isEqualTo("[{\"key\":\"admin.access\",\"board_id\":null,\"board_name\":null,\"effective\":true},"
+						+ "{\"key\":\"log.view\",\"board_id\":null,\"board_name\":null,\"effective\":true}]");
 		}
 		finally {
 			f.sql("DELETE FROM role_permissions WHERE role_id = ?", member);
@@ -449,7 +573,8 @@ class RolesApiTest {
 		roleIn(list, "operator").get("permissions").forEach(p -> operatorPerms.add(p.get("key").asString()));
 		assertThat(operatorPerms).containsExactlyInAnyOrder("admin.access", "settings.view", "settings.update", "log.view",
 				"user.view", "role.view", "page.view", "page.create", "page.update", "page.delete", "page.publish",
-				"menu.manage", "theme.view", "theme.activate");
+				"menu.manage", "theme.view", "theme.activate", "board.view", "board.manage", "post.read", "post.write",
+				"post.moderate", "post.read_secret", "comment.write", "comment.moderate");
 		List<String> editorPerms = new ArrayList<>();
 		roleIn(list, "editor").get("permissions").forEach(p -> editorPerms.add(p.get("key").asString()));
 		assertThat(editorPerms).doesNotContain("theme.view", "theme.activate", "theme.upload");
@@ -474,12 +599,26 @@ class RolesApiTest {
 			assertThat(r.get("visitor_only").isBoolean()).as(key).isTrue();
 			assertThat(r.get("visitor_only").asBoolean()).as(key).isEqualTo(key.equals("anonymous") || key.equals("member"));
 		}
-		// 1-C1 에는 방문자 권한이 없다
+		// 방문자 권한은 post.read·post.write·comment.write 셋뿐이다(D15 R9, Phase 2 스펙 1.5)
 		assertThat(list.get("permissions")).hasSize(dev.ondolithj.auth.Permission.values().length);
+		List<String> visitors = new ArrayList<>();
 		for (JsonNode p : list.get("permissions")) {
 			assertThat(p.get("visitor").isBoolean()).as(p.toString()).isTrue();
-			assertThat(p.get("visitor").asBoolean()).as(p.toString()).isFalse();
+			if (p.get("visitor").asBoolean()) {
+				visitors.add(p.get("key").asString());
+			}
 		}
+		assertThat(visitors).containsExactly("comment.write", "post.read", "post.write");
+		// 게시판 범위로 줄 수 있는 권한은 여섯이다(원문 D15 2.4, Phase 2 스펙 1.5)
+		List<String> scoped = new ArrayList<>();
+		for (JsonNode p : list.get("permissions")) {
+			assertThat(p.get("scoped").isBoolean()).as(p.toString()).isTrue();
+			if (p.get("scoped").asBoolean()) {
+				scoped.add(p.get("key").asString());
+			}
+		}
+		assertThat(scoped).containsExactly("comment.moderate", "comment.write", "post.moderate", "post.read",
+				"post.read_secret", "post.write");
 	}
 
 	@Test
@@ -488,13 +627,73 @@ class RolesApiTest {
 		long before = calls();
 		roles(http);
 		long few = calls() - before;
-		testRole("admin.access", "log.view");
-		before = calls();
-		roles(http);
-		long many = calls() - before;
-		// 인증(ActorQuery) 하나 + 목록 둘(역할+부여 집계, 권한 목록)
-		assertThat(few).isEqualTo(3);
-		assertThat(many).isEqualTo(3);
+		String r = testRole("admin.access", "log.view");
+		UUID x = board("calls-x");
+		try {
+			grantOn(r, "post.read", "calls-x");
+			before = calls();
+			roles(http);
+			long many = calls() - before;
+			// 인증(ActorQuery) 하나 + 목록 셋(역할+부여 집계, 권한 목록, 게시판 목록)
+			assertThat(few).isEqualTo(4);
+			assertThat(many).isEqualTo(4);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", x);
+		}
+	}
+
+	@Test
+	void P2A_7_범위_조정_행만_가진_역할을_전역으로_갖지_않은_요청자가_주면_403_r2_이고_A403_에는_범위_줄이다() throws Exception {
+		UUID x = board("p2a7-x");
+		try {
+			String scoped = testRole();
+			grantOn(scoped, "post.moderate", "p2a7-x");
+			// 요청자가 같은 게시판의 범위 post.moderate 를 가져도 R2 는 요청자의 전역 보유만 센다(BQ13 (다))
+			String holder = testRole("admin.access", "role.assign");
+			grantOn(holder, "post.moderate", "p2a7-x");
+			Login p = login(holder);
+			UUID t = f.user(email());
+			refused(grantRole(p.http(), t, role(scoped)), 403, "보유하지 않은 권한이 포함된 역할입니다");
+			assertThat(rows(p.id())).containsExactly("user.denied|" + t + "|user.grant_role " + scoped + " r2");
+			assertThat(roleKeys(t)).isEmpty();
+			// 목록은 (키, 게시판)이고 R2 셈은 키다(스펙 12절 2)
+			assertThat(roleIn(roles(login("operator").http()), scoped).get("permissions").toString()).isEqualTo(
+					"[{\"key\":\"post.moderate\",\"board_id\":\"" + x + "\",\"board_name\":\"시험\",\"effective\":true}]");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", x);
+		}
+	}
+
+	@Test
+	void P2A_9_부여_없는_역할도_permissions_는_빈_배열() throws Exception {
+		String empty = testRole();
+		JsonNode perms = roleIn(roles(login("operator").http()), empty).get("permissions");
+		assertThat(perms.isArray()).isTrue();
+		assertThat(perms).isEmpty();
+	}
+
+	/** Review Focus 4(서버): 같은 키의 전역 줄과 범위 줄은 따로 나오고, 전역이 먼저, 범위는 게시판 이름 순. */
+	@Test
+	void 같은_키의_전역과_범위_부여는_두_줄이고_전역이_먼저() throws Exception {
+		UUID na = UUID.fromString(strings("INSERT INTO boards (slug, name) VALUES ('rf4-na', '나') RETURNING id::text").getFirst());
+		UUID ga = UUID.fromString(strings("INSERT INTO boards (slug, name) VALUES ('rf4-ga', '가') RETURNING id::text").getFirst());
+		try {
+			String r = testRole("post.read");
+			grantOn(r, "post.read", "rf4-na");
+			grantOn(r, "post.read", "rf4-ga");
+			JsonNode list = roles(login("operator").http());
+			String grant = "{\"key\":\"post.read\",\"board_id\":%s,\"board_name\":%s,\"effective\":true}";
+			assertThat(roleIn(list, r).get("permissions").toString()).isEqualTo("[" + grant.formatted("null", "null") + ","
+					+ grant.formatted("\"" + ga + "\"", "\"가\"") + "," + grant.formatted("\"" + na + "\"", "\"나\"") + "]");
+			// A-404 게시판 고르기용 목록: 이름 순, {id, name}
+			assertThat(list.get("boards").toString())
+				.isEqualTo("[{\"id\":\"" + ga + "\",\"name\":\"가\"},{\"id\":\"" + na + "\",\"name\":\"나\"}]");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", na, ga);
+		}
 	}
 
 	@Test
@@ -531,6 +730,60 @@ class RolesApiTest {
 		}
 	}
 
+	// ---- 활성화 R2 의 대상 쪽(Phase 2 스펙 1.3, 검토 반영 3) ----
+
+	/** 역할 key 에 게시판 slug 범위로 권한을 준다(SQL — 게시판을 지우면 CASCADE 로 간다). */
+	static void grantOn(String role, String perm, String board) throws SQLException {
+		f.sql("INSERT INTO role_permissions (role_id, permission_id, board_id) SELECT r.id, p.id, b.id "
+				+ "FROM roles r, permissions p, boards b WHERE r.key = ? AND p.key = ? AND b.slug = ?", role, perm, board);
+	}
+
+	static HttpResponse<String> activate(TestHttp http, Object id) throws Exception {
+		return http.post("/api/admin/users/" + id + "/activate", "");
+	}
+
+	@Test
+	void P2A_8_범위_조정_행만_가진_역할의_비활성_계정은_전역으로_갖지_않은_요청자가_못_연다() throws Exception {
+		f.sql("INSERT INTO boards (slug, name) VALUES ('p2a8-x', '시험')");
+		try {
+			String scoped = testRole();
+			grantOn(scoped, "post.moderate", "p2a8-x");
+			UUID t = f.user(email(), scoped);
+			f.sql("UPDATE users SET is_active = false WHERE id = ?", t);
+			Login p = login(testRole("admin.access", "user.update"));
+			refused(activate(p.http(), t), 403, "권한이 없습니다");
+			assertThat(rows(p.id())).containsExactly("user.denied|" + t + "|user.activate r2");
+			assertThat(active(t)).isFalse();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE slug = 'p2a8-x'");
+		}
+	}
+
+	/** 공개 프리셋의 anonymous·member 범위 행(방문자 부여)은 대상 쪽에 세지 않는다 — 세면 아무 회원도 다시 열지 못한다. 500 도 아니다(P2A-9). */
+	@Test
+	void P2A_8_공개_프리셋의_member_범위_행이_있어도_역할_없는_비활성_회원은_다시_연다() throws Exception {
+		f.sql("INSERT INTO boards (slug, name) VALUES ('p2a8-public', '시험')");
+		try {
+			grantOn("anonymous", "post.read", "p2a8-public");
+			for (String perm : List.of("post.read", "post.write", "comment.write")) {
+				grantOn("member", perm, "p2a8-public");
+			}
+			for (String perm : List.of("post.moderate", "comment.moderate")) {
+				grantOn("operator", perm, "p2a8-public");
+			}
+			UUID t = f.user(email());
+			f.sql("UPDATE users SET is_active = false WHERE id = ?", t);
+			Login p = login(testRole("admin.access", "user.update"));
+			assertThat(activate(p.http(), t).statusCode()).isEqualTo(204);
+			assertThat(active(t)).isTrue();
+			assertThat(rows(p.id())).containsExactly("user.activate|" + t + "|");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE slug = 'p2a8-public'");
+		}
+	}
+
 	// ---- 검사 순서(스펙 6절) ----
 
 	@Test
@@ -541,7 +794,10 @@ class RolesApiTest {
 		List<HttpResponse<String>> rs = List.of(grantRole(h, admin.id(), role("editor")),
 				revokeRole(h, admin.id(), role("admin")), h.post("/api/admin/users/" + admin.id() + "/roles", "{}"),
 				grantPerm(h, role("editor"), "ghost.key-9f2a"), grantPerm(h, role("admin"), "log.view"),
-				h.post("/api/admin/roles/" + role("editor") + "/permissions/revoke", "{}"));
+				h.post("/api/admin/roles/" + role("editor") + "/permissions/revoke", "{}"),
+				// 게시판 범위 검사(Phase 2)도 재인증 뒤다
+				grantPerm(h, role("editor"), "post.read", UUID.randomUUID()),
+				revokePerm(h, role("editor"), "board.manage", UUID.randomUUID()));
 		for (HttpResponse<String> r : rs) {
 			assertThat(r.statusCode()).as("%s", r.uri()).isEqualTo(403);
 			assertThat(r.body()).as("%s", r.uri()).contains(URN);

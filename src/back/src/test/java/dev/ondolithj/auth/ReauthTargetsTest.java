@@ -176,7 +176,8 @@ class ReauthTargetsTest {
 						SELECT (SELECT md5(coalesce(string_agg(id::text || is_active::text || sessions_valid_from::text || password_hash, ',' ORDER BY id), '')) FROM users)
 						    || (SELECT md5(coalesce(string_agg(user_id::text || encode(token_hash, 'hex') || coalesce(used_at::text, ''), ',' ORDER BY user_id, token_hash), '')) FROM password_reset_tokens)
 						    || (SELECT md5(coalesce(string_agg(user_id::text || role_id::text, ',' ORDER BY user_id, role_id), '')) FROM user_roles)
-						    || (SELECT md5(coalesce(string_agg(role_id::text || permission_id::text, ',' ORDER BY role_id, permission_id), '')) FROM role_permissions)
+						    || (SELECT md5(coalesce(string_agg(role_id::text || permission_id::text || coalesce(board_id::text, ''), ',' ORDER BY role_id, permission_id, board_id), '')) FROM role_permissions)
+						    || (SELECT md5(coalesce(string_agg(id::text || slug || name || skin || per_page::text || created_at::text || updated_at::text, ',' ORDER BY id), '')) FROM boards)
 						    || (SELECT md5(coalesce(string_agg(key || '=' || value, ',' ORDER BY key), '')) FROM settings)
 						    || (SELECT count(*) FROM operation_logs)::text
 						""")) {

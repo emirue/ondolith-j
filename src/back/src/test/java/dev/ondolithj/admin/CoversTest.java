@@ -17,27 +17,27 @@ class CoversTest {
 
 	static Actor actor(boolean superuser, Permission... perms) {
 		Set<Permission> set = perms.length == 0 ? Set.of() : EnumSet.of(perms[0], perms);
-		return new Actor(UUID.randomUUID(), "covers@ondolith.test", "", Instant.EPOCH, superuser, set);
+		return new Actor(UUID.randomUUID(), "covers@ondolith.test", "", Instant.EPOCH, superuser, set, set);
 	}
 
 	@Test
 	void superuser_역할의_권한은_전부라_비superuser_는_덮지_못한다() {
 		Actor a = actor(false, Permission.ADMIN_ACCESS, Permission.USER_VIEW);
 		assertThat(RolesController.permissionsOf(true, List.of())).isEqualTo(EnumSet.allOf(Permission.class));
-		assertThat(RolesController.covers(a, RolesController.permissionsOf(true, List.of()))).isFalse();
+		assertThat(a.covers(RolesController.permissionsOf(true, List.of()))).isFalse();
 	}
 
 	@Test
 	void superuser_요청자는_전부를_덮는다() {
-		assertThat(RolesController.covers(actor(true), RolesController.permissionsOf(true, List.of()))).isTrue();
+		assertThat(actor(true).covers(RolesController.permissionsOf(true, List.of()))).isTrue();
 	}
 
 	@Test
 	void 비superuser_는_가진_권한만_덮는다() {
 		Actor a = actor(false, Permission.ADMIN_ACCESS, Permission.USER_VIEW);
-		assertThat(RolesController.covers(a, RolesController.permissionsOf(false, List.of("admin.access", "user.view"))))
+		assertThat(a.covers(RolesController.permissionsOf(false, List.of("admin.access", "user.view"))))
 			.isTrue();
-		assertThat(RolesController.covers(a, RolesController.permissionsOf(false, List.of("admin.access", "user.update"))))
+		assertThat(a.covers(RolesController.permissionsOf(false, List.of("admin.access", "user.update"))))
 			.isFalse();
 	}
 

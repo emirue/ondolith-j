@@ -72,7 +72,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13");
 	}
 
 	@Test
@@ -140,12 +140,12 @@ class MigrationTest {
 		f.migrate();
 		List<String> pagePerms = List.of("page.view", "page.create", "page.update", "page.delete", "page.publish");
 		assertThat(rows("SELECT key FROM permissions WHERE key LIKE 'page.%'")).containsExactlyInAnyOrderElementsOf(pagePerms);
-		// V7 의 menu.manage, V8 의 theme.view·theme.activate, V10 의 theme.upload, V11 의 user.reset_password 까지 20
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("20");
+		// V7 의 menu.manage, V8 의 theme.view·theme.activate, V10 의 theme.upload, V11 의 user.reset_password, V13 의 게시판 여덟까지 28
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("28");
 		for (String role : List.of("editor", "operator")) {
 			assertThat(rows(permsOf(role) + " AND p.key LIKE 'page.%'")).as(role).containsExactlyInAnyOrderElementsOf(pagePerms);
 		}
-		assertThat(rows(permsOf("editor"))).hasSize(6);
+		assertThat(rows(permsOf("editor"))).hasSize(13);
 		for (String role : List.of("admin", "member", "anonymous")) {
 			assertThat(rows(permsOf(role))).as(role).isEmpty();
 		}
@@ -210,7 +210,7 @@ class MigrationTest {
 
 		assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
 				+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = 'menu.manage'")).containsExactly("operator");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("20");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("28");
 	}
 
 	/** 1-D 스펙 4절: definition 은 객체·4096 B 이하, 키는 소문자 형식. 선언의 의미는 DB 가 아니라 ThemeSpec 이 검사한다. */
@@ -238,7 +238,7 @@ class MigrationTest {
 			assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
 					+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = '" + perm + "'")).as(perm).containsExactly("operator");
 		}
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("20");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("28");
 	}
 
 	/** 1-D 스펙 4절: theme.upload 는 어떤 내장 역할에도 없다(admin 은 superuser 라 행이 없다). 내장 키는 표에 둘 수 없다(M-2). */
@@ -250,7 +250,7 @@ class MigrationTest {
 		assertThat(rows("SELECT key FROM permissions WHERE key = 'theme.upload'")).containsExactly("theme.upload");
 		assertThat(rows("SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
 				+ "WHERE p.key = 'theme.upload'")).containsExactly("0");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("20");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("28");
 		for (String key : List.of("default", "dark")) {
 			assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES (?, '{}'::jsonb)", key)).as(key)
 				.isInstanceOf(SQLException.class);
@@ -269,7 +269,7 @@ class MigrationTest {
 		exec("INSERT INTO themes (key, definition) VALUES ('dark', '{}'::jsonb)");
 		flyway("classpath:db/migration").migrate();
 		assertThat(rows("SELECT key FROM themes")).containsExactly("dark");
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("12");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("13");
 		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('default', '{}'::jsonb)"))
 			.isInstanceOf(SQLException.class);
 	}
@@ -296,7 +296,7 @@ class MigrationTest {
 		assertThat(rows("SELECT key FROM permissions WHERE key = 'user.reset_password'")).containsExactly("user.reset_password");
 		assertThat(rows("SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
 				+ "WHERE p.key = 'user.reset_password'")).containsExactly("0");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("20");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("28");
 	}
 
 	/** 1-E 스펙 7.1: 확인 표는 재설정 표와 모양이 같다. 백필은 인증 시각이 빈 행(비활성 포함)만 채운다 — 업그레이드 로그인이 403 으로 잠기지 않게. */
@@ -328,7 +328,7 @@ class MigrationTest {
 		assertThat(rows("SELECT indexname FROM pg_indexes WHERE indexname IN "
 				+ "('email_verification_tokens_user_id_idx', 'users_created_at_id_idx') ORDER BY indexname"))
 			.containsExactly("email_verification_tokens_user_id_idx", "users_created_at_id_idx");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("20");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("28");
 	}
 
 	/**
@@ -355,6 +355,68 @@ class MigrationTest {
 					assertThat(r.getBoolean(1)).isTrue();
 				}
 			}
+		}
+	}
+
+	/**
+	 * Phase 2 스펙 2.2: 기존 부여는 전역(board_id NULL)으로 남고, 유일성은 (역할, 권한, 게시판)에서 NULL 을 같은 값으로 본다. 게시판을 지우면
+	 * 범위 부여만 간다. 시드는 원문 D15 2.5 의 ● 칸이다.
+	 */
+	@Test
+	void V13_이_boards_와_범위_부여를_만들고_기존_부여는_전역으로_남는다() throws SQLException {
+		Flyway to12 = Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword())
+			.locations("classpath:db/migration").target("12").cleanDisabled(false).load();
+		to12.clean();
+		to12.migrate();
+		exec("INSERT INTO roles (key, name) VALUES ('mig_probe', '시험')");
+		String global = "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r, permissions p "
+				+ "WHERE r.key = 'mig_probe' AND p.key = 'log.view'";
+		exec(global);
+		flyway("classpath:db/migration").migrate();
+		String probeGlobal = "SELECT count(*) FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
+				+ "WHERE r.key = 'mig_probe' AND rp.board_id IS NULL";
+		assertThat(rows(probeGlobal)).containsExactly("1");
+		assertThatThrownBy(() -> exec(global))
+			.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23505"));
+		assertThat(rows("SELECT conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint "
+				+ "WHERE conrelid = 'role_permissions'::regclass AND contype = 'u'"))
+			.containsExactly("role_permissions_uniq UNIQUE NULLS NOT DISTINCT (role_id, permission_id, board_id)");
+
+		UUID board = UUID.fromString(rows("INSERT INTO boards (slug, name) VALUES ('mig-board', '시험') RETURNING id").get(0));
+		String scoped = "INSERT INTO role_permissions (role_id, permission_id, board_id) SELECT r.id, p.id, ? "
+				+ "FROM roles r, permissions p WHERE r.key = 'mig_probe' AND p.key = 'log.view'";
+		exec(scoped, board);
+		assertThatThrownBy(() -> exec(scoped, board))
+			.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23505"));
+		exec("DELETE FROM boards WHERE id = ?", board);
+		assertThat(rows("SELECT count(*) FROM role_permissions WHERE board_id IS NOT NULL")).containsExactly("0");
+		assertThat(rows(probeGlobal)).containsExactly("1");
+
+		String insertBoard = "INSERT INTO boards (slug, name, skin, per_page) VALUES (?, ?, ?, ?)";
+		exec(insertBoard, "b".repeat(64), "가".repeat(100), "default", 100);
+		// 슬러그 65자·대문자·하이픈 시작·빈 값, 이름 빈 값·101자, 모양 대문자, 쪽당 0·101
+		for (Object[] bad : List.of(new Object[] { "a".repeat(65), "n", "default", 20 }, new Object[] { "Ab", "n", "default", 20 },
+				new Object[] { "-a", "n", "default", 20 }, new Object[] { "", "n", "default", 20 },
+				new Object[] { "ok-1", "", "default", 20 }, new Object[] { "ok-2", "가".repeat(101), "default", 20 },
+				new Object[] { "ok-3", "n", "Wide", 20 }, new Object[] { "ok-4", "n", "default", 0 },
+				new Object[] { "ok-5", "n", "default", 101 })) {
+			assertThatThrownBy(() -> exec(insertBoard, bad)).as("%s %s %s %s", bad)
+				.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23514"));
+		}
+		assertThatThrownBy(() -> exec(insertBoard, "b".repeat(64), "n", "default", 1))
+			.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23505"));
+		assertThat(rows("SELECT indexdef FROM pg_indexes WHERE indexname = 'role_permissions_board_id_idx'")).singleElement()
+			.asString().endsWith("WHERE (board_id IS NOT NULL)");
+
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("28");
+		assertThat(rows(permsOf("editor"))).containsExactlyInAnyOrder("admin.access", "page.view", "page.create",
+				"page.update", "page.delete", "page.publish", "board.view", "post.read", "post.write", "post.moderate",
+				"post.read_secret", "comment.write", "comment.moderate");
+		assertThat(rows(permsOf("operator") + " AND rp.board_id IS NULL AND p.key ~ '^(board|post|comment)\\.'"))
+			.containsExactlyInAnyOrder("board.view", "board.manage", "post.read", "post.write", "post.moderate",
+					"post.read_secret", "comment.write", "comment.moderate");
+		for (String role : List.of("anonymous", "member", "admin")) {
+			assertThat(rows(permsOf(role))).as(role).isEmpty();
 		}
 	}
 

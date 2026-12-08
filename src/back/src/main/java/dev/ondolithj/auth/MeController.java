@@ -104,11 +104,12 @@ class MeController {
 
 	@PublicApi
 	@GetMapping("/api/me")
+	@ApiResponse(responseCode = "200", description = "로그인 상태와 화면 표시용 can(익명은 모두 false). 게시판 범위 가능 키(post.*·comment.*)는 전역 또는 어느 게시판에서든 가졌으면 true 다. 공개 화면의 단추는 이 값이 아니라 게시판 응답의 can(그 게시판에서)을 쓴다")
 	Me me() {
 		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
 		Actor actor = auth != null && auth.getPrincipal() instanceof Actor a ? a : null;
 		Map<String, Boolean> can = new LinkedHashMap<>();
-		Arrays.stream(Permission.values()).forEach(p -> can.put(p.key(), actor != null && actor.permissions().contains(p)));
+		Arrays.stream(Permission.values()).forEach(p -> can.put(p.key(), actor != null && actor.anyBoard().contains(p)));
 		return new Me(actor == null ? null : new User(actor.email(), actor.displayName()), can);
 	}
 
@@ -192,7 +193,7 @@ class MeController {
 		}
 		// 아래는 LoginController 와 같은 순서다. authAt 은 쓰기가 돌려준 기준 시각이다 — 앱 시계로 찍으면 시계 차이로 이 세션이 다음 요청에서 끊긴다
 		Actor renewed = new Actor(actor.id(), actor.email(), actor.displayName(), validFrom.get(), actor.superuser(),
-				actor.permissions());
+				actor.permissions(), actor.anyBoard());
 		Authentication token = SessionContextRepository.token(renewed);
 		sessionStrategy.onAuthentication(token, request, response);
 		SecurityContext context = SecurityContextHolder.createEmptyContext();

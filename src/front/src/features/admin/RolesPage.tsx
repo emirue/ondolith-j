@@ -10,12 +10,14 @@ import { ConfirmButton } from "@/shared/ui/confirm";
 import { Label } from "@/shared/ui/label";
 
 type RoleView = components["schemas"]["RoleView"];
+type BoardRef = components["schemas"]["BoardRef"];
 /** 성공했다. gone 이면 연 단추가 다시 읽은 화면에서 사라진다. */
 type Done = (gone: boolean) => void;
 
 /**
  * /admin/roles — 역할과 권한(A-403·A-404). superuser 역할은 편집할 수 없다(R5).
  * 모두가 갖는 역할(visitor_only)의 고르기에는 방문자 권한만 둔다 — 나머지는 R9 가 늘 거절한다.
+ * 범위 가능 권한(scoped)은 게시판을 골라 줄 수 있다. 부여 줄은 (키, 게시판)이고, 빼기는 그 줄의 board_id 만 보낸다(전역 줄은 보내지 않는다).
  * 단추마다 부품과 useSave 를 따로 둔다(ConfirmButton 하나에 useSave 하나). /api/me 가 실패하면 단추만 숨긴다(사용자 목록과 같다).
  */
 export function RolesPage() {
@@ -46,22 +48,26 @@ export function RolesPage() {
     queries.invalidateQueries({ queryKey: ["me"] });
   };
 
-  const all = (roles.data?.permissions ?? []).map((p) => p.key ?? "");
-  const visitor = (roles.data?.permissions ?? []).filter((p) => p.visitor === true).map((p) => p.key ?? "");
+  const perms = roles.data?.permissions ?? [];
+  const all = perms.map((p) => p.key ?? "");
+  const visitor = perms.filter((p) => p.visitor === true).map((p) => p.key ?? "");
+  const scoped = new Set(perms.filter((p) => p.scoped === true).map((p) => p.key ?? ""));
+  const boards = roles.data?.boards ?? [];
   return (
     <>
       <h2 ref={heading} tabIndex={-1} className="mb-4 text-xl font-semibold outline-none">역할</h2>
       {roles.isError && <LoadFailure error={roles.error} failed="역할을 불러오지 못했습니다" />}
-      {roles.data?.roles?.map((r) => <RoleSection key={r.id} role={r} all={r.visitor_only ? visitor : all} manage={manage} done={done} />)}
+      {roles.data?.roles?.map((r) => <RoleSection key={r.id} role={r} all={r.visitor_only ? visitor : all} scoped={scoped} boards={boards} manage={manage} done={done} />)}
     </>
   );
 }
 
-function RoleSection({ role, all, manage, done }: { role: RoleView; all: string[]; manage: boolean; done: Done }) {
+function RoleSection({ role, all, scoped, boards, manage, done }: { role: RoleView; all: string[]; scoped: Set<string>; boards: BoardRef[]; manage: boolean; done: Done }) {
   const title = useId();
   const id = role.id ?? "";
   const grants = role.permissions ?? [];
-  const held = new Set(grants.map((g) => g.key));
+  // 전역으로 가진 키만 뺀다 — 범위로만 가진 키는 다른 게시판이나 전역으로 다시 줄 수 있다
+  const held = new Set(grants.filter((g) => g.board_id == null).map((g) => g.key));
   const options = all.filter((k) => !held.has(k));
   return (
     <section aria-labelledby={title} className="mb-6">
@@ -73,43 +79,55 @@ function RoleSection({ role, all, manage, done }: { role: RoleView; all: string[
         <>
           <ul aria-label="권한" className="space-y-1 text-sm">
             {grants.map((g) => (
-              <li key={g.key} className="flex items-center gap-2">
+              <li key={`${g.key}|${g.board_id ?? ""}`} className="flex items-center gap-2">
                 <span>{g.key}</span>
+                {g.board_id != null && <span>(게시판: {g.board_name})</span>}
                 {/* R9: 모두가 갖는 역할(anonymous·member)의 방문자 권한 밖 부여 — 서버가 효력을 정한다 */}
                 {g.effective === false && <span className="text-destructive">효력 없음 — 빼세요</span>}
-                {manage && <RevokePermission id={id} permission={g.key ?? ""} done={done} />}
+                {manage && <RevokePermission id={id} permission={g.key ?? ""} boardId={g.board_id} boardName={g.board_name} done={done} />}
               </li>
             ))}
           </ul>
-          {manage && options.length > 0 && <GrantPermission id={id} options={options} done={done} />}
+          {manage && options.length > 0 && <GrantPermission id={id} options={options} scoped={scoped} boards={boards} done={done} />}
         </>
       )}
     </section>
   );
 }
 
-function RevokePermission({ id, permission, done }: { id: string; permission: string; done: Done }) {
+function RevokePermission({ id, permission, boardId, boardName, done }: { id: string; permission: string; boardId?: string | null; boardName?: string | null; done: Done }) {
   const save = useSave({
-    send: (body: { permission?: string }) => api.POST("/api/admin/roles/{id}/permissions/revoke", { params: { path: { id } }, body }),
+    send: (body: { permission?: string; board_id?: string }) => api.POST("/api/admin/roles/{id}/permissions/revoke", { params: { path: { id } }, body }),
     success: "권한을 뺐습니다",
     onSuccess: () => done(true),
   });
-  return <ConfirmButton label="빼기" title="권한을 뺄까요?" description={`이 역할에서 ${permission} 권한을 뺍니다`} destructive save={save} values={{ permission }} />;
+  const where = boardId ? `(게시판: ${boardName})` : "";
+  // 전역 줄은 board_id 칸이 없다(JSON 에서 빠진다) — 서버 ④ 는 그 줄만 지운다
+  return <ConfirmButton label="빼기" title="권한을 뺄까요?" description={`이 역할에서 ${permission}${where} 권한을 뺍니다`} destructive save={save} values={{ permission, board_id: boardId ?? undefined }} />;
 }
 
-function GrantPermission({ id, options, done }: { id: string; options: string[]; done: Done }) {
+function GrantPermission({ id, options, scoped, boards, done }: { id: string; options: string[]; scoped: Set<string>; boards: BoardRef[]; done: Done }) {
   const field = useId();
+  const boardField = useId();
   const select = useRef<HTMLSelectElement>(null);
+  const boardSelect = useRef<HTMLSelectElement>(null);
   const [picked, setPicked] = useState<string>();
+  const [pickedBoard, setPickedBoard] = useState("");
   // 부여한 권한은 다시 읽은 목록에서 빠진다 — 고른 값이 없어졌으면 첫 항목(빠진 값을 다시 보내지 않게)
   const value = options.includes(picked ?? "") ? picked : options[0];
+  // 게시판 고르기는 범위 가능 키에만 — 범위 불가 키로 바꾸면 앞서 고른 게시판을 보내지 않는다. 「모든 게시판」(빈 값)은 전역 부여
+  const scope = scoped.has(value ?? "");
+  const board = scope && boards.some((b) => b.id === pickedBoard) ? pickedBoard : "";
   const save = useSave({
-    send: (body: { permission?: string }) => api.POST("/api/admin/roles/{id}/permissions", { params: { path: { id } }, body }),
+    send: (body: { permission?: string; board_id?: string }) => api.POST("/api/admin/roles/{id}/permissions", { params: { path: { id } }, body }),
     success: "권한을 부여했습니다",
-    onSuccess: () => done(options.length === 1),
-    focus: () => select.current?.focus(),
+    // 범위 부여는 키를 고르기에 남긴다 — 마지막 항목을 전역으로 줄 때만 단추가 사라진다
+    onSuccess: () => done(options.length === 1 && !board),
+    focus: (f) => (f === "board_id" ? boardSelect : select).current?.focus(),
   });
   const error = save.fieldErrors.permission;
+  const boardError = scope ? save.fieldErrors.board_id : undefined;
+  const describedBy = [error && `${field}-error`, boardError && `${boardField}-error`].filter(Boolean).join(" ") || undefined;
   return (
     <div className="mt-2 flex items-end gap-2">
       <div className="space-y-1">
@@ -127,7 +145,25 @@ function GrantPermission({ id, options, done }: { id: string; options: string[];
         </select>
         {error && <p id={`${field}-error`} className="text-sm text-destructive">{error}</p>}
       </div>
-      <ConfirmButton label="부여" title="권한을 부여할까요?" save={save} values={{ permission: value }} describedBy={error ? `${field}-error` : undefined} />
+      {scope && (
+        <div className="space-y-1">
+          <Label htmlFor={boardField}>게시판</Label>
+          <select
+            ref={boardSelect}
+            id={boardField}
+            value={board}
+            onChange={(e) => setPickedBoard(e.target.value)}
+            className="h-9 rounded-md border px-2"
+            aria-invalid={boardError ? true : undefined}
+            aria-describedby={boardError ? `${boardField}-error` : undefined}
+          >
+            <option value="">모든 게시판</option>
+            {boards.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+          {boardError && <p id={`${boardField}-error`} className="text-sm text-destructive">{boardError}</p>}
+        </div>
+      )}
+      <ConfirmButton label="부여" title="권한을 부여할까요?" save={save} values={{ permission: value, board_id: board || undefined }} describedBy={describedBy} />
     </div>
   );
 }
