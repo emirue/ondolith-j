@@ -23,7 +23,7 @@ import { Label } from "@/shared/ui/label";
  * submit 꼴은 바깥 폼의 제출 단추다 — 누름을 가로채지 않아 폼 검증과 Enter 제출이 그대로 돌고(값은 폼이 save.save 로 보낸다), 대화상자는 서버가 재인증을 물을 때만 열린다.
  * 대화상자 폼의 제출은 stopPropagation 한다 — 포털이어도 React 이벤트는 React 트리를 따라 바깥 폼으로 올라, 막지 않으면 원 요청이 두 번 나간다.
  * children 은 설명 아래에 그린다(발행 미리보기). 대화상자에는 칸이 없다 — 422 의 칸 옆 오류는 부르는 화면이 그리고 describedBy 로 넘긴다. 재인증 뒤 422 면 대화상자가 닫히며
- * (reauthNeeded 가 꺼진다) 초점이 이 단추로 돌아와 그 오류를 읽는다. destructive 대화상자의 422 는 닫지 않는다 — 빼기의 422 는 칸 null 과 모르는 권한 키뿐이고(RolesController), 화면은 읽어 온 값만 보낸다.
+ * (reauthNeeded 가 꺼진다) 초점이 이 단추로 돌아와 그 오류를 읽는다. destructive 대화상자의 422 는 닫지 않는다 — 빼기의 422 는 칸 null 과 모르는 권한 키뿐이고(RolesController), 화면은 읽어 온 값만 보낸다. 낡은 줄(지운 게시판)은 404 — 실패 알림이고 대화상자가 닫힌다.
  */
 export function ConfirmButton<V>({
   label,

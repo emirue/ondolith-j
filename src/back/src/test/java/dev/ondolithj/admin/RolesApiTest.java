@@ -478,9 +478,10 @@ class RolesApiTest {
 			UUID nope = UUID.randomUUID();
 			String scopeOnly = "게시판 범위로 줄 수 없는 권한입니다";
 			fieldError(grantPerm(admin.http(), r, "board.manage", x), "board_id", scopeOnly);
-			fieldError(revokePerm(admin.http(), r, "board.manage", x), "board_id", scopeOnly);
+			// 빼기는 게시판 검사를 건너뛴다(2-A2 해석 3) — 그런 행이 없으면 404, 남기지 않는다
+			refused(revokePerm(admin.http(), r, "board.manage", x), 404, "그런 부여가 없습니다");
 			fieldError(grantPerm(admin.http(), r, "post.read", nope), "board_id", "없는 게시판입니다");
-			fieldError(revokePerm(admin.http(), r, "post.read", nope), "board_id", "없는 게시판입니다");
+			refused(revokePerm(admin.http(), r, "post.read", nope), 404, "그런 부여가 없습니다");
 			// 없는 게시판이 범위 불가 키보다 먼저
 			fieldError(grantPerm(admin.http(), r, "board.manage", nope), "board_id", "없는 게시판입니다");
 			// R9 가 범위 검사보다 먼저
@@ -488,8 +489,7 @@ class RolesApiTest {
 					"모두가 갖는 역할에는 방문자 권한만 줄 수 있습니다");
 			String d = "role.denied|" + r + "|role.";
 			assertThat(rows(admin.id())).containsExactly(d + "grant_permission board.manage not_scoped",
-					d + "revoke_permission board.manage not_scoped", d + "grant_permission post.read board_missing",
-					d + "revoke_permission post.read board_missing", d + "grant_permission board.manage board_missing",
+					d + "grant_permission post.read board_missing", d + "grant_permission board.manage board_missing",
 					"role.denied|" + anonymous + "|role.grant_permission post.moderate r9");
 			// 요청 본문의 UUID 는 남기지 않는다(summary 는 enum·DB 값만)
 			assertThat(strings("SELECT row_to_json(l)::text FROM operation_logs l WHERE actor_user_id = ?", admin.id()))
@@ -510,6 +510,65 @@ class RolesApiTest {
 		}
 		finally {
 			f.sql("DELETE FROM boards WHERE id IN (?, ?)", x, y);
+		}
+	}
+
+	/** 2-A1 최종 검토 Minor 1: SQL 로 잘못 들어간 범위 불가 키의 범위 행도 A-404 로 뺀다. summary 의 게시판 id 는 DB 값이다. */
+	@Test
+	void 빼기는_게시판_검사를_건너뛰어_SQL_로_넣은_범위_불가_키의_범위_행도_뺀다() throws Exception {
+		UUID x = board("rv-skip-x");
+		try {
+			Login admin = login("admin");
+			String key = testRole();
+			UUID r = role(key);
+			grantOn(key, "admin.access", "rv-skip-x");
+			assertThat(grants(r)).containsExactly("admin.access|" + x);
+			assertThat(revokePerm(admin.http(), r, "admin.access", x).statusCode()).isEqualTo(204);
+			assertThat(grants(r)).isEmpty();
+			assertThat(rows(admin.id())).containsExactly("role.revoke_permission|" + r + "|admin.access board=" + x);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", x);
+		}
+	}
+
+	@Test
+	void 없는_게시판이나_없는_범위_부여의_빼기는_404_이고_role_denied_가_없다() throws Exception {
+		UUID x = board("rv-none-x");
+		try {
+			Login admin = login("admin");
+			UUID r = role(testRole());
+			refused(revokePerm(admin.http(), r, "post.read", UUID.randomUUID()), 404, "그런 부여가 없습니다");
+			refused(revokePerm(admin.http(), r, "board.manage", x), 404, "그런 부여가 없습니다");
+			assertThat(rows(admin.id())).isEmpty();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", x);
+		}
+	}
+
+	/**
+	 * 2-A1 최종 검토 Minor 4: 사전 검사 뒤 INSERT 전에 게시판이 지워지면 FK 위반(23503)이다 — 500 이 아니라 404. 시험 전용 트리거가
+	 * INSERT 직전에 게시판을 지워 그 상태를 결정적으로 만든다(트리거의 DELETE 는 실패한 문장과 함께 롤백되어 X 는 남는다).
+	 */
+	@Test
+	void 부여_중에_게시판이_지워지면_500_이_아니라_404_이고_행이_없다() throws Exception {
+		UUID x = board("rv-race-x");
+		f.sql("CREATE FUNCTION rv_race_drop() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+				+ "DELETE FROM boards WHERE id = NEW.board_id; RETURN NEW; END $$");
+		f.sql("CREATE TRIGGER rv_race BEFORE INSERT ON role_permissions FOR EACH ROW WHEN (NEW.board_id = '" + x
+				+ "') EXECUTE FUNCTION rv_race_drop()");
+		try {
+			Login admin = login("admin");
+			UUID r = role(testRole());
+			refused(grantPerm(admin.http(), r, "post.read", x), 404, "없는 게시판입니다");
+			assertThat(grants(r)).isEmpty();
+			assertThat(rows(admin.id())).isEmpty();
+		}
+		finally {
+			f.sql("DROP TRIGGER rv_race ON role_permissions");
+			f.sql("DROP FUNCTION rv_race_drop()");
+			f.sql("DELETE FROM boards WHERE id = ?", x);
 		}
 	}
 
@@ -687,9 +746,9 @@ class RolesApiTest {
 			String grant = "{\"key\":\"post.read\",\"board_id\":%s,\"board_name\":%s,\"effective\":true}";
 			assertThat(roleIn(list, r).get("permissions").toString()).isEqualTo("[" + grant.formatted("null", "null") + ","
 					+ grant.formatted("\"" + ga + "\"", "\"가\"") + "," + grant.formatted("\"" + na + "\"", "\"나\"") + "]");
-			// A-404 게시판 고르기용 목록: 이름 순, {id, name}
-			assertThat(list.get("boards").toString())
-				.isEqualTo("[{\"id\":\"" + ga + "\",\"name\":\"가\"},{\"id\":\"" + na + "\",\"name\":\"나\"}]");
+			// A-404 게시판 고르기용 목록: 이름 순, {id, name, slug} — 이름은 유일하지 않아 주소로 가른다(2-A1 최종 검토 Minor 3)
+			assertThat(list.get("boards").toString()).isEqualTo("[{\"id\":\"" + ga + "\",\"name\":\"가\",\"slug\":\"rf4-ga\"},"
+					+ "{\"id\":\"" + na + "\",\"name\":\"나\",\"slug\":\"rf4-na\"}]");
 		}
 		finally {
 			f.sql("DELETE FROM boards WHERE id IN (?, ?)", na, ga);

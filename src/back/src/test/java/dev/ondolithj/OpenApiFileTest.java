@@ -196,7 +196,7 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/components/schemas/PermissionView/properties"))).containsExactlyInAnyOrder("key",
 				"description", "visitor", "scoped");
 		assertThat(fieldNames(written.at("/components/schemas/BoardRef/properties"))).containsExactlyInAnyOrder("id",
-				"name");
+				"name", "slug");
 		assertThat(fieldNames(written.at("/components/schemas/PermissionRequest/properties"))).containsExactly("board_id",
 				"permission");
 		assertThat(fieldNames(written.at("/components/schemas/RoleRequest/properties"))).containsExactly("role_id");

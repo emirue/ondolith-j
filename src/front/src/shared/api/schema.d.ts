@@ -783,6 +783,7 @@ export interface components {
             /** Format: uuid */
             id?: string;
             name?: string;
+            slug?: string;
         };
         Colors: {
             background?: string;
@@ -2743,7 +2744,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 없는 역할·UUID 가 아닌 경로 */
+            /** @description 없는 역할·검사 뒤 부여 중 지워진 게시판·UUID 가 아닌 경로 */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2821,7 +2822,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 없는 역할·그런 부여가 없음·UUID 가 아닌 경로 */
+            /** @description 없는 역할·그런 부여가 없음(없는 게시판 포함)·UUID 가 아닌 경로 */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2830,7 +2831,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 칸이 비었음·모르는 권한. errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id */
+            /** @description 칸이 비었음·모르는 권한. errors.permission */
             422: {
                 headers: {
                     [name: string]: unknown;
