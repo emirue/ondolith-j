@@ -50,7 +50,7 @@ class ReauthTargetsTest {
 			"POST /api/admin/pages/{id}/unpublish", "POST /api/admin/pages/{id}", "POST /api/admin/pages/{id}/delete",
 			"POST /api/admin/pages/media", "POST /api/admin/menus", "POST /api/admin/menus/{id}", "POST /api/admin/menus/{id}/delete",
 			"POST /api/admin/themes/active", "POST /api/admin/themes/{key}/delete",
-			"POST /api/admin/users/{id}/display-name", "POST /api/admin/mail/test");
+			"POST /api/admin/users/{id}/display-name", "POST /api/admin/mail/test", "POST /api/admin/boards");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -161,6 +161,9 @@ class ReauthTargetsTest {
 					"{\"host\":\"127.0.0.1\",\"port\":2525,\"tls\":\"none\",\"username\":\"\",\"password\":\"\",\"from\":\"rt@ondolith.test\",\"from_name\":\"\"}");
 			// 시험 발송은 대상 아님(1-E 스펙 5.3)
 			case "POST /api/admin/mail/test" -> new Call("/api/admin/mail/test", "{\"subject\": \"\", \"body\": \"\"}");
+			// 게시판 만들기는 대상 아님(Phase 2 스펙 1.9). 슬러그는 매번 새로
+			case "POST /api/admin/boards" -> new Call("/api/admin/boards", "{\"name\":\"시험\",\"slug\":\"rt-b"
+					+ SEQ.incrementAndGet() + "\",\"skin\":\"default\",\"per_page\":20,\"preset\":\"private\"}");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}

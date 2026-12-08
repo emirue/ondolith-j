@@ -27,10 +27,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class BoardController {
 
-	private static final String NOT_FOUND = "게시판을 찾을 수 없습니다";
+	static final String NOT_FOUND = "게시판을 찾을 수 없습니다";
 
 	/** boards.slug CHECK 와 같다. 페이지 슬러그(Slug.valid, 100자)보다 짧다. */
-	private static final int SLUG_MAX = 64;
+	static final int SLUG_MAX = 64;
 
 	private static final String BOARD = BoardAccess.ACTOR
 			+ " SELECT b.slug, b.name, b.skin, b.per_page FROM boards b CROSS JOIN actor a WHERE b.slug = ? AND "
