@@ -5,7 +5,7 @@ import { Pagination } from "./Pagination";
 
 const href = (p: number) => `/b?page=${p}`;
 const draw = (page: number, lastPage: number) =>
-  render(<MemoryRouter><Pagination page={page} lastPage={lastPage} href={href} /></MemoryRouter>);
+  render(<MemoryRouter><Pagination page={page} lastPage={lastPage} link={href} /></MemoryRouter>);
 const nav = () => screen.getByRole("navigation", { name: "쪽 이동" });
 const numbers = () => within(nav()).getAllByRole("link").map((a) => a.textContent ?? "").filter((t) => /^\d+$/.test(t));
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => String(from + i));

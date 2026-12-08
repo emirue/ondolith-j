@@ -34,7 +34,7 @@ function BoardList({ slug }: { slug: string }) {
   const name = board.data.name ?? "";
   const list = posts.data;
   const items = list?.items ?? [];
-  const href = (p: number) => `?${new URLSearchParams({ page: String(p), ...(sort ? { sort } : {}) })}`;
+  const pageLink = (p: number) => `?${new URLSearchParams({ page: String(p), ...(sort ? { sort } : {}) })}`;
   return (
     <main className={PAGE_TEMPLATES[templateOf(board.data.skin)].main}>
       <title>{site.data ? `${name} – ${site.data.name}` : name}</title>
@@ -76,7 +76,7 @@ function BoardList({ slug }: { slug: string }) {
           </ul>
         </>
       ))}
-      {list && <Pagination page={list.page ?? 1} lastPage={list.last_page ?? 1} href={href} />}
+      {list && <Pagination page={list.page ?? 1} lastPage={list.last_page ?? 1} link={pageLink} />}
     </main>
   );
 }
