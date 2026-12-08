@@ -131,6 +131,15 @@ describe("관리자 셸 메뉴", () => {
     expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정", "작업 로그", "시스템 정보", "사용자", "역할", "페이지", "메뉴", "테마"]);
   });
 
+  // 항목이 열 개가 되자 Linux 글꼴의 320px 에서 8px 넘쳤다(2-A2 CI). 메뉴는 앞으로도 늘어나므로 줄바꿈으로 막는다
+  it("메뉴 목록은 줄바꿈된다(좁은 화면에서 가로로 넘치지 않는다)", async () => {
+    renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "page.view": true, "board.view": true, "menu.manage": true, "theme.view": true });
+    const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    await within(nav).findByRole("link", { name: "테마" });
+    expect(within(nav).getAllByRole("link")).toHaveLength(10);
+    expect(within(nav).getByRole("list")).toHaveClass("flex", "flex-wrap");
+  });
+
   it("메뉴 아닌 항목(새 사용자·사용자 상세)은 can 이 모두 true 여도 메뉴에 없다", async () => {
     renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "user.create": true, "user.update": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });

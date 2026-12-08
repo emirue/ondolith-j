@@ -65,7 +65,7 @@ export function AdminLayout() {
       <h1 ref={heading} tabIndex={-1} className="mb-4 text-2xl font-semibold outline-none">관리자</h1>
       <Button type="button" variant="outline" onClick={logout}>로그아웃</Button>
       <nav aria-label="관리자 메뉴" className="my-4">
-        <ul className="flex gap-4">
+        <ul className="flex flex-wrap gap-x-4 gap-y-1">
           {ADMIN_SCREENS.filter((s) => s.menu && can?.[s.perm] === true).map((s) => (
             <li key={s.path}>
               <NavLink to={`/admin/${s.path}`} className="underline aria-[current=page]:font-semibold">{s.name}</NavLink>
