@@ -6,6 +6,7 @@ import dev.ondolithj.auth.BoardScope;
 import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.PublicApi;
 import dev.ondolithj.auth.SignedIn;
+import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.RichText;
@@ -14,6 +15,7 @@ import dev.ondolithj.shared.Unverified;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -158,8 +160,11 @@ class PostsController {
 
 	private final JdbcClient jdbc;
 
-	PostsController(JdbcClient jdbc) {
+	private final Views views;
+
+	PostsController(JdbcClient jdbc, Views views) {
 		this.jdbc = jdbc;
+		this.views = views;
 	}
 
 	private static Instant instant(ResultSet rs, String column) throws SQLException {
@@ -219,19 +224,23 @@ class PostsController {
 	@PublicApi
 	@BoardScope({ Permission.POST_READ, Permission.POST_READ_SECRET })
 	@GetMapping("/api/boards/{slug}/posts/{id}")
-	@ApiResponse(responseCode = "200", description = "글 하나. body_html 은 내보낼 때 다시 정화한다. can.edit 은 작성자만")
+	@ApiResponse(responseCode = "200", description = "글 하나. body_html 은 내보낼 때 다시 정화한다. can.edit 은 작성자만. view_count 는 DB 값이다(최대 30초 늦다)")
 	@ApiResponse(responseCode = "404", description = "없는 글·숨긴 글·읽을 수 없는 비밀글·다른 게시판의 슬러그·읽을 수 없는 게시판·UUID 가 아닌 경로(존재를 가르지 않는다)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	PostDetail view(@PathVariable String slug, @PathVariable UUID id, @AuthenticationPrincipal Actor actor) {
+	PostDetail view(@PathVariable String slug, @PathVariable UUID id, @AuthenticationPrincipal Actor actor,
+			HttpServletRequest request) {
 		if (BoardController.badSlug(slug)) {
 			throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
 		}
-		return jdbc.sql(VIEW).params(BoardAccess.binds(actor, slug, id))
+		PostDetail post = jdbc.sql(VIEW).params(BoardAccess.binds(actor, slug, id))
 			.query((rs, n) -> new PostDetail(rs.getObject("id", UUID.class), rs.getString("title"),
 					RichText.clean(rs.getString("body_html")), rs.getString("author_name"), instant(rs, "created_at"),
 					instant(rs, "updated_at"), rs.getInt("view_count"), rs.getBoolean("is_pinned"), rs.getBoolean("is_secret"),
 					new PostCan(rs.getBoolean("can_edit"))))
 			.optional()
 			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
+		// 읽을 수 있는 글을 돌려줄 때만 센다 — 404 는 세지도 제한기 키를 쓰지도 않는다(BQ21)
+		views.hit(ClientIp.of(request), post.id());
+		return post;
 	}
 
 	@SignedIn

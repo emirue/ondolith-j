@@ -6,6 +6,7 @@ import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.auth.BoardAccess;
 import dev.ondolithj.auth.Permission;
+import dev.ondolithj.auth.RateLimiter;
 import java.io.InputStream;
 import java.net.URLEncoder;
 import java.net.http.HttpResponse;
@@ -25,6 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -955,5 +957,133 @@ class PostsApiTest {
 		finally {
 			f.sql("DELETE FROM boards WHERE id = ?", b);
 		}
+	}
+
+	// ---- 조회수(스펙 3.4, BQ21) ----
+
+	static Views views() {
+		return f.ctx.getBean(Views.class);
+	}
+
+	static Object viewCount(UUID id) throws SQLException {
+		return one("SELECT view_count FROM posts WHERE id = ?", id);
+	}
+
+	/** 배경 타이머와 경주하지 않게 flush 를 직접 부른 뒤의 값만 본다(Global Constraints). */
+	@Test
+	void P2B_7_같은_IP_가_같은_글을_두_번_열면_flush_뒤_1_만_오른다() throws Exception {
+		UUID b = board("ps-v1", PUBLIC);
+		try {
+			UUID id = post(b, null, "조회");
+			ok(view(f.http(), "ps-v1", id));
+			ok(view(f.http(), "ps-v1", id));
+			views().flush();
+			assertThat(viewCount(id)).isEqualTo(1);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** 새 인스턴스의 첫 타이머는 30초 뒤라 결정적이다. */
+	@Test
+	void hit_는_바로_쓰지_않고_flush_가_쓴다() throws Exception {
+		UUID b = board("ps-v2", PUBLIC);
+		Views own = new Views(f.ctx.getBean(JdbcClient.class));
+		try {
+			UUID id = post(b, null, "조회");
+			own.hit("10.0.9.1", id);
+			assertThat(viewCount(id)).isEqualTo(0);
+			own.flush();
+			assertThat(viewCount(id)).isEqualTo(1);
+			own.flush();
+			assertThat(viewCount(id)).isEqualTo(1);
+		}
+		finally {
+			own.destroy();
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/**
+	 * 404 뒤에 한 번, 같은 IP 의 200 뒤에 한 번 본다 — 404 가 셌으면 첫 값이 1, 제한기 키를 썼으면 둘째 값이 0 이다. 끝 값만 보면 둘이
+	 * 겹친 경우(질의 앞에서 세기)가 1 로 지나간다.
+	 */
+	@Test
+	void 못_읽는_요청자의_404_는_세지_않고_제한기_키도_쓰지_않는다() throws Exception {
+		UUID b = board("ps-v3", PUBLIC);
+		try {
+			Login w = login();
+			UUID id = post(b, w.id(), "비밀", Map.of("is_secret", true));
+			noPost(view(f.http(), "ps-v3", id));
+			views().flush();
+			assertThat(viewCount(id)).isEqualTo(0);
+			ok(view(w.http(), "ps-v3", id));
+			views().flush();
+			assertThat(viewCount(id)).isEqualTo(1);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** Review Focus 2: IP 는 ClientIp 한 곳이고 X-Forwarded-For 를 믿지 않는다 — 머리를 바꿔 보내도 같은 (IP, 글)이다. */
+	@Test
+	void X_Forwarded_For_를_바꿔_보내도_한_번만_센다() throws Exception {
+		UUID b = board("ps-v4", PUBLIC);
+		try {
+			UUID id = post(b, null, "조회");
+			for (String ip : List.of("10.0.0.1", "10.0.0.2")) {
+				ok(f.http().get("/api/boards/ps-v4/posts/" + id, Map.of("X-Forwarded-For", ip)));
+			}
+			views().flush();
+			assertThat(viewCount(id)).isEqualTo(1);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	@Test
+	void 다른_IP_와_다른_글은_따로_센다() throws Exception {
+		UUID b = board("ps-v5", PUBLIC);
+		try {
+			UUID one = post(b, null, "하나");
+			UUID two = post(b, null, "둘");
+			views().hit("10.0.5.1", one);
+			views().hit("10.0.5.2", one);
+			views().hit("10.0.5.1", two);
+			views().flush();
+			assertThat(viewCount(one)).isEqualTo(2);
+			assertThat(viewCount(two)).isEqualTo(1);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** 스프링은 컨텍스트를 닫을 때 DisposableBean.destroy 를 부른다 — 그때 남은 셈을 쓴다. */
+	@Test
+	void destroy_는_남은_셈을_쓴다() throws Exception {
+		UUID b = board("ps-v6", PUBLIC);
+		try {
+			UUID id = post(b, null, "조회");
+			Views own = new Views(f.ctx.getBean(JdbcClient.class));
+			own.hit("10.0.6.1", id);
+			own.destroy();
+			assertThat(viewCount(id)).isEqualTo(1);
+			assertThat(DisposableBean.class.isAssignableFrom(Views.class)).isTrue();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** S-10·R2-6: 같은 인스턴스면 키 상한을 함께 세서 조회 크롤러 하나가 한 시간 동안 가입·재설정을 막는다. */
+	@Test
+	void 조회수_제한기는_가입_재설정의_제한기와_다른_인스턴스다() {
+		RateLimiter limiter = views().limiter;
+		assertThat(limiter).isNotNull();
+		assertThat(limiter).isNotSameAs(f.ctx.getBean("rateLimiter")).isNotSameAs(f.ctx.getBean("hourlyLimiter"));
 	}
 }

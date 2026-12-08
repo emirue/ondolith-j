@@ -4699,7 +4699,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 글 하나. body_html 은 내보낼 때 다시 정화한다. can.edit 은 작성자만 */
+            /** @description 글 하나. body_html 은 내보낼 때 다시 정화한다. can.edit 은 작성자만. view_count 는 DB 값이다(최대 30초 늦다) */
             200: {
                 headers: {
                     [name: string]: unknown;
