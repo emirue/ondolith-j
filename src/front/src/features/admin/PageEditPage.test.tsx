@@ -9,8 +9,8 @@ import { PageEditPage } from "./PageEditPage";
 
 // 편집기 모듈이 늦게 오는 때를 만든다(1-D3 스펙 7절). 모듈은 처음 불러올 때 한 번만 만들어지므로 이 시험이 파일의 첫 시험이어야 한다
 const chunk = vi.hoisted(() => ({ wait: Promise.resolve() }));
-vi.mock("./RichEditor", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./RichEditor")>();
+vi.mock("@/shared/ui/RichEditor", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/shared/ui/RichEditor")>();
   await chunk.wait;
   return actual;
 });

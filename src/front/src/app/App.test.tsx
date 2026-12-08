@@ -225,6 +225,19 @@ describe("첫 진입 분기", () => {
     expect(heading).toHaveFocus();
   });
 
+  it("글쓰기_chunk_를_받지_못하면_대체_문구", async () => {
+    vi.resetModules();
+    vi.doMock("@/features/boards/PostEditPage", () => {
+      throw new Error("chunk 없음");
+    });
+    onTestFinished(() => vi.doUnmock("@/features/boards/PostEditPage"));
+    const { App: Fresh } = await import("./App");
+    mockApi((req) => (req.url.endsWith("/api/me") ? json(200, { user: null, can: {} }) : json(200, { state: "running", version: "t" })));
+    renderWithQuery(<Fresh />, "/board/free/write");
+    const heading = await screen.findByRole("heading", { level: 1, name: "글쓰기 화면을 불러오지 못했습니다. 새로 고침하세요" });
+    expect(heading).toHaveFocus();
+  });
+
   it("응답이 없으면(전환 중 새로고침) 대기 화면", async () => {
     mockApi(() => {
       throw new TypeError("연결 실패");

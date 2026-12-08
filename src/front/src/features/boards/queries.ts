@@ -36,12 +36,13 @@ export function usePosts(slug: string, page: string | null, sort: string | null)
   });
 }
 
-/** 글 하나. 이 GET 이 조회수를 센다(BQ21) — 글 보기 화면만 부른다. 404 면 null. */
-export function usePost(slug: string, id: string) {
+/** 글 하나. 이 GET 이 조회수를 센다(BQ21) — 글 보기·수정 화면만 부른다. id 가 없으면(쓰기 화면) 요청하지 않는다. 404 면 null. */
+export function usePost(slug: string, id: string | undefined) {
   return useQuery({
     queryKey: ["boards", slug, "post", id],
+    enabled: id !== undefined,
     queryFn: async () => {
-      const { data, response } = await api.GET("/api/boards/{slug}/posts/{id}", { params: { path: { slug, id } } });
+      const { data, response } = await api.GET("/api/boards/{slug}/posts/{id}", { params: { path: { slug, id: id ?? "" } } });
       if (response.status === 404) return null;
       if (!response.ok || !data) throw new LoadError(response.status);
       return data;

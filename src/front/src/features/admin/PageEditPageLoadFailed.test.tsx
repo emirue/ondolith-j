@@ -5,7 +5,7 @@ import { json, mockApi, renderWithQuery } from "@/test-api";
 import { PageEditPage } from "./PageEditPage";
 
 // 배포 뒤 옛 chunk 가 404 인 때(1-C4 Task 7 의 LoadFailed 꼴, 1-D3 스펙 7절). lazy 는 모듈마다 한 번만 불러오므로 이 파일에 이 시험 하나만 둔다
-vi.mock("./RichEditor", () => {
+vi.mock("@/shared/ui/RichEditor", () => {
   throw new Error("Failed to fetch dynamically imported module");
 });
 
