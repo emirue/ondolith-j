@@ -9,6 +9,14 @@
         },
         "type" : "object"
       },
+      "BoardCan" : {
+        "properties" : {
+          "write" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "BoardCreated" : {
         "properties" : {
           "id" : {
@@ -750,6 +758,105 @@
         },
         "type" : "object"
       },
+      "PostCan" : {
+        "properties" : {
+          "edit" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "PostDetail" : {
+        "properties" : {
+          "author_name" : {
+            "type" : [ "string", "null" ]
+          },
+          "body_html" : {
+            "type" : "string"
+          },
+          "can" : {
+            "$ref" : "#/components/schemas/PostCan"
+          },
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "pinned" : {
+            "type" : "boolean"
+          },
+          "secret" : {
+            "type" : "boolean"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "updated_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "view_count" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "PostItem" : {
+        "properties" : {
+          "author_name" : {
+            "type" : [ "string", "null" ]
+          },
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "pinned" : {
+            "type" : "boolean"
+          },
+          "secret" : {
+            "type" : "boolean"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "view_count" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "PostList" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PostItem"
+            },
+            "type" : "array"
+          },
+          "last_page" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "page" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "ProblemDetail" : {
         "properties" : {
           "detail" : {
@@ -781,6 +888,12 @@
       },
       "PublicBoard" : {
         "properties" : {
+          "allow_secret" : {
+            "type" : "boolean"
+          },
+          "can" : {
+            "$ref" : "#/components/schemas/BoardCan"
+          },
           "name" : {
             "type" : "string"
           },
@@ -2425,7 +2538,7 @@
     },
     "/api/admin/oplog" : {
       "get" : {
-        "operationId" : "list_5",
+        "operationId" : "list_6",
         "parameters" : [ {
           "in" : "query",
           "name" : "page",
@@ -3218,7 +3331,7 @@
     },
     "/api/admin/roles" : {
       "get" : {
-        "operationId" : "list_4",
+        "operationId" : "list_5",
         "responses" : {
           "200" : {
             "content" : {
@@ -4755,7 +4868,7 @@
                 }
               }
             },
-            "description" : "게시판 정의. skin 은 허용 목록 밖이면 default"
+            "description" : "게시판 정의. skin 은 허용 목록 밖이면 default. can.write 는 로그인 ∧ 이 게시판의 post.write"
           },
           "404" : {
             "content" : {
@@ -4769,6 +4882,100 @@
           }
         },
         "tags" : [ "board-controller" ]
+      }
+    },
+    "/api/boards/{slug}/posts" : {
+      "get" : {
+        "operationId" : "list_4",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "slug",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PostList"
+                }
+              }
+            },
+            "description" : "공개 모드 글 한 쪽. 고정 글이 먼저다. sort 는 latest·views·title(밖이면 latest), page 는 고쳐 받는다(1 미만·정수가 아니면 1, 마지막 너머면 마지막)"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 게시판·읽을 수 없는 게시판·형식이 틀린 슬러그(모두 같은 몸)"
+          }
+        },
+        "tags" : [ "posts-controller" ]
+      }
+    },
+    "/api/boards/{slug}/posts/{id}" : {
+      "get" : {
+        "operationId" : "view_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "slug",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PostDetail"
+                }
+              }
+            },
+            "description" : "글 하나. body_html 은 내보낼 때 다시 정화한다. can.edit 은 작성자만"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 글·숨긴 글·읽을 수 없는 비밀글·다른 게시판의 슬러그·읽을 수 없는 게시판·UUID 가 아닌 경로(존재를 가르지 않는다)"
+          }
+        },
+        "tags" : [ "posts-controller" ]
       }
     },
     "/api/health" : {

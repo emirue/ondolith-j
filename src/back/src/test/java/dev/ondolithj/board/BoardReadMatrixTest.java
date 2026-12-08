@@ -50,11 +50,12 @@ class BoardReadMatrixTest {
 
 	static AuthFixture f;
 
-	/** 시험 표의 경로 열(스펙 1.6). 2-A1 은 정의 API, 2-A2 가 공개 메뉴를 더했다. */
-	static final Set<String> PATHS = Set.of("GET /api/boards/{slug}", "GET /api/menus");
+	/** 시험 표의 경로 열(스펙 1.6). 2-A1 은 정의 API, 2-A2 가 공개 메뉴, 2-B 가 글 목록·단건을 더했다. */
+	static final Set<String> PATHS = Set.of("GET /api/boards/{slug}", "GET /api/menus", "GET /api/boards/{slug}/posts",
+			"GET /api/boards/{slug}/posts/{id}");
 
-	/** 「다른 슬러그」 열을 도는 경로 — 슬러그와 글 id 를 함께 받는다. 2-A1 에는 없다(첫 칸은 2-B 단건). */
-	static final Set<String> OTHER_SLUG = Set.of();
+	/** 「다른 슬러그」 열을 도는 경로 — 슬러그와 글 id 를 함께 받는다. 2-B 단건이 첫 칸이다. */
+	static final Set<String> OTHER_SLUG = Set.of("GET /api/boards/{slug}/posts/{id}");
 
 	static final Map<Board, String> SLUG = new EnumMap<>(Map.of(Board.PUBLIC, "mx-public", Board.MEMBERS, "mx-members",
 			Board.PRIVATE, "mx-private", Board.NONE, "mx-none", Board.MISSING, "mx-nope", Board.Z, "mx-z"));

@@ -235,7 +235,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_5"];
+        get: operations["list_6"];
         put?: never;
         post?: never;
         delete?: never;
@@ -363,7 +363,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_4"];
+        get: operations["list_5"];
         put?: never;
         post?: never;
         delete?: never;
@@ -676,6 +676,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/boards/{slug}/posts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_4"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/boards/{slug}/posts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["view_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -826,6 +858,9 @@ export interface components {
     schemas: {
         ActivateInput: {
             key?: string;
+        };
+        BoardCan: {
+            write?: boolean;
         };
         BoardCreated: {
             /** Format: uuid */
@@ -1099,6 +1134,46 @@ export interface components {
             scoped?: boolean;
             visitor?: boolean;
         };
+        PostCan: {
+            edit?: boolean;
+        };
+        PostDetail: {
+            author_name?: string | null;
+            body_html?: string;
+            can?: components["schemas"]["PostCan"];
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: uuid */
+            id?: string;
+            pinned?: boolean;
+            secret?: boolean;
+            title?: string;
+            /** Format: date-time */
+            updated_at?: string;
+            /** Format: int32 */
+            view_count?: number;
+        };
+        PostItem: {
+            author_name?: string | null;
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: uuid */
+            id?: string;
+            pinned?: boolean;
+            secret?: boolean;
+            title?: string;
+            /** Format: int32 */
+            view_count?: number;
+        };
+        PostList: {
+            items?: components["schemas"]["PostItem"][];
+            /** Format: int64 */
+            last_page?: number;
+            /** Format: int64 */
+            page?: number;
+            /** Format: int64 */
+            total?: number;
+        };
         ProblemDetail: {
             detail?: string;
             errors?: {
@@ -1113,6 +1188,8 @@ export interface components {
             type?: string;
         };
         PublicBoard: {
+            allow_secret?: boolean;
+            can?: components["schemas"]["BoardCan"];
             name?: string;
             /** Format: int32 */
             per_page?: number;
@@ -2367,7 +2444,7 @@ export interface operations {
             };
         };
     };
-    list_5: {
+    list_6: {
         parameters: {
             query?: {
                 page?: number;
@@ -3070,7 +3147,7 @@ export interface operations {
             };
         };
     };
-    list_4: {
+    list_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -4460,7 +4537,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 게시판 정의. skin 은 허용 목록 밖이면 default */
+            /** @description 게시판 정의. skin 은 허용 목록 밖이면 default. can.write 는 로그인 ∧ 이 게시판의 post.write */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4470,6 +4547,72 @@ export interface operations {
                 };
             };
             /** @description 없는 게시판·읽을 수 없는 게시판·형식이 틀린 슬러그(모두 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    list_4: {
+        parameters: {
+            query?: {
+                page?: string;
+                sort?: string;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 공개 모드 글 한 쪽. 고정 글이 먼저다. sort 는 latest·views·title(밖이면 latest), page 는 고쳐 받는다(1 미만·정수가 아니면 1, 마지막 너머면 마지막) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PostList"];
+                };
+            };
+            /** @description 없는 게시판·읽을 수 없는 게시판·형식이 틀린 슬러그(모두 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    view_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 글 하나. body_html 은 내보낼 때 다시 정화한다. can.edit 은 작성자만 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PostDetail"];
+                };
+            };
+            /** @description 없는 글·숨긴 글·읽을 수 없는 비밀글·다른 게시판의 슬러그·읽을 수 없는 게시판·UUID 가 아닌 경로(존재를 가르지 않는다) */
             404: {
                 headers: {
                     [name: string]: unknown;
