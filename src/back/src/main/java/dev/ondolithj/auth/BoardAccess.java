@@ -15,6 +15,15 @@ public final class BoardAccess {
 	private BoardAccess() {
 	}
 
+	/** 머리 CTE 의 바인드: [uid(익명 null), superuser, rest…]. 호출처가 앞 값에 덧붙이는 params 동작에 기대지 않게 배열 하나로 준다. */
+	public static Object[] binds(Actor actor, Object... rest) {
+		Object[] out = new Object[rest.length + 2];
+		out[0] = actor == null ? null : actor.id();
+		out[1] = actor != null && actor.superuser();
+		System.arraycopy(rest, 0, out, 2, rest.length);
+		return out;
+	}
+
 	/**
 	 * 요청자 a 가 게시판 boardId 에서 p 를 갖는가(원문 D15 2.4 CanOn). 부여는 전역(board_id NULL)이거나 그 게시판 것이다. 유효 역할은 익명
 	 * {anonymous}, 로그인 {anonymous, member} ∪ user_roles 이고, R9 로 anonymous·member 의 부여는 방문자 키만 센다(ActorQuery 와 같은

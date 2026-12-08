@@ -25,6 +25,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.IntSupplier;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -78,8 +79,8 @@ class RolesController {
 			boolean effective) {
 	}
 
-	/** A-404 게시판 고르기용. */
-	record BoardRef(UUID id, String name) {
+	/** A-404 게시판 고르기용. 이름은 유일하지 않아 주소(slug)로 가른다. */
+	record BoardRef(UUID id, String name, String slug) {
 	}
 
 	/** visitorOnly: 모두가 갖는 역할(EVERYONE) — 방문자 권한만 줄 수 있다(R9). */
@@ -110,7 +111,7 @@ class RolesController {
 	private record GrantRow(String key, UUID boardId, String boardName) {
 	}
 
-	/** 검사를 지난 A-404 요청. boardId 는 DB 에서 읽은 값이거나 null(전역)이다. */
+	/** 검사를 지난 A-404 요청. boardId 는 DB 에서 읽은 값이거나 null(전역 부여, 또는 빼기 — 빼기는 게시판을 읽지 않는다)이다. */
 	private record Asked(Permission permission, UUID boardId) {
 
 		/** 작업 로그 summary: 키, 범위면 DB 에서 읽은 게시판 id 를 붙인다. */
@@ -170,7 +171,7 @@ class RolesController {
 			return new PermissionView(rs.getString("key"), rs.getString("description"),
 					p.map(Permission::visitor).orElse(false), p.map(Permission::scoped).orElse(false));
 		}).list();
-		List<BoardRef> boards = jdbc.sql("SELECT id, name FROM boards ORDER BY name, id").query(BoardRef.class).list();
+		List<BoardRef> boards = jdbc.sql("SELECT id, name, slug FROM boards ORDER BY name, id").query(BoardRef.class).list();
 		return new RolesView(roles, perms, boards);
 	}
 
@@ -185,7 +186,7 @@ class RolesController {
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "권한 없음·재인증 필요·superuser 역할(R5)·보유하지 않은 권한(R4)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "404", description = "없는 역할·UUID 가 아닌 경로", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "없는 역할·검사 뒤 부여 중 지워진 게시판·UUID 가 아닌 경로", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "422", description = "칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> grantPermission(@PathVariable UUID id, @RequestBody PermissionRequest req,
@@ -193,8 +194,17 @@ class RolesController {
 		reauth.require(request);
 		Asked a = permission(id, req, actor, Action.ROLE_GRANT_PERMISSION, request);
 		// 유일성이 NULLS NOT DISTINCT 라 전역 중복도 막는다
-		jdbc.sql("INSERT INTO role_permissions (role_id, permission_id, board_id) SELECT ?, id, ?::uuid FROM permissions "
-				+ "WHERE key = ? ON CONFLICT DO NOTHING").params(id, a.boardId(), a.permission().key()).update();
+		try {
+			jdbc.sql("INSERT INTO role_permissions (role_id, permission_id, board_id) SELECT ?, id, ?::uuid FROM permissions "
+					+ "WHERE key = ? ON CONFLICT DO NOTHING").params(id, a.boardId(), a.permission().key()).update();
+		}
+		catch (DataIntegrityViolationException e) {
+			// 존재 확인 뒤 게시판이 지워졌다(FK 위반) — 없는 대상의 404, 남기지 않는다. 다른 무결성 오류는 500 그대로
+			if (e.getMostSpecificCause() instanceof SQLException s && "23503".equals(s.getSQLState())) {
+				throw new Refused(HttpStatus.NOT_FOUND, "없는 게시판입니다");
+			}
+			throw e;
+		}
 		operationLog.record(actor, Action.ROLE_GRANT_PERMISSION, id.toString(), a.summary(), ClientIp.of(request));
 		return ResponseEntity.noContent().build();
 	}
@@ -205,28 +215,29 @@ class RolesController {
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "권한 없음·재인증 필요·superuser 역할(R5)·보유하지 않은 권한(R4)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "404", description = "없는 역할·그런 부여가 없음·UUID 가 아닌 경로", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "칸이 비었음·모르는 권한. errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "없는 역할·그런 부여가 없음(없는 게시판 포함)·UUID 가 아닌 경로", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "칸이 비었음·모르는 권한. errors.permission", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> revokePermission(@PathVariable UUID id, @RequestBody PermissionRequest req,
 			@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		reauth.require(request);
-		Asked a = permission(id, req, actor, Action.ROLE_REVOKE_PERMISSION, request);
-		// 그 범위만 — 전역 빼기가 범위 행을, 범위 빼기가 전역 행을 지우지 않는다
-		int n = jdbc.sql("DELETE FROM role_permissions WHERE role_id = ? "
-				+ "AND permission_id = (SELECT id FROM permissions WHERE key = ?) AND board_id IS NOT DISTINCT FROM ?::uuid")
-			.params(id, a.permission().key(), a.boardId()).update();
-		if (n == 0) {
-			throw new Refused(HttpStatus.NOT_FOUND, "그런 부여가 없습니다");
-		}
-		operationLog.record(actor, Action.ROLE_REVOKE_PERMISSION, id.toString(), a.summary(), ClientIp.of(request));
+		Permission p = permission(id, req, actor, Action.ROLE_REVOKE_PERMISSION, request).permission();
+		// 그 범위만 — 전역 빼기가 범위 행을, 범위 빼기가 전역 행을 지우지 않는다. summary 의 게시판 id 는 요청 값이 아니라 RETURNING
+		String board = jdbc.sql("DELETE FROM role_permissions WHERE role_id = ? "
+				+ "AND permission_id = (SELECT id FROM permissions WHERE key = ?) AND board_id IS NOT DISTINCT FROM ?::uuid "
+				+ "RETURNING coalesce(board_id::text, '')")
+			.params(id, p.key(), req.boardId()).query(String.class).optional()
+			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, "그런 부여가 없습니다"));
+		String summary = new Asked(p, board.isEmpty() ? null : UUID.fromString(board)).summary();
+		operationLog.record(actor, Action.ROLE_REVOKE_PERMISSION, id.toString(), summary, ClientIp.of(request));
 		return ResponseEntity.noContent().build();
 	}
 
 	/**
 	 * A-404 순서(스펙 6절): 칸 없음 422 → 역할 없음 404(둘 다 남기지 않음) → 모르는 키 422 → R5 403 → (부여만) R9 422 → R4 403(넷은
-	 * 남김). 모르는 키 거절 행에 그 키를 넣지 않는다 — 요청 본문 문자열이다. 그 뒤 boardId 가 있으면 없는 게시판 422 → 범위 불가 키
-	 * 422(둘 다 남김, Phase 2 스펙 1.4). 요청의 UUID 는 남기지 않는다.
+	 * 남김). 모르는 키 거절 행에 그 키를 넣지 않는다 — 요청 본문 문자열이다. 그 뒤 부여만, boardId 가 있으면 없는 게시판 422 → 범위
+	 * 불가 키 422(둘 다 남김, Phase 2 스펙 1.4). 빼기는 게시판을 보지 않는다 — 잘못 들어간 행·지운 게시판의 낡은 줄도 빼는 길이고, 없으면
+	 * DELETE 0행 404 다(2-A1 최종 검토 Minor 1, R9 와 같은 방향). 요청의 UUID 는 남기지 않는다.
 	 */
 	private Asked permission(UUID id, PermissionRequest req, Actor actor, Action action, HttpServletRequest request) {
 		if (req.permission() == null) {
@@ -249,7 +260,7 @@ class RolesController {
 			throw deny(actor, Action.ROLE_DENIED, id, tried + " r4", request, new Refused(HttpStatus.FORBIDDEN,
 					action == Action.ROLE_GRANT_PERMISSION ? "보유하지 않은 권한은 부여할 수 없습니다" : "보유하지 않은 권한은 뺄 수 없습니다"));
 		}
-		if (req.boardId() == null) {
+		if (req.boardId() == null || action != Action.ROLE_GRANT_PERMISSION) {
 			return new Asked(p, null);
 		}
 		UUID board = jdbc.sql("SELECT id FROM boards WHERE id = ?").param(req.boardId()).query(UUID.class).optional()

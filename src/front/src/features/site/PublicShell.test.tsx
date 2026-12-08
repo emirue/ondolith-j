@@ -76,6 +76,25 @@ describe("PublicShell", () => {
     expect(within(header).getByRole("button", { name: "로그아웃" })).toBeInTheDocument();
   });
 
+  it("로그아웃하면_머리글_메뉴에서_앞_사람의_게시판_링크가_사라진다", async () => {
+    // 해석 16·Review Focus 1: 공개 메뉴는 요청자마다 다르다(BQ7) — 같은 탭의 다음 방문자에게 앞 사람의 링크 제목이 남지 않는다
+    let signedIn = true;
+    mockApi((req) => {
+      const { pathname } = new URL(req.url);
+      if (pathname === "/api/auth/logout") {
+        signedIn = false;
+        return new Response(null, { status: 204 });
+      }
+      if (pathname === "/api/me") return json(200, signedIn ? { user: { email: "u@ondolith.test", display_name: "이름" }, can: {} } : { user: null, can: {} });
+      if (pathname === "/api/menus") return json(200, { items: signedIn ? [{ title: "편집자 전용", url: "/board/priv", children: [] }] : [] });
+      return ok(req);
+    });
+    renderShell("/login");
+    expect(await screen.findByText("편집자 전용")).toBeInTheDocument();
+    fireEvent.click(await within(await screen.findByRole("banner")).findByRole("button", { name: "로그아웃" }));
+    await waitFor(() => expect(screen.queryByText("편집자 전용")).toBeNull());
+  });
+
   it("사이트_이름_링크는_슬래시", async () => {
     mockApi(ok);
     renderShell("/login");

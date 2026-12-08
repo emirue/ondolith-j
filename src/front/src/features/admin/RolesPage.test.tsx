@@ -35,7 +35,7 @@ const PERMISSIONS = [
 
 const B1 = "00000000-0000-0000-0000-0000000000b1";
 const B2 = "00000000-0000-0000-0000-0000000000b2";
-const BOARDS = [{ id: B1, name: "시험 공개" }, { id: B2, name: "시험 회원" }];
+const BOARDS = [{ id: B1, name: "시험 공개", slug: "t-public" }, { id: B2, name: "시험 회원", slug: "t-members" }];
 // 범위 시험만 쓴다 — 기존 시험의 고르기 목록(PERMISSIONS)을 그대로 두려고 따로 둔다
 const SCOPED = [...PERMISSIONS, { key: "post.read", description: "글 읽기", scoped: true }];
 const view = (permissions: unknown[] = SCOPED) => (s: State) => json(200, { roles: s.roles, permissions, boards: BOARDS });
@@ -219,7 +219,7 @@ describe("역할", () => {
     const op = await role("운영자");
     expect(options(within(op).getByRole("combobox", { name: "줄 권한" }))).toEqual(["post.read"]);
     const board = within(op).getByRole("combobox", { name: "게시판" });
-    expect(options(board)).toEqual(["모든 게시판", "시험 공개", "시험 회원"]);
+    expect(options(board)).toEqual(["모든 게시판", "시험 공개 (/board/t-public)", "시험 회원 (/board/t-members)"]);
     expect(board).toHaveValue("");
     await u.selectOptions(board, B2);
     const button = within(op).getByRole("button", { name: "부여" });
@@ -335,6 +335,37 @@ describe("역할", () => {
     const button = within(op).getByRole("button", { name: "부여" });
     await waitFor(() => expect(button).toHaveFocus());
     expect(button.getAttribute("aria-describedby")).toBe(within(op).getByText("없는 게시판입니다").id);
+  });
+
+  it("같은_이름의_게시판_둘은_고르기와_부여_줄에서_주소로_갈린다", async () => {
+    const NA = "00000000-0000-0000-0000-0000000000c1";
+    const NB = "00000000-0000-0000-0000-0000000000c2";
+    const boards = [{ id: NA, name: "공지", slug: "notice-a" }, { id: NB, name: "공지", slug: "notice-b" }];
+    renderRoles({
+      get: (s) => json(200, { roles: s.roles, permissions: SCOPED, boards }),
+      list: withGrants(R_OPERATOR, [{ key: "post.read", effective: true, board_id: NB, board_name: "공지" }]),
+    });
+    const u = userEvent.setup();
+    const op = await role("운영자");
+    await u.selectOptions(within(op).getByRole("combobox", { name: "줄 권한" }), "post.read");
+    const picks = options(within(op).getByRole("combobox", { name: "게시판" })).slice(1);
+    expect(picks).toEqual(["공지 (/board/notice-a)", "공지 (/board/notice-b)"]);
+    expect(grant(op, "post.read")).toHaveTextContent("/board/notice-b");
+    expect(grant(op, "post.read")).not.toHaveTextContent("/board/notice-a");
+  });
+
+  it("낡은_범위_줄을_빼서_404_면_알림이_뜨고_대화상자가_닫힌다", async () => {
+    renderRoles({
+      get: view(),
+      list: withGrants(R_OPERATOR, [{ key: "post.read", effective: true, board_id: B1, board_name: "시험 공개" }]),
+      post: () => problem(404, { status: 404, detail: "그런 부여가 없습니다" }),
+    });
+    const u = userEvent.setup();
+    const op = await role("운영자");
+    await u.click(within(grant(op, "post.read")).getByRole("button", { name: "빼기" }));
+    await u.click(within(screen.getByRole("alertdialog", { name: "권한을 뺄까요?" })).getByRole("button", { name: "확인" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(await screen.findByRole("alert")).toHaveTextContent("그런 부여가 없습니다");
   });
 
   it("그 밖의 실패 → 「역할을 불러오지 못했습니다」", async () => {

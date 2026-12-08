@@ -1,3 +1,4 @@
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
@@ -72,6 +73,30 @@ describe("로그인 화면", () => {
     const login = api.mock.calls.map(([r]) => r).find((r) => r.url.endsWith("/api/auth/login"))!;
     expect(login.method).toBe("POST");
     expect(await login.json()).toEqual({ email: "admin@ondolith.test", password: "login-pass-4b2e" });
+  });
+
+  it("로그인하면_사이트_메뉴_캐시를_초기화한다", async () => {
+    // 해석 16: 공개 메뉴는 요청자마다 다르다(BQ7) — 앞 요청자(익명)의 메뉴를 로그인 뒤에 보이지 않는다
+    let client!: QueryClient;
+    function Probe() {
+      client = useQueryClient();
+      return null;
+    }
+    mockApi((req) => (req.url.endsWith("/api/auth/login") ? new Response(null, { status: 204 }) : json(200, { user: null, can: {} })));
+    renderWithQuery(
+      <>
+        <Probe />
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="*" element={<LocationProbe />} />
+        </Routes>
+      </>,
+      "/login?next=/admin",
+    );
+    client.setQueryData(["menus"], { items: [{ title: "앞 사람", url: "/about", children: [] }] });
+    await submit();
+    expect(await screen.findByTestId("location")).toHaveTextContent("/admin");
+    expect(client.getQueryData(["menus"])).toBeUndefined();
   });
 
   it("next 가 바깥 주소면 홈으로 간다", async () => {

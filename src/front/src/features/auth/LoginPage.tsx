@@ -43,6 +43,7 @@ export function LoginPage() {
       if (response.status === 204) {
         queries.removeQueries({ queryKey: ["me"] });
         queries.removeQueries({ queryKey: ["admin"] });
+        queries.resetQueries({ queryKey: ["menus"] }); // 공개 메뉴는 요청자마다 다르다(BQ7) — 떠 있는 메뉴도 다시 읽는다
         navigate(safeNext(params.get("next")), { replace: true });
         return;
       }

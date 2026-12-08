@@ -82,6 +82,8 @@ function RoleSection({ role, all, scoped, boards, manage, done }: { role: RoleVi
               <li key={`${g.key}|${g.board_id ?? ""}`} className="flex items-center gap-2">
                 <span>{g.key}</span>
                 {g.board_id != null && <span>(게시판: {g.board_name})</span>}
+                {/* 이름은 유일하지 않다 — 주소로 가른다(slug 는 boards 에서) */}
+                {g.board_id != null && <span>/board/{boards.find((b) => b.id === g.board_id)?.slug}</span>}
                 {/* R9: 모두가 갖는 역할(anonymous·member)의 방문자 권한 밖 부여 — 서버가 효력을 정한다 */}
                 {g.effective === false && <span className="text-destructive">효력 없음 — 빼세요</span>}
                 {manage && <RevokePermission id={id} permission={g.key ?? ""} boardId={g.board_id} boardName={g.board_name} done={done} />}
@@ -158,7 +160,7 @@ function GrantPermission({ id, options, scoped, boards, done }: { id: string; op
             aria-describedby={boardError ? `${boardField}-error` : undefined}
           >
             <option value="">모든 게시판</option>
-            {boards.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            {boards.map((b) => <option key={b.id} value={b.id}>{`${b.name} (/board/${b.slug})`}</option>)}
           </select>
           {boardError && <p id={`${boardField}-error`} className="text-sm text-destructive">{boardError}</p>}
         </div>

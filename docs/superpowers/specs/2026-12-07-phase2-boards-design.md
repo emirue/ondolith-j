@@ -62,12 +62,12 @@
 | 회원 탈퇴 FR-212·P-110 | 1-E 스펙 45행 「Phase 2(원문 배정)」 | **Phase 3** | BQ1 Ruling |
 | 역할 생성·삭제·이름 변경 | 1-B Q7 「Phase 2(게시판별 권한이 생길 때)」 | **넣지 않는다** — 범위 부여는 내장 역할에 | BQ9 Ruling |
 | 대시보드 위젯 FR-702 | 1-B 미룬 표 「Phase 2 이후」 | **Phase 3**(최근 글·주문 요약을 함께) | FR-702 Ruling |
-| 공개 메뉴 `GET /api/menus` | 「세션·권한을 읽지 않는다, 바이트까지 같다」(1-C4 스펙 47·52행) | 게시판 링크 항목은 요청자 권한에 따라 빠진다 — **같은 권한이면 같다** | BQ7 Ruling |
+| 공개 메뉴 `GET /api/menus` | 「세션·권한을 읽지 않는다, 바이트까지 같다」(1-C4 스펙 47·52행) | 게시판 링크 항목은 요청자 권한에 따라 빠진다 — **같은 권한이면 같다** | BQ7 Ruling · **2-A2 구현** |
 | `Actor.permissions`·authority | 역할 부여 키 전부 | **전역 부여(`board_id IS NULL`)만**. 새 칸 `anyBoard` = 전역 ∪ 범위 부여 키 | 4.3-1 ①, BQ13 · **2-A1 구현** |
 | `/api/me` 의 `can` | 유효 권한 | `anyBoard` — 범위 가능 키 여섯은 「전역 또는 어느 게시판에서든」 | BQ15 · **2-A1 구현** |
 | Q20 활성화 R2 의 대상 쪽(`ActorQuery.permissions(UUID)`) | 유효 권한(지금은 모두 전역) | **전역 + 그 계정의 역할(`user_roles`)이 가진 범위 행의 키**. `anonymous`·`member` 의 범위 행(프리셋의 방문자 부여)은 세지 않는다 | BQ13, 검토 반영 3(1.3) · **2-A1 구현** |
-| 익명 요청의 권한 | 질의하지 않음(1-A) | 여전히 `ActorQuery` 를 부르지 않는다. 게시판·메뉴 데이터 질의 하나가 `anonymous` 부여를 술어로 함께 읽는다(1.2) | BQ11, 1-A 스펙 77행 · **2-A1 구현**(게시판 정의 API — 메뉴는 2-A2) |
-| **로그인 요청자의 공개 API** | 「공개 API 는 읽지 않는다」(1-A 스펙 3.4 76행 — **사용자 승인 스펙**) | 게시판·메뉴 공개 API 는 로그인 요청자면 세션과 `ActorQuery` 를 읽는다(`@AuthenticationPrincipal` 지연 로드, 요청당 한 번 — uid·superuser 와 비활성 세션 거르기에 필요). 익명은 그대로 읽지 않고, `/api/health` 등 다른 공개 API 도 그대로다. 요청당 상수라 NFR-105 와 무관하고, 질의 수 시험은 익명·로그인 요청자 둘로 돈다(1.2) | BQ11·BQ7, 검토 반영 11. **사용자 승인 스펙의 문장을 좁힌다** — 15절 · **2-A1 구현**(게시판 정의 API — 메뉴는 2-A2, 사용자 확인 전) |
+| 익명 요청의 권한 | 질의하지 않음(1-A) | 여전히 `ActorQuery` 를 부르지 않는다. 게시판·메뉴 데이터 질의 하나가 `anonymous` 부여를 술어로 함께 읽는다(1.2) | BQ11, 1-A 스펙 77행 · **2-A1 구현**(게시판 정의 API) · **2-A2 구현**(공개 메뉴) |
+| **로그인 요청자의 공개 API** | 「공개 API 는 읽지 않는다」(1-A 스펙 3.4 76행 — **사용자 승인 스펙**) | 게시판·메뉴 공개 API 는 로그인 요청자면 세션과 `ActorQuery` 를 읽는다(`@AuthenticationPrincipal` 지연 로드, 요청당 한 번 — uid·superuser 와 비활성 세션 거르기에 필요). 익명은 그대로 읽지 않고, `/api/health` 등 다른 공개 API 도 그대로다. 요청당 상수라 NFR-105 와 무관하고, 질의 수 시험은 익명·로그인 요청자 둘로 돈다(1.2) | BQ11·BQ7, 검토 반영 11. **사용자 승인 스펙의 문장을 좁힌다** — 15절 · **2-A1 구현**(게시판 정의 API) · **2-A2 구현**(공개 메뉴 — 모든 공개 화면 머리글이라 로그인 요청자는 모든 공개 화면에서 읽는다, 사용자 확인 전) |
 | A-402 상세 `GET /api/admin/users/{id}` | 계정 칸·역할 | 2-G 에서 `customFields`(지금 정의된 회원 항목의 값, 읽기 전용)가 더해진다 | 원문 13 A-406 연계, 검토 반영 13(8.4) |
 | `role_permissions` 유일성 | `UNIQUE (role_id, permission_id)` | `UNIQUE NULLS NOT DISTINCT (role_id, permission_id, board_id)` | 4.3-1 · **2-A1 구현** |
 | R2·R4 `covers` | `RolesController` 의 static 함수 | `Actor.covers(Set<Permission>)` 로 옮긴다 — 프리셋(`board` 패키지)도 같은 함수를 쓴다 | BQ14, 9절 S-7 · **2-A1 구현** |
@@ -76,7 +76,7 @@
 | 사진 처리 자리 | `MediaUploadController` 안 `Semaphore(1)` | 공용 빈 하나를 A-310·P-214 가 함께 쓴다. A-310 도 480px 썸네일을 만든다 | BQ3, BQ8 |
 | `media` 썸네일 | V6 이 뺐다 | V17 `thumb_mime` 로 되살린다 | BQ3 |
 | `RichEditor` | `features/admin/`, 사진 올리기 경로 고정 | 2-B 에서 `shared/ui/` 로 옮기고, 2-E1 에서 올리기를 함수 prop 으로 | 9절 S-22 |
-| 재인증 대상 표 | 1-B2·1-E 행 | `POST /api/admin/boards/{id}/delete` 가 더해진다(2-A2) | BQ24, 1.9 |
+| 재인증 대상 표 | 1-B2·1-E 행 | `POST /api/admin/boards/{id}/delete` 가 더해진다(2-A2) | BQ24, 1.9 · **2-A2 구현** |
 | 「인증 전 계정은 글쓰기 불가」 | 막을 지점이 없었다(1-E 0.1) | 쓰기 지점 넷에서 막는다 | BQ26 |
 | `nofollow` 재검토 | 1-C1 「Phase 2 게시판에서」 | Phase 4 로 넘긴다 | BQ27 |
 | 회원 로그인 기록·P-109 상한 | U-E4·1-E 3.6 | 바꾸지 않는다 | 4.3-8 |
@@ -163,7 +163,7 @@
 | ③ | 부여 INSERT | `INSERT INTO role_permissions (role_id, permission_id, board_id) SELECT ?, id, ? FROM permissions WHERE key = ? ON CONFLICT DO NOTHING` — 새 유일성이 전역 중복도 막는다 |
 | ④ | 빼기 DELETE | `… AND board_id IS NOT DISTINCT FROM ?` — 전역 빼기가 범위 행을, 범위 빼기가 전역 행을 지우지 않는다 |
 
-- 요청 본문은 `{permission, boardId?}`. 기존 순서(칸 없음 → 역할 없음 → 모르는 키 → R5 → R9 → R4) 뒤에 `boardId` 가 있으면 ① 게시판이 없으면 422 `errors.board_id` 「없는 게시판입니다」 ② `!p.scoped()` 면 422 `errors.board_id` 「게시판 범위로 줄 수 없는 권한입니다」를 본다(둘 다 `role.denied` 행). 프리셋도 ②와 같은 `Permission.scoped()` 를 지난다(D15 2.4 「부여 처리기와 시드가 같은 함수」).
+- 요청 본문은 `{permission, boardId?}`. 기존 순서(칸 없음 → 역할 없음 → 모르는 키 → R5 → R9 → R4) 뒤에 `boardId` 가 있으면 ① 게시판이 없으면 422 `errors.board_id` 「없는 게시판입니다」 ② `!p.scoped()` 면 422 `errors.board_id` 「게시판 범위로 줄 수 없는 권한입니다」를 본다(둘 다 `role.denied` 행). **두 검사는 부여만이다. 빼기는 두 검사를 건너뛰고, 0행이면 404 「그런 부여가 없습니다」(R9 와 같이 빼기는 막지 않는다 — 2-A2 정정, 2-A1 최종 검토 Minor 1).** 프리셋도 ②와 같은 `Permission.scoped()` 를 지난다(D15 2.4 「부여 처리기와 시드가 같은 함수」).
 - 작업 로그 summary: `<key>` 또는 `<key> board=<uuid>`(DB 에서 읽은 id).
 - 시험 고정 데이터를 바꾼다: `ReauthTargetsTest.state()` 의 `role_permissions` 해시에 `coalesce(board_id::text, '')` 를 넣고 `boards` 해시를 더한다. 기존 단언은 그대로다.
 
@@ -384,7 +384,7 @@ CREATE INDEX role_permissions_board_id_idx ON role_permissions (board_id) WHERE 
   WHERE substring(lower(m.url) FROM '^/board/([a-z0-9][a-z0-9-]*)(?:[/?#]|$)') IS NULL
      OR (b.id IS NOT NULL AND <canOn(POST_READ, b.id)>)
   ```
-  빠진 항목의 자식은 기존 조립(뿌리에서 내려감)이 저절로 뺀다. 클래스 주석의 「세션·권한을 읽지 않는다 — 같은 바이트」를 「같은 권한이면 같은 바이트」로 고친다.
+  빠진(hidden) 항목의 자식은 부모 자리로 올라온다(2-A2 최종 검토 I-1 — 원문 A-305 「하위 메뉴를 올림」과 같은 취급. 초안은 자식도 함께 빼는 것이었다: 읽을 수 있는 페이지로 가는 길이 사라지기 때문에 고쳤다). 숨긴 항목의 이름은 나오지 않는다. 클래스 주석의 「세션·권한을 읽지 않는다 — 같은 바이트」를 「같은 권한이면 같은 바이트」로 고친다.
 
 ### 2.4 화면
 
@@ -411,14 +411,14 @@ CREATE INDEX role_permissions_board_id_idx ON role_permissions (board_id) WHERE 
 
 **2-A2 (PR — 마이그레이션 없음)**: P2A-12 ~ P2A-19
 
-- **P2A-12** (허용 방향, 끝에서 끝) A-305 로 만든 공개 프리셋 게시판은 익명·회원이, 회원전용은 회원이 `GET /api/boards/{slug}` 200 으로 읽는다. 익명은 회원전용이 404 다.
-- **P2A-13** 프리셋 셋이 넣는 행이 원문 15 2.4 표와 정확히 같다(역할·키·`board_id`, 다른 행 없음). 프리셋 키가 모두 `scoped()` 다.
-- **P2A-14** (원문 W2-09) 시험 전용 트리거로 `board_id IS NOT NULL` 인 `role_permissions` INSERT 를 실패시키면 생성은 500 이고 `boards` 행이 없다. operator 역할의 key 를 바꿔 프리셋 행이 모자라도 500·`boards` 0 이다.
-- **P2A-15** 전역 `post.moderate` 가 없는 `board.manage` 보유자(시험 역할)의 생성은 403 「잘못된 요청입니다」, `board.denied` 한 행, 게시판 없음이다. 시드 operator 는 201 이다.
-- **P2A-16** 공개 메뉴: `/board/<비공개>` 항목과 그 자식은 익명·회원 응답에 없고 editor 응답에는 있다. 없는 게시판(`/board/nope`)·대문자(`/Board/<비공개>`) 항목도 같은 판정이다. 게시판 링크가 없는 메뉴에서는 기존 「바이트까지 같다」 시험이 그대로 지난다. 질의 수가 메뉴 행 수와 무관하다(익명·로그인 요청자 둘 다). 1.6 시험 표의 메뉴 열이 독립 판정 함수와 같다.
-- **P2A-17** 슬러그 65자·대문자·`-a`·빈 값 422, 중복 409(동시 생성 둘 중 하나만 201), `admin` 은 201(페이지 예약어를 쓰지 않는다), 모양 `fancy` 422, 쪽당 0·101 422.
-- **P2A-18** 삭제: 재인증 창 밖 403(재인증 `type`)이고 아무것도 바뀌지 않는다(`ReauthTargetsTest.state()`), 창 안 204·범위 부여 행 CASCADE·`board.delete` 행. TARGETS 에 있다.
-- **P2A-19** A-304 가 부여 없는 게시판을 글자로 표시한다(컴포넌트 시험). 2-A2 뒤 미사용 WARN 집합이 1.5 의 2-A2 집합과 같고, 대조 시험에 공개 메뉴 처리기가 더해진다.
+- **P2A-12** (허용 방향, 끝에서 끝) A-305 로 만든 공개 프리셋 게시판은 익명·회원이, 회원전용은 회원이 `GET /api/boards/{slug}` 200 으로 읽는다. 익명은 회원전용이 404 다. — **결과(2-A2)**: `BoardsApiTest` 「P2A_12_만든_공개_게시판은_익명과_회원이_회원전용은_회원만_읽는다」 + `POST_READ` 방문자 칸 변이 Red.
+- **P2A-13** 프리셋 셋이 넣는 행이 원문 15 2.4 표와 정확히 같다(역할·키·`board_id`, 다른 행 없음). 프리셋 키가 모두 `scoped()` 다. — **결과(2-A2)**: `BoardsApiTest` 「P2A_13_프리셋_셋이_넣는_행은_원문_표와_정확히_같다」, `PresetTest` 「프리셋_키는_모두_범위_가능이고_합집합은_다섯」.
+- **P2A-14** (원문 W2-09) 시험 전용 트리거로 `board_id IS NOT NULL` 인 `role_permissions` INSERT 를 실패시키면 생성은 500 이고 `boards` 행이 없다. operator 역할의 key 를 바꿔 프리셋 행이 모자라도 500·`boards` 0 이다. — **결과(2-A2)**: `BoardsApiTest` 「P2A_14_범위_부여_INSERT_가_실패하면_500_이고_게시판이_없다」·「P2A_14_operator_키가_바뀌어_프리셋_행이_모자라면_500_이고_게시판이_없다」 + 변이 둘(행 수 비교 빼기·프리셋 INSERT 를 트랜잭션 밖으로) Red.
+- **P2A-15** 전역 `post.moderate` 가 없는 `board.manage` 보유자(시험 역할)의 생성은 403 「잘못된 요청입니다」, `board.denied` 한 행, 게시판 없음이다. 시드 operator 는 201 이다. — **결과(2-A2)**: `BoardsApiTest` 「P2A_15_전역_post_moderate_가_없는_board_manage_보유자는_403_board_denied_한_행이고_operator_는_201」.
+- **P2A-16** 공개 메뉴: `/board/<비공개>` 항목과 그 자식은 익명·회원 응답에 없고 editor 응답에는 있다. 없는 게시판(`/board/nope`)·대문자(`/Board/<비공개>`) 항목도 같은 판정이다. 게시판 링크가 없는 메뉴에서는 기존 「바이트까지 같다」 시험이 그대로 지난다. 질의 수가 메뉴 행 수와 무관하다(익명·로그인 요청자 둘 다). 1.6 시험 표의 메뉴 열이 독립 판정 함수와 같다. — **결과(2-A2)**: `MenusApiTest` 「P2A_16_비공개_게시판_링크와_자식은_익명_회원에게_없고_editor_에게_있으며_없는_게시판과_대문자도_같다」·「P2A_16_게시판_링크가_섞여도_질의는_하나이고_행_수와_무관_익명_로그인_둘_다」, `BoardReadMatrixTest` 「공개_메뉴는_요청자_열_모두에서_판정_함수와_같다」.
+- **P2A-17** 슬러그 65자·대문자·`-a`·빈 값 422, 중복 409(동시 생성 둘 중 하나만 201), `admin` 은 201(페이지 예약어를 쓰지 않는다), 모양 `fancy` 422, 쪽당 0·101 422. — **결과(2-A2)**: `BoardsApiTest` 「P2A_17_슬러그_이름_모양_쪽당_프리셋_검사는_422_admin_은_201」·「P2A_17_같은_슬러그를_동시에_만들면_하나만_201_나머지는_409_이고_남는_행이_없다」·「P2A_17_수정은_같은_검사이고_다른_게시판의_슬러그면_409_자기_슬러그는_204」.
+- **P2A-18** 삭제: 재인증 창 밖 403(재인증 `type`)이고 아무것도 바뀌지 않는다(`ReauthTargetsTest.state()`), 창 안 204·범위 부여 행 CASCADE·`board.delete` 행. TARGETS 에 있다. — **결과(2-A2)**: `BoardsApiTest` 「P2A_18_창_밖_삭제는_재인증_403_이고_게시판과_부여가_그대로」·「P2A_18_창_안_삭제는_204_범위_부여는_CASCADE_board_delete_한_행_메뉴_행은_그대로」, `ReauthTargetsTest`.
+- **P2A-19** A-304 가 부여 없는 게시판을 글자로 표시한다(컴포넌트 시험). 2-A2 뒤 미사용 WARN 집합이 1.5 의 2-A2 집합과 같고, 대조 시험에 공개 메뉴 처리기가 더해진다. — **결과(2-A2)**: `BoardsPage.test` 「P2A_19_부여_없는_게시판은_부여_없음_관리자만_봅니다를_글자로_보인다」, `LauncherTest` 「미사용_권한_WARN_은_정해진_집합이다」(다섯), `BoardReadMatrixTest` 「BoardScope_처리기_집합이_시험_표의_경로와_같다」.
 
 ---
 
@@ -957,8 +957,8 @@ A-406 `/admin/user-fields`(`UserFieldsPage.tsx`, 메뉴 「회원 항목」, `us
 - **새 의존성(BQ23)**: 2-E2 첫 Task(6.4). 실패하면 사용자 확인 — 이 스펙의 유일한 조건부 사용자 확인이다. 프런트는 새 의존성이 없다(추정 — react-hook-form·zod·Tiptap 그대로).
 - **PostgreSQL 판**: `UNIQUE NULLS NOT DISTINCT` 는 PG 15 이상이다. 이 저장소는 이미 `pg_input_is_valid`(`OperationLog`, PG 16 이상 — 구현 때 공식 문서로 확인)를 쓰므로 최소 판을 올리지 않는다(추정). 최소 판 선언이 문서에 없다 — 배포 문서(Phase 4)에 적을 일이다.
 - **FK 검사의 잠금 모드**(5.4): 답글 INSERT 의 FK 검사가 부모 행에 `FOR KEY SHARE` 를 잡는다는 것은 추정이다. 2-D 에서 `pg_locks` 로 확인하고 P2D-13 의 경쟁 시험이 실제 동작을 단언한다.
-- `substring(… FROM '…(?:…)…')` 의 비포획 묶음과 `lower()` 비교(2.3), Spring `ContentDisposition` 의 `filename*` 인코딩(6.5), Flyway `outOfOrder` 기본값, `to_tsquery` 접두 질의의 조사 처리(P2B-14 로 재확인), 브라우저 선언 MIME(6.4 대조표의 출처).
-- 시험 전용 트리거로 INSERT 를 실패시키는 방법(P2A-14)이 Testcontainers 고정 데이터와 섞이지 않는지. 비활성 계정 I 의 세션을 경로마다 여는 방법이 로그인 한도에 걸리지 않는지(1.6). — **결과(2-A1): 걸리지 않는다.** 경로마다 SQL 활성 → 로그인 → SQL 비활성 → 요청이고, 시험 기동이 로그인 한도를 100000 으로 올려 둔다(정의 API 열 요청 60·로그인 14).
+- `substring(… FROM '…(?:…)…')` 의 비포획 묶음과 `lower()` 비교(2.3) — **결과(2-A2): 캡처 묶음이 비포획 묶음보다 앞이라 `substring` 은 슬러그를 돌려준다. 꼴 변형·대문자 시험(`MenusApiTest`)이 실제 동작을 단언하고 `lower(` 빼기 변이가 Red** —, Spring `ContentDisposition` 의 `filename*` 인코딩(6.5), Flyway `outOfOrder` 기본값, `to_tsquery` 접두 질의의 조사 처리(P2B-14 로 재확인), 브라우저 선언 MIME(6.4 대조표의 출처).
+- 시험 전용 트리거로 INSERT 를 실패시키는 방법(P2A-14)이 Testcontainers 고정 데이터와 섞이지 않는지. 비활성 계정 I 의 세션을 경로마다 여는 방법이 로그인 한도에 걸리지 않는지(1.6). — **결과(2-A1): 걸리지 않는다.** 경로마다 SQL 활성 → 로그인 → SQL 비활성 → 요청이고, 시험 기동이 로그인 한도를 100000 으로 올려 둔다(정의 API 열 요청 60·로그인 14). **트리거(2-A2)**: `BoardsApiTest` 「P2A_14_범위_부여_INSERT_가_실패하면…」이 시험 함수·트리거를 만들고 그 시험의 `finally` 에서 `DROP TRIGGER`·함수를 지운다 — 다른 시험·고정 데이터와 섞이지 않는다.
 
 ## 14. 측정·문서·보안 점검
 

@@ -3597,3 +3597,190 @@ Minor(고치지 않음, **2-A2 가 시작 전에 처리할 것 표시**):
 **사용자 확인 전**: R1 — 로그인한 요청자가 공개 게시판 정의 API 에서 권한을 읽는다(1-A 스펙 3.4 「공개 API 는 읽지 않는다」를 로그인 요청자에 한해 좁힘, 익명은 그대로). 검토자는 부당한 확대가 아니라고 본다(로그인 요청자의 질의 1회는 uid·superuser 와 비활성 세션 거름에 필요하고 게시판 정의 API 에만 걸린다). 승인이 필요한 사항으로 PR 본문 맨 위에 둔다.
 
 검토자가 확인하지 못한 것: 프런트 시험·E2E 재실행, 변이 T5·T7 재현, 응답 시간, PostgreSQL 15 미만에서의 `NULLS NOT DISTINCT`(요청서는 18).
+
+## Phase 2-A2 구현 결과 (2026-12-08)
+
+스펙 `docs/superpowers/specs/2026-12-07-phase2-boards-design.md`(2절 2-A2), 계획 `docs/superpowers/plans/2026-12-08-phase2a2-board-admin.md`(Task 1~6, 계획 커밋 `3bfc4c1`·`3497f17`). 브랜치 `feat/phase2a2-board-admin` 의 커밋: Task 1 `9183c70`(A-404 빼기는 게시판 검사를 건너뜀·부여 경쟁 404·고르기와 부여 줄에 슬러그), Task 2 `7b451b2`(프리셋 셋·A-304 목록·상세·A-305 만들기), Task 3 `2caf362`(A-305 수정·삭제 — 재인증·CASCADE·메뉴 무변경), Task 4 `84fb604`(공개 메뉴 숨김·시험 표 메뉴 열·메뉴 캐시), Task 5 `8836f46`(A-304·A-305 화면·관리자 메뉴 「게시판」·작업 로그 이름표), Task 6(이 절). 「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이며 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 시험 이름은 코드에서 grep 으로 확인했다. 메모리 측정은 하지 않았다(2-G 뒤 Phase 2 끝에 한 번 — BQ10).
+
+- **마이그레이션이 없다.** V13 의 `boards`·`role_permissions.board_id` 를 그대로 쓴다(`git diff main -- src/back/src/main/resources/db/migration` 빈 값 — 확인).
+- **새 의존성이 없다.** `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 이 비어 있다(확인).
+
+### 계획 「스펙 해석」 1~22 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| 1 | 그대로이고 표 밖 둘이 더 바뀌었다 — 아래 「바뀐 기존 시험」(`adminCache.test` 의 렌더 목록·`can`, `BoardReadMatrixTest` 의 셈 도우미) |
+| 2 | **지시문과 BQ24 의 어긋남을 결정대로 처리했다.** 지시문의 「`/board/{slug}` 메뉴를 같은 트랜잭션에서 지우고 하위 메뉴를 올림」「글 있으면 409 확인」은 원문 19 A-305 의 동작이고, 결정 BQ24 (나)가 그것을 뒤집었다. 삭제는 메뉴를 읽지도 쓰지도 않고 409 확인 단계가 없다. `BoardsApiTest` 「P2A_18_창_안_삭제는_204_범위_부여는_CASCADE_board_delete_한_행_메뉴_행은_그대로」(메뉴 두 행 `row_to_json` 바이트 같음), `MenusApiTest` 「지운_게시판의_메뉴_항목과_자식은_공개에서_빠지고_A_204_목록에는_남는다」. 삭제가 메뉴도 지우게 하는 변이는 P2A_18 에서 Red |
+| 3 | 그대로 — 빼기는 게시판 존재·범위 가능 검사를 건너뛰고 0행이면 404 「그런 부여가 없습니다」(거절 행 없음). `RolesApiTest` 「빼기는_게시판_검사를_건너뛰어_SQL_로_넣은_범위_불가_키의_범위_행도_뺀다」·「없는_게시판이나_없는_범위_부여의_빼기는_404_이고_role_denied_가_없다」. **2-A1 「구현하며 정한 것」 T4-1 을 대체한다.** 스펙 1.4 문장은 이 Task 에서 고쳤다 |
+| 4 | 그대로 — 프런트 코드는 바꾸지 않았다. `RolesPage.test` 「낡은_범위_줄을_빼서_404_면_알림이_뜨고_대화상자가_닫힌다」. `shared/ui/confirm.tsx` 머리 주석의 「낡은 줄(지운 게시판)은 404 — 실패 알림이고 대화상자가 닫힌다」는 Task 1(`9183c70`)이 더했다(2-A1 최종 검토 Minor 1 의 주석 지적) |
+| 5 | 그대로 — `BoardRef` 에만 `slug`, `Grant` 는 그대로라 `RolesApiTest` 의 JSON 문자열 단언 넷이 바뀌지 않았다. 고르기 「이름 (/board/슬러그)」, 부여 줄은 「(게시판: 이름)」 다음 별도 요소 「/board/슬러그」. `RolesPage.test` 「같은_이름의_게시판_둘은_고르기와_부여_줄에서_주소로_갈린다」 |
+| 6 | 그대로 — 부여 INSERT 의 SQLState `23503` 만 404 「없는 게시판입니다」, 거절 행 없음. `RolesApiTest` 「부여_중에_게시판이_지워지면_500_이_아니라_404_이고_행이_없다」(실제 FK 위반 `role_permissions_board_id_fkey` 로 재현 — 확인). 같은 「없는 게시판」이 시점에 따라 422(사전 검사)와 404(경쟁)로 갈린다 |
+| 7 | 그대로 — 생성 R4 403 → 422 → 409(`P2A_15_…`·`P2A_17_…`), 수정 404 → 422 → 409(「수정의_404_가_422_보다_먼저이고_UUID_가_아니면_404」), 삭제 재인증 403 → 404(「P2A_18_창_밖_삭제는_재인증_403_이고_게시판과_부여가_그대로」) |
+| 8 | 그대로 — `board.denied` 의 target_id null, summary `preset r4` |
+| 9 | 그대로 — 「쪽당_글_수가_소수_큰_지수_문자열_소수면_422_이고_게시판이_없다」 |
+| 10 | 그대로이고 한 칸 더: `skin` 이 null 이면 「필수입니다」가 아니라 「사용할 수 없는 모양입니다」(`PageTemplates.valid(null)` 거짓 — 표 그대로, 아래 T2-1) |
+| 11 | 그대로 — 「수정_요약은_바뀐_칸_이름이고_슬러그를_바꿀_수_있다」 |
+| 12 | 그대로 — 201 몸 `BoardCreated(id)` |
+| 13 | 그대로 — `Preset.Row` 의 compact 생성자가 `scoped()` 를 부른다. 행 수 비교 빼기·프리셋 INSERT 를 트랜잭션 밖으로 두 변이가 `P2A_14_…` 에서 Red(Task 6) |
+| 14 | 그대로 — `BoardAccess.binds(Actor, Object...)`, `BoardController` 는 `params(BoardAccess.binds(actor, slug))` 한 줄. 정의 API 열이 지난다 |
+| 15 | **R1 확장 — 사용자 확인 전.** 공개 메뉴는 모든 공개 화면 머리글에 있어, 로그인 요청자는 모든 공개 화면에서 세션과 `ActorQuery` 를 읽는다(요청당 한 번). 익명은 그대로 0 이다 — `BoardReadMatrixTest` 「익명_메뉴_요청은_ActorQuery_를_부르지_않고_로그인은_한_번」. **관측(확인, 커밋하지 않은 임시 출력)**: 로그인 요청자의 `GET /api/menus` 는 그 세션의 `spring_session.last_access_time` 을 갱신하고, `GET /api/me` 도 같게 갱신한다. 공개 화면은 이미 `/api/me` 를 부르므로 세션 유휴 시각에 새 영향은 없다 |
+| 16 | 그대로 — `useLogout`·`LoginPage` 가 `resetQueries({ queryKey: ["menus"] })`. **근거 실증**: 로그아웃 쪽을 `removeQueries` 로 바꾸면 `PublicShell.test` 「로그아웃하면_머리글_메뉴에서_앞_사람의_게시판_링크가_사라진다」가 Red(떠 있는 옵저버에 알리지 않아 제목이 화면에 남는다). 로그인 쪽 `removeQueries` 는 `LoginPage.test` 가 캐시 수준(메뉴를 그리지 않는 고정물)이라 Green — 계획 Review Focus 1 대로 받아들였다: 로그인 뒤 남는 것은 익명 메뉴이고, 로그인 요청자의 유효 역할은 `anonymous` 를 포함하므로 그 사람이 볼 수 있는 메뉴의 부분집합이라 새는 방향이 아니다. 실제 앱의 `/login` 은 `PublicShell` 아래라 메뉴가 떠 있으므로, `removeQueries` 였다면 로그인 뒤 익명 메뉴가 남았을 것이다(추정 — 화면 시험 없음) |
+| 17 | 그대로 — 삭제 대화상자는 `grant_count` 행 수를 말한다. 글 건수는 2-B |
+| 18 | 그대로 — 「부여 없음 — 관리자만 봅니다」 문구 그대로, 「관리자」는 관리자 화면 역할로 읽는다 |
+| 19 | 그대로 — `BoardReadMatrixTest` 「공개_메뉴는_요청자_열_모두에서_판정_함수와_같다」. **멈춤 조건 없음**: 메뉴 열과 정의 API 열이 모두 `Expect.boardRead` 와 같았다(처음 구현에서 Green) |
+| 20 | **확인**: 정규식 `'^/board/([a-z0-9][a-z0-9-]*)(?:[/?#]|$)'` 의 `substring` 은 첫 캡처 묶음(슬러그)을 돌려준다. 꼴 변형 시험(Review Focus 2)이 실제 동작을 단언하고, `lower(` 빼기 변이가 대문자·꼴 변형 줄에서 Red. JdbcClient 위치 인자와 정규식 안의 `?` 는 섞이지 않았다(문자열 리터럴 안이라 자리표시자가 아니다 — 시험 통과로 확인) |
+| 21 | 그대로 — 프리셋 라디오 기본값 없음(「프리셋을_고르지_않으면_필수입니다이고_보내지_않는다」), 저장·삭제는 `can["board.manage"]` 일 때만(「board_manage_가_없으면_저장_삭제_단추가_없다」) |
+| 22 | 그대로 — 새 E2E spec 없음. `admin.spec`·`users.spec` 의 관리자 메뉴 목록만 바뀌었다 |
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff main...HEAD --numstat` 에서 삭제 줄이 있는 시험 파일은 아래 열이 전부다(확인). 모두 새 정확한 값이거나 호출 모양만 바뀌었고, 단언의 의도는 그대로다.
+
+| 시험 | 바꿈 | 근거 |
+|---|---|---|
+| `RolesApiTest` P2A_6 | 빼기 두 줄 422 → 404 「그런 부여가 없습니다」. 거절 행 목록에서 `revoke_permission … not_scoped`·`… board_missing` 두 줄 삭제 | 빼기가 더는 게시판을 보지 않는 스펙 변경(해석 3). 새 시험 둘이 404·무기록을 따로 단언한다 |
+| `RolesApiTest` 「같은_키의_전역과_범위_부여는…」 | `boards` 문자열에 `"slug"` | API 모양(해석 5) |
+| `OpenApiFileTest` | `BoardRef` 칸 `id, name, slug`, 경로 목록에 `/api/admin/boards`·`/{id}`·`/{id}/delete` | API 모양 |
+| `LauncherTest` | 미사용 WARN 일곱 → 다섯(`board.view`·`board.manage` 가 빠짐), 주석 | BQ17·스펙 1.5. 정확한 집합 단언 그대로 |
+| `ReauthTargetsTest` | NOT_TARGETS 에 `POST /api/admin/boards`·`/{id}`, TARGETS 에 `/{id}/delete`, `Ids`·`call`·`@BeforeAll` 에 게시판 둘 | 스펙 1.9. 완전성 단언이 강해질 뿐 |
+| `BoardReadMatrixTest` | `PATHS` 에 `GET /api/menus`. `boardReads()` 를 `reads(like)` 위로 옮김(같은 질의, 메뉴 질의 수에 다시 씀) | 스펙 1.6·P2A-19 대조. 셈 도우미는 호출 모양만 |
+| `RolesPage.test` | `:38` `BOARDS` 에 `slug`, `:222` 게시판 고르기 글자가 「이름 (/board/슬러그)」 | 해석 5 — 새 정확한 값 |
+| `adminCache.test` | 렌더 목록에 `BoardsPage`·`BoardEditPage`, 상세 응답 둘, `can` 에 `board.manage`, `toContainEqual` 둘. 「admin 키 밖은 `["me"]` 하나」 단언은 그대로 | 새 화면의 쿼리 키도 `["admin", …]` 아래인지 보는 시험 — 넓어질 뿐 |
+| `e2e/admin.spec.ts` | 관리자 메뉴 아홉 → 열(「페이지」 다음 「게시판」), 시험 이름 「아홉」 → 「열」 | 새 메뉴(스펙 2.4) |
+| `e2e/users.spec.ts:108` | 운영자의 관리자 메뉴 아홉 → 열 | operator 는 V13 시드로 `board.view` 를 전역으로 갖는다 |
+
+그대로 둔 것: `MenusApiTest` 의 기존 단언(스펙 12절 8항 — 「쿠키가_있어도_없어도_본문이_바이트까지_같다」가 게시판 링크 없는 데이터로 그대로 지난다), `AdminLayout.test` 「권한이 모두 true 면 메뉴는 아홉」(그 시험의 `can` 목록에 `board.view` 가 없어 아홉 그대로 — 새 시험 「can['board.view'] 가 true 일 때만 메뉴에 「게시판」, 자리는 「페이지」 바로 뒤」가 자리를 단언한다).
+
+### 구현하며 정한 것·Ruling 후보(모두 사용자 확인 전)
+
+| # | 자리 | 정한 것 |
+|---|---|---|
+| R1 확장 | 공개 메뉴(해석 15) | 로그인 요청자가 모든 공개 화면에서 세션과 `ActorQuery` 를 읽는다. 2-A1 의 R1(정의 API 하나)이 사실상 「로그인 요청자의 모든 공개 화면」으로 넓어진다. 익명은 그대로다 |
+| T1-1 | 빼기 성공 summary | 게시판 id 는 `RETURNING coalesce(board_id::text,'')` 의 DB 값이다(요청 UUID 아님). 시험은 요청 값과 DB 값이 같아 이 차이를 잡지 못한다 — 코드 검토 몫 |
+| T2-1 | `skin` null | 422 「사용할 수 없는 모양입니다」(해석 10 표 그대로 — 「필수입니다」 아님) |
+| T2-2 | `board.create` summary | `RETURNING id, slug` 의 DB 값 |
+| T2-3 | 계획 밖 변이 | 만들기 표시 `BOARD_MANAGE` → `BOARD_VIEW` 에서 editor 403 시험 Red(권한 판정) |
+| T3-1 | 계획 밖 시험 | 「board_manage_가_없으면_수정과_삭제는_있는_게시판이든_없는_게시판이든_403_이고_그대로다」 — 권한 없는 요청자에게 404/403 으로 존재가 새지 않는다 |
+| T3-2 | 재인증 단언 | `ReauthApiTest.reauthRequired` 는 `auth` 패키지 전용이라 `BoardsApiTest` 가 같은 세 단언(403·type URN·detail 「비밀번호를 다시 입력하세요」)을 직접 쓴다 |
+| T4-1 | 메뉴 열 데이터 | 고정 게시판 여섯마다 `/board/<slug>` 항목과 자식(링크 `/a` — 게시판 링크가 아니어서 자식이 조립에서 빠지는지를 본다) |
+| T5-1 | A-305 읽기 전용 | `board.view` 만 있으면 `PageEditPage` 처럼 `dl`(이름·주소·모양·쪽당 글 수). `/admin/boards/new` 는 권한과 무관하게 폼을 그린다(막는 것은 서버 403, 메뉴·「새 게시판」 링크는 `board.manage` 일 때만) |
+| T5-2 | 폼 형 | 폼 형의 `preset` 은 선택(편집 스키마), 만들기 스키마만 필수 — zodResolver 형 맞춤. 편집 본문은 칸 넷만 명시적으로 만든다 |
+| T5-3 | 계획 밖 시험 | `BoardsPage.test` 「board_manage_가_없으면_새_게시판_링크가_없다」·「실패하면_게시판_목록을_불러오지_못했습니다」, `BoardEditPage.test` 「불러오기_실패는_게시판을_불러오지_못했습니다」 |
+| T5-4 | 삭제 시험 보강 | 「삭제는_부여_행_수를_말하는_확인_대화상자이고_재인증_403_이면…」 에 「대화상자가 떴을 때 보낸 것 없음」 한 줄을 더했다 — 확인 대화상자를 끄는 변이(`destructive` 빼기)가 재인증 403 이 같은 제목의 대화상자를 열어 주는 탓에 헛통과했다. 강화이지 완화가 아니다 |
+
+### 변이 결과
+
+| Task | 변이 | 결과 |
+|---|---|---|
+| 1 | 3 — 빼기에도 범위 검사, 빼기에서 R4 건너뜀, `23503` 판별 끔 | 모두 Red |
+| 2 | 5 — R4 줄 끔, `covers` 대신 `anyBoard().containsAll`, 공개 프리셋에 `member post.read_secret`, 비공개 한 행을 `board.view`, (계획 밖) 만들기 표시 `BOARD_VIEW` | 모두 Red |
+| 3 | 5 — `reauth.require` 빼기, `reauth.require` 를 DELETE 뒤로, 작업 로그를 0행 검사 앞으로, 수정·삭제 표시 `BOARD_VIEW` 둘 | 모두 Red |
+| 4 | 9 — 메뉴 술어 `canOn` → `TRUE`, `lower(` 빼기, `b.id IS NOT NULL AND` 빼기, MenuController 만 `binds(null)`, `@BoardScope` 지우기, 로그아웃 `["menus"]` 줄 빼기, 로그인 줄 빼기, 로그아웃 `resetQueries` → `removeQueries`, 로그인 `resetQueries` → `removeQueries` | 8 Red, **로그인 `removeQueries` 만 Green**(해석 16 — 예상대로) |
+| 5 | 5 — `RolesPage` 고르기 글자에서 슬러그 빼기, 부여 줄의 슬러그 빼기, `useSave.reauth` 가 재인증 뒤 원 요청을 다시 보내지 않음, 삭제가 저장 `useSave` 를 나눠 씀, 삭제 `destructive` 빼기 | 모두 Red(마지막은 T5-4 보강 뒤) |
+| 6 | 4 — Task 2·3 이 생략한 것: 행 수 비교 빼기(→ `P2A_14_operator_…` Red), 프리셋 INSERT 를 트랜잭션 밖으로(자동 커밋 → `P2A_14_` 둘·「P2A_17_같은_슬러그를_동시에…」 Red), `Permission.POST_READ` 의 방문자 칸 끄기(→ `P2A_12_…` Red), 삭제가 `DELETE FROM menus WHERE lower(url) LIKE '/board/' \|\| slug \|\| '%'` 도 보냄(**BQ24 위반** → `P2A_18_창_안_…` 메뉴 줄 Red) | 모두 Red |
+
+합계 31 변이, 30 Red·1 Green(예상된 것). 모든 변이는 원복 뒤 파일이 같은지(`cmp`·`git status`) 보았고, 묶음 끝 전체 실행이 원복 뒤 Green 을 대신한다.
+
+처음부터 Green 이던 시험과 대신한 것(확인):
+- Task 1: `RolesPage.test` 새 둘·갱신 둘은 Task 1 에서 실행하지 않았다. Task 5 첫 명령으로 처음 돌려 22 통과(알림 중복 실패 없음 — 고친 것 없음). Red 는 Task 5 의 슬러그 변이 둘이 대신한다.
+- Task 2: `PresetTest` 는 데이터 클래스 단언이라 처음부터 Green → 비공개 한 행을 `board.view` 로 바꾸는 변이(클래스 초기화 실패)로 Red.
+- Task 4: P2A_16 질의 수 시험의 「질의 1」 줄은 구현 전에도 1 이다(항목 수 줄에서 Red). 로그인 요청의 질의 1 은 Red(구현 전 ActorQuery 0)였다.
+- Task 5: 삭제 시험의 「묻는다」 부분 → T5-4.
+
+### 시험 숫자(실행 직후 출력)
+
+| 묶음 | 명령 | 결과 |
+|---|---|---|
+| 셸·백엔드·프런트 | `nice -n 19 mise run test`(HEAD `8836f46` + 이 절의 문서만 고친 트리) | exit 0 |
+| 셸 | (위 안) | check-public 17·html-sinks 58·measure 226·pre-commit 4·summarize 17, 실패 0 |
+| 백엔드 | (위 안) `./mvnw -q -B test` | **880 통과**(69 클래스), 실패·오류·건너뜀 0 — 기준 873 + 새 7(`MenusApiTest` 다섯·`BoardReadMatrixTest` 둘). 불안정 시험 재실행 없음 |
+| 프런트 | (위 안) `npm test && npm run typecheck` | **680 통과**(49 파일), typecheck 오류 0 — 기준 661 + 새 19(`RolesPage.test` 둘(Task 1)·`PublicShell.test`·`LoginPage.test` 하나씩·`BoardsPage.test` 다섯·`BoardEditPage.test` 여덟·`AdminLayout.test`·`OplogPage.test` 하나씩) |
+| E2E | `cd src/front && nice -n 19 npx playwright test`(jar 새로 만든 뒤) | **75 통과**, 실패 0(10.8분) — 새 spec 없음(해석 22). 바뀐 `admin.spec`·`users.spec` 의 관리자 메뉴 열 단언이 실제 jar 위에서 지난다 |
+
+`BoardReadMatrixTest` 걸린 시간: 전체 실행에서 클래스 7.59초(기동 포함, 14 시험), Task 4 단독 실행에서 8.93초.
+
+### 묶음 크기 표
+
+`cd src/front && nice -n 19 npm run build`, 「larger than 500 kB」 0줄.
+
+| 묶음 | 2-A1 최종 | 2-A2 최종 | 차이 |
+|---|---|---|---|
+| `index` | 301.25 kB | 301.28 kB | +0.03 kB(로그인·로그아웃의 메뉴 캐시 초기화 두 줄) |
+| `lib` | 37.62 kB | 37.62 kB | 0 |
+| `AdminGate` | 102.70 kB | 110.08 kB | +7.38 kB(A-304·A-305 화면) |
+
+### D86 대조 — 2-A2 에 닿는 행(스펙 14절)
+
+| 행 | 원문 | 2-A2 |
+|---|---|---|
+| 2.2 | 게시판 범위 권한이 범위째 저장된다 | ✓ 프리셋 행은 `board_id` 를 넣는다 — `BoardsApiTest` 「P2A_13_프리셋_셋이_넣는_행은_원문_표와_정확히_같다」(역할·키·`board_id`, 다른 행 없음) |
+| 2.6 | 소유권·읽기는 SQL 술어로 | ✓ 공개 메뉴의 게시판 링크 판정은 질의의 WHERE 에 든 `canOn(POST_READ, "b.id")` 이다(읽은 뒤 Java 에서 거르지 않는다). 메뉴 열 시험·변이 `canOn` → `TRUE` Red |
+| 4.1 | SQL 은 바인딩, 결합은 허용목록·닫힌 열거·상수뿐 | ✓ 메뉴 질의에 넣는 것은 정규식 상수·enum 키·SQL 식 상수(`b.id`)뿐이고 uid·superuser 는 `BoardAccess.binds` 의 바인드다. 프리셋 행의 역할·권한 키는 enum 에서 오고 바인드로 보낸다 |
+| 7.3 | 목록 질의가 한 번 | ✓ A-304 목록은 질의 하나 — `BoardsApiTest` 「목록은_이름_순이고_부여_행_수를_싣고_질의는_하나_상세는_같은_칸」. 공개 메뉴도 행 수와 무관하게 하나(P2A_16) |
+
+### 완료 기준 P2A-12~19 와 2-A1 이월 넷 대조(스펙 2.5)
+
+| 기준 | 시험 |
+|---|---|
+| P2A-12 | `BoardsApiTest` 「P2A_12_만든_공개_게시판은_익명과_회원이_회원전용은_회원만_읽는다」 + 방문자 칸 변이 Red |
+| P2A-13 | `BoardsApiTest` 「P2A_13_프리셋_셋이_넣는_행은_원문_표와_정확히_같다」, `PresetTest` 「프리셋_키는_모두_범위_가능이고_합집합은_다섯」 |
+| P2A-14 | `BoardsApiTest` 「P2A_14_범위_부여_INSERT_가_실패하면_500_이고_게시판이_없다」·「P2A_14_operator_키가_바뀌어_프리셋_행이_모자라면_500_이고_게시판이_없다」 |
+| P2A-15 | `BoardsApiTest` 「P2A_15_전역_post_moderate_가_없는_board_manage_보유자는_403_board_denied_한_행이고_operator_는_201」 |
+| P2A-16 | `MenusApiTest` 「P2A_16_비공개_게시판_링크와_자식은_익명_회원에게_없고_editor_에게_있으며_없는_게시판과_대문자도_같다」·「P2A_16_게시판_링크가_섞여도_질의는_하나이고_행_수와_무관_익명_로그인_둘_다」, `BoardReadMatrixTest` 「공개_메뉴는_요청자_열_모두에서_판정_함수와_같다」, 기존 「쿠키가_있어도_없어도_본문이_바이트까지_같다」 그대로 |
+| P2A-17 | `BoardsApiTest` 「P2A_17_슬러그_이름_모양_쪽당_프리셋_검사는_422_admin_은_201」·「P2A_17_같은_슬러그를_동시에_만들면_하나만_201_나머지는_409_이고_남는_행이_없다」·「P2A_17_수정은_같은_검사이고_다른_게시판의_슬러그면_409_자기_슬러그는_204」 |
+| P2A-18 | `BoardsApiTest` 「P2A_18_창_밖_삭제는_재인증_403_이고_게시판과_부여가_그대로」·「P2A_18_창_안_삭제는_204_범위_부여는_CASCADE_board_delete_한_행_메뉴_행은_그대로」, `ReauthTargetsTest`(TARGETS) |
+| P2A-19 | `BoardsPage.test` 「P2A_19_부여_없는_게시판은_부여_없음_관리자만_봅니다를_글자로_보인다」, `LauncherTest` 「미사용_권한_WARN_은_정해진_집합이다」(다섯), `BoardReadMatrixTest` 「BoardScope_처리기_집합이_시험_표의_경로와_같다」(`GET /api/menus` 포함) |
+| 이월 1 빼기 검사 | `RolesApiTest` 「빼기는_게시판_검사를_건너뛰어_SQL_로_넣은_범위_불가_키의_범위_행도_뺀다」·「없는_게시판이나_없는_범위_부여의_빼기는_404_이고_role_denied_가_없다」, `RolesPage.test` 「낡은_범위_줄을_빼서_404_면_알림이_뜨고_대화상자가_닫힌다」, 스펙 1.4 문장(이 Task), `confirm.tsx` 주석(Task 1) |
+| 이월 2 슬러그 표시 | `RolesPage.test` 「같은_이름의_게시판_둘은_고르기와_부여_줄에서_주소로_갈린다」 |
+| 이월 3 부여·삭제 경쟁 | `RolesApiTest` 「부여_중에_게시판이_지워지면_500_이_아니라_404_이고_행이_없다」 |
+| 이월 4 삭제 뒤 CASCADE·메뉴 | `BoardsApiTest` 「P2A_18_창_안_…」·「게시판을_지운_뒤_열어_둔_A_404_의_낡은_줄_빼기는_404_낡은_고르기_부여는_422」, `MenusApiTest` 「지운_게시판의_메뉴_항목과_자식은_공개에서_빠지고_A_204_목록에는_남는다」 |
+
+### 계획 Review Focus 다섯의 시험
+
+1. `PublicShell.test` 「로그아웃하면_머리글_메뉴에서_앞_사람의_게시판_링크가_사라진다」(화면), `LoginPage.test` 「로그인하면_사이트_메뉴_캐시를_초기화한다」(캐시)
+2. `MenusApiTest` 「게시판_링크_꼴_변형은_같은_판정이고_비슷한_주소는_판정_밖이다」
+3. `MenusApiTest` 「슬러그를_바꾸면_옛_주소_메뉴는_빠지고_새_주소_메뉴가_보인다」
+4. `BoardsApiTest` 「게시판을_지운_뒤_열어_둔_A_404_의_낡은_줄_빼기는_404_낡은_고르기_부여는_422」, `RolesPage.test` 「낡은_범위_줄을_빼서_404_면_알림이_뜨고_대화상자가_닫힌다」
+5. `BoardsApiTest` 「쪽당_글_수가_소수_큰_지수_문자열_소수면_422_이고_게시판이_없다」
+
+### 최종 검토에 넘길 것
+
+- 2-A1 최종 검토 Minor 2·5·6 은 그대로다(1·3·4 는 이 PR 이 닫았다).
+- 클라이언트 메뉴 캐시는 로그인·로그아웃만 초기화한다. 세션 만료·다른 탭의 로그인·로그아웃은 같은 탭의 다음 다시 읽기(창 초점 등)까지 앞 메뉴가 남는다(추정 — 시험 없음). 서버 응답은 늘 요청자 기준이다.
+- 해석 6: 같은 「없는 게시판」이 시점에 따라 422 와 404 로 갈린다(검토 표 문언대로).
+- T1-1: 빼기 summary 의 DB 값 사용은 시험이 구분하지 못한다.
+- 미사용 WARN 다섯이 남는다(`post.write`·`post.read_secret`·`comment.write`·`post.moderate`·`comment.moderate`) — 2-B 이후 줄어든다(BQ17).
+- 2-B 가 할 일: 글 건수를 삭제 대화상자·A-304 에 더하고 삭제 대화상자 문구를 바꾼다. 공개 메뉴 처리기의 `@BoardScope` 값은 메뉴가 `post.read` 만 보므로 그대로다.
+
+### 사용자 확인 목록
+
+- **R1 과 그 확장**(해석 15) — 로그인 요청자의 공개 메뉴(모든 공개 화면 머리글)가 세션과 `ActorQuery` 를 읽는다. 1-A 스펙(사용자 승인) 3.4 「공개 API 는 읽지 않는다」를 로그인 요청자에 한해 좁히는 범위가 정의 API 하나에서 모든 공개 화면으로 넓어진다. 익명은 그대로다. 세션 유휴 시각에는 새 영향이 없다(위 관측).
+- 「Phase 2 결정」의 「사용자 확인 전」 항목과 「Phase 2 스펙 해석」 — 그대로.
+- 위 「구현하며 정한 것·Ruling 후보」 전부.
+
+### 2-A2 최종 검토 (2026-12-08, 독립 검토자 fable)
+
+범위는 `git diff edd6c1c..0aaa741 -- src`. **Critical 0, Important 1(수정함), Minor 8**. 검토자는 백엔드 `BoardsApiTest`·`MenusApiTest`·`RolesApiTest`·`BoardReadMatrixTest`·`PresetTest` 125개와 프런트 5파일 67개를 돌려 통과를 확인했다(전체·E2E·변이 재현은 이 검토에서 돌리지 않았다. 작성 쪽 숫자는 「Phase 2-A2 구현 결과」).
+
+**Important I-1 — 고침**: 공개 메뉴에서 읽을 수 없는 게시판 항목을 숨기면 그 **하위 메뉴가 통째로 사라졌다**(`MenuController` 조립이 뿌리에서만 내려가서). 관리자가 읽을 수 있는 페이지 링크를 비공개 게시판 링크 아래에 두면 방문자가 그 페이지로 갈 길이 없어진다. 원문 A-305 는 게시판 삭제 때 하위 메뉴를 올린다. **Ruling(주 세션)**: SQL 이 모든 항목을 돌려주되 `hidden`(게시판 링크인데 없거나 요청자가 읽을 수 없음)을 표시하고, 조립이 hidden 항목은 내보내지 않으며(이름·존재가 새지 않음) 그 자식을 부모 자리로 올린다. 스펙 2-A2 문장 정정. 시험: `MenusApiTest` P2A_16 이 익명·회원에게 `["비공개-1", "소개"]` 이고 부모 이름이 응답에 없음(Red→Green), 지운 게시판의 자식 올림, `BoardReadMatrixTest` 의 공개 메뉴 열이 읽을 수 없는 게시판 열마다 자식이 뿌리로 올라온다고 단언(새 규칙으로 갱신 — 읽을 수 있는 쪽 단언은 그대로).
+
+Minor(고치지 않음):
+
+| # | 내용 | 효과 | 처리 |
+|---|---|---|---|
+| M-1 | `/board/%73ecret` 같은 퍼센트 인코딩 주소는 슬러그 정규식에 안 맞아 판정 밖(모든 요청자에게 보임) | 새는 것은 메뉴 관리자가 직접 쓴 제목뿐이고 게시판 API 는 404 | 기록만. 라우터가 `%73` 을 `s` 로 풀어 주는지는 미확인 |
+| M-2 | 링크 없는 묶음 항목은 자식이 모두 숨겨져도 빈 채로 남는다 | 빈 묶음 제목이 보임 | 기록만 |
+| M-3 | 로그인 쪽 메뉴 캐시 시험이 캐시 수준이라 `removeQueries` 로 되돌려도 Green(현재 `resetQueries` 로 옳다) | 되돌리면 로그인 뒤 자기 게시판이 메뉴에 안 뜨는 회귀를 못 잡음 | 기록만 |
+| M-4 | 메뉴 캐시는 로그인·로그아웃만 초기화한다. 비밀번호 설정·본인 권한 변경 뒤에는 `["me"]` 만 무효화해 창 초점 전까지 앞 메뉴가 남는다(화면 재현 미확인) | 일시적 | 기록만 |
+| M-5 | `23503` 판별이 제약 이름을 보지 않아 `role_id` FK 위반도 「없는 게시판입니다」 404 | 역할 삭제 API 가 없어 지금은 도달 불가 | 역할 삭제를 만들 때 제약 이름으로 가린다 |
+| M-6 | 프리셋 R4 거절 문구가 「잘못된 요청입니다」뿐 | `board.manage` 는 있고 `post.moderate` 가 없는 사람은 이유를 모름 | 기록만(결정 BQ14 문구 그대로) |
+| M-7 | 바뀐 칸이 없어도 `board.update` 를 빈 요약으로 기록 | 작업 로그에 빈 행 | 기록만 |
+| M-8 | 저장된 `skin` 이 허용 밖이면 폼이 `default` 로 채워 저장 시 말없이 바뀐다(`PageEditPage` 관례와 같음) | 매우 드묾 | 기록만 |
+
+**사용자 확인 전**: R1 확장 — 로그인 요청자가 모든 공개 화면에서 세션과 `ActorQuery` 를 읽는다(공개 메뉴가 모든 공개 화면 머리글에 있음, 추가 비용은 로드·창 초점마다 `/api/menus` 한 번, 익명은 0). 검토자는 부당한 확대가 아니라고 본다. A-305 Ruling 후보 셋(읽기 전용 `dl`, `/new` 폼, `skin` null 문구)은 기존 `PageEditPage` 관례와 같아 그대로 승인해도 무리가 없다고 본다. 두 가지 모두 사용자 확인 전으로 PR 본문 맨 위에 둔다.
+
+검토자가 확인하지 못한 것: 변이 재현, CDN 이 원본 `no-store` 를 덮는 배포 설정, M-4 의 화면 재현.
+
+**불안정 후보(1회, 이 PR 의 수정 패스 전체 시험)**: `SignupLimitTest.확인_API_는_로그인_버킷을_공유한다…`(`:168`, 401 을 기대했는데 429)가 880개 중 1건 실패했고 그 클래스만 다시 돌리면 통과했다. 메뉴 변경과 무관한 1분 고정 창 시험(`withinOneWindow`)이다. 원인은 조사하지 않았다 — 반복되면 그때 조사한다.
+
+**CI 에서만 드러난 320px 넘침(이 PR 의 첫 CI)**: 관리자 메뉴가 열 개가 되자(「게시판」 추가) Linux 글꼴의 320px 폭에서 가로 스크롤이 8px 생겨 E2E 둘(`me.spec` 「긴 표시 이름도 320px…」, `menus.spec` 「좁은 화면에서…」)이 실패했다. 로컬 macOS 글꼴에서는 통과했다(글꼴 폭 차이). 원인은 `AdminLayout` 메뉴 목록이 `flex gap-4` 로 줄바꿈이 없었던 것이다. **수정**: `flex flex-wrap gap-x-4 gap-y-1`(공개 메뉴 `SiteMenu` 와 같은 방식, 메뉴는 앞으로도 늘어난다). 시험: `AdminLayout.test` 「메뉴 목록은 줄바꿈된다」(Red→Green, 열 항목). 실제 Linux 폭에서의 해소는 이 수정 뒤 CI 의 같은 E2E 둘이 확인한다. 같은 날 CI 의 Maven 배포본 내려받기 네트워크 실패 한 번은 실패한 작업만 다시 돌렸다(코드와 무관).

@@ -33,6 +33,8 @@ public class OperationLog {
 		PAGE_PUBLISH("page.publish", "page"), PAGE_UNPUBLISH("page.unpublish", "page"),
 		MENU_CREATE("menu.create", "menu"), MENU_UPDATE("menu.update", "menu"), MENU_DELETE("menu.delete", "menu"),
 		THEME_ACTIVATE("theme.activate", "theme"), THEME_UPLOAD("theme.upload", "theme"), THEME_DELETE("theme.delete", "theme"),
+		BOARD_CREATE("board.create", "board"), BOARD_UPDATE("board.update", "board"), BOARD_DELETE("board.delete", "board"),
+		BOARD_DENIED("board.denied", "board"),
 		MAIL_FAILED("mail.failed", "user");
 
 		private final String key;

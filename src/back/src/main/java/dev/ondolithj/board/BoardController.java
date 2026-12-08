@@ -27,10 +27,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class BoardController {
 
-	private static final String NOT_FOUND = "게시판을 찾을 수 없습니다";
+	static final String NOT_FOUND = "게시판을 찾을 수 없습니다";
 
 	/** boards.slug CHECK 와 같다. 페이지 슬러그(Slug.valid, 100자)보다 짧다. */
-	private static final int SLUG_MAX = 64;
+	static final int SLUG_MAX = 64;
 
 	private static final String BOARD = BoardAccess.ACTOR
 			+ " SELECT b.slug, b.name, b.skin, b.per_page FROM boards b CROSS JOIN actor a WHERE b.slug = ? AND "
@@ -55,7 +55,7 @@ class BoardController {
 		if (slug.length() > SLUG_MAX || !Slug.FORMAT.matcher(slug).matches()) {
 			throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
 		}
-		return jdbc.sql(BOARD).params(actor == null ? null : actor.id(), actor != null && actor.superuser(), slug)
+		return jdbc.sql(BOARD).params(BoardAccess.binds(actor, slug))
 			.query((rs, n) -> new PublicBoard(rs.getString("slug"), rs.getString("name"),
 					PageTemplates.orDefault(rs.getString("skin")), rs.getInt("per_page")))
 			.optional()
