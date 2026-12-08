@@ -136,6 +136,28 @@ describe("첫 진입 분기", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "소개" })).toBeInTheDocument();
   });
 
+  it("운영_상태에서_board_슬러그는_페이지가_아니라_게시판_목록이다", async () => {
+    const U = "00000000-0000-4000-8000-000000000001";
+    const f = mockApi((req) => {
+      const { pathname } = new URL(req.url);
+      if (pathname === "/api/me") return json(200, { user: null, can: {} });
+      if (pathname === "/api/site") return json(200, { name: "내 사이트", type: "cms" });
+      if (pathname === "/api/boards/free") return json(200, { slug: "free", name: "자유 게시판", skin: "default", per_page: 20, allow_secret: false, can: { write: false } });
+      if (pathname === "/api/boards/free/posts") return json(200, { items: [{ id: U, title: "첫 글", author_name: null, created_at: "2026-12-01T00:00:00Z", view_count: 0, pinned: false, secret: false }], total: 1, page: 1, last_page: 1 });
+      if (pathname === `/api/boards/free/posts/${U}`) return json(200, { id: U, title: "첫 글", body_html: "<p>본문</p>", author_name: null, created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z", view_count: 1, pinned: false, secret: false, can: { edit: false } });
+      return json(200, { state: "running", version: "t" });
+    });
+    const { unmount } = renderWithQuery(<App />, "/board/free");
+    expect(await screen.findByRole("heading", { level: 1, name: "자유 게시판" })).toBeInTheDocument();
+    unmount();
+    renderWithQuery(<App />, `/board/free/${U}`);
+    expect(await screen.findByRole("heading", { level: 1, name: "첫 글" })).toBeInTheDocument();
+    const paths = f.mock.calls.map(([r]) => new URL(r.url).pathname);
+    expect(paths).toContain("/api/boards/free/posts");
+    expect(paths).toContain(`/api/boards/free/posts/${U}`);
+    expect(paths.some((p) => p.startsWith("/api/pages"))).toBe(false);
+  });
+
   it("관리자_묶음을_불러오지_못하면_대체_화면", async () => {
     // 배포 뒤 옛 chunk 가 404 인 꼴(스펙 8절): lazy 의 import 가 거절된다. App 을 새로 읽어 앞 시험이 채운 lazy 캐시를 피한다
     vi.resetModules();

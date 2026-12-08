@@ -1,0 +1,122 @@
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Route, Routes } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { json, LocationProbe, mockApi, renderWithQuery } from "@/test-api";
+import { PostView } from "./PostView";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  cleanup();
+  document.head.querySelectorAll("title").forEach((t) => t.remove());
+});
+
+const U = "a0000000-0000-4000-8000-00000000000f"; // 글자가 섞여야 대문자 꼴이 다른 값이다
+const AT = "2026-12-01T01:02:03Z";
+const BOARD = { slug: "free", name: "자유 게시판", skin: "default", per_page: 20, allow_secret: true, can: { write: true } };
+const post = (over: Record<string, unknown> = {}) => ({
+  id: U, title: "첫 글", body_html: "<p><strong>굵게</strong></p>", author_name: "글쓴이", created_at: AT, updated_at: AT,
+  view_count: 7, pinned: false, secret: false, can: { edit: false }, ...over,
+});
+
+function renderPost(route: string, { p = post() as unknown, del = () => new Response(null, { status: 204 }) as Response } = {}) {
+  const f = mockApi((req) => {
+    const { pathname } = new URL(req.url);
+    if (pathname === "/api/site") return json(200, { name: "사이트", type: "cms" });
+    if (pathname === "/api/boards/free") return json(200, BOARD);
+    if (pathname === `/api/boards/free/posts/${U}`) return p instanceof Response ? p : json(200, p);
+    if (pathname === `/api/boards/free/posts/${U}/delete`) return del();
+    return json(404, { status: 404, detail: "x" });
+  });
+  renderWithQuery(
+    <Routes>
+      <Route path="/board/:slug/:id" element={<PostView />} />
+      <Route path="*" element={<LocationProbe />} />
+    </Routes>,
+    route,
+    { notice: true },
+  );
+  return f;
+}
+
+const calls = (f: ReturnType<typeof mockApi>) => f.mock.calls.map(([r]) => `${r.method} ${new URL(r.url).pathname}`);
+const settle = () => act(() => new Promise((r) => setTimeout(r, 30)));
+
+describe("글 보기", () => {
+  it("본문은_RichHtml_로_정화해_그린다", async () => {
+    // 서버가 정화한 본문이어도 화면은 같은 정화 경로(RichHtml)만 지난다 — 요소로 해석되면 안 되는 문자열을 섞어 본다
+    const body = '<p>안녕</p><script>window.__x=1</script><img src="x" onerror="alert(1)"><a href="javascript:alert(1)">링크</a><p onclick="alert(1)">누름</p>';
+    renderPost(`/board/free/${U}`, { p: post({ title: "<b>제목</b>", body_html: body, secret: true }) });
+    const h1 = await screen.findByRole("heading", { level: 1, name: "<b>제목</b>" });
+    await waitFor(() => expect(h1).toHaveFocus());
+    await waitFor(() => expect(document.title).toBe("<b>제목</b> – 사이트"));
+    const rich = document.querySelector("main .rich")!;
+    expect(rich.querySelector("p")?.textContent).toBe("안녕");
+    expect(document.querySelector("main script")).toBeNull();
+    expect(document.querySelector("[onerror], [onclick]")).toBeNull();
+    expect(document.querySelector('a[href^="javascript"]')).toBeNull();
+    expect(h1.querySelector("b")).toBeNull();
+    const meta = screen.getByText("글쓴이").parentElement!;
+    expect(meta).toHaveTextContent(new Date(AT).toLocaleString());
+    expect(meta).toHaveTextContent("조회 7");
+    expect(meta).toHaveTextContent("비밀글");
+    expect(screen.getByRole("link", { name: "목록" })).toHaveAttribute("href", "/board/free");
+    // 2-A2 CI 교훈: 긴 제목·이름이 320px 에서 넘치지 않게
+    expect(h1).toHaveClass("[overflow-wrap:anywhere]");
+    expect(meta).toHaveClass("flex", "flex-wrap", "[overflow-wrap:anywhere]");
+  });
+
+  it("이름_없는_글쓴이는_이름_없음이고_비밀글이_아니면_표시가_없다", async () => {
+    renderPost(`/board/free/${U}`, { p: post({ author_name: null }) });
+    const meta = (await screen.findByText("이름 없음")).parentElement!;
+    expect(meta).not.toHaveTextContent("비밀글");
+  });
+
+  it("can_edit_이면_수정_링크와_삭제_삭제는_묻고_POST_하나_뒤_목록으로_알림", async () => {
+    const f = renderPost(`/board/free/${U}`, { p: post({ can: { edit: true } }) });
+    expect(await screen.findByRole("link", { name: "수정" })).toHaveAttribute("href", `/board/free/${U}/edit`);
+    const u = userEvent.setup();
+    await u.click(screen.getByRole("button", { name: "삭제" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "글을 지울까요?" });
+    expect(dialog).toHaveAccessibleDescription("이 글을 지웁니다. 되돌릴 수 없습니다");
+    expect(calls(f).filter((c) => c.startsWith("POST"))).toEqual([]);
+    await u.click(within(dialog).getByRole("button", { name: "확인" }));
+    expect(await screen.findByTestId("location")).toHaveTextContent(/^\/board\/free$/);
+    expect(screen.getByTestId("notice")).toHaveTextContent("글을 지웠습니다");
+    await settle();
+    expect(calls(f).filter((c) => c.startsWith("POST"))).toEqual([`POST /api/boards/free/posts/${U}/delete`]);
+    // 지운 글을 다시 읽지 않는다(404 깜빡임)
+    expect(calls(f).filter((c) => c === `GET /api/boards/free/posts/${U}`)).toHaveLength(1);
+  });
+
+  it("can_edit_이_거짓이면_수정_삭제가_없다", async () => {
+    for (const can of [{ edit: false }, undefined]) {
+      cleanup();
+      renderPost(`/board/free/${U}`, { p: post({ can }) });
+      await screen.findByRole("heading", { level: 1, name: "첫 글" });
+      expect(screen.queryByRole("link", { name: "수정" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "삭제" })).toBeNull();
+    }
+  });
+
+  it("404_면_찾을_수_없습니다이고_형식이_틀린_id_는_요청하지_않는다", async () => {
+    renderPost(`/board/free/${U}`, { p: json(404, { status: 404, detail: "글을 찾을 수 없습니다" }) });
+    expect(await screen.findByRole("heading", { name: "찾을 수 없습니다" })).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("글을 찾을 수 없습니다");
+    expect(document.body.textContent).not.toContain("자유 게시판");
+
+    for (const route of [`/board/free/${U.toUpperCase()}`, "/board/free/not-a-uuid", `/board/free/${U}x`, `/board/Free/${U}`]) {
+      cleanup();
+      const f = renderPost(route);
+      expect(await screen.findByRole("heading", { name: "찾을 수 없습니다" }), route).toBeInTheDocument();
+      await settle();
+      expect(calls(f).filter((c) => c.includes("/api/boards")), route).toEqual([]);
+    }
+  });
+
+  it("불러오지_못하면_고정_문구이고_서버_detail_을_그리지_않는다", async () => {
+    renderPost(`/board/free/${U}`, { p: json(500, { status: 500, detail: "비밀-detail-x" }) });
+    expect(await screen.findByRole("alert")).toHaveTextContent("글을 불러오지 못했습니다");
+    expect(document.body.textContent).not.toContain("비밀-detail-x");
+  });
+});

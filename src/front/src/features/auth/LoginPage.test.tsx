@@ -99,6 +99,32 @@ describe("로그인 화면", () => {
     expect(client.getQueryData(["menus"])).toBeUndefined();
   });
 
+  it("로그인하면_게시판_캐시를_지운다", async () => {
+    // 해석 19·Review Focus 1: 게시판·글은 요청자마다 다르다(BQ2) — 앞 요청자가 본 게시판·글 목록이 로그인 뒤에 남지 않는다
+    let client!: QueryClient;
+    function Probe() {
+      client = useQueryClient();
+      return null;
+    }
+    mockApi((req) => (req.url.endsWith("/api/auth/login") ? new Response(null, { status: 204 }) : json(200, { user: null, can: {} })));
+    renderWithQuery(
+      <>
+        <Probe />
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="*" element={<LocationProbe />} />
+        </Routes>
+      </>,
+      "/login?next=/admin",
+    );
+    client.setQueryData(["boards", "x"], { slug: "x", name: "앞 사람" });
+    client.setQueryData(["boards", "x", "posts", "", ""], { items: [], total: 0, page: 1, last_page: 1 });
+    await submit();
+    expect(await screen.findByTestId("location")).toHaveTextContent("/admin");
+    expect(client.getQueryData(["boards", "x"])).toBeUndefined();
+    expect(client.getQueryData(["boards", "x", "posts", "", ""])).toBeUndefined();
+  });
+
   it("next 가 바깥 주소면 홈으로 간다", async () => {
     mockApi((req) => (req.url.endsWith("/api/auth/login") ? new Response(null, { status: 204 }) : json(200, { user: null, can: {} })));
     renderLogin("/login?next=//evil.test");

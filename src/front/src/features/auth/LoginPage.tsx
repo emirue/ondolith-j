@@ -43,6 +43,7 @@ export function LoginPage() {
       if (response.status === 204) {
         queries.removeQueries({ queryKey: ["me"] });
         queries.removeQueries({ queryKey: ["admin"] });
+        queries.removeQueries({ queryKey: ["boards"] }); // 게시판·글은 요청자마다 다르다(BQ2) — 앞 사람이 본 비공개 게시판·비밀글 제목이 남지 않게
         queries.resetQueries({ queryKey: ["menus"] }); // 공개 메뉴는 요청자마다 다르다(BQ7) — 떠 있는 메뉴도 다시 읽는다
         navigate(safeNext(params.get("next")), { replace: true });
         return;
