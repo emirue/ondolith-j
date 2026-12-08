@@ -14,7 +14,7 @@
 - `admin/RolesController`: 빼기는 게시판 검사를 건너뛴다. 부여 INSERT 의 FK 위반은 404 다. `BoardRef` 에 `slug` 를 더한다.
 - 프런트
   - 새 화면: `BoardsPage.tsx`(A-304), `BoardEditPage.tsx`(A-305)
-  - 고치는 곳: `ADMIN_SCREENS`, 작업 로그 이름표, `RolesPage.tsx` 의 슬러그, 로그인·로그아웃의 `["menus"]` 캐시 지우기
+  - 고치는 곳: `ADMIN_SCREENS`, 작업 로그 이름표, `RolesPage.tsx` 의 슬러그, 로그인·로그아웃의 `["menus"]` 캐시 초기화
 - **새 의존성이 없다**(서버·프런트·시험).
 
 **Tech Stack:** Spring Boot 4.1.2, Java 25, Spring Security 7.1.2, Spring Session JDBC, PostgreSQL 18, React 19.3.1, React Router 8.5.1, TanStack Query 5.107.1, react-hook-form·zod(기존), Vitest 5.1.0, Playwright 1.65.0. 판은 2-A1 과 같다(이 계획은 판을 바꾸지 않는다).
@@ -106,6 +106,7 @@
    | `ReauthTargetsTest` | :39·:48·`Ids`·`call`·`@BeforeAll` | 새 경로 셋의 분류·요청, 게시판 둘 | 2·3 |
    | `BoardReadMatrixTest` | :54 | `PATHS` 에 `GET /api/menus` | 4 |
    | `e2e/admin.spec.ts` | :4·:8 | 메뉴 아홉 → 열(「페이지」 다음 「게시판」), 시험 이름의 「아홉」 → 「열」 | 5 |
+   | `e2e/users.spec.ts` | :108 | 운영자의 메뉴 아홉 → 열(operator 는 `board.view` 를 전역으로 갖는다) | 5 |
 
    - `MenusApiTest` 의 기존 단언은 그대로다(스펙 12절 8항 — 게시판 링크 없는 데이터). 새 시험만 더한다.
 2. **삭제와 메뉴·확인 단계는 결정 BQ24 (나)가 정본이다.**
@@ -177,10 +178,12 @@
 15. **Ruling 후보(사용자 확인 전) R1 확장** — 로그인 요청자의 공개 메뉴가 세션과 `ActorQuery` 를 읽는다.
     - 메뉴는 모든 공개 화면의 머리글에 있다. 그래서 2-A1 의 R1(게시판 정의 API 하나)이 사실상 「로그인 요청자의 모든 공개 화면」으로 넓어진다. 스펙 0.2·15절 4 가 예고한 것이다.
     - 익명은 그대로 질의 0 이다(Task 4 시험).
+    - 공개 화면은 이미 `/api/me` 로 세션을 읽는다(`PublicShell.test` 「형식이_틀린_주소에서_요청은_site_menus_me_뿐」). 그래서 세션 유휴 시각에 새 영향은 없다고 추정한다. Task 4 에서 로그인 요청 전후의 `spring_session.last_access_time` 을 보고 결과에 적는다(동작은 바꾸지 않는다).
     - PR 메모 맨 위에 R1 과 함께 둔다.
 16. **공개 메뉴의 클라이언트 캐시** — 스펙에 없는 빈칸이다(R2-21 은 서버 `no-store` 만 다룬다).
-    - `SiteMenu` 의 `["menus"]` 는 로그인·로그아웃이 지우지 않는다. 같은 탭에서 로그아웃하면 앞 사람(편집자)의 비공개 게시판 링크 제목이 다음 방문자에게 보인다.
-    - `useLogout`·`LoginPage` 가 `["me"]`·`["admin"]` 옆에서 `["menus"]` 도 지운다(두 줄).
+    - `SiteMenu` 의 `["menus"]` 는 로그인·로그아웃이 지우지 않는다. 공개 머리글에서 로그아웃하면(`UserMenu` 와 `SiteMenu` 가 함께 떠 있다) 앞 사람(편집자)의 비공개 게시판 링크 제목이 다음 방문자에게 남는다.
+    - `useLogout`·`LoginPage` 가 `["me"]`·`["admin"]` 옆에서 `resetQueries({ queryKey: ["menus"] })` 를 부른다(두 줄). `removeQueries` 는 마운트된 옵저버에게 알리지 않아 화면이 남을 수 있다. `resetQueries` 는 활성 쿼리를 초기 상태로 돌리고 다시 읽는다.
+    - 시험은 캐시가 아니라 **화면**을 본다(Review Focus 1).
 17. **삭제 대화상자의 「건수」** — 2-A2 에는 글이 없다(V14).
     - 대화상자는 함께 지워지는 범위 부여 행 수(`grant_count`)를 보인다. 글 건수는 2-B 가 더한다(스펙 0.3 「A-304·A-305(글 수…)」).
     - 서버 쪽 건수 검사는 없다(BQ24 「확인은 클라이언트」).
@@ -199,7 +202,7 @@
     - 저장·삭제 단추는 `can["board.manage"]` 일 때만 보인다. `board.view` 만 가진 editor 는 읽기만 한다(`PageEditPage` 관례).
 22. **E2E** — 새 spec 은 없다.
     - 흐름은 API 시험(서버)과 컴포넌트 시험(화면)이 덮는다.
-    - 기존 `admin.spec` 의 메뉴 목록만 바뀐다. 전체 E2E 는 Task 6 에서 한 번 돈다.
+    - 기존 `admin.spec`·`users.spec` 의 메뉴 목록만 바뀐다. 전체 E2E 는 Task 6 에서 한 번 돈다.
 
 ## 스펙·지시문의 자리 가정 정정(코드에서 확인)
 
@@ -209,7 +212,7 @@
 | 2.4·BQ24 「대화상자에 함께 지워질 글 건수」 | 2-A2 에 글이 없다 | 해석 17 |
 | 2.3 「`perPage` 정수 1~100」 | `Integer` 칸이면 Jackson 3 이 소수를 잘라 받는다 | 해석 9 |
 | 1.4 「② `!p.scoped()` … 422」(부여·빼기 구분 없음) | 빼기에도 걸려 SQL 로 잘못 들어간 행을 못 뺀다(2-A1 최종 검토 Minor 1) | 해석 3, Task 6 문장 정정 |
-| 0.2·12절 8항 「`MenusApiTest` 는 새 시험 추가만」 | 맞다. 그러나 `e2e/admin.spec.ts:8` 메뉴 아홉 정확 단언이 「게시판」으로 깨진다 — 스펙 목록에 없다 | 해석 1 |
+| 0.2·12절 8항 「`MenusApiTest` 는 새 시험 추가만」 | 맞다. 그러나 `e2e/admin.spec.ts:8`·`e2e/users.spec.ts:108` 의 관리자 메뉴 아홉 정확 단언이 「게시판」으로 깨진다 — 스펙 목록에 없다 | 해석 1 |
 | R2-21 「공개 API 는 `no-store`」 | 서버만이다. SPA 캐시 `["menus"]` 가 로그인·로그아웃을 넘어 남는다 | 해석 16 |
 | `UsersController.Created` 를 201 몸으로 | `admin` 패키지 전용이다 | 해석 12 |
 
@@ -219,7 +222,7 @@
 
 1. **같은 탭에서 로그아웃·로그인한 뒤 머리글 메뉴가 앞 요청자의 응답을 보이지 않는다.**
    - 편집자의 비공개 게시판 링크가 다음 익명 방문자에게 남으면 BQ7 이 화면에서 무너진다.
-   - → Task 4 「로그아웃하면_사이트_메뉴_캐시를_지운다」(`AdminLayout.test`), 「로그인하면_사이트_메뉴_캐시를_지운다」(`LoginPage.test`)
+   - → Task 4 「로그아웃하면_머리글_메뉴에서_앞_사람의_게시판_링크가_사라진다」(`PublicShell.test` — 화면), 「로그인하면_사이트_메뉴_캐시를_초기화한다」(`LoginPage.test` — 남는 것이 익명 메뉴라 캐시 수준)
 2. **게시판 링크의 꼴 변형**
    - `/board/<비공개>/`·`?a=1`·`#x`·`/BOARD/<비공개>` 는 `/board/<비공개>` 와 같은 판정이다.
    - `/boards/<비공개>`·`/board-<비공개>`·`/board/` 는 게시판 링크가 아니라 그대로 보인다.
@@ -489,11 +492,11 @@
   - `auth/BoardAccess.java` — `binds`
   - `board/BoardController.java` — `binds` 로 바인드
   - `ops/MenuController.java` — `@BoardScope(POST_READ)`, `@AuthenticationPrincipal Actor actor`, 질의, 클래스 주석(「같은 권한이면 같은 바이트」)
-  - `src/front/src/features/auth/useMe.ts`(`useLogout`), `src/front/src/features/auth/LoginPage.tsx` — `removeQueries({ queryKey: ["menus"] })` 한 줄씩
+  - `src/front/src/features/auth/useMe.ts`(`useLogout`), `src/front/src/features/auth/LoginPage.tsx` — `resetQueries({ queryKey: ["menus"] })` 한 줄씩(해석 16)
 - 시험
   - `admin/MenusApiTest.java` — 새 다섯
   - `board/BoardReadMatrixTest.java` — `PATHS`, 새 둘
-  - `src/front/src/features/admin/AdminLayout.test.tsx`·`src/front/src/features/auth/LoginPage.test.tsx` — 새 하나씩
+  - `src/front/src/features/site/PublicShell.test.tsx`·`src/front/src/features/auth/LoginPage.test.tsx` — 새 하나씩
 
 **Interfaces:**
 - Produces
@@ -531,11 +534,13 @@
       - `finally` 에서 메뉴 행을 지운다.
     - 「익명_메뉴_요청은_ActorQuery_를_부르지_않고_로그인은_한_번」(해석 15) — `actorQueries()` 증분이 익명 0, M 1. `%FROM menus%` 증분은 둘 다 1.
   - 프런트(Review Focus 1)
-    - `AdminLayout.test` 「로그아웃하면_사이트_메뉴_캐시를_지운다」 — `QueryClient` 에 `["menus"]` 데이터를 미리 넣고 「로그아웃」을 누르면 `client.getQueryData(["menus"])` 가 `undefined` 다.
-    - `LoginPage.test` 「로그인하면_사이트_메뉴_캐시를_지운다」 — 로그인 204 뒤 같은 단언이다.
+    - `PublicShell.test` 「로그아웃하면_머리글_메뉴에서_앞_사람의_게시판_링크가_사라진다」
+      - 모의 API: `/api/me` 는 로그아웃 전 로그인 사용자, 뒤 익명. `/api/menus` 는 로그아웃 전 `[{title: "편집자 전용", url: "/board/priv", children: []}]`, 뒤 `[]`.
+      - 머리글의 「로그아웃」을 누르면, 「편집자 전용」이 **화면에서** 사라진다(`waitFor` + `queryByText` null).
+    - `LoginPage.test` 「로그인하면_사이트_메뉴_캐시를_초기화한다」 — `QueryClient` 에 `["menus"]` 데이터를 미리 넣고, 로그인 204 뒤 `client.getQueryData(["menus"])` 가 `undefined` 다.
 - [ ] **Step 2: Red**
   - `-Dtest='MenusApiTest,BoardReadMatrixTest'`. Expected: 게시판 링크가 모두 보이고, 대조 집합에 메뉴가 없고, 로그인 요청의 ActorQuery 가 0 이다.
-  - 프런트 두 파일: 캐시가 남는다.
+  - 프런트 두 파일: 로그아웃 뒤 제목이 화면에 남고, 로그인 뒤 캐시가 남는다.
 - [ ] **Step 3: 구현 → Green**
   - 백엔드: `-Dtest='MenusApiTest,BoardReadMatrixTest,OpenApiFileTest'`. `OpenApiFileTest` 는 `menus()` 응답 모양이 그대로인지 본다.
   - 프런트: 두 파일과 `SiteMenu.test.tsx`, `typecheck`
@@ -546,9 +551,10 @@
   - `b.id IS NOT NULL AND` 빼기 → 「없음」 항목이 editor·admin 에게 보여 Red
   - `binds(null)`(늘 익명으로 바인드) → editor 줄·메뉴 열 E·P·A Red
   - `MenuController` 의 `@BoardScope` 지우기 → 「BoardScope_처리기_집합이_시험_표의_경로와_같다」 Red
-  - 로그아웃의 `["menus"]` 줄 빼기 → `AdminLayout.test` Red. 로그인 쪽도 같게 → `LoginPage.test` Red
+  - 로그아웃의 `["menus"]` 줄 빼기 → `PublicShell.test` Red(제목이 화면에 남는다). 로그인 쪽도 같게 → `LoginPage.test` Red
+  - `resetQueries` 를 `removeQueries` 로 → `PublicShell.test` 가 Red 인지 보고 결과에 적는다(해석 16 의 근거 확인)
 - [ ] **Step 5: 멈추고 보고하는 조건** — 메뉴 열이 `Expect.boardRead` 와 어긋나는데 정의 API 열은 맞는다(메뉴와 정의 API 가 다른 판정을 한다). 표나 `Expect` 를 고치지 말고 보고한다.
-- [ ] **Step 6: 커밋** `게시판 관리 4: 공개 메뉴가 읽을 수 없는 게시판 링크와 자식을 뺀다(질의 하나, 같은 권한이면 같은 바이트), 시험 표 메뉴 열, 로그인·로그아웃이 메뉴 캐시를 지운다`
+- [ ] **Step 6: 커밋** `게시판 관리 4: 공개 메뉴가 읽을 수 없는 게시판 링크와 자식을 뺀다(질의 하나, 같은 권한이면 같은 바이트), 시험 표 메뉴 열, 로그인·로그아웃이 메뉴 캐시를 초기화한다`
 
 ## 프런트
 
@@ -559,7 +565,7 @@
 - Modify
   - `features/admin/AdminLayout.tsx` — `ADMIN_SCREENS` 세 줄, `path`·`perm` 형식에 `"boards" | "boards/new" | "boards/:id"`·`"board.view" | "board.manage"`
   - `features/admin/OplogPage.tsx` — 이름표 넷
-  - 시험: `AdminLayout.test.tsx`, `OplogPage.test.tsx`, `adminCache.test.tsx`, `e2e/admin.spec.ts:4·:8`
+  - 시험: `AdminLayout.test.tsx`, `OplogPage.test.tsx`, `adminCache.test.tsx`, `e2e/admin.spec.ts:4·:8`, `e2e/users.spec.ts:108`
 
 **Interfaces:**
 - Consumes: `schema.d.ts` 의 `BoardList`·`BoardItem`·`BoardDetail`·`CreateBoard`·`BoardInput`·`BoardCreated`(Task 2·3), `PAGE_TEMPLATES`·`PAGE_TEMPLATE_KEYS`·`templateOf`(`features/page/pageTemplates`), `useSave`·`ConfirmButton`·`LoadFailure`
@@ -606,7 +612,7 @@
   - `AdminLayout.test` 「can['board.view'] 가 true 일 때만 메뉴에 「게시판」, 자리는 「페이지」 바로 뒤」
   - `OplogPage.test` 「게시판 동작 넷의 이름표」
   - `adminCache.test` — 렌더 목록에 `BoardsPage`·`BoardEditPage`, `toContainEqual(["admin", "boards"])`·`["admin", "board", ID]`. 「admin 키 밖은 `["me"]` 하나」 단언은 그대로다.
-  - `e2e/admin.spec.ts` — 메뉴 목록 `[…, "페이지", "게시판", "메뉴", "테마"]`, 시험 이름 「메뉴 열」(실행은 Task 6).
+  - `e2e/admin.spec.ts`·`e2e/users.spec.ts:108` — 메뉴 목록 `[…, "페이지", "게시판", "메뉴", "테마"]`, `admin.spec` 시험 이름 「메뉴 열」(실행은 Task 6).
 - [ ] **Step 2: Red** — `npx vitest run src/features/admin/BoardsPage.test.tsx src/features/admin/BoardEditPage.test.tsx src/features/admin/AdminLayout.test.tsx src/features/admin/OplogPage.test.tsx src/features/admin/adminCache.test.tsx`. Expected: 모듈 없음·메뉴 없음·이름표 없음.
 - [ ] **Step 3: 구현 → Green** — 같은 명령 + `npm run typecheck`. Expected: 실패 0.
 - [ ] **Step 4: 변이** — 없음(화면이다. 판정은 서버가 한다 — R4·재인증·검사는 Task 2·3 이 변이로 본다).
@@ -649,7 +655,7 @@
     - 원문 86 점검표 가운데 2-A2 에 닿는 행: 2.2(프리셋이 범위째 저장), 2.6(메뉴 판정은 술어), 4.1(바인딩·enum 키), 7.3(A-304 목록 질의 하나)
   - 최종 검토에 넘길 것
     - 2-A1 Minor 2·5·6 은 그대로다.
-    - 클라이언트 메뉴 캐시는 로그인·로그아웃만 지운다(세션 만료·다른 탭 로그인은 다음 다시 읽기까지 남는다).
+    - 클라이언트 메뉴 캐시는 로그인·로그아웃만 초기화한다(세션 만료·다른 탭 로그인은 다음 다시 읽기까지 남는다).
     - 2-B 가 할 일: 글 건수를 대화상자·A-304 에 더하고, 삭제 대화상자 문구를 바꾼다.
   - 사용자 확인 목록: R1 과 그 확장(해석 15), 「Phase 2 결정」의 「사용자 확인 전」 항목 그대로
 - [ ] **Step 2: 전체 시험·빌드**
