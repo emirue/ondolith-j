@@ -3,6 +3,7 @@ package dev.ondolithj.board;
 import dev.ondolithj.auth.Actor;
 import dev.ondolithj.auth.AdminPermission;
 import dev.ondolithj.auth.Permission;
+import dev.ondolithj.auth.Reauth;
 import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.OperationLog;
@@ -16,6 +17,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,8 +37,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * A-304 게시판 목록·상세, A-305 만들기(Phase 2 스펙 2.3). 기록기를 부르므로 @Transactional 을 달지 않는다 — 쓰기는 TransactionTemplate
- * 안, 기록은 커밋 뒤. 작업 로그 summary 는 DB 의 슬러그만 넣는다.
+ * A-304 게시판 목록·상세, A-305 만들기·수정·삭제(Phase 2 스펙 2.3). 기록기를 부르므로 @Transactional 을 달지 않는다 — 쓰기는
+ * TransactionTemplate 안, 기록은 커밋 뒤. 작업 로그 summary 는 DB 의 슬러그나 바뀐 칸 이름만 넣는다. 삭제만 재인증 대상이다(스펙 1.9).
  */
 @RestController
 class BoardsController {
@@ -71,6 +73,10 @@ class BoardsController {
 	record BoardCreated(UUID id) {
 	}
 
+	/** 수정 본문 — 만들기에서 preset 을 뺀 칸(프리셋은 생성 시점의 출발점일 뿐이다). */
+	record BoardInput(String name, String slug, String skin, @Schema(implementation = Integer.class) BigDecimal perPage) {
+	}
+
 	/** 넣은 행의 DB 값(작업 로그 summary 는 DB 의 슬러그). */
 	private record Made(UUID id, String slug) {
 	}
@@ -81,10 +87,13 @@ class BoardsController {
 
 	private final OperationLog operationLog;
 
-	BoardsController(JdbcClient jdbc, TransactionTemplate tx, OperationLog operationLog) {
+	private final Reauth reauth;
+
+	BoardsController(JdbcClient jdbc, TransactionTemplate tx, OperationLog operationLog, Reauth reauth) {
 		this.jdbc = jdbc;
 		this.tx = tx;
 		this.operationLog = operationLog;
+		this.reauth = reauth;
 	}
 
 	/**
@@ -206,5 +215,75 @@ class BoardsController {
 		}
 		operationLog.record(actor, Action.BOARD_CREATE, made.id().toString(), made.slug(), ClientIp.of(request));
 		return ResponseEntity.status(HttpStatus.CREATED).body(new BoardCreated(made.id()));
+	}
+
+	@AdminPermission(Permission.BOARD_MANAGE)
+	@PostMapping("/api/admin/boards/{id}")
+	@ApiResponse(responseCode = "204", description = "고침. 범위 부여·메뉴는 그대로다(옛 주소 메뉴는 공개 메뉴에서 빠진다)", content = @Content)
+	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·칸의 형이 다름", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "board.manage 권한 없음·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "없는 게시판(입력 검사보다 앞)·UUID 가 아닌 경로", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "409", description = "이미 사용 중인 주소", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.name·errors.slug·errors.skin·errors.per_page", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<Void> update(@PathVariable UUID id, @RequestBody BoardInput in, @AuthenticationPrincipal Actor actor,
+			HttpServletRequest request) {
+		// 판정 순서(스펙 1.10): 존재 404 → 입력 422 → 409. 페이지 수정과 달리 존재가 먼저다
+		if (!jdbc.sql("SELECT EXISTS (SELECT 1 FROM boards WHERE id = ?)").param(id).query(Boolean.class).single()) {
+			throw new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND);
+		}
+		Map<String, String> errors = errors(in.name(), in.slug(), in.skin(), in.perPage());
+		if (!errors.isEmpty()) {
+			throw new FieldErrors(errors);
+		}
+		String name = SiteName.strip(in.name());
+		int perPage = in.perPage().intValueExact();
+		Optional<String> changed;
+		// 옛 값은 같은 문장의 자기 조인으로 읽는다(FROM 의 o 는 고치기 전 행). 0행이면 그사이 지워졌다
+		try {
+			changed = jdbc.sql("UPDATE boards b SET name = ?, slug = ?, skin = ?, per_page = ?, updated_at = now() FROM boards o "
+					+ "WHERE b.id = ? AND o.id = b.id RETURNING o.name, o.slug, o.skin, o.per_page")
+				.params(name, in.slug(), in.skin(), perPage, id)
+				.query((rs, n) -> {
+					List<String> c = new ArrayList<>();
+					if (!rs.getString("name").equals(name)) {
+						c.add("name");
+					}
+					if (!rs.getString("slug").equals(in.slug())) {
+						c.add("slug");
+					}
+					if (!rs.getString("skin").equals(in.skin())) {
+						c.add("skin");
+					}
+					if (rs.getInt("per_page") != perPage) {
+						c.add("per_page");
+					}
+					return String.join(",", c);
+				})
+				.optional();
+		}
+		catch (DuplicateKeyException e) {
+			throw new Refused(HttpStatus.CONFLICT, "이미 사용 중인 주소입니다");
+		}
+		String summary = changed.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND));
+		operationLog.record(actor, Action.BOARD_UPDATE, id.toString(), summary, ClientIp.of(request));
+		return ResponseEntity.noContent().build();
+	}
+
+	@AdminPermission(Permission.BOARD_MANAGE)
+	@PostMapping("/api/admin/boards/{id}/delete")
+	@ApiResponse(responseCode = "204", description = "지움. 범위 부여는 CASCADE 로 함께 간다. 메뉴는 건드리지 않는다(BQ24)", content = @Content)
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "board.manage 권한 없음·재인증 필요·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "없는 게시판·UUID 가 아닌 경로", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<Void> delete(@PathVariable UUID id, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
+		reauth.require(request);
+		// 메뉴는 읽지도 쓰지도 않는다 — 지운 게시판의 항목은 공개 메뉴 술어(BQ7)가 뺀다. 글 건수 확인(2-B)·파일 삭제(2-E2)는 그 단계가 더한다
+		String slug = jdbc.sql("DELETE FROM boards WHERE id = ? RETURNING slug").param(id).query(String.class).optional()
+			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND));
+		operationLog.record(actor, Action.BOARD_DELETE, id.toString(), slug, ClientIp.of(request));
+		return ResponseEntity.noContent().build();
 	}
 }

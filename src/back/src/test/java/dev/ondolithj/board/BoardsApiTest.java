@@ -411,4 +411,162 @@ class BoardsApiTest {
 			f.sql("DELETE FROM boards WHERE slug IN ('bd-ed-x', 'bd-ed-new')");
 		}
 	}
+
+	// ---- A-305 수정·삭제 ----
+
+	static final String REAUTH = "urn:ondolithj:problem:reauth-required";
+
+	static HttpResponse<String> update(TestHttp http, Object id, Map<String, Object> body) throws Exception {
+		return http.post("/api/admin/boards/" + id, json.writeValueAsString(body));
+	}
+
+	static HttpResponse<String> delete(TestHttp http, Object id) throws Exception {
+		return http.post("/api/admin/boards/" + id + "/delete", "");
+	}
+
+	/** 맞는 수정 본문(만들기에서 preset 을 뺀 칸). */
+	static Map<String, Object> input(String name, String slug) {
+		Map<String, Object> b = board(slug, null);
+		b.remove("preset");
+		b.put("name", name);
+		return b;
+	}
+
+	static String row(UUID board) throws SQLException {
+		return strings("SELECT row_to_json(b)::text FROM boards b WHERE id = ?", board).getFirst();
+	}
+
+	@Test
+	void P2A_17_수정은_같은_검사이고_다른_게시판의_슬러그면_409_자기_슬러그는_204() throws Exception {
+		UUID a = insert("bd-up-a", "시험");
+		insert("bd-up-b", "시험");
+		try {
+			TestHttp h = login("admin").http();
+			Map<String, Object> same = input("시험", "bd-up-a");
+			String format = "소문자·숫자·하이픈만 쓸 수 있습니다";
+			fieldError(update(h, a, with(same, "slug", "Ab")), "slug", format);
+			fieldError(update(h, a, with(same, "slug", "a".repeat(65))), "slug", "64자 이하");
+			fieldError(update(h, a, with(same, "slug", "")), "slug", "필수입니다");
+			fieldError(update(h, a, with(same, "per_page", 0)), "per_page", "1 이상 100 이하");
+			refused(update(h, a, with(same, "slug", "bd-up-b")), 409, "이미 사용 중인 주소입니다");
+			assertThat(update(h, a, same).statusCode()).isEqualTo(204);
+			assertThat(count("bd-up-a")).isEqualTo(1);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE slug LIKE 'bd-up-%'");
+		}
+	}
+
+	@Test
+	void 수정의_404_가_422_보다_먼저이고_UUID_가_아니면_404() throws Exception {
+		TestHttp h = login("admin").http();
+		refused(update(h, UUID.randomUUID(), input("", "Bad")), 404, "게시판을 찾을 수 없습니다");
+		assertThat(update(h, "x", input("시험", "bd-x")).statusCode()).isEqualTo(404);
+	}
+
+	@Test
+	void 수정_요약은_바뀐_칸_이름이고_슬러그를_바꿀_수_있다() throws Exception {
+		UUID x = insert("bd-sum-a", "시험");
+		try {
+			Login admin = login("admin");
+			assertThat(update(admin.http(), x, input("새 이름", "bd-sum-b")).statusCode()).isEqualTo(204);
+			assertThat(login("operator").http().get("/api/boards/bd-sum-b").statusCode()).isEqualTo(200);
+			assertThat(update(admin.http(), x, input("새 이름", "bd-sum-b")).statusCode()).isEqualTo(204);
+			String u = "board.update|board|" + x + "|";
+			assertThat(logs(admin.id())).containsExactly(u + "name,slug", u);
+			assertThat(strings("SELECT name || ' ' || slug FROM boards WHERE id = ?", x)).containsExactly("새 이름 bd-sum-b");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", x);
+		}
+	}
+
+	/** BQ24 (나): 메뉴를 건드리지 않는다 — 지운 게시판의 항목은 공개 메뉴 술어가 뺀다(2-A2 Task 4). */
+	@Test
+	void P2A_18_창_안_삭제는_204_범위_부여는_CASCADE_board_delete_한_행_메뉴_행은_그대로() throws Exception {
+		try {
+			Login admin = login("admin");
+			UUID id = created(create(admin.http(), board("bd-del-in", "public")));
+			assertThat(rows(id)).hasSize(6);
+			UUID top = UUID.fromString(strings("INSERT INTO menus (title, url) VALUES ('bd-del-top', '/board/bd-del-in') "
+					+ "RETURNING id::text").getFirst());
+			f.sql("INSERT INTO menus (title, url, parent_id) VALUES ('bd-del-child', '/about', ?)", top);
+			String menus = "SELECT row_to_json(m)::text FROM menus m WHERE title LIKE 'bd-del-%' ORDER BY title";
+			String menuLogs = "SELECT count(*) FROM operation_logs WHERE action LIKE 'menu.%'";
+			List<String> before = strings(menus);
+			String menuLogsBefore = strings(menuLogs).getFirst();
+			assertThat(delete(admin.http(), id).statusCode()).isEqualTo(204);
+			assertThat(strings("SELECT count(*) FROM role_permissions WHERE board_id = ?", id)).containsExactly("0");
+			assertThat(count("bd-del-in")).isZero();
+			String made = "board.create|board|" + id + "|bd-del-in";
+			String gone = "board.delete|board|" + id + "|bd-del-in";
+			assertThat(logs(admin.id())).containsExactly(made, gone);
+			assertThat(strings(menus)).hasSize(2).isEqualTo(before);
+			assertThat(strings(menuLogs).getFirst()).isEqualTo(menuLogsBefore);
+			refused(delete(admin.http(), id), 404, "게시판을 찾을 수 없습니다");
+			assertThat(logs(admin.id())).containsExactly(made, gone);
+		}
+		finally {
+			f.sql("DELETE FROM menus WHERE title LIKE 'bd-del-%'");
+			f.sql("DELETE FROM boards WHERE slug = 'bd-del-in'");
+		}
+	}
+
+	@Test
+	void P2A_18_창_밖_삭제는_재인증_403_이고_게시판과_부여가_그대로() throws Exception {
+		try {
+			Login admin = login("admin");
+			UUID id = created(create(admin.http(), board("bd-del-out", "public")));
+			String before = row(id);
+			f.reauthAt(admin.http(), null);
+			HttpResponse<String> r = delete(admin.http(), id);
+			assertThat(r.statusCode()).isEqualTo(403);
+			assertThat(json.readTree(r.body()).get("type").asString()).isEqualTo(REAUTH);
+			assertThat(json.readTree(r.body()).get("detail").asString()).isEqualTo("비밀번호를 다시 입력하세요");
+			assertThat(row(id)).isEqualTo(before);
+			assertThat(rows(id)).hasSize(6);
+			assertThat(logs(admin.id())).containsExactly("board.create|board|" + id + "|bd-del-out");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE slug = 'bd-del-out'");
+		}
+	}
+
+	/** board.manage 가 없으면 있는 게시판과 없는 게시판이 같은 403 이다 — 존재를 알리지 않는다(스펙 1.10 예외 ①). */
+	@Test
+	void board_manage_가_없으면_수정과_삭제는_있는_게시판이든_없는_게시판이든_403_이고_그대로다() throws Exception {
+		UUID x = insert("bd-ed-up", "시험");
+		try {
+			String before = row(x);
+			TestHttp ed = login("editor").http();
+			for (Object id : List.of(x, UUID.randomUUID())) {
+				assertThat(update(ed, id, input("바꿈", "bd-ed-up2")).statusCode()).as("%s", id).isEqualTo(403);
+				assertThat(delete(ed, id).statusCode()).as("%s", id).isEqualTo(403);
+			}
+			assertThat(row(x)).isEqualTo(before);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE slug IN ('bd-ed-up', 'bd-ed-up2')");
+		}
+	}
+
+	/** Review Focus 4(서버), 2-A1 최종 검토 이월 넷째: 게시판을 지운 뒤 열어 둔 A-404 의 낡은 줄 빼기는 404, 낡은 고르기 부여는 422. */
+	@Test
+	void 게시판을_지운_뒤_열어_둔_A_404_의_낡은_줄_빼기는_404_낡은_고르기_부여는_422() throws Exception {
+		UUID x = insert("bd-stale", "시험");
+		try {
+			TestHttp admin = login("admin").http();
+			UUID r = UUID.fromString(strings("SELECT id::text FROM roles WHERE key = ?", testRole()).getFirst());
+			String grant = "{\"permission\": \"post.read\", \"board_id\": \"" + x + "\"}";
+			assertThat(admin.post("/api/admin/roles/" + r + "/permissions", grant).statusCode()).isEqualTo(204);
+			assertThat(strings("SELECT count(*) FROM role_permissions WHERE role_id = ?", r)).containsExactly("1");
+			assertThat(delete(admin, x).statusCode()).isEqualTo(204);
+			assertThat(strings("SELECT count(*) FROM role_permissions WHERE role_id = ?", r)).containsExactly("0");
+			refused(admin.post("/api/admin/roles/" + r + "/permissions/revoke", grant), 404, "그런 부여가 없습니다");
+			fieldError(admin.post("/api/admin/roles/" + r + "/permissions", grant), "board_id", "없는 게시판입니다");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", x);
+		}
+	}
 }

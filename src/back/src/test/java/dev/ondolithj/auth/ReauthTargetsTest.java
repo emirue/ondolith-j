@@ -39,7 +39,7 @@ class ReauthTargetsTest {
 	static final Set<String> TARGETS = Set.of("POST /api/admin/users/{id}/deactivate", "POST /api/admin/users/{id}/activate",
 			"POST /api/admin/roles/{id}/permissions", "POST /api/admin/roles/{id}/permissions/revoke",
 			"POST /api/admin/users/{id}/roles", "POST /api/admin/users/{id}/roles/revoke", "POST /api/admin/themes",
-			"POST /api/admin/mail", "POST /api/admin/users/{id}/reset-password");
+			"POST /api/admin/mail", "POST /api/admin/users/{id}/reset-password", "POST /api/admin/boards/{id}/delete");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -50,13 +50,16 @@ class ReauthTargetsTest {
 			"POST /api/admin/pages/{id}/unpublish", "POST /api/admin/pages/{id}", "POST /api/admin/pages/{id}/delete",
 			"POST /api/admin/pages/media", "POST /api/admin/menus", "POST /api/admin/menus/{id}", "POST /api/admin/menus/{id}/delete",
 			"POST /api/admin/themes/active", "POST /api/admin/themes/{key}/delete",
-			"POST /api/admin/users/{id}/display-name", "POST /api/admin/mail/test", "POST /api/admin/boards");
+			"POST /api/admin/users/{id}/display-name", "POST /api/admin/mail/test", "POST /api/admin/boards",
+			"POST /api/admin/boards/{id}");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
-	 * menu·doomedMenu 는 @BeforeAll 이 만든 메뉴(doomedMenu 는 삭제만 쓴다).
+	 * menu·doomedMenu 는 @BeforeAll 이 만든 메뉴(doomedMenu 는 삭제만 쓴다). board·doomedBoard 는 @BeforeAll 이 만든 게시판(doomedBoard 는
+	 * 삭제만 쓴다).
 	 */
-	record Ids(UUID user, UUID role, UUID operator, UUID page, UUID doomed, UUID menu, UUID doomedMenu) {
+	record Ids(UUID user, UUID role, UUID operator, UUID page, UUID doomed, UUID menu, UUID doomedMenu, UUID board,
+			UUID doomedBoard) {
 	}
 
 	record Call(String path, String body) {
@@ -75,6 +78,7 @@ class ReauthTargetsTest {
 				+ "('rt-doomed', '시험', '<p>a</p>')");
 		f.sql("INSERT INTO menus (title, url) VALUES ('rt-menu', '/rt'), ('rt-doomed-menu', '/rt')");
 		f.sql("INSERT INTO themes (key, definition) VALUES ('rt-doomed', '{\"format\": 1}'::jsonb)");
+		f.sql("INSERT INTO boards (slug, name) VALUES ('rt-board', '시험'), ('rt-doomed-board', '시험')");
 		// 시험 발송은 닫힌 포트로 가 곧바로 refused 200 이다(1-E 스펙 13.3)
 		int closed;
 		try (ServerSocket s = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
@@ -164,6 +168,10 @@ class ReauthTargetsTest {
 			// 게시판 만들기는 대상 아님(Phase 2 스펙 1.9). 슬러그는 매번 새로
 			case "POST /api/admin/boards" -> new Call("/api/admin/boards", "{\"name\":\"시험\",\"slug\":\"rt-b"
 					+ SEQ.incrementAndGet() + "\",\"skin\":\"default\",\"per_page\":20,\"preset\":\"private\"}");
+			// 게시판 수정은 대상 아님, 같은 값으로 고친다. 삭제는 대상이다(Phase 2 스펙 1.9, 원문 15 5.3-1)
+			case "POST /api/admin/boards/{id}" -> new Call("/api/admin/boards/" + ids.board(),
+					"{\"name\":\"시험\",\"slug\":\"rt-board\",\"skin\":\"default\",\"per_page\":20}");
+			case "POST /api/admin/boards/{id}/delete" -> new Call("/api/admin/boards/" + ids.doomedBoard() + "/delete", "");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
@@ -207,11 +215,13 @@ class ReauthTargetsTest {
 				PreparedStatement s = c.prepareStatement(
 						"SELECT (SELECT id FROM roles WHERE key = 'editor'), (SELECT id FROM roles WHERE key = 'operator'), "
 								+ "(SELECT id FROM pages WHERE slug = 'rt-page'), (SELECT id FROM pages WHERE slug = 'rt-doomed'), "
-								+ "(SELECT id FROM menus WHERE title = 'rt-menu'), (SELECT id FROM menus WHERE title = 'rt-doomed-menu')");
+								+ "(SELECT id FROM menus WHERE title = 'rt-menu'), (SELECT id FROM menus WHERE title = 'rt-doomed-menu'), "
+								+ "(SELECT id FROM boards WHERE slug = 'rt-board'), (SELECT id FROM boards WHERE slug = 'rt-doomed-board')");
 				ResultSet r = s.executeQuery()) {
 			r.next();
 			return new Ids(user, r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getObject(3, UUID.class),
-					r.getObject(4, UUID.class), r.getObject(5, UUID.class), r.getObject(6, UUID.class));
+					r.getObject(4, UUID.class), r.getObject(5, UUID.class), r.getObject(6, UUID.class), r.getObject(7, UUID.class),
+					r.getObject(8, UUID.class));
 		}
 	}
 
