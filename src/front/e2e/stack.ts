@@ -1,4 +1,4 @@
-import { expect as baseExpect, test as base, type BrowserContext, type Page } from "@playwright/test";
+import { expect as baseExpect, test as base, type BrowserContext, type CDPSession, type Page } from "@playwright/test";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync } from "node:fs";
 import { createConnection } from "node:net";
@@ -192,3 +192,25 @@ export async function activateTheme(page: Page, key: string, status = 204) {
   const res = await page.request.post("/api/admin/themes/active", { headers: { "X-XSRF-TOKEN": token! }, data: { key } });
   baseExpect(res.status(), `테마 ${key} 켜기`).toBe(status);
 }
+
+// 아래 넷은 editor.spec·boards.spec 이 함께 쓴다. spec 이 다른 spec 을 import 하면 Playwright 가 그 시험을 다시 등록하므로 여기 둔다(2-B 해석 27)
+
+/** 한 글자를 낱자 단계마다 조합하고, 끝 단계 글자로 확정한다(한글 IME 흉내, 1-C2 스펙 2절). */
+export async function compose(cdp: CDPSession, steps: string[]) {
+  for (const text of steps) await cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+  await cdp.send("Input.insertText", { text: steps.at(-1)! });
+}
+
+/** 문맥이 내려받은 .js 응답 본문을 모은다. 끝에 부르면 모인 본문을 돌려준다. */
+export function scripts(ctx: BrowserContext) {
+  const bodies: Promise<string>[] = [];
+  ctx.on("response", (r) => {
+    if (new URL(r.url()).pathname.endsWith(".js")) bodies.push(r.text());
+  });
+  return () => Promise.all(bodies);
+}
+
+// 편집기 표지(1-C2 스펙 8절): prosemirror-view 가 편집 DOM 에 다는 클래스 이름, Tiptap 의 오류·경고 문구
+export const hasEditor = (js: string) => js.includes("ProseMirror") || /tiptap/i.test(js);
+// 사진 올리기 표지(1-C3 스펙 10절): openapi-fetch 경로 문자열. 올리기 코드는 RichEditor.tsx 안에만 있다
+export const hasUpload = (js: string) => js.includes("/api/admin/pages/media");

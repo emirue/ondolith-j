@@ -1,7 +1,7 @@
-import type { BrowserContext, CDPSession, Locator, Page } from "@playwright/test";
+import type { CDPSession, Locator, Page } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import { ALLOWED_TAGS, editorInvariant, vectors } from "../src/test-vectors";
-import { ADMIN_EMAIL, ADMIN_PASSWORD, expect, installSite, loginAdmin, offline, watch, type CspViolation } from "./stack";
+import { ADMIN_EMAIL, ADMIN_PASSWORD, compose, expect, hasEditor, hasUpload, installSite, loginAdmin, offline, scripts, watch, type CspViolation } from "./stack";
 import { setPasswordByLink, test, useMailbox } from "./mailbox";
 
 /**
@@ -13,12 +13,6 @@ type Comp = { start: number; update: number; end: number };
 
 const EDITOR_CAN = { "admin.access": true, "page.create": true };
 const U = "00000000-0000-4000-8000-000000000001";
-
-/** 한 글자를 낱자 단계마다 조합하고, 끝 단계 글자로 확정한다. */
-async function compose(cdp: CDPSession, steps: string[]) {
-  for (const text of steps) await cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
-  await cdp.send("Input.insertText", { text: steps.at(-1)! });
-}
 
 /** 「한글 입력」 — 조합 확정 4번(공백은 조합 없이). */
 async function typeHangul(cdp: CDPSession) {
@@ -319,20 +313,6 @@ test("linkHref 와 LinkCheck 가 갈리는 꼴은 Chromium 에서도 같다", as
   }, "https://a.1/");
   expect(throws).toBe(true);
 });
-
-/** 문맥이 내려받은 .js 응답 본문을 모은다. 끝에 부르면 모인 본문을 돌려준다. */
-function scripts(ctx: BrowserContext) {
-  const bodies: Promise<string>[] = [];
-  ctx.on("response", (r) => {
-    if (new URL(r.url()).pathname.endsWith(".js")) bodies.push(r.text());
-  });
-  return () => Promise.all(bodies);
-}
-
-// 편집기 표지(스펙 8절): prosemirror-view 가 편집 DOM 에 다는 클래스 이름, Tiptap 의 오류·경고 문구
-const hasEditor = (js: string) => js.includes("ProseMirror") || /tiptap/i.test(js);
-// 사진 올리기 표지(1-C3 스펙 10절): openapi-fetch 경로 문자열. 올리기 코드는 RichEditor.tsx 안에만 있다
-const hasUpload = (js: string) => js.includes("/api/admin/pages/media");
 
 test("공개 화면 JS 에는 편집기 표지가 없고 관리 편집 화면에는 있다", async ({ page, browser }) => {
   const publicJs = scripts(page.context());
