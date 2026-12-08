@@ -5,8 +5,12 @@ import dev.ondolithj.auth.BoardAccess;
 import dev.ondolithj.auth.BoardScope;
 import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.PublicApi;
+import dev.ondolithj.auth.SignedIn;
+import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.RichText;
+import dev.ondolithj.shared.SiteName;
+import dev.ondolithj.shared.Unverified;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -14,22 +18,29 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.jsoup.Jsoup;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 공개 글 목록·보기(Phase 2 스펙 3.3·3.4). 모든 질의가 ACTOR + READABLE(슬러그의 읽을 수 있는 게시판 bd)로 시작하고 글을 bd 와 잇는다 — 게시판
- * 읽기·주소 묶음·공개 모드(postVisible)가 같은 WHERE 다. 읽은 뒤 Java 에서 거르지 않는다(건수로 존재가 샌다). 없음·못 읽음·다른 게시판의 슬러그는
- * 같은 404 이고 403 은 없다.
+ * 공개 글 목록·보기·작성·수정·삭제(Phase 2 스펙 3.3·3.4). 글을 찾는 질의는 모두 ACTOR + READABLE(슬러그의 읽을 수 있는 게시판 bd)로 시작하고
+ * 글을 bd 와 잇는다 — 게시판 읽기·주소 묶음·공개 모드(postVisible)·소유가 같은 WHERE 다. 읽은 뒤 Java 에서 거르지 않는다(건수로 존재가 샌다).
+ * 없음·못 읽음·다른 게시판의 슬러그는 같은 404 이고, 403 은 작성의 관문뿐이다. 자기 글의 쓰기는 작업 로그를 남기지 않는다(스펙 1.8) — 문장 하나씩이다.
  */
 @RestController
 class PostsController {
@@ -54,6 +65,25 @@ class PostsController {
 			+ "WHERE p.id = ? AND " + BoardAccess.postVisible("p");
 
 	private static final Pattern DIGITS = Pattern.compile("[0-9]+");
+
+	/** 평문 body 의 상한(posts.body CHECK). Java 길이는 PostgreSQL 글자 수보다 작지 않아 CHECK 에 먼저 닿지 않는다. */
+	static final int BODY_MAX = 50_000;
+
+	// 작성: 슬러그 질의 하나가 게시판 읽기 ∧ 쓰기를 보고 id·allow_secret 을 돌려준다(스펙 3.4). 0행이면 없는 게시판과 같은 404
+	private static final String WRITABLE = BoardAccess.ACTOR + " SELECT b.id, b.allow_secret FROM boards b CROSS JOIN actor a "
+			+ "WHERE b.slug = ? AND " + BoardAccess.canOn(Permission.POST_READ, "b.id") + " AND "
+			+ BoardAccess.canOn(Permission.POST_WRITE, "b.id");
+
+	// 수정·삭제가 찾는 글: 주소의 게시판(bd)에서 읽을 수 있는 자기 발행 글(스펙 3.4, 1.7 소유는 SQL 술어). 세 문장이 이 꼬리 하나를 쓴다
+	private static final String MINE = "p.board_id = bd.id AND p.id = ? AND p.author_id = a.uid AND " + BoardAccess.postVisible("p");
+
+	// 비밀로 둘 수 있는가: 게시판이 받거나 이미 비밀인 글(해석 11 — 비밀글 허용을 끈 뒤 손대지 않은 저장이 422 이거나 비밀이 풀리지 않게)
+	private static final String FIND_MINE = HEAD + " SELECT bd.allow_secret OR p.is_secret FROM posts p, bd, actor a WHERE " + MINE;
+
+	private static final String UPDATE = HEAD
+			+ " UPDATE posts p SET title = ?, body = ?, body_html = ?, is_secret = ?, updated_at = now() FROM bd, actor a WHERE " + MINE;
+
+	private static final String DELETE = HEAD + " DELETE FROM posts p USING bd, actor a WHERE " + MINE;
 
 	/** 정렬 허용 목록. ORDER BY 조각은 이 상수에서만 온다 — 요청 문자열을 SQL 에 넣지 않는다. 고정 글이 맨 앞이다. */
 	enum Sort {
@@ -112,6 +142,20 @@ class PostsController {
 			Instant updatedAt, int viewCount, boolean pinned, boolean secret, PostCan can) {
 	}
 
+	/** 작성·수정 본문 — 받을 칸만(스펙 1.7). board_id·author_id·status·is_pinned·view_count 는 보내도 읽지 않는다. secret 의 null 은 거짓이다. */
+	record PostInput(String title, String bodyHtml, Boolean secret) {
+	}
+
+	record PostCreated(UUID id) {
+	}
+
+	private record Writable(UUID id, boolean allowSecret) {
+	}
+
+	/** 칸 검사를 거친 저장값. body 는 정화한 HTML 의 jsoup 평문이다(BQ6). */
+	private record Saved(String title, String body, String html, boolean secret) {
+	}
+
 	private final JdbcClient jdbc;
 
 	PostsController(JdbcClient jdbc) {
@@ -120,6 +164,32 @@ class PostsController {
 
 	private static Instant instant(ResultSet rs, String column) throws SQLException {
 		return rs.getObject(column, OffsetDateTime.class).toInstant();
+	}
+
+	/** 칸 검사를 한 번에 모은다(해석 14). secretOk 가 거짓이면 secret 참은 422 다 — 작성은 allow_secret, 수정은 그것 ∨ 이미 비밀. */
+	private static Saved checked(PostInput in, boolean secretOk) {
+		Map<String, String> errors = new HashMap<>();
+		SiteName.error(in.title(), 200).ifPresent(m -> errors.put("title", m));
+		String html = null;
+		String body = null;
+		switch (RichText.forSave(in.bodyHtml())) {
+			case RichText.Bad bad -> errors.put("body_html", bad.message());
+			case RichText.Ok ok -> {
+				html = ok.html();
+				body = Jsoup.parseBodyFragment(html).body().text();
+				if (body.length() > BODY_MAX) {
+					errors.put("body_html", "50,000자 이하");
+				}
+			}
+		}
+		boolean secret = Boolean.TRUE.equals(in.secret());
+		if (secret && !secretOk) {
+			errors.put("secret", "비밀글을 받지 않는 게시판입니다");
+		}
+		if (!errors.isEmpty()) {
+			throw new FieldErrors(errors);
+		}
+		return new Saved(SiteName.strip(in.title()), body, html, secret);
 	}
 
 	@PublicApi
@@ -162,5 +232,81 @@ class PostsController {
 					new PostCan(rs.getBoolean("can_edit"))))
 			.optional()
 			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
+	}
+
+	@SignedIn
+	@BoardScope({ Permission.POST_READ, Permission.POST_WRITE })
+	@PostMapping("/api/boards/{slug}/posts")
+	@ApiResponse(responseCode = "201", description = "씀. 본문은 정화해 저장하고 평문을 함께 둔다")
+	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·칸의 형이 다름", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "이메일 인증 전 계정(인증 필수 켬)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "없는 게시판·읽거나 쓸 수 없는 게시판·형식이 틀린 슬러그(모두 같은 몸, 관문·입력 검사보다 앞)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.title·errors.body_html·errors.secret", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<PostCreated> create(@PathVariable String slug, @RequestBody PostInput in,
+			@AuthenticationPrincipal Actor actor) {
+		// 판정 순서(스펙 1.10): 존재 404 → 관문 403 → 입력 422
+		if (BoardController.badSlug(slug)) {
+			throw new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND);
+		}
+		Writable board = jdbc.sql(WRITABLE).params(BoardAccess.binds(actor, slug))
+			.query((rs, n) -> new Writable(rs.getObject("id", UUID.class), rs.getBoolean("allow_secret")))
+			.optional()
+			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND));
+		if (Unverified.blocks(jdbc, actor.id())) {
+			throw new Refused(HttpStatus.FORBIDDEN, Unverified.MESSAGE);
+		}
+		Saved s = checked(in, board.allowSecret());
+		try {
+			UUID id = jdbc.sql("INSERT INTO posts (board_id, author_id, title, body, body_html, is_secret) VALUES (?, ?, ?, ?, ?, ?) "
+					+ "RETURNING id").params(board.id(), actor.id(), s.title(), s.body(), s.html(), s.secret()).query(UUID.class).single();
+			return ResponseEntity.status(HttpStatus.CREATED).body(new PostCreated(id));
+		}
+		catch (DataIntegrityViolationException e) {
+			// 존재 확인 뒤 게시판이 지워졌다(FK 위반, 해석 13) — 없는 게시판의 404. 다른 무결성 오류는 500 그대로
+			if (e.getMostSpecificCause() instanceof SQLException x && "23503".equals(x.getSQLState())) {
+				throw new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND);
+			}
+			throw e;
+		}
+	}
+
+	@SignedIn
+	@BoardScope({ Permission.POST_READ, Permission.POST_READ_SECRET })
+	@PostMapping("/api/boards/{slug}/posts/{id}")
+	@ApiResponse(responseCode = "204", description = "고침. updated_at 이 바뀐다", content = @Content)
+	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·칸의 형이 다름", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "남의 글·없는 글·숨긴 글·다른 게시판의 슬러그·읽을 수 없는 게시판·UUID 가 아닌 경로(모두 같은 몸, 입력 검사보다 앞)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.title·errors.body_html·errors.secret(비밀글을 받지 않는 게시판에서 비밀이 아닌 글을 비밀로)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<Void> update(@PathVariable String slug, @PathVariable UUID id, @RequestBody PostInput in,
+			@AuthenticationPrincipal Actor actor) {
+		// 존재 404 → 입력 422. 관문은 부르지 않는다(BQ26 — 작성만)
+		if (BoardController.badSlug(slug)) {
+			throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
+		}
+		boolean secretOk = jdbc.sql(FIND_MINE).params(BoardAccess.binds(actor, slug, id)).query(Boolean.class).optional()
+			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
+		Saved s = checked(in, secretOk);
+		// 0행이면 읽은 뒤 그사이 지워지거나 숨겨졌다 — 같은 404
+		if (jdbc.sql(UPDATE).params(BoardAccess.binds(actor, slug, s.title(), s.body(), s.html(), s.secret(), id)).update() == 0) {
+			throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
+		}
+		return ResponseEntity.noContent().build();
+	}
+
+	@SignedIn
+	@BoardScope({ Permission.POST_READ, Permission.POST_READ_SECRET })
+	@PostMapping("/api/boards/{slug}/posts/{id}/delete")
+	@ApiResponse(responseCode = "204", description = "지움", content = @Content)
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "남의 글·없는 글·숨긴 글·다른 게시판의 슬러그·읽을 수 없는 게시판·UUID 가 아닌 경로(모두 같은 몸)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<Void> delete(@PathVariable String slug, @PathVariable UUID id, @AuthenticationPrincipal Actor actor) {
+		if (BoardController.badSlug(slug) || jdbc.sql(DELETE).params(BoardAccess.binds(actor, slug, id)).update() == 0) {
+			throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
+		}
+		return ResponseEntity.noContent().build();
 	}
 }

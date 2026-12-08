@@ -6,6 +6,7 @@ import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.auth.BoardAccess;
 import dev.ondolithj.auth.Permission;
+import java.io.InputStream;
 import java.net.URLEncoder;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -543,6 +544,413 @@ class PostsApiTest {
 						+ " FROM boards b CROSS JOIN actor a WHERE b.slug = ?")
 				.params(null, false, "ps-anon").query(Boolean.class).single();
 			assertThat(raw).isTrue();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	// ---- 쓰기(작성·수정·삭제) ----
+
+	static final String VERIFY = "auth.email_verification_required";
+
+	static final String GATE = "이메일을 확인한 뒤 쓸 수 있습니다";
+
+	static String input(String title, String bodyHtml, Boolean secret) {
+		Map<String, Object> m = new LinkedHashMap<>();
+		m.put("title", title);
+		m.put("body_html", bodyHtml);
+		m.put("secret", secret);
+		return json.writeValueAsString(m);
+	}
+
+	static String input(String title) {
+		return input(title, "<p>a</p>", false);
+	}
+
+	static HttpResponse<String> write(TestHttp http, String slug, String body) throws Exception {
+		return http.post("/api/boards/" + slug + "/posts", body);
+	}
+
+	static HttpResponse<String> edit(TestHttp http, String slug, Object id, String body) throws Exception {
+		return http.post("/api/boards/" + slug + "/posts/" + id, body);
+	}
+
+	static HttpResponse<String> remove(TestHttp http, String slug, Object id) throws Exception {
+		return http.post("/api/boards/" + slug + "/posts/" + id + "/delete", "");
+	}
+
+	/** 201 몸은 id 하나뿐이다(이메일 등 다른 칸이 없다 — P2B-9). */
+	static UUID created(HttpResponse<String> r) {
+		assertThat(r.statusCode()).as("%s %s", r.uri(), r.body()).isEqualTo(201);
+		JsonNode body = json.readTree(r.body());
+		assertThat(names(body)).containsExactly("id");
+		return UUID.fromString(body.get("id").asString());
+	}
+
+	static void noContent(HttpResponse<String> r) {
+		assertThat(r.statusCode()).as("%s %s", r.uri(), r.body()).isEqualTo(204);
+	}
+
+	static void refused(HttpResponse<String> r, int status, String detail) {
+		assertThat(r.statusCode()).as("%s %s", r.uri(), r.body()).isEqualTo(status);
+		assertThat(json.readTree(r.body()).get("detail").asString()).isEqualTo(detail);
+	}
+
+	static void fieldError(HttpResponse<String> r, String field, String message) {
+		assertThat(r.statusCode()).as("%s %s", r.uri(), r.body()).isEqualTo(422);
+		assertThat(json.readTree(r.body()).at("/errors/" + field).asString()).as("%s", r.body()).isEqualTo(message);
+	}
+
+	/** 첫 행의 첫 칸(행이 없으면 null). */
+	static Object one(String sql, Object... params) throws SQLException {
+		try (Connection c = f.db(); PreparedStatement s = c.prepareStatement(sql)) {
+			for (int i = 0; i < params.length; i++) {
+				s.setObject(i + 1, params[i]);
+			}
+			try (ResultSet r = s.executeQuery()) {
+				return r.next() ? r.getObject(1) : null;
+			}
+		}
+	}
+
+	/** 글 행(view_count 뺌 — 조회수는 배경에서 쓰인다). 없으면 null. */
+	static Object row(UUID id) throws SQLException {
+		return one("SELECT row(board_id, author_id, title, body, body_html, status, is_pinned, is_secret, created_at, updated_at)::text "
+				+ "FROM posts WHERE id = ?", id);
+	}
+
+	static long postCount(UUID board) throws SQLException {
+		return (Long) one("SELECT count(*) FROM posts WHERE board_id = ?", board);
+	}
+
+	/** 그 계정이 남긴 작업 로그 행 수(로그인 행은 뺀다). */
+	static long logs(UUID actor) throws SQLException {
+		return (Long) one("SELECT count(*) FROM operation_logs WHERE actor_user_id = ? AND action <> 'auth.login'", actor);
+	}
+
+	/** 해석 10: 인증 필수 켬(설정 행 없음이 기본값)에서 이미 로그인한 계정을 미인증으로 바꾼다 — 정상 흐름으로는 닿지 않는 겹이다. */
+	static void unverify(UUID user) throws SQLException {
+		f.sql("DELETE FROM settings WHERE key = ?", VERIFY);
+		f.sql("UPDATE users SET email_verified_at = NULL WHERE id = ?", user);
+	}
+
+	static void reverify(UUID user) throws SQLException {
+		f.sql("DELETE FROM settings WHERE key = ?", VERIFY);
+		f.sql("UPDATE users SET email_verified_at = now() WHERE id = ?", user);
+	}
+
+	@Test
+	void P2B_6_인증_필수_켬_미인증_계정의_작성은_403_끄면_201_인증한_계정은_켬에도_201() throws Exception {
+		UUID b = board("ps-w6", PUBLIC);
+		Login w = login();
+		try {
+			unverify(w.id());
+			refused(write(w.http(), "ps-w6", input("시험 글")), 403, GATE);
+			assertThat(postCount(b)).isZero();
+			f.sql("INSERT INTO settings (key, value) VALUES (?, 'false')", VERIFY);
+			created(write(w.http(), "ps-w6", input("시험 글")));
+			f.sql("DELETE FROM settings WHERE key = ?", VERIFY);
+			created(write(login().http(), "ps-w6", input("시험 글")));
+			assertThat(postCount(b)).isEqualTo(2);
+		}
+		finally {
+			reverify(w.id());
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** 스펙 1.10: 존재(404) → 관문(403) → 입력(422). 404 가 관문보다 앞이라 미인증 계정에게도 못 쓰는 게시판의 존재가 갈리지 않는다. */
+	@Test
+	void 판정_순서는_404_관문_422이고_못_쓰는_게시판은_미인증_계정에게도_틀린_본문에도_404() throws Exception {
+		UUID pub = board("ps-order", PUBLIC);
+		UUID closed = board("ps-order-x", List.of());
+		Login w = login();
+		try {
+			unverify(w.id());
+			String bad = input("", "<p> </p>", true);
+			ObjectNode missing = noBoard(write(w.http(), "ps-order-nope", bad));
+			assertThat(noBoard(write(w.http(), "ps-order-x", bad))).isEqualTo(missing);
+			assertThat(noBoard(write(w.http(), "PS-ORDER", bad))).isEqualTo(missing);
+			refused(write(w.http(), "ps-order", bad), 403, GATE);
+			reverify(w.id());
+			fieldError(write(w.http(), "ps-order", bad), "title", "필수입니다");
+			assertThat(postCount(pub) + postCount(closed)).isZero();
+		}
+		finally {
+			reverify(w.id());
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", pub, closed);
+		}
+	}
+
+	@Test
+	void 읽기만_되는_게시판의_작성은_404() throws Exception {
+		UUID b = board("ps-ro", List.of("member post.read"));
+		try {
+			Login m = login();
+			// 대조: 읽을 수는 있다 — 404 는 쓰기 판정 때문이다
+			ok(list(m.http(), "ps-ro", ""));
+			ObjectNode missing = noBoard(write(m.http(), "ps-ro-nope", input("시험 글")));
+			assertThat(noBoard(write(m.http(), "ps-ro", input("시험 글")))).isEqualTo(missing);
+			assertThat(postCount(b)).isZero();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	@Test
+	void P2B_8_저장된_본문은_forSave_를_지난_것이고_평문은_text_이며_넘치는_값은_422() throws Exception {
+		UUID b = board("ps-p8", PUBLIC);
+		try {
+			Login w = login();
+			UUID id = created(write(w.http(), "ps-p8",
+					input("  제목  ", "<p onclick=\"x\">가 <strong>나</strong></p><script>alert(1)</script><p>다</p>", false)));
+			assertThat(one("SELECT body_html FROM posts WHERE id = ?", id)).isEqualTo("<p>가 <strong>나</strong></p><p>다</p>");
+			assertThat(one("SELECT body FROM posts WHERE id = ?", id)).isEqualTo("가 나 다");
+			assertThat(one("SELECT title FROM posts WHERE id = ?", id)).isEqualTo("제목");
+			// 평문 상한은 정화한 HTML 의 글자이지 태그가 아니다 — 꼭 50,000 은 받는다
+			created(write(w.http(), "ps-p8", input("경계", "<p>" + "가".repeat(50_000) + "</p>", false)));
+			assertThat(postCount(b)).isEqualTo(2);
+			fieldError(write(w.http(), "ps-p8", input("넘침", "<p>" + "가".repeat(50_001) + "</p>", false)), "body_html",
+					"50,000자 이하");
+			fieldError(write(w.http(), "ps-p8", input("빈 본문", "<p> </p>", false)), "body_html", "본문을 입력하세요");
+			fieldError(write(w.http(), "ps-p8", input("가".repeat(201))), "title", "200자 이하");
+			fieldError(write(w.http(), "ps-p8", input("a\u0007")), "title", "쓸 수 없는 문자가 있습니다");
+			fieldError(edit(w.http(), "ps-p8", id, input("넘침", "<p>" + "가".repeat(50_001) + "</p>", false)), "body_html",
+					"50,000자 이하");
+			assertThat(postCount(b)).isEqualTo(2);
+			assertThat(one("SELECT body FROM posts WHERE id = ?", id)).isEqualTo("가 나 다");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	record Vector(String id, String input, String server) {
+	}
+
+	/** BQ6: 글은 페이지와 같은 정화·같은 짝 시험 고정 파일이다. 저장값과 보기 응답이 바이트까지 server 와 같다. */
+	@Test
+	void 벡터_입력을_저장하면_저장값과_보기_응답이_server_와_같다() throws Exception {
+		List<Vector> vectors;
+		try (InputStream in = PostsApiTest.class.getResourceAsStream("/richtext/vectors.json")) {
+			vectors = List.of(json.readValue(in, Vector[].class));
+		}
+		assertThat(vectors).hasSizeGreaterThan(80);
+		UUID b = board("ps-vec", PUBLIC);
+		try {
+			Login w = login();
+			List<String> failed = new ArrayList<>();
+			for (Vector v : vectors) {
+				// 본문이 비지 않게 앞에 붙인다(PagesApiTest 와 같다)
+				UUID id = created(write(w.http(), "ps-vec", input("벡터", "<p>z</p>" + v.input(), false)));
+				String want = "<p>z</p>" + v.server();
+				String shown = ok(view(f.http(), "ps-vec", id)).get("body_html").asString();
+				if (!want.equals(one("SELECT body_html FROM posts WHERE id = ?", id)) || !want.equals(shown)) {
+					failed.add(v.id() + ": " + one("SELECT body_html FROM posts WHERE id = ?", id));
+				}
+			}
+			assertThat(failed).isEmpty();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** 원문 19 P-205·P-206 「받지 않는 필드」: 요청 레코드에 없는 칸은 보내도 읽지 않는다. */
+	@Test
+	void P2B_3_작성과_수정_본문의_board_id_author_id_status_is_pinned_view_count_는_반영되지_않는다() throws Exception {
+		UUID b = board("ps-p3", PUBLIC);
+		UUID other = board("ps-p3-x", PUBLIC);
+		try {
+			Login w = login();
+			Login m = login();
+			Map<String, Object> m1 = new LinkedHashMap<>(Map.of("title", "시험 글", "body_html", "<p>a</p>", "secret", false,
+					"board_id", other.toString(), "author_id", m.id().toString(), "status", "hidden", "is_pinned", true,
+					"view_count", 99));
+			UUID id = created(write(w.http(), "ps-p3", json.writeValueAsString(m1)));
+			String want = "(" + b + "," + w.id() + ",published,f,0)";
+			String cols = "SELECT row(board_id, author_id, status, is_pinned, view_count)::text FROM posts WHERE id = ?";
+			assertThat(one(cols, id)).isEqualTo(want);
+			m1.put("title", "고친 글");
+			noContent(edit(w.http(), "ps-p3", id, json.writeValueAsString(m1)));
+			assertThat(one(cols, id)).isEqualTo(want);
+			assertThat(one("SELECT title FROM posts WHERE id = ?", id)).isEqualTo("고친 글");
+			assertThat(postCount(other)).isZero();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", b, other);
+		}
+	}
+
+	/**
+	 * 스펙 1.2 주소 묶음·1.7 소유: 수정·삭제는 주소의 게시판에서 읽을 수 있는 자기 발행 글만 찾는다. 그 밖은 모두 없는 글과 같은 404 이고
+	 * 행이 그대로다. 각 경우는 바른 주소·바른 요청자로는 지나는 글이라(끝의 대조) 404 가 그 조건 하나 때문이다.
+	 */
+	@Test
+	void P2B_4_남의_글_없는_글_다른_게시판_경로_옮긴_자기_글의_옛_슬러그_숨긴_자기_글_못_읽게_된_게시판의_자기_글의_수정_삭제는_같은_404이고_행이_그대로()
+			throws Exception {
+		UUID a = board("ps-4a", PUBLIC);
+		UUID b = board("ps-4b", PUBLIC);
+		UUID c = board("ps-4c", MEMBERS);
+		try {
+			Login w = login();
+			Login m = login();
+			Login admin = login("admin");
+			UUID others = post(a, m.id(), "남의 글");
+			UUID inA = post(a, w.id(), "다른 경로");
+			UUID moved = post(a, w.id(), "옮긴 글");
+			UUID hidden = post(a, w.id(), "숨긴 글", Map.of("status", "hidden"));
+			UUID unreadable = post(c, w.id(), "못 읽게 된 게시판의 글");
+			UUID adminOwn = post(a, admin.id(), "관리자 글");
+			// A-307 이동과 같은 결과, 그리고 S-3: 회원전용 게시판의 member post.read 를 거둔다
+			f.sql("UPDATE posts SET board_id = ? WHERE id = ?", b, moved);
+			f.sql("DELETE FROM role_permissions rp USING roles r, permissions p WHERE rp.role_id = r.id AND rp.permission_id = p.id "
+					+ "AND rp.board_id = ? AND r.key = 'member' AND p.key = 'post.read'", c);
+			record Case(String name, TestHttp http, String slug, UUID id) {
+			}
+			List<Case> cases = List.of(new Case("남의 글", w.http(), "ps-4a", others),
+					new Case("없는 글", w.http(), "ps-4a", UUID.randomUUID()),
+					new Case("다른 게시판 경로", w.http(), "ps-4b", inA), new Case("옛 슬러그", w.http(), "ps-4a", moved),
+					new Case("숨긴 자기 글", w.http(), "ps-4a", hidden),
+					new Case("못 읽게 된 게시판", w.http(), "ps-4c", unreadable),
+					new Case("superuser 다른 경로", admin.http(), "ps-4b", adminOwn));
+			List<UUID> ids = List.of(others, inA, moved, hidden, unreadable, adminOwn);
+			Map<UUID, Object> before = new LinkedHashMap<>();
+			for (UUID id : ids) {
+				before.put(id, row(id));
+			}
+			ObjectNode missing = noPost(view(w.http(), "ps-4a", UUID.randomUUID()));
+			String body = input("바꾼 제목");
+			for (Case k : cases) {
+				assertThat(noPost(edit(k.http(), k.slug(), k.id(), body))).as(k.name()).isEqualTo(missing);
+				// 존재가 입력보다 앞이다(1.10) — 틀린 본문도 같은 404
+				assertThat(noPost(edit(k.http(), k.slug(), k.id(), input("")))).as(k.name()).isEqualTo(missing);
+				assertThat(noPost(remove(k.http(), k.slug(), k.id()))).as(k.name()).isEqualTo(missing);
+			}
+			for (UUID id : ids) {
+				assertThat(row(id)).as("%s", id).isEqualTo(before.get(id));
+			}
+			// 대조: 바른 주소면 자기 글은 지난다
+			noContent(edit(w.http(), "ps-4a", inA, body));
+			noContent(edit(w.http(), "ps-4b", moved, body));
+			noContent(edit(admin.http(), "ps-4a", adminOwn, body));
+			noContent(remove(w.http(), "ps-4b", moved));
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?, ?)", a, b, c);
+		}
+	}
+
+	@Test
+	void 비밀글을_받지_않는_게시판에_secret_true_작성은_422() throws Exception {
+		UUID b = board("ps-s1", PUBLIC);
+		try {
+			Login w = login();
+			fieldError(write(w.http(), "ps-s1", input("비밀", "<p>a</p>", true)), "secret", "비밀글을 받지 않는 게시판입니다");
+			assertThat(postCount(b)).isZero();
+			// 받는 게시판이면 비밀로 쓰인다. null 은 거짓이다
+			f.sql("UPDATE boards SET allow_secret = true WHERE id = ?", b);
+			UUID sec = created(write(w.http(), "ps-s1", input("비밀", "<p>a</p>", true)));
+			UUID plain = created(write(w.http(), "ps-s1", input("공개", "<p>a</p>", null)));
+			assertThat(one("SELECT is_secret FROM posts WHERE id = ?", sec)).isEqualTo(true);
+			assertThat(one("SELECT is_secret FROM posts WHERE id = ?", plain)).isEqualTo(false);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** 해석 11(Ruling 후보): 비밀글 허용을 끈 뒤에도 이미 비밀인 글은 그대로 저장하면 비밀이다. 새로 비밀로 바꾸는 것만 422 다. */
+	@Test
+	void 비밀글을_받지_않게_된_게시판의_기존_비밀글은_secret_true_로_고쳐도_비밀이고_false_면_풀리며_비밀_아닌_글을_비밀로는_422()
+			throws Exception {
+		UUID b = board("ps-s2", PUBLIC);
+		try {
+			f.sql("UPDATE boards SET allow_secret = true WHERE id = ?", b);
+			Login w = login();
+			UUID sec = created(write(w.http(), "ps-s2", input("비밀", "<p>a</p>", true)));
+			UUID plain = created(write(w.http(), "ps-s2", input("공개", "<p>a</p>", false)));
+			f.sql("UPDATE boards SET allow_secret = false WHERE id = ?", b);
+			noContent(edit(w.http(), "ps-s2", sec, input("비밀", "<p>b</p>", true)));
+			assertThat(one("SELECT is_secret FROM posts WHERE id = ?", sec)).isEqualTo(true);
+			assertThat(one("SELECT body FROM posts WHERE id = ?", sec)).isEqualTo("b");
+			noContent(edit(w.http(), "ps-s2", sec, input("비밀", "<p>b</p>", false)));
+			assertThat(one("SELECT is_secret FROM posts WHERE id = ?", sec)).isEqualTo(false);
+			Object kept = row(plain);
+			fieldError(edit(w.http(), "ps-s2", plain, input("공개", "<p>c</p>", true)), "secret", "비밀글을 받지 않는 게시판입니다");
+			assertThat(row(plain)).isEqualTo(kept);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** 해석 13: 존재 확인 뒤 INSERT 전에 게시판이 지워지면 FK 위반(23503)이다 — 없는 게시판의 404 로 바꾼다. */
+	@Test
+	void 작성_중_게시판이_지워지면_500_이_아니라_404() throws Exception {
+		UUID b = board("ps-race", PUBLIC);
+		f.sql("CREATE FUNCTION ps_race() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN DELETE FROM boards WHERE id = NEW.board_id; "
+				+ "RETURN NEW; END $$");
+		f.sql("CREATE TRIGGER ps_race BEFORE INSERT ON posts FOR EACH ROW WHEN (NEW.board_id = '" + b + "') "
+				+ "EXECUTE FUNCTION ps_race()");
+		try {
+			Login w = login();
+			ObjectNode missing = noBoard(write(w.http(), "ps-race-nope", input("시험 글")));
+			assertThat(noBoard(write(w.http(), "ps-race", input("시험 글")))).isEqualTo(missing);
+			// 실패한 INSERT 와 함께 트리거의 DELETE 도 되돌려져 게시판은 남는다 — 404 는 존재 확인이 아니라 23503 처리에서 왔다
+			assertThat(one("SELECT count(*) FROM boards WHERE id = ?", b)).isEqualTo(1L);
+			assertThat(postCount(b)).isZero();
+		}
+		finally {
+			f.sql("DROP TRIGGER ps_race ON posts");
+			f.sql("DROP FUNCTION ps_race()");
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** 스펙 1.8: 자기 글의 수정·삭제는 작업 로그를 남기지 않는다. */
+	@Test
+	void 본인_수정은_204_updated_at_이_바뀌고_본인_삭제는_204_행이_없으며_둘_다_작업_로그가_없다() throws Exception {
+		UUID b = board("ps-own", PUBLIC);
+		try {
+			Login w = login();
+			long logs = logs(w.id());
+			UUID id = created(write(w.http(), "ps-own", input("처음", "<p>a</p>", false)));
+			// 같은 밀리초에 몰려도 갈리게 한 시간 전으로 돌려 둔다
+			f.sql("UPDATE posts SET updated_at = now() - interval '1 hour', created_at = now() - interval '1 hour' WHERE id = ?", id);
+			noContent(edit(w.http(), "ps-own", id, input("고침", "<p>b <em>c</em></p>", false)));
+			assertThat(one("SELECT row(title, body, body_html)::text FROM posts WHERE id = ?", id))
+				.isEqualTo("(고침,\"b c\",\"<p>b <em>c</em></p>\")");
+			assertThat(one("SELECT updated_at > now() - interval '1 minute' AND created_at < now() - interval '1 minute' "
+					+ "FROM posts WHERE id = ?", id)).isEqualTo(true);
+			noContent(remove(w.http(), "ps-own", id));
+			assertThat(row(id)).isNull();
+			// 지운 글은 다시 지우거나 고칠 수 없다
+			noPost(remove(w.http(), "ps-own", id));
+			noPost(edit(w.http(), "ps-own", id, input("다시")));
+			assertThat(logs(w.id())).isEqualTo(logs);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** Review Focus 5·S-25: 익명에게 post.write 를 준 게시판에서도 비회원 쓰기는 범위 밖이다 — 보안 표시(@SignedIn)가 먼저 401. */
+	@Test
+	void 익명의_작성_수정_삭제는_401() throws Exception {
+		UUID b = board("ps-anon-w", List.of("anonymous post.read", "anonymous post.write"));
+		try {
+			Login w = login();
+			UUID id = post(b, w.id(), "글");
+			Object before = row(id);
+			TestHttp anonymous = f.http();
+			assertThat(write(anonymous, "ps-anon-w", input("시험 글")).statusCode()).isEqualTo(401);
+			assertThat(edit(anonymous, "ps-anon-w", id, input("시험 글")).statusCode()).isEqualTo(401);
+			assertThat(remove(anonymous, "ps-anon-w", id).statusCode()).isEqualTo(401);
+			assertThat(postCount(b)).isEqualTo(1);
+			assertThat(row(id)).isEqualTo(before);
 		}
 		finally {
 			f.sql("DELETE FROM boards WHERE id = ?", b);

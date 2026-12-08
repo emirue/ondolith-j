@@ -54,8 +54,16 @@ class BoardReadMatrixTest {
 	static final Set<String> PATHS = Set.of("GET /api/boards/{slug}", "GET /api/menus", "GET /api/boards/{slug}/posts",
 			"GET /api/boards/{slug}/posts/{id}");
 
-	/** 「다른 슬러그」 열을 도는 경로 — 슬러그와 글 id 를 함께 받는다. 2-B 단건이 첫 칸이다. */
-	static final Set<String> OTHER_SLUG = Set.of("GET /api/boards/{slug}/posts/{id}");
+	/**
+	 * 표 밖 쓰기 경로 → 그 경로를 단언하는 시험 클래스(같은 패키지). 쓰기는 읽기 표의 요청자 열로 돌지 않고, 소유·관문·주소 묶음을 그 클래스가
+	 * 따로 단언한다(스펙 1.6 대조 시험 문장, 해석 21).
+	 */
+	static final Map<String, String> WRITE_PATHS = Map.of("POST /api/boards/{slug}/posts", "PostsApiTest",
+			"POST /api/boards/{slug}/posts/{id}", "PostsApiTest", "POST /api/boards/{slug}/posts/{id}/delete", "PostsApiTest");
+
+	/** 「다른 슬러그」 열을 도는 경로 — 슬러그와 글 id 를 함께 받는다. 단건은 이 클래스가, 수정·삭제는 PostsApiTest 「P2B_4_…」가 단언한다. */
+	static final Set<String> OTHER_SLUG = Set.of("GET /api/boards/{slug}/posts/{id}", "POST /api/boards/{slug}/posts/{id}",
+			"POST /api/boards/{slug}/posts/{id}/delete");
 
 	static final Map<Board, String> SLUG = new EnumMap<>(Map.of(Board.PUBLIC, "mx-public", Board.MEMBERS, "mx-members",
 			Board.PRIVATE, "mx-private", Board.NONE, "mx-none", Board.MISSING, "mx-nope", Board.Z, "mx-z"));
@@ -487,9 +495,12 @@ class BoardReadMatrixTest {
 		assertThat(wrong).isEmpty();
 	}
 
-	/** BQ12: 실행 중 컨텍스트의 @BoardScope 처리기 집합이 표의 경로 열과 같다. 슬러그와 다른 경로 변수를 함께 받으면 「다른 슬러그」 열에 있어야 한다. */
+	/**
+	 * BQ12: 실행 중 컨텍스트의 @BoardScope 처리기 집합이 표의 경로 열과 쓰기 목록을 합친 것과 같다. 쓰기 목록의 값은 같은 패키지에 있는 시험
+	 * 클래스다. 슬러그와 다른 경로 변수를 함께 받으면 「다른 슬러그」 열에 있어야 한다.
+	 */
 	@Test
-	void BoardScope_처리기_집합이_시험_표의_경로와_같다() {
+	void BoardScope_처리기_집합이_시험_표의_경로와_같다() throws Exception {
 		Set<String> scoped = new TreeSet<>();
 		f.ctx.getBeansOfType(RequestMappingHandlerMapping.class).values().forEach(m -> m.getHandlerMethods().forEach((info, h) -> {
 			if (AnnotatedElementUtils.hasAnnotation(h.getMethod(), BoardScope.class)) {
@@ -497,7 +508,12 @@ class BoardReadMatrixTest {
 					.forEach(rm -> info.getPatternValues().forEach(p -> scoped.add(rm.name() + " " + p)));
 			}
 		}));
-		assertThat(scoped).isEqualTo(PATHS);
+		Set<String> listed = new TreeSet<>(PATHS);
+		listed.addAll(WRITE_PATHS.keySet());
+		assertThat(scoped).isEqualTo(listed);
+		for (String test : WRITE_PATHS.values()) {
+			assertThat(Class.forName("dev.ondolithj.board." + test)).isNotNull();
+		}
 		assertThat(scoped.stream().filter(k -> k.contains("{slug}") && k.replace("{slug}", "").contains("{")).toList())
 			.containsExactlyInAnyOrderElementsOf(OTHER_SLUG);
 	}
