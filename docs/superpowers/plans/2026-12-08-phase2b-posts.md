@@ -67,7 +67,10 @@
   - 게시판을 지우면 글·범위 행은 CASCADE 로 간다.
   - 예외는 `BoardReadMatrixTest` 의 `@BeforeAll` 고정 데이터다.
 - **API 모양을 바꾸는 커밋은 그 커밋 안에서 맞춘다.** `OpenApiFileTest` 를 고쳐 돌린 뒤 `cd src/front && npm run gen:api` 로 `openapi.json`·`schema.d.ts` 를 다시 만든다.
-- **조회수는 배경에서 30초마다 쓰인다(Task 4 뒤).** 「행이 바뀌지 않는다」 단언은 `view_count` 를 빼고 본다. 조회수를 단언하는 시험은 `Views.flush()` 를 직접 부르고, 시험마다 새 글을 쓴다(제한기 키가 (IP, 글)이다).
+- **조회수는 배경에서 30초마다 쓰인다(Task 4 뒤).**
+  - 「행이 바뀌지 않는다」 단언은 `view_count` 를 빼고 본다.
+  - 조회수를 단언하는 HTTP 시험은 `Views.flush()` 를 직접 부른 **뒤의 값만** 본다(타이머가 먼저 돌았든 아니든 같다). 시험마다 새 글을 쓴다(제한기 키가 (IP, 글)이다).
+  - 질의 수 시험은 flush 문장(`view_count = view_count`)을 세지 않는다 — 목록 질의는 `%bd AS MATERIALIZED%` 로 센다.
 - 작업 파일(빌드 출력·grep 결과)은 저장소 밖 스크래치에 두고, 끝나면 지운다.
 - 커밋
   - 메시지는 `글 N: …`(한국어)다. 커밋 전에 `bash scripts/check-public.sh <바뀐 파일>` 이 exit 0 이어야 한다. push 하지 않는다.
@@ -123,6 +126,7 @@
    - 작성: 스펙 3.3 표는 `POST_WRITE` 만 적었다. 그러나 3.4 의 작성 질의는 게시판 읽기와 쓰기를 함께 본다 → `{POST_READ, POST_WRITE}`.
    - 수정·삭제: `READABLE` CTE 가 `POST_READ_SECRET` 칸도 계산하므로 표 그대로 `{POST_READ, POST_READ_SECRET}`.
    - 내부 표시라 사용자 확인 대상이 아니다.
+   - 되돌리는 비용: 표시 값 한 줄(작성의 `POST_READ` 빼기). 대조 시험은 그대로 지난다.
 3. **술어 조각의 모양**(스펙 1.2 「게시판 단위로 한 번 판정」, S-19)
    - `BoardAccess.READABLE` 은 머리 CTE 뒤에 붙는 `bd` CTE(MATERIALIZED)다.
      - 슬러그로 게시판 하나를 찾아 `canOn(POST_READ)` 로 거른다.
@@ -131,6 +135,7 @@
    - 글을 읽는 질의(목록 셋·보기·수정·삭제)는 모두 `ACTOR + READABLE` 로 시작하고 `posts p JOIN bd ON bd.id = p.board_id CROSS JOIN actor a` 를 쓴다.
      - 슬러그로 거른 `bd` 와 잇는 것 자체가 주소 묶음(스펙 1.2)이다. 다른 게시판의 슬러그·옮긴 글의 옛 슬러그는 행이 없다.
    - Java 에서 계산한 불리언을 바인드로 넘기지 않는다(스펙 1.2).
+   - 되돌리는 비용: 조각 둘을 `canOn` 직접 호출로 펼치면 질의 여섯이 바뀐다. 시험은 그대로다.
 4. **쪽·정렬은 문자열로 받는다**(S-9).
    - `Integer` 형 `@RequestParam` 은 `ApiErrors` 가 400 으로 낸다. 스펙은 「고쳐 받는다(200)」다.
    - `sort` 가 `latest`·`views`·`title` 이 아니면 `latest` 다.
@@ -139,6 +144,7 @@
      - ASCII 숫자 19자리 이상: `last_page`.
      - 그 밖(빈 값·`+2`·`-1`·`1.5`·`1e3`·전각 `２`): 1.
    - `last_page = max(1, ceil(total / per_page))`.
+   - 되돌리는 비용: `page` 함수 하나와 시험 벡터.
 5. **목록 질의 셋**(스펙 3.4)
    - ① `SELECT bd.per_page FROM bd` — 0행이면 404 「게시판을 찾을 수 없습니다」.
    - ② `count(*)`.
@@ -148,6 +154,7 @@
      - views: `p.view_count DESC, p.id DESC`
      - title: `p.title, p.id`
    - 목록은 본문을 싣지 않는다(원문 86 7.12).
+   - 되돌리는 비용: `Sort` 의 조각 셋. 질의 수를 줄이려면 ①·② 를 한 문장으로 합친다(P2B-1 의 3 이 2 로).
 6. **글쓴이 이름**은 `NULLIF(u.display_name, '')` 다. `author_id` 가 NULL 이면 LEFT JOIN 으로 NULL 이다.
    - 이메일은 어떤 질의도 읽지 않는다(BQ25, NFR-212).
    - 화면 문구는 「이름 없음」이다.
@@ -155,12 +162,15 @@
    - 목록·작성: 「게시판을 찾을 수 없습니다」(`BoardController.NOT_FOUND`).
    - 보기·수정·삭제: 「글을 찾을 수 없습니다」(`PostsController.NOT_FOUND`). 질의 하나가 게시판 읽기·주소 묶음·공개 모드를 함께 보므로, 못 읽는 게시판도 같은 몸이다.
    - UUID 가 아닌 `{id}` 는 기존 관례대로 「찾을 수 없습니다」다(스펙 1.7). 존재를 가르지 않는다.
+   - 되돌리는 비용: 문구 상수 하나(글 404 를 게시판 404 와 같은 문구로).
 8. **조회수 응답은 DB 값이다.** 모아 쓰기 전의 셈을 더하지 않는다 — 원문 P-203 「최대 30초 늦게 보인다」와 같다.
+   - 되돌리는 비용: 보기 응답에 메모리 셈을 더하는 한 줄.
 9. **`Views` 의 모양**
    - `MailQueue` 의 수명 꼴을 따른다: `DisposableBean`, 데몬 플랫폼 스레드 하나.
    - 셈은 `ConcurrentHashMap<UUID, Long>` 의 `merge`·`remove` 다. 키마다 더하기와 꺼내기가 원자적이라 꺼내는 사이의 셈을 잃지 않는다. 스펙의 `LongAdder`·`@PreDestroy` 와 뜻은 같다.
    - 제한기는 `Views` 가 스스로 만든다: `new RateLimiter(Clock.systemUTC(), Duration.ofHours(1), 20_000)`. 시험은 그 인스턴스가 `rateLimiter`·`hourlyLimiter` 빈과 다른지를 직접 본다. 프로세스 안에서 키 2만 개를 채우는 것보다 결정적이고, 같은 클래스의 다른 조회수 시험을 막지 않는다.
    - flush 의 DB 오류는 WARN 하나를 남기고 그 셈을 버린다(`ponytail:` — 조회수는 정확성 요구가 낮다. 잃는 몫이 문제가 되면 다시 넣는다).
+   - 되돌리는 비용: `Views` 한 파일 안.
 10. **관문(`Unverified.blocks`)은 정상 흐름으로는 닿지 않는 겹이다.**
     - 인증 필수가 켜져 있으면 미인증 계정은 로그인이 403 이다(`LoginController`·`EmailVerification.loginBlocked`).
     - 끔 → 켬 저장은 미인증 계정의 세션을 끊는다(`SettingsController.CUT_UNVERIFIED`).
@@ -184,9 +194,11 @@
     - 생성의 null 은 false 다.
     - 수정의 null 은 그대로다(`COALESCE(?::boolean, o.allow_secret)`, `SettingsController` N-21 과 같은 규칙). 그래서 기존 수정 본문(`BoardsApiTest`·`ReauthTargetsTest`)이 그대로 지난다.
     - `board.update` summary 의 칸 순서는 `name,slug,skin,per_page,allow_secret` 이다.
+    - 되돌리는 비용: `COALESCE` 한 줄(null 을 false 로 — 그러면 기존 수정 본문이 비밀글 허용을 끈다).
 13. **작성 중 게시판이 지워지는 경쟁은 404 다**(2-A2 해석 6 과 같은 처리).
     - INSERT 의 SQLState `23503` 만 404 「게시판을 찾을 수 없습니다」로 바꾼다. 다른 무결성 오류는 다시 던진다.
     - 시험은 `posts` 에 `BEFORE INSERT` 트리거를 달아 그 게시판을 지운다.
+    - 되돌리는 비용: catch 하나(500 으로).
 14. **칸 검사는 한 번에 모은다**(`BoardsController.errors` 와 같은 꼴, 판정 순서 1.10 의 422 칸 안).
     - `title`: `SiteName.error(raw, 200)`. 저장은 `SiteName.strip`.
     - `body_html`: `RichText.forSave`. 「본문을 입력하세요」(평문도 `img` 도 없음)는 이미 그 안에 있다.
@@ -194,8 +206,11 @@
       - 저장하는 `body` 가 그 평문이다(BQ6).
     - `secret`: 해석 11.
     - 요청 레코드는 `title, bodyHtml, secret` 뿐이다. `secret` 의 null 은 false 다.
+    - 되돌리는 비용: 평문 상한 문구 하나.
 15. **`can.edit` 은 작성자만 참이다**(`COALESCE(p.author_id = a.uid, false)`). superuser 도 거짓이다 — 남의 글은 A-307(2-F) 몫이다. 수정·삭제의 SQL 술어도 같은 조건이다.
+    - 되돌리는 비용: 술어 한 줄 — superuser 에게 열면 수정·삭제 WHERE 에도 같은 갈래를 더한다.
 16. **`post_count` 는 `grant_count` 와 같은 상관 부질의다**(`SELECT count(*) FROM posts p WHERE p.board_id = b.id`). 스펙 3.4 는 「`GROUP BY`」라 적었으나 문장 하나라는 뜻은 같고, 기존 질의 모양을 따른다. 상태·비밀을 거르지 않는다 — 삭제 대화상자의 「함께 지워질 글」은 숨긴 글·비밀글까지다.
+    - 되돌리는 비용: 부질의 한 줄.
 17. **A-305 삭제 대화상자 문구**: 「/board/<slug> 게시판을 지웁니다. 글 <N>개와 범위 부여 <M>행이 함께 지워집니다. 이 주소를 가리키는 메뉴 항목은 남지만 공개 메뉴에서는 빠집니다」.
     - 서버 쪽 건수 검사·409 는 없다(BQ24).
     - 읽기 전용 `dl` 에는 「비밀글 허용」(예·아니요)과 「글」(N개)이 더해진다.
@@ -207,33 +222,41 @@
 19. **공개 글 캐시는 로그인·로그아웃이 지운다**(2-A2 해석 16 과 같은 빈칸 — 서버 `no-store` 만으로는 SPA 캐시가 남는다).
     - 쿼리 키는 모두 `["boards", …]` 아래에 둔다.
     - `useLogout`·`LoginPage` 가 `["menus"]` 옆에서 `removeQueries({ queryKey: ["boards"] })` 를 부른다. 두 곳 모두 그 뒤 다른 주소로 옮기므로 떠 있는 게시판 화면이 없다(`reset` 이 필요 없다).
+    - 되돌리는 비용: 두 줄.
 20. **2-A1 최종 검토 Minor 6(점검 강화)의 답 — 클래스 단위 소스 대조 하나.**
     - 처리기 매핑의 빈 형 가운데 소스 파일에 `BoardAccess.` 가 있는 클래스 집합이, `@BoardScope` 처리기를 가진 클래스 집합과 같다.
     - 표시 없이 술어를 쓰는 새 처리기 클래스(예: 2-F 검색)와 표시만 단 클래스를 잡는다.
     - 메서드·값 단위의 대조는 하지 않는다(`ponytail:` — 한 클래스 안에서 표시를 빠뜨린 처리기는 경로 대조 시험이 잡는다).
+    - 되돌리는 비용: 시험 하나.
 21. **「다른 슬러그」 열**(스펙 1.6, 2-A1 T6-3)
     - `OTHER_SLUG` 필터(`{slug}` 말고 `{` 가 하나 더 있는 경로)는 단건 GET 과 수정·삭제 POST 셋을 잡는다. 셋을 모두 넣는다.
     - 단건은 `BoardReadMatrixTest` 가 단언한다. 쓰기 둘은 `PostsApiTest` 「P2B_4_…」가 단언한다 — 쓰기 목록 `WRITE_PATHS` 에 경로 → 시험 클래스 이름으로 적는다(스펙 1.6 대조 시험 문장).
     - 「옮긴 글의 옛 슬러그」 칸은 공유 고정 데이터를 바꾸면 도착 게시판의 건수가 달라진다. 그래서 그 시험 안에서 옮기고 `finally` 에서 되돌린다.
+    - 되돌리는 비용: 시험 데이터·목록 하나.
 22. **목록 화면 모양** — 스펙 3.5 「표(휴대폰 폭은 줄 묶음)」.
     - `<ul>` 항목 하나가 글 하나다.
     - `sm` 이상에서는 CSS grid 로 제목·글쓴이·날짜·조회 네 칸이 표처럼 줄을 맞춘다. 머리 줄은 `aria-hidden` 이고, 칸마다 `sr-only` 이름표가 있다.
     - 그보다 좁으면 `flex flex-wrap` 으로 줄을 묶는다.
-    - 제목은 `[overflow-wrap:anywhere]` 다(`UsersPage` 선례, 2-A2 CI 320px 교훈).
+    - 제목과 글쓴이 이름(표시 이름은 100자까지)은 `[overflow-wrap:anywhere]` 다. 보기 화면의 제목·글쓴이 줄도 같다(`UsersPage` 선례, 2-A2 CI 320px 교훈 — Linux 글꼴에서만 넘친 일이 있다).
+    - 되돌리는 비용: 목록 표시 부품 하나. `<table>` 로 바꾸면 휴대폰 폭의 줄 묶음을 따로 만들어야 한다.
 23. **쪽 이동**(원문 P-203 「쪽 번호를 열 개씩」)
     - 번호는 10개 묶음이다(1–10, 11–20, …). 「처음」(1), 「이전」(쪽−1), 「다음」(쪽+1), 「마지막」이 있다.
     - 닿을 수 없는 단추(1쪽의 처음·이전, 마지막 쪽의 다음·마지막)는 그리지 않는다. 한 쪽뿐이면 쪽 이동이 없다.
     - 현재 쪽은 `aria-current="page"` 링크다. 목록은 `flex flex-wrap` 이다.
     - 링크는 `sort` 를 유지한다. 화면은 응답의 `page`(고친 값)를 현재 쪽으로 그린다.
+    - 되돌리는 비용: `Pagination` 하나(창을 미끄러지게 바꾸면 번호 계산 한 줄).
 24. **쓰기·수정 화면의 진입**
     - 익명(`me.data.user` 가 null)이면 요청 없이 `/login?next=<지금 경로>` 로 바꾼다(`MePage` 꼴).
     - 게시판이 404 이거나 `can.write` 가 거짓이면 「찾을 수 없습니다」다(서버 404 와 같은 뜻).
     - 수정은 글이 404 이거나 `can.edit` 이 거짓이면 같다.
     - 저장 중 401 은 `useSave` 의 기존 로그인 안내다.
+    - 되돌리는 비용: 화면 분기 둘.
 25. **편집기는 `PostEditPage` 의 lazy 경계 하나 뒤에 있다.** `App.tsx` 가 `PostEditPage` 를 lazy 로 싣고, 그 안에서 `RichEditorField` 는 정적 import 다. `PageEditPage` 처럼 둘째 경계를 두지 않는다 — 공개 index 묶음에 편집기가 없다는 것이 4.3-12 의 요구다.
+    - 되돌리는 비용: lazy 한 줄(`PageEditPage` 꼴로 둘째 경계를 더한다).
 26. **R1(로그인 요청자가 공개 API 에서 세션·`ActorQuery` 를 읽는다)이 글 API 로도 넓어진다.** 2-A1 R1·2-A2 R1 확장과 같은 항목이고 새 Ruling 이 아니다. 익명은 그대로 0 이다(P2B-1 이 본다). PR 메모에 함께 적는다.
 27. **E2E 의 회원 계정은 SQL 로 만든다.** 설치한 admin 의 비밀번호 해시를 복사해 `email_verified_at = now()` 인 행을 넣는다. 메일함 흐름이 필요 없다.
     - IME 도우미 `compose` 는 `editor.spec.ts` 에서 `e2e/stack.ts` 로 옮겨 export 한다. Playwright 는 다른 `*.spec.ts` 를 import 하면 그 시험을 다시 등록한다.
+    - 되돌리는 비용: E2E 준비 한 줄. 메일함 흐름(`setPasswordByLink`)으로 바꾸면 시험이 길어진다.
 
 ## 스펙·결정의 자리 가정 정정(코드에서 확인)
 
@@ -407,7 +430,7 @@
     - 시험 역할(SQL, 그 게시판 범위 `post.read_secret`): 2건.
   - 「P2B_1_목록_한_쪽의_질의_수는_글_1개와_30개에서_같다_익명과_로그인_둘_다」
     - 쪽 20, 고정 글 셋이 섞인다.
-    - 앱 질의 중 `%posts%` 또는 `%boards%` 를 담은 calls 증분이 1개·30개에서 같고 3 이다.
+    - 앱 질의 중 `%bd AS MATERIALIZED%` 를 담은 calls 증분이 1개·30개에서 같고 정확히 3 이다(목록 질의 셋은 모두 `READABLE` 로 시작한다. Task 4 뒤의 flush 문장은 잡히지 않는다).
     - 로그인 요청자는 `ActorQuery` 1 이 더해진다(`BoardReadMatrixTest.actorQueries` 꼴).
   - 「P2B_2_정렬은_허용_목록이고_밖이면_최신순이며_쪽은_고쳐_받는다」
     - `views`·`title` 순서. 고정 글이 1쪽 맨 앞이다.
@@ -426,7 +449,7 @@
     - superuser 도 같다.
     - 404 몸(`instance` 뺌)은 없는 UUID 의 404 와 같다.
   - 「P2B_9_표시_이름이_빈_글쓴이와_지워진_글쓴이는_author_name_null_이고_응답에_이메일이_없다」
-    - SQL 로 W 의 `display_name = ''` 로 바꾸고, 다른 글은 `author_id = NULL` 로 둔다.
+    - 이 시험 전용 계정을 만든다(공유 계정의 이름을 바꾸면 다른 시험과 얽힌다). 그 계정은 `display_name = ''` 이다. 다른 글은 SQL 로 `author_id = NULL` 로 둔다.
     - 목록·보기의 `author_name` 이 null 이다.
     - 응답 본문 문자열에 그 계정의 이메일이 없다.
   - 「게시판_응답의_allow_secret_과_can_write_는_이_게시판에서다」
@@ -565,7 +588,7 @@
 **Files:**
 - Create: `board/Views.java`
 - Modify: `board/PostsController.java` — 보기가 행을 찾은 뒤 `views.hit(ClientIp.of(request), id)`
-- 시험: `board/PostsApiTest.java` — 새 여섯
+- 시험: `board/PostsApiTest.java` — 새 일곱
 
 **Interfaces:**
 - Produces: `@Component class Views implements DisposableBean`
@@ -578,7 +601,8 @@
     - IP 는 `ClientIp` 한 곳이고, 프록시 뒤에서는 한 IP 로 뭉친다(D86 1.12, Phase 4 배포 전).
 
 - [ ] **Step 1: 실패하는 시험** — `PostsApiTest`(시험마다 새 글)
-  - 「P2B_7_같은_IP_가_같은_글을_두_번_열면_flush_뒤_1_만_오르고_flush_전에는_DB_가_그대로」
+  - 「P2B_7_같은_IP_가_같은_글을_두_번_열면_flush_뒤_1_만_오른다」 — HTTP 두 번 → `flush()` → 1(그 전 값은 단언하지 않는다 — 배경 타이머와 경주한다)
+  - 「hit_는_바로_쓰지_않고_flush_가_쓴다」 — `new Views(jdbc)` 따로 만든 인스턴스에 `hit` → DB 그대로 → `flush()` → +1 → `destroy()`(새 인스턴스의 첫 타이머는 30초 뒤라 결정적이다)
   - 「못_읽는_요청자의_404_는_세지_않고_제한기_키도_쓰지_않는다」 — W 의 비밀글
     - 익명이 열면 404다. 그다음 W 가 같은 IP 로 열면 200 이다.
     - `flush()` 뒤 1 이다(404 가 셌으면 2, 키를 썼으면 0).
@@ -719,7 +743,7 @@
   - `BoardListPage.test`
     - 「목록은_제목_링크_글쓴이_날짜_조회이고_공지와_비밀글은_글자」
     - 「이름_없는_글쓴이는_이름_없음」(P2B-9 화면)
-    - 「제목은_글자로_그리고_줄바꿈된다」 — 제목 `<img src=x onerror=alert(1)>` 이 글자로 보이고 `img` 요소가 없다. 제목 링크가 `[overflow-wrap:anywhere]` 다.
+    - 「제목은_글자로_그리고_제목과_글쓴이는_줄바꿈된다」 — 제목 `<img src=x onerror=alert(1)>` 이 글자로 보이고 `img` 요소가 없다. 제목 링크와 글쓴이 칸이 `[overflow-wrap:anywhere]` 다.
     - 「can_write_면_글쓰기_링크가_있고_아니면_없다」
     - 「주소의_page_sort_를_그대로_보내고_응답의_page_를_현재_쪽으로_그린다」 — `?page=999` → 응답 page 4 → `aria-current` 가 4
     - 「정렬을_고르면_주소의_sort_가_바뀌고_page_가_빠진다」
@@ -817,7 +841,7 @@
   - (실제 jar) 「회원이 키보드만으로 글을 쓰고 목록 1쪽에서 보고 지우며, 쪽 이동은 번호·마지막으로 가고, 320px 에서 가로 스크롤이 없다」(P2B-12)
     - 준비
       - `installSite`·`loginAdmin` 뒤 `adminPost` 로 공개 프리셋 게시판 `e2e`(쪽당 2)를 만든다.
-      - `stack.sql` 로 회원을 만든다(해석 27).
+      - `stack.sql` 로 회원을 만든다(해석 27). 표시 이름은 공백 없는 「a」×100 이다(긴 글쓴이 이름도 320px 에서 넘치지 않는지 본다 — 2-A2 `me.spec` 꼴).
       - 회원 글 22개를 넣고(`generate_series`), 그 뒤 공백 없는 200자 제목 글 하나를 따로 넣는다 — 가장 최근이라 목록 1쪽 첫 줄이다(한 문장으로 넣은 글은 `created_at` 이 같아 id 순으로 흩어진다).
     - 흐름
       - 회원이 `/board/e2e` 에서 Tab 으로 「글쓰기」 → Enter → 제목 입력 → Tab 으로 편집기 → 본문 입력 → Tab 으로 「저장」 → Enter 를 한다.
@@ -943,6 +967,7 @@
 | B 백엔드 흐름 | 3·4·5 | 쓰기·관문, 조회수, 시험 표 열·점검 강화 | 백엔드 전체(Task 5 Step 6) |
 | C 프런트·마감 | 6·7·8·9 | 목록·보기·쪽 이동·캐시, 쓰기·수정·`RichEditor` 이동, E2E, 문서·PR | 전체(`mise run test`·`mise run e2e`·빌드) |
 
+- 묶음 A 는 Task 둘이다. Task 2 가 가장 크고(술어 조각·목록·보기), Task 3 을 A 로 올리면 B 가 둘이 된다.
 - 차례는 바꾸지 않는다.
   - Task 2 는 Task 1 의 표를 쓴다.
   - Task 3 은 Task 2 의 `READABLE`·`postVisible` 를 쓴다.
