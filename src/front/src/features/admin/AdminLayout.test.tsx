@@ -111,6 +111,19 @@ describe("관리자 셸 메뉴", () => {
     expect(within(after).queryByRole("link", { name: "테마" })).toBeNull();
   });
 
+  it("can['board.view'] 가 true 일 때만 메뉴에 「게시판」, 자리는 「페이지」 바로 뒤", async () => {
+    renderLayout({ "page.view": true, "board.view": true, "menu.manage": true });
+    const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    expect(await within(nav).findByRole("link", { name: "게시판" })).toHaveAttribute("href", "/admin/boards");
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["페이지", "게시판", "메뉴"]);
+    cleanup();
+    vi.unstubAllGlobals();
+    renderLayout({ "page.view": true, "board.view": false, "board.manage": true, "menu.manage": true });
+    const after = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    await within(after).findByRole("link", { name: "메뉴" });
+    expect(within(after).getAllByRole("link").map((a) => a.textContent)).toEqual(["페이지", "메뉴"]);
+  });
+
   it("권한이 모두 true 면 메뉴는 아홉", async () => {
     renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "page.view": true, "menu.manage": true, "theme.view": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
