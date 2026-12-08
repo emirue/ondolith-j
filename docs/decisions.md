@@ -3908,7 +3908,7 @@ Minor(고치지 않음):
 
 | 묶음 | 2-A2 최종 | 2-B 최종 | 차이 |
 |---|---|---|---|
-| `index` | 301.28 kB | 350.60 kB | **+49.32 kB** |
+| `index` | 301.28 kB | 308.35 kB | +7.07 kB (수정 전 350.60 kB — 아래 「공개 index +49 kB 를 되돌림」) |
 | `lib` | 37.62 kB | 37.62 kB | 0 |
 | `AdminGate` | 110.08 kB | 68.70 kB | −41.38 kB |
 | `RichEditor` | 기록 없음(기준 `ee4eae3` sourcemap 빌드 418.89 kB) | 418.81 kB(같은 sourcemap 빌드 418.86 kB) | ≈0 |
@@ -3961,7 +3961,7 @@ Minor(고치지 않음):
 ### 최종 검토에 넘길 것
 
 - 2-A1 최종 검토 Minor 2·5 는 그대로다. Minor 6 은 해석 20 으로 닫는다.
-- **공개 `index` +49.32 kB**(위 묶음 크기 표 — 보기 화면의 삭제 확인이 Radix AlertDialog 를 공개 묶음으로 끌어옴). 500 kB 경고 아래다. 줄이려면 삭제 단추(`can.edit` 일 때만 그림)를 lazy 로 빼면 된다(추정 — 시도하지 않음).
+- **공개 `index` +49.32 kB → 되돌림(주 세션, 최종 검토 전)**: 보기 화면의 삭제 확인(`ConfirmButton`)이 Radix AlertDialog 를 공개 묶음으로 끌어와 350.60 kB 였다. 삭제 단추를 `DeletePostButton.tsx` 로 떼어 `lazy` 로 불러오게 했다(작성자에게만 보이는 단추). 결과: 공개 `index` **308.35 kB**(+7.07 — 새 화면 몫), `confirm` chunk 41.90 kB·`DeletePostButton` 0.69 kB 가 따로 떨어졌다. 시험: `PostView.test` 「PostView 는 확인 대화상자를 정적으로 가져오지 않는다」(정적 import 가 있으면 Red, 분리 뒤 Green), 삭제 단추 시험은 비동기 대기. 1-C2 의 「공개 묶음을 작게」 목표를 지킨다.
 - 공개 쓰기 chunk 의 관리자 올리기 경로 글자(해석 18) — 닿지 않고 2-E1 이 뺀다.
 - 조회수: 비정상 종료 때 최대 30초 몫을 잃는다. IP 는 `ClientIp` 한 곳이라 프록시 뒤 배포의 IP 판단 한계(R2-22)가 그대로다.
 - 「전체 N건」은 요청마다 센다(R2-19, `ponytail:`).

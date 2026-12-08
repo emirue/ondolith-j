@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, LocationProbe, mockApi, renderWithQuery } from "@/test-api";
+import { readFileSync } from "node:fs";
 import { PostView } from "./PostView";
 
 afterEach(() => {
@@ -76,7 +77,7 @@ describe("글 보기", () => {
     const f = renderPost(`/board/free/${U}`, { p: post({ can: { edit: true } }) });
     expect(await screen.findByRole("link", { name: "수정" })).toHaveAttribute("href", `/board/free/${U}/edit`);
     const u = userEvent.setup();
-    await u.click(screen.getByRole("button", { name: "삭제" }));
+    await u.click(await screen.findByRole("button", { name: "삭제" }));
     const dialog = await screen.findByRole("alertdialog", { name: "글을 지울까요?" });
     expect(dialog).toHaveAccessibleDescription("이 글을 지웁니다. 되돌릴 수 없습니다");
     expect(calls(f).filter((c) => c.startsWith("POST"))).toEqual([]);
@@ -118,5 +119,15 @@ describe("글 보기", () => {
     renderPost(`/board/free/${U}`, { p: json(500, { status: 500, detail: "비밀-detail-x" }) });
     expect(await screen.findByRole("alert")).toHaveTextContent("글을 불러오지 못했습니다");
     expect(document.body.textContent).not.toContain("비밀-detail-x");
+  });
+});
+
+// 공개 묶음을 작게 둔다(1-C2 의 목표). 삭제 확인 대화상자(Radix AlertDialog, 관리자 묶음 크기급)는 작성자에게만 보이는 단추라
+// 정적으로 가져오면 모든 방문자의 첫 로드에 실린다 — 2-B 최종 빌드에서 공개 index 가 +49 kB 였다.
+describe("공개 묶음 크기", () => {
+  it("PostView 는 확인 대화상자를 정적으로 가져오지 않는다(삭제 단추는 lazy)", () => {
+    const src = readFileSync("src/features/boards/PostView.tsx", "utf-8");
+    expect(src).not.toMatch(/from\s+["']@\/shared\/ui\/confirm["']/);
+    expect(src).toMatch(/lazy\(/);
   });
 });

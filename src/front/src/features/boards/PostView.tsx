@@ -1,14 +1,14 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "react-router";
+import { lazy, Suspense } from "react";
+import { Link, useParams } from "react-router";
 import { useSite } from "@/features/home/useSite";
 import { PAGE_TEMPLATES, templateOf } from "@/features/page/pageTemplates";
-import { api } from "@/shared/api/client";
-import { useSave } from "@/shared/api/useSave";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
-import { ConfirmButton } from "@/shared/ui/confirm";
 import { NotFound } from "@/shared/ui/NotFound";
 import { RichHtml } from "@/shared/ui/RichHtml";
 import { useBoard, usePost, validId, validSlug } from "./queries";
+
+// 삭제 확인 대화상자(Radix AlertDialog)는 작성자에게만 보이는 단추라 공개 묶음에 싣지 않는다 — 별도 chunk 로 뗀다
+const DeleteButton = lazy(() => import("./DeletePostButton"));
 
 /** /board/:slug/:id — 글 보기(P-204). 형식이 틀린 슬러그·id 는 요청하지 않는다. 못 읽는 글은 없는 글과 같은 「찾을 수 없습니다」다. */
 export function PostView() {
@@ -45,26 +45,10 @@ function Post({ slug, id }: { slug: string; id: string }) {
         {p.can?.edit === true && (
           <>
             <Link to={`/board/${slug}/${id}/edit`} className="underline">수정</Link>
-            <DeleteButton slug={slug} id={id} />
+            <Suspense fallback={null}><DeleteButton slug={slug} id={id} /></Suspense>
           </>
         )}
       </div>
     </main>
   );
-}
-
-function DeleteButton({ slug, id }: { slug: string; id: string }) {
-  const navigate = useNavigate();
-  const queries = useQueryClient();
-  const save = useSave({
-    send: () => api.POST("/api/boards/{slug}/posts/{id}/delete", { params: { path: { slug, id } } }),
-    success: "글을 지웠습니다",
-    noticePath: () => `/board/${slug}`,
-    onSuccess: () => {
-      // 목록만 지운다 — 떠 있는 이 글을 다시 읽으면 404 로 「찾을 수 없습니다」가 깜빡인다
-      queries.removeQueries({ queryKey: ["boards", slug, "posts"] });
-      navigate(`/board/${slug}`);
-    },
-  });
-  return <ConfirmButton label="삭제" title="글을 지울까요?" description="이 글을 지웁니다. 되돌릴 수 없습니다" destructive save={save} values={null} />;
 }
