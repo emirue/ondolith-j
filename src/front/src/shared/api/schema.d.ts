@@ -1034,6 +1034,7 @@ export interface components {
             grant_count?: number;
             /** Format: uuid */
             id?: string;
+            list_style?: string;
             name?: string;
             /** Format: int32 */
             per_page?: number;
@@ -1045,6 +1046,7 @@ export interface components {
         BoardInput: {
             allow_comments?: boolean;
             allow_secret?: boolean;
+            list_style?: string;
             name?: string;
             /** Format: int32 */
             per_page?: number;
@@ -1120,6 +1122,7 @@ export interface components {
         CreateBoard: {
             allow_comments?: boolean;
             allow_secret?: boolean;
+            list_style?: string;
             name?: string;
             /** Format: int32 */
             per_page?: number;
@@ -1463,6 +1466,7 @@ export interface components {
             allow_secret?: boolean;
             can?: components["schemas"]["BoardCan"];
             fields?: components["schemas"]["PublicField"][];
+            list_style?: string;
             name?: string;
             /** Format: int32 */
             per_page?: number;
@@ -2062,7 +2066,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.name·errors.slug·errors.skin·errors.per_page·errors.preset */
+            /** @description 입력 오류. errors.name·errors.slug·errors.skin·errors.per_page·errors.preset·errors.list_style */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2207,7 +2211,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.name·errors.slug·errors.skin·errors.per_page */
+            /** @description 입력 오류. errors.name·errors.slug·errors.skin·errors.per_page·errors.list_style */
             422: {
                 headers: {
                     [name: string]: unknown;

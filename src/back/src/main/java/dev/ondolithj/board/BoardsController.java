@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -47,9 +48,12 @@ class BoardsController {
 
 	private static final String REQUIRED = "필수입니다";
 
+	/** boards.list_style CHECK 와 같다(V17). */
+	static final Set<String> LIST_STYLES = Set.of("list", "gallery");
+
 	// 부여 행 수는 그 게시판의 범위 행이다(전역 행은 세지 않는다). 글 수는 상태·비밀을 거르지 않는다 — 삭제 대화상자의 「함께 지워질
 	// 글」이다(해석 16). 게시판 수와 관계없이 문장 하나
-	private static final String SELECT = "SELECT b.id, b.slug, b.name, b.skin, b.per_page, b.allow_secret, b.allow_comments, "
+	private static final String SELECT = "SELECT b.id, b.slug, b.name, b.skin, b.per_page, b.allow_secret, b.allow_comments, b.list_style, "
 			+ "(SELECT count(*) FROM role_permissions rp WHERE rp.board_id = b.id) AS grant_count, "
 			+ "(SELECT count(*) FROM posts p WHERE p.board_id = b.id) AS post_count FROM boards b ";
 
@@ -61,24 +65,25 @@ class BoardsController {
 
 	/** skin 은 저장값 그대로다(편집 폼이 읽는다). */
 	record BoardDetail(UUID id, String slug, String name, String skin, int perPage, long grantCount, boolean allowSecret,
-			boolean allowComments, long postCount) {
+			boolean allowComments, String listStyle, long postCount) {
 	}
 
 	/**
 	 * 고정 레코드 — 받을 칸만. perPage 가 Integer 면 Jackson 3 이 20.5 를 20 으로 말없이 자른다 — 숫자 꼴로 받아 errors 가 정수만
-	 * 통과시킨다(A-204 sort_order 와 같다). allowSecret 의 null 은 거짓, allowComments 의 null 은 참이다(DB 기본값, 스펙 5.2).
+	 * 통과시킨다(A-204 sort_order 와 같다). allowSecret 의 null 은 거짓, allowComments 의 null 은 참, listStyle 의 null 은 list 다(DB
+	 * 기본값, 스펙 5.2·6.2).
 	 */
 	record CreateBoard(String name, String slug, String skin, @Schema(implementation = Integer.class) BigDecimal perPage,
-			String preset, Boolean allowSecret, Boolean allowComments) {
+			String preset, Boolean allowSecret, Boolean allowComments, String listStyle) {
 	}
 
 	/** 201 몸. UsersController.Created 는 admin 패키지 전용이다. */
 	record BoardCreated(UUID id) {
 	}
 
-	/** 수정 본문 — 만들기에서 preset 을 뺀 칸(프리셋은 생성 시점의 출발점일 뿐이다). allowSecret·allowComments 의 null 은 그대로 둔다(해석 12). */
+	/** 수정 본문 — 만들기에서 preset 을 뺀 칸(프리셋은 생성 시점의 출발점일 뿐이다). allowSecret·allowComments·listStyle 의 null 은 그대로 둔다(해석 12). */
 	record BoardInput(String name, String slug, String skin, @Schema(implementation = Integer.class) BigDecimal perPage,
-			Boolean allowSecret, Boolean allowComments) {
+			Boolean allowSecret, Boolean allowComments, String listStyle) {
 	}
 
 	/** 넣은 행의 DB 값(작업 로그 summary 는 DB 의 슬러그). */
@@ -136,6 +141,13 @@ class BoardsController {
 		return errors;
 	}
 
+	/** null 은 기본값·그대로라 통과한다. 그 밖은 허용 목록 안이어야 한다(대소문자 그대로, 해석 14). */
+	private static void badListStyle(String listStyle, Map<String, String> errors) {
+		if (listStyle != null && !LIST_STYLES.contains(listStyle)) {
+			errors.put("list_style", "사용할 수 없는 목록 모양입니다");
+		}
+	}
+
 	@AdminPermission(Permission.BOARD_VIEW)
 	@GetMapping("/api/admin/boards")
 	@ApiResponse(responseCode = "200", description = "모든 게시판(이름 순)과 범위 부여 행 수(0 이면 관리자만 본다)·글 수(숨긴 글·비밀글 포함)")
@@ -160,7 +172,7 @@ class BoardsController {
 		return jdbc.sql(SELECT + "WHERE b.id = ?").param(id)
 			.query((rs, n) -> new BoardDetail(rs.getObject("id", UUID.class), rs.getString("slug"), rs.getString("name"),
 					rs.getString("skin"), rs.getInt("per_page"), rs.getLong("grant_count"), rs.getBoolean("allow_secret"),
-					rs.getBoolean("allow_comments"), rs.getLong("post_count")))
+					rs.getBoolean("allow_comments"), rs.getString("list_style"), rs.getLong("post_count")))
 			.optional()
 			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND));
 	}
@@ -172,7 +184,7 @@ class BoardsController {
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "board.manage 권한 없음·CSRF 토큰 없음·프리셋이 넣는 권한을 전역으로 갖지 않음(R4, 칸 검사보다 앞)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "409", description = "이미 사용 중인 주소", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.name·errors.slug·errors.skin·errors.per_page·errors.preset", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.name·errors.slug·errors.skin·errors.per_page·errors.preset·errors.list_style", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<BoardCreated> create(@RequestBody CreateBoard in, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
@@ -189,6 +201,7 @@ class BoardsController {
 		else if (preset.isEmpty()) {
 			errors.put("preset", "알 수 없는 프리셋입니다");
 		}
+		badListStyle(in.listStyle(), errors);
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
 		}
@@ -197,10 +210,11 @@ class BoardsController {
 		// 먼저 세지 않는다 — 동시 생성 둘이 다 지나간다. UNIQUE 가 막고, 위반은 롤백된 뒤 여기서 409 로 바꾼다
 		try {
 			made = tx.execute(s -> {
-				Made b = jdbc.sql("INSERT INTO boards (slug, name, skin, per_page, allow_secret, allow_comments) VALUES (?, ?, ?, ?, ?, ?) "
-						+ "RETURNING id, slug")
+				Made b = jdbc.sql("INSERT INTO boards (slug, name, skin, per_page, allow_secret, allow_comments, list_style) "
+						+ "VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, slug")
 					.params(in.slug(), SiteName.strip(in.name()), in.skin(), in.perPage().intValueExact(),
-							Boolean.TRUE.equals(in.allowSecret()), !Boolean.FALSE.equals(in.allowComments()))
+							Boolean.TRUE.equals(in.allowSecret()), !Boolean.FALSE.equals(in.allowComments()),
+							in.listStyle() == null ? "list" : in.listStyle())
 					.query(Made.class)
 					.single();
 				int n = 0;
@@ -232,7 +246,7 @@ class BoardsController {
 	@ApiResponse(responseCode = "403", description = "board.manage 권한 없음·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "없는 게시판(입력 검사보다 앞)·UUID 가 아닌 경로", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "409", description = "이미 사용 중인 주소", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.name·errors.slug·errors.skin·errors.per_page", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.name·errors.slug·errors.skin·errors.per_page·errors.list_style", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> update(@PathVariable UUID id, @RequestBody BoardInput in, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
@@ -241,19 +255,20 @@ class BoardsController {
 			throw new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND);
 		}
 		Map<String, String> errors = errors(in.name(), in.slug(), in.skin(), in.perPage());
+		badListStyle(in.listStyle(), errors);
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
 		}
 		String name = SiteName.strip(in.name());
 		int perPage = in.perPage().intValueExact();
 		Optional<String> changed;
-		// 옛 값은 같은 문장의 자기 조인으로 읽는다(FROM 의 o 는 고치기 전 행). 0행이면 그사이 지워졌다. allow_secret·allow_comments 가 null 이면 그대로
+		// 옛 값은 같은 문장의 자기 조인으로 읽는다(FROM 의 o 는 고치기 전 행). 0행이면 그사이 지워졌다. allow_secret·allow_comments·list_style 이 null 이면 그대로
 		try {
 			changed = jdbc.sql("UPDATE boards b SET name = ?, slug = ?, skin = ?, per_page = ?, "
 					+ "allow_secret = COALESCE(?::boolean, o.allow_secret), allow_comments = COALESCE(?::boolean, o.allow_comments), "
-					+ "updated_at = now() FROM boards o "
-					+ "WHERE b.id = ? AND o.id = b.id RETURNING o.name, o.slug, o.skin, o.per_page, o.allow_secret, o.allow_comments")
-				.params(name, in.slug(), in.skin(), perPage, in.allowSecret(), in.allowComments(), id)
+					+ "list_style = COALESCE(?, o.list_style), updated_at = now() FROM boards o "
+					+ "WHERE b.id = ? AND o.id = b.id RETURNING o.name, o.slug, o.skin, o.per_page, o.allow_secret, o.allow_comments, o.list_style")
+				.params(name, in.slug(), in.skin(), perPage, in.allowSecret(), in.allowComments(), in.listStyle(), id)
 				.query((rs, n) -> {
 					List<String> c = new ArrayList<>();
 					if (!rs.getString("name").equals(name)) {
@@ -273,6 +288,9 @@ class BoardsController {
 					}
 					if (in.allowComments() != null && rs.getBoolean("allow_comments") != in.allowComments()) {
 						c.add("allow_comments");
+					}
+					if (in.listStyle() != null && !rs.getString("list_style").equals(in.listStyle())) {
+						c.add("list_style");
 					}
 					return String.join(",", c);
 				})

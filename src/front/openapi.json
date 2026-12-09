@@ -45,6 +45,9 @@
             "format" : "uuid",
             "type" : "string"
           },
+          "list_style" : {
+            "type" : "string"
+          },
           "name" : {
             "type" : "string"
           },
@@ -72,6 +75,9 @@
           },
           "allow_secret" : {
             "type" : "boolean"
+          },
+          "list_style" : {
+            "type" : "string"
           },
           "name" : {
             "type" : "string"
@@ -272,6 +278,9 @@
           },
           "allow_secret" : {
             "type" : "boolean"
+          },
+          "list_style" : {
+            "type" : "string"
           },
           "name" : {
             "type" : "string"
@@ -1192,6 +1201,9 @@
               "$ref" : "#/components/schemas/PublicField"
             },
             "type" : "array"
+          },
+          "list_style" : {
+            "type" : "string"
           },
           "name" : {
             "type" : "string"
@@ -2141,7 +2153,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.name·errors.slug·errors.skin·errors.per_page·errors.preset"
+            "description" : "입력 오류. errors.name·errors.slug·errors.skin·errors.per_page·errors.preset·errors.list_style"
           },
           "429" : {
             "content" : {
@@ -2306,7 +2318,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.name·errors.slug·errors.skin·errors.per_page"
+            "description" : "입력 오류. errors.name·errors.slug·errors.skin·errors.per_page·errors.list_style"
           },
           "429" : {
             "content" : {

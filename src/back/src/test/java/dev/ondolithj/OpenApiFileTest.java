@@ -263,7 +263,7 @@ class OpenApiFileTest {
 		assertThat(publicBoard.at("/404/content/application~1problem+json/schema/$ref").asString())
 			.isEqualTo("#/components/schemas/ProblemDetail");
 		assertThat(fieldNames(written.at("/components/schemas/PublicBoard/properties"))).containsExactlyInAnyOrder("slug",
-				"name", "skin", "per_page", "allow_secret", "allow_comments", "fields", "can");
+				"name", "skin", "per_page", "allow_secret", "allow_comments", "list_style", "fields", "can");
 		assertThat(written.at("/components/schemas/PublicBoard/properties/fields/items/$ref").asString())
 			.isEqualTo("#/components/schemas/PublicField");
 		assertThat(fieldNames(written.at("/components/schemas/PublicField/properties"))).containsExactlyInAnyOrder("key", "label",
@@ -343,12 +343,12 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/components/schemas/BoardItem/properties"))).containsExactlyInAnyOrder("id",
 				"slug", "name", "grant_count", "post_count");
 		assertThat(fieldNames(written.at("/components/schemas/BoardDetail/properties"))).containsExactlyInAnyOrder("id",
-				"slug", "name", "skin", "per_page", "grant_count", "allow_secret", "allow_comments", "post_count");
+				"slug", "name", "skin", "per_page", "grant_count", "allow_secret", "allow_comments", "list_style", "post_count");
 		assertThat(fieldNames(written.at("/components/schemas/CreateBoard/properties"))).containsExactlyInAnyOrder("name",
-				"slug", "skin", "per_page", "preset", "allow_secret", "allow_comments");
+				"slug", "skin", "per_page", "preset", "allow_secret", "allow_comments", "list_style");
 		assertThat(fieldNames(written.at("/components/schemas/BoardCreated/properties"))).containsExactly("id");
 		assertThat(fieldNames(written.at("/components/schemas/BoardInput/properties"))).containsExactlyInAnyOrder("name",
-				"slug", "skin", "per_page", "allow_secret", "allow_comments");
+				"slug", "skin", "per_page", "allow_secret", "allow_comments", "list_style");
 		// A-306 필드 정의(Phase 2 스펙 4.3)
 		assertThat(fieldNames(written.at("/paths/~1api~1admin~1boards~1{id}~1fields"))).containsExactlyInAnyOrder("get", "post");
 		assertThat(fieldNames(written.at("/paths/~1api~1admin~1boards~1{id}~1fields~1{fieldId}/post/responses")))

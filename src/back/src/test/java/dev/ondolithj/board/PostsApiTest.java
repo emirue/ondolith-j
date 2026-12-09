@@ -599,7 +599,8 @@ class PostsApiTest {
 			f.sql("UPDATE boards SET allow_secret = true WHERE id = ?", pub);
 			Login member = login();
 			JsonNode d = ok(member.http().get("/api/boards/ps-def"));
-			assertThat(names(d)).containsExactly("slug", "name", "skin", "per_page", "allow_secret", "allow_comments", "fields", "can");
+			assertThat(names(d)).containsExactly("slug", "name", "skin", "per_page", "allow_secret", "allow_comments", "list_style", "fields",
+					"can");
 			assertThat(names(d.get("can"))).containsExactly("write", "comment");
 			assertThat(d.get("allow_secret").asBoolean()).isTrue();
 			assertThat(d.at("/can/write").asBoolean()).isTrue();
@@ -611,6 +612,22 @@ class PostsApiTest {
 		}
 		finally {
 			f.sql("DELETE FROM boards WHERE id IN (?, ?)", pub, ro);
+		}
+	}
+
+	/** 스펙 6.3: 정의 API 의 list_style 은 게시판 값이다(공개 목록 화면이 갤러리 카드를 고른다). */
+	@Test
+	void 정의_API_의_list_style_은_게시판_값이다() throws Exception {
+		UUID list = board("ps-ls", PUBLIC);
+		UUID gallery = board("ps-ls-gl", PUBLIC);
+		try {
+			f.sql("UPDATE boards SET list_style = 'gallery' WHERE id = ?", gallery);
+			assertThat(ok(f.http().get("/api/boards/ps-ls")).get("list_style").asString()).isEqualTo("list");
+			assertThat(ok(f.http().get("/api/boards/ps-ls-gl")).get("list_style").asString()).isEqualTo("gallery");
+			assertThat(ok(login().http().get("/api/boards/ps-ls-gl")).get("list_style").asString()).isEqualTo("gallery");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", list, gallery);
 		}
 	}
 
