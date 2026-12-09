@@ -48,9 +48,9 @@ test("공개 목록·보기 JS 에는 편집기·올리기 표지가 없고 쓰�
   await w.waitForLoadState("networkidle");
   const written = await writerJs();
   expect(written.filter(hasEditor).length, "편집기 표지가 든 쓰기 JS").toBeGreaterThan(0);
-  // 해석 18: 쓰기 chunk 에는 관리자 올리기 경로 글자가 실린다(canUpload 거짓이라 닿지 않고 2-E1 이 뺀다) — 단언하지 않고 사실로 남긴다
-  console.log("올리기 표지가 든 쓰기 JS", written.filter(hasUpload).length);
-  await expect(w.getByRole("button", { name: "사진" })).toHaveCount(0);
+  // 2-B 해석 18 → 2-E1: 편집기는 올리기를 함수 prop 으로 받는다 — 공개 쓰기 JS 에는 관리자 올리기 경로 글자가 없고, 사진은 P-214 로 올린다
+  expect(written.filter(hasUpload).length, "관리자 올리기 경로가 든 공개 쓰기 JS").toBe(0);
+  await expect(w.getByRole("button", { name: "사진" })).toHaveCount(1);
   seen.check();
   await writer.close();
 });
