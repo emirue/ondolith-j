@@ -119,6 +119,7 @@
    | `board/BoardsApiTest` | :378 | 상세 칸에 `list_style`(`allow_comments` 뒤) | 1 |
    | `board/PostsApiTest` | :602 정의 칸, :219 목록 항목 칸 | 정의에 `list_style`(`allow_comments` 뒤), 목록 항목 끝에 `cover` | 1·4 |
    | `OpenApiFileTest` | :69 경로 목록, 스키마 단언 | 경로 둘(정렬 자리), `PublicBoard`·`BoardDetail`·`CreateBoard`·`BoardInput`·`PostItem` 칸 | 1·2·3·4 |
+   | `OpenApiFileTest` | :470·:472 A-310 응답 코드 집합 | `"408"` 을 더한다(해석 8) | 3 |
    | `shared/PhotoTest`·`shared/PhotoHeapChild` | `Photo.process` 를 직접 부르는 곳 전부(`PhotoTest` 14곳·`PhotoHeapChild` 4곳, grep 확인) | 썸네일 임시 경로 인자를 더한다. 단언은 그대로 | 2 |
    | `admin/MediaApiTest` | 「없는_id_UUID_아님_thumb_는_404」 | 「매핑이 없어 404」 → 「없는 id·UUID 아님·옛 사진(`thumb_mime` NULL)·파일 없음이면 404」(해석 7) | 2 |
    | `admin/MediaApiTest` | 「바쁘면_503…」 | 리플렉션 대상 `MediaUploadController.slot` → `PhotoStore.slot` | 2 |
@@ -206,7 +207,8 @@
 17. **편집기 올리기 prop**(스펙 6.5 「편집기」, S-22)
     - `RichEditor` 의 `canUpload` 를 `upload?: PhotoUpload` 로 바꾼다. `PhotoUpload = (file: File) => Promise<{ data?: { url?: string }; error?: unknown; response: Response }>` — openapi-fetch 결과 그대로다.
     - 스펙의 `Promise<{url} | {error: string}>` 과 다르다. 401 「로그인」 링크·413 문구·서버 `detail` 처리를 `RichEditor` 한 곳에 두고, 두 호출처를 한 줄로 두려는 것이다.
-    - 요청 모양(`body`·`bodySerializer`·`Content-Type`)은 `RichEditor.tsx` 의 `photoInit(file)` 하나다. 경로 글자는 없다.
+    - 요청 모양 세 줄(`body`·`bodySerializer`·`Content-Type`)은 두 호출처에 각각 적는다. **`RichEditor.tsx` 에서 값을 꺼내 공용으로 두지 않는다** — `PageEditPage` 는 `RichEditor` 를 `lazy(() => import(…))` 로만 부른다. 같은 모듈에서 값을 하나라도 정적으로 가져오면 Tiptap 전체가 `AdminGate` chunk 로 들어온다(1-D3 Task 16 교훈, 결정 문서 1666행). 2-D 의 `AdminGate` 81.01 kB + `RichEditor` 418.85 kB 는 499.86 kB 라 「larger than 500 kB」 경고 없이 회귀할 수 있다. `PhotoUpload` 는 `import type` 이라 괜찮다.
+    - `RichEditor.tsx` 에는 API 경로 글자가 하나도 없다.
     - `upload` 가 없으면 사진 단추·파일 칸·대체 글 칸이 없다(1-C3 그대로).
     - 되돌리는 비용: prop 형 하나와 호출처 둘.
 18. **공개 쓰기 화면의 사진 단추와 안내**
@@ -431,9 +433,10 @@
     - 이어 편집자 A-310 201. `media` 행 증분은 편집자 것 1
   - `RequestSizeLimitTest` 「게시판_사진_경로의_정확한_꼴만_10MiB_이고_변형은_1MiB」(P2E-4)
     - `/api/boards/mx/media` + `Content-Length` 2 MiB 헤더만 → 필터를 지나 401·403
-    - `…/media/`·`…/media;x`·`//api/boards/mx/media`·`/api/boards/MX/media`·`/api/boards/mx%2Fy/media`·`/api/boards/mx/MEDIA`·65자 슬러그·`GET /api/boards/mx/media` → 413
+    - `…/media/`·`…/media;x`·`//api/boards/mx/media`·`/api/boards/MX/media`·`/api/boards/mx/MEDIA`·65자 슬러그·`GET /api/boards/mx/media` → 413
+    - `/api/boards/mx%2Fy/media` 는 413 일 것이다(스펙 P2E-4). 다만 1-C3 은 `%2F` 를 실측하지 않았다(`..%2F` 는 400 이었고 어느 층이 막는지 가르지 않았다). Tomcat 이 인코딩된 `/` 를 필터 앞에서 400 으로 막으면, 한 번 돌려 나온 정확한 값(400)을 단언하고 결과 절·스펙 결과 줄에 적는다. 지킬 성질은 「10 MiB 로 받지 않고 처리기에 닿지 않는다」이고 400 도 그 성질이라 단언 완화가 아니다 — 멈추지 않는다
   - `BoardReadMatrixTest` `WRITE_PATHS` 한 줄(처리기가 없어 대조 시험 Red)
-  - `OpenApiFileTest`: 경로 `/api/boards/{slug}/media`, 그 201 `$ref` = `MediaCreated`, requestBody 형 `image/jpeg`·`image/png`
+  - `OpenApiFileTest`: 경로 `/api/boards/{slug}/media`, 그 201 `$ref` = `MediaCreated`, requestBody 형 `image/jpeg`·`image/png`, 응답 코드 집합 `201·401·403·404·408·413·415·422·429·503`(A-310 :470 꼴). A-310 :470·:472 의 집합에 `408`
 - [ ] **Step 2: Red** — `-Dtest='BoardMediaApiTest,RequestSizeLimitTest,BoardReadMatrixTest'`. Expected: 경로 없음(404·405)·10 MiB 가 413·대조 불일치.
 - [ ] **Step 3: 구현 → Green** — 같은 명령 + `MediaApiTest,RateLimiterTest,RateLimitTest,LauncherTest,OpenApiFileTest`(WARN 은 {`post.moderate`} 그대로), `gen:api`·`typecheck`. Expected: 실패 0.
 - [ ] **Step 4: 변이**(하나씩)
@@ -505,19 +508,18 @@
 
 **Files:**
 - Modify
-  - `src/front/src/shared/ui/RichEditor.tsx` — `canUpload` → `upload`, `photoInit`, `api` import 삭제(다른 쓰임이 없으면)
+  - `src/front/src/shared/ui/RichEditor.tsx` — `canUpload` → `upload`, `api` import 삭제(다른 쓰임이 없으면)
   - `src/front/src/features/admin/PageEditPage.tsx` — A-310 함수
   - `src/front/src/features/boards/PostEditPage.tsx` — P-214 함수, 안내 한 줄
-- 시험(Modify): `shared/ui/RichEditor.test.tsx`(`Harness`·`setup`), `features/boards/PostEditPage.test.tsx`(:227 + 새), `features/admin/PageEditPage.test.tsx`(바뀌지 않고 지나는지 확인만)
+- 시험(Modify): `shared/ui/RichEditor.test.tsx`(`Harness`·`setup`), `features/boards/PostEditPage.test.tsx`(:227 + 새), `features/admin/PageEditPage.test.tsx`(소스 대조 하나를 더한다. 기존 사진 시험은 그대로 지나야 한다)
 
 **Interfaces:**
 - Consumes: `schema.d.ts` 의 `/api/boards/{slug}/media`·`MediaCreated`(Task 3), `PublicBoard.can.write`
 - Produces
-  - `export type PhotoUpload` — 해석 17
-  - `export function photoInit(file: File)` → `{ body: file as unknown as string, bodySerializer: (b) => b, headers: { "Content-Type": file.type } }`
+  - `export type PhotoUpload` — 해석 17(호출처는 `import type` 으로만 가져온다)
   - `RichEditor({ editor, label, labelId, error, errorId, upload }: { …; upload?: PhotoUpload })` — `RichEditorField` 는 그대로 넘긴다
-  - `PageEditPage`: `upload={can?.["page.update"] === true ? (file) => api.POST("/api/admin/pages/media", photoInit(file)) : undefined}`
-  - `PostEditPage`: `upload={board.can?.write === true ? (file) => api.POST("/api/boards/{slug}/media", { params: { path: { slug } }, ...photoInit(file) }) : undefined}`, 사진 단추가 있을 때만 편집기 아래 안내(해석 18)
+  - `PageEditPage`: `upload={can?.["page.update"] === true ? (file) => api.POST("/api/admin/pages/media", { body: file as unknown as string, bodySerializer: (b) => b, headers: { "Content-Type": file.type } }) : undefined}`
+  - `PostEditPage`: `upload={board.can?.write === true ? (file) => api.POST("/api/boards/{slug}/media", { params: { path: { slug } }, body: …, bodySerializer: …, headers: … }) : undefined}`(요청 모양은 위와 같다), 사진 단추가 있을 때만 편집기 아래 안내(해석 18)
 
 - [ ] **Step 1: 실패하는 시험**
   - `RichEditor.test`
@@ -529,12 +531,15 @@
     - 「사진_공개_범위_안내가_사진_단추와_함께_보인다」 — 해석 18 문구
     - Review Focus 5 「P214_올리기가_401_이면_로그인_링크_알림이고_본문이_남는다」 — 알림 「로그인이 끝났습니다」·링크 `/login?next=…`, 편집기에 친 글이 남는다
     - 「공개_쓰기_화면_소스에_관리자_올리기_경로가_없다」 — `PostEditPage.tsx` 에 `/api/admin/` 이 없다
+  - `PageEditPage.test` 「PageEditPage_는_RichEditor_를_타입과_lazy_로만_가져온다」 — `readFileSync("src/features/admin/PageEditPage.tsx")` 에서 `@/shared/ui/RichEditor` 를 가리키는 줄은 `import type …` 과 `lazy(() => import(…))` 뿐이다(해석 17)
 - [ ] **Step 2: Red** — `npx vitest run src/shared/ui/RichEditor.test.tsx src/features/boards/PostEditPage.test.tsx`. Expected: 소스 대조 실패, 사진 단추 없음.
 - [ ] **Step 3: 구현 → Green** — 같은 명령 + `src/features/admin/PageEditPage.test.tsx src/shared/ui/RichEditorField.test.tsx`, `npm run typecheck`, `bash tests/html-sinks.test.sh`. Expected: 실패 0. `PageEditPage.test` 「사진 단추」 시험이 바뀌지 않고 지난다.
-- [ ] **Step 4: 변이**(보안만)
+  - `cd src/front && nice -n 19 npm run build` 한 번: `AdminGate-*.js` 가 기준선(시작 전 Step 3)과 몇 kB 안이고 `RichEditor-*.js` 가 따로 있다(Tiptap 이 `AdminGate` 로 들어오지 않았다). `grep -l '/api/admin/pages/media' dist/assets/*.js` 에 `RichEditor`·`PostEditPage` chunk 가 없다. 값을 스크래치에 적고 `dist/` 를 지운다.
+- [ ] **Step 4: 변이**(보안·경계만)
   - `RichEditor.tsx` 에 A-310 `api.POST` 를 되돌리기 → 소스 대조 Red
   - `PostEditPage` 가 A-310 경로 함수를 넘기기 → 경로 시험·소스 대조 Red
   - `board.can.write` 조건 빼기 → 「can_write_가_거짓인…」 Red
+  - `PageEditPage` 가 `RichEditor.tsx` 에서 값 하나를 정적으로 가져오기 → 「…타입과_lazy_로만…」 Red
 - [ ] **Step 5: 커밋** `갤러리 5: 편집기 올리기를 함수 prop 으로(RichEditor 에 경로 글자 없음), 공개 쓰기는 P-214, 관리 편집은 A-310, 사진 공개 범위 안내`
 
 ### Task 6: 갤러리 목록·A-305 「목록 모양」 (스펙 6.6 목록·A-305, P2E-3 표시, 해석 19·20·21, Review Focus 3·4)
@@ -712,7 +717,7 @@
    - `PostsController.photo`·`Saved.cover`·`PostItem.cover`(Task 3·4 → 6)
    - `BoardsController.LIST_STYLES`·`BoardDetail.listStyle`·`PublicBoard.listStyle`(Task 1 → 6)
    - `BoardReadMatrixTest.COVERS`(Task 4), `WRITE_PATHS` 의 `BoardMediaApiTest`(Task 3)
-   - 프런트: `PhotoUpload`·`photoInit`·`upload` prop(Task 5)
+   - 프런트: `PhotoUpload`(`import type` 으로만)·`upload` prop(Task 5)
 4. **기존 호출처**
    - `Photo.process` 를 부르는 곳은 `MediaUploadController` 하나와 `PhotoTest`·`PhotoHeapChild`(grep 으로 확인해 함께 고친다)다.
    - `RichEditor` 의 `canUpload` 를 넘기는 곳은 `PageEditPage` 와 시험 둘이다. `PostEditPage` 는 넘기지 않았다.
