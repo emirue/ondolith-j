@@ -71,6 +71,7 @@ function BoardList({ slug }: { slug: string }) {
                   {p.pinned && <span className="mr-2 text-sm font-semibold">공지</span>}
                   <Link to={`/board/${slug}/${p.id}`} className="underline [overflow-wrap:anywhere]">{p.title}</Link>
                   {p.secret && <span className="ml-2 text-sm">비밀글</span>}
+                  {(p.comment_count ?? 0) > 0 && <span className="ml-2 text-sm">댓글 {p.comment_count}</span>}
                   {/* 목록 표시 필드는 열이 아니라 제목 아래 「라벨 값」 줄이다(2-C 해석 14). 값이 없으면 줄도 없다 */}
                   {shown.length > 0 && (
                     <span className="mt-1 flex flex-wrap gap-x-3 text-sm [overflow-wrap:anywhere]">
