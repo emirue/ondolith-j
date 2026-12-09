@@ -17,7 +17,7 @@ const U3 = "00000000-0000-4000-8000-000000000003";
 const AT = "2026-12-01T01:02:03Z";
 const XSS = "<img src=x onerror=alert(1)>";
 
-type Board = { slug: string; name: string; skin: string; per_page: number; allow_secret: boolean; can?: { write: boolean } };
+type Board = { slug: string; name: string; skin: string; per_page: number; allow_secret: boolean; can?: { write: boolean }; fields?: unknown[] };
 const board = (over: Partial<Board> = {}): Board => ({ slug: "free", name: "자유 게시판", skin: "default", per_page: 20, allow_secret: false, can: { write: false }, ...over });
 const item = (over: Record<string, unknown> = {}) => ({ id: U1, title: "첫 글", author_name: "홍길동", created_at: AT, view_count: 3, pinned: false, secret: false, ...over });
 const list = (items: unknown[], over: Record<string, unknown> = {}) => ({ items, total: items.length, page: 1, last_page: 1, ...over });
@@ -191,5 +191,44 @@ describe("게시판 목록", () => {
     renderList("/board/free", { b: board({ skin: "future" }) });
     await screen.findByRole("link", { name: "첫 글" });
     expect(screen.getByRole("main")).toHaveClass("mx-auto", "max-w-2xl", "p-6");
+  });
+});
+
+const field = (key: string, type: string, over: Record<string, unknown> = {}) => ({ key, label: key, type, required: false, show_in_list: true, options: [], ...over });
+
+describe("목록의 커스텀 필드(2-C)", () => {
+  it("P2C_9_목록_표시_필드는_제목_아래_라벨_값이고_글자로_그린다", async () => {
+    // 해석 14(Ruling 후보): 열이 아니라 제목 칸 둘째 줄의 「라벨 값」 짝. 정의 순서, 값이 있는 것만
+    const fields = [field("color", "select", { label: "색" }), field("site", "url", { label: "누리집" }), field("hidden", "text", { label: "숨김", show_in_list: false }),
+      field("xss", "text", { label: "<b>표</b>" }), field("none", "text", { label: "빈" })];
+    renderList("/board/free", {
+      b: board({ fields }),
+      posts: list([item({ fields: { xss: XSS, site: "javascript:x", color: "파랑", hidden: "숨은 값" } }), item({ id: U2, fields: {} }), item({ id: U3 })]),
+    });
+    await screen.findByRole("list", { name: "글 목록" });
+    const [first, second, third] = rows();
+    const line = within(first!).getByText("색").parentElement!.parentElement!;
+    expect([...line.children].map((c) => c.textContent)).toEqual(["색 파랑", "누리집 javascript:x", `<b>표</b> ${XSS}`]);
+    expect(line).toHaveClass("flex", "flex-wrap", "[overflow-wrap:anywhere]");
+    expect(within(first!).getByText("색")).toHaveClass("font-medium");
+    expect(first!.querySelector("img, b")).toBeNull();
+    expect(first!.querySelector('a[href^="javascript"]')).toBeNull();
+    expect(first).not.toHaveTextContent("숨은 값");
+    // 값이 없는 글은 줄이 없다 — 칸 이름표(sr-only)도 그대로다
+    for (const r of [second!, third!]) {
+      expect(r).not.toHaveTextContent("색");
+      expect([...r.querySelectorAll(".sr-only")].map((s) => s.textContent?.trim())).toEqual(["제목", "글쓴이", "날짜", "조회"]);
+    }
+  });
+
+  it("fields_가_없는_응답도_그린다", async () => {
+    // E2E 모의(boards.spec)와 같은 꼴 — 정의·항목에 fields 가 없다
+    renderList("/board/free", { posts: list([item()]) });
+    const [only] = await waitFor(() => rows());
+    expect(within(only!).getByRole("link", { name: "첫 글" })).toBeInTheDocument();
+    cleanup();
+    renderList("/board/free", { b: board({ fields: [field("color", "text", { label: "색" })] }), posts: list([item()]) });
+    const [one] = await waitFor(() => rows());
+    expect(one).not.toHaveTextContent("색");
   });
 });

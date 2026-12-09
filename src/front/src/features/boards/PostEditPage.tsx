@@ -10,9 +10,11 @@ import { PAGE_TEMPLATES, templateOf } from "@/features/page/pageTemplates";
 import { api } from "@/shared/api/client";
 import type { components } from "@/shared/api/schema";
 import { SaveAlert, useSave } from "@/shared/api/useSave";
+import { customFieldsSchema, errorSlot, initialValues, slot, toPayload, type FieldValue } from "@/shared/lib/customFields";
 import { nameSchema } from "@/shared/lib/siteName";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { Button } from "@/shared/ui/button";
+import { CustomFieldsForm } from "@/shared/ui/CustomFieldsForm";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { NotFound } from "@/shared/ui/NotFound";
@@ -22,7 +24,7 @@ import { useBoard, usePost, validId, validSlug } from "./queries";
 
 const postSchema = z.object({ title: nameSchema(200), secret: z.boolean() });
 
-type PostValues = z.infer<typeof postSchema>;
+type PostValues = z.infer<typeof postSchema> & { cf: Record<string, FieldValue> };
 type Board = components["schemas"]["PublicBoard"];
 type Post = components["schemas"]["PostDetail"];
 
@@ -61,7 +63,15 @@ function PostForm({ slug, id, board, post }: { slug: string; id?: string; board:
   const navigate = useNavigate();
   const queries = useQueryClient();
   const [editor, setEditor] = useState<Editor | null>(null);
-  const form = useForm<PostValues>({ resolver: zodResolver(postSchema), defaultValues: { title: post?.title ?? "", secret: post?.secret === true } });
+  // 필드 정의는 폼을 연 때의 사본이다 — 게시판 쿼리가 다시 읽혀도 순번 이름과 값이 어긋나지 않는다(2-C 해석 10)
+  const [cf] = useState(() => {
+    const defs = board.fields ?? [];
+    return { defs, initial: initialValues(defs, post?.custom_fields), schema: postSchema.extend({ cf: customFieldsSchema(defs) }) };
+  });
+  const form = useForm<PostValues>({
+    resolver: zodResolver(cf.schema),
+    defaultValues: { title: post?.title ?? "", secret: post?.secret === true, cf: cf.initial },
+  });
   // 비밀글 칸: 허용하는 게시판이거나 이미 비밀인 글(해석 11 — 숨겨 false 를 보내면 비밀이 말없이 풀린다)
   const secretField = board.allow_secret === true || post?.secret === true;
 
@@ -72,7 +82,9 @@ function PostForm({ slug, id, board, post }: { slug: string; id?: string; board:
 
   const save = useSave<PostValues, components["schemas"]["PostCreated"]>({
     send: async (values) => {
-      const body = { title: values.title, body_html: editor?.getHTML() ?? "", secret: values.secret };
+      // 고친 필드만 싣고, 없으면 칸 자체를 보내지 않는다 — 손대지 않은 값은 서버 병합이 남긴다(2-C 해석 11)
+      const fields = toPayload(cf.defs, values.cf, cf.initial);
+      const body = { title: values.title, body_html: editor?.getHTML() ?? "", secret: values.secret, ...(Object.keys(fields).length ? { custom_fields: fields } : {}) };
       if (id === undefined) return api.POST("/api/boards/{slug}/posts", { params: { path: { slug } }, body });
       return api.POST("/api/boards/{slug}/posts/{id}", { params: { path: { slug, id } }, body });
     },
@@ -82,7 +94,14 @@ function PostForm({ slug, id, board, post }: { slug: string; id?: string; board:
       queries.invalidateQueries({ queryKey: id === undefined ? ["boards", slug, "posts"] : ["boards", slug] });
       navigate(`/board/${slug}/${id ?? d?.id}`);
     },
-    focus: (field) => (field === "body_html" ? editor?.commands.focus() : form.setFocus(field as FieldPath<PostValues>)),
+    // ponytail: 폼에 없는 필드의 오류는 머리 줄로만 — 정의를 다시 읽지 않는다(순번이 어긋난다). 새로 고침하면 쓴 본문을 잃는다. 잦으면 정의 사본을 바꾸며 값을 키로 옮긴다
+    focus: (field) => {
+      if (field === "body_html") return editor?.commands.focus();
+      if (!field.startsWith("custom_fields")) return form.setFocus(field as FieldPath<PostValues>);
+      const i = errorSlot(cf.defs, field);
+      if (i === null) document.getElementById("cf-error")?.focus();
+      else form.setFocus(`cf.${slot(i)}`);
+    },
   });
 
   const titleError = form.formState.errors.title?.message ?? save.fieldErrors.title;
@@ -106,6 +125,7 @@ function PostForm({ slug, id, board, post }: { slug: string; id?: string; board:
             {secretError && <p id="secret-error" className="text-sm text-destructive">{secretError}</p>}
           </div>
         )}
+        <CustomFieldsForm defs={cf.defs} form={form} errors={save.fieldErrors} />
         <RichEditorField onChange={noop} onEditor={setEditor} label="본문" labelId="body_html-label" error={save.fieldErrors.body_html} errorId="body_html-error" />
         <Button type="submit" aria-disabled={save.pending || !editor || undefined} className="aria-disabled:opacity-50">
           {save.pending ? "처리 중…" : "저장"}
