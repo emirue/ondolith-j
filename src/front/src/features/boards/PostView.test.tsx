@@ -177,12 +177,12 @@ describe("공개 묶음 크기", () => {
       const src = readFileSync(f, "utf-8");
       expect(src, f).not.toMatch(/from\s+["']@\/shared\/ui\/(confirm|alert-dialog)["']/);
       expect(src, f).not.toMatch(/from\s+["'](react-hook-form|zod)["']/);
-      expect(src, f).toMatch(/lazy\(/);
+      expect(src, f).toMatch(/lazy[<(]/);
     }
     // 댓글 삭제 단추는 lazy 로만, chunk 를 못 받으면 단추만 없다(2-B M-3)
     const comments = readFileSync("src/features/boards/Comments.tsx", "utf-8");
     expect(comments).not.toMatch(/from\s+["']\.\/DeleteCommentButton["']/);
-    expect(comments).toMatch(/lazy\(\(\) => import\("\.\/DeleteCommentButton"\)\.catch\(/);
+    expect(comments).toMatch(/lazy(<.*>)?\(\(\) => import\("\.\/DeleteCommentButton"\)\.catch\(/);
   });
 
   it("PostView_BoardListPage_CustomFieldValue_는_동적_폼과_zod_를_가져오지_않는다", () => {

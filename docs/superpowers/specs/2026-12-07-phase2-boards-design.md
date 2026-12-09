@@ -584,14 +584,16 @@ A-306 `/admin/boards/:id/fields`(`BoardFieldsPage.tsx`, A-305 에서 링크): �
 | 메서드·경로 | 표시 | 요청 | 응답 | 오류 |
 |---|---|---|---|---|
 | `GET /api/boards/{slug}/posts/{id}/comments` | `@PublicApi @BoardScope(POST_READ, POST_READ_SECRET)` | — | 200 `{items:[{id, parentId, authorName, body, createdAt, updatedAt, deleted, can:{edit}}]}` | 404 |
-| `POST /api/boards/{slug}/posts/{id}/comments` | `@SignedIn @BoardScope(COMMENT_WRITE)` | `{body, parentId?}` | 201 `{id}` | 401·403·404·409·422 |
+| `POST /api/boards/{slug}/posts/{id}/comments` | `@SignedIn @BoardScope(POST_READ, POST_READ_SECRET, COMMENT_WRITE)` | `{body, parentId?}` | 201 `{id}` | 401·403·404·409·422 |
 | `POST /api/comments/{id}` | `@SignedIn @BoardScope(POST_READ, POST_READ_SECRET)` | `{body}` | 204 | 401·404·422 |
 | `POST /api/comments/{id}/delete` | 같음 | — | 204 | 401·404 |
 | `GET /api/admin/comments?board=&before=` | `@RequiresPermission(ADMIN_ACCESS) @BoardScope(COMMENT_MODERATE, POST_READ_SECRET)` | — | 200 `{boards:[{id, name}], items:[{id, postId, postTitle, authorName, body, createdAt, deleted}], next}` 100행. `boards` 는 요청자가 조정할 수 있는 게시판만 | 400(`board` 가 UUID 아님)·401·403 |
-| `POST /api/admin/comments/delete` | 같음 | `{ids: uuid[1..100]}` | 204 | 403·404·422 |
-| `POST /api/admin/comments/{id}` | 같음 | `{body}` | 204 | 403·404·409·422 |
+| `POST /api/admin/comments/delete` | `@RequiresPermission(ADMIN_ACCESS) @BoardScope(COMMENT_MODERATE, POST_READ_SECRET, POST_READ)` | `{ids: uuid[1..100]}` | 204 | 403·404·422 |
+| `POST /api/admin/comments/{id}` | 같음(삭제와) | `{body}` | 204 | 403·404·409·422 |
 | 게시판 정의·목록 | 정의의 `@BoardScope` 에 `COMMENT_WRITE` 를 더한다 | — | + `allowComments`·`can.comment`, 목록 항목 + `commentCount` | — |
 | A-305 | 그대로 | + `allowComments` | — | — |
+
+**결과(2-D)** — `@BoardScope` 값은 처리기 질의가 `canOn` 으로 보는 키 전부다(1.5 규칙). 작성은 읽기 술어(`READABLE`)를 지나므로 `POST_READ`·`POST_READ_SECRET` 를, A-308 동작은 ⓑ/ⓒ 를 가르려고 공개 모드 술어를 보므로 `POST_READ` 를 더했다. 판정은 바뀌지 않는다(기동 점검의 셈과 `BoardReadMatrixTest` 클래스 대조). 2-D 앞 이 표의 값은 `(COMMENT_WRITE)`·`(COMMENT_MODERATE, POST_READ_SECRET)` 였다.
 
 ### 5.4 규칙
 
@@ -610,7 +612,7 @@ A-306 `/admin/boards/:id/fields`(`BoardFieldsPage.tsx`, A-305 에서 링크): �
   3. 최상위 중 `NOT EXISTS (SELECT 1 FROM comments k WHERE k.parent_id = c.id)` 는 `DELETE`, 자식이 있으면 `UPDATE … SET deleted_at = now(), body = '' WHERE deleted_at IS NULL`(원문 규칙 — 툼스톤). 같은 요청에 부모와 그 답글 전부가 있으면 2 가 답글을 먼저 지우므로 부모는 행 삭제다(S-33).
   4. 커밋 뒤 지운 댓글마다 `comment.delete`.
   - 2·3 은 1 과 다른 문장이라 READ COMMITTED 의 새 스냅숏으로 본다 — 1 이 잠금을 기다리는 동안 커밋된 답글까지 본다. 같은 문장(잠그는 SELECT 의 부분 질의)에서 `EXISTS` 를 보면 그 답글을 놓칠 수 있다.
-  - **답글과의 경쟁**(PostgreSQL 문서 13.3.2 「Row-Level Locks」·13.2.1 확인 — `FOR UPDATE` 는 다른 트랜잭션의 `SELECT FOR KEY SHARE` 를 막고, 이미 그것을 한 트랜잭션은 끝날 때까지 기다린다. `FOR KEY SHARE` 는 `DELETE` 를 막는다. Read Committed 는 문장마다 새 스냅숏이다): 답글 INSERT 의 FK 검사는 부모 행에 `FOR KEY SHARE` 를 잡는다(**추정** — 문서의 이 절은 모드만 적고 FK 검사가 어느 모드를 잡는지는 적지 않는다. 구현 때 `pg_locks` 로 확인한다). 그러면 ⓐ 1 뒤에 온 답글 INSERT 는 A-308 커밋까지 기다린다. 부모가 지워졌으면 FK 위반 → 422 `errors.parent_id`, 툼스톤이 됐으면 답글이 툼스톤 아래 생긴다(한계 — 「툼스톤에는 답글 없음」 확인을 지난 뒤의 경쟁이고, 화면은 자식 있는 툼스톤과 같다). ⓑ 1 전에 FK 검사를 마친 답글이 있으면 1 이 그 커밋을 기다리고, 3 이 그 답글을 자식으로 본다(툼스톤).
+  - **답글과의 경쟁**(PostgreSQL 문서 13.3.2 「Row-Level Locks」·13.2.1 확인 — `FOR UPDATE` 는 다른 트랜잭션의 `SELECT FOR KEY SHARE` 를 막고, 이미 그것을 한 트랜잭션은 끝날 때까지 기다린다. `FOR KEY SHARE` 는 `DELETE` 를 막는다. Read Committed 는 문장마다 새 스냅숏이다): 답글 INSERT 의 FK 검사는 부모 행에 `FOR KEY SHARE` 를 잡는다(**추정** — 문서의 이 절은 모드만 적고 FK 검사가 어느 모드를 잡는지는 적지 않는다. 구현 때 `pg_locks` 로 확인한다 — **결과(2-D)**: 사실이다. 아래 13절). 그러면 ⓐ 1 뒤에 온 답글 INSERT 는 A-308 커밋까지 기다린다. 부모가 지워졌으면 FK 위반 → 422 `errors.parent_id`, 툼스톤이 됐으면 답글이 툼스톤 아래 생긴다(한계 — 「툼스톤에는 답글 없음」 확인을 지난 뒤의 경쟁이고, 화면은 자식 있는 툼스톤과 같다). ⓑ 1 전에 FK 검사를 마친 답글이 있으면 1 이 그 커밋을 기다리고, 3 이 그 답글을 자식으로 본다(툼스톤).
   - **교착**: 1 은 id 순으로 잠가 A-308 끼리는 고리가 생기지 않는다(문서 13.3.4 「같은 순서로 잠근다」). 답글 INSERT 는 한 문장으로 글 행과 부모 행만 잡는다. 남는 길은 하나다 — 글 삭제(P-207·A-307)의 CASCADE 가 그 글의 댓글을 id 순이 아닌 순서로 잠그면서 같은 댓글들을 A-308 이 잡고 있으면 교착이 날 수 있다. PostgreSQL 이 한쪽을 `40P01` 로 끊고 그 요청은 500 이다. `ponytail:` 재시도하지 않는다(저장소 관례) — 관리자 둘이 같은 글을 동시에 지우는 드문 경우이고, 다시 누르면 된다. 잦아지면 글 삭제도 그 글의 댓글을 id 순으로 먼저 잠근다.
 - **표시**: 본문은 텍스트 노드로만, 줄바꿈은 CSS `white-space: pre-wrap`. `dangerouslySetInnerHTML` 없음.
 
@@ -620,20 +622,20 @@ P-204 아래 `Comments.tsx`: 목록, 최상위 댓글마다 「답글」, 자기
 
 ### 5.6 완료 기준
 
-- **P2D-1** `parentId` 가 다른 글의 댓글·답글(2단계)·툼스톤·없는 id 면 같은 422 `errors.parent_id` 다.
-- **P2D-2** 자식 있는 댓글의 본인 삭제는 툼스톤(`body=''`, `deleted_at`), 자식 없는 댓글은 행 삭제다. `DELETE` 직전에 답글을 끼워 넣은 경쟁(처리 함수 직접 호출)도 툼스톤으로 끝난다. 글을 지우면 부모·자식 댓글이 한 문장에서 사라진다(`MigrationTest`, 원문 실측 2026-08-03 재확인).
-- **P2D-3** C(비공개 게시판 범위 조정)가 A-308 로 공개 게시판의 (발행 글) 댓글을 지우면 403 + `comment.denied` 이고, ids 에 범위 안·밖이 섞이면 아무것도 지워지지 않는다. 범위 안은 204 + `comment.delete` 다. C 가 비공개 게시판 비밀글의 댓글·공개 게시판 숨긴 글의 댓글·부여 없는 게시판의 댓글을 지우거나 고치면 없는 댓글과 같은 404 이고 `comment.denied` 행이 남는다. 없는 id 는 404 이고 행이 없다. 404 대상과 403 대상이 섞이면 404 다.
-- **P2D-4** 컴포넌트 시험: 본문 `<script>alert(1)</script>` 가 글자로 보인다. `features/boards` 에 `dangerouslySetInnerHTML` 이 없다.
-- **P2D-5** `allow_comments` 끔: 작성 409, `can.comment` 거짓, 기존 댓글 목록 200. 미인증 계정이면 409 가 아니라 관문 403 이다(1.10 순서).
-- **P2D-6** 미인증 작성 403, 익명 401, 2,001자·공백만·NUL 422.
-- **P2D-7** 남의 댓글 수정·삭제, 숨긴 글·읽을 수 없게 된 게시판의 자기 댓글 수정은 404 이고 행이 그대로다. 글의 게시판이 아닌 슬러그·옮긴 글의 옛 슬러그로 보낸 댓글 작성은 404 이고 행이 생기지 않는다.
-- **P2D-8** (NFR-105) 댓글 수 열을 더해도 목록 질의 수가 P2B-1 과 같고, 댓글 목록은 댓글 수와 무관하게 한 질의다(익명·로그인 요청자 둘 다).
-- **P2D-9** 1.6 시험 표의 댓글 목록(「다른 슬러그」 칸 포함)·A-308 목록·A-308 삭제·수정의 거절 칸이 독립 판정 함수와 같다(A-308 은 숨김·비밀 칸 따로).
-- **P2D-10** 2-D 뒤 미사용 WARN 집합이 {`post.moderate`} 다.
-- **P2D-11** E2E: 키보드만으로 댓글·답글을 쓰고, 인라인 수정 뒤 초점이 그 댓글로 돌아오고, 지우면 툼스톤 문구가 보인다.
-- **P2D-12** A-308 수정: C 가 비공개 게시판 댓글의 본문을 고치면 204 이고 작성자·`created_at` 은 그대로, 작업 로그에 성공 행이 없다. 툼스톤 409, 2,001자·공백만 422. NOT_TARGETS 에 있다.
-- **P2D-13** A-308 일괄 삭제: 자식 있는 최상위는 툼스톤, 자식 없는 최상위와 답글은 행 삭제, 같은 요청에 부모와 그 답글 전부가 있으면 부모도 행 삭제다. 두 연결로 재현한 경쟁 — A-308 이 1단계 잠금을 잡은 동안 그 부모에 답글을 넣으면 답글 요청이 커밋까지 기다리고, 부모가 지워졌으면 422 `errors.parent_id`(500 이 아니다), 툼스톤이 됐으면 201 이다. 대상 하나가 거절이면 아무 행도 바뀌지 않는다.
-- **P2D-14** (검토 반영 5) A-308 목록의 `boards` 가 C 에게는 비공개 게시판 하나, E 에게는 모든 게시판이다. C 의 `?board=<공개 게시판>`·`?board=<없는 UUID>` 는 같은 200 빈 목록이고, `?board=abc` 는 400 이다.
+- **P2D-1** `parentId` 가 다른 글의 댓글·답글(2단계)·툼스톤·없는 id 면 같은 422 `errors.parent_id` 다. — **결과(2-D)**: `CommentsApiTest` 「P2D_1_parent_id_가_다른_글의_댓글_답글_툼스톤_없는_id_면_같은_422」·「확인_뒤_부모가_지워지면_작성은_같은_422」.
+- **P2D-2** 자식 있는 댓글의 본인 삭제는 툼스톤(`body=''`, `deleted_at`), 자식 없는 댓글은 행 삭제다. `DELETE` 직전에 답글을 끼워 넣은 경쟁(시험 전용 `BEFORE DELETE` 트리거가 답글을 넣어 바깥 `DELETE` 가 `comments_parent_fk` 의 23503 을 낸다 — 2-D 에서 「처리 함수 직접 호출」을 바꿈. DELETE 먼저인 구현에는 확인과 지우기 사이에 끼울 틈이 없다)도 툼스톤으로 끝난다. 글을 지우면 부모·자식 댓글이 한 문장에서 사라진다(`MigrationTest`, 원문 실측 2026-08-03 재확인). — **결과(2-D)**: `CommentsApiTest` 「P2D_2_자식_있는_댓글의_본인_삭제는_툼스톤_자식_없으면_행_삭제」·「P2D_2_DELETE_직전에_끼운_답글도_500_이_아니라_툼스톤」, `MigrationTest` 「P2D_2_자식_있는_댓글의_DELETE_는_23503_이고_글_DELETE_는_부모와_자식을_한_문장에서_지운다」.
+- **P2D-3** C(비공개 게시판 범위 조정)가 A-308 로 공개 게시판의 (발행 글) 댓글을 지우면 403 + `comment.denied` 이고, ids 에 범위 안·밖이 섞이면 아무것도 지워지지 않는다. 범위 안은 204 + `comment.delete` 다. C 가 비공개 게시판 비밀글의 댓글·공개 게시판 숨긴 글의 댓글·부여 없는 게시판의 댓글을 지우거나 고치면 없는 댓글과 같은 404 이고 `comment.denied` 행이 남는다. 없는 id 는 404 이고 행이 없다. 404 대상과 403 대상이 섞이면 404 다. — **결과(2-D)**: `CommentsModApiTest` 「P2D_3_C_가_공개_게시판_발행_글의_댓글을_지우면_403_comment_denied_이고_섞이면_아무것도_지워지지_않는다」·「P2D_3_보이지_않는_대상은_없는_댓글과_같은_404_이고_denied_가_남으며_없는_id_는_행이_없다」, `BoardReadMatrixTest` 「A308_삭제_수정의_거절_칸은_판정_함수와_같고_데이터가_그대로다」.
+- **P2D-4** 컴포넌트 시험: 본문 `<script>alert(1)</script>` 가 글자로 보인다. `features/boards` 에 `dangerouslySetInnerHTML` 이 없다. — **결과(2-D)**: `Comments.test` 「P2D_4_본문과_이름의_script_는_글자로_보인다」, `tests/html-sinks.test.sh`(예외 표에 댓글 없음).
+- **P2D-5** `allow_comments` 끔: 작성 409, `can.comment` 거짓, 기존 댓글 목록 200. 미인증 계정이면 409 가 아니라 관문 403 이다(1.10 순서). — **결과(2-D)**: `PostsApiTest` 「P2D_5_allow_comments_끔이면_정의의_allow_comments_와_can_comment_가_거짓이고_로그인한_쓸_수_있는_회원도_거짓」, `CommentsApiTest` 「P2D_5_allow_comments_끔은_작성_409_이고_미인증은_409_가_아니라_관문_403」·「P2D_5_allow_comments_를_꺼도_기존_댓글_목록은_200」.
+- **P2D-6** 미인증 작성 403, 익명 401, 2,001자·공백만·NUL 422. — **결과(2-D)**: `CommentsApiTest` 「P2D_6_미인증_작성_403_익명_401_2001자_공백만_NUL_422」.
+- **P2D-7** 남의 댓글 수정·삭제, 숨긴 글·읽을 수 없게 된 게시판의 자기 댓글 수정은 404 이고 행이 그대로다. 글의 게시판이 아닌 슬러그·옮긴 글의 옛 슬러그로 보낸 댓글 작성은 404 이고 행이 생기지 않는다. — **결과(2-D)**: `CommentsApiTest` 「P2D_7_남의_댓글_숨긴_글_못_읽게_된_게시판의_자기_댓글_수정_삭제는_404이고_행이_그대로」·「P2D_7_다른_슬러그_옮긴_글의_옛_슬러그로_보낸_작성은_404이고_행이_없다」.
+- **P2D-8** (NFR-105) 댓글 수 열을 더해도 목록 질의 수가 P2B-1 과 같고, 댓글 목록은 댓글 수와 무관하게 한 질의다(익명·로그인 요청자 둘 다). — **결과(2-D)**: `PostsApiTest` 「P2D_8_댓글_수_열을_더해도_목록_질의_수가_같고_댓글_목록은_댓글_수와_무관하게_한_문장이다_익명과_로그인_둘_다」.
+- **P2D-9** 1.6 시험 표의 댓글 목록(「다른 슬러그」 칸 포함)·A-308 목록·A-308 삭제·수정의 거절 칸이 독립 판정 함수와 같다(A-308 은 숨김·비밀 칸 따로). — **결과(2-D)**: `BoardReadMatrixTest` 「댓글_목록은_요청자_열_모두에서_판정_함수와_같고_404_몸은_글과_같다」·「다른_슬러그로_부른_댓글_목록은_모든_칸_404」·「A308_목록은_요청자_열_모두에서_판정_함수와_같다」·「A308_삭제_수정의_거절_칸은_판정_함수와_같고_데이터가_그대로다」.
+- **P2D-10** 2-D 뒤 미사용 WARN 집합이 {`post.moderate`} 다. — **결과(2-D)**: `LauncherTest`(WARN 집합 {`post.moderate`}).
+- **P2D-11** E2E: 키보드만으로 댓글·답글을 쓰고, 인라인 수정 뒤 초점이 그 댓글로 돌아오고, 지우면 툼스톤 문구가 보인다. — **결과(2-D)**: `e2e/comments.spec.ts` 「회원이 키보드만으로 댓글과 답글을 쓰고, 답글을 고치면 초점이 그 댓글로 돌아오며, 답글 달린 댓글을 지우면 삭제된 댓글입니다가 보이고, 320px 에서 가로 스크롤이 없다」(`PostView` 에서 `<Comments>` 를 빼는 변이로 Red), `Comments.test` 「인라인_수정_저장_뒤_초점이_그_댓글로_돌아오고_취소도_같다」·「답글은_그_자리_폼이고_parent_id_를_보낸다」.
+- **P2D-12** A-308 수정: C 가 비공개 게시판 댓글의 본문을 고치면 204 이고 작성자·`created_at` 은 그대로, 작업 로그에 성공 행이 없다. 툼스톤 409, 2,001자·공백만 422. NOT_TARGETS 에 있다. — **결과(2-D)**: `CommentsModApiTest` 「P2D_12_C_의_수정은_204_이고_작성자_created_at_그대로_성공_행이_없다」, `ReauthTargetsTest`(`NOT_TARGETS`).
+- **P2D-13** A-308 일괄 삭제: 자식 있는 최상위는 툼스톤, 자식 없는 최상위와 답글은 행 삭제, 같은 요청에 부모와 그 답글 전부가 있으면 부모도 행 삭제다. 두 연결로 재현한 경쟁 — A-308 이 1단계 잠금을 잡은 동안 그 부모에 답글을 넣으면 답글 요청이 커밋까지 기다리고, 부모가 지워졌으면 422 `errors.parent_id`(500 이 아니다), 툼스톤이 됐으면 201 이다. 대상 하나가 거절이면 아무 행도 바뀌지 않는다. — **결과(2-D)**: `CommentsModApiTest` 「P2D_13_자식_있는_최상위는_툼스톤_자식_없는_최상위와_답글은_행_삭제_부모와_답글_전부면_부모도_행_삭제」, `CommentLockTest` 「A308_이_잠근_부모에_보낸_답글은_커밋까지_기다리고_부모가_지워지면_422_툼스톤이면_201」·「먼저_FK_검사를_마친_답글이_있으면_A308_삭제가_그_커밋을_기다리고_부모는_툼스톤」.
+- **P2D-14** (검토 반영 5) A-308 목록의 `boards` 가 C 에게는 비공개 게시판 하나, E 에게는 모든 게시판이다. C 의 `?board=<공개 게시판>`·`?board=<없는 UUID>` 는 같은 200 빈 목록이고, `?board=abc` 는 400 이다. — **결과(2-D)**: `CommentsModApiTest` 「P2D_14_boards_는_C_에게_비공개_하나_E_에게_모든_게시판이고_조정할_수_없는_board_와_없는_board_는_같은_200_빈_목록_abc_는_400」.
 
 ---
 
@@ -924,7 +926,7 @@ A-406 `/admin/user-fields`(`UserFieldsPage.tsx`, 메뉴 「회원 항목」, `us
 | R2-24 | 공개 쓰기 편집기가 목록·보기 묶음에 섞인다 | lazy 경계, 표지 E2E(P2B-11) |
 | R2-25 | 주소의 슬러그와 글 id 가 따로 판정돼, 쓸 수 있는 게시판의 슬러그로 다른 게시판의 글에 댓글·첨부를 단다(`comment.write`·`allow_*` 를 주소의 게시판으로 판정) | 주소 묶음(1.2), 판정은 글의 게시판. 「다른 슬러그」 열(1.6)·P2B-4·P2D-7·P2E-12·P2F-5 |
 | R2-26 | 관리 경로의 403 이 보이지 않는 비밀글·숨긴 글·못 읽는 게시판의 존재를 알린다 | 1.7 ⓒ 404(S-29), 시험 표 조정 모드의 「동작」 칸(P2D-3·P2D-9·P2E-17·P2F-5) |
-| R2-27 | A-308 일괄 삭제와 글 삭제 CASCADE 가 같은 댓글들을 다른 순서로 잠가 교착한다 | 받아들인다(`ponytail:`, 5.4) — PostgreSQL 이 한쪽을 `40P01` 로 끊고 500, 재시도 없음. 잦아지면 글 삭제가 댓글을 id 순으로 먼저 잠근다 |
+| R2-27 | A-308 일괄 삭제와 글 삭제 CASCADE 가 같은 댓글들을 다른 순서로 잠가 교착한다 | 받아들인다(`ponytail:`, 5.4) — PostgreSQL 이 한쪽을 `40P01` 로 끊고 500, 재시도 없음. 잦아지면 글 삭제가 댓글을 id 순으로 먼저 잠근다. **결과(2-D)**: 교착이 실제로 난다 — 원시 연결이 나중 댓글을 잠근 동안 작성자의 HTTP 글 삭제 CASCADE 가 기다리고, 원시 연결이 먼저 댓글을 잠그면 앱 쪽이 `40P01` 로 끊겨 HTTP 500 이며 재시도하지 않는다. 롤백 뒤 글·댓글은 그대로다(`CommentLockTest` 「글_삭제_CASCADE_와_A308_잠금이_엇갈리면_한쪽이_40P01」). 운영에서 두 쪽 모두 앱 연결이면 먼저 검출한 쪽이 500 이라는 것은 추정이다 |
 
 ## 11. 알려진 한계(받아들인 것)
 
@@ -956,7 +958,7 @@ A-406 `/admin/user-fields`(`UserFieldsPage.tsx`, 메뉴 「회원 항목」, `us
 
 - **새 의존성(BQ23)**: 2-E2 첫 Task(6.4). 실패하면 사용자 확인 — 이 스펙의 유일한 조건부 사용자 확인이다. 프런트는 새 의존성이 없다(추정 — react-hook-form·zod·Tiptap 그대로).
 - **PostgreSQL 판**: `UNIQUE NULLS NOT DISTINCT` 는 PG 15 이상이다. 이 저장소는 이미 `pg_input_is_valid`(`OperationLog`, PG 16 이상 — 구현 때 공식 문서로 확인)를 쓰므로 최소 판을 올리지 않는다(추정). 최소 판 선언이 문서에 없다 — 배포 문서(Phase 4)에 적을 일이다.
-- **FK 검사의 잠금 모드**(5.4): 답글 INSERT 의 FK 검사가 부모 행에 `FOR KEY SHARE` 를 잡는다는 것은 추정이다. 2-D 에서 `pg_locks` 로 확인하고 P2D-13 의 경쟁 시험이 실제 동작을 단언한다.
+- **FK 검사의 잠금 모드**(5.4): 답글 INSERT 의 FK 검사가 부모 행에 `FOR KEY SHARE` 를 잡는다는 것은 추정이다. 2-D 에서 `pg_locks` 로 확인하고 P2D-13 의 경쟁 시험이 실제 동작을 단언한다. — **결과(2-D): 사실이다.** `pg_locks` 는 행 잠금의 모드를 보이지 않아 둘로 봤다. ① `NOWAIT` 충돌: 커밋 전 답글 INSERT 의 부모 행에 다른 연결의 `FOR NO KEY UPDATE NOWAIT` 는 지나고 `FOR UPDATE NOWAIT` 는 `55P03` — 그 둘을 가르는 모드는 `FOR KEY SHARE` 뿐이다. ② 표 수준: 그 연결이 `comments` 에 `RowShareLock` 을 가졌다. A-308 1단계(`FOR UPDATE OF c`) 뒤의 답글 HTTP 는 FK 검사에서 A-308 커밋까지 기다리고(`pg_locks` 의 기다림 1), 부모가 행 삭제되면 422 `errors.parent_id`, 툼스톤이 되면 201 이다. 거꾸로 FK 검사를 먼저 마친 답글이 있으면 A-308 이 그 커밋을 기다리고 부모는 툼스톤이다. 시험: `CommentLockTest` 넷(「답글_INSERT_의_FK_검사는_부모_행에_FOR_KEY_SHARE_를_잡는다」 외 셋).
 - `substring(… FROM '…(?:…)…')` 의 비포획 묶음과 `lower()` 비교(2.3) — **결과(2-A2): 캡처 묶음이 비포획 묶음보다 앞이라 `substring` 은 슬러그를 돌려준다. 꼴 변형·대문자 시험(`MenusApiTest`)이 실제 동작을 단언하고 `lower(` 빼기 변이가 Red** —, Spring `ContentDisposition` 의 `filename*` 인코딩(6.5), Flyway `outOfOrder` 기본값, `to_tsquery` 접두 질의의 조사 처리(P2B-14 로 재확인 — **결과(2-B): `to_tsquery('simple','게시판:*')` 가 「게시판을 …」 글을 찾는다. `MigrationTest` 「P2B_14_…」**), 브라우저 선언 MIME(6.4 대조표의 출처).
 - **결과(2-C) — 커스텀 필드 총량은 PG 가 잰다**: 4.4 의 「16,384바이트를 넘으면 422 (DB CHECK 전에)」는 Java 로 미리 재지 않는다. CHECK 는 `octet_length(x::text)` 이고 PG jsonb 텍스트는 `": "`·`", "` 에 공백을 넣어 Jackson 압축 출력보다 길다 — 압축 바이트로 재면 경계의 값이 DB 에서 500 이 된다. V15 의 두 CHECK 에 이름을 달고(`posts_custom_fields_shape`·`board_fields_options_shape`), 쓰기의 `23514` 가운데 그 이름인 것만 422 로 바꾼다(글 `errors["custom_fields"]` 「16,384바이트 이하」, 필드 `errors.options` 「선택지가 너무 깁니다(4,096바이트 이하)」). 선택지 총량은 스펙의 빈칸이었다(1~50개 × 1~100자가 4,096바이트를 넘는다). 시험: `PostsApiTest` 「압축_JSON_으로는_이하지만_PG_텍스트로는_넘는_값도_422」, `BoardFieldsApiTest` 「선택지_50개_한글_100자는_500_이_아니라_422」.
 - 시험 전용 트리거로 INSERT 를 실패시키는 방법(P2A-14)이 Testcontainers 고정 데이터와 섞이지 않는지. 비활성 계정 I 의 세션을 경로마다 여는 방법이 로그인 한도에 걸리지 않는지(1.6). — **결과(2-A1): 걸리지 않는다.** 경로마다 SQL 활성 → 로그인 → SQL 비활성 → 요청이고, 시험 기동이 로그인 한도를 100000 으로 올려 둔다(정의 API 열 요청 60·로그인 14). **트리거(2-A2)**: `BoardsApiTest` 「P2A_14_범위_부여_INSERT_가_실패하면…」이 시험 함수·트리거를 만들고 그 시험의 `finally` 에서 `DROP TRIGGER`·함수를 지운다 — 다른 시험·고정 데이터와 섞이지 않는다.

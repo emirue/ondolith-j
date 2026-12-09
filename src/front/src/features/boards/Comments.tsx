@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useId, useRef, useState, type RefObject } from "react";
+import { lazy, Suspense, useId, useRef, useState, type ComponentType, type RefObject } from "react";
 import { Link, useLocation } from "react-router";
 import { useMe } from "@/features/auth/useMe";
 import { api } from "@/shared/api/client";
@@ -14,7 +14,7 @@ type Item = components["schemas"]["CommentItem"];
 type Open = { kind: "reply" | "edit"; id: string };
 
 // 삭제 확인 대화상자(Radix AlertDialog)는 작성자에게만 보이는 단추라 공개 묶음에 싣지 않는다. chunk 를 못 받으면 단추만 없다(2-B M-3)
-const DeleteButton = lazy(() => import("./DeleteCommentButton").catch(() => ({ default: () => null })));
+const DeleteButton = lazy<ComponentType<{ commentId: string; onDone: () => void }>>(() => import("./DeleteCommentButton").catch(() => ({ default: () => null })));
 
 const focusComment = (id: string) => document.getElementById(`comment-${id}`)?.focus();
 

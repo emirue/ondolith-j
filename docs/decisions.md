@@ -4201,3 +4201,188 @@ Minor(고치지 않음):
 **사용자 확인 전**: 해석 11·12·14·17 은 그대로. 검토자 의견 — 해석 14(목록 값이 제목 아래 「라벨 값」 줄)는 좁은 화면에서 안전해 문제 없음, 해석 17(저장 전 확인을 `alert-dialog` 로)은 스펙 「저장 전 경고」와 맞고 선택지를 빼거나 필수로 바꿀 때는 묻지 않는다는 점만 남음. M-3·M-4 를 PR 본문 맨 위에 둔다.
 
 검토자가 확인하지 못한 것: E2E 실행, 공개 묶음 크기 빌드(작성 쪽 +1.05 kB), `type` 누락의 HTTP 500 재현.
+
+## Phase 2-D 구현 결과 (2026-12-09)
+
+스펙 `docs/superpowers/specs/2026-12-07-phase2-boards-design.md`(5절 2-D), 계획 `docs/superpowers/plans/2026-12-09-phase2d-comments.md`(Task 1~8, 계획 커밋 `d0844d2`·`9793353`). 브랜치 `feat/phase2d-comments` 의 커밋: Task 1 `2cb0b95`(V16 `comments`·`allow_comments`, A-305 댓글 받기, 정의 API `allow_comments`·`can.comment`, 2-C M-1), Task 2 `642e678`(댓글 목록, 글 목록 `comment_count`, 읽기 시험 표 댓글 열), Task 3 `e4fb6b7`·`f763da4`(작성·본인 수정·삭제), Task 4 `7bae42b`(A-308 API 셋, 조정 조각, 작업 로그, 시험 표 A-308 열), Task 5 `1c8d04e`(경쟁·교착 사실 시험), Task 6 `0fa25e5`(공개 댓글 화면), Task 7 `4a67308`(A-308 화면·메뉴·이름표·A-305 칸), Task 8(이 절, E2E `comments.spec`). 「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이며 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 시험 이름은 코드에서 grep 으로 확인했다. 메모리 측정은 하지 않았다(2-G 뒤 Phase 2 끝에 한 번 — BQ10).
+
+- **마이그레이션은 `V16__comments.sql` 하나다** — `comments`(FK 셋에 이름: `comments_post_fk` CASCADE·`comments_parent_fk` NO ACTION·작성자 SET NULL, CHECK 둘, 본문 `length(body) <= 2000`, 인덱스 셋)와 `boards.allow_comments`(기본 참).
+- **새 의존성이 없다.** `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 이 비어 있다(확인).
+
+### 계획 「스펙 해석」 1~26 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| 1 | 표의 시험은 그대로 고쳤다(아래 「바뀐 기존 시험」). **표 밖에서 둘이 깨졌다** — E2E `admin.spec.ts:8`·`users.spec.ts:108` 이 관리자 메뉴 링크 열 개를 정확히 단언한다(「댓글 관리」가 「게시판」 뒤에 들어와 열하나). 계획이 「멈추고 보고」라 적은 경우라 고치지 않고 보고했다(아래 「시험 숫자」). 공개 화면의 기존 모의(`PostView.test`·`BoardListPage.test`·E2E `boards.spec`·`fields.spec`)에는 댓글 경로가 없고 그대로 지난다(404 면 `Comments` 가 아무것도 그리지 않는다) |
+| 2 | 그대로 — `BoardFieldsApiTest` 「type_이_빠지거나_null_이면_만들기_수정_모두_422_errors_type_이고_행이_그대로」. 원 코드에서 HTTP 500 을 실측했다(2-C M-1 의 「HTTP 500 미실행」이 사실로 확인됨) |
+| 3 | 그대로 — 스펙 5.3 표를 고쳤다(「결과(2-D)」 줄). 작성 `(POST_READ, POST_READ_SECRET, COMMENT_WRITE)`, A-308 동작 `(COMMENT_MODERATE, POST_READ_SECRET, POST_READ)` |
+| 4 | 그대로 — `readable(boardWhere)`, `moderatable`·`postModeratable`·`postVisibleOn`·`secretOk`. 2-B·2-C 시험이 바뀌지 않고 지난다 |
+| 5 | 그대로 — 댓글 목록·작성의 404 는 「글을 찾을 수 없습니다」, 본인 수정·삭제와 A-308 은 「댓글을 찾을 수 없습니다」 |
+| 6 | 그대로 — `bodyError`(코드 포인트 2,000). 시험: 「줄바꿈_영폭_공백만은_422_이고_CRLF_와_탭은_그대로_저장」·「NUL_과_짝_없는_서로게이트는_500_이_아니라_422」·「이모지_2000개는_201_2001개는_422」. 화면 `<textarea>` 에 `maxLength` 없음 |
+| 7 | 그대로 — 23503 을 FK 이름으로 가른다. `comments_parent_fk` 422(「확인_뒤_부모가_지워지면_작성은_같은_422」), `comments_post_fk` 404(「확인_뒤_글이_지워지면_작성은_404」). 확인·INSERT 사이 숨김 경쟁은 `ponytail:` |
+| 8 | 그대로 — 한 문장, 0행 404, `c.id` NULL 한 행이면 빈 목록 |
+| 9 | 그대로이고 **대체 길은 필요 없었다(확인)** — 시험 트리거 `BEFORE DELETE` 의 답글 INSERT 는 `27000` 이 아니라 `comments_parent_fk` 의 23503 을 낸다. 끼운 답글은 실패한 DELETE 와 같은 문장이라 함께 되돌려져 툼스톤만 남는다(자식 없는 툼스톤 — 해석 10 과 같은 모양). 스펙 P2D-2 의 「처리 함수 직접 호출」은 「시험 전용 트리거」로 고쳤다 |
+| 10 | **Ruling 후보** — 자식 없는 툼스톤이 남는다(코드를 더하지 않음) |
+| 11 | **Ruling 후보 — 계획과 다르다**: 커서 행 부질의를 목록과 같은 `mb`·비밀 조건으로 묶었다(계획은 `SELECT created_at, id FROM comments WHERE id = ?`). 묶지 않으면 조정할 수 없는 댓글 id 가 「있으면 더 오래된 행, 없으면 빈 목록」으로 존재·작성 시각을 알린다. 시험 「before_에_조정할_수_없는_댓글_id_를_주면_없는_id_와_같은_빈_목록」. 문장 수 그대로. 커서 행이 지워지면 빈 쪽(`ponytail:`) |
+| 12 | 그대로 — 첫 줄 403 은 행 없음, 404 가 403 앞, 거절은 롤백 뒤 ⓑ·ⓒ 대상마다 `comment.denied`. 작업 로그 단언은 다중집합(순서 무관 — `operation_logs.id` 가 uuid 라 남긴 순서를 읽을 칸이 없다) |
+| 13 | 그대로 — **사실(확인)**: `= ANY(?::uuid[])` 에 Java `UUID[]` 를 그대로 바인드하면 PgJDBC 가 받는다(`createArrayOf` 불필요). 가변 인자 펼침은 `(Object) arr` 로 막는다. UUID 가 아닌 원소는 Jackson 400(「ids_가_null_원소_중복_0개_101개면_422_이고_UUID_가_아니면_400」) |
+| 14 | **Ruling 후보** — A-308 목록은 툼스톤에도 작성자 이름을 보인다(「목록_항목은_숨긴_글의_댓글을_보이고_툼스톤에도_작성자_이름이며_이메일이_없다」) |
+| 15 | 그대로 — 툼스톤 409, 0행 404, `body`·`updated_at` 만 |
+| 16 | 그대로 — 「댓글_허용은_만들기에서_기본_참이고_수정에서_빠지면_그대로_바뀌면_요약에_allow_comments」, 화면 `BoardEditPage.test` 「댓글_받기는_새_게시판에서_켜져_있고_끄면_false_를_보낸다」 |
+| 17 | 그대로 — `Expect.canComment`, 「판정_함수가_손으로_쓴_can_comment_표와_같다」 |
+| 18 | 그대로 — 두 행이 없을 때 사는 변이(로그인 조건 빼기·`COMMENT_WRITE`→`POST_WRITE`)가 Red(Task 1) |
+| 19 | 그대로 — `COMMENTS` 고정 데이터, `boards` 는 id 집합으로 견줌 |
+| 20 | 그대로 — `Comments.tsx` 는 `confirm`·`alert-dialog`·`react-hook-form`·`zod` 를 정적으로 가져오지 않고, 삭제 단추는 `lazy(() => import("./DeleteCommentButton").catch(…))` 뿐이다(`PostView.test` 소스 대조). 형 검사 때문에 `lazy<ComponentType<…>>` 꼴이다(대체 부품이 `null` 을 돌려서). 묶음 크기는 아래 표 |
+| 21 | **Ruling 후보 — 문구·초점은 계획 그대로, 구현은 둘을 더했다**: 그 자리 폼(답글·수정)은 `useSave` 하나를 같이 쓰고 실패 알림은 구역 머리(h2 아래, 초점을 받는 `SaveAlert`)다 — 404 로 그 줄이 목록에서 빠져도 알림이 남게. 「답글」·「수정」으로 열면 칸에 초점(`autoFocus`). 답글의 답글(서버가 만들지 않는 꼴)은 그리지 않는다 — 들여쓰기는 `ml-4` 한 단계. 툼스톤은 `can.edit` 이 참이어도 단추가 없다 |
+| 22 | **Ruling 후보 — 계획에 더했다**: 고름은 게시판뿐 아니라 쪽을 바꿔도 비운다(보이지 않는 줄을 지우지 않게). 고른 것이 없으면 「선택 삭제」가 없다(빈 `ids` 의 422 에 확인 대화상자가 닫히지 않는다). 쪽을 넘기거나 지운 뒤 초점은 h2. 게시판을 바꾸는 동안 앞 결과를 둔다(`keepPreviousData` — 고르기 칸이 사라져 초점을 잃지 않게). 게시판 `<select>` 는 `w-full max-w-full` |
+| 23 | 그대로 — `OplogPage.test` 「댓글_동작_둘의_이름표」 |
+| 24 | 그대로 — 아래 「앞 묶음이 알린 사실」. 스펙 5.4 의 경쟁 모델과 어긋난 것이 없어 멈추지 않았다 |
+| 25 | 그대로 — `PostsApiTest` 「P2D_8_…」(익명·로그인, 글·댓글 1개와 30개) |
+| 26 | 그대로 — `e2e/comments.spec.ts` 하나. 게시판은 `adminPost`, 회원·글·긴 댓글은 SQL, 쓰기·답글·수정·삭제는 화면(키보드) |
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff main...HEAD --numstat` 에서 삭제 줄이 있는 시험 파일은 아래가 전부다(확인). 모두 칸 추가·판 목록·고정 데이터이고 단언의 의도는 그대로거나 강해진다.
+
+| 시험 | 바꿈 | 근거 |
+|---|---|---|
+| `MigrationTest` | 판 목록·마지막 판에 `"16"` | 해석 1(V16) |
+| `SystemApiTest:61` | 판 목록에 `"16"` | 해석 1 |
+| `BoardsApiTest` | 상세 칸에 `allow_comments`(`allow_secret` 뒤) | 해석 1·16 |
+| `LauncherTest` | WARN 집합 `containsExactly("post.moderate")`(Task 1 뒤 둘, Task 4 뒤 하나) | P2D-10 |
+| `PostsApiTest` | 정의 API 칸에 `allow_comments`, **정의 API `can` 칸 `["write"]` → `["write","comment"]`**(해석 1 표 밖이지만 같은 클래스의 정확한 칸 목록), 목록 항목 칸 끝에 `comment_count` | 해석 1·17 |
+| `OpenApiFileTest` | 경로 목록에 댓글 경로 여섯, `PublicBoard`·`BoardCan`·`PostItem`·`BoardDetail` 칸, **`CreateBoard`·`BoardInput` 에 `allow_comments`**, `BoardCan` 단언은 `containsExactly("comment", "write")` — 생성 파일이 칸을 이름 순으로 쓰므로 그 차례다(완화 아님: 집합과 차례를 모두 본다) | API 모양 |
+| `BoardReadMatrixTest` | `PATHS`·`WRITE_PATHS`·`OTHER_SLUG`·클래스 집합, 고정 댓글(`COMMENTS`) | 해석 18·19 |
+| `Expect` | `grants()` 두 행(`anonymous comment.write PUBLIC`·`mx_s comment.write PRIVATE`) | 해석 18 |
+| `ReauthTargetsTest` | `NOT_TARGETS` 에 A-308 POST 둘, `Ids`·`@BeforeAll`·`call()` 의 고정 댓글 둘 | 해석 1(P2D-12) |
+| `AdminLayout.test` | 「메뉴 목록은 줄바꿈된다」 권한에 `comment.moderate`, 링크 10 → 11 | 해석 1 |
+| `BoardEditPage.test` | 고정 데이터 `BOARD` 에 `allow_comments: true`, 보낸 본문 셋(:80·:122·:156)에 `allow_comments` | 해석 1·16 |
+| `PostView.test` | `renderPost` 가 댓글 응답 `comments`(선택)를 받는다, 소스 대조 시험이 `Comments.tsx` 도 보고 `alert-dialog`·`react-hook-form`·`zod` 까지 본다(이름 「PostView·Comments 는 확인 대화상자·폼·zod 를 정적으로 가져오지 않는다(삭제 단추는 lazy)」) | 해석 1·20 — 강해짐 |
+
+### 앞 묶음이 알린 사실(Task 1~5)
+
+- **FK 잠금 모드는 `FOR KEY SHARE`**(추정 → 사실). `NOWAIT` 충돌: 커밋 전 답글 INSERT 의 부모 행에 `FOR NO KEY UPDATE NOWAIT` 는 지나고 `FOR UPDATE NOWAIT` 는 `55P03`. 표 수준은 `comments` 에 `RowShareLock`(`pg_locks`). 스펙 13절·5.4 에 「결과(2-D)」로 옮겼다.
+- **답글 INSERT 가 A-308 을 기다린다.** A-308 1단계 뒤의 답글 HTTP 는 FK 검사에서 커밋까지 기다리고(`pg_locks` 기다림 1), 부모가 행 삭제되면 422 `errors.parent_id`, 툼스톤이면 201(새 답글의 부모는 툼스톤). 거꾸로 FK 검사를 먼저 마친 답글이 있으면 A-308 이 그 커밋을 기다리고 부모는 툼스톤.
+- **40P01 교착이 실제로 나고 재시도 없이 500 이다.** 원시 연결 A 가 나중 댓글 Y 를 잠근 동안 작성자의 HTTP 글 삭제(P-207) CASCADE 가 기다리고, A 가 먼저 댓글 X 를 잠그면 교착. A 에 `deadlock_timeout` 10s 를 걸어 앱 연결(기본 1s)이 검출하게 했다 — 앱 쪽이 40P01 로 끊겨 HTTP 500, 롤백 뒤 글·댓글 그대로. 운영에서 두 쪽 모두 앱 연결이면 먼저 검출한 쪽이 500 이라는 것은 **추정**. 스펙 R2-27 에 옮겼다. A-308 HTTP 는 한 문장이 Y 다음 X 를 잡아 중간에 멈출 틈이 없어 희생자로 만들 수 없다 — 시험 4 의 B 를 HTTP 글 삭제로 했다(계획은 원시 둘).
+- **교착 시험 4 의 CI 불안정 후보**: PostgreSQL 은 대기마다 `deadlock_timeout` 이 지났을 때 교착 검사를 한 번 한다. 앱 연결이 Y 를 기다린 지 1초 안에 A 가 X 를 기다리지 않으면 A(10s)가 검출해 앱은 204 를 받고 「500 기대」로 실패한다. 여유는 약 0.8초(폴링 100ms, 탐침 연결 미리 엶). 로컬 단독·전체 실행 모두 지났다. CI 에서 한 번이라도 실패하면 이 기전을 먼저 본다.
+- **「ORDER BY c.id 빼기」는 기능 Red 가 없다** — id 순 잠금은 A-308 끼리의 교착을 막는 장치이고 시험이 없다(시험 4 는 원시 LOCK 을 id 하나씩 건다).
+- **커서 행 묶음**(해석 11 의 Ruling 후보), **`UUID[]` 바인드**(해석 13), **트리거 23503**(해석 9) — 위 표.
+- 계획 Review Focus 3 시험의 단언은 「글이 없다」가 아니라 「댓글 행이 없다」다 — 트리거의 글 DELETE 도 실패한 INSERT 와 함께 되돌려진다(응답 404 단언은 그대로, 작은 정정).
+- 변이 「`Set.copyOf(ids)` 로」는 null 원소 검사가 앞에 있어 그대로면 산다 — null 검사와 `HashSet` 을 함께 바꿔 500 Red 를 봤고 「null 검사만 빼기」(404 Red)를 더했다.
+
+### 변이 결과
+
+| Task | 변이 | 결과 |
+|---|---|---|
+| 1 | 3 — `can_comment` 의 `a.uid` 조건 빼기, `COMMENT_WRITE`→`POST_WRITE`, `AND b.allow_comments` 빼기 | 모두 Red |
+| 2 | 5 — 목록 `postVisible` 빼기, `JOIN bd`→`CROSS JOIN bd`, 툼스톤 `author_name` CASE 빼기, `can_edit` 의 `deleted_at` 빼기, `comment_count` 의 `deleted_at` 빼기 | 모두 Red |
+| 3 | 20 — 계획 17(작성 판정 순서·관문·주소 묶음·부모 조건 셋·FK 이름·본인 조건 셋·본문 규칙 넷 등) + 보탬 3(부모 FK 갈래 빼기, 두 FK 이름 맞바꾸기, 작성자 이름에 `COALESCE(…, u.email)`) | 모두 Red |
+| 4 | 21 — 계획 19(`anyBoard` 빼기, 조정 키를 `POST_READ` 로, 모든 게시판, 비밀 조건, 공개 모드 술어 늘 참, 403 을 404 앞에, 판정을 지우기 뒤로, 답글·최상위 차례, `comment.denied` 빼기 등) + 보탬 2(`board` 를 String 으로, 범위 안 대상에도 denied) | 모두 Red |
+| 5 | 2 — 작성의 부모 FK 23503 을 404 로(시험 2), `FOR UPDATE OF c` 빼기(시험 3) | 모두 Red |
+| 6 | 11 — 본문 `dangerouslySetInnerHTML`(html-sinks 도 Red), `DeleteCommentButton` 정적 import, lazy 의 `.catch` 빼기, 툼스톤에 본문·이름, `can.comment` 무시, 로그인 안내↔권한 없음 맞바꿈, `can.edit` 무시, 수정 404 뒤 다시 읽기 빼기, `errors.parent_id` 안 보임, 삭제를 묻지 않음, 구역 머리 404 알림 빼기 | 모두 Red |
+| 7 | 6 — A-308 본문 `dangerouslySetInnerHTML`(html-sinks 도 Red), 선택 삭제를 묻지 않음, 메뉴 권한 `comment.moderate`→`board.view`, A-308 422 칸 오류 안 보임, `useSave` 의 서버 detail 알림 빼기, 툼스톤에 「수정」 | 모두 Red |
+| 8 | 1 — `PostView` 에서 `<Comments>` 빼기 → `comments.spec` | Red(「댓글이 없습니다」 없음) |
+
+합계 69 변이, 모두 Red. 변이는 원복 뒤 `git status` 로 보았다.
+
+처음부터 Green 이던 것과 대신한 것(확인):
+- Task 3 보탬 「확인_뒤_부모가_지워지면_작성은_같은_422」는 구현이 먼저 있어 Green → 「부모 FK 갈래 빼기」(500)·「두 FK 이름 맞바꾸기」로 Red.
+- Task 5 `CommentLockTest` 넷은 처음 실행에서 통과했다. 1·4 는 PostgreSQL 의 사실을 단언하는 시험이라 제품 코드 변이가 없다. 2·3 은 위 변이로 Red.
+- Task 6·7 의 새 화면 시험은 파일 단위 Red(모듈 없음)였다. 개별 보안 시험은 위 변이로 Red 를 봤다. `PostView.test` 「글_아래에_댓글_구역이_있다」·`BoardListPage.test` 「댓글_수는…」은 구현 전 Red.
+- Task 8 E2E 는 구현이 Task 6 에 있어 처음부터 Green → `<Comments>` 빼기 변이로 Red.
+
+### 시험 숫자(실행 직후 출력)
+
+| 묶음 | 명령 | 결과 |
+|---|---|---|
+| 셸 | `for t in tests/*.test.sh; do bash "$t"; done` | check-public 17·html-sinks 58·measure 226·pre-commit 4·summarize 17 — **322**, 실패 0 |
+| 백엔드 | Task 5 끝(`1c8d04e`) `./mvnw -q -B test` | **1000 통과**(75 클래스), 실패·오류·건너뜀 0 — 2-C 950 + 새 `@Test` 50. **묶음 B 에서 다시 돌리지 않았다**: `git diff 1c8d04e -- src/back` 이 비어 있다(확인) |
+| 프런트 | `cd src/front && npm test && npm run typecheck` | **776 통과**(59 파일), typecheck 오류 0 — 751 + 새 25(`Comments.test` 13·`CommentsModPage.test` 7·`PostView.test`·`BoardListPage.test`·`AdminLayout.test`·`OplogPage.test`·`BoardEditPage.test` 각 1) |
+| E2E | `cd src/front && nice -n 19 npx playwright test`(jar 는 `1c8d04e` 소스) | **80개 중 78 통과, 2 실패**(11.8분) — 기준 79 + 새 `comments.spec` 하나. 실패 둘은 같은 원인이다: `admin.spec.ts:8`(「관리자 셸 흐름…」)과 `users.spec.ts:108`(「사용자 생성 → 운영자 부여 → …」)이 관리자 메뉴 링크의 정확한 목록을 단언하는데, 받은 목록에는 「게시판」 뒤에 「댓글 관리」 한 칸이 더 있다(운영자·편집자는 V13 부터 전역 `comment.moderate` 를 가진다 — D15 2.5). 계획 해석 1 의 표에 없던 기존 시험이라 「멈추고 보고」로 두 spec 을 고치지 않았다. 두 줄을 고친 뒤의 실행은 **미실행**이다. 새 spec 은 `boards.spec`·`fields.spec` 과 함께 따로 돌려 5/5 통과(49.6초) |
+
+`BoardReadMatrixTest` 걸린 시간: 기록 없음(Task 5 전체 실행의 보고서가 남지 않았고 이 묶음은 백엔드를 다시 돌리지 않았다).
+
+### 묶음 크기 표
+
+`cd src/front && nice -n 19 npm run build`, 「larger than 500 kB」 0줄. 2-C 최종과 견준다.
+
+| 묶음 | 2-C 최종 | 2-D | 차이 |
+|---|---|---|---|
+| `index`(공개) | 309.40 kB | 314.64 kB | +5.24 kB |
+| `lib` | 37.62 kB | 37.62 kB | 0 |
+| `AdminGate` | 76.29 kB | 81.01 kB | +4.72 kB(A-308 화면·A-305 칸·이름표) |
+| `confirm` | 42.16 kB | 42.16 kB | 0 |
+| `RichEditor` | 418.85 kB | 418.85 kB | 0 |
+| `PostEditPage` | 7.52 kB | 7.52 kB | 0 |
+| `DeleteCommentButton`(새, lazy) | — | 0.54 kB | 새 chunk |
+
+공개 `index` 의 증분은 기준(+15 kB) 안이라 sourcemap 으로 나누지 않았다. `Comments`·`useComments`·목록의 「댓글 N」이 몫이라는 것은 **추정**이다. 확인 대화상자(`confirm`)는 커지지 않았고 공개 묶음이 정적으로 가져오지 않는다(`PostView.test` 소스 대조, 변이 Red).
+
+### D86 대조 — 2-D 에 닿는 행(원문 86 점검표)
+
+| 행 | 원문 | 2-D |
+|---|---|---|
+| 2.6 | 소유권·읽기는 SQL 술어로 | ✓ 댓글 목록·`comment_count`·A-308 목록·`boards` 가 같은 술어 조각(`readable`·`postVisible`·`moderatable`). 본인 쓰기는 `WHERE c.author_id = a.uid`, A-308 동작은 대상마다 `postModeratable`·`postVisibleOn`. `BoardReadMatrixTest` 댓글·A-308 열이 판정 함수와 같다 |
+| 2.9 | 남용 | 댓글 작성에 속도 제한이 없다(BQ8 (가) — 받아들인 것). 스팸 가드는 Phase 6 |
+| 3.7 | 보안 헤더 | 새 경로의 헤더를 직접 단언한 시험은 없다(확인 — 댓글 시험 파일에 헤더 단언 0). 헤더는 체인 공통이라 같다는 것은 **추정** |
+| 4.1 | 바인딩 | ✓ 본문·id 는 모두 바인드, id 배열은 `= ANY(?::uuid[])` |
+| 4.5 | 대량 할당 | ✓ 작성 `body`·`parent_id`, 수정 `body` 하나, A-308 삭제 `ids` — `author_id`·`post_id` 를 받지 않는다(post_id 는 주소, 작성자는 세션) |
+| 4.8 | 본문 상한 | ✓ 본문 2,000 코드 포인트(Java `codePointCount` = DB CHECK `length`), 요청 몸은 기존 1 MiB, A-308 `ids` 1~100 |
+| 4.11 | XSS | ✓ 공개·관리 모두 본문·이름은 텍스트 노드(`whitespace-pre-wrap`), `dangerouslySetInnerHTML` 없음(html-sinks 예외 표에 댓글 없음, 변이 Red) |
+| 7.3 | 목록 질의 상수 | ✓ P2D_8(목록 증분 셋 그대로 + 댓글 목록 한 문장, 익명·로그인, 1개·30개) |
+
+### 완료 기준 P2D-1~14 대조(스펙 5.6)
+
+| 기준 | 시험 |
+|---|---|
+| P2D-1 | `CommentsApiTest` 「P2D_1_parent_id_가_다른_글의_댓글_답글_툼스톤_없는_id_면_같은_422」·「확인_뒤_부모가_지워지면_작성은_같은_422」 |
+| P2D-2 | `CommentsApiTest` 「P2D_2_자식_있는_댓글의_본인_삭제는_툼스톤_자식_없으면_행_삭제」·「P2D_2_DELETE_직전에_끼운_답글도_500_이_아니라_툼스톤」, `MigrationTest` 「P2D_2_자식_있는_댓글의_DELETE_는_23503_이고_글_DELETE_는_부모와_자식을_한_문장에서_지운다」 |
+| P2D-3 | `CommentsModApiTest` 「P2D_3_C_가_공개_게시판_발행_글의_댓글을_지우면_403_comment_denied_이고_섞이면_아무것도_지워지지_않는다」·「P2D_3_보이지_않는_대상은_없는_댓글과_같은_404_이고_denied_가_남으며_없는_id_는_행이_없다」, `BoardReadMatrixTest` 「A308_삭제_수정의_거절_칸은_판정_함수와_같고_데이터가_그대로다」 |
+| P2D-4 | `Comments.test` 「P2D_4_본문과_이름의_script_는_글자로_보인다」, `tests/html-sinks.test.sh` |
+| P2D-5 | `PostsApiTest` 「P2D_5_allow_comments_끔이면_정의의_allow_comments_와_can_comment_가_거짓이고_로그인한_쓸_수_있는_회원도_거짓」, `CommentsApiTest` 「P2D_5_allow_comments_끔은_작성_409_이고_미인증은_409_가_아니라_관문_403」·「P2D_5_allow_comments_를_꺼도_기존_댓글_목록은_200」 |
+| P2D-6 | `CommentsApiTest` 「P2D_6_미인증_작성_403_익명_401_2001자_공백만_NUL_422」 |
+| P2D-7 | `CommentsApiTest` 「P2D_7_남의_댓글_숨긴_글_못_읽게_된_게시판의_자기_댓글_수정_삭제는_404이고_행이_그대로」·「P2D_7_다른_슬러그_옮긴_글의_옛_슬러그로_보낸_작성은_404이고_행이_없다」 |
+| P2D-8 | `PostsApiTest` 「P2D_8_댓글_수_열을_더해도_목록_질의_수가_같고_댓글_목록은_댓글_수와_무관하게_한_문장이다_익명과_로그인_둘_다」 |
+| P2D-9 | `BoardReadMatrixTest` 「댓글_목록은_요청자_열_모두에서_판정_함수와_같고_404_몸은_글과_같다」·「다른_슬러그로_부른_댓글_목록은_모든_칸_404」·「A308_목록은_요청자_열_모두에서_판정_함수와_같다」·「A308_삭제_수정의_거절_칸은_판정_함수와_같고_데이터가_그대로다」 |
+| P2D-10 | `LauncherTest` 「미사용_권한_WARN_은_정해진_집합이다」(`containsExactly("post.moderate")`) |
+| P2D-11 | `e2e/comments.spec.ts` 「회원이 키보드만으로 댓글과 답글을 쓰고, 답글을 고치면 초점이 그 댓글로 돌아오며, 답글 달린 댓글을 지우면 삭제된 댓글입니다가 보이고, 320px 에서 가로 스크롤이 없다」, `Comments.test` 「인라인_수정_저장_뒤_초점이_그_댓글로_돌아오고_취소도_같다」·「답글은_그_자리_폼이고_parent_id_를_보낸다」 |
+| P2D-12 | `CommentsModApiTest` 「P2D_12_C_의_수정은_204_이고_작성자_created_at_그대로_성공_행이_없다」, `ReauthTargetsTest`(`NOT_TARGETS`) |
+| P2D-13 | `CommentsModApiTest` 「P2D_13_자식_있는_최상위는_툼스톤_자식_없는_최상위와_답글은_행_삭제_부모와_답글_전부면_부모도_행_삭제」, `CommentLockTest` 「A308_이_잠근_부모에_보낸_답글은_커밋까지_기다리고_부모가_지워지면_422_툼스톤이면_201」·「먼저_FK_검사를_마친_답글이_있으면_A308_삭제가_그_커밋을_기다리고_부모는_툼스톤」 |
+| P2D-14 | `CommentsModApiTest` 「P2D_14_boards_는_C_에게_비공개_하나_E_에게_모든_게시판이고_조정할_수_없는_board_와_없는_board_는_같은_200_빈_목록_abc_는_400」 |
+
+### 계획 Review Focus 다섯의 시험
+
+1. `CommentsApiTest` 「줄바꿈_영폭_공백만은_422_이고_CRLF_와_탭은_그대로_저장」·「NUL_과_짝_없는_서로게이트는_500_이_아니라_422」·「이모지_2000개는_201_2001개는_422」
+2. `CommentsModApiTest` 「ids_가_null_원소_중복_0개_101개면_422_이고_UUID_가_아니면_400」
+3. `CommentsApiTest` 「확인_뒤_글이_지워지면_작성은_404」(단언은 「댓글 행이 없다」 — 위)
+4. `CommentsModApiTest` 「목록은_최신순_100행이고_next_로_다음_쪽을_받으며_board_와_함께여도_그_게시판만」
+5. `Comments.test` 「수정_저장이_404_면_알림이고_목록을_다시_읽는다」(다시 읽은 목록에서 그 줄이 빠져도 알림이 남는다)
+
+### 최종 검토에 넘길 것
+
+- 해석 7 — 작성 확인과 INSERT 사이에 글이 숨겨지는 경쟁(`ponytail:`, 2-B M-2 와 같은 창).
+- 해석 11 — 커서 행이 그사이 행 삭제되면 그 쪽은 빈 목록(화면은 「이전」으로 돌아가면 된다).
+- 해석 10 — 자식 없는 툼스톤이 남는다.
+- A-308 목록 정렬 인덱스 없음(`ponytail:` — Phase 끝 측정에서 본다).
+- 교착 시험 4 의 CI 불안정 후보(위).
+- 공개 댓글 화면: 삭제 뒤 그 줄이 사라지면 초점은 문서 몸으로 간다(정하지 않음). 로그인 상태(`/api/me`)를 읽기 전에는 권한 없는 회원에게도 잠깐 「로그인하면…」 안내가 보인다.
+- 2-C 최종 검토 Minor M-2~M-7 은 그대로다(M-1 은 Task 1 이 고쳤다).
+- 320px 줄바꿈은 클래스 단언과 로컬(macOS) E2E 로만 봤다. Linux 글꼴의 확인은 CI 몫이다(2-A2 교훈).
+
+### 2-E1 에 넘기는 것
+
+- 정의 API 칸은 여덟(`slug, name, skin, per_page, allow_secret, allow_comments, fields, can`), `can` 은 `{write, comment}`. 목록 항목 칸은 아홉(2-C 여덟 + `comment_count`). 칸을 더하면 `PostsApiTest`·`OpenApiFileTest` 의 정확한 칸 목록을 같은 커밋에서 고친다.
+- 목록 질의 수 단언은 넷이다: `%bd AS MATERIALIZED%` 증분 3, 쪽 질의 안의 `%bd AS MATERIALIZED%board_fields%` 증분 1, `%bd AS MATERIALIZED%FROM comments%` 증분 1, 정의 API 의 `%board_fields%FROM boards%` 증분 1. 댓글 목록은 `%bd AS MATERIALIZED%` 1·`%bd AS MATERIALIZED%JOIN comments%` 1.
+- `BoardAccess` 의 새 조각: `readable(boardWhere)`, `secretOk`, `moderatable(m)`(CTE `mb`), `postModeratable(m, p, b)`, `postVisibleOn(p, b)`. A-309(2-F)는 `postModeratable(POST_MODERATE, …)`·`moderatable` 을 쓴다.
+- 관리자 메뉴를 더하면 `AdminLayout.test` 「메뉴 목록은 줄바꿈된다」와 **E2E `admin.spec.ts:8`·`users.spec.ts:108`(정확한 링크 목록)** 을 함께 고친다(2-D 는 이 둘을 고치지 않고 보고했다).
+- 공개 `index` 기준값은 아래 표의 2-D 값이다. 공개 화면의 확인 대화상자는 lazy chunk(`DeletePostButton`·`DeleteCommentButton`)다.
+- 기준 숫자: 백엔드 1000, 프런트 776(59 파일), 셸 322, E2E 는 위 표.
+
+### 사용자 확인 목록
+
+- **해석 21** — 공개 댓글 화면: 답글은 그 자리 폼(`?reply=` 주소 대신), 저장·취소 뒤 초점은 그 댓글(답글은 부모), 열면 칸으로 초점, 실패 알림은 구역 머리, 문구(「삭제된 댓글입니다」·「댓글이 없습니다」·안내 셋), 목록의 「댓글 N」.
+- **해석 22** — A-308 화면: 게시판 고르기·커서 스택(새로 고치면 첫 쪽), 쪽·게시판을 바꾸면 고름을 비움, 고른 것이 있을 때만 「선택 삭제」.
+- **해석 10** — 자식 없는 툼스톤이 남는다.
+- **해석 14** — A-308 목록이 툼스톤에도 작성자를 보인다.
+- **해석 11** — A-308 커서 꼴(`before` = 앞 쪽 마지막 댓글 id, 커서 행을 같은 조정·비밀 조건으로 묶음), 커서 행이 지워지면 빈 쪽.
+- 「Phase 2 결정」의 「사용자 확인 전」 항목과 「Phase 2 스펙 해석」 — 그대로.
