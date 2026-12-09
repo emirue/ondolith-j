@@ -282,8 +282,9 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/components/schemas/PostList/properties"))).containsExactlyInAnyOrder("items",
 				"total", "page", "last_page");
 		assertThat(fieldNames(written.at("/components/schemas/PostItem/properties"))).containsExactlyInAnyOrder("id",
-				"title", "author_name", "created_at", "view_count", "pinned", "secret", "fields", "comment_count");
+				"title", "author_name", "created_at", "view_count", "pinned", "secret", "fields", "comment_count", "cover");
 		assertThat(written.at("/components/schemas/PostItem/properties/author_name").toString()).contains("null");
+		assertThat(written.at("/components/schemas/PostItem/properties/cover").toString()).contains("null");
 		// 공개 댓글 목록(Phase 2 스펙 5.3). 못 읽는 글·다른 게시판의 슬러그는 없는 글과 같은 404 다
 		JsonNode comments = written.at("/paths/~1api~1boards~1{slug}~1posts~1{id}~1comments/get/responses");
 		assertThat(fieldNames(comments)).containsExactlyInAnyOrder("200", "404");

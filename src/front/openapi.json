@@ -1105,6 +1105,9 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "cover" : {
+            "type" : [ "string", "null" ]
+          },
           "created_at" : {
             "format" : "date-time",
             "type" : "string"

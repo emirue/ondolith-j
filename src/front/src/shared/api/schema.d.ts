@@ -1458,6 +1458,7 @@ export interface components {
             author_name?: string | null;
             /** Format: int64 */
             comment_count?: number;
+            cover?: string | null;
             /** Format: date-time */
             created_at?: string;
             fields?: {

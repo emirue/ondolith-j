@@ -216,7 +216,7 @@ class PostsApiTest {
 			JsonNode first = l.get("items").get(0);
 			// 본문·검색 벡터·이메일이 없다(원문 86 7.12)
 			assertThat(names(first)).containsExactly("id", "title", "author_name", "created_at", "view_count", "pinned", "secret",
-					"fields", "comment_count");
+					"fields", "comment_count", "cover");
 			assertThat(first.get("id").asString()).isEqualTo(pinned.toString());
 			assertThat(first.get("author_name").asString()).isEqualTo("글쓴이 W");
 			assertThat(first.get("pinned").asBoolean()).isTrue();
@@ -612,6 +612,148 @@ class PostsApiTest {
 		}
 		finally {
 			f.sql("DELETE FROM boards WHERE id IN (?, ?)", pub, ro);
+		}
+	}
+
+	// ---- 표지(2-E1, 스펙 6.5·P2E-3·P2E-6) ----
+
+	/** SQL 사진 행(파일 없음 — 목록은 파일을 보지 않는다). thumb 이 거짓이면 V17 전 꼴의 옛 사진(thumb_mime NULL)이다. */
+	static UUID media(boolean thumb) throws SQLException {
+		UUID id = UUID.randomUUID();
+		f.sql("INSERT INTO media (id, stored_path, mime_type, width, height, byte_size, thumb_mime) VALUES (?, ?, 'image/jpeg', 1, 1, 1, ?)",
+				id, "media/2026/12/" + id, thumb ? "image/jpeg" : null);
+		return id;
+	}
+
+	static String img(Object id) {
+		return "<img src=\"/api/media/" + id + "\">";
+	}
+
+	static String coverOf(UUID post) throws SQLException {
+		try (Connection c = f.db(); PreparedStatement s = c.prepareStatement("SELECT cover_media_id::text FROM posts WHERE id = ?")) {
+			s.setObject(1, post);
+			try (ResultSet r = s.executeQuery()) {
+				assertThat(r.next()).isTrue();
+				return r.getString(1);
+			}
+		}
+	}
+
+	/** 목록에서 그 글 항목의 cover(없으면 null). */
+	static String listedCover(TestHttp http, String slug, UUID post) throws Exception {
+		for (JsonNode i : ok(list(http, slug, "")).get("items")) {
+			if (i.get("id").asString().equals(post.toString())) {
+				assertThat(i.has("cover")).isTrue();
+				return i.get("cover").isNull() ? null : i.get("cover").asString();
+			}
+		}
+		throw new AssertionError("목록에 글이 없다: " + post);
+	}
+
+	/**
+	 * P2E-3·해석 12: 표지는 정화된 본문의 첫 사진이다. 그 사진 행이 없으면 NULL 이고 뒤 사진으로 넘어가지 않는다(23503 이 아니라 201). 옛 사진은
+	 * 표지로 잡히지만 썸네일이 없어 cover 가 null 이다. 정화가 지운 바깥 그림은 첫 사진이 아니다.
+	 */
+	@Test
+	void P2E_3_표지는_정화된_본문의_첫_사진이고_없는_사진_썸네일_없는_옛_사진이면_cover_가_null() throws Exception {
+		UUID b = board("ps-cover", PUBLIC);
+		UUID a = media(true), second = media(true), old = media(false);
+		try {
+			Login w = login();
+			UUID first = created(write(w.http(), "ps-cover", input("둘", "<p>" + img(a) + img(second) + "</p>", false)));
+			assertThat(listedCover(f.http(), "ps-cover", first)).isEqualTo("/api/media/" + a + "/thumb");
+			assertThat(coverOf(first)).isEqualTo(a.toString());
+			UUID missing = created(write(w.http(), "ps-cover", input("없는 첫", "<p>" + img(UUID.randomUUID()) + img(second) + "</p>", false)));
+			assertThat(listedCover(f.http(), "ps-cover", missing)).isNull();
+			assertThat(coverOf(missing)).isNull();
+			UUID legacy = created(write(w.http(), "ps-cover", input("옛 사진", "<p>" + img(old) + img(second) + "</p>", false)));
+			assertThat(listedCover(f.http(), "ps-cover", legacy)).isNull();
+			assertThat(coverOf(legacy)).isEqualTo(old.toString());
+			UUID evil = created(write(w.http(), "ps-cover",
+					input("바깥 그림", "<p><img src=\"https://evil.example/x.png\">" + img(a) + "</p>", false)));
+			assertThat(listedCover(f.http(), "ps-cover", evil)).isEqualTo("/api/media/" + a + "/thumb");
+			UUID plain = created(write(w.http(), "ps-cover", input("사진 없음")));
+			assertThat(listedCover(f.http(), "ps-cover", plain)).isNull();
+			assertThat(coverOf(plain)).isNull();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+			f.sql("DELETE FROM media WHERE id IN (?, ?, ?)", a, second, old);
+		}
+	}
+
+	/** Review Focus 1: 수정 저장이 표지를 다시 정한다 — 첫 사진을 바꾸면 바뀌고 사진을 모두 지우면 null 이다. */
+	@Test
+	void 수정에서_첫_사진을_바꾸면_표지가_바뀌고_사진을_모두_지우면_null() throws Exception {
+		UUID b = board("ps-cover-ed", PUBLIC);
+		UUID a = media(true), second = media(true);
+		try {
+			Login w = login();
+			UUID id = created(write(w.http(), "ps-cover-ed", input("사진 글", "<p>" + img(a) + "</p>", false)));
+			assertThat(listedCover(f.http(), "ps-cover-ed", id)).isEqualTo("/api/media/" + a + "/thumb");
+			noContent(edit(w.http(), "ps-cover-ed", id, input("사진 글", "<p>" + img(second) + img(a) + "</p>", false)));
+			assertThat(listedCover(f.http(), "ps-cover-ed", id)).isEqualTo("/api/media/" + second + "/thumb");
+			assertThat(coverOf(id)).isEqualTo(second.toString());
+			noContent(edit(w.http(), "ps-cover-ed", id, input("사진 글", "<p>사진 없음</p>", false)));
+			assertThat(listedCover(f.http(), "ps-cover-ed", id)).isNull();
+			assertThat(coverOf(id)).isNull();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+			f.sql("DELETE FROM media WHERE id IN (?, ?)", a, second);
+		}
+	}
+
+	/**
+	 * P2E-6(NFR-105, 해석 16): 표지는 쪽 질의 바깥의 LEFT JOIN 이라 목록의 문장 수가 P2B_1·P2C_8·P2D_8 과 같고, 사진을 잇는 문장은 쪽 질의
+	 * 하나다. 글 1개·30개 모두 표지가 있다. 로그인 요청자는 세션 복원의 ActorQuery 하나가 더해진다.
+	 */
+	@Test
+	void P2E_6_표지_열을_더해도_목록_질의_수가_같다_익명과_로그인_둘_다() throws Exception {
+		UUID one = board("ps-eq1", PUBLIC);
+		UUID many = board("ps-eq30", PUBLIC);
+		List<UUID> photos = new ArrayList<>();
+		try {
+			Login w = login();
+			UUID single = post(one, w.id(), "하나");
+			f.sql("INSERT INTO posts (board_id, author_id, title, body, body_html) "
+					+ "SELECT ?, ?, '시험 글 ' || g, 'a', '<p>a</p>' FROM generate_series(1, 30) g", many, w.id());
+			List<UUID> posts = new ArrayList<>(List.of(single));
+			try (Connection c = f.db(); ResultSet r = c.createStatement().executeQuery("SELECT id FROM posts WHERE board_id = '" + many + "'")) {
+				while (r.next()) {
+					posts.add(r.getObject(1, UUID.class));
+				}
+			}
+			for (UUID p : posts) {
+				UUID m = media(true);
+				photos.add(m);
+				f.sql("UPDATE posts SET cover_media_id = ? WHERE id = ?", m, p);
+			}
+			Login member = login();
+			for (TestHttp h : List.of(f.http(), member.http())) {
+				long logged = h == member.http() ? 1 : 0;
+				for (String slug : List.of("ps-eq1", "ps-eq30")) {
+					long before = reads("%bd AS MATERIALIZED%");
+					long page = reads("%bd AS MATERIALIZED%board_fields%");
+					long counted = reads("%bd AS MATERIALIZED%FROM comments%");
+					long joined = reads("%bd AS MATERIALIZED%JOIN media%");
+					long actor = actorQueries();
+					JsonNode l = ok(list(h, slug, ""));
+					assertThat(l.get("items").size()).as(slug).isEqualTo(slug.equals("ps-eq1") ? 1 : 20);
+					l.get("items").forEach(i -> assertThat(i.get("cover").asString()).startsWith("/api/media/").endsWith("/thumb"));
+					assertThat(reads("%bd AS MATERIALIZED%") - before).as("%s %s", slug, logged).isEqualTo(3);
+					assertThat(reads("%bd AS MATERIALIZED%board_fields%") - page).as("%s %s", slug, logged).isEqualTo(1);
+					assertThat(reads("%bd AS MATERIALIZED%FROM comments%") - counted).as("%s %s", slug, logged).isEqualTo(1);
+					assertThat(reads("%bd AS MATERIALIZED%JOIN media%") - joined).as("%s %s", slug, logged).isEqualTo(1);
+					assertThat(actorQueries() - actor).as("%s %s", slug, logged).isEqualTo(logged);
+				}
+			}
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", one, many);
+			for (UUID m : photos) {
+				f.sql("DELETE FROM media WHERE id = ?", m);
+			}
 		}
 	}
 
