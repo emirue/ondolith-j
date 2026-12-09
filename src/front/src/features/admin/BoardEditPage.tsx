@@ -38,6 +38,7 @@ const fields = {
   allow_secret: z.boolean(),
   allow_comments: z.boolean(),
   list_style: z.enum(LIST_STYLES),
+  allow_attachments: z.boolean(),
 };
 // 프리셋은 기본값이 없다 — 설치자 대신 공개 범위를 고르지 않는다. 편집에는 프리셋이 없다(만들 때의 출발점일 뿐이다)
 const preset = z.enum(["public", "members", "private"], { error: "필수입니다" });
@@ -74,14 +75,14 @@ function BoardEdit({ id }: { id?: string }) {
   const form = useForm<Values>({
     // 두 스키마는 preset 이 필수냐만 다르다 — 폼 형은 선택(편집) 쪽이다
     resolver: zodResolver(id === undefined ? newSchema : editSchema) as Resolver<Values>,
-    defaultValues: { name: "", slug: "", skin: "default", per_page: "20", allow_secret: false, allow_comments: true, list_style: "list" },
+    defaultValues: { name: "", slug: "", skin: "default", per_page: "20", allow_secret: false, allow_comments: true, list_style: "list", allow_attachments: false },
   });
   const data = detail.data;
   useEffect(() => {
-    if (data) form.reset({ name: data.name ?? "", slug: data.slug ?? "", skin: templateOf(data.skin), per_page: String(data.per_page ?? ""), allow_secret: data.allow_secret ?? false, allow_comments: data.allow_comments ?? true, list_style: listStyleOf(data.list_style) });
+    if (data) form.reset({ name: data.name ?? "", slug: data.slug ?? "", skin: templateOf(data.skin), per_page: String(data.per_page ?? ""), allow_secret: data.allow_secret ?? false, allow_comments: data.allow_comments ?? true, list_style: listStyleOf(data.list_style), allow_attachments: data.allow_attachments ?? false });
   }, [data]);
 
-  const input = (v: Values): components["schemas"]["BoardInput"] => ({ name: v.name, slug: v.slug, skin: v.skin, per_page: Number(v.per_page), allow_secret: v.allow_secret, allow_comments: v.allow_comments, list_style: v.list_style });
+  const input = (v: Values): components["schemas"]["BoardInput"] => ({ name: v.name, slug: v.slug, skin: v.skin, per_page: Number(v.per_page), allow_secret: v.allow_secret, allow_comments: v.allow_comments, list_style: v.list_style, allow_attachments: v.allow_attachments });
   const save = useSave<Values, components["schemas"]["BoardCreated"]>({
     send: async (v) => {
       if (id === undefined) return api.POST("/api/admin/boards", { body: { ...input(v), preset: v.preset } });
@@ -137,6 +138,8 @@ function BoardEdit({ id }: { id?: string }) {
           <dd>{data.allow_secret ? "예" : "아니요"}</dd>
           <dt>댓글 받기</dt>
           <dd>{data.allow_comments ? "예" : "아니요"}</dd>
+          <dt>파일 첨부 허용</dt>
+          <dd>{data.allow_attachments ? "예" : "아니요"}</dd>
           <dt>글</dt>
           <dd>{data.post_count ?? 0}개</dd>
         </dl>
@@ -195,6 +198,11 @@ function BoardEdit({ id }: { id?: string }) {
         <div className="flex items-center gap-2">
           <input id="allow_comments" type="checkbox" {...form.register("allow_comments")} />
           <Label htmlFor="allow_comments">댓글 받기</Label>
+        </div>
+        {/* 끄면 올리기만 막는다 — 있는 첨부는 그대로 받고 작성자가 지울 수 있다 */}
+        <div className="flex items-center gap-2">
+          <input id="allow_attachments" type="checkbox" {...form.register("allow_attachments")} />
+          <Label htmlFor="allow_attachments">파일 첨부 허용</Label>
         </div>
         {id === undefined && (
           <fieldset className="space-y-2" {...(error("preset") ? { "aria-describedby": "preset-error" } : {})}>

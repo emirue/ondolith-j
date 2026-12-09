@@ -306,3 +306,19 @@ describe("갤러리 목록(2-E1)", () => {
     expect(card!.querySelectorAll("img")).toHaveLength(1);
   });
 });
+
+describe("목록의 첨부 표시(2-E2)", () => {
+  it("첨부가_있는_글은_첨부를_글자로_보인다", async () => {
+    for (const b of [board(), gallery()]) {
+      cleanup();
+      renderList("/board/free", { b, posts: list([item({ has_attachments: true, comment_count: 2 }), item({ id: U2, title: "둘째", has_attachments: false }), item({ id: U3, title: "셋째" })]) });
+      const [a, second, third] = await waitFor(rows);
+      // 색이 아니라 글자로 — 댓글 수 뒤, 제목과 같은 덩어리
+      const mark = within(a!).getByText("첨부");
+      expect(mark, b.list_style).toHaveClass("ml-2", "text-sm");
+      expect(mark.previousElementSibling, b.list_style).toHaveTextContent("댓글 2");
+      expect(second, b.list_style).not.toHaveTextContent("첨부");
+      expect(third, b.list_style).not.toHaveTextContent("첨부");
+    }
+  });
+});

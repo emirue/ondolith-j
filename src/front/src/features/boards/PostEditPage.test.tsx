@@ -22,7 +22,7 @@ const U = "a0000000-0000-4000-8000-00000000000f";
 const AT = "2026-12-01T01:02:03Z";
 const MEMBER = { user: { email: "member@ondolith.test", display_name: "회원" }, can: {} };
 const ANON = { user: null, can: {} };
-type Board = { slug: string; name: string; skin: string; per_page: number; allow_secret: boolean; can: { write: boolean }; fields?: unknown[] };
+type Board = { slug: string; name: string; skin: string; per_page: number; allow_secret: boolean; allow_attachments?: boolean; can: { write: boolean }; fields?: unknown[] };
 const board = (over: Partial<Board> = {}): Board => ({ slug: "free", name: "자유 게시판", skin: "default", per_page: 20, allow_secret: true, can: { write: true }, ...over });
 const post = (over: Record<string, unknown> = {}) => ({
   id: U, title: "첫 글", body_html: "<p>본문</p>", author_name: "회원", created_at: AT, updated_at: AT,
@@ -39,7 +39,10 @@ function Grab() {
 
 type Sent = { path: string; body: unknown };
 type Photo = { path: string; type: string | null; bytes: number[] };
+type Upload = { path: string; type: string | null; name: string | null; bytes: number[] };
 const M = "b0000000-0000-4000-8000-0000000000aa";
+const A1 = "c0000000-0000-4000-8000-0000000000a1";
+const A2 = "c0000000-0000-4000-8000-0000000000a2";
 
 function renderEdit(route: string, {
   me = MEMBER as unknown,
@@ -47,9 +50,13 @@ function renderEdit(route: string, {
   p = post() as unknown,
   reply = (path: string): Response => (path.endsWith("/posts") ? json(201, { id: U }) : new Response(null, { status: 204 })),
   photo = (): Response => json(201, { id: M, url: `/api/media/${M}` }),
+  attach = (_name: string): Response | Promise<Response> => json(201, { id: A1, name: "x", size: 3 }),
 } = {}) {
   const sent: Sent[] = [];
   const photos: Photo[] = [];
+  const uploads: Upload[] = [];
+  // 요청 차례(글 저장·첨부 시작과 끝)
+  const log: string[] = [];
   const f = mockApi(async (req) => {
     const { pathname } = new URL(req.url);
     // 사진 본문은 JSON 이 아니라 파일 바이트다
@@ -57,7 +64,22 @@ function renderEdit(route: string, {
       photos.push({ path: pathname, type: req.headers.get("Content-Type"), bytes: [...new Uint8Array(await req.arrayBuffer())] });
       return photo();
     }
+    // 첨부 본문도 파일 바이트, 이름은 X-File-Name 머리다
+    if (req.method === "POST" && pathname.endsWith("/attachments")) {
+      const name = req.headers.get("X-File-Name");
+      log.push(`start ${name}`);
+      uploads.push({ path: pathname, type: req.headers.get("Content-Type"), name, bytes: [...new Uint8Array(await req.arrayBuffer())] });
+      const r = await attach(decodeURIComponent(name ?? ""));
+      log.push(`end ${name}`);
+      return r;
+    }
+    // 첨부 지우기는 몸이 없다
+    if (req.method === "POST" && pathname.startsWith("/api/attachments/")) {
+      sent.push({ path: pathname, body: null });
+      return new Response(null, { status: 204 });
+    }
     if (req.method === "POST") {
+      log.push(`POST ${pathname}`);
       sent.push({ path: pathname, body: await req.json() });
       return reply(pathname);
     }
@@ -79,7 +101,7 @@ function renderEdit(route: string, {
     route,
     { notice: true },
   );
-  return { f, sent, photos };
+  return { f, sent, photos, uploads, log };
 }
 
 // 편집 영역. Tiptap 은 DOM 에 편집기를 단다(dom.editor = this)
@@ -432,5 +454,177 @@ describe("커스텀 필드(2-C)", () => {
     await settle();
     expect(screen.getByRole("textbox", { name: "메모" })).toHaveValue("옛 메모");
     expect(screen.queryByRole("textbox", { name: "다른" })).toBeNull();
+  });
+});
+
+const fileOf = (name: string, type: string, bytes = [1, 2, 3]) => new File([new Uint8Array(bytes)], name, { type });
+const sized = (name: string, size: number) => {
+  const file = fileOf(name, "application/zip");
+  // 내용 없이 크기만 크게 — 20 MiB 를 만들지 않는다
+  Object.defineProperty(file, "size", { value: size });
+  return file;
+};
+const attachBoard = () => board({ allow_attachments: true });
+const VIEW = new RegExp(`^/board/free/${U}$`);
+const TOO_BIG = "파일이 너무 큽니다 (한 파일에 20MB 까지)";
+const postGets = (f: ReturnType<typeof mockApi>) => f.mock.calls.filter(([r]) => r.method === "GET" && new URL(r.url).pathname === `/api/boards/free/posts/${U}`).length;
+
+describe("첨부(2-E2)", () => {
+  it("첨부_허용_게시판의_쓰기_화면에만_파일_칸이_있다", async () => {
+    renderEdit("/board/free/write", { b: attachBoard() });
+    const input = await screen.findByLabelText("첨부 파일");
+    expect(input).toHaveAttribute("type", "file");
+    expect(input).toHaveAttribute("multiple");
+    expect(input).toHaveAttribute("accept", ".jpg,.jpeg,.png,.gif,.webp,.pdf,.zip,.txt,.csv");
+    // 320px: 파일 칸이 화면보다 넓어지지 않는다
+    expect(input).toHaveClass("max-w-full");
+    const none: [string, Board][] = [
+      ["/board/free/write", board()],
+      ["/board/free/write", board({ allow_attachments: false })],
+      // 수정 화면도 can.write 를 본다 — 쓰기 권한을 잃은 작성자에게는 칸이 없다
+      [`/board/free/${U}/edit`, board({ allow_attachments: true, can: { write: false } })],
+    ];
+    for (const [route, b] of none) {
+      cleanup();
+      renderEdit(route, { b });
+      await editorReady();
+      expect(screen.queryByLabelText("첨부 파일"), route).toBeNull();
+    }
+    cleanup();
+    renderEdit(`/board/free/${U}/edit`, { b: attachBoard() });
+    expect(await screen.findByLabelText("첨부 파일")).toBeInTheDocument();
+  });
+
+  it("새_글은_저장_뒤_고른_파일을_하나씩_올리고_보기로_간다", async () => {
+    const { sent, uploads, log } = renderEdit("/board/free/write", {
+      b: attachBoard(),
+      // 늦게 답한다 — 동시에 보내면 둘째 시작이 첫째 끝보다 앞선다
+      attach: async () => {
+        await new Promise((r) => setTimeout(r, 20));
+        return json(201, { id: A1, name: "x", size: 3 });
+      },
+    });
+    const u = userEvent.setup();
+    await writeBody(u);
+    await u.upload(screen.getByLabelText("첨부 파일"), [fileOf("보고서 1.pdf", "application/pdf", [4, 5, 6]), fileOf("표.csv", "text/csv", [7])]);
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByTestId("location")).toHaveTextContent(VIEW);
+    const [n1, n2] = [encodeURIComponent("보고서 1.pdf"), encodeURIComponent("표.csv")];
+    expect(log).toEqual(["POST /api/boards/free/posts", `start ${n1}`, `end ${n1}`, `start ${n2}`, `end ${n2}`]);
+    expect(uploads).toEqual([
+      { path: `/api/boards/free/posts/${U}/attachments`, type: "application/pdf", name: n1, bytes: [4, 5, 6] },
+      { path: `/api/boards/free/posts/${U}/attachments`, type: "text/csv", name: n2, bytes: [7] },
+    ]);
+    expect(sent.map((s) => s.path)).toEqual(["/api/boards/free/posts"]);
+  });
+
+  it("빈_type_의_파일은_application_octet_stream_으로_보낸다", async () => {
+    // 해석 6: 서버는 이 선언을 어느 확장자에도 받지 않는다(422) — 빈 값을 보내지 않고 범용 값으로 선언한다
+    const { uploads } = renderEdit("/board/free/write", { b: attachBoard() });
+    const u = userEvent.setup();
+    await writeBody(u);
+    await u.upload(screen.getByLabelText("첨부 파일"), fileOf("memo.txt", ""));
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByTestId("location")).toHaveTextContent(VIEW);
+    expect(uploads.map((x) => x.type)).toEqual(["application/octet-stream"]);
+  });
+
+  it("하나라도_실패하면_그_글의_수정_화면에서_실패한_이름과_이유를_alert_로_보인다", async () => {
+    const XSS_NAME = "<img src=x onerror=alert(1)>.txt";
+    const replies: Record<string, () => Response> = {
+      "ok.txt": () => json(201, { id: A1, name: "ok.txt", size: 3 }),
+      "a.exe": () => problemOf(422, "허용되지 않는 파일 형식입니다"),
+      // 필터 413 몸은 다른 문구다 — 화면 문구로 바꾼다
+      "big.zip": () => problemOf(413, "요청 본문이 너무 큽니다"),
+      [XSS_NAME]: () => problem(422, { status: 422, errors: { name: "쓸 수 없는 문자가 있습니다" } }),
+    };
+    const { uploads } = renderEdit("/board/free/write", { b: attachBoard(), attach: (name) => replies[name]!() });
+    // accept 밖의 파일(a.exe)도 고를 수 있다 — 판정은 서버다
+    const u = userEvent.setup({ applyAccept: false });
+    await writeBody(u);
+    await u.upload(screen.getByLabelText("첨부 파일"), [fileOf("ok.txt", "text/plain"), fileOf("a.exe", "application/x-msdownload"), fileOf("big.zip", "application/zip"), fileOf(XSS_NAME, "text/plain")]);
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "글 수정" })).toBeInTheDocument();
+    const alert = await screen.findByRole("alert");
+    expect([...alert.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "a.exe: 허용되지 않는 파일 형식입니다",
+      `big.zip: ${TOO_BIG}`,
+      `${XSS_NAME}: 쓸 수 없는 문자가 있습니다`,
+    ]);
+    expect(alert.querySelector("img")).toBeNull();
+    expect(alert).toHaveClass("[overflow-wrap:anywhere]");
+    expect(uploads).toHaveLength(4);
+  });
+
+  it("수정_저장_뒤_올리기가_실패하면_수정_화면에_머물러_알린다", async () => {
+    const { sent, uploads } = renderEdit(`/board/free/${U}/edit`, { b: attachBoard(), attach: () => problemOf(409, "첨부는 글마다 10개까지입니다") });
+    await editorReady();
+    const u = userEvent.setup();
+    await u.upload(screen.getByLabelText("첨부 파일"), fileOf("c.txt", "text/plain"));
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("c.txt: 첨부는 글마다 10개까지입니다");
+    expect(screen.queryByTestId("location")).toBeNull();
+    expect(sent.map((s) => s.path)).toEqual([`/api/boards/free/posts/${U}`]);
+    // 고른 파일을 비운다 — 다시 저장해도 한 번 보낸 파일을 또 올리지 않는다
+    expect((screen.getByLabelText("첨부 파일") as HTMLInputElement).files).toHaveLength(0);
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByTestId("location")).toHaveTextContent(VIEW);
+    expect(sent).toHaveLength(2);
+    expect(uploads).toHaveLength(1);
+  });
+
+  it("수정_화면은_기존_첨부를_보이고_지우면_묻고_보낸_뒤_다시_읽는다", async () => {
+    // 첨부를 끈 게시판에서도 자기 첨부는 지운다(서버 판정은 읽기·소유)
+    const { sent, f } = renderEdit(`/board/free/${U}/edit`, { p: post({ attachments: [{ id: A1, name: "<b>메모</b>.txt", size: 1536 }, { id: A2, name: "표.csv", size: 10 }] }) });
+    const list = await screen.findByRole("list", { name: "올린 첨부" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("<b>메모</b>.txt");
+    expect(rows[0]).toHaveTextContent("1.5 KB");
+    expect(list.querySelector("b")).toBeNull();
+    expect(rows[0]).toHaveClass("flex-wrap");
+    expect(within(rows[0]!).getByText("<b>메모</b>.txt")).toHaveClass("min-w-0", "[overflow-wrap:anywhere]");
+    const u = userEvent.setup();
+    await u.click(within(rows[0]!).getByRole("button", { name: "지우기" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "첨부를 지울까요?" });
+    expect(sent).toEqual([]);
+    await u.click(within(dialog).getByRole("button", { name: "확인" }));
+    await waitFor(() => expect(postGets(f)).toBe(2));
+    // 글 저장을 함께 보내지 않는다
+    expect(sent).toEqual([{ path: `/api/attachments/${A1}/delete`, body: null }]);
+  });
+
+  it("올리는_동안_저장_단추는_올리는_중이고_aria_disabled", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const { sent } = renderEdit("/board/free/write", {
+      b: attachBoard(),
+      attach: async () => {
+        await gate;
+        return json(201, { id: A1, name: "x", size: 3 });
+      },
+    });
+    const u = userEvent.setup();
+    await writeBody(u);
+    await u.upload(screen.getByLabelText("첨부 파일"), fileOf("a.txt", "text/plain"));
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    const button = await screen.findByRole("button", { name: "올리는 중…" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    // 올리는 동안 다시 눌러도 글을 또 만들지 않는다
+    await u.click(button);
+    await settle();
+    expect(sent).toHaveLength(1);
+    release();
+    expect(await screen.findByTestId("location")).toHaveTextContent(VIEW);
+  });
+
+  it("20MiB_를_넘는_파일은_요청_없이_고정_문구로_실패에_넣는다", async () => {
+    const { uploads } = renderEdit("/board/free/write", { b: attachBoard() });
+    const u = userEvent.setup();
+    await writeBody(u);
+    await u.upload(screen.getByLabelText("첨부 파일"), [sized("big.zip", 20_971_521), sized("max.zip", 20_971_520)]);
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(`big.zip: ${TOO_BIG}`);
+    // 딱 20 MiB 는 보낸다
+    expect(uploads.map((x) => x.name)).toEqual(["max.zip"]);
   });
 });

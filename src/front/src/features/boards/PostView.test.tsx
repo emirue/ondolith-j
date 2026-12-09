@@ -171,6 +171,47 @@ describe("보기의 커스텀 필드(2-C)", () => {
   });
 });
 
+describe("보기의 첨부(2-E2)", () => {
+  const A1 = "c0000000-0000-4000-8000-0000000000a1";
+  const A2 = "c0000000-0000-4000-8000-0000000000a2";
+
+  it("첨부_목록은_이름과_크기를_글자로_보이고_내려받기_링크는_서버_id_로만", async () => {
+    renderPost(`/board/free/${U}`, {
+      p: post({
+        attachments: [
+          { id: A1, name: "<script>alert(1)</script>.txt", size: 1536 },
+          // 서버 꼴(소문자 UUID)이 아닌 id 의 줄은 그리지 않는다 — 다른 주소를 만들지 않게
+          { id: "../admin/x", name: "나쁜 id", size: 1 },
+          { id: A1.toUpperCase(), name: "대문자 id", size: 1 },
+          { id: A2, name: "표.csv", size: 20971520 },
+        ],
+      }),
+    });
+    const section = await screen.findByRole("region", { name: "첨부 파일" });
+    const links = within(section).getAllByRole("link");
+    expect(links.map((a) => [a.textContent, a.getAttribute("href"), a.hasAttribute("download")])).toEqual([
+      ["<script>alert(1)</script>.txt", `/api/attachments/${A1}`, true],
+      ["표.csv", `/api/attachments/${A2}`, true],
+    ]);
+    expect(section.querySelector("script")).toBeNull();
+    expect(section).not.toHaveTextContent("id");
+    const rows = within(section).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual(["<script>alert(1)</script>.txt1.5 KB", "표.csv20.0 MB"]);
+    // 320px: 긴 이름이 넘치지 않게
+    expect(rows[0]).toHaveClass("flex-wrap");
+    expect(links[0]).toHaveClass("min-w-0", "[overflow-wrap:anywhere]");
+    // 본문 아래, 목록·수정 줄 위
+    expect(section.previousElementSibling).toHaveClass("rich");
+
+    for (const attachments of [[], undefined]) {
+      cleanup();
+      renderPost(`/board/free/${U}`, { p: post({ attachments }) });
+      await screen.findByRole("heading", { level: 1, name: "첫 글" });
+      expect(screen.queryByRole("region", { name: "첨부 파일" })).toBeNull();
+    }
+  });
+});
+
 describe("공개 묶음 크기", () => {
   it("PostView·Comments 는 확인 대화상자·폼·zod 를 정적으로 가져오지 않는다(삭제 단추는 lazy)", () => {
     for (const f of ["src/features/boards/PostView.tsx", "src/features/boards/Comments.tsx"]) {
