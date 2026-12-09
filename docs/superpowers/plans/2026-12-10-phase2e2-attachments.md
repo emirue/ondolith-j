@@ -180,6 +180,8 @@
    - 둘 다 머리만 보면 된다. `.exe` 나 틀린 선언으로 20 MiB 를 받은 뒤에 거절할 까닭이 없다.
    - 응답은 같다(같은 422 `detail`). 내용 판별만 본문 뒤다.
    - 그래서 머리만 보낸 `.exe` 도 5초 안에 422 다(시험이 고정한다).
+   - 스펙 6.5 ⑨ 의 WARN(「확장자와 판별 결과」)은 내용 판별 거절에만 남는다. 본문 전 거절(확장자·선언)은 판별 결과가 없어 WARN 이 없다 — 이 Ruling 의 일부다.
+   - 대가: 본문 전 거절은 큰 파일에서 브라우저에 네트워크 실패로 보일 수 있다(해석 18 의 사실 줄). 거절이 본문 뒤라도 같은 일은 413 에서 난다.
    - 되돌리는 비용: 검사 줄 하나를 옮긴다.
 6. **대조표와 판별**(스펙 6.4, Task 1)
    - 판별은 `Tika.detect(byte[] prefix)` 하나다. 이름 힌트가 들어가는 꼴(`detect(Path)`·`detect(File)`·`detect(byte[], String)`·`TikaInputStream.get(Path)`)은 쓰지 않는다. Tika 는 내용이 모르는 바이너리일 때 이름의 형식을 돌려주기 때문이다(시험이 그 차이를 보인다).
@@ -252,6 +254,7 @@
       - ⓐ 면 `DELETE … USING posts p, actor a WHERE t.id = ? AND p.id = t.post_id AND <postModeratable(POST_MODERATE)> RETURNING t.stored_path, t.post_id` 다. 0행(그사이 지워짐·범위 밖)은 404 다.
       - 커밋 뒤 `attachment.delete`(대상 첨부 id, 요약 글 id), 그 뒤 `remove`.
     - `attachment.denied` 요약은 `scope`(스펙 1.8 글자 그대로 — 동작이 삭제 하나다).
+    - 마이그레이션이 더 필요 없다(확인): V3 `operation_logs` 의 `action`·`target_type` CHECK 는 열거가 아니라 형식(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`·`^[a-z][a-z0-9_]*$`)만 본다. `attachment.delete`·`attachment.denied`·`attachment` 가 맞는다.
     - 응답 레코드: `ModBoard` 는 `CommentsModController.ModBoard` 를 다시 쓴다. 새 이름 `AttachmentModItem`·`AttachmentModList` — springdoc 스키마 이름이 A-308 의 `ModItem`·`ModList` 와 겹치지 않게.
     - NOT_TARGETS(스펙 1.9).
 13. **정의·A-305·목록·보기 칸**
@@ -287,6 +290,10 @@
     - 새 글: 201 뒤 고른 파일을 **차례로 하나씩** 올린다(동시에 보내지 않는다 — 글당 10 잠금·한도). 모두 201 이면 글 보기로 간다. 하나라도 실패하면 `navigate("/board/<slug>/<id>/edit", { state: { failed: [{ name, reason }] } })` 로 가고, 수정 화면 머리에 `role="alert"` 목록 「<이름>: <이유>」를 보인다.
     - 수정: 204 뒤 같은 차례다. 실패하면 **수정 화면에 머문다**(스펙은 새 글만 적었다). 모두 성공하면 보기로 간다.
     - 올리는 동안 저장 단추는 「올리는 중…」이고 `aria-disabled` 다.
+    - `file.size > 20_971_520` 인 파일은 요청 없이 「파일이 너무 큽니다 (한 파일에 20MB 까지)」로 실패에 넣는다.
+      - **추정**(구현 때 Spring Boot 문서로 확인해 결과 절에 적는다): 서버가 본문을 다 읽기 전에 거절하면(404·403·409·429·503·본문 전 422·필터 413) Tomcat 은 남은 본문을 `server.tomcat.max-swallow-size`(기본 2MB)까지만 삼키고 연결을 닫는다.
+      - 그러면 브라우저 fetch 가 응답 대신 연결 끊김을 볼 수 있다(추정) — 큰 파일에서 이유가 「보내지 못했습니다」로 보일 수 있다는 뜻이다.
+      - 가장 흔한 「너무 큼」은 이 미리 검사로 막는다. 나머지는 받아들인다(`ponytail:` 한 줄 — 잦으면 거절 응답 뒤 본문을 끝까지 버리는 쪽을 잰다).
     - 이유 문구
       - 서버 `detail` 그대로(403·404·408·409·422·429·503). 422 `errors.name` 이면 그 값
       - 413 은 화면 고정 「파일이 너무 큽니다 (한 파일에 20MB 까지)」(필터 413 몸이 다르다)
@@ -698,7 +705,7 @@
     - `PATHS` + `GET /api/admin/attachments`·`POST /api/admin/attachments/{id}/delete`, 클래스 목록 + `AttachmentsModController`
     - 「A309_목록은_요청자_열_모두에서_판정_함수와_같다」 — A-308 꼴, 키 `post.moderate`, 고정 `ATTACHMENTS`
     - 「A309_삭제의_거절_칸은_판정_함수와_같고_행과_파일이_그대로다」 — C·E·P·A × 통과가 아닌 칸. 403·404 가 `Expect.moderate(…, "post.moderate")` 와 같고, 404 몸은 없는 첨부와 같다. 행·파일이 그대로이고 `attachment.denied` 가 대상이 있으면 1, 지움 칸이면 0 늘어난다
-  - `ReauthTargetsTest` — `NOT_TARGETS` + `POST /api/admin/attachments/{id}/delete`, 요청 표에 `ids.doomedAttachment()`(고정 글 아래 SQL 행. 파일이 없어도 204 + WARN 이다)
+  - `ReauthTargetsTest` — `NOT_TARGETS` + `POST /api/admin/attachments/{id}/delete`, 요청 표에 `ids.doomedAttachment()`(고정 글 아래 SQL 행. 파일이 없어도 204 이고, `deleteIfExists` 라 WARN 도 없다)
   - `LauncherTest` :69 → `assertThat(unused).isEmpty()`(P2E-18)
   - `OpenApiFileTest` — 경로 둘, `AttachmentModItem`·`AttachmentModList` 칸, 응답 코드 집합(목록 `200·400·401·403·429`, 삭제 `204·401·403·404·429`)
 - [ ] **Step 2: Red** — `-Dtest='AttachmentsModApiTest,BoardReadMatrixTest,ReauthTargetsTest,LauncherTest'`. Expected: 경로 없음·분류 없음·WARN 에 `post.moderate`.
@@ -757,6 +764,7 @@
     - 「수정_저장_뒤_올리기가_실패하면_수정_화면에_머물러_알린다」(해석 18)
     - 「수정_화면은_기존_첨부를_보이고_지우면_묻고_보낸_뒤_다시_읽는다」 — `ConfirmButton` → POST `/api/attachments/<id>/delete` → 글 쿼리를 다시 읽는다
     - 「올리는_동안_저장_단추는_올리는_중이고_aria_disabled」
+    - 「20MiB_를_넘는_파일은_요청_없이_고정_문구로_실패에_넣는다」 — `size` 가 20,971,521 인 `File`(내용 없이 `size` 만 크게 — `Object.defineProperty`)에 첨부 요청이 없고, 알림에 「<이름>: 파일이 너무 큽니다 (한 파일에 20MB 까지)」
     - 기존 「공개_쓰기_화면_소스에_관리자_올리기_경로가_없다」는 그대로 지나야 한다
   - `PostView.test` 「첨부_목록은_이름과_크기를_글자로_보이고_내려받기_링크는_서버_id_로만」
     - 링크 `href` = `/api/attachments/<id>`, `download` 속성
