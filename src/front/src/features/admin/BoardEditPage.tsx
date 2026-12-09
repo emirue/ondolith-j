@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useForm, type FieldPath, type Resolver } from "react-hook-form";
-import { useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { z } from "zod";
 import { useMe } from "@/features/auth/useMe";
 import { PAGE_TEMPLATE_KEYS, PAGE_TEMPLATES, templateOf } from "@/features/page/pageTemplates";
@@ -141,6 +141,7 @@ function BoardEdit({ id }: { id?: string }) {
   return (
     <>
       {head}
+      {id !== undefined && <p className="mb-4"><Link to={`/admin/boards/${id}/fields`} className="underline">필드 관리</Link></p>}
       <form onSubmit={form.handleSubmit(save.save)} noValidate className="max-w-2xl space-y-4">
         <SaveAlert failure={save.failure} />
         <div className="space-y-1">
