@@ -4,6 +4,7 @@ import dev.ondolithj.auth.Actor;
 import dev.ondolithj.auth.BoardAccess;
 import dev.ondolithj.auth.BoardScope;
 import dev.ondolithj.auth.Permission;
+import dev.ondolithj.auth.PublicApi;
 import dev.ondolithj.auth.RateLimitProperties;
 import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.auth.SignedIn;
@@ -26,6 +27,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -33,19 +35,25 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 첨부 올리기(2-E2 스펙 6.3·6.5 ①~⑪). 사진 처리 자리(PhotoStore)를 쓰지 않는다 — 본문을 힙에 싣지 않고 임시 파일로 흘려 쓴다(⑧). 시간당
+ * 첨부 올리기·내려받기·자기 첨부 지우기(2-E2 스펙 6.3·6.5). 올리기(①~⑪)는 사진 처리 자리(PhotoStore)를 쓰지 않는다 — 본문을 힙에 싣지 않고 임시 파일로 흘려 쓴다(⑧). 시간당
  * 한도는 사진과 같은 uploadLimiter·키 upload:&lt;회원&gt; 이다(합산, P2E-16). 회원 자기 쓰기라 작업 로그가 없고, 파일 이름은 어떤 로그에도 남기지
  * 않는다(스펙 1.8).
  * <p>
@@ -83,6 +91,23 @@ class AttachmentsController {
 
 	// ⑪ ②를 글 행 잠금으로 다시 본다(주소 묶음 포함 — 그사이 옮기거나 지우면 0행). allow_attachments 는 다시 보지 않는다(스펙 그대로)
 	private static final String LOCK = MINE.formatted("SELECT p.id") + " FOR UPDATE OF p";
+
+	// 첨부 id 경로: 첨부 → 글 → 게시판을 잇고 그 게시판의 bd 를 만든다(댓글 id 경로와 같은 꼴). 바인드는 binds(actor, id, id)
+	private static final String BY_ID = BoardAccess.ACTOR
+			+ BoardAccess.readable("b.id = (SELECT p.board_id FROM attachments t JOIN posts p ON p.id = t.post_id WHERE t.id = ?)");
+
+	// P-211: 부모 글의 공개 모드 술어를 다시 본다(원문 15 8절 1순위). 없음·못 읽음은 같은 404
+	private static final String DOWNLOAD = BY_ID + " SELECT t.stored_path, t.original_name, t.mime_type FROM attachments t "
+			+ "JOIN posts p ON p.id = t.post_id JOIN bd ON bd.id = p.board_id CROSS JOIN actor a WHERE t.id = ? AND "
+			+ BoardAccess.postVisible("p");
+
+	// 자기 첨부 지우기: 글이 공개 모드 ∧ 글 작성자 = 나. 문장 하나(자동 커밋)
+	private static final String DELETE_OWN = BY_ID + " DELETE FROM attachments t USING posts p, bd, actor a WHERE t.id = ? "
+			+ "AND p.id = t.post_id AND p.board_id = bd.id AND p.author_id = a.uid AND " + BoardAccess.postVisible("p")
+			+ " RETURNING t.stored_path";
+
+	private record Stored(String path, String name, String mime) {
+	}
 
 	private final JdbcClient jdbc;
 
@@ -240,5 +265,43 @@ class AttachmentsController {
 		finally {
 			Files.deleteIfExists(tmp);
 		}
+	}
+
+	@PublicApi
+	@BoardScope({ Permission.POST_READ, Permission.POST_READ_SECRET })
+	@GetMapping("/api/attachments/{id}")
+	@ApiResponse(responseCode = "200", description = "파일 바이트. Content-Type 은 대조표의 저장 MIME, Content-Disposition: attachment(filename*=UTF-8''…), nosniff·no-store, Cross-Origin-Resource-Policy: same-origin. 부모 글을 읽을 수 있을 때만", content = @Content(mediaType = "application/octet-stream", schema = @Schema(type = "string", format = "binary")))
+	@ApiResponse(responseCode = "404", description = "없는 첨부·못 읽는 글(비공개 게시판·남의 비밀글·숨긴 글)의 첨부·디스크에 파일이 없음·UUID 가 아님(모두 같은 몸)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<Resource> download(@PathVariable UUID id, @AuthenticationPrincipal Actor actor) {
+		Stored s = jdbc.sql(DOWNLOAD).params(BoardAccess.binds(actor, id, id))
+			.query((rs, n) -> new Stored(rs.getString("stored_path"), rs.getString("original_name"), rs.getString("mime_type")))
+			.optional()
+			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
+		Path file = files.resolve(s.path()).filter(Files::isRegularFile).orElse(null);
+		if (file == null) {
+			log.warn("첨부 파일 없음: id={}", id);
+			throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
+		}
+		// nosniff·no-store 는 보안 체인 기본이다. 이름은 filename*(UTF-8)과 Spring 의 ASCII 대체 꼴로만 나간다 — 머리 주입이 없다
+		return ResponseEntity.ok()
+			.contentType(MediaType.parseMediaType(s.mime()))
+			.header(HttpHeaders.CONTENT_DISPOSITION,
+					ContentDisposition.attachment().filename(s.name(), StandardCharsets.UTF_8).build().toString())
+			.header("Cross-Origin-Resource-Policy", "same-origin")
+			.body(new FileSystemResource(file));
+	}
+
+	@SignedIn
+	@BoardScope({ Permission.POST_READ, Permission.POST_READ_SECRET })
+	@PostMapping("/api/attachments/{id}/delete")
+	@ApiResponse(responseCode = "204", description = "지움. 파일 실물은 커밋 뒤 지운다(실패하면 WARN 만)", content = @Content)
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "남의 글의 첨부·숨긴 글의 첨부·없는 첨부·UUID 가 아님(모두 같은 몸)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<Void> deleteOwn(@PathVariable UUID id, @AuthenticationPrincipal Actor actor) {
+		String stored = jdbc.sql(DELETE_OWN).params(BoardAccess.binds(actor, id, id)).query(String.class).optional()
+			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
+		files.remove(List.of(stored));
+		return ResponseEntity.noContent().build();
 	}
 }

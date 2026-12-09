@@ -1062,6 +1062,12 @@
       },
       "PostDetail" : {
         "properties" : {
+          "attachments" : {
+            "items" : {
+              "$ref" : "#/components/schemas/AttachmentItem"
+            },
+            "type" : "array"
+          },
           "author_name" : {
             "type" : [ "string", "null" ]
           },
@@ -1140,6 +1146,9 @@
           "fields" : {
             "additionalProperties" : { },
             "type" : "object"
+          },
+          "has_attachments" : {
+            "type" : "boolean"
           },
           "id" : {
             "format" : "uuid",
@@ -2379,7 +2388,7 @@
         } ],
         "responses" : {
           "204" : {
-            "description" : "지움. 범위 부여·글은 CASCADE 로 함께 간다. 메뉴는 건드리지 않는다(BQ24)"
+            "description" : "지움. 범위 부여·글·첨부는 CASCADE 로 함께 가고 첨부 파일 실물은 커밋 뒤 지운다. 메뉴는 건드리지 않는다(BQ24)"
           },
           "401" : {
             "content" : {
@@ -5748,6 +5757,94 @@
         "tags" : [ "roles-controller" ]
       }
     },
+    "/api/attachments/{id}" : {
+      "get" : {
+        "operationId" : "download",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/octet-stream" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "파일 바이트. Content-Type 은 대조표의 저장 MIME, Content-Disposition: attachment(filename*=UTF-8''…), nosniff·no-store, Cross-Origin-Resource-Policy: same-origin. 부모 글을 읽을 수 있을 때만"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 첨부·못 읽는 글(비공개 게시판·남의 비밀글·숨긴 글)의 첨부·디스크에 파일이 없음·UUID 가 아님(모두 같은 몸)"
+          }
+        },
+        "tags" : [ "attachments-controller" ]
+      }
+    },
+    "/api/attachments/{id}/delete" : {
+      "post" : {
+        "operationId" : "deleteOwn",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "지움. 파일 실물은 커밋 뒤 지운다(실패하면 WARN 만)"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "남의 글의 첨부·숨긴 글의 첨부·없는 첨부·UUID 가 아님(모두 같은 몸)"
+          }
+        },
+        "tags" : [ "attachments-controller" ]
+      }
+    },
     "/api/auth/login" : {
       "post" : {
         "operationId" : "login",
@@ -6574,7 +6671,7 @@
         } ],
         "responses" : {
           "204" : {
-            "description" : "지움"
+            "description" : "지움. 첨부 파일 실물은 커밋 뒤 지운다(실패하면 WARN 만)"
           },
           "401" : {
             "content" : {

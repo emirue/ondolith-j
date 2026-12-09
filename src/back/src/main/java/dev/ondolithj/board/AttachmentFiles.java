@@ -8,7 +8,11 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Collection;
+import java.util.Optional;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -20,6 +24,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 final class AttachmentFiles {
+
+	private static final Logger log = LoggerFactory.getLogger(AttachmentFiles.class);
 
 	private static final FileAttribute<Set<PosixFilePermission>> DIR = PosixFilePermissions
 		.asFileAttribute(PosixFilePermissions.fromString("rwx------"));
@@ -56,5 +62,29 @@ final class AttachmentFiles {
 	/** uploadDir 기준 상대 경로(stored_path). */
 	String stored(Path file) {
 		return uploadDir.relativize(file).toString();
+	}
+
+	/** stored_path 의 파일. CHECK 와 겹 둘 — 열 값이 어떻게든 바뀌어도 업로드 폴더 밖은 열지 않는다(사진 서빙과 같다). */
+	Optional<Path> resolve(String storedPath) {
+		Path file = uploadDir.resolve(storedPath).normalize();
+		return file.startsWith(uploadDir) ? Optional.of(file) : Optional.empty();
+	}
+
+	/**
+	 * DB 삭제가 커밋된 뒤 파일 실물을 지운다(스펙 6.5, BQ24). 실패해도 던지지 않고 stored_path 만 담은 WARN 한 줄이다(S-18) — DB 는 되돌리지
+	 * 않는다. 파일 이름은 로그에 남기지 않는다.
+	 */
+	void remove(Collection<String> storedPaths) {
+		for (String stored : storedPaths) {
+			try {
+				Optional<Path> file = resolve(stored);
+				if (file.isPresent()) {
+					Files.deleteIfExists(file.get());
+				}
+			}
+			catch (IOException e) {
+				log.warn("첨부 파일을 지우지 못했습니다: {}", stored);
+			}
+		}
 	}
 }

@@ -724,6 +724,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/attachments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/attachments/{id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["deleteOwn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/login": {
         parameters: {
             query?: never;
@@ -1454,6 +1486,7 @@ export interface components {
             id?: string;
         };
         PostDetail: {
+            attachments?: components["schemas"]["AttachmentItem"][];
             author_name?: string | null;
             body_html?: string;
             can?: components["schemas"]["PostCan"];
@@ -1490,6 +1523,7 @@ export interface components {
             fields?: {
                 [key: string]: unknown;
             };
+            has_attachments?: boolean;
             /** Format: uuid */
             id?: string;
             pinned?: boolean;
@@ -2302,7 +2336,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 지움. 범위 부여·글은 CASCADE 로 함께 간다. 메뉴는 건드리지 않는다(BQ24) */
+            /** @description 지움. 범위 부여·글·첨부는 CASCADE 로 함께 가고 첨부 파일 실물은 커밋 뒤 지운다. 메뉴는 건드리지 않는다(BQ24) */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -5309,6 +5343,84 @@ export interface operations {
             };
         };
     };
+    download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 파일 바이트. Content-Type 은 대조표의 저장 MIME, Content-Disposition: attachment(filename*=UTF-8''…), nosniff·no-store, Cross-Origin-Resource-Policy: same-origin. 부모 글을 읽을 수 있을 때만 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description 없는 첨부·못 읽는 글(비공개 게시판·남의 비밀글·숨긴 글)의 첨부·디스크에 파일이 없음·UUID 가 아님(모두 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    deleteOwn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지움. 파일 실물은 커밋 뒤 지운다(실패하면 WARN 만) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 남의 글의 첨부·숨긴 글의 첨부·없는 첨부·UUID 가 아님(모두 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     login: {
         parameters: {
             query?: never;
@@ -5978,7 +6090,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 지움 */
+            /** @description 지움. 첨부 파일 실물은 커밋 뒤 지운다(실패하면 WARN 만) */
             204: {
                 headers: {
                     [name: string]: unknown;

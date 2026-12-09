@@ -17,6 +17,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -216,7 +217,7 @@ class PostsApiTest {
 			JsonNode first = l.get("items").get(0);
 			// 본문·검색 벡터·이메일이 없다(원문 86 7.12)
 			assertThat(names(first)).containsExactly("id", "title", "author_name", "created_at", "view_count", "pinned", "secret",
-					"fields", "comment_count", "cover");
+					"fields", "comment_count", "cover", "has_attachments");
 			assertThat(first.get("id").asString()).isEqualTo(pinned.toString());
 			assertThat(first.get("author_name").asString()).isEqualTo("글쓴이 W");
 			assertThat(first.get("pinned").asBoolean()).isTrue();
@@ -463,7 +464,7 @@ class PostsApiTest {
 			UUID id = post(b, w.id(), "보기", Map.of("body_html", "<p onclick=\"x\">a</p><script>alert(1)</script>"));
 			JsonNode v = ok(view(f.http(), "ps-view", id));
 			assertThat(names(v)).containsExactly("id", "title", "body_html", "author_name", "created_at", "updated_at", "view_count",
-					"pinned", "secret", "custom_fields", "can");
+					"pinned", "secret", "custom_fields", "attachments", "can");
 			assertThat(names(v.get("can"))).containsExactly("edit");
 			assertThat(v.get("body_html").asString()).isEqualTo("<p>a</p>");
 			assertThat(v.get("id").asString()).isEqualTo(id.toString());
@@ -754,6 +755,75 @@ class PostsApiTest {
 			for (UUID m : photos) {
 				f.sql("DELETE FROM media WHERE id = ?", m);
 			}
+		}
+	}
+
+	/** 스펙 6.3·해석 13: 보기 attachments 는 {id, name, size} 를 만든 순서로, 목록 has_attachments 는 첨부가 있는 글만 참이다. */
+	@Test
+	void 보기의_attachments_는_만든_순서이고_목록의_has_attachments_는_첨부가_있는_글만_참() throws Exception {
+		UUID b = board("ps-att", PUBLIC);
+		try {
+			Login w = login();
+			UUID with = post(b, w.id(), "첨부 있음");
+			UUID without = post(b, w.id(), "첨부 없음");
+			String insert = "INSERT INTO attachments (post_id, stored_path, original_name, mime_type, byte_size, created_at) "
+					+ "VALUES (?, ?, ?, 'text/plain', ?, now() - ?::interval) RETURNING id";
+			UUID second = uuid(insert, with, "attachments/2026/12/" + UUID.randomUUID(), "둘.txt", 2, "0 minutes");
+			UUID first = uuid(insert, with, "attachments/2026/12/" + UUID.randomUUID(), "하나.txt", 1, "1 minute");
+			List<String> got = new ArrayList<>();
+			ok(view(f.http(), "ps-att", with)).get("attachments").forEach(a -> got.add(
+					names(a) + " " + a.get("id").asString() + " " + a.get("name").asString() + " " + a.get("size").asLong()));
+			assertThat(got).containsExactly("[id, name, size] " + first + " 하나.txt 1", "[id, name, size] " + second + " 둘.txt 2");
+			assertThat(ok(view(f.http(), "ps-att", without)).get("attachments").toString()).isEqualTo("[]");
+			Map<String, Boolean> has = new HashMap<>();
+			ok(list(f.http(), "ps-att", "")).get("items").forEach(i -> has.put(i.get("id").asString(), i.get("has_attachments").asBoolean()));
+			assertThat(has).isEqualTo(Map.of(with.toString(), true, without.toString(), false));
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/**
+	 * P2E-19(NFR-105, 해석 15): 첨부 유무는 쪽 질의 바깥의 EXISTS 라 목록 문장 수가 P2E_6 과 같고, 첨부를 보는 문장은 쪽 질의 하나다. 글 1개·30개
+	 * 모두 첨부가 있다. 로그인 요청자는 세션 복원의 ActorQuery 하나가 더해진다.
+	 */
+	@Test
+	void P2E_19_첨부_유무_열을_더해도_목록_질의_수가_같다_익명과_로그인_둘_다() throws Exception {
+		UUID one = board("ps-at1", PUBLIC);
+		UUID many = board("ps-at30", PUBLIC);
+		try {
+			Login w = login();
+			post(one, w.id(), "하나");
+			f.sql("INSERT INTO posts (board_id, author_id, title, body, body_html) "
+					+ "SELECT ?, ?, '시험 글 ' || g, 'a', '<p>a</p>' FROM generate_series(1, 30) g", many, w.id());
+			f.sql("INSERT INTO attachments (post_id, stored_path, original_name, mime_type, byte_size) "
+					+ "SELECT id, 'attachments/2026/12/' || gen_random_uuid(), 'a.txt', 'text/plain', 1 FROM posts WHERE board_id IN (?, ?)",
+					one, many);
+			Login member = login();
+			for (TestHttp h : List.of(f.http(), member.http())) {
+				long logged = h == member.http() ? 1 : 0;
+				for (String slug : List.of("ps-at1", "ps-at30")) {
+					long before = reads("%bd AS MATERIALIZED%");
+					long page = reads("%bd AS MATERIALIZED%board_fields%");
+					long counted = reads("%bd AS MATERIALIZED%FROM comments%");
+					long joined = reads("%bd AS MATERIALIZED%JOIN media%");
+					long attached = reads("%bd AS MATERIALIZED%FROM attachments%");
+					long actor = actorQueries();
+					JsonNode l = ok(list(h, slug, ""));
+					assertThat(l.get("items").size()).as(slug).isEqualTo(slug.equals("ps-at1") ? 1 : 20);
+					l.get("items").forEach(i -> assertThat(i.get("has_attachments").asBoolean()).isTrue());
+					assertThat(reads("%bd AS MATERIALIZED%") - before).as("%s %s", slug, logged).isEqualTo(3);
+					assertThat(reads("%bd AS MATERIALIZED%board_fields%") - page).as("%s %s", slug, logged).isEqualTo(1);
+					assertThat(reads("%bd AS MATERIALIZED%FROM comments%") - counted).as("%s %s", slug, logged).isEqualTo(1);
+					assertThat(reads("%bd AS MATERIALIZED%JOIN media%") - joined).as("%s %s", slug, logged).isEqualTo(1);
+					assertThat(reads("%bd AS MATERIALIZED%FROM attachments%") - attached).as("%s %s", slug, logged).isEqualTo(1);
+					assertThat(actorQueries() - actor).as("%s %s", slug, logged).isEqualTo(logged);
+				}
+			}
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", one, many);
 		}
 	}
 

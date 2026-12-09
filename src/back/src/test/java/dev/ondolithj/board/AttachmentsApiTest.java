@@ -26,6 +26,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -48,6 +49,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.http.ContentDisposition;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -67,6 +69,8 @@ class AttachmentsApiTest {
 	static final String BAD_TYPE = "허용되지 않는 파일 형식입니다";
 
 	static final String LEN_20MIB = "Content-Length: 20971520";
+
+	static final String NO_ATTACHMENT = "첨부를 찾을 수 없습니다";
 
 	static AuthFixture f;
 
@@ -177,6 +181,27 @@ class AttachmentsApiTest {
 		assertThat(body.get("detail").asString()).isEqualTo(NO_POST);
 		body.remove("instance");
 		return body;
+	}
+
+	/** 첨부 404 몸에서 경로가 든 instance 만 뺀 것. */
+	static ObjectNode gone(HttpResponse<String> r) {
+		assertThat(r.statusCode()).as("%s %s", r.uri(), r.body()).isEqualTo(404);
+		ObjectNode body = (ObjectNode) json.readTree(r.body());
+		assertThat(body.get("detail").asString()).isEqualTo(NO_ATTACHMENT);
+		body.remove("instance");
+		return body;
+	}
+
+	static String download(UUID id) {
+		return "/api/attachments/" + id;
+	}
+
+	static HttpResponse<String> deleteOwn(TestHttp http, UUID id) throws Exception {
+		return http.post("/api/attachments/" + id + "/delete", "");
+	}
+
+	static Path file(AuthFixture fx, UUID id) throws SQLException {
+		return fx.uploads.resolve(row(fx, id).get("stored_path"));
 	}
 
 	static void await(BooleanSupplier ok, String what) throws InterruptedException {
@@ -696,6 +721,257 @@ class AttachmentsApiTest {
 		}
 		finally {
 			f.sql("DELETE FROM media WHERE uploader_id = ?", m.id());
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	// ---- Task 3: 내려받기·자기 지우기·파일 실물 삭제 ----
+
+	/**
+	 * 스펙 6.5 P-211·P2E-14·해석 8: 내려받기는 attachment + filename*(UTF-8) 이고 머리 값은 ASCII 뿐이다(Spring ContentDisposition 의
+	 * 대체 꼴). nosniff·no-store 는 체인 기본, CORP 는 사진 서빙과 같다. 몸 바이트가 올린 것과 같고 익명 응답에 세션 쿠키가 없다.
+	 */
+	@Test
+	void P2E_14_내려받기는_attachment_filename_star_nosniff_no_store_이고_바이트가_같다() throws Exception {
+		UUID b = board("at-down");
+		Login m = login(f);
+		try {
+			UUID p = post(m.http(), "at-down");
+			Map<String, byte[]> sent = new java.util.LinkedHashMap<>();
+			sent.put("\"따옴표\" 문서 😀.txt", text("따옴표 메모"));
+			sent.put("보고서.pdf", AttachmentTypesTest.PDF);
+			for (Map.Entry<String, byte[]> e : sent.entrySet()) {
+				String type = e.getKey().endsWith(".pdf") ? "application/pdf" : "text/plain";
+				UUID id = created(upload(m.http(), "at-down", p, type, e.getKey(), e.getValue()), e.getKey(), e.getValue().length);
+				HttpResponse<byte[]> r = f.http().bytes("GET", download(id));
+				assertThat(r.statusCode()).as(e.getKey()).isEqualTo(200);
+				assertThat(r.headers().firstValue("Content-Type")).hasValue(type);
+				String cd = r.headers().firstValue("Content-Disposition").orElseThrow();
+				assertThat(cd).startsWith("attachment").contains("filename*=UTF-8''");
+				assertThat(ContentDisposition.parse(cd).getFilename()).isEqualTo(e.getKey());
+				assertThat(cd.chars().allMatch(c -> c >= 0x20 && c <= 0x7E)).as(cd).isTrue();
+				assertThat(r.headers().firstValue("X-Content-Type-Options")).hasValue("nosniff");
+				assertThat(r.headers().firstValue("Cache-Control")).hasValue("no-cache, no-store, max-age=0, must-revalidate");
+				assertThat(r.headers().firstValue("Cross-Origin-Resource-Policy")).hasValue("same-origin");
+				assertThat(r.body()).isEqualTo(e.getValue());
+				assertThat(r.headers().allValues("Set-Cookie")).noneMatch(c -> c.startsWith("SESSION="));
+			}
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	@Test
+	void P2E_10_비표준_선언_zip_의_내려받기_Content_Type_은_application_zip() throws Exception {
+		UUID b = board("at-down-zip");
+		Login m = login(f);
+		try {
+			UUID p = post(m.http(), "at-down-zip");
+			byte[] zip = AttachmentTypesTest.zip();
+			UUID id = created(upload(m.http(), "at-down-zip", p, "application/x-zip-compressed", "a.zip", zip), "a.zip", zip.length);
+			HttpResponse<byte[]> r = f.http().bytes("GET", download(id));
+			assertThat(r.statusCode()).isEqualTo(200);
+			assertThat(r.headers().firstValue("Content-Type")).hasValue("application/zip");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void 내려받기는_디스크에_파일이_없으면_404_이고_WARN_한_줄(CapturedOutput out) throws Exception {
+		UUID b = board("at-lost");
+		Login m = login(f);
+		try {
+			UUID p = post(m.http(), "at-lost");
+			UUID id = created(upload(m.http(), "at-lost", p, "text/plain", "사라질 메모.txt", text("a")), "사라질 메모.txt", 1);
+			Files.delete(file(f, id));
+			ObjectNode missing = gone(f.http().get(download(UUID.randomUUID())));
+			assertThat(gone(f.http().get(download(id)))).isEqualTo(missing);
+			List<String> warns = out.getAll().lines().filter(l -> l.contains("첨부 파일 없음")).toList();
+			assertThat(warns).singleElement().satisfies(l -> assertThat(l).contains(id.toString()).doesNotContain("사라질"));
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** Review Focus 3: 글을 숨기거나 비밀로 바꾸면 이미 알려진 첨부 주소가 곧바로 막힌다(캐시 없음). 작성자는 비밀글의 첨부를 받는다. */
+	@Test
+	void 글을_숨기거나_비밀로_바꾸면_같은_첨부_주소가_곧바로_404_이고_응답은_no_store() throws Exception {
+		UUID b = board("at-vis");
+		Login w = login(f);
+		Login other = login(f);
+		try {
+			f.sql("UPDATE boards SET allow_secret = true WHERE id = ?", b);
+			UUID p = post(w.http(), "at-vis");
+			UUID id = created(upload(w.http(), "at-vis", p, "text/plain", "a.txt", text("a")), "a.txt", 1);
+			assertThat(f.http().get(download(id)).statusCode()).isEqualTo(200);
+			f.sql("UPDATE posts SET status = 'hidden' WHERE id = ?", p);
+			gone(f.http().get(download(id)));
+			gone(w.http().get(download(id)));
+			f.sql("UPDATE posts SET status = 'published', is_secret = true WHERE id = ?", p);
+			gone(f.http().get(download(id)));
+			gone(other.http().get(download(id)));
+			HttpResponse<String> mine = w.http().get(download(id));
+			assertThat(mine.statusCode()).isEqualTo(200);
+			assertThat(mine.headers().firstValue("Cache-Control")).hasValue("no-cache, no-store, max-age=0, must-revalidate");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	@Test
+	void 자기_첨부_지우기는_204_이고_파일이_사라지며_작업_로그가_없다() throws Exception {
+		UUID b = board("at-own");
+		Login w = login(f);
+		try {
+			UUID p = post(w.http(), "at-own");
+			UUID id = created(upload(w.http(), "at-own", p, "text/plain", "a.txt", text("a")), "a.txt", 1);
+			Path file = file(f, id);
+			long logs = count(f, "SELECT count(*) FROM operation_logs");
+			assertThat(deleteOwn(w.http(), id).statusCode()).isEqualTo(204);
+			assertThat(count(f, "SELECT count(*) FROM attachments WHERE id = '" + id + "'")).isZero();
+			assertThat(file).doesNotExist();
+			assertThat(count(f, "SELECT count(*) FROM operation_logs")).isEqualTo(logs);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** Review Focus 2: 남의 글의 첨부·숨긴 자기 글의 첨부·없는 id 는 같은 404 이고 행·파일이 그대로다. 익명은 401. */
+	@Test
+	void 자기_첨부_지우기는_남의_것_못_읽는_것_없는_것이_같은_404_이고_행이_그대로() throws Exception {
+		UUID b = board("at-own-no");
+		Login w = login(f);
+		Login o = login(f);
+		try {
+			UUID theirs = created(upload(o.http(), "at-own-no", post(o.http(), "at-own-no"), "text/plain", "a.txt", text("a")), "a.txt",
+					1);
+			UUID hiddenPost = post(w.http(), "at-own-no");
+			UUID hidden = created(upload(w.http(), "at-own-no", hiddenPost, "text/plain", "a.txt", text("a")), "a.txt", 1);
+			f.sql("UPDATE posts SET status = 'hidden' WHERE id = ?", hiddenPost);
+			long rows = attachments(f);
+			ObjectNode missing = gone(deleteOwn(w.http(), UUID.randomUUID()));
+			for (UUID id : List.of(theirs, hidden)) {
+				assertThat(gone(deleteOwn(w.http(), id))).isEqualTo(missing);
+				assertThat(file(f, id)).exists();
+			}
+			assertThat(deleteOwn(f.http(), theirs).statusCode()).as("익명").isEqualTo(401);
+			assertThat(attachments(f)).isEqualTo(rows);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** P2E-15: P-207 글 삭제·A-305 게시판 삭제·자기 지우기가 파일 실물까지 지운다(커밋 뒤). */
+	@Test
+	void P2E_15_글_삭제_게시판_삭제_자기_지우기가_파일_실물을_지운다() throws Exception {
+		UUID b = board("at-rm");
+		UUID whole = board("at-rm-board");
+		Login w = login(f);
+		Login admin = login(f, "admin");
+		try {
+			UUID p = post(w.http(), "at-rm");
+			List<Path> postFiles = new ArrayList<>();
+			for (int i = 0; i < 2; i++) {
+				postFiles.add(file(f, created(upload(w.http(), "at-rm", p, "text/plain", "a.txt", text("a")), "a.txt", 1)));
+			}
+			assertThat(w.http().post("/api/boards/at-rm/posts/" + p + "/delete", "").statusCode()).isEqualTo(204);
+			assertThat(postFiles).allSatisfy(file -> assertThat(file).doesNotExist());
+
+			List<Path> boardFiles = new ArrayList<>();
+			for (int i = 0; i < 2; i++) {
+				UUID q = post(w.http(), "at-rm-board");
+				boardFiles.add(file(f, created(upload(w.http(), "at-rm-board", q, "text/plain", "a.txt", text("a")), "a.txt", 1)));
+			}
+			HttpResponse<String> r = admin.http().post("/api/admin/boards/" + whole + "/delete", "");
+			assertThat(r.statusCode()).as(r.body()).isEqualTo(204);
+			assertThat(boardFiles).allSatisfy(file -> assertThat(file).doesNotExist());
+
+			UUID own = created(upload(w.http(), "at-rm", post(w.http(), "at-rm"), "text/plain", "a.txt", text("a")), "a.txt", 1);
+			Path ownFile = file(f, own);
+			assertThat(deleteOwn(w.http(), own).statusCode()).isEqualTo(204);
+			assertThat(ownFile).doesNotExist();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", b, whole);
+		}
+	}
+
+	/** P2E-15·S-18: 디스크 삭제가 실패해도 DB 삭제는 커밋되고, WARN 한 줄에 stored_path 만 있다(이름 없음). */
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void P2E_15_폴더_권한을_없애_파일_삭제가_실패해도_DB_삭제는_커밋되고_WARN_한_줄(CapturedOutput out) throws Exception {
+		UUID b = board("at-perm");
+		Login w = login(f);
+		Path dir = month(f);
+		try {
+			UUID own = created(upload(w.http(), "at-perm", post(w.http(), "at-perm"), "text/plain", "지울 메모.txt", text("a")),
+					"지울 메모.txt", 1);
+			UUID p = post(w.http(), "at-perm");
+			UUID inPost = created(upload(w.http(), "at-perm", p, "text/plain", "글 메모.txt", text("a")), "글 메모.txt", 1);
+			String ownPath = row(f, own).get("stored_path"), postPath = row(f, inPost).get("stored_path");
+			Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("r-x------"));
+			assertThat(deleteOwn(w.http(), own).statusCode()).isEqualTo(204);
+			assertThat(w.http().post("/api/boards/at-perm/posts/" + p + "/delete", "").statusCode()).isEqualTo(204);
+			assertThat(count(f, "SELECT count(*) FROM attachments WHERE id IN ('" + own + "', '" + inPost + "')")).isZero();
+			assertThat(f.uploads.resolve(ownPath)).exists();
+			assertThat(f.uploads.resolve(postPath)).exists();
+			List<String> warns = out.getAll().lines().filter(l -> l.contains("첨부 파일을 지우지 못했습니다")).toList();
+			for (String stored : List.of(ownPath, postPath)) {
+				assertThat(warns.stream().filter(l -> l.contains(stored))).as(stored).hasSize(1);
+			}
+			assertThat(warns).hasSize(2).noneMatch(l -> l.contains("메모"));
+		}
+		finally {
+			Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"));
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/**
+	 * Review Focus 4·해석 10: 글 삭제는 글 행을 먼저 잠그고 그 뒤 경로를 모은다 — 그 글에 올리는 중인 첨부(⑪ 이 글 행을 쥔 채 INSERT·파일
+	 * 이동)를 원시 연결로 흉내 내면 글 삭제가 기다리고, 커밋 뒤 그 파일까지 지운다.
+	 */
+	@Test
+	void 글_삭제는_진행_중인_올리기의_첨부_파일도_지운다() throws Exception {
+		UUID b = board("at-race-del");
+		Login w = login(f);
+		try {
+			UUID p = post(w.http(), "at-race-del");
+			UUID id = UUID.randomUUID();
+			Files.createDirectories(month(f));
+			Path file = month(f).resolve(id.toString());
+			CompletableFuture<HttpResponse<String>> pending;
+			try (Connection c = f.db()) {
+				c.setAutoCommit(false);
+				try (PreparedStatement s = c.prepareStatement("SELECT id FROM posts WHERE id = ? FOR UPDATE")) {
+					s.setObject(1, p);
+					s.executeQuery().close();
+				}
+				try (PreparedStatement s = c.prepareStatement("INSERT INTO attachments (id, post_id, stored_path, original_name, mime_type, "
+						+ "byte_size) VALUES (?, ?, ?, 'a.txt', 'text/plain', 1)")) {
+					s.setObject(1, id);
+					s.setObject(2, p);
+					s.setString(3, f.uploads.relativize(file).toString());
+					s.executeUpdate();
+				}
+				Files.writeString(file, "a");
+				pending = w.http().postAsync("/api/boards/at-race-del/posts/" + p + "/delete", "", Duration.ofSeconds(20));
+				f.awaitLockWaiters(1);
+				c.commit();
+			}
+			assertThat(pending.get(20, TimeUnit.SECONDS).statusCode()).isEqualTo(204);
+			assertThat(count(f, "SELECT count(*) FROM attachments WHERE id = '" + id + "'")).isZero();
+			assertThat(file).doesNotExist();
+		}
+		finally {
 			f.sql("DELETE FROM boards WHERE id = ?", b);
 		}
 	}
