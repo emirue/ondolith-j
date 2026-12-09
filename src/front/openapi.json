@@ -164,10 +164,39 @@
         },
         "type" : "object"
       },
+      "CommentBody" : {
+        "properties" : {
+          "body" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "CommentCan" : {
         "properties" : {
           "edit" : {
             "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "CommentCreated" : {
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CommentInput" : {
+        "properties" : {
+          "body" : {
+            "type" : "string"
+          },
+          "parent_id" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
           }
         },
         "type" : "object"
@@ -1922,7 +1951,7 @@
     },
     "/api/admin/boards" : {
       "get" : {
-        "operationId" : "list_4",
+        "operationId" : "list_5",
         "responses" : {
           "200" : {
             "content" : {
@@ -1968,7 +1997,7 @@
         "tags" : [ "boards-controller" ]
       },
       "post" : {
-        "operationId" : "create_4",
+        "operationId" : "create_5",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -2121,7 +2150,7 @@
         "tags" : [ "boards-controller" ]
       },
       "post" : {
-        "operationId" : "update_3",
+        "operationId" : "update_4",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -2221,7 +2250,7 @@
     },
     "/api/admin/boards/{id}/delete" : {
       "post" : {
-        "operationId" : "delete_4",
+        "operationId" : "delete_5",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -2281,7 +2310,7 @@
     },
     "/api/admin/boards/{id}/fields" : {
       "get" : {
-        "operationId" : "list_5",
+        "operationId" : "list_6",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -2346,7 +2375,7 @@
         "tags" : [ "board-fields-controller" ]
       },
       "post" : {
-        "operationId" : "create_5",
+        "operationId" : "create_6",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -2453,7 +2482,7 @@
     },
     "/api/admin/boards/{id}/fields/{fieldId}" : {
       "post" : {
-        "operationId" : "update_4",
+        "operationId" : "update_5",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -2561,7 +2590,7 @@
     },
     "/api/admin/boards/{id}/fields/{fieldId}/delete" : {
       "post" : {
-        "operationId" : "delete_3",
+        "operationId" : "delete_4",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -2834,7 +2863,7 @@
     },
     "/api/admin/menus" : {
       "get" : {
-        "operationId" : "list_3",
+        "operationId" : "list_4",
         "responses" : {
           "200" : {
             "content" : {
@@ -2880,7 +2909,7 @@
         "tags" : [ "menus-controller" ]
       },
       "post" : {
-        "operationId" : "create_3",
+        "operationId" : "create_4",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -2958,7 +2987,7 @@
     },
     "/api/admin/menus/{id}" : {
       "post" : {
-        "operationId" : "update_2",
+        "operationId" : "update_3",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -3048,7 +3077,7 @@
     },
     "/api/admin/menus/{id}/delete" : {
       "post" : {
-        "operationId" : "delete_2",
+        "operationId" : "delete_3",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -3186,7 +3215,7 @@
     },
     "/api/admin/pages" : {
       "get" : {
-        "operationId" : "list_2",
+        "operationId" : "list_3",
         "parameters" : [ {
           "in" : "query",
           "name" : "page",
@@ -3262,7 +3291,7 @@
         "tags" : [ "pages-controller" ]
       },
       "post" : {
-        "operationId" : "create_2",
+        "operationId" : "create_3",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -3521,7 +3550,7 @@
         "tags" : [ "pages-controller" ]
       },
       "post" : {
-        "operationId" : "update_1",
+        "operationId" : "update_2",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -3621,7 +3650,7 @@
     },
     "/api/admin/pages/{id}/delete" : {
       "post" : {
-        "operationId" : "delete_1",
+        "operationId" : "delete_2",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -4620,7 +4649,7 @@
     },
     "/api/admin/users" : {
       "get" : {
-        "operationId" : "list_1",
+        "operationId" : "list_2",
         "parameters" : [ {
           "in" : "query",
           "name" : "page",
@@ -4703,7 +4732,7 @@
         "tags" : [ "users-controller" ]
       },
       "post" : {
-        "operationId" : "create_1",
+        "operationId" : "create_2",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -5632,7 +5661,7 @@
         "tags" : [ "posts-controller" ]
       },
       "post" : {
-        "operationId" : "update",
+        "operationId" : "update_1",
         "parameters" : [ {
           "in" : "path",
           "name" : "slug",
@@ -5719,7 +5748,7 @@
     },
     "/api/boards/{slug}/posts/{id}/comments" : {
       "get" : {
-        "operationId" : "list_6",
+        "operationId" : "list_1",
         "parameters" : [ {
           "in" : "path",
           "name" : "slug",
@@ -5759,11 +5788,113 @@
           }
         },
         "tags" : [ "comments-controller" ]
+      },
+      "post" : {
+        "operationId" : "create_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "slug",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CommentInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommentCreated"
+                }
+              }
+            },
+            "description" : "씀. 본문은 앞뒤 공백을 떼고 저장한다"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "이메일 인증 전 계정(인증 필수 켬)·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 글·숨긴 글·읽을 수 없는 비밀글·댓글을 쓸 수 없는 게시판·다른 게시판의 슬러그·UUID 가 아닌 경로(글과 같은 몸, 관문보다 앞)"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "댓글을 받지 않는 게시판(입력 검사보다 앞)"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.body(빈 값·쓸 수 없는 문자·2,000자 초과)·errors.parent_id(같은 글의 살아 있는 최상위 댓글이 아님)"
+          }
+        },
+        "tags" : [ "comments-controller" ]
       }
     },
     "/api/boards/{slug}/posts/{id}/delete" : {
       "post" : {
-        "operationId" : "delete",
+        "operationId" : "delete_1",
         "parameters" : [ {
           "in" : "path",
           "name" : "slug",
@@ -5816,6 +5947,136 @@
           }
         },
         "tags" : [ "posts-controller" ]
+      }
+    },
+    "/api/comments/{id}" : {
+      "post" : {
+        "operationId" : "update",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CommentBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "고침. body·updated_at 만 바뀐다"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "남의 댓글·없는 댓글·툼스톤·숨긴 글이나 읽을 수 없는 게시판의 댓글·UUID 가 아닌 경로(모두 같은 몸, 입력 검사보다 앞)"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.body"
+          }
+        },
+        "tags" : [ "comments-controller" ]
+      }
+    },
+    "/api/comments/{id}/delete" : {
+      "post" : {
+        "operationId" : "delete",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "지움. 답글이 있으면 툼스톤(빈 본문)으로 남고, 없으면 행을 지운다"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "남의 댓글·없는 댓글·툼스톤·숨긴 글이나 읽을 수 없는 게시판의 댓글·UUID 가 아닌 경로(모두 같은 몸)"
+          }
+        },
+        "tags" : [ "comments-controller" ]
       }
     },
     "/api/health" : {

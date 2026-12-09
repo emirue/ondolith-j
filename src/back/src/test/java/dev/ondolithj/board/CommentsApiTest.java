@@ -12,6 +12,7 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * 공개 댓글(Phase 2 스펙 5.3·5.4, P-208~210). 목록은 부모 글의 공개 모드를 따른다 — 요청자 열 전부의 판정은 BoardReadMatrixTest 가 본다. 시험이
@@ -126,6 +128,131 @@ class CommentsApiTest {
 			out.put(i.get("id").asString(), i.at("/can/edit").asBoolean());
 		});
 		return out;
+	}
+
+	// ---- 쓰기 도우미 ----
+
+	static final String VERIFY = "auth.email_verification_required";
+
+	static final String GATE = "이메일을 확인한 뒤 쓸 수 있습니다";
+
+	static final String NO_POST = "글을 찾을 수 없습니다";
+
+	static final String NO_COMMENT = "댓글을 찾을 수 없습니다";
+
+	static final String NO_PARENT = "답글을 달 수 없는 댓글입니다";
+
+	static final String CLOSED = "댓글을 받지 않는 게시판입니다";
+
+	/** 범위 행을 글자로 준 게시판(SQL). */
+	static UUID board(String slug, List<String> rows) throws SQLException {
+		UUID id = uuid("INSERT INTO boards (slug, name) VALUES (?, '시험') RETURNING id", slug);
+		for (String row : rows) {
+			String[] rk = row.split(" ");
+			uuid("INSERT INTO role_permissions (role_id, permission_id, board_id) SELECT r.id, p.id, ? FROM roles r, permissions p "
+					+ "WHERE r.key = ? AND p.key = ? RETURNING id", id, rk[0], rk[1]);
+		}
+		return id;
+	}
+
+	/** 작성 본문(JSON). parentId 가 null 이면 칸을 null 로 보낸다. */
+	static String input(String body, UUID parentId) {
+		Map<String, Object> m = new LinkedHashMap<>();
+		m.put("body", body);
+		m.put("parent_id", parentId);
+		return json.writeValueAsString(m);
+	}
+
+	static String body(String body) {
+		return json.writeValueAsString(Map.of("body", body));
+	}
+
+	static HttpResponse<String> write(TestHttp http, String slug, UUID post, String body) throws Exception {
+		return http.post("/api/boards/" + slug + "/posts/" + post + "/comments", body);
+	}
+
+	static HttpResponse<String> edit(TestHttp http, UUID comment, String body) throws Exception {
+		return http.post("/api/comments/" + comment, body);
+	}
+
+	static HttpResponse<String> remove(TestHttp http, UUID comment) throws Exception {
+		return http.post("/api/comments/" + comment + "/delete", "");
+	}
+
+	static UUID created(HttpResponse<String> r) {
+		assertThat(r.statusCode()).as("%s %s", r.uri(), r.body()).isEqualTo(201);
+		JsonNode body = json.readTree(r.body());
+		assertThat(names(body)).containsExactly("id");
+		return UUID.fromString(body.get("id").asString());
+	}
+
+	static void noContent(HttpResponse<String> r) {
+		assertThat(r.statusCode()).as("%s %s", r.uri(), r.body()).isEqualTo(204);
+	}
+
+	/** 거절 몸에서 경로가 든 instance 만 뺀 것. */
+	static ObjectNode refused(HttpResponse<String> r, int status, String detail) {
+		assertThat(r.statusCode()).as("%s %s", r.uri(), r.body()).isEqualTo(status);
+		ObjectNode body = (ObjectNode) json.readTree(r.body());
+		assertThat(body.get("detail").asString()).isEqualTo(detail);
+		body.remove("instance");
+		return body;
+	}
+
+	static ObjectNode noPost(HttpResponse<String> r) {
+		return refused(r, 404, NO_POST);
+	}
+
+	static ObjectNode noComment(HttpResponse<String> r) {
+		return refused(r, 404, NO_COMMENT);
+	}
+
+	/** 422 의 errors 가 정확히 그 칸 하나다. 몸에서 instance 만 뺀 것을 돌려준다. */
+	static ObjectNode fieldError(HttpResponse<String> r, String field, String message) {
+		assertThat(r.statusCode()).as("%s %s", r.uri(), r.body()).isEqualTo(422);
+		ObjectNode body = (ObjectNode) json.readTree(r.body());
+		assertThat(names(body.get("errors"))).as("%s", r.body()).containsExactly(field);
+		assertThat(body.at("/errors/" + field).asString()).as("%s", r.body()).isEqualTo(message);
+		body.remove("instance");
+		return body;
+	}
+
+	/** 첫 행의 첫 칸(행이 없으면 null). */
+	static Object one(String sql, Object... params) throws SQLException {
+		try (Connection c = f.db(); PreparedStatement s = c.prepareStatement(sql)) {
+			for (int i = 0; i < params.length; i++) {
+				s.setObject(i + 1, params[i]);
+			}
+			try (ResultSet r = s.executeQuery()) {
+				return r.next() ? r.getObject(1) : null;
+			}
+		}
+	}
+
+	/** 댓글 행 전부(글자). 없으면 null. */
+	static Object row(UUID comment) throws SQLException {
+		return one("SELECT row(post_id, parent_id, author_id, body, deleted_at, created_at, updated_at)::text FROM comments WHERE id = ?",
+				comment);
+	}
+
+	static long count(UUID post) throws SQLException {
+		return (Long) one("SELECT count(*) FROM comments WHERE post_id = ?", post);
+	}
+
+	/** 그 계정이 남긴 작업 로그 행 수(로그인 행은 뺀다). */
+	static long logs(UUID actor) throws SQLException {
+		return (Long) one("SELECT count(*) FROM operation_logs WHERE actor_user_id = ? AND action <> 'auth.login'", actor);
+	}
+
+	/** 인증 필수 켬(설정 행 없음이 기본값)에서 이미 로그인한 계정을 미인증으로 바꾼다(PostsApiTest 와 같다). */
+	static void unverify(UUID user) throws SQLException {
+		f.sql("DELETE FROM settings WHERE key = ?", VERIFY);
+		f.sql("UPDATE users SET email_verified_at = NULL WHERE id = ?", user);
+	}
+
+	static void reverify(UUID user) throws SQLException {
+		f.sql("DELETE FROM settings WHERE key = ?", VERIFY);
+		f.sql("UPDATE users SET email_verified_at = now() WHERE id = ?", user);
 	}
 
 	// ---- 목록(P-208, 스펙 5.4) ----
@@ -273,6 +400,407 @@ class CommentsApiTest {
 			}
 		}
 		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	// ---- 쓰기(P-208 작성, P-209 본인 수정, P-210 본인 삭제 — 스펙 5.4) ----
+
+	/** P2D-1: 부모는 같은 글의 최상위·툼스톤 아닌 댓글뿐이다. 다른 글·답글(2단계)·툼스톤·없는 id 를 가르지 않는 같은 422 이고 행이 늘지 않는다. */
+	@Test
+	void P2D_1_parent_id_가_다른_글의_댓글_답글_툼스톤_없는_id_면_같은_422() throws Exception {
+		UUID b = board("cm-p1");
+		try {
+			Login w = login();
+			UUID p = post(b, w.id());
+			UUID q = post(b, w.id());
+			UUID elsewhere = comment(q, null, w.id(), "다른 글", 5);
+			UUID top = comment(p, null, w.id(), "최상위", 4);
+			UUID reply = comment(p, top, w.id(), "답글", 3);
+			UUID dead = comment(p, null, w.id(), "툼스톤", 2);
+			comment(p, dead, w.id(), "툼스톤 아래", 1);
+			tombstone(dead);
+			List<ObjectNode> bodies = new ArrayList<>();
+			for (UUID parent : List.of(elsewhere, reply, dead, UUID.randomUUID())) {
+				bodies.add(fieldError(write(w.http(), "cm-p1", p, input("답", parent)), "parent_id", NO_PARENT));
+			}
+			assertThat(bodies).allSatisfy(x -> assertThat(x).isEqualTo(bodies.getFirst()));
+			assertThat(count(p)).isEqualTo(4);
+			assertThat(count(q)).isEqualTo(1);
+			UUID made = created(write(w.http(), "cm-p1", p, input("답", top)));
+			assertThat(one("SELECT parent_id FROM comments WHERE id = ?", made)).isEqualTo(top);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** P2D-2·S-15: 자식이 있으면 툼스톤(body '', deleted_at, 작성자 그대로), 없으면 행 삭제. 답글은 툼스톤 아래 그대로다. 작업 로그는 없다(1.8). */
+	@Test
+	void P2D_2_자식_있는_댓글의_본인_삭제는_툼스톤_자식_없으면_행_삭제() throws Exception {
+		UUID b = board("cm-p2");
+		try {
+			Login w = login();
+			Login other = login();
+			UUID p = post(b, w.id());
+			UUID parent = comment(p, null, w.id(), "부모", 3);
+			UUID reply = comment(p, parent, other.id(), "답글", 2);
+			UUID lone = comment(p, null, w.id(), "혼자", 1);
+			noContent(remove(w.http(), lone));
+			assertThat(row(lone)).isNull();
+			noContent(remove(w.http(), parent));
+			assertThat(one("SELECT body FROM comments WHERE id = ?", parent)).isEqualTo("");
+			assertThat(one("SELECT deleted_at IS NOT NULL FROM comments WHERE id = ?", parent)).isEqualTo(true);
+			assertThat(one("SELECT author_id FROM comments WHERE id = ?", parent)).isEqualTo(w.id());
+			JsonNode l = ok(list(f.http(), "cm-p2", p));
+			assertThat(ids(l)).containsExactly(parent.toString(), reply.toString());
+			assertThat(l.get("items").get(0).get("deleted").asBoolean()).isTrue();
+			assertThat(l.get("items").get(1).get("body").asString()).isEqualTo("답글");
+			assertThat(logs(w.id())).isZero();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/**
+	 * P2D-2 경쟁(2-D 계획 해석 9): DELETE 먼저인 구현에는 확인과 지우기 사이에 틈이 없어, 시험 전용 BEFORE DELETE 트리거가 지울 행의 답글을 그
+	 * 순간에 넣는다. 바깥 DELETE 의 NO ACTION 검사가 23503 이면 처리기가 툼스톤으로 바꾼다 — 500 이 아니다. 끼운 답글은 실패한 DELETE 와 같은
+	 * 문장이라 함께 되돌려지므로 툼스톤만 본다.
+	 */
+	@Test
+	void P2D_2_DELETE_직전에_끼운_답글도_500_이_아니라_툼스톤() throws Exception {
+		UUID b = board("cm-race");
+		f.sql("CREATE FUNCTION cm_race() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+				+ "INSERT INTO comments (post_id, parent_id, body) VALUES (OLD.post_id, OLD.id, '끼운 답글'); RETURN OLD; END $$");
+		f.sql("CREATE TRIGGER cm_race BEFORE DELETE ON comments FOR EACH ROW WHEN (OLD.body = '경쟁') EXECUTE FUNCTION cm_race()");
+		try {
+			Login w = login();
+			UUID p = post(b, w.id());
+			UUID c = comment(p, null, w.id(), "경쟁", 1);
+			noContent(remove(w.http(), c));
+			assertThat(one("SELECT deleted_at IS NOT NULL AND body = '' FROM comments WHERE id = ?", c)).isEqualTo(true);
+		}
+		finally {
+			f.sql("DROP TRIGGER IF EXISTS cm_race ON comments");
+			f.sql("DROP FUNCTION IF EXISTS cm_race()");
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** P2D-5·S-14: 끄면 작성만 409 다(본인 수정·삭제는 된다). 미인증 계정에게는 409 가 아니라 관문 403 이다(1.10 — 권한이 상태보다 앞). */
+	@Test
+	void P2D_5_allow_comments_끔은_작성_409_이고_미인증은_409_가_아니라_관문_403() throws Exception {
+		UUID b = board("cm-p5");
+		Login w = login();
+		try {
+			UUID p = post(b, w.id());
+			UUID mine = comment(p, null, w.id(), "내 것", 2);
+			UUID gone = comment(p, null, w.id(), "지울 것", 1);
+			f.sql("UPDATE boards SET allow_comments = false WHERE id = ?", b);
+			refused(write(w.http(), "cm-p5", p, input("새 댓글", null)), 409, CLOSED);
+			unverify(w.id());
+			refused(write(w.http(), "cm-p5", p, input("새 댓글", null)), 403, GATE);
+			reverify(w.id());
+			assertThat(count(p)).isEqualTo(2);
+			noContent(edit(w.http(), mine, body("고친 댓글")));
+			assertThat(one("SELECT body FROM comments WHERE id = ?", mine)).isEqualTo("고친 댓글");
+			noContent(remove(w.http(), gone));
+			assertThat(count(p)).isEqualTo(1);
+		}
+		finally {
+			reverify(w.id());
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** P2D-6: 미인증 작성 403, 익명 401, 2,001자·공백만·NUL 422(2,000자는 201). 관문은 작성만이다 — 미인증 계정의 본인 수정은 204(BQ26). */
+	@Test
+	void P2D_6_미인증_작성_403_익명_401_2001자_공백만_NUL_422() throws Exception {
+		UUID b = board("cm-p6");
+		Login w = login();
+		try {
+			UUID p = post(b, w.id());
+			UUID mine = comment(p, null, w.id(), "내 것", 1);
+			unverify(w.id());
+			refused(write(w.http(), "cm-p6", p, input("새 댓글", null)), 403, GATE);
+			noContent(edit(w.http(), mine, body("미인증 수정")));
+			reverify(w.id());
+			assertThat(write(f.http(), "cm-p6", p, input("익명", null)).statusCode()).isEqualTo(401);
+			fieldError(write(w.http(), "cm-p6", p, input("가".repeat(2001), null)), "body", "2,000자 이하");
+			fieldError(write(w.http(), "cm-p6", p, input("  ", null)), "body", "필수입니다");
+			fieldError(write(w.http(), "cm-p6", p, input(null, null)), "body", "필수입니다");
+			fieldError(write(w.http(), "cm-p6", p, "{\"body\":\"a\\u0000b\"}"), "body", "쓸 수 없는 문자가 있습니다");
+			fieldError(edit(w.http(), mine, body("가".repeat(2001))), "body", "2,000자 이하");
+			fieldError(edit(w.http(), mine, body(" ")), "body", "필수입니다");
+			assertThat(count(p)).isEqualTo(1);
+			assertThat(one("SELECT body FROM comments WHERE id = ?", mine)).isEqualTo("미인증 수정");
+			UUID made = created(write(w.http(), "cm-p6", p, input("가".repeat(2000), null)));
+			assertThat(one("SELECT length(body) FROM comments WHERE id = ?", made)).isEqualTo(2000);
+		}
+		finally {
+			reverify(w.id());
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** P2D-7·S-3: 남의 댓글, 숨긴 글·못 읽게 된 게시판의 자기 댓글, 없는 댓글의 수정·삭제는 같은 404 이고 행이 그대로다. */
+	@Test
+	void P2D_7_남의_댓글_숨긴_글_못_읽게_된_게시판의_자기_댓글_수정_삭제는_404이고_행이_그대로() throws Exception {
+		UUID b = board("cm-p7");
+		UUID lostBoard = board("cm-p7-lost");
+		try {
+			Login w = login();
+			Login other = login();
+			UUID p = post(b, w.id());
+			UUID theirs = comment(p, null, other.id(), "남의 것", 3);
+			UUID hidden = post(b, w.id());
+			UUID onHidden = comment(hidden, null, w.id(), "숨길 글의 내 것", 2);
+			f.sql("UPDATE posts SET status = 'hidden' WHERE id = ?", hidden);
+			UUID lost = post(lostBoard, w.id());
+			UUID onLost = comment(lost, null, w.id(), "못 읽게 될 게시판의 내 것", 1);
+			f.sql("DELETE FROM role_permissions WHERE board_id = ? AND role_id IN (SELECT id FROM roles WHERE key IN ('anonymous', 'member'))",
+					lostBoard);
+			ObjectNode missing = noComment(edit(w.http(), UUID.randomUUID(), body("고침")));
+			for (UUID c : List.of(theirs, onHidden, onLost)) {
+				Object before = row(c);
+				assertThat(noComment(edit(w.http(), c, body("고침")))).as("%s", c).isEqualTo(missing);
+				assertThat(noComment(remove(w.http(), c))).as("%s", c).isEqualTo(missing);
+				assertThat(row(c)).as("%s", c).isEqualTo(before);
+			}
+			assertThat(noComment(remove(w.http(), UUID.randomUUID()))).isEqualTo(missing);
+			// 대조: 같은 요청자가 읽을 수 있는 자기 댓글은 고쳐진다
+			noContent(edit(w.http(), comment(p, null, w.id(), "내 것", 0), body("고침")));
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", b, lostBoard);
+		}
+	}
+
+	/** P2D-7·스펙 1.2 주소 묶음: 글의 게시판이 아닌 슬러그·옮긴 글의 옛 슬러그로 보낸 작성은 없는 글과 같은 404 이고 행이 없다. superuser 도. */
+	@Test
+	void P2D_7_다른_슬러그_옮긴_글의_옛_슬러그로_보낸_작성은_404이고_행이_없다() throws Exception {
+		UUID b = board("cm-p7s");
+		UUID o = board("cm-p7s-o");
+		try {
+			Login w = login();
+			Login admin = login("admin");
+			UUID p = post(b, w.id());
+			UUID moved = post(b, w.id());
+			f.sql("UPDATE posts SET board_id = ? WHERE id = ?", o, moved);
+			ObjectNode missing = noPost(write(w.http(), "cm-p7s", UUID.randomUUID(), input("댓글", null)));
+			for (Login who : List.of(w, admin)) {
+				assertThat(noPost(write(who.http(), "cm-p7s-o", p, input("댓글", null)))).isEqualTo(missing);
+				assertThat(noPost(write(who.http(), "cm-p7s", moved, input("댓글", null)))).isEqualTo(missing);
+			}
+			assertThat(count(p) + count(moved)).isZero();
+			created(write(w.http(), "cm-p7s-o", moved, input("댓글", null)));
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", b, o);
+		}
+	}
+
+	/**
+	 * 스펙 1.10 판정 순서: 존재 404 → 관문 403 → 상태 409 → 입력 422. 쓸 수 없는 글(comment.write 없는 게시판·숨긴 글·읽을 수 없는 비밀글·
+	 * 형식이 틀린 슬러그)은 미인증 계정에게도 틀린 본문에도 없는 글과 같은 404 다.
+	 */
+	@Test
+	void 판정_순서는_404_관문_409_422_이고_쓸_수_없는_글은_미인증에게도_틀린_본문에도_404() throws Exception {
+		UUID pub = board("cm-ord");
+		UUID readOnly = board("cm-ord-ro", List.of("anonymous post.read", "member post.read"));
+		Login w = login();
+		try {
+			Login other = login();
+			UUID open = post(pub, other.id());
+			UUID ro = post(readOnly, other.id());
+			UUID hidden = post(pub, other.id());
+			f.sql("UPDATE posts SET status = 'hidden' WHERE id = ?", hidden);
+			UUID secret = post(pub, other.id());
+			f.sql("UPDATE posts SET is_secret = true WHERE id = ?", secret);
+			unverify(w.id());
+			String bad = input("", null);
+			ObjectNode missing = noPost(write(w.http(), "cm-ord", UUID.randomUUID(), bad));
+			assertThat(noPost(write(w.http(), "cm-ord-ro", ro, bad))).isEqualTo(missing);
+			assertThat(noPost(write(w.http(), "cm-ord", hidden, bad))).isEqualTo(missing);
+			assertThat(noPost(write(w.http(), "cm-ord", secret, bad))).isEqualTo(missing);
+			assertThat(noPost(write(w.http(), "CM-ORD", open, bad))).isEqualTo(missing);
+			f.sql("UPDATE boards SET allow_comments = false WHERE id = ?", pub);
+			refused(write(w.http(), "cm-ord", open, bad), 403, GATE);
+			reverify(w.id());
+			refused(write(w.http(), "cm-ord", open, bad), 409, CLOSED);
+			f.sql("UPDATE boards SET allow_comments = true WHERE id = ?", pub);
+			fieldError(write(w.http(), "cm-ord", open, bad), "body", "필수입니다");
+			assertThat(count(open) + count(ro) + count(hidden) + count(secret)).isZero();
+		}
+		finally {
+			reverify(w.id());
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", pub, readOnly);
+		}
+	}
+
+	/** 스펙 5.4: 툼스톤은 본인 술어(deleted_at IS NULL)를 지나지 않는다 — 고치거나 다시 지우면 404 이고 행이 그대로다. */
+	@Test
+	void 툼스톤의_본인_수정_삭제는_404() throws Exception {
+		UUID b = board("cm-dead");
+		try {
+			Login w = login();
+			UUID p = post(b, w.id());
+			UUID dead = comment(p, null, w.id(), "지운 것", 2);
+			comment(p, dead, w.id(), "답", 1);
+			tombstone(dead);
+			Object before = row(dead);
+			noComment(edit(w.http(), dead, body("되살림")));
+			noComment(remove(w.http(), dead));
+			assertThat(row(dead)).isEqualTo(before);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** 스펙 1.7·원문 19 「받지 않는 필드」: 요청 record 는 받을 칸만이다. 보내도 읽지 않는다. */
+	@Test
+	void 작성_본문의_post_id_author_id_deleted_at_은_반영되지_않고_수정의_parent_id_도_읽지_않는다() throws Exception {
+		UUID b = board("cm-extra");
+		try {
+			Login w = login();
+			Login other = login();
+			UUID p = post(b, w.id());
+			UUID q = post(b, w.id());
+			UUID top = comment(p, null, w.id(), "위", 1);
+			Map<String, Object> sneaky = new LinkedHashMap<>();
+			sneaky.put("body", "댓글");
+			sneaky.put("id", UUID.randomUUID());
+			sneaky.put("post_id", q);
+			sneaky.put("author_id", other.id());
+			sneaky.put("deleted_at", "2020-01-01T00:00:00Z");
+			UUID made = created(write(w.http(), "cm-extra", p, json.writeValueAsString(sneaky)));
+			assertThat(one("SELECT post_id = ? AND author_id = ? AND deleted_at IS NULL AND parent_id IS NULL FROM comments WHERE id = ?",
+					p, w.id(), made)).isEqualTo(true);
+			Map<String, Object> move = new LinkedHashMap<>();
+			move.put("body", "고침");
+			move.put("parent_id", top);
+			move.put("post_id", q);
+			move.put("author_id", other.id());
+			noContent(edit(w.http(), made, json.writeValueAsString(move)));
+			assertThat(one("SELECT post_id = ? AND author_id = ? AND parent_id IS NULL AND body = '고침' FROM comments WHERE id = ?",
+					p, w.id(), made)).isEqualTo(true);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	@Test
+	void 익명의_작성_수정_삭제는_401() throws Exception {
+		UUID b = board("cm-anon", List.of("anonymous post.read", "anonymous comment.write"));
+		try {
+			Login w = login();
+			UUID p = post(b, w.id());
+			UUID c = comment(p, null, w.id(), "댓글", 1);
+			Object before = row(c);
+			TestHttp anonymous = f.http();
+			assertThat(write(anonymous, "cm-anon", p, input("익명", null)).statusCode()).isEqualTo(401);
+			assertThat(edit(anonymous, c, body("고침")).statusCode()).isEqualTo(401);
+			assertThat(remove(anonymous, c).statusCode()).isEqualTo(401);
+			assertThat(count(p)).isEqualTo(1);
+			assertThat(row(c)).isEqualTo(before);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	// ---- Review Focus 1: 본문의 경계 입력(2-D 계획 해석 6) ----
+
+	@Test
+	void 줄바꿈_영폭_공백만은_422_이고_CRLF_와_탭은_그대로_저장() throws Exception {
+		UUID b = board("cm-blank");
+		try {
+			Login w = login();
+			UUID p = post(b, w.id());
+			UUID mine = comment(p, null, w.id(), "내 것", 1);
+			for (String blank : List.of("\n\n", "\u200B", "\u00A0", "\r\n\t")) {
+				fieldError(write(w.http(), "cm-blank", p, input(blank, null)), "body", "필수입니다");
+				fieldError(edit(w.http(), mine, body(blank)), "body", "필수입니다");
+			}
+			assertThat(count(p)).isEqualTo(1);
+			UUID kept = created(write(w.http(), "cm-blank", p, input("가\r\n\t나", null)));
+			assertThat(one("SELECT body FROM comments WHERE id = ?", kept)).isEqualTo("가\r\n\t나");
+			// 앞뒤 공백은 떼고 저장한다
+			UUID trimmed = created(write(w.http(), "cm-blank", p, input(" \n 앞뒤 \u00A0", null)));
+			assertThat(one("SELECT body FROM comments WHERE id = ?", trimmed)).isEqualTo("앞뒤");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** NUL 은 PostgreSQL text 가 받지 않고, 짝 없는 서로게이트는 저장 인코딩에서 깨진다 — 저장 단계의 500 이 아니라 422 다. 본문은 JSON 이스케이프 글자다. */
+	@Test
+	void NUL_과_짝_없는_서로게이트는_500_이_아니라_422() throws Exception {
+		UUID b = board("cm-nul");
+		try {
+			Login w = login();
+			UUID p = post(b, w.id());
+			UUID mine = comment(p, null, w.id(), "내 것", 1);
+			for (String raw : List.of("\"a\\u0000b\"", "\"a\\ud800\"", "\"a\\udc00b\"", "\"a\\u0007\"")) {
+				fieldError(write(w.http(), "cm-nul", p, "{\"body\":" + raw + "}"), "body", "쓸 수 없는 문자가 있습니다");
+				fieldError(edit(w.http(), mine, "{\"body\":" + raw + "}"), "body", "쓸 수 없는 문자가 있습니다");
+			}
+			assertThat(count(p)).isEqualTo(1);
+			assertThat(one("SELECT body FROM comments WHERE id = ?", mine)).isEqualTo("내 것");
+			// 짝을 이룬 서로게이트(이모지)는 받는다
+			UUID emoji = created(write(w.http(), "cm-nul", p, "{\"body\":\"\\ud83d\\ude00\"}"));
+			assertThat(one("SELECT body FROM comments WHERE id = ?", emoji)).isEqualTo("\uD83D\uDE00");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** 길이는 코드 포인트로 센다 — DB CHECK length(body) 와 같은 단위라 Java 가 받은 값이 DB 에서 500 이 되지 않는다. */
+	@Test
+	void 이모지_2000개는_201_2001개는_422() throws Exception {
+		UUID b = board("cm-emoji");
+		try {
+			Login w = login();
+			UUID p = post(b, w.id());
+			String emoji = "\uD83D\uDE00";
+			UUID made = created(write(w.http(), "cm-emoji", p, input(emoji.repeat(2000), null)));
+			assertThat(one("SELECT length(body) FROM comments WHERE id = ?", made)).isEqualTo(2000);
+			fieldError(write(w.http(), "cm-emoji", p, input(emoji.repeat(2001), null)), "body", "2,000자 이하");
+			fieldError(edit(w.http(), made, body(emoji.repeat(2001))), "body", "2,000자 이하");
+			noContent(edit(w.http(), made, body("가" + emoji.repeat(1999))));
+			assertThat(count(p)).isEqualTo(1);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/**
+	 * Review Focus 3(2-D 계획 해석 7): 확인과 넣기 사이에 글이 지워지면 INSERT 의 글 FK(comments_post_fk) 위반이다 — 422·500 이 아니라 없는 글과
+	 * 같은 404 다. 시험 전용 BEFORE INSERT 트리거가 본문이 「글 지움」인 행일 때만 그 글을 지운다.
+	 */
+	@Test
+	void 확인_뒤_글이_지워지면_작성은_404() throws Exception {
+		UUID b = board("cm-gone");
+		f.sql("CREATE FUNCTION cm_gone() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN DELETE FROM posts WHERE id = NEW.post_id; "
+				+ "RETURN NEW; END $$");
+		f.sql("CREATE TRIGGER cm_gone BEFORE INSERT ON comments FOR EACH ROW WHEN (NEW.body = '글 지움') EXECUTE FUNCTION cm_gone()");
+		try {
+			Login w = login();
+			UUID p = post(b, w.id());
+			ObjectNode missing = noPost(write(w.http(), "cm-gone", UUID.randomUUID(), input("글 지움", null)));
+			assertThat(noPost(write(w.http(), "cm-gone", p, input("글 지움", null)))).isEqualTo(missing);
+			// 트리거의 글 DELETE 는 실패한 INSERT 와 같은 문장이라 함께 되돌려진다 — 남는 사실은 댓글 행이 없다는 것이다
+			assertThat(count(p)).isZero();
+		}
+		finally {
+			f.sql("DROP TRIGGER IF EXISTS cm_gone ON comments");
+			f.sql("DROP FUNCTION IF EXISTS cm_gone()");
 			f.sql("DELETE FROM boards WHERE id = ?", b);
 		}
 	}
