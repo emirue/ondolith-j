@@ -632,6 +632,28 @@ class AttachmentsApiTest {
 		}
 	}
 
+	/** 최종 검토 I-1: macOS 는 파일 이름을 NFD(자모 분해)로 준다. NFC 로 저장하고, 분해형으로 255자를 넘는 한글 이름도 받는다. */
+	@Test
+	void 분해형_한글_이름은_조합형으로_저장하고_분해형으로_255자를_넘어도_받는다() throws Exception {
+		UUID b = board("at-nfc");
+		Login m = login(f);
+		try {
+			UUID p = post(m.http(), "at-nfc");
+			String nfc = "회의록.txt";
+			String nfd = java.text.Normalizer.normalize(nfc, java.text.Normalizer.Form.NFD);
+			assertThat(nfd).isNotEqualTo(nfc);
+			UUID id = created(upload(m.http(), "at-nfc", p, "text/plain", nfd, text("a")), nfc, 1);
+			assertThat(row(f, id)).containsEntry("original_name", nfc);
+			String longNfc = "가".repeat(130) + ".txt";
+			String longNfd = java.text.Normalizer.normalize(longNfc, java.text.Normalizer.Form.NFD);
+			assertThat(longNfd.length()).isGreaterThan(255);
+			created(upload(m.http(), "at-nfc", p, "text/plain", longNfd, text("a")), longNfc, 1);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
 	/** P2E-16: 사진(P-214)과 첨부는 같은 시간당 한도(키 upload:<회원>)를 함께 센다. */
 	@Test
 	void P2E_16_사진과_첨부를_합쳐_61번째는_429() throws Exception {

@@ -23,6 +23,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -137,7 +138,8 @@ class AttachmentsController {
 		String decoded = null;
 		if (raw != null) {
 			try {
-				decoded = URLDecoder.decode(raw, StandardCharsets.UTF_8);
+				// macOS 는 이름을 NFD(자모 분해)로 준다 — 저장·응답은 NFC 로, 길이도 NFC 로 센다(2-E2 최종 검토 I-1)
+				decoded = Normalizer.normalize(URLDecoder.decode(raw, StandardCharsets.UTF_8), Normalizer.Form.NFC);
 			}
 			catch (IllegalArgumentException e) {
 				throw new FieldErrors(Map.of("name", "파일 이름을 읽을 수 없습니다"));
