@@ -17,7 +17,7 @@ const U3 = "00000000-0000-4000-8000-000000000003";
 const AT = "2026-12-01T01:02:03Z";
 const XSS = "<img src=x onerror=alert(1)>";
 
-type Board = { slug: string; name: string; skin: string; per_page: number; allow_secret: boolean; can?: { write: boolean }; fields?: unknown[] };
+type Board = { slug: string; name: string; skin: string; per_page: number; allow_secret: boolean; list_style?: string; can?: { write: boolean }; fields?: unknown[] };
 const board = (over: Partial<Board> = {}): Board => ({ slug: "free", name: "자유 게시판", skin: "default", per_page: 20, allow_secret: false, can: { write: false }, ...over });
 const item = (over: Record<string, unknown> = {}) => ({ id: U1, title: "첫 글", author_name: "홍길동", created_at: AT, view_count: 3, pinned: false, secret: false, ...over });
 const list = (items: unknown[], over: Record<string, unknown> = {}) => ({ items, total: items.length, page: 1, last_page: 1, ...over });
@@ -241,5 +241,68 @@ describe("목록의 커스텀 필드(2-C)", () => {
     renderList("/board/free", { b: board({ fields: [field("color", "text", { label: "색" })] }), posts: list([item()]) });
     const [one] = await waitFor(() => rows());
     expect(one).not.toHaveTextContent("색");
+  });
+});
+
+const M1 = "c0000000-0000-4000-8000-0000000000c1";
+const M2 = "c0000000-0000-4000-8000-0000000000c2";
+const thumbOf = (m: string) => `/api/media/${m}/thumb`;
+const gallery = () => board({ list_style: "gallery" });
+
+describe("갤러리 목록(2-E1)", () => {
+  it("갤러리는_카드_격자이고_썸네일은_cover_이며_표지가_없으면_그림이_없다", async () => {
+    renderList("/board/free", { b: gallery(), posts: list([item({ cover: thumbOf(M1) }), item({ id: U2, title: "그림 없는 글", cover: null })]) });
+    const [withCover, noCover] = await waitFor(rows);
+    const link = within(withCover!).getByRole("link", { name: "첫 글" });
+    expect(link).toHaveAttribute("href", `/board/free/${U1}`);
+    const img = link.querySelector("img");
+    expect(img).toHaveAttribute("src", thumbOf(M1));
+    // 제목이 같은 링크 안에 글자로 있다 — alt 를 제목으로 두면 화면 낭독기가 두 번 읽는다(해석 19)
+    expect(img).toHaveAttribute("alt", "");
+    expect(withCover).toHaveTextContent("홍길동");
+    expect(withCover).toHaveTextContent(new Date(AT).toLocaleDateString());
+    // 표지 없음·썸네일 없는 옛 사진(cover null)은 그림 없는 카드 — 깨진 그림이 아니다(Review Focus 3)
+    expect(within(noCover!).getByRole("link", { name: "그림 없는 글" })).toBeInTheDocument();
+    expect(noCover!.querySelector("img")).toBeNull();
+    // 표 머리 줄이 없다
+    expect(screen.queryByText("조회")).toBeNull();
+  });
+
+  it("갤러리_카드는_좁은_화면에서_줄바꿈된다", async () => {
+    renderList("/board/free", { b: gallery(), posts: list([item({ cover: thumbOf(M1) })]) });
+    const [card] = await waitFor(rows);
+    expect(screen.getByRole("list", { name: "글 목록" })).toHaveClass("grid", "grid-cols-2");
+    expect(card).toHaveClass("min-w-0");
+    expect(within(card!).getByRole("link", { name: "첫 글" })).toHaveClass("[overflow-wrap:anywhere]");
+    expect(within(card!).getByText("홍길동")).toHaveClass("[overflow-wrap:anywhere]");
+    expect(card!.querySelector("img")).toHaveClass("w-full");
+  });
+
+  it("썸네일은_서버_썸네일_주소만_그린다", async () => {
+    // 서버는 /api/media/<uuid>/thumb 나 null 만 낸다 — 다른 꼴이면 그림 없는 카드(목록이 다른 주소를 요청하지 않게)
+    const odd = ["https://evil.example/a.png", `/api/media/${M2}`, `/api/media/${M2}/thumb/x`, `//evil.example${thumbOf(M2)}`, "javascript:alert(1)"];
+    renderList("/board/free", { b: gallery(), posts: list(odd.map((cover, i) => item({ id: `00000000-0000-4000-8000-00000000001${i}`, title: `글 ${i}`, cover }))) });
+    const cards = await waitFor(rows);
+    expect(cards).toHaveLength(odd.length);
+    for (const card of cards) expect(card.querySelector("img"), card.textContent ?? "").toBeNull();
+  });
+
+  it("목록_모양이면_cover_가_있어도_그림이_없다", async () => {
+    for (const b of [board({ list_style: "list" }), board()]) {
+      cleanup();
+      renderList("/board/free", { b, posts: list([item({ cover: thumbOf(M1) })]) });
+      const [row] = await waitFor(rows);
+      expect(row!.querySelector("img")).toBeNull();
+      expect(row).toHaveTextContent("3");
+    }
+  });
+
+  it("갤러리의_제목과_이름은_글자로만_그린다", async () => {
+    renderList("/board/free", { b: gallery(), posts: list([item({ title: "<b>x</b>", author_name: "<script>alert(1)</script>", cover: thumbOf(M1) })]) });
+    const [card] = await waitFor(rows);
+    expect(within(card!).getByRole("link", { name: "<b>x</b>" })).toBeInTheDocument();
+    expect(card).toHaveTextContent("<script>alert(1)</script>");
+    expect(card!.querySelector("b, script")).toBeNull();
+    expect(card!.querySelectorAll("img")).toHaveLength(1);
   });
 });
