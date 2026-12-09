@@ -138,6 +138,20 @@ describe("관리자 셸 메뉴", () => {
     expect(within(after).getAllByRole("link").map((a) => a.textContent)).toEqual(["게시판", "메뉴"]);
   });
 
+  // A-309 는 post.moderate 다(P2E-18). 범위 조정자에게도 보인다 — 막는 것은 서버다
+  it("post_moderate_만_있으면_첨부_관리만_보인다", async () => {
+    renderLayout({ "post.moderate": true });
+    const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    expect(await within(nav).findByRole("link", { name: "첨부 관리" })).toHaveAttribute("href", "/admin/attachments");
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["첨부 관리"]);
+    cleanup();
+    vi.unstubAllGlobals();
+    renderLayout({ "comment.moderate": true, "post.moderate": true });
+    const both = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    await within(both).findByRole("link", { name: "첨부 관리" });
+    expect(within(both).getAllByRole("link").map((a) => a.textContent)).toEqual(["댓글 관리", "첨부 관리"]);
+  });
+
   it("권한이 모두 true 면 메뉴는 아홉", async () => {
     renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "page.view": true, "menu.manage": true, "theme.view": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });

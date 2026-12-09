@@ -19,7 +19,7 @@ const THUMB = /^\/api\/media\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0
 type Item = components["schemas"]["PostItem"];
 type Def = components["schemas"]["PublicField"];
 
-/** 제목 덩어리: 공지, 제목 링크, 비밀글, 「댓글 N」, 목록 표시 필드. 목록 줄과 갤러리 카드가 함께 쓴다 — 카드는 링크 안에 썸네일을 넣는다. */
+/** 제목 덩어리: 공지, 제목 링크, 비밀글, 「댓글 N」, 「첨부」, 목록 표시 필드. 목록 줄과 갤러리 카드가 함께 쓴다 — 카드는 링크 안에 썸네일을 넣는다. */
 function TitleBlock({ slug, p, listed, thumb }: { slug: string; p: Item; listed: Def[]; thumb?: ReactNode }) {
   const shown = filledFields(listed, p.fields);
   return (
@@ -29,6 +29,7 @@ function TitleBlock({ slug, p, listed, thumb }: { slug: string; p: Item; listed:
       <Link to={`/board/${slug}/${p.id}`} className={`underline [overflow-wrap:anywhere]${thumb ? " block" : ""}`}>{thumb}{p.title}</Link>
       {p.secret && <span className="ml-2 text-sm">비밀글</span>}
       {(p.comment_count ?? 0) > 0 && <span className="ml-2 text-sm">댓글 {p.comment_count}</span>}
+      {p.has_attachments && <span className="ml-2 text-sm">첨부</span>}
       {/* 목록 표시 필드는 열이 아니라 제목 아래 「라벨 값」 줄이다(2-C 해석 14). 값이 없으면 줄도 없다 */}
       {shown.length > 0 && (
         <span className="mt-1 flex flex-wrap gap-x-3 text-sm [overflow-wrap:anywhere]">

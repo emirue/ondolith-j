@@ -247,6 +247,47 @@ class RequestSizeLimitTest {
 		assertThat(anon.headersOnly("POST", "/api/boards/mx%2Fy/media", "Content-Type: image/jpeg", LEN_2MIB)).isEqualTo(400);
 	}
 
+	static final String ATTACH = "/api/boards/mx/posts/0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d/attachments";
+
+	/**
+	 * Phase 2 스펙 6.5·P2E-13: POST 이고 경로가 정확히 첨부 경로(슬러그 꼴·소문자 UUID)일 때만 20 MiB. 끝 /·;x·//·대문자 UUID·대문자
+	 * 경로·65자 슬러그·UUID 아님·GET 은 1 MiB 에서 413 이다. 인코딩된 / 는 Tomcat 이 필터 앞에서 400 으로 막는다. 사진 경로는 10 MiB 그대로다.
+	 */
+	@Test
+	void 첨부_경로의_정확한_꼴만_20MiB_이고_변형은_1MiB() throws Exception {
+		TestHttp anon = f.http();
+		String len20 = "Content-Length: 20971520";
+		assertThat(anon.headersOnly("POST", ATTACH, "Content-Type: text/plain", len20)).isIn(401, 403);
+		assertThat(anon.headersOnly("POST", ATTACH, "Content-Type: text/plain", "Content-Length: 20971521")).isEqualTo(413);
+		String upper = "/api/boards/mx/posts/0B1C2D3E-4F50-4A6B-8C7D-9E0F1A2B3C4D/attachments";
+		for (String p : List.of(ATTACH + "/", ATTACH + ";x", "/" + ATTACH, upper, ATTACH.replace("attachments", "ATTACHMENTS"),
+				ATTACH.replace("/mx/", "/" + "a".repeat(65) + "/"), "/api/boards/mx/posts/not-a-uuid/attachments")) {
+			assertThat(anon.headersOnly("POST", p, "Content-Type: text/plain", LEN_2MIB)).as(p).isEqualTo(413);
+		}
+		assertThat(anon.headersOnly("GET", ATTACH, "Content-Type: text/plain", LEN_2MIB)).isEqualTo(413);
+		assertThat(anon.headersOnly("POST", ATTACH.replace("/mx/", "/mx%2Fy/"), "Content-Type: text/plain", LEN_2MIB))
+			.isEqualTo(400);
+		assertThat(anon.headersOnly("POST", "/api/boards/mx/media", "Content-Type: image/jpeg", "Content-Length: 11534336"))
+			.isEqualTo(413);
+	}
+
+	@Test
+	void 설치_컨텍스트의_첨부_경로_2MiB_는_404_이고_본문을_읽지_않는다() throws Exception {
+		ConfigurableApplicationContext install = Launcher.startInstall(
+				Files.createTempDirectory("size").resolve("conf/ondolith-j.properties"), cfg -> {
+				}, "--server.port=0", "--server.address=127.0.0.1");
+		try {
+			TestHttp http = TestHttp.of(install);
+			http.get("/api/health");
+			String token = http.xsrf();
+			assertThat(http.headersOnly("POST", ATTACH, "Content-Type: text/plain", LEN_2MIB, "Cookie: XSRF-TOKEN=" + token,
+					"X-XSRF-TOKEN: " + token)).isEqualTo(404);
+		}
+		finally {
+			install.close();
+		}
+	}
+
 	@Test
 	void 설치_컨텍스트의_사진_경로_2MiB_는_404_이고_본문을_읽지_않는다() throws Exception {
 		ConfigurableApplicationContext install = Launcher.startInstall(

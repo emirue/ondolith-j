@@ -15,7 +15,7 @@ const NEW_ID = "00000000-0000-4000-8000-0000000000b2";
 const PASSWORD = "reauth-pass-fake-9";
 const MANAGER = { "board.view": true, "board.manage": true };
 const VIEWER = { "board.view": true };
-const BOARD = { id: ID, name: "자유", slug: "free", skin: "default", per_page: 20, grant_count: 6, allow_secret: false, allow_comments: true, list_style: "list", post_count: 3 };
+const BOARD = { id: ID, name: "자유", slug: "free", skin: "default", per_page: 20, grant_count: 6, allow_secret: false, allow_comments: true, list_style: "list", allow_attachments: false, post_count: 3 };
 
 const problem = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/problem+json" } });
@@ -79,7 +79,7 @@ describe("게시판 만들기·편집(A-305)", () => {
     expect(await screen.findByRole("heading", { name: "게시판 편집" })).toBeInTheDocument();
     expect(sent).toHaveLength(1);
     expect(sent[0]!.path).toBe("/api/admin/boards");
-    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "공지", slug: "notice", skin: "wide", per_page: 30, allow_secret: false, allow_comments: true, list_style: "list", preset: "members" });
+    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "공지", slug: "notice", skin: "wide", per_page: 30, allow_secret: false, allow_comments: true, list_style: "list", allow_attachments: false, preset: "members" });
     expect(screen.getByTestId("notice")).toHaveTextContent("게시판을 만들었습니다");
   });
 
@@ -121,7 +121,7 @@ describe("게시판 만들기·편집(A-305)", () => {
     await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("게시판을 저장했습니다"));
     expect(sent).toHaveLength(1);
     expect(sent[0]!.path).toBe(`/api/admin/boards/${ID}`);
-    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "자유게시판", slug: "free", skin: "default", per_page: 20, allow_secret: false, allow_comments: true, list_style: "list" });
+    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "자유게시판", slug: "free", skin: "default", per_page: 20, allow_secret: false, allow_comments: true, list_style: "list", allow_attachments: false });
   });
 
   it("삭제는_글_수와_부여_행_수를_말하는_확인_대화상자이고_재인증_403_이면_비밀번호를_물은_뒤_지우고_목록으로", async () => {
@@ -155,7 +155,7 @@ describe("게시판 만들기·편집(A-305)", () => {
     await u.click(box);
     await u.click(screen.getByRole("button", { name: "저장" }));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "자유", slug: "free", skin: "default", per_page: 20, allow_secret: false, allow_comments: true, list_style: "list" });
+    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "자유", slug: "free", skin: "default", per_page: 20, allow_secret: false, allow_comments: true, list_style: "list", allow_attachments: false });
   });
 
   it("댓글_받기는_새_게시판에서_켜져_있고_끄면_false_를_보낸다", async () => {
@@ -166,7 +166,7 @@ describe("게시판 만들기·편집(A-305)", () => {
     await u.click(box);
     await u.click(screen.getByRole("button", { name: "만들기" }));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "공지", slug: "notice", skin: "wide", per_page: 30, allow_secret: false, allow_comments: false, list_style: "list", preset: "public" });
+    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "공지", slug: "notice", skin: "wide", per_page: 30, allow_secret: false, allow_comments: false, list_style: "list", allow_attachments: false, preset: "public" });
     cleanup();
     // 편집은 불러온 값, 읽기 전용은 「댓글 받기 아니요」
     renderEdit({ board: { ...BOARD, allow_comments: false } });
@@ -186,7 +186,7 @@ describe("게시판 만들기·편집(A-305)", () => {
     await u.selectOptions(select, "gallery");
     await u.click(screen.getByRole("button", { name: "만들기" }));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "공지", slug: "notice", skin: "wide", per_page: 30, allow_secret: false, allow_comments: true, list_style: "gallery", preset: "public" });
+    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "공지", slug: "notice", skin: "wide", per_page: 30, allow_secret: false, allow_comments: true, list_style: "gallery", allow_attachments: false, preset: "public" });
     cleanup();
     // 편집은 불러온 값, 읽기 전용은 「목록 모양 갤러리」
     renderEdit({ board: { ...BOARD, list_style: "gallery" } });
@@ -195,6 +195,31 @@ describe("게시판 만들기·편집(A-305)", () => {
     renderEdit({ can: VIEWER, board: { ...BOARD, list_style: "gallery" } });
     const dt = await screen.findByText("목록 모양");
     expect(dt.nextElementSibling).toHaveTextContent("갤러리");
+  });
+
+  it("파일_첨부_허용은_새_게시판에서_끔이고_켜면_true_를_보낸다", async () => {
+    const sent = renderEdit({ route: "/admin/boards/new", post: () => json(201, { id: NEW_ID }) });
+    const u = await fillNew("공개");
+    const box = screen.getByRole("checkbox", { name: "파일 첨부 허용" });
+    expect(box).not.toBeChecked();
+    await u.click(box);
+    await u.click(screen.getByRole("button", { name: "만들기" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "공지", slug: "notice", skin: "wide", per_page: 30, allow_secret: false, allow_comments: true, list_style: "list", allow_attachments: true, preset: "public" });
+    cleanup();
+    // 편집은 불러온 값을 싣고 그대로 보낸다
+    const edited = renderEdit({ board: { ...BOARD, allow_attachments: true } });
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "파일 첨부 허용" })).toBeChecked());
+    await userEvent.setup().click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(edited).toHaveLength(1));
+    expect(JSON.parse(edited[0]!.body)).toMatchObject({ allow_attachments: true });
+    cleanup();
+    // 읽기 전용은 이웃 줄과 같은 「예」·「아니요」
+    renderEdit({ can: VIEWER, board: { ...BOARD, allow_attachments: true } });
+    expect((await screen.findByText("파일 첨부 허용")).nextElementSibling).toHaveTextContent("예");
+    cleanup();
+    renderEdit({ can: VIEWER });
+    expect((await screen.findByText("파일 첨부 허용")).nextElementSibling).toHaveTextContent("아니요");
   });
 
   it("목록_모양_선택지는_서버_허용_값과_같다", async () => {

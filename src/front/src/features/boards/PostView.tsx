@@ -2,6 +2,7 @@ import { Fragment, lazy, Suspense } from "react";
 import { Link, useParams } from "react-router";
 import { useSite } from "@/features/home/useSite";
 import { PAGE_TEMPLATES, templateOf } from "@/features/page/pageTemplates";
+import { formatSize } from "@/shared/lib/fileSize";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { CustomFieldValue, filledFields } from "@/shared/ui/CustomFieldValue";
 import { NotFound } from "@/shared/ui/NotFound";
@@ -31,6 +32,8 @@ function Post({ slug, id }: { slug: string; id: string }) {
   const p = post.data;
   const title = p.title ?? "";
   const shown = filledFields(board.data.fields, p.custom_fields);
+  // 서버 꼴(소문자 UUID) id 의 줄만 — 내려받기 주소는 그 id 로만 만든다(해석 19)
+  const files = (p.attachments ?? []).filter((a) => validId(a.id ?? ""));
   return (
     <main className={PAGE_TEMPLATES[templateOf(board.data.skin)].main}>
       <title>{site.data ? `${title} – ${site.data.name}` : title}</title>
@@ -54,6 +57,20 @@ function Post({ slug, id }: { slug: string; id: string }) {
       )}
       {/* 서버가 정화한 본문을 페이지와 같은 렌더러로 — DOMPurify 를 한 번 더 지난다 */}
       <RichHtml html={p.body_html ?? ""} />
+      {files.length > 0 && (
+        <section aria-labelledby="attachments-heading" className="mt-6">
+          <h2 id="attachments-heading" className="mb-2 text-lg font-semibold">첨부 파일</h2>
+          <ul className="space-y-1">
+            {files.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-baseline gap-x-2">
+                {/* 받기는 서버가 attachment 로 준다. 이름은 글자로만 */}
+                <a href={`/api/attachments/${a.id}`} download className="min-w-0 underline [overflow-wrap:anywhere]">{a.name}</a>
+                <span className="text-sm">{formatSize(a.size ?? 0)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div className="mt-6 flex flex-wrap items-start gap-2">
         <Link to={`/board/${slug}`} className="underline">목록</Link>
         {p.can?.edit === true && (

@@ -43,6 +43,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -66,7 +67,7 @@ import tools.jackson.databind.node.ObjectNode;
 class PostsController {
 
 	/** 408(본문 읽기 시한)을 넘긴 올리기가 시간당 한도에서 차지하는 몫. */
-	private static final int SLOW_WEIGHT = 10;
+	static final int SLOW_WEIGHT = 10;
 
 	static final String NOT_FOUND = "글을 찾을 수 없습니다";
 
@@ -94,7 +95,10 @@ class PostsController {
 	// 글쓴이 이름은 표시 이름이 비었거나 글쓴이가 지워졌으면 NULL 이다. 이메일은 읽지 않는다(BQ25)
 	private static final String VIEW = HEAD + " SELECT p.id, p.title, p.body_html, NULLIF(u.display_name, '') AS author_name, "
 			+ "p.created_at, p.updated_at, p.view_count, p.is_pinned, p.is_secret, COALESCE(p.author_id = a.uid, false) AS can_edit, "
-			+ shown("") + " AS custom_fields "
+			+ shown("") + " AS custom_fields, "
+			// 첨부는 같은 문장의 부질의라 글의 술어를 따른다(2-E2 해석 13). jsonb_agg 는 0행이면 NULL 이라 COALESCE 가 있어야 한다
+			+ "COALESCE((SELECT jsonb_agg(jsonb_build_object('id', t.id, 'name', t.original_name, 'size', t.byte_size) "
+			+ "ORDER BY t.created_at, t.id) FROM attachments t WHERE t.post_id = p.id), '[]') AS attachments "
 			+ "FROM posts p JOIN bd ON bd.id = p.board_id CROSS JOIN actor a LEFT JOIN users u ON u.id = p.author_id "
 			+ "WHERE p.id = ? AND " + BoardAccess.postVisible("p");
 
@@ -125,7 +129,8 @@ class PostsController {
 			+ " UPDATE posts p SET title = ?, body = ?, body_html = ?, is_secret = COALESCE(CAST(? AS boolean), p.is_secret), "
 			+ "custom_fields = CAST(? AS jsonb), cover_media_id = " + COVER + ", updated_at = now() FROM bd, actor a WHERE " + MINE;
 
-	private static final String DELETE = HEAD + " DELETE FROM posts p USING bd, actor a WHERE " + MINE;
+	// 글 삭제는 글 행을 먼저 잠근다 — 그 글에 올리는 중인 첨부(⑪ 이 글 행을 기다리거나 쥠)도 뒤의 경로 모으기가 본다(2-E2 해석 10)
+	private static final String LOCK_MINE = HEAD + " SELECT p.id FROM posts p, bd, actor a WHERE " + MINE + " FOR UPDATE OF p";
 
 	/** 정렬 허용 목록. ORDER BY 조각은 이 상수에서만 온다 — 요청 문자열을 SQL 에 넣지 않는다. 고정 글이 맨 앞이다. */
 	enum Sort {
@@ -136,7 +141,8 @@ class PostsController {
 
 		// 지연 조인(스펙 3.4): 안쪽이 부분 인덱스만 읽어 id 를 고르고, 바깥이 posts·users 를 잇는다. 바인드는 binds(actor, slug, limit, offset).
 		// 댓글 수는 바깥의 부질의다 — 문장 수가 늘지 않는다(스펙 5.4, P2D-8). 툼스톤은 세지 않는다. 표지는 바깥의 LEFT JOIN media 라 글 행과 같은
-		// 술어를 따르고(읽을 수 없는 글은 행째 없다) 문장 수가 늘지 않는다(스펙 6.3·P2E-6). 썸네일 없는 옛 사진은 NULL
+		// 술어를 따르고(읽을 수 없는 글은 행째 없다) 문장 수가 늘지 않는다(스펙 6.3·P2E-6). 썸네일 없는 옛 사진은 NULL. 첨부 유무도 바깥의
+		// 부질의다(P2E-19)
 		private final String sql;
 
 		Sort(String key) {
@@ -144,7 +150,8 @@ class PostsController {
 			this.sql = HEAD + " SELECT p.id, p.title, NULLIF(u.display_name, '') AS author_name, p.created_at, p.view_count, "
 					+ "p.is_pinned, p.is_secret, " + shown(" AND f.show_in_list") + " AS fields, "
 					+ "(SELECT count(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL) AS comment_count, "
-					+ "CASE WHEN m.thumb_mime IS NOT NULL THEN m.id END AS cover FROM (SELECT p.id" + VISIBLE
+					+ "CASE WHEN m.thumb_mime IS NOT NULL THEN m.id END AS cover, "
+					+ "EXISTS (SELECT 1 FROM attachments t WHERE t.post_id = p.id) AS has_attachments FROM (SELECT p.id" + VISIBLE
 					+ " ORDER BY " + orderBy() + " LIMIT ? OFFSET ?) k "
 					+ "JOIN posts p ON p.id = k.id LEFT JOIN users u ON u.id = p.author_id LEFT JOIN media m ON m.id = p.cover_media_id "
 					+ "ORDER BY " + orderBy();
@@ -177,10 +184,11 @@ class PostsController {
 
 	/**
 	 * fields 는 목록 표시 필드의 지금 값(키 → JSON 값). commentCount 는 툼스톤을 뺀 댓글 수다. cover 는 표지 썸네일 주소이고 표지가 없거나 썸네일
-	 * 없는 옛 사진이면 null 이다 — 게시판의 목록 모양과 무관하게 늘 있다(해석 13).
+	 * 없는 옛 사진이면 null 이다 — 게시판의 목록 모양과 무관하게 늘 있다(해석 13). hasAttachments 는 첨부가 하나라도 있는가다(2-E2).
 	 */
 	record PostItem(UUID id, String title, @Schema(nullable = true) String authorName, Instant createdAt, int viewCount,
-			boolean pinned, boolean secret, Map<String, Object> fields, long commentCount, @Schema(nullable = true) String cover) {
+			boolean pinned, boolean secret, Map<String, Object> fields, long commentCount, @Schema(nullable = true) String cover,
+			boolean hasAttachments) {
 	}
 
 	record PostList(List<PostItem> items, long total, long page, long lastPage) {
@@ -192,7 +200,7 @@ class PostsController {
 
 	record PostDetail(UUID id, String title, String bodyHtml, @Schema(nullable = true) String authorName, Instant createdAt,
 			Instant updatedAt, int viewCount, boolean pinned, boolean secret, Map<String, Object> customFields,
-			PostCan can) {
+			List<AttachmentsController.AttachmentItem> attachments, PostCan can) {
 	}
 
 	/**
@@ -231,9 +239,16 @@ class PostsController {
 
 	private final RateLimitProperties limits;
 
+	private final TransactionTemplate tx;
+
+	private final AttachmentFiles files;
+
 	PostsController(JdbcClient jdbc, Views views, JsonMapper json, PhotoStore photos,
-			@Qualifier("uploadLimiter") RateLimiter uploads, RateLimitProperties limits) {
+			@Qualifier("uploadLimiter") RateLimiter uploads, RateLimitProperties limits, TransactionTemplate tx,
+			AttachmentFiles files) {
 		this.jdbc = jdbc;
+		this.tx = tx;
+		this.files = files;
 		this.views = views;
 		this.json = json;
 		this.photos = photos;
@@ -330,7 +345,8 @@ class PostsController {
 			.params(BoardAccess.binds(actor, slug, perPage, (current - 1) * perPage))
 			.query((rs, n) -> new PostItem(rs.getObject("id", UUID.class), rs.getString("title"), rs.getString("author_name"),
 					instant(rs, "created_at"), rs.getInt("view_count"), rs.getBoolean("is_pinned"), rs.getBoolean("is_secret"),
-					map(rs, "fields"), rs.getLong("comment_count"), thumb(rs.getObject("cover", UUID.class))))
+					map(rs, "fields"), rs.getLong("comment_count"), thumb(rs.getObject("cover", UUID.class)),
+					rs.getBoolean("has_attachments")))
 			.list();
 		return new PostList(items, total, current, lastPage);
 	}
@@ -349,7 +365,9 @@ class PostsController {
 			.query((rs, n) -> new PostDetail(rs.getObject("id", UUID.class), rs.getString("title"),
 					RichText.clean(rs.getString("body_html")), rs.getString("author_name"), instant(rs, "created_at"),
 					instant(rs, "updated_at"), rs.getInt("view_count"), rs.getBoolean("is_pinned"), rs.getBoolean("is_secret"),
-					map(rs, "custom_fields"), new PostCan(rs.getBoolean("can_edit"))))
+					map(rs, "custom_fields"),
+					List.of(json.readValue(rs.getString("attachments"), AttachmentsController.AttachmentItem[].class)),
+					new PostCan(rs.getBoolean("can_edit"))))
 			.optional()
 			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
 		// 읽을 수 있는 글을 돌려줄 때만 센다 — 404 는 세지도 제한기 키를 쓰지도 않는다(BQ21)
@@ -488,14 +506,27 @@ class PostsController {
 	@SignedIn
 	@BoardScope({ Permission.POST_READ, Permission.POST_READ_SECRET })
 	@PostMapping("/api/boards/{slug}/posts/{id}/delete")
-	@ApiResponse(responseCode = "204", description = "지움", content = @Content)
+	@ApiResponse(responseCode = "204", description = "지움. 첨부 파일 실물은 커밋 뒤 지운다(실패하면 WARN 만)", content = @Content)
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "남의 글·없는 글·숨긴 글·다른 게시판의 슬러그·읽을 수 없는 게시판·UUID 가 아닌 경로(모두 같은 몸)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> delete(@PathVariable String slug, @PathVariable UUID id, @AuthenticationPrincipal Actor actor) {
-		if (BoardController.badSlug(slug) || jdbc.sql(DELETE).params(BoardAccess.binds(actor, slug, id)).update() == 0) {
+		if (BoardController.badSlug(slug)) {
 			throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
 		}
+		// 잠금 → 첨부 경로 모으기 → 삭제(첨부·댓글은 CASCADE)를 한 트랜잭션으로, 파일 실물은 커밋 뒤(스펙 6.5, BQ24)
+		List<String> stored = tx.execute(s -> {
+			if (jdbc.sql(LOCK_MINE).params(BoardAccess.binds(actor, slug, id)).query(UUID.class).optional().isEmpty()) {
+				return null;
+			}
+			List<String> paths = jdbc.sql("SELECT stored_path FROM attachments WHERE post_id = ?").param(id).query(String.class).list();
+			jdbc.sql("DELETE FROM posts WHERE id = ?").param(id).update();
+			return paths;
+		});
+		if (stored == null) {
+			throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
+		}
+		files.remove(stored);
 		return ResponseEntity.noContent().build();
 	}
 }

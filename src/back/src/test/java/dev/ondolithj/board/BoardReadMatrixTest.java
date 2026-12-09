@@ -13,6 +13,7 @@ import dev.ondolithj.board.Expect.Board;
 import dev.ondolithj.board.Expect.Post;
 import dev.ondolithj.board.Expect.Who;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -57,7 +58,8 @@ class BoardReadMatrixTest {
 	/** 시험 표의 경로 열(스펙 1.6). 2-A1 은 정의 API, 2-A2 가 공개 메뉴, 2-B 가 글 목록·단건, 2-D 가 댓글 목록과 A-308 셋을 더했다. */
 	static final Set<String> PATHS = Set.of("GET /api/boards/{slug}", "GET /api/menus", "GET /api/boards/{slug}/posts",
 			"GET /api/boards/{slug}/posts/{id}", "GET /api/boards/{slug}/posts/{id}/comments", "GET /api/admin/comments",
-			"POST /api/admin/comments/delete", "POST /api/admin/comments/{id}");
+			"POST /api/admin/comments/delete", "POST /api/admin/comments/{id}", "GET /api/attachments/{id}",
+			"GET /api/admin/attachments", "POST /api/admin/attachments/{id}/delete");
 
 	/**
 	 * 표 밖 쓰기 경로 → 그 경로를 단언하는 시험 클래스(같은 패키지). 쓰기는 읽기 표의 요청자 열로 돌지 않고, 소유·관문·주소 묶음을 그 클래스가
@@ -66,7 +68,9 @@ class BoardReadMatrixTest {
 	static final Map<String, String> WRITE_PATHS = Map.of("POST /api/boards/{slug}/posts", "PostsApiTest",
 			"POST /api/boards/{slug}/posts/{id}", "PostsApiTest", "POST /api/boards/{slug}/posts/{id}/delete", "PostsApiTest",
 			"POST /api/boards/{slug}/posts/{id}/comments", "CommentsApiTest", "POST /api/comments/{id}", "CommentsApiTest",
-			"POST /api/comments/{id}/delete", "CommentsApiTest", "POST /api/boards/{slug}/media", "BoardMediaApiTest");
+			"POST /api/comments/{id}/delete", "CommentsApiTest", "POST /api/boards/{slug}/media", "BoardMediaApiTest",
+			"POST /api/boards/{slug}/posts/{id}/attachments", "AttachmentsApiTest", "POST /api/attachments/{id}/delete",
+			"AttachmentsApiTest");
 
 	/**
 	 * 「다른 슬러그」 열을 도는 경로 — 슬러그와 글 id 를 함께 받는다. 단건·댓글 목록은 이 클래스가, 글 수정·삭제는 PostsApiTest 「P2B_4_…」가,
@@ -74,7 +78,7 @@ class BoardReadMatrixTest {
 	 */
 	static final Set<String> OTHER_SLUG = Set.of("GET /api/boards/{slug}/posts/{id}", "POST /api/boards/{slug}/posts/{id}",
 			"POST /api/boards/{slug}/posts/{id}/delete", "GET /api/boards/{slug}/posts/{id}/comments",
-			"POST /api/boards/{slug}/posts/{id}/comments");
+			"POST /api/boards/{slug}/posts/{id}/comments", "POST /api/boards/{slug}/posts/{id}/attachments");
 
 	static final Map<Board, String> SLUG = new EnumMap<>(Map.of(Board.PUBLIC, "mx-public", Board.MEMBERS, "mx-members",
 			Board.PRIVATE, "mx-private", Board.NONE, "mx-none", Board.MISSING, "mx-nope", Board.Z, "mx-z"));
@@ -99,6 +103,12 @@ class BoardReadMatrixTest {
 	 * 만들지 않는다.
 	 */
 	static final Map<Board, Map<Post, UUID>> COVERS = new EnumMap<>(Board.class);
+
+	/** 고정 글마다 첨부 하나(2-E2 해석 14). 파일 내용은 「첨부 <게시판> <글 상태>」. DELETED 글의 첨부는 CASCADE 로 사라진다 — 그 id 가 없는 첨부다. */
+	static final Map<Board, Map<Post, UUID>> ATTACHMENTS = new EnumMap<>(Board.class);
+
+	/** 원문 81 「지우면 게이트가 통과하지 않게」: 대조 시험이 이 이름의 @Test 메서드를 요구한다(P2E-9). */
+	static final String DOWNLOAD_TEST = "첨부_다운로드는_요청자_열_모두에서_판정_함수와_같고_404_몸은_하나다";
 
 	/** 범위 가능 키 여섯(원문 D15 2.4) — 조각을 직접 돌리는 대조의 키 축. */
 	static final List<String> SCOPED = List.of("post.read", "post.write", "post.moderate", "post.read_secret",
@@ -162,6 +172,18 @@ class BoardReadMatrixTest {
 				covers.put(p, m);
 			}
 			COVERS.put(b, covers);
+			Map<Post, UUID> attachments = new EnumMap<>(Post.class);
+			for (Post p : Post.values()) {
+				UUID t = UUID.randomUUID();
+				String stored = "attachments/2026/12/" + t;
+				byte[] content = ("첨부 " + b + " " + p).getBytes(StandardCharsets.UTF_8);
+				Files.createDirectories(f.uploads.resolve(stored).getParent());
+				Files.write(f.uploads.resolve(stored), content);
+				f.sql("INSERT INTO attachments (id, post_id, stored_path, original_name, mime_type, byte_size) "
+						+ "VALUES (?, ?, ?, 'mx.txt', 'text/plain', ?)", t, posts.get(p), stored, content.length);
+				attachments.put(p, t);
+			}
+			ATTACHMENTS.put(b, attachments);
 			f.sql("DELETE FROM posts WHERE id = ?", posts.get(Post.DELETED));
 			POSTS.put(b, posts);
 			COMMENTS.put(b, comments);
@@ -658,6 +680,7 @@ class BoardReadMatrixTest {
 		}
 		assertThat(scoped.stream().filter(k -> k.contains("{slug}") && k.replace("{slug}", "").contains("{")).toList())
 			.containsExactlyInAnyOrderElementsOf(OTHER_SLUG);
+		assertThat(BoardReadMatrixTest.class.getDeclaredMethod(DOWNLOAD_TEST).isAnnotationPresent(Test.class)).isTrue();
 	}
 
 	/** 앱이 ActorQuery 를 보낸 횟수 — users u 와 user_roles 를 함께 담은 문장(이 시험의 통계 질의는 뺀다). */
@@ -862,6 +885,36 @@ class BoardReadMatrixTest {
 		assertThat(wrong).isEmpty();
 	}
 
+	/**
+	 * P2E-9(스펙 1.6 「첨부 다운로드」 열): 첨부 id 로 직접 요청해도 부모 글의 공개 모드 술어를 다시 본다(원문 15 8절 1순위). 모든 요청자 열 × 고정
+	 * 게시판 × 글 상태에서 200 이면 몸이 고정 내용이고, 아니면 404 이며 몸이 없는 첨부의 404 와 같다.
+	 */
+	@Test
+	void 첨부_다운로드는_요청자_열_모두에서_판정_함수와_같고_404_몸은_하나다() throws Exception {
+		ObjectNode missing = notFound(f.http().get("/api/attachments/" + UUID.randomUUID()), "첨부를 찾을 수 없습니다");
+		List<String> wrong = new ArrayList<>();
+		for (Who w : Who.values()) {
+			TestHttp h = w == Who.I ? null : session(w);
+			for (Board b : ATTACHMENTS.keySet()) {
+				for (Post p : Post.values()) {
+					HttpResponse<String> r = as(w, h, "/api/attachments/" + ATTACHMENTS.get(b).get(p));
+					if (Expect.publicPost(w, b, p)) {
+						if (r.statusCode() != 200 || !r.body().equals("첨부 " + b + " " + p)) {
+							wrong.add(w + " " + b + " " + p + " " + r.statusCode() + " " + r.body());
+						}
+					}
+					else if (r.statusCode() != 404) {
+						wrong.add(w + " " + b + " " + p + " " + r.statusCode());
+					}
+					else {
+						assertThat(notFound(r, "첨부를 찾을 수 없습니다")).as("%s %s %s", w, b, p).isEqualTo(missing);
+					}
+				}
+			}
+		}
+		assertThat(wrong).isEmpty();
+	}
+
 	/** 스펙 1.6 「다른 슬러그」 열: PUBLIC 의 글은 MEMBERS 슬러그로, 나머지는 PUBLIC 슬러그로 부른다 — 둘 다 넓게 읽히는 게시판이다. */
 	@Test
 	void 다른_슬러그로_부른_단건은_모든_칸_404() throws Exception {
@@ -949,10 +1002,14 @@ class BoardReadMatrixTest {
 
 	/** 그 계정이 남긴 comment.denied 행 수. */
 	static long denied(Who w) throws SQLException {
+		return denied(w, "comment.denied");
+	}
+
+	static long denied(Who w, String action) throws SQLException {
 		try (Connection c = f.db();
-				PreparedStatement s = c.prepareStatement(
-						"SELECT count(*) FROM operation_logs WHERE actor_user_id = ? AND action = 'comment.denied'")) {
+				PreparedStatement s = c.prepareStatement("SELECT count(*) FROM operation_logs WHERE actor_user_id = ? AND action = ?")) {
 			s.setObject(1, ID.get(w));
+			s.setString(2, action);
 			try (ResultSet r = s.executeQuery()) {
 				r.next();
 				return r.getLong(1);
@@ -1071,6 +1128,110 @@ class BoardReadMatrixTest {
 		assertThat(wrong).isEmpty();
 	}
 
+	/** P2E-17 A-309 목록 열(A-308 꼴, 키 post.moderate): 상태 코드·items(고정 첨부)·boards(고정 게시판)가 판정 함수와 같다. */
+	@Test
+	void A309_목록은_요청자_열_모두에서_판정_함수와_같다() throws Exception {
+		Set<String> fixture = new HashSet<>();
+		ATTACHMENTS.values().forEach(m -> m.values().forEach(id -> fixture.add(id.toString())));
+		Set<String> fixtureBoards = new HashSet<>();
+		BOARD_ID.values().forEach(id -> fixtureBoards.add(id.toString()));
+		List<String> wrong = new ArrayList<>();
+		for (Who w : Who.values()) {
+			HttpResponse<String> r = as(w, w == Who.I ? null : session(w), "/api/admin/attachments");
+			int expected = switch (w) {
+				case N, I -> 401;
+				case M, W, O, S -> 403;
+				default -> 200;
+			};
+			if (r.statusCode() != expected) {
+				wrong.add(w + " " + r.statusCode());
+				continue;
+			}
+			if (expected != 200) {
+				continue;
+			}
+			JsonNode body = json.readTree(r.body());
+			Set<String> items = new TreeSet<>();
+			body.get("items").forEach(i -> items.add(i.get("id").asString()));
+			items.retainAll(fixture);
+			Set<String> boards = new TreeSet<>();
+			body.get("boards").forEach(b -> boards.add(b.get("id").asString()));
+			boards.retainAll(fixtureBoards);
+			Set<String> want = new TreeSet<>();
+			Set<String> wantBoards = new TreeSet<>();
+			for (Board b : POSTS.keySet()) {
+				for (Post p : Post.values()) {
+					if (Expect.moderateList(w, b, p, "post.moderate")) {
+						want.add(ATTACHMENTS.get(b).get(p).toString());
+					}
+				}
+				if (Expect.canOn(w, "post.moderate", b)) {
+					wantBoards.add(BOARD_ID.get(b).toString());
+				}
+			}
+			if (!items.equals(want)) {
+				wrong.add(w + " items " + items.size() + " " + want.size());
+			}
+			if (!boards.equals(wantBoards)) {
+				wrong.add(w + " boards " + boards + " " + wantBoards);
+			}
+		}
+		assertThat(wrong).isEmpty();
+	}
+
+	/**
+	 * P2E-17 A-309 삭제 열(「거절 칸만」): C·E·P·A × 고정 글 칸 가운데 판정이 통과가 아닌 칸마다 삭제를 보낸다. 403·404 가 판정 함수와 같고(404
+	 * 몸은 없는 첨부와 같다), 첨부 행과 파일이 그대로이며, 요청마다 attachment.denied 가 대상이 있으면 1, 지움 칸이면 0 늘어난다. 통과 칸은
+	 * 보내지 않는다 — 공유 고정 데이터가 바뀐다(AttachmentsModApiTest 가 본다).
+	 */
+	@Test
+	void A309_삭제의_거절_칸은_판정_함수와_같고_행과_파일이_그대로다() throws Exception {
+		List<String> wrong = new ArrayList<>();
+		for (Who w : List.of(Who.C, Who.E, Who.P, Who.A)) {
+			TestHttp h = session(w);
+			ObjectNode missing = notFound(h.post("/api/admin/attachments/" + UUID.randomUUID() + "/delete", ""), "첨부를 찾을 수 없습니다");
+			for (Board b : POSTS.keySet()) {
+				for (Post p : Post.values()) {
+					Act act = Expect.moderate(w, b, p, "post.moderate");
+					if (act == Act.PASS) {
+						continue;
+					}
+					UUID id = ATTACHMENTS.get(b).get(p);
+					String before = attachmentRow(id);
+					Path file = f.uploads.resolve("attachments/2026/12/" + id);
+					int want = act == Act.FORBIDDEN ? 403 : 404;
+					long rows = p == Post.DELETED ? 0 : 1;
+					long logged = denied(w, "attachment.denied");
+					HttpResponse<String> r = h.post("/api/admin/attachments/" + id + "/delete", "");
+					if (r.statusCode() != want) {
+						wrong.add(w + " " + b + " " + p + " " + r.statusCode());
+					}
+					else if (want == 404) {
+						assertThat(notFound(r, "첨부를 찾을 수 없습니다")).as("%s %s %s", w, b, p).isEqualTo(missing);
+					}
+					if (!attachmentRow(id).equals(before) || !Files.exists(file)) {
+						wrong.add(w + " " + b + " " + p + " 행이나 파일이 바뀜");
+					}
+					if (denied(w, "attachment.denied") - logged != rows) {
+						wrong.add(w + " " + b + " " + p + " denied " + (denied(w, "attachment.denied") - logged));
+					}
+				}
+			}
+		}
+		assertThat(wrong).isEmpty();
+	}
+
+	static String attachmentRow(UUID id) throws SQLException {
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement(
+						"SELECT row(post_id, stored_path, original_name, mime_type, byte_size, created_at)::text FROM attachments WHERE id = ?")) {
+			s.setObject(1, id);
+			try (ResultSet r = s.executeQuery()) {
+				return r.next() ? r.getString(1) : "없음";
+			}
+		}
+	}
+
 	/** 해석 21: 공유 고정 데이터라 이 시험 안에서 옮기고 finally 에서 되돌린다(A-307 이동과 같은 결과). */
 	@Test
 	void 옮긴_글의_옛_슬러그는_모든_칸_404이고_새_슬러그는_판정_함수와_같다() throws Exception {
@@ -1137,7 +1298,7 @@ class BoardReadMatrixTest {
 				access.add(type.getSimpleName());
 			}
 		}
-		assertThat(access).isEqualTo(scoped).containsExactly("BoardController", "CommentsController", "CommentsModController",
-				"MenuController", "PostsController");
+		assertThat(access).isEqualTo(scoped).containsExactly("AttachmentsController", "AttachmentsModController", "BoardController", "CommentsController",
+				"CommentsModController", "MenuController", "PostsController");
 	}
 }

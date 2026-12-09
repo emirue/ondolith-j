@@ -74,7 +74,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18");
 	}
 
 	@Test
@@ -271,7 +271,7 @@ class MigrationTest {
 		exec("INSERT INTO themes (key, definition) VALUES ('dark', '{}'::jsonb)");
 		flyway("classpath:db/migration").migrate();
 		assertThat(rows("SELECT key FROM themes")).containsExactly("dark");
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("17");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("18");
 		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('default', '{}'::jsonb)"))
 			.isInstanceOf(SQLException.class);
 	}
@@ -551,6 +551,40 @@ class MigrationTest {
 		assertThat(rows("SELECT cover_media_id FROM posts")).singleElement().isNull();
 		assertThat(rows("SELECT indexname FROM pg_indexes WHERE indexname = 'posts_cover_media_id_idx'"))
 			.containsExactly("posts_cover_media_id_idx");
+	}
+
+	/**
+	 * Phase 2 스펙 6.2(V18): 첨부 허용은 기본 끔이다. 저장 경로는 머리 attachments/YYYY/MM/ 와 서버 uuid 꼴만 받는다 — 확장자·../·다른 갈래는
+	 * CHECK 23514, 같은 경로 두 번은 23505. 빈 파일·빈 이름도 CHECK 다. 글을 지우면 첨부 행이 함께 간다.
+	 */
+	@Test
+	void V18_첨부는_글을_지우면_함께_가고_저장_경로는_머리와_uuid_꼴만_받는다() throws SQLException {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		UUID board = UUID.fromString(rows("INSERT INTO boards (slug, name) VALUES ('mig-at', '시험') RETURNING id").get(0));
+		assertThat(rows("SELECT allow_attachments FROM boards WHERE id = '" + board + "'")).containsExactly("f");
+		UUID post = UUID.fromString(rows("INSERT INTO posts (board_id, title, body, body_html) VALUES ('" + board
+				+ "', '글', 'a', '<p>a</p>') RETURNING id").get(0));
+		String att = "INSERT INTO attachments (post_id, stored_path, original_name, mime_type, byte_size) VALUES (?, ?, ?, 'text/plain', ?)";
+		UUID u = UUID.randomUUID();
+		for (String bad : List.of("attachments/2026/12/" + u + ".png", "attachments/../x", "media/2026/12/" + u)) {
+			assertThatThrownBy(() -> exec(att, post, bad, "a.txt", 1)).as(bad)
+				.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23514"));
+		}
+		String ok = "attachments/2026/12/" + u;
+		assertThatThrownBy(() -> exec(att, post, ok, "a.txt", 0))
+			.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23514"));
+		assertThatThrownBy(() -> exec(att, post, ok, "", 1))
+			.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23514"));
+		exec(att, post, ok, "a.txt", 1);
+		assertThatThrownBy(() -> exec(att, post, ok, "b.txt", 1))
+			.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23505"));
+		assertThat(rows("SELECT count(*) FROM attachments")).containsExactly("1");
+		exec("DELETE FROM posts WHERE id = ?", post);
+		assertThat(rows("SELECT count(*) FROM attachments")).containsExactly("0");
+		assertThat(rows("SELECT indexname FROM pg_indexes WHERE indexname = 'attachments_post_id_idx'"))
+			.containsExactly("attachments_post_id_idx");
 	}
 
 	/** 1-D 스펙 4절: 열 형식만 CHECK 한다(열거는 코드). 기존 행은 default. */

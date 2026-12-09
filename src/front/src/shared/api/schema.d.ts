@@ -100,6 +100,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_10"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/attachments/{id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["delete_7"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/boards": {
         parameters: {
             query?: never;
@@ -365,7 +397,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["upload"];
+        post: operations["upload_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -724,6 +756,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/attachments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/attachments/{id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["deleteOwn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/login": {
         parameters: {
             query?: never;
@@ -814,6 +878,22 @@ export interface paths {
         get: operations["view"];
         put?: never;
         post: operations["update_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/boards/{slug}/posts/{id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["upload"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1051,6 +1131,31 @@ export interface components {
         ActivateInput: {
             key?: string;
         };
+        AttachmentItem: {
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+            /** Format: int64 */
+            size?: number;
+        };
+        AttachmentModItem: {
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+            /** Format: uuid */
+            post_id?: string;
+            post_title?: string;
+            /** Format: int64 */
+            size?: number;
+        };
+        AttachmentModList: {
+            boards?: components["schemas"]["ModBoard"][];
+            items?: components["schemas"]["AttachmentModItem"][];
+            /** Format: uuid */
+            next?: string | null;
+        };
         BoardCan: {
             comment?: boolean;
             write?: boolean;
@@ -1060,6 +1165,7 @@ export interface components {
             id?: string;
         };
         BoardDetail: {
+            allow_attachments?: boolean;
             allow_comments?: boolean;
             allow_secret?: boolean;
             /** Format: int64 */
@@ -1076,6 +1182,7 @@ export interface components {
             slug?: string;
         };
         BoardInput: {
+            allow_attachments?: boolean;
             allow_comments?: boolean;
             allow_secret?: boolean;
             list_style?: string;
@@ -1152,6 +1259,7 @@ export interface components {
             password?: string;
         };
         CreateBoard: {
+            allow_attachments?: boolean;
             allow_comments?: boolean;
             allow_secret?: boolean;
             list_style?: string;
@@ -1428,6 +1536,7 @@ export interface components {
             id?: string;
         };
         PostDetail: {
+            attachments?: components["schemas"]["AttachmentItem"][];
             author_name?: string | null;
             body_html?: string;
             can?: components["schemas"]["PostCan"];
@@ -1464,6 +1573,7 @@ export interface components {
             fields?: {
                 [key: string]: unknown;
             };
+            has_attachments?: boolean;
             /** Format: uuid */
             id?: string;
             pinned?: boolean;
@@ -1495,6 +1605,7 @@ export interface components {
             type?: string;
         };
         PublicBoard: {
+            allow_attachments?: boolean;
             allow_comments?: boolean;
             allow_secret?: boolean;
             can?: components["schemas"]["BoardCan"];
@@ -1994,6 +2105,121 @@ export interface operations {
             };
         };
     };
+    list_10: {
+        parameters: {
+            query?: {
+                board?: string;
+                before?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 조정할 수 있는 게시판의 첨부 최신순 200행(숨긴 글 포함, 비밀글은 post.read_secret 이 있을 때). 조정할 수 없는·없는 board 는 빈 목록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["AttachmentModList"];
+                };
+            };
+            /** @description board·before 가 UUID 가 아님 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description admin.access 권한 없음·어느 게시판에서도 post.moderate 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    delete_7: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지움. 파일 실물은 커밋 뒤 지운다(실패하면 WARN 만) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description admin.access 권한 없음·어느 게시판에서도 post.moderate 없음·CSRF 토큰 없음·보이는 첨부가 범위 밖 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 첨부·보이지 않는 첨부·UUID 가 아닌 경로 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     list_5: {
         parameters: {
             query?: never;
@@ -2275,7 +2501,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 지움. 범위 부여·글은 CASCADE 로 함께 간다. 메뉴는 건드리지 않는다(BQ24) */
+            /** @description 지움. 범위 부여·글·첨부는 CASCADE 로 함께 가고 첨부 파일 실물은 커밋 뒤 지운다. 메뉴는 건드리지 않는다(BQ24) */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -3488,7 +3714,7 @@ export interface operations {
             };
         };
     };
-    upload: {
+    upload_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -5282,6 +5508,84 @@ export interface operations {
             };
         };
     };
+    download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 파일 바이트. Content-Type 은 대조표의 저장 MIME, Content-Disposition: attachment(filename*=UTF-8''…), nosniff·no-store, Cross-Origin-Resource-Policy: same-origin. 부모 글을 읽을 수 있을 때만 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description 없는 첨부·못 읽는 글(비공개 게시판·남의 비밀글·숨긴 글)의 첨부·디스크에 파일이 없음·UUID 가 아님(모두 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    deleteOwn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지움. 파일 실물은 커밋 뒤 지운다(실패하면 WARN 만) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 남의 글의 첨부·숨긴 글의 첨부·없는 첨부·UUID 가 아님(모두 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     login: {
         parameters: {
             query?: never;
@@ -5714,6 +6018,118 @@ export interface operations {
             };
         };
     };
+    upload: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 퍼센트 인코딩 UTF-8 원본 이름 */
+                "X-File-Name"?: string;
+            };
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description 파일 바이트 그대로. Content-Type 은 선언 MIME, 원본 이름은 X-File-Name */
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description 첨부함. 확장자·선언 MIME·내용 판별이 모두 대조표에 맞았다 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["AttachmentItem"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 이메일 인증 전 계정(인증 필수 켬)·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 남의 글·없는 글·숨긴 글·쓸 수 없는 게시판·다른 게시판의 슬러그·UUID 가 아닌 경로(모두 같은 몸, 본문 읽기보다 앞). 올리는 사이 글이 옮겨지거나 지워져도 같다 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 파일을 받는 데 시간이 너무 걸림(본문 읽기 시한) */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 첨부를 받지 않는 게시판(관문 뒤)·글마다 10개를 넘음 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 본문이 20 MiB 를 넘음 */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description errors.name(이름 규칙) 또는 detail 만(허용되지 않는 형식·빈 파일 — 어느 검사인지 말하지 않는다) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 계정의 시간당 올리기 한도(사진과 합산, 형식 검사보다 앞이라 거절된 시도도 센다). Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 서버 저장 공간이 모자람 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     list_1: {
         parameters: {
             query?: never;
@@ -5839,7 +6255,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 지움 */
+            /** @description 지움. 첨부 파일 실물은 커밋 뒤 지운다(실패하면 WARN 만) */
             204: {
                 headers: {
                     [name: string]: unknown;

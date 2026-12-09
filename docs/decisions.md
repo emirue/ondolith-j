@@ -4595,3 +4595,271 @@ Critical 없음. Important 1, Minor 5.
 - M-4 `readAllBytes` 순간 약 20 MiB(1-C3 부터).
 - M-5 갤러리 카드에서 「공지」가 링크 위 줄에 따로 놓임(모양).
 - 빈 변이 둘(서빙 `startsWith`: V6 CHECK 가 막음, `ImageIO.setUseCache(false)`: 지금 `ImageIO.read/write` 를 쓰는 곳 0건)은 효과가 작아 그대로 둔다.
+
+## Phase 2-E2 첫 Task — BQ23 판별 라이브러리와 선언 MIME 대조표 (2026-12-10)
+
+스펙 `docs/superpowers/specs/2026-12-07-phase2-boards-design.md` 6.4, 계획 `docs/superpowers/plans/2026-12-10-phase2e2-attachments.md` Task 1·해석 6. 「확인」은 이 Task 가 직접 본 사실, 「주 세션 확인」은 계획 작성 때 확인해 계획에 적힌 사실(이 Task 에서 다시 보지 않음), 「추정」은 보지 못한 판단이다.
+
+**P2E-8: 처음 실행은 멈춤(조건 (나)) → 주 세션 Ruling 1·2(아래, 사용자 확인 전)로 풀고 넷 모두 통과.** 같은 확장자의 정상 표본이 Tika 에서 서로 다른 값을 냈다. 윈도 엑셀·메모장의 CP949(MS949) 텍스트가 크기에 따라 `text/plain` 또는 `application/octet-stream` 이다. 판별 칸 하나로 정할 수 없어 멈췄고(커밋 `2c11c03`), 주 세션이 txt·csv 의 판별 칸을 집합으로 정했다.
+
+### 확인 넷
+
+| 항목 | 결과 | 출처 |
+|---|---|---|
+| 판 | `org.apache.tika:tika-core` **3.3.1**(Maven Central 2026-05-21, 최신 GA. 4.0.0-alpha-1 은 알파라 제외) | 주 세션 확인 |
+| OSV | 3.3.1 취약점 0건 | 주 세션 확인 |
+| jar 크기 | 797 KB(간접 `commons-io` 609 KB) | 주 세션 확인 |
+| 간접 의존성 | `./mvnw dependency:tree` — `tika-core:3.3.1:compile` 아래 `slf4j-api:2.0.20:compile`(Spring Boot 가 이미 씀)·`commons-io:2.22.0:compile` 둘뿐. Spring Boot 판 관리가 `commons-io` 판을 바꾸지 않았다(2.22.0, OSV 0건 — 주 세션 확인) | 확인 |
+
+조건 (가)는 걸리지 않았다.
+
+### 표본별 Tika 결과 (`new Tika().detect(byte[])`, 이름 힌트 없음 — 확인)
+
+| 표본 | 결과 | 표 가정 |
+|---|---|---|
+| jpg·jpeg(ImageIO 8×8) | `image/jpeg` | 같음 |
+| png·gif(ImageIO 8×8) | `image/png`·`image/gif` | 같음 |
+| webp(1×1 무손실 바이트) | `image/webp` | 같음 |
+| pdf(최소 `%PDF-1.4 … %%EOF`) | `application/pdf` | 같음 |
+| zip(`ZipOutputStream` 항목 하나) | `application/zip` | 같음 |
+| txt UTF-8 한글, UTF-8 BOM 한글 | `text/plain` | 같음 |
+| csv UTF-8 `이름,값\n가,1\n`(짧음)·3,289바이트(`\r\n` 40행) | `text/plain` | 같음 |
+| csv UTF-16LE + BOM(짧음·3,028바이트) | `text/plain` | 같음 |
+| **csv MS949 13바이트(`이름,값\n가,1\n`)** | **`application/octet-stream`** | **다름** |
+| csv MS949 27·52·103바이트(긴 표본의 앞부분) | `text/plain` | 같음 |
+| **csv MS949 205·412바이트, 2,401바이트(`\r\n` 40행)** | **`application/octet-stream`** | **다름** |
+| **MS949 일반 글 `가나다라마바사\n`** | **`application/octet-stream`** | txt 도 같은 문제 |
+| UTF-16LE BOM 없음(계획 표본 밖) | `application/octet-stream` | 사실만 적는다 |
+| 무작위 4,096바이트 | `application/octet-stream`. 같은 바이트에 이름 `x.pdf` 를 주면 `application/pdf` | 이름 힌트를 쓰지 않는 까닭 |
+| 위장: `<html><script>…`, `MZ` 머리, `<svg xmlns=…/>` | `text/html`, `application/x-msdownload`, `image/svg+xml`(모두 표 밖) | 같음 |
+
+- 범위는 csv 만이 아니다. CP949 텍스트는 `.txt` 도 같다 — 결정이 txt·csv 를 함께 덮어야 한다.
+- 실제 엑셀 내보내기 CSV 는 205바이트를 넘는 쪽이다(위 2,401바이트 표본). 27~103바이트 MS949 표본만 `text/plain` 이 나오는 것은 크기 구간의 우연이다(추정 — Tika 3.3.1 `MimeTypes.getMimeType(byte[])` 가 짧은 입력과 긴 입력에 다른 텍스트 판별기를 쓴다).
+
+### 선언 MIME 출처 (2026-12-10 확인)
+
+- Chromium `net/base/mime_util.cc`(main): `kPrimaryMappings` 에 `image/gif`·`image/jpeg`(jpeg,jpg,jpe)·`image/png`·`image/webp`·**`text/csv`**, `kSecondaryMappings` 에 `application/pdf`·`application/zip`·`text/plain`(txt,text). 조회 순서는 primary → 플랫폼 → secondary — csv 는 플랫폼보다 앞이라 `text/csv` 고정, pdf·zip·txt 는 플랫폼(윈도 레지스트리 등)이 먼저다. https://chromium.googlesource.com/chromium/src/+/refs/heads/main/net/base/mime_util.cc
+- Firefox `uriloader/exthandler/nsExternalHelperAppService.cpp`(main): 덮어쓸 수 없는 `defaultMimeEntries` 에 png·jpeg·jpg·gif·webp·pdf·txt·**csv(`text/csv`)**, zip 은 없다. `GetTypeFromExtension` 순서는 default → OS → extras(`application/zip` zip). https://github.com/mozilla-firefox/firefox/blob/main/uriloader/exthandler/nsExternalHelperAppService.cpp
+- MDN 「Common MIME types」: zip 행에 「Windows uploads `.zip` files with the non-standard MIME type `application/x-zip-compressed`」. csv 는 `text/csv` 만 적었다. https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/MIME_types/Common_types
+- 미확인: Windows 기본 연결(레지스트리 `Content Type`)의 공식 문서, Safari(WebKit) 표.
+- 조건 (다)(주류 브라우저가 아홉 가운데 정상 파일에 빈 값·`application/octet-stream` 을 낸다는 출처)·(라)(출처끼리 충돌)는 걸리지 않았다.
+- 덧붙인 사실: 현재 Chromium·Firefox 소스에서는 csv 에 `application/vnd.ms-excel` 이 나오는 경로를 찾지 못했다(둘 다 csv 를 플랫폼 조회보다 앞에서 `text/csv` 로 정한다). 표 가정의 이 값은 출처가 없는 추가 값이다 — 충돌이 아니라 사용자 결정 항목이다.
+
+### 대조표 (Ruling 1·2 반영 — 사용자 확인 전)
+
+| 확장자 | 판별(내용만) | 선언 집합 | 저장 MIME |
+|---|---|---|---|
+| jpg·jpeg | `image/jpeg` | `image/jpeg` | `image/jpeg` |
+| png | `image/png` | `image/png` | `image/png` |
+| gif | `image/gif` | `image/gif` | `image/gif` |
+| webp | `image/webp` | `image/webp` | `image/webp` |
+| pdf | `application/pdf` | `application/pdf` | `application/pdf` |
+| zip | `application/zip` | `application/zip`, `application/x-zip-compressed` | `application/zip` |
+| txt | `text/plain`, `application/octet-stream`(Ruling 1) | `text/plain` | `text/plain` |
+| csv | `text/plain`, `application/octet-stream`(Ruling 1) | `text/csv`, `application/vnd.ms-excel`(Ruling 2) | `text/csv` |
+
+- Ruling 후보(계획 해석 6) — 빈 `File.type` 이면 프런트가 `application/octet-stream` 을 보내고, 표는 그 값을 어느 확장자에도 받지 않는다(422).
+
+### `Tika` 를 정적 필드 하나로 나눠 쓰는 근거
+
+Tika 3.3.1 문서(`Tika`·`Detector`·`MimeTypes` javadoc)에는 스레드 안전 문장이 없다(확인). 소스 근거(**추정**): `Tika` 의 `detector` 필드는 `final` 이고, `detect(byte[])` 는 부를 때마다 새 `TikaInputStream` 을 감싸며, `MimeTypes` 의 등록 변경 메서드는 `synchronized` 이고 판별은 초기화 뒤 읽기만 한다.
+
+### 주 세션 Ruling (2026-12-10, 사용자 확인 전)
+
+멈춤 때 올린 후보는 셋이었다 — (ㄱ) txt·csv 판별에 octet-stream 도 받기, (ㄴ) UTF-8·BOM 텍스트만 받기(한국어 엑셀 기본 CSV 가 422), (ㄷ) 문자셋 판별 보태기(새 의존성 또는 「업로드 검증을 직접 만들지 않는다」). 주 세션은 (ㄱ)을 골랐다.
+
+1. **Ruling 1 — txt·csv 두 확장자에만 판별 집합 {`text/plain`, `application/octet-stream`}.**
+   - 까닭: Tika 3.3.1 이 CP949 텍스트를 크기에 따라 octet-stream 으로 낸다(위 표). Tika 의 octet-stream 은 「아는 시그니처가 하나도 맞지 않음」이라, exe·html·svg·pdf·zip·이미지를 `.txt`·`.csv` 로 바꿔 올리면 여전히 거절된다(`AttachmentTypesTest` 「아는_시그니처의_내용을_txt_csv_이름으로_올리면_판별에서_거절된다」).
+   - 다른 일곱 확장자는 octet-stream 을 받지 않는다(「판별_집합은_손으로_쓴_표와_같고_octet_stream_은_txt_csv_에만」).
+   - 저장 MIME 은 확장자 고정(txt `text/plain`, csv `text/csv`)이고, 내려받기는 `attachment` + `nosniff` + `no-store` 다.
+   - 바이트 훑기(NUL 검사 등)를 따로 만들지 않는다(CLAUDE.md 「업로드 검증을 직접 만들지 않는다」).
+   - **대가**: Tika 도 모르는 바이너리를 `.txt`·`.csv` 로 올려 같은 이름으로 내려받을 수 있다(시험이 이 사실을 고정한다 — 무작위 4,096바이트는 txt 로 받고 pdf 로는 받지 않는다). UTF-16LE BOM 없는 텍스트도 octet-stream 이라 받는다.
+   - 시험: MS949 세 크기(13·52·2,401바이트, Tika 값 octet-stream·`text/plain`·octet-stream)를 모두 txt·csv 로 받는다(「MS949_텍스트는_Tika_결과가_크기에_따라_갈려도_세_크기_모두_txt_csv_로_받는다」).
+2. **Ruling 2 — csv 선언 집합에 `application/vnd.ms-excel` 을 남긴다.** 선언은 약한 신호이고, 저장 MIME 은 확장자 고정, 내용 판별은 따로 한다. 현재 Chromium·Firefox 소스에는 이 값이 나오는 경로가 없다. Windows 레지스트리 기본 연결과 Safari(WebKit) 확장자 표는 **미확인**이다.
+
+변이(`AttachmentTypesTest`, 하나씩 걸고 되돌림 — 모두 Red): 판별에 이름 힌트(`detect(prefix, "f.pdf")`) / 선언 검사를 「저장 MIME 과 같음」으로 / 선언 검사 빼기 / `TYPES` 에 html 더하기 / txt·csv 가 아무 판별값이나 받게(Ruling 1 a) / octet-stream 을 모든 확장자에 받게(Ruling 1 b).
+
+## Phase 2-E2 구현 결과 (2026-12-10)
+
+스펙 `docs/superpowers/specs/2026-12-07-phase2-boards-design.md`(6절 2-E2), 계획 `docs/superpowers/plans/2026-12-10-phase2e2-attachments.md`(Task 1~6, 계획 커밋 `0fac394`·`6d9cae3`). 브랜치 `feat/phase2e2-attachments` 의 커밋: Task 1 `2c11c03`(BQ23 관문 멈춤)·`2c22bd1`(`tika-core` 3.3.1, 대조표, Ruling 1·2), Task 2 `681a485`(V18, 첨부 허용 칸, 첨부 올리기, 첨부 경로 20 MiB, 합산 한도, 읽기 시한), Task 3 `0c711b8`(내려받기, 자기 첨부 지우기, 보기·목록 칸, 글·게시판 삭제의 파일 실물 삭제, 시험 표 다운로드 열), Task 4 `1cc0703`(A-309, 재인증 분류, WARN 0), Task 5 `5701855`(쓰기·수정 화면 파일 고르기, 보기 첨부 목록, 목록 「첨부」, A-305 파일 첨부 허용), Task 6(이 절, A-309 화면·메뉴, E2E `attachments.spec`, 스펙·부록 정정). 「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이며 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 시험 이름은 코드에서 grep 으로 확인했다. 메모리 측정은 하지 않았다(2-G 뒤 Phase 2 끝에 한 번 — BQ10).
+
+- **마이그레이션은 `V18__attachments.sql` 하나다**(스펙 6.2 그대로).
+- **새 의존성은 `org.apache.tika:tika-core:3.3.1` 하나다**(간접 `commons-io` 2.22.0·`slf4j-api` — 위 「Phase 2-E2 첫 Task」 절). `git diff main -- src/back/pom.xml` 은 그 `<dependency>` 블록(주석 한 줄 포함)뿐이고, `src/front/package.json`·`package-lock.json` 은 빈 diff 다(확인).
+
+### 계획 「스펙 해석」 1~25 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| 1 | 표의 시험만 고쳤다(아래 「바뀐 기존 시험」). **표 밖의 기존 시험 둘이 깨졌다 — E2E `admin.spec:4`·`users.spec:97` 의 관리자 메뉴 정확한 목록(「첨부 관리」 추가). 고치지 않고 주 세션 결정 대기**(아래 「시험 숫자」). `BoardEditPage.test` 의 보낸 본문 단언은 다섯 곳(같은 파일의 2-D·2-E1 시험 포함)이고 고정 `BOARD` 에 `allow_attachments: false` 를 더했다 |
+| 2 | 그대로 — 올리기 `{POST_READ, POST_READ_SECRET, POST_WRITE}`, A-309 삭제 `{POST_MODERATE, POST_READ_SECRET, POST_READ}`. 스펙 6.3 결과 줄 |
+| 3 | 그대로 — 401·CSRF 403(체인) → 404 → 관문 403 → 끔 409 → 한도 429 → 디스크 503 → 이름 422 → 확장자·선언 422 → 본문 413·408(0바이트 422) → 내용 판별 422 → 원자 이동 → 잠금 안 404·10개 409·INSERT. 1~8 은 본문 전(`AttachmentsApiTest` 「P2E_12_…본문_전」 둘). ⑪ 은 `allow_attachments` 를 다시 보지 않는다(사실 — 스펙 6.5 결과) |
+| 4 | **Ruling 후보** — `ondolithj.attachments.read-limit` 기본 300초, 넘으면 408, 시간당 한도에서 열 번(`SLOW_WEIGHT`). 첨부는 `PhotoStore` 자리를 쓰지 않는다(「첨부를_올리는_동안에도_사진_처리_자리는_비어_있다」). 시한 시험은 「201 아님·임시 파일 5초 안에 사라짐·열 번 셈」을 고정하고 **그 요청이 408 을 받았는지 연결이 끊겼는지는 가르지 않는다(미확인)** — 2-E1 해석 8 과 같다 |
+| 5 | **Ruling 후보** — 확장자·선언 검사를 본문 앞으로. 머리만 보낸 `.exe` 도 5초 안에 422. WARN 은 내용 판별 거절에만 |
+| 6 | Task 1 이 조건 (나)로 멈춘 뒤 주 세션 Ruling 1·2(위 절). **Ruling 후보** 빈 `File.type` → 프런트가 `application/octet-stream` 선언 → 422(`PostEditPage.test` 「빈_type_의_파일은_application_octet_stream_으로_보낸다」, 빼는 변이 Red). Ruling 1 의 「저장 MIME 은 text/plain 고정」은 txt 로 읽고 csv 는 표대로 `text/csv` |
+| 7 | 그대로 — `attachments/YYYY/MM/<서버 uuid>`, 새 폴더 0700, 임시 `.up-*.tmp` 0600·`ATOMIC_MOVE`. 임시 파일 0600 속성을 빼는 변이는 Red 가 없었다 — `Files.createTempFile` 의 POSIX 기본이 이미 0600 이라 속성은 명시로 남겼다 |
+| 8 | **Ruling 후보** CORP `same-origin`. `Content-Disposition` 은 Spring 7.0.10 `ContentDisposition` 그대로이고 실제 ASCII 대체 꼴은 스펙 6.5 결과(NFD 로 푼 비 ASCII 글자마다 `_`, 따옴표 `\"`, ASCII 이름에도 `filename*` — jshell 로 확인). `Cache-Control` 은 체인 기본 `no-cache, no-store, max-age=0, must-revalidate` |
+| 9 | 그대로 — `DELETE … RETURNING t.stored_path`, 남의 것·못 읽는 것·없는 것이 같은 404, 작업 로그 없음 |
+| 10 | 그대로 — P-207 은 `LOCK_MINE` → 경로 → `DELETE` → 커밋 뒤 `remove`. 게시판 삭제는 작업 로그 기록 뒤 파일 삭제. 경로를 모은 뒤 커밋된 동시 올리기의 파일은 남는다(R2-16, `ponytail:`) |
+| 11 | 「글이 지워지면 올리는 중 첨부도 지운다」는 시험으로 봤다(「글_삭제는_진행_중인_올리기의_첨부_파일도_지운다」 — 같은 글 행을 차례로 잡아 둘 다 끝난다). **다른 경로와 고리가 없다는 것은 여전히 추정**이다(시험은 이 짝 하나) |
+| 12 | 그대로 — A-308 꼴. 시험 수정 하나: `P2E_17` 403 시험에 C 의 범위 게시판을 더했다(없으면 처리기 첫 줄 403 이 먼저라 `attachment.denied` 갈래에 닿지 않는다) |
+| 13 | 그대로 — `bd.allow_attachments`, `PublicBoard`·`BoardDetail`·`CreateBoard`·`BoardInput`·`PostItem.has_attachments`(늘 있음)·`PostDetail.attachments` |
+| 14 | 그대로 — `BoardReadMatrixTest.ATTACHMENTS` 고정, `DOWNLOAD_TEST` 이름 요구, `WRITE_PATHS` 9쌍(`Map.of` 그대로) |
+| 15 | 그대로 — `PostsApiTest` 「P2E_19_…」(증분 다섯) |
+| 16 | 그대로 — 첨부 경로 정확한 꼴만 20 MiB. `%2F` 변형은 **400**(실측) — 스펙 P2E-13 문장을 고쳤다 |
+| 17 | 그대로 — 같은 `uploadLimiter`·키, 형식이 틀린 시도도 셈 |
+| 18 | **Ruling 후보** — 화면 흐름(스펙 6.6 결과). 계획과 달리한 곳: 올리기를 `useSave` 의 `send` 안에서 한다(글 응답이 ok 일 때) — 잠금이 올리기 끝까지 다시 누르기를 막고, 「글을 저장했습니다」 알림은 올리기가 끝난 뒤 뜬다. 그 밖의 상태(500 등)의 이유는 고정 「올리지 못했습니다」. 수정 화면에 머물면 고른 파일을 비우고 글을 다시 읽는다. 「추정」 줄의 `server.tomcat.max-swallow-size` 기본 2MB 는 Spring Boot 공식 속성표로 확인했고 이 저장소는 바꾸지 않는다(확인). 그 결과 브라우저가 연결 끊김을 본다는 것은 추정이다 |
+| 19 | **Ruling 후보** — 보기 「첨부 파일」 절·`validId` 를 지난 id 만 링크·`formatSize`, 목록 「첨부」. 내려받기 `<a href={…}>` 하나를 html-sinks 예외 표에 더했다(`features/boards/PostView.tsx\|href={\|1`, 사유 「validId 를 지난 서버 첨부 id 로 만든 /api/attachments/<id> 만」) |
+| 20 | **Ruling 후보** — 「파일 첨부 허용」 체크(기본 끔). 읽기 전용 줄은 계획 글자 「허용함/안 함」 대신 이웃 줄과 같은 「파일 첨부 허용 / 예·아니요」 |
+| 21 | **Ruling 후보** — A-309 화면. 계획의 「표」는 A-308 과 같은 줄 목록(`ul`, `flex-wrap`)으로 했다 — 다섯 칸 표는 320px 에서 넘친다. 내려받기 링크 없음(소스 대조 시험) |
+| 22 | 그대로 — `e2e/attachments.spec.ts` 하나 |
+| 23 | **Ruling 후보** — 0바이트 422(`AttachmentsApiTest` 「빈_파일은_500_이_아니라_422_이고_대문자_확장자는_받는다」) |
+| 24 | **Ruling 후보** — 첨부 사진은 다시 인코딩하지 않아 EXIF(위치 등)가 남는다 |
+| 25 | 그대로 — `X-File-Name` 없음 「필수입니다」, 풀 수 없음 「파일 이름을 읽을 수 없습니다」, `SiteName.error(…, 255)`, `/`·`\` 422. 프런트는 `encodeURIComponent`(빼는 변이 Red) |
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff main...HEAD --numstat` 에서 삭제 줄이 있는 시험 파일은 아래가 전부다(확인). 모두 계획 해석 1 의 표 또는 Task 5 의 수정 대상(`PostEditPage.test`)이다.
+
+| 시험 | 바꿈 | 근거 |
+|---|---|---|
+| `MigrationTest` | 판 목록·마지막 판에 `"18"`, V18 시험 하나 더함 | 해석 1 |
+| `SystemApiTest:61` | 판 목록에 `"18"` | 해석 1 |
+| `BoardsApiTest` | 상세 칸에 `allow_attachments`(`list_style` 뒤), 첨부 허용 시험 하나 | 해석 1·13 |
+| `PostsApiTest` | 정의 칸에 `allow_attachments`, 목록 항목 끝에 `has_attachments`, 보기에 `attachments`(`custom_fields` 뒤), 시험 셋 | 해석 1·13·15 |
+| `OpenApiFileTest` | 경로 다섯(정렬 자리), 칸·새 스키마 셋 | 해석 1 |
+| `TestHttp` | `send`·`sendStream` 끝에 `String... headers` — 기존 호출 그대로 | 해석 1 |
+| `BoardReadMatrixTest` | `PATHS`·`WRITE_PATHS`·`OTHER_SLUG`·클래스 목록, `ATTACHMENTS` 고정, 다운로드·A-309 시험 | 해석 1·14 |
+| `ReauthTargetsTest` | `NOT_TARGETS`·요청 표에 A-309 삭제 | 해석 1·12 |
+| `LauncherTest:69` | `containsExactly("post.moderate")` → `isEmpty()` | P2E-18 |
+| `BoardEditPage.test` | 보낸 본문 다섯에 `allow_attachments`, `BOARD` 에 `allow_attachments: false` | 해석 1·20 |
+| `PostEditPage.test` | 고정 형 `Board` 에 `allow_attachments?`, `renderEdit` 가 첨부 올리기(파일 바이트)·첨부 지우기(빈 몸)를 JSON 갈래 앞에서 가르고 `uploads`·`log` 를 돌려준다. 기존 단언은 그대로 | 해석 18 |
+
+### 앞 묶음이 알린 사실(Task 1~4)
+
+- 짧은 MS949 표본은 13바이트다(앞 보고의 「14B」는 잰 값이 아닌 라벨) — 위 「Phase 2-E2 첫 Task」 표에 반영돼 있다(확인).
+- 시험 절약: 429·503 을 한 문맥(한도 2·여유 최대 — 머리만 두 번 503 뒤 셋째 429)으로, 「첨부를_올리는_동안에도_사진_처리_자리는_비어_있다」는 기본 문맥(300초)에서 본다.
+- 413 은 요청 크기 필터의 세는 스트림이 낸다 — 처리기 자체의 누적 셈은 두지 않았다.
+- 내려받기의 `resolve` `startsWith` 겹을 빼는 변이는 V18 CHECK 가 그런 행을 막아 걸 수 없었다(미실행, 사진 서빙과 같은 겹).
+- Task 4 의 첫 Green 실행은 Testcontainers Ryuk 연결 실패(환경)로 다시 돌렸다.
+
+### 변이 결과
+
+| Task | 변이 | 결과 |
+|---|---|---|
+| 1 | 6 — 판별에 이름 힌트, 선언 검사를 「저장 MIME 과 같음」으로, 선언 검사 빼기, `TYPES` 에 html, txt·csv 가 아무 판별값이나, octet-stream 을 모든 확장자에 | 모두 Red |
+| 2 | 25 — 계획 Task 2 Step 4 의 목록(판정 순서·4중 검증·경로·잠금·한도·요청 크기·읽기 시한). 17번은 첫 꼴이 컴파일 오류라 `if (false)` 꼴로 다시 걸었다 | 24 Red, 1 Red 없음(임시 파일 0600 속성 — 해석 7) |
+| 3 | 9 — 계획 Task 3 Step 4 의 목록(내려받기 `postVisible`·`readable` 빼기, `inline`, `filename(name)`, 자기 지우기 소유, P-207 잠금·경로 순서 둘, 게시판 삭제 `remove`, 트랜잭션 안 `remove`) | 모두 Red(`filename(name)` 은 비 ASCII 머리로 시험 오류 = Red). `startsWith` 겹 1 은 별도 미실행 |
+| 4 | 8 — 계획 Task 4 Step 4 의 목록(첫 줄 `anyBoard`, ⓒ→403, ⓑ→404, `attachment.denied` 빼기, `DELETE` 술어를 공개 모드로, `boards` 를 모든 게시판으로, `secretOk` 빼기, 커서 행 조건 빼기) | 모두 Red |
+| 5 | 9 — 보기 이름 `dangerouslySetInnerHTML`, 실패 알림 이름 `dangerouslySetInnerHTML`(둘 다 html-sinks 도 Red), 내려받기 `validId` 빼기, `X-File-Name` 인코딩 빼기, `PostEditPage` 에 관리자 경로 글자, 실패 알림 `role="alert"` 빼기, 20 MiB 사전 거절 빼기, 경계 `>=`, 빈 형 octet-stream 빼기 | 모두 Red |
+| 6 | 2 — A-309 이름 `dangerouslySetInnerHTML`(html-sinks 도 Red), `uploadAll` 호출 빼기 → `attachments.spec` | 모두 Red(E2E 는 첨부 요청 0건) |
+
+합계 59 변이 — 58 Red, 1 Red 없음(시험이 지킬 수 없는 기본값), 별도 1 미실행. 변이는 원복 뒤 `git status`·`diff` 로 보았다. E2E 변이는 빌드가 `tsc` 의 `noUnusedLocals` 를 거쳐, 호출만 지우면 빌드 실패가 되므로 호출 자리를 「여기까지 오면 늘 빈 결과」로 바꿔 실제 호출만 없앴다.
+
+처음부터 Green 이던 것과 대신한 변이(확인): `PostEditPage.test` 「공개_쓰기_화면_소스에_관리자_올리기_경로가_없다」(기존 — 관리자 경로 글자 변이로 Red), `attachments.spec`(구현이 Task 5 에 있어 처음부터 Green — `uploadAll` 호출 빼기로 Red).
+
+### 시험 숫자(실행 직후 출력)
+
+| 묶음 | 명령 | 결과 |
+|---|---|---|
+| 셸 | `for t in tests/*.test.sh; do bash "$t"; done` | check-public 17·html-sinks 58·measure 226·pre-commit 4·summarize 17 — **322**, 실패 0 |
+| 백엔드 | 묶음 A 끝(`1cc0703`) `./mvnw -q -B test` | **1073 실행**, 실패·오류·건너뜀 0 — 기준 1023 + 새 50. **묶음 B 에서 다시 돌리지 않았다**: `git diff --stat 1cc0703 -- src/back` 이 비어 있다(확인) |
+| 프런트 | `cd src/front && npm test && npm run typecheck` | **812 통과**(61 파일), typecheck 오류 0 — 2-E1 791 + 새 21(`PostEditPage.test` 8, `AttachmentsModPage.test` 7, `fileSize.test`·`PostView.test`·`BoardListPage.test`·`BoardEditPage.test`·`AdminLayout.test`·`OplogPage.test` 하나씩) |
+| E2E | `cd src/front && nice -n 19 npx playwright test`(jar 는 `1cc0703` 소스 — 묶음 B 가 백엔드를 바꾸지 않음) | **82 실행, 78 통과, 4 실패**(16.5분) — 기준 81 + 새 `attachments.spec`. `gallery.spec`·`layout.spec:134` 는 로그인·페이지 이동 자리에서 실패했고 그 둘만 다시 돌려 2/2 통과(불안정 — 이번 변경과 닿지 않는 자리). **`admin.spec:4`·`users.spec:97` 은 관리자 메뉴 정확한 목록에 「첨부 관리」가 하나 더 나와 깨졌다**(슈퍼유저·운영자가 `post.moderate` 를 가진다 — 해석 21 의 메뉴 자리). 계획 해석 1 표 밖의 기존 시험이라 고치지 않았다(주 세션 결정 대기 — 제안: 두 배열의 「댓글 관리」 뒤에 「첨부 관리」, 2-D 선례 `abc43d4`). 앞서 `attachments.spec`+`boards.spec` 단독 4/4 통과, `uploadAll` 빼기 변이 Red |
+
+### 묶음 크기 표
+
+`cd src/front && nice -n 19 npm run build`, 「larger than 500 kB」 0줄. 2-E1 과 견준다.
+
+| 묶음 | 2-E1 | 2-E2 | 차이 |
+|---|---|---|---|
+| `index`(공개) | 315.71 kB | 316.49 kB | +0.78 kB(보기 첨부 절·`formatSize`·목록 「첨부」) |
+| `lib` | 37.62 kB | 37.62 kB | 0 |
+| `AdminGate` | 81.83 kB | 84.99 kB | +3.16 kB(A-309 화면·메뉴·라벨, A-305 칸) |
+| `confirm` | 42.16 kB | 42.16 kB | 0 |
+| `RichEditor` | 418.73 kB | 418.73 kB | 0 |
+| `PostEditPage` | 7.87 kB | 10.76 kB | +2.89 kB(올리기·실패 알림·올린 첨부 줄) |
+
+공개 `index` 의 증분은 기준(+15 kB) 안이라 sourcemap 으로 나누지 않았다(몫의 풀이는 **추정**). `grep -l '/api/admin/' dist/assets/PostEditPage-*.js` 는 빈 값이다(확인). `/api/attachments/` 글자는 `index`(보기 링크)와 `PostEditPage`(자기 지우기)에만 있다.
+
+### D86 대조 — 2-E2 에 닿는 행(원문 86 점검표)
+
+| 행 | 원문 | 2-E2 |
+|---|---|---|
+| 2.1 | 처리기 권한 | ✓ 올리기 `@SignedIn @BoardScope(…)` + 주소 묶음·공개 모드·소유·`canOn(POST_WRITE)` 한 질의, 내려받기는 부모 글 공개 모드 술어, A-309 는 `ADMIN_ACCESS` + 첫 줄 `anyBoard` + 조정 술어. 시험 표(1.6) 다운로드·A-309 열 |
+| 2.9 | 남용 | ✓ 시간당 60(사진과 합산), 글마다 10개(잠금 안), 한 파일 20 MiB, 본문 읽기 시한 300초(408·열 번 셈), 디스크 `min-free` 503. 계정별 총량은 없다(하지 않는 것) |
+| 3.7 | 보안 헤더 | ✓ 내려받기 `attachment`·`filename*`·`nosniff`·`no-store`·CORP `same-origin`, 헤더 값 ASCII 뿐(시험이 고정) |
+| 4.1 | 바인딩 | ✓ id·슬러그는 꼴 검사 뒤 바인드, 저장 경로는 DB 에서만(요청에 싣지 않음) |
+| 4.8 | 본문 상한 | ✓ 첨부 경로 정확한 꼴만 20 MiB, 변형 1 MiB 413(`%2F` 는 Tomcat 400), chunked 도 413 |
+| 4.11 | XSS | ✓ 파일 이름·글 제목은 글자로만(보기·실패 알림·A-309 — `dangerouslySetInnerHTML` 변이 Red). 내려받기 `href` 는 `validId` 를 지난 id 만(html-sinks 예외 한 줄) |
+| 4.14 | 파일 업로드 | ✓ 확장자 허용 목록 + 선언 MIME 집합 + 이름 힌트 없는 내용 판별 + 서버 UUID 이름(확장자 없음)·0600 파일·0700 폴더·`attachment` 내려받기. 다시 인코딩은 없다(해석 24) |
+| 7.3 | 목록 질의 상수 | ✓ P2E_19(`EXISTS` 부질의, 증분 다섯, 익명·로그인, 1개·30개) |
+
+### 완료 기준 P2E-8~20 대조(스펙 6.7)
+
+| 기준 | 시험 |
+|---|---|
+| P2E-8 | 위 「Phase 2-E2 첫 Task」 절, `AttachmentTypesTest` 「대조표_판별_칸은_실제_Tika_가_이름_없이_낸_값이다」·「판별_집합은_손으로_쓴_표와_같고_octet_stream_은_txt_csv_에만」·「선언_집합은_손으로_쓴_표와_같다」·「MS949_텍스트는_Tika_결과가_크기에_따라_갈려도_세_크기_모두_txt_csv_로_받는다」·「허용_확장자는_정확히_아홉이고_저장_MIME_은_확장자마다_하나」 |
+| P2E-9 | `BoardReadMatrixTest` 「첨부_다운로드는_요청자_열_모두에서_판정_함수와_같고_404_몸은_하나다」(`DOWNLOAD_TEST`), `AttachmentsApiTest` 「글을_숨기거나_비밀로_바꾸면_같은_첨부_주소가_곧바로_404_이고_응답은_no_store」 |
+| P2E-10 | `AttachmentsApiTest` 「P2E_10_정상_첨부는_201_이고_행_파일_권한이_맞으며_작업_로그가_없다」·「P2E_10_네_겹_검증은_각각_422_이고_문구가_같다」·「P2E_10_비표준_선언은_지나고_저장_MIME_은_표_값이다」·「P2E_10_비표준_선언_zip_의_내려받기_Content_Type_은_application_zip」, `AttachmentTypesTest` 「이름_힌트가_없어서_모르는_바이너리를_pdf_이름으로_줘도_판별은_octet_stream」 |
+| P2E-11 | `AttachmentsApiTest` 「P2E_11_20MiB_는_201_이고_한_바이트_넘으면_413_이며_chunked_도_413_이고_임시_파일이_없다」·「P2E_11_열한_번째는_409_이고_옮긴_파일이_남지_않는다」·「P2E_11_아홉_개일_때_동시_두_요청은_하나만_201_이고_열_개를_넘지_않는다」 |
+| P2E-12 | `AttachmentsApiTest` 「P2E_12_익명_401_남의_글_못_읽는_글_다른_슬러그_404_미인증_403_끔_409_이고_모두_본문_전」·「P2E_12_한도_429_와_디스크_503_은_본문_전이다」·「P2E_12_올리는_중_글을_다른_게시판으로_옮기면_404_이고_행도_파일도_남지_않는다」 |
+| P2E-13 | `RequestSizeLimitTest` 「첨부_경로의_정확한_꼴만_20MiB_이고_변형은_1MiB」 |
+| P2E-14 | `AttachmentsApiTest` 「P2E_14_내려받기는_attachment_filename_star_nosniff_no_store_이고_바이트가_같다」·「P2E_14_이름의_CR_LF_제어_문자_슬래시는_422_errors_name_이고_한글_따옴표_이모지는_그대로_저장」 |
+| P2E-15 | `AttachmentsApiTest` 「P2E_15_글_삭제_게시판_삭제_자기_지우기가_파일_실물을_지운다」·「P2E_15_폴더_권한을_없애_파일_삭제가_실패해도_DB_삭제는_커밋되고_WARN_한_줄」, `AttachmentsModApiTest` 「P2E_15_A309_삭제는_204_이고_파일이_사라지며_attachment_delete_요약은_글_id」 |
+| P2E-16 | `AttachmentsApiTest` 「P2E_16_사진과_첨부를_합쳐_61번째는_429」 |
+| P2E-17 | `BoardReadMatrixTest` 「A309_목록은_요청자_열_모두에서_판정_함수와_같다」·「A309_삭제의_거절_칸은_판정_함수와_같고_행과_파일이_그대로다」, `AttachmentsModApiTest` 「P2E_17_C_가_범위_밖_공개_게시판_첨부를_지우면_403_attachment_denied_이고_행과_파일이_그대로」·「P2E_17_비공개_게시판_비밀글_첨부는_없는_첨부와_같은_404_이고_denied_가_남으며_없는_id_는_행이_없다」 |
+| P2E-18 | `LauncherTest` 「미사용_권한_WARN_은_정해진_집합이다」(`isEmpty()`) |
+| P2E-19 | `PostsApiTest` 「P2E_19_첨부_유무_열을_더해도_목록_질의_수가_같다_익명과_로그인_둘_다」 |
+| P2E-20 | `e2e/attachments.spec.ts` 「회원이 첨부 둘을 단 글을 올리고 보기의 첨부 링크로 내려받으며, 320px 에서 가로 스크롤이 없다」(`uploadAll` 호출 빼기 변이로 Red) |
+
+### 계획 Review Focus 다섯의 시험
+
+1. `AttachmentsApiTest` 「본문을_조금씩_끝없이_보내는_첨부는_시한_뒤_임시_파일이_사라지고_열_번으로_센다」·「첨부를_올리는_동안에도_사진_처리_자리는_비어_있다」
+2. `AttachmentsApiTest` 「P2E_12_…본문_전」의 404 몸 비교·「자기_첨부_지우기는_남의_것_못_읽는_것_없는_것이_같은_404_이고_행이_그대로」, `AttachmentsModApiTest` 「조정할_수_없는_첨부를_before_로_주면_빈_목록이다」
+3. `AttachmentsApiTest` 「글을_숨기거나_비밀로_바꾸면_같은_첨부_주소가_곧바로_404_이고_응답은_no_store」
+4. `AttachmentsApiTest` 「P2E_12_올리는_중_글을_다른_게시판으로_옮기면_404_이고_행도_파일도_남지_않는다」·「올리는_중_글이_지워지면_404_이고_행도_파일도_남지_않는다」·「글_삭제는_진행_중인_올리기의_첨부_파일도_지운다」
+5. `AttachmentTypesTest` 「대조표_판별_칸은_실제_Tika_가_이름_없이_낸_값이다」의 표본, `AttachmentsApiTest` 「빈_파일은_500_이_아니라_422_이고_대문자_확장자는_받는다」·「P2E_14_이름의_…이모지는_그대로_저장」
+
+### 최종 검토에 넘길 것
+
+- 해석 4 의 남는 위험 — 한도가 본문 앞이라 한 계정이 동시에 여러 요청 스레드를 쥘 수 있다(시간당 60회 안에서, 시한 300초씩). Phase 4 IP 단위 한도가 잇는다(`ponytail:`).
+- 해석 10 — 게시판 삭제가 경로를 모은 뒤 커밋된 동시 올리기의 파일은 남는다(R2-16 받아들임).
+- 해석 24 — 첨부 사진의 EXIF(위치 등)가 남는다.
+- 해석 1·6 의 Ruling 1 대가 — Tika 도 모르는 바이너리를 `.txt`·`.csv` 로 올려 같은 이름으로 내려받을 수 있다(`attachment` + `nosniff` + `no-store`).
+- 해석 4·18 — 시한 시험의 실제 응답(408·연결 끊김)과, 본문 전 거절 때 브라우저가 연결 끊김을 보는지는 미확인이다.
+- 320px 는 클래스 단언과 로컬(macOS) E2E 뿐이다(Linux 글꼴은 CI 몫).
+- 2-E1 최종 검토 Minor M-1~M-5 는 그대로다.
+- E2E `admin.spec:4`·`users.spec:97` 의 메뉴 목록 단언(위 「시험 숫자」) — 주 세션 결정 대기.
+
+### 2-F 에 넘기는 것
+
+- A-307 글 삭제는 같은 트랜잭션에서 그 글들의 `stored_path` 를 모으고(글 행 `FOR UPDATE` 먼저 — 해석 10·11), 커밋 뒤 `AttachmentFiles.remove` 를 부른다.
+- A-307 이동 뒤 옛 슬러그로 첨부를 올리면 404 다(`P2E_12_올리는_중_글을_다른_게시판으로_옮기면_…` — P2F-5 가 이동 API 로 다시 본다).
+- `BoardReadMatrixTest.WRITE_PATHS` 는 9쌍이다 — 2-F 가 더해 10쌍을 넘기면 `Map.ofEntries`.
+- 목록 한 쪽의 질의 수 단언(P2E_19)은 다섯이다: `%bd AS MATERIALIZED%` 증분 3, `…board_fields%` 1, `…FROM comments%` 1, `…JOIN media%` 1, `…FROM attachments%` 1.
+- 공개 `index` 기준값은 위 표의 2-E2 값이다. 기준 숫자는 위 「시험 숫자」.
+
+### 사용자 확인 목록
+
+- **해석 24** — 첨부 사진(jpg·png·gif·webp)은 다시 인코딩하지 않아 EXIF(위치 등)가 남는다.
+- **해석 4** — 첨부 본문 읽기 시한 5분(넘으면 408, 시간당 한도에서 열 번으로 셈). 대가: 5분 안에 20 MiB 를 못 보내는(약 0.56 Mbps 미만) 망은 408.
+- **해석 6** — 빈 `File.type` 은 받지 않는다(422), 대조표의 선언 집합. **주 세션 Ruling 1**(txt·csv 판별 {`text/plain`, `application/octet-stream`})·**Ruling 2**(csv 선언에 `application/vnd.ms-excel` 유지).
+- **해석 5** — 확장자·선언 검사가 본문 앞(WARN 은 내용 판별 거절에만).
+- **해석 8** — 내려받기 `Cross-Origin-Resource-Policy: same-origin`.
+- **해석 18·19·20·21·23** — 화면 흐름과 문구(스펙 6.6 결과 — 수정 화면에 머묾·「올리지 못했습니다」·「글은 저장했지만 첨부하지 못한 파일이 있습니다」·A-305 「예·아니요」·A-309 줄 목록·내려받기 링크 없음), 빈 파일 422.
+- 「Phase 2 결정」의 「사용자 확인 전」 항목과 「Phase 2 스펙 해석」 — 그대로.
+
+### Phase 2-E2 독립 최종 검토 (2026-12-10, fable, 읽기 전용)
+
+Critical 없음. Important 1, Minor 8.
+
+- **I-1 (고침)** 첨부 파일 이름을 NFC 로 정규화하지 않았다. macOS 는 `File.name` 을 NFD(자모 분해)로 줄 수 있어(추정, 미실행) 윈도에서 내려받으면 자모로 풀려 보이고, 분해형 길이로 255자를 세 한글 86자 이상 이름이 422 가 된다. 수정: `AttachmentsController.name()` 이 퍼센트 디코딩 뒤 NFC 로 정규화한 다음 길이·문자 검사. 시험 `AttachmentsApiTest.분해형_한글_이름은_조합형으로_저장하고_분해형으로_255자를_넘어도_받는다` Red(분해형이 그대로 저장)→Green, 정규화 제거 변이 Red.
+- M-1 본문을 멈춘 요청은 읽기 시한 300초가 아니라 Tomcat 소켓 읽기 시한에서 끝나고(`IOException`, 408 가중 안 붙음) 한 계정이 스레드 60개까지 쥘 수 있다(기존 `ponytail` 주석). 스레드·연결 시한 설정이 없다 — **Phase 4(IP 단위 한도·Tomcat 시한) 필수에 더한다**.
+- M-2 올리는 중 프로세스가 죽으면 행 없는 파일·`.up-*.tmp` 가 남고 청소 경로가 없다.
+- M-3 A-309·게시판 삭제에서 작업 로그가 파일 삭제보다 앞이라, 로그 기록이 던지면(DB 장애) 행은 지워졌는데 파일이 남는다.
+- M-4 Tika 가 `<?xml`·`#!`·`<html` 로 시작하는 정상 `.txt`, 첫 항목이 OOXML·EPUB 꼴인 `.zip` 을 다른 형식으로 판별해 422(사유 없는 문구)일 수 있다(추정). 보안상은 안전한 쪽.
+- M-5 올리는 중 다른 화면으로 가면 끝난 뒤 `navigate` 로 글 보기로 끌려온다(추정). 자료 손실 없음.
+- M-6 새 글의 실패 알림이 라우터 `state` 라 새로 고침·뒤로 가기에서 다시 뜬다(추정).
+- M-7 A-309 커서 행이 지워지면 빈 쪽이 된다(A-308 과 같은 꼴).
+- M-8 `Content-Length` 가 20 MiB 를 넘으면 필터의 413 이 404 보다 앞이다(글과 무관한 판정이라 존재 노출 없음).
+- 확인 못 함: 파일 이름 NFD 의 실제 브라우저 값, Range 요청(206) 시험 없음, Tika 첫 사용 시 mime 정의 로딩의 지연·힙(측정에 넣는다).

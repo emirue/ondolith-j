@@ -376,7 +376,7 @@ class BoardsApiTest {
 			assertThat(detail.statusCode()).isEqualTo(200);
 			JsonNode d = json.readTree(detail.body());
 			assertThat(names(d)).containsExactly("id", "slug", "name", "skin", "per_page", "grant_count", "allow_secret", "allow_comments",
-					"list_style", "post_count");
+					"list_style", "allow_attachments", "post_count");
 			assertThat(d.get("id").asString()).isEqualTo(ga.toString());
 			assertThat(d.get("slug").asString()).isEqualTo("bd-ls-ga");
 			assertThat(d.get("name").asString()).isEqualTo("가");
@@ -650,6 +650,34 @@ class BoardsApiTest {
 		}
 		finally {
 			f.sql("DELETE FROM boards WHERE slug IN ('bd-gal', 'bd-gal-on', 'bd-gal-bad')");
+		}
+	}
+
+	/**
+	 * 2-E2 계획 해석 13(2-E1 해석 14 와 같은 규칙): 만들기의 null 은 끔, 수정의 null 은 그대로다. 바뀌면 summary 끝에 allow_attachments(칸
+	 * 순서 name,slug,skin,per_page,allow_secret,allow_comments,list_style,allow_attachments).
+	 */
+	@Test
+	void 첨부_허용은_만들기에서_기본_끔이고_수정에서_빠지면_그대로_바뀌면_요약에_allow_attachments() throws Exception {
+		try {
+			Login admin = login("admin");
+			UUID id = created(create(admin.http(), board("bd-at", "public")));
+			assertThat(detail(admin.http(), id).get("allow_attachments").asBoolean()).isFalse();
+			UUID on = created(create(admin.http(), with(board("bd-at-on", "public"), "allow_attachments", true)));
+			assertThat(detail(admin.http(), on).get("allow_attachments").asBoolean()).isTrue();
+			assertThat(update(admin.http(), id, with(input("시험", "bd-at"), "allow_attachments", true)).statusCode()).isEqualTo(204);
+			assertThat(detail(admin.http(), id).get("allow_attachments").asBoolean()).isTrue();
+			assertThat(update(admin.http(), id, input("시험", "bd-at")).statusCode()).isEqualTo(204);
+			assertThat(detail(admin.http(), id).get("allow_attachments").asBoolean()).isTrue();
+			assertThat(update(admin.http(), id, with(with(input("새 이름", "bd-at"), "list_style", "gallery"), "allow_attachments", false))
+				.statusCode()).isEqualTo(204);
+			assertThat(detail(admin.http(), id).get("allow_attachments").asBoolean()).isFalse();
+			String u = "board.update|board|" + id + "|";
+			assertThat(logs(admin.id())).containsExactly("board.create|board|" + id + "|bd-at", "board.create|board|" + on + "|bd-at-on",
+					u + "allow_attachments", u, u + "name,list_style,allow_attachments");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE slug IN ('bd-at', 'bd-at-on')");
 		}
 	}
 
