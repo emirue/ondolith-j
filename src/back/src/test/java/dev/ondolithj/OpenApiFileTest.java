@@ -288,7 +288,8 @@ class OpenApiFileTest {
 				"title", "body_html", "author_name", "created_at", "updated_at", "view_count", "pinned", "secret", "custom_fields",
 				"can");
 		// 커스텀 필드 값은 키·값을 받는 객체다(2-C 계획 Task 3) — additionalProperties 가 있고 false 가 아니다
-		for (String values : java.util.List.of("PostItem/properties/fields", "PostDetail/properties/custom_fields")) {
+		for (String values : java.util.List.of("PostItem/properties/fields", "PostDetail/properties/custom_fields",
+				"PostInput/properties/custom_fields")) {
 			JsonNode v = written.at("/components/schemas/" + values);
 			assertThat(v.path("type").asString()).as(values).isEqualTo("object");
 			assertThat(v.has("additionalProperties")).as(values).isTrue();
@@ -299,7 +300,7 @@ class OpenApiFileTest {
 		// 공개 글 쓰기(Phase 2 스펙 3.3). 요청 레코드는 받을 칸만이다(1.7)
 		assertThat(fieldNames(written.at("/paths/~1api~1boards~1{slug}~1posts"))).containsExactlyInAnyOrder("get", "post");
 		assertThat(fieldNames(written.at("/components/schemas/PostInput/properties"))).containsExactlyInAnyOrder("title",
-				"body_html", "secret");
+				"body_html", "secret", "custom_fields");
 		assertThat(fieldNames(written.at("/components/schemas/PostCreated/properties"))).containsExactly("id");
 		// A-304 목록·상세, A-305 만들기(Phase 2 스펙 2.3)
 		assertThat(fieldNames(written.at("/components/schemas/BoardList/properties"))).containsExactly("items");

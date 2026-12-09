@@ -1107,6 +1107,216 @@ class PostsApiTest {
 		}
 	}
 
+	// ---- 커스텀 필드 쓰기(2-C 스펙 4.4, BQ18·BQ19, P2C-2·3·5·7) ----
+
+	static final String INVALID = "올바른 값이 아닙니다";
+
+	static final String REQUIRED = "입력해 주세요";
+
+	static final String TOO_BIG = "16,384바이트 이하";
+
+	/** 맞는 제목·본문에 custom_fields 칸의 JSON 글자를 그대로 싣는다(HTTP 본문 글자 — 앱 JsonMapper 를 지나는 실제 경로). */
+	static String withFields(String customFields) {
+		return "{\"title\":\"시험 글\",\"body_html\":\"<p>a</p>\",\"custom_fields\":" + customFields + "}";
+	}
+
+	static JsonNode stored(UUID post) throws SQLException {
+		return json.readTree((String) one("SELECT custom_fields::text FROM posts WHERE id = ?", post));
+	}
+
+	static List<String> errorKeys(HttpResponse<String> r) {
+		assertThat(r.statusCode()).as("%s %s", r.uri(), r.body()).isEqualTo(422);
+		return names(json.readTree(r.body()).get("errors"));
+	}
+
+	@Test
+	void P2C_2_모르는_키는_custom_fields_점_키이고_꼴이_아닌_키는_custom_fields_이며_형_위반은_422() throws Exception {
+		UUID b = board("ps-cf-p2", PUBLIC);
+		try {
+			field(b, "n", "number", false, false, 0);
+			field(b, "s", "select", false, false, 1, "가", "나");
+			field(b, "d", "date", false, false, 2);
+			field(b, "u", "url", false, false, 3);
+			field(b, "m", "multiselect", false, false, 4, "가", "나");
+			TestHttp w = login().http();
+			fieldError(write(w, "ps-cf-p2", withFields("{\"zz\":1}")), "custom_fields.zz", "알 수 없는 항목입니다");
+			assertThat(errorKeys(write(w, "ps-cf-p2", withFields("{\"__proto__\":1}")))).containsExactly("custom_fields");
+			for (String[] c : List.of(new String[] { "n", "\"1\"" }, new String[] { "s", "\"다\"" },
+					new String[] { "d", "\"2026-02-30\"" }, new String[] { "u", "\"javascript:alert(1)\"" },
+					new String[] { "m", "[\"가\",\"가\"]" }, new String[] { "m", "[\"다\"]" })) {
+				HttpResponse<String> r = write(w, "ps-cf-p2", withFields("{\"" + c[0] + "\":" + c[1] + "}"));
+				fieldError(r, "custom_fields." + c[0], INVALID);
+				assertThat(errorKeys(r)).as(c[1]).containsExactly("custom_fields." + c[0]);
+			}
+			assertThat(postCount(b)).isZero();
+			UUID ok = created(write(w, "ps-cf-p2",
+					withFields("{\"n\":1,\"s\":\"가\",\"d\":\"2024-02-29\",\"u\":\"/a\",\"m\":[\"나\",\"가\"]}")));
+			assertThat(stored(ok)).isEqualTo(json.readTree("{\"n\":1,\"s\":\"가\",\"d\":\"2024-02-29\",\"u\":\"/a\",\"m\":[\"나\",\"가\"]}"));
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** Review Focus 2: jsonb 가 거부하는 NUL·Infinity 와 중첩 객체가 저장 단계의 500 이 되지 않는다. 본문은 JSON 이스케이프 글자다. */
+	@Test
+	void 값의_NUL_짝_없는_서로게이트_1e400_중첩_객체는_500_이_아니라_422() throws Exception {
+		UUID b = board("ps-cf-nul", PUBLIC);
+		try {
+			field(b, "t", "text", false, false, 0);
+			field(b, "n", "number", false, false, 1);
+			TestHttp w = login().http();
+			for (String[] c : List.of(new String[] { "t", "\"a\\u0000b\"" }, new String[] { "t", "\"\\ud800\"" },
+					new String[] { "n", "1e400" }, new String[] { "t", "{\"x\":{\"y\":1}}" })) {
+				HttpResponse<String> r = write(w, "ps-cf-nul", withFields("{\"" + c[0] + "\":" + c[1] + "}"));
+				fieldError(r, "custom_fields." + c[0], INVALID);
+			}
+			assertThat(postCount(b)).isZero();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	@Test
+	void P2C_3_필수가_없거나_빈_문자열_빈_배열_false_면_422_수정에서_보내지_않으면_기존_값으로_204() throws Exception {
+		UUID b = board("ps-cf-p3", PUBLIC);
+		try {
+			field(b, "t", "text", true, false, 0);
+			field(b, "m", "multiselect", true, false, 1, "가", "나");
+			field(b, "c", "checkbox", true, false, 2);
+			TestHttp w = login().http();
+			HttpResponse<String> none = write(w, "ps-cf-p3", input("시험 글"));
+			assertThat(errorKeys(none)).containsExactlyInAnyOrder("custom_fields.t", "custom_fields.m", "custom_fields.c");
+			fieldError(none, "custom_fields.t", REQUIRED);
+			fieldError(write(w, "ps-cf-p3", withFields("{\"t\":\"\",\"m\":[\"가\"],\"c\":true}")), "custom_fields.t", REQUIRED);
+			fieldError(write(w, "ps-cf-p3", withFields("{\"t\":\"a\",\"m\":[],\"c\":true}")), "custom_fields.m", REQUIRED);
+			fieldError(write(w, "ps-cf-p3", withFields("{\"t\":\"a\",\"m\":[\"가\"],\"c\":false}")), "custom_fields.c", REQUIRED);
+			assertThat(postCount(b)).isZero();
+			UUID id = created(write(w, "ps-cf-p3", withFields("{\"t\":\"a\",\"m\":[\"가\"],\"c\":true}")));
+			JsonNode before = stored(id);
+			noContent(edit(w, "ps-cf-p3", id, input("새 제목")));
+			assertThat(one("SELECT title FROM posts WHERE id = ?", id)).isEqualTo("새 제목");
+			assertThat(stored(id)).isEqualTo(before).isEqualTo(json.readTree("{\"t\":\"a\",\"m\":[\"가\"],\"c\":true}"));
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** Review Focus 1: 비워 둔 선택 칸은 null 로 온다 — 꼴 검사에 걸리지 않고 키가 없다. */
+	@Test
+	void 비워_둔_선택_칸의_null_은_201_이고_수정의_null_은_키를_뺀다() throws Exception {
+		UUID b = board("ps-cf-null", PUBLIC);
+		try {
+			field(b, "site", "url", false, false, 0);
+			field(b, "day", "date", false, false, 1);
+			field(b, "n", "number", false, false, 2);
+			field(b, "s", "select", false, false, 3, "가", "나");
+			TestHttp w = login().http();
+			UUID id = created(write(w, "ps-cf-null", withFields("{\"site\":null,\"day\":null,\"n\":null,\"s\":null}")));
+			assertThat(stored(id).toString()).isEqualTo("{}");
+			noContent(edit(w, "ps-cf-null", id, withFields("{\"site\":\"/a\",\"day\":\"2024-02-29\",\"n\":3,\"s\":\"가\"}")));
+			noContent(edit(w, "ps-cf-null", id, withFields("{\"site\":null}")));
+			assertThat(stored(id)).isEqualTo(json.readTree("{\"day\":\"2024-02-29\",\"n\":3,\"s\":\"가\"}"));
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** 해석 3: 칸이 빠지거나 JSON null 이면 빈 입력이다 — 작성은 빈 객체, 수정은 그대로. 객체가 아니면 422. */
+	@Test
+	void custom_fields_가_빠지거나_null_이면_작성은_빈_객체_수정은_그대로이고_객체가_아니면_422() throws Exception {
+		UUID b = board("ps-cf-shape", PUBLIC);
+		try {
+			field(b, "t", "text", false, false, 0);
+			TestHttp w = login().http();
+			UUID missing = created(write(w, "ps-cf-shape", input("시험 글")));
+			UUID nul = created(write(w, "ps-cf-shape", withFields("null")));
+			assertThat(stored(missing).toString()).isEqualTo("{}");
+			assertThat(stored(nul).toString()).isEqualTo("{}");
+			noContent(edit(w, "ps-cf-shape", missing, withFields("{\"t\":\"a\"}")));
+			noContent(edit(w, "ps-cf-shape", missing, input("시험 글")));
+			noContent(edit(w, "ps-cf-shape", missing, withFields("null")));
+			assertThat(stored(missing)).isEqualTo(json.readTree("{\"t\":\"a\"}"));
+			for (String bad : List.of("[]", "\"x\"", "1")) {
+				HttpResponse<String> r = write(w, "ps-cf-shape", withFields(bad));
+				fieldError(r, "custom_fields", INVALID);
+				fieldError(edit(w, "ps-cf-shape", missing, withFields(bad)), "custom_fields", INVALID);
+			}
+			assertThat(postCount(b)).isEqualTo(2);
+			assertThat(stored(missing)).isEqualTo(json.readTree("{\"t\":\"a\"}"));
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** BQ18: 지운 필드의 값은 남고, 보내지 않으면 수정이 남기며, 그 키를 다시 보내면 모르는 키 422 다. */
+	@Test
+	void P2C_5_필드를_지워도_값이_남고_수정이_그_키를_보내지_않아도_남는다() throws Exception {
+		UUID b = board("ps-cf-p5", PUBLIC);
+		try {
+			field(b, "color", "text", false, false, 0);
+			field(b, "size", "text", false, false, 1);
+			TestHttp w = login().http();
+			UUID id = created(write(w, "ps-cf-p5", withFields("{\"color\":\"빨강\",\"size\":\"L\"}")));
+			Object color = one("SELECT id FROM board_fields WHERE board_id = ? AND key = 'color'", b);
+			noContent(login("admin").http().post("/api/admin/boards/" + b + "/fields/" + color + "/delete", ""));
+			noContent(edit(w, "ps-cf-p5", id, withFields("{\"size\":\"M\"}")));
+			assertThat(stored(id)).isEqualTo(json.readTree("{\"color\":\"빨강\",\"size\":\"M\"}"));
+			assertThat(ok(view(w, "ps-cf-p5", id)).get("custom_fields")).isEqualTo(json.readTree("{\"size\":\"M\"}"));
+			fieldError(edit(w, "ps-cf-p5", id, withFields("{\"color\":\"파랑\"}")), "custom_fields.color", "알 수 없는 항목입니다");
+			assertThat(stored(id)).isEqualTo(json.readTree("{\"color\":\"빨강\",\"size\":\"M\"}"));
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** PG 의 jsonb 텍스트는 {"t": "<s>"} — ASCII s 면 9 + n 바이트다. 총량은 DB CHECK 가 재고 그 위반을 422 로 바꾼다(해석 5). */
+	@Test
+	void P2C_7_병합_결과_16385바이트는_422_이고_16384바이트는_201() throws Exception {
+		UUID b = board("ps-cf-p7", PUBLIC);
+		try {
+			field(b, "t", "text", false, false, 0);
+			TestHttp w = login().http();
+			UUID id = created(write(w, "ps-cf-p7", withFields("{\"t\":\"" + "a".repeat(16_375) + "\"}")));
+			assertThat(one("SELECT octet_length(custom_fields::text) FROM posts WHERE id = ?", id)).isEqualTo(16_384);
+			fieldError(write(w, "ps-cf-p7", withFields("{\"t\":\"" + "a".repeat(16_376) + "\"}")), "custom_fields", TOO_BIG);
+			assertThat(postCount(b)).isEqualTo(1);
+			UUID small = created(write(w, "ps-cf-p7", withFields("{\"t\":\"a\"}")));
+			fieldError(edit(w, "ps-cf-p7", small, withFields("{\"t\":\"" + "a".repeat(16_376) + "\"}")), "custom_fields", TOO_BIG);
+			assertThat(stored(small)).isEqualTo(json.readTree("{\"t\":\"a\"}"));
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** Review Focus 3: PG 텍스트는 ": "·", " 에 공백을 넣어 Jackson 압축 출력보다 길다 — Java 로 미리 재면 경계에서 500 이 된다. */
+	@Test
+	void 압축_JSON_으로는_이하지만_PG_텍스트로는_넘는_값도_422() throws Exception {
+		UUID b = board("ps-cf-pg", PUBLIC);
+		try {
+			field(b, "a", "text", false, false, 0);
+			field(b, "b", "text", false, false, 1);
+			Map<String, String> value = new LinkedHashMap<>();
+			value.put("a", "x".repeat(8_000));
+			value.put("b", "y".repeat(8_369));
+			String compact = json.writeValueAsString(value);
+			assertThat(compact.getBytes(StandardCharsets.UTF_8).length).isLessThanOrEqualTo(16_384);
+			assertThat((Integer) one("SELECT octet_length(CAST(? AS jsonb)::text)", compact)).isGreaterThan(16_384);
+			TestHttp w = login().http();
+			fieldError(write(w, "ps-cf-pg", withFields(compact)), "custom_fields", TOO_BIG);
+			assertThat(postCount(b)).isZero();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
 	/** Review Focus 5·S-25: 익명에게 post.write 를 준 게시판에서도 비회원 쓰기는 범위 밖이다 — 보안 표시(@SignedIn)가 먼저 401. */
 	@Test
 	void 익명의_작성_수정_삭제는_401() throws Exception {

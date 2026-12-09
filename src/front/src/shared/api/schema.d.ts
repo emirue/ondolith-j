@@ -1255,6 +1255,9 @@ export interface components {
         };
         PostInput: {
             body_html?: string;
+            custom_fields?: {
+                [key: string]: unknown;
+            };
             secret?: boolean;
             title?: string;
         };
@@ -5060,7 +5063,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.title·errors.body_html·errors.secret */
+            /** @description 입력 오류. errors.title·errors.body_html·errors.secret·errors.custom_fields(객체가 아님·키 꼴이 아님·16,384바이트 초과)·errors['custom_fields.<키>'](모르는 키·값 형식·필수) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5162,7 +5165,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.title·errors.body_html·errors.secret(비밀글을 받지 않는 게시판에서 비밀이 아닌 글을 비밀로) */
+            /** @description 입력 오류. errors.title·errors.body_html·errors.secret(비밀글을 받지 않는 게시판에서 비밀이 아닌 글을 비밀로)·errors.custom_fields·errors['custom_fields.<키>'](보내지 않은 키는 그대로) */
             422: {
                 headers: {
                     [name: string]: unknown;
