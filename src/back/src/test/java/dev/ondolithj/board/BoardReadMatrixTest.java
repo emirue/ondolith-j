@@ -66,7 +66,8 @@ class BoardReadMatrixTest {
 	static final Map<String, String> WRITE_PATHS = Map.of("POST /api/boards/{slug}/posts", "PostsApiTest",
 			"POST /api/boards/{slug}/posts/{id}", "PostsApiTest", "POST /api/boards/{slug}/posts/{id}/delete", "PostsApiTest",
 			"POST /api/boards/{slug}/posts/{id}/comments", "CommentsApiTest", "POST /api/comments/{id}", "CommentsApiTest",
-			"POST /api/comments/{id}/delete", "CommentsApiTest", "POST /api/boards/{slug}/media", "BoardMediaApiTest");
+			"POST /api/comments/{id}/delete", "CommentsApiTest", "POST /api/boards/{slug}/media", "BoardMediaApiTest",
+			"POST /api/boards/{slug}/posts/{id}/attachments", "AttachmentsApiTest");
 
 	/**
 	 * 「다른 슬러그」 열을 도는 경로 — 슬러그와 글 id 를 함께 받는다. 단건·댓글 목록은 이 클래스가, 글 수정·삭제는 PostsApiTest 「P2B_4_…」가,
@@ -74,7 +75,7 @@ class BoardReadMatrixTest {
 	 */
 	static final Set<String> OTHER_SLUG = Set.of("GET /api/boards/{slug}/posts/{id}", "POST /api/boards/{slug}/posts/{id}",
 			"POST /api/boards/{slug}/posts/{id}/delete", "GET /api/boards/{slug}/posts/{id}/comments",
-			"POST /api/boards/{slug}/posts/{id}/comments");
+			"POST /api/boards/{slug}/posts/{id}/comments", "POST /api/boards/{slug}/posts/{id}/attachments");
 
 	static final Map<Board, String> SLUG = new EnumMap<>(Map.of(Board.PUBLIC, "mx-public", Board.MEMBERS, "mx-members",
 			Board.PRIVATE, "mx-private", Board.NONE, "mx-none", Board.MISSING, "mx-nope", Board.Z, "mx-z"));
@@ -1137,7 +1138,7 @@ class BoardReadMatrixTest {
 				access.add(type.getSimpleName());
 			}
 		}
-		assertThat(access).isEqualTo(scoped).containsExactly("BoardController", "CommentsController", "CommentsModController",
-				"MenuController", "PostsController");
+		assertThat(access).isEqualTo(scoped).containsExactly("AttachmentsController", "BoardController", "CommentsController",
+				"CommentsModController", "MenuController", "PostsController");
 	}
 }

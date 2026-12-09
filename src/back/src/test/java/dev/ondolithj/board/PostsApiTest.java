@@ -599,8 +599,8 @@ class PostsApiTest {
 			f.sql("UPDATE boards SET allow_secret = true WHERE id = ?", pub);
 			Login member = login();
 			JsonNode d = ok(member.http().get("/api/boards/ps-def"));
-			assertThat(names(d)).containsExactly("slug", "name", "skin", "per_page", "allow_secret", "allow_comments", "list_style", "fields",
-					"can");
+			assertThat(names(d)).containsExactly("slug", "name", "skin", "per_page", "allow_secret", "allow_comments", "list_style",
+					"allow_attachments", "fields", "can");
 			assertThat(names(d.get("can"))).containsExactly("write", "comment");
 			assertThat(d.get("allow_secret").asBoolean()).isTrue();
 			assertThat(d.at("/can/write").asBoolean()).isTrue();
@@ -754,6 +754,22 @@ class PostsApiTest {
 			for (UUID m : photos) {
 				f.sql("DELETE FROM media WHERE id = ?", m);
 			}
+		}
+	}
+
+	/** 스펙 6.3: 정의 API 의 allow_attachments 는 게시판 값이다(쓰기 화면이 파일 칸을 보인다). */
+	@Test
+	void 정의_API_의_allow_attachments_는_게시판_값이다() throws Exception {
+		UUID off = board("ps-at", PUBLIC);
+		UUID on = board("ps-at-on", PUBLIC);
+		try {
+			f.sql("UPDATE boards SET allow_attachments = true WHERE id = ?", on);
+			assertThat(ok(f.http().get("/api/boards/ps-at")).get("allow_attachments").asBoolean()).isFalse();
+			assertThat(ok(f.http().get("/api/boards/ps-at-on")).get("allow_attachments").asBoolean()).isTrue();
+			assertThat(ok(login().http().get("/api/boards/ps-at-on")).get("allow_attachments").asBoolean()).isTrue();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", off, on);
 		}
 	}
 

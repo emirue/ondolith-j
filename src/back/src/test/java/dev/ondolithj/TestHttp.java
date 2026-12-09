@@ -101,14 +101,14 @@ public final class TestHttp {
 
 	/**
 	 * 본문 바이트를 그대로 보낸다. chunked 면 길이를 모르는 게시자라 Transfer-Encoding: chunked 가 된다(HTTP/1.1 고정).
-	 * csrf 면 post 와 같은 토큰 헤더를 붙인다.
+	 * csrf 면 post 와 같은 토큰 헤더를 붙인다. headers 는 「이름: 값」 줄이다(headersOnly 와 같다).
 	 */
 	public HttpResponse<String> send(String method, String path, String contentType, byte[] body, boolean chunked,
-			boolean csrf) throws IOException, InterruptedException {
+			boolean csrf, String... headers) throws IOException, InterruptedException {
 		HttpRequest.BodyPublisher p = chunked
 				? HttpRequest.BodyPublishers.ofInputStream(() -> new java.io.ByteArrayInputStream(body))
 				: HttpRequest.BodyPublishers.ofByteArray(body);
-		return client.send(raw(method, path, contentType, p, csrf).build(), HttpResponse.BodyHandlers.ofString());
+		return client.send(raw(method, path, contentType, p, csrf, headers).build(), HttpResponse.BodyHandlers.ofString());
 	}
 
 	/**
@@ -116,7 +116,7 @@ public final class TestHttp {
 	 * 미리 읽느라 막히면 앞 조각도 내보내지 않아서(서버가 요청을 받지 못했다), 따로 스레드가 읽은 조각마다 바로 내준다.
 	 */
 	public CompletableFuture<HttpResponse<String>> sendStream(String method, String path, String contentType,
-			Supplier<InputStream> body, boolean csrf) throws IOException, InterruptedException {
+			Supplier<InputStream> body, boolean csrf, String... headers) throws IOException, InterruptedException {
 		Flow.Publisher<ByteBuffer> chunks = subscriber -> {
 			SubmissionPublisher<ByteBuffer> p = new SubmissionPublisher<>();
 			p.subscribe(subscriber);
@@ -135,14 +135,18 @@ public final class TestHttp {
 				}
 			});
 		};
-		return client.sendAsync(raw(method, path, contentType, HttpRequest.BodyPublishers.fromPublisher(chunks), csrf).build(),
+		return client.sendAsync(raw(method, path, contentType, HttpRequest.BodyPublishers.fromPublisher(chunks), csrf, headers).build(),
 				HttpResponse.BodyHandlers.ofString());
 	}
 
 	private HttpRequest.Builder raw(String method, String path, String contentType, HttpRequest.BodyPublisher p,
-			boolean csrf) throws IOException, InterruptedException {
+			boolean csrf, String... headers) throws IOException, InterruptedException {
 		HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path)).version(HttpClient.Version.HTTP_1_1)
 			.header("Content-Type", contentType).method(method, p);
+		for (String h : headers) {
+			int colon = h.indexOf(':');
+			b.header(h.substring(0, colon), h.substring(colon + 1).strip());
+		}
 		if (csrf) {
 			if (xsrf() == null) {
 				get("/api/health");

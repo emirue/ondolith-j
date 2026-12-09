@@ -66,7 +66,7 @@ import tools.jackson.databind.node.ObjectNode;
 class PostsController {
 
 	/** 408(본문 읽기 시한)을 넘긴 올리기가 시간당 한도에서 차지하는 몫. */
-	private static final int SLOW_WEIGHT = 10;
+	static final int SLOW_WEIGHT = 10;
 
 	static final String NOT_FOUND = "글을 찾을 수 없습니다";
 

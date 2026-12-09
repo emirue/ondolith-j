@@ -1,0 +1,702 @@
+package dev.ondolithj.board;
+
+import static dev.ondolithj.admin.MediaApiTest.auth;
+import static dev.ondolithj.admin.MediaApiTest.count;
+import static dev.ondolithj.admin.MediaApiTest.png;
+import static dev.ondolithj.admin.MediaApiTest.refused;
+import static dev.ondolithj.admin.MediaApiTest.with;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.ondolithj.TestHttp;
+import dev.ondolithj.admin.MediaApiTest;
+import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.board.BoardMediaApiTest.Login;
+import dev.ondolithj.shared.Unverified;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InterruptedIOException;
+import java.net.URLEncoder;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * 첨부 올리기(2-E2 스펙 6.3·6.5 ①~⑪, P2E-10·11·12·14·16). 게시판은 SQL(공개 프리셋 + allow_attachments), 글은 HTTP 로 쓴다. 시험이 만든
+ * 게시판은 finally 에서 지운다(글·첨부 행은 CASCADE, 업로드 파일은 픽스처가 지운다).
+ */
+class AttachmentsApiTest {
+
+	static final JsonMapper json = JsonMapper.builder().build();
+
+	static final List<String> PUBLIC = PostsApiTest.PUBLIC;
+
+	static final String NO_POST = "글을 찾을 수 없습니다";
+
+	static final String BAD_TYPE = "허용되지 않는 파일 형식입니다";
+
+	static final String LEN_20MIB = "Content-Length: 20971520";
+
+	static AuthFixture f;
+
+	@BeforeAll
+	static void start() throws Exception {
+		f = new AuthFixture().start(false);
+	}
+
+	@AfterAll
+	static void stop() {
+		f.close();
+	}
+
+	static Login login(AuthFixture fx, String... roles) throws Exception {
+		return BoardMediaApiTest.login(fx, roles);
+	}
+
+	/** 공개 프리셋 게시판 + 첨부 허용. */
+	static UUID board(AuthFixture fx, String slug, List<String> grants) throws SQLException {
+		UUID id = BoardMediaApiTest.board(fx, slug, grants);
+		fx.sql("UPDATE boards SET allow_attachments = true WHERE id = ?", id);
+		return id;
+	}
+
+	static UUID board(String slug) throws SQLException {
+		return board(f, slug, PUBLIC);
+	}
+
+	static UUID post(TestHttp http, String slug) throws Exception {
+		HttpResponse<String> r = http.post("/api/boards/" + slug + "/posts",
+				json.writeValueAsString(Map.of("title", "첨부 글", "body_html", "<p>본문</p>")));
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(201);
+		return UUID.fromString(json.readTree(r.body()).get("id").asString());
+	}
+
+	static String path(String slug, UUID post) {
+		return "/api/boards/" + slug + "/posts/" + post + "/attachments";
+	}
+
+	/** 프런트의 encodeURIComponent 와 같은 꼴(공백은 %20). */
+	static String enc(String name) {
+		return URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20");
+	}
+
+	static HttpResponse<String> upload(TestHttp http, String slug, UUID post, String type, String name, byte[] body)
+			throws Exception {
+		return http.send("POST", path(slug, post), type, body, false, true, "X-File-Name: " + enc(name));
+	}
+
+	static UUID created(HttpResponse<String> r, String name, long size) {
+		assertThat(r.statusCode()).as("%s %s", r.uri(), r.body()).isEqualTo(201);
+		JsonNode body = json.readTree(r.body());
+		assertThat(body.properties()).hasSize(3);
+		assertThat(body.get("name").asString()).isEqualTo(name);
+		assertThat(body.get("size").asLong()).isEqualTo(size);
+		return UUID.fromString(body.get("id").asString());
+	}
+
+	static byte[] text(String s) {
+		return s.getBytes(StandardCharsets.UTF_8);
+	}
+
+	static Path month(AuthFixture fx) {
+		LocalDate today = LocalDate.now(ZoneOffset.UTC);
+		return fx.uploads.resolve(String.format("attachments/%04d/%02d", today.getYear(), today.getMonthValue()));
+	}
+
+	/** 달 폴더의 보통 파일 수(임시 파일 포함). */
+	static long files(AuthFixture fx) throws IOException {
+		return MediaApiTest.files(month(fx));
+	}
+
+	/** 달 폴더의 임시 파일(.up-*) 수. */
+	static long ups(AuthFixture fx) throws IOException {
+		if (!Files.exists(month(fx))) {
+			return 0;
+		}
+		try (Stream<Path> s = Files.list(month(fx))) {
+			return s.filter(p -> p.getFileName().toString().startsWith(".up-")).count();
+		}
+	}
+
+	static long attachments(AuthFixture fx) throws SQLException {
+		return count(fx, "SELECT count(*) FROM attachments");
+	}
+
+	/** 첨부 행 한 줄(칸 이름 → 글자). */
+	static Map<String, String> row(AuthFixture fx, UUID id) throws SQLException {
+		try (Connection c = fx.db();
+				PreparedStatement s = c.prepareStatement(
+						"SELECT post_id, stored_path, original_name, mime_type, byte_size FROM attachments WHERE id = ?")) {
+			s.setObject(1, id);
+			try (ResultSet r = s.executeQuery()) {
+				assertThat(r.next()).as("첨부 행 " + id).isTrue();
+				Map<String, String> out = new HashMap<>();
+				for (String c2 : List.of("post_id", "stored_path", "original_name", "mime_type", "byte_size")) {
+					out.put(c2, r.getString(c2));
+				}
+				return out;
+			}
+		}
+	}
+
+	/** 404 몸에서 경로가 든 instance 만 뺀 것. */
+	static ObjectNode noPost(HttpResponse<String> r) {
+		assertThat(r.statusCode()).as("%s %s", r.uri(), r.body()).isEqualTo(404);
+		ObjectNode body = (ObjectNode) json.readTree(r.body());
+		assertThat(body.get("detail").asString()).isEqualTo(NO_POST);
+		body.remove("instance");
+		return body;
+	}
+
+	static void await(BooleanSupplier ok, String what) throws InterruptedException {
+		for (int t = 0; t < 1000 && !ok.getAsBoolean(); t++) {
+			Thread.sleep(10);
+		}
+		assertThat(ok.getAsBoolean()).as(what).isTrue();
+	}
+
+	static BooleanSupplier upsAtLeastOne(AuthFixture fx) {
+		return () -> {
+			try {
+				return ups(fx) > 0;
+			}
+			catch (IOException e) {
+				throw new IllegalStateException(e);
+			}
+		};
+	}
+
+	static void unverify(UUID user) throws SQLException {
+		f.sql("DELETE FROM settings WHERE key = ?", BoardMediaApiTest.VERIFY);
+		f.sql("UPDATE users SET email_verified_at = NULL WHERE id = ?", user);
+	}
+
+	static void reverify(UUID user) throws SQLException {
+		f.sql("UPDATE users SET email_verified_at = now() WHERE id = ?", user);
+	}
+
+	/** 1바이트를 200ms 마다 보내다 stop 이 서면 끝나는 본문. */
+	static InputStream drip(AtomicBoolean stop) {
+		return new InputStream() {
+			@Override
+			public int read() throws IOException {
+				byte[] one = new byte[1];
+				return read(one, 0, 1) < 0 ? -1 : one[0] & 255;
+			}
+
+			@Override
+			public int read(byte[] buf, int off, int len) throws IOException {
+				if (stop.get()) {
+					return -1;
+				}
+				try {
+					Thread.sleep(200);
+				}
+				catch (InterruptedException e) {
+					throw new InterruptedIOException();
+				}
+				buf[off] = 'a';
+				return 1;
+			}
+		};
+	}
+
+	/** 앞 조각을 보내고 go 가 열릴 때까지 기다린 뒤 나머지를 보내는 본문. */
+	static InputStream paused(byte[] first, byte[] rest, CountDownLatch go) {
+		return new InputStream() {
+			int step;
+
+			@Override
+			public int read() throws IOException {
+				byte[] one = new byte[1];
+				return read(one, 0, 1) < 0 ? -1 : one[0] & 255;
+			}
+
+			@Override
+			public int read(byte[] buf, int off, int len) throws IOException {
+				byte[] part = switch (step++) {
+					case 0 -> first;
+					case 1 -> {
+						try {
+							if (!go.await(20, TimeUnit.SECONDS)) {
+								throw new IOException("래치 시한");
+							}
+						}
+						catch (InterruptedException e) {
+							throw new InterruptedIOException();
+						}
+						yield rest;
+					}
+					default -> null;
+				};
+				if (part == null) {
+					return -1;
+				}
+				System.arraycopy(part, 0, buf, off, part.length);
+				return part.length;
+			}
+		};
+	}
+
+	@Test
+	void P2E_10_정상_첨부는_201_이고_행_파일_권한이_맞으며_작업_로그가_없다() throws Exception {
+		UUID b = board("at-ok");
+		Login m = login(f);
+		try {
+			UUID p = post(m.http(), "at-ok");
+			long logs = count(f, "SELECT count(*) FROM operation_logs");
+			byte[] body = text("첨부 메모\n둘째 줄\n");
+			UUID id = created(upload(m.http(), "at-ok", p, "text/plain", "메모 1.txt", body), "메모 1.txt", body.length);
+			Map<String, String> r = row(f, id);
+			assertThat(r).containsEntry("post_id", p.toString()).containsEntry("mime_type", "text/plain")
+				.containsEntry("original_name", "메모 1.txt").containsEntry("byte_size", Integer.toString(body.length));
+			assertThat(r.get("stored_path")).matches("^attachments/[0-9]{4}/[0-9]{2}/[0-9a-f-]{36}$");
+			Path file = f.uploads.resolve(r.get("stored_path"));
+			assertThat(Files.readAllBytes(file)).isEqualTo(body);
+			assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(file))).isEqualTo("rw-------");
+			assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(month(f)))).isEqualTo("rwx------");
+			assertThat(ups(f)).isZero();
+			assertThat(count(f, "SELECT count(*) FROM operation_logs")).isEqualTo(logs);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/**
+	 * 4중 검증(스펙 6.5 ⑦⑧⑨, P2E-10): 확장자·선언·내용이 각각 같은 422 문구다(어느 검사인지 말하지 않는다). WARN 은 내용 판별 거절에만 한 줄씩이고
+	 * 확장자와 판별 결과만 담는다 — 확장자·선언은 본문 앞에서 거절해 판별 결과가 없다(해석 5).
+	 */
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void P2E_10_네_겹_검증은_각각_422_이고_문구가_같다(CapturedOutput out) throws Exception {
+		UUID b = board("at-four");
+		Login m = login(f);
+		try {
+			UUID p = post(m.http(), "at-four");
+			long rows = attachments(f), files = files(f);
+			byte[] png = png(4, 4), zip = AttachmentTypesTest.zip();
+			List<Object[]> cases = List.of(new Object[] { "a.exe", "application/octet-stream", text("MZ") },
+					new Object[] { "a.png", "application/pdf", png }, new Object[] { "a.png", "image/png", zip },
+					new Object[] { "a.csv", "text/csv", png });
+			for (Object[] c : cases) {
+				HttpResponse<String> r = upload(m.http(), "at-four", p, (String) c[1], (String) c[0], (byte[]) c[2]);
+				refused(r, 422, BAD_TYPE);
+				assertThat(json.readTree(r.body()).has("errors")).as(c[0] + " " + c[1]).isFalse();
+			}
+			assertThat(attachments(f)).isEqualTo(rows);
+			assertThat(files(f)).isEqualTo(files);
+			assertThat(ups(f)).isZero();
+			List<String> warns = out.getAll().lines().filter(l -> l.contains("첨부 거부(형식)")).toList();
+			assertThat(warns).hasSize(2);
+			assertThat(warns.get(0)).contains("ext=png detected=application/zip").doesNotContain("a.png");
+			assertThat(warns.get(1)).contains("ext=csv detected=image/png").doesNotContain("a.csv");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	@Test
+	void P2E_10_비표준_선언은_지나고_저장_MIME_은_표_값이다() throws Exception {
+		UUID b = board("at-zip");
+		Login m = login(f);
+		try {
+			UUID p = post(m.http(), "at-zip");
+			byte[] zip = AttachmentTypesTest.zip();
+			UUID id = created(upload(m.http(), "at-zip", p, "application/x-zip-compressed", "묶음.zip", zip), "묶음.zip", zip.length);
+			assertThat(row(f, id)).containsEntry("mime_type", "application/zip");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** Review Focus 5·해석 23: 0바이트는 byte_size CHECK 의 500 이 아니라 같은 422 다. 대문자 확장자는 소문자로 본다. */
+	@Test
+	void 빈_파일은_500_이_아니라_422_이고_대문자_확장자는_받는다() throws Exception {
+		UUID b = board("at-edge");
+		Login m = login(f);
+		try {
+			UUID p = post(m.http(), "at-edge");
+			long rows = attachments(f);
+			refused(upload(m.http(), "at-edge", p, "text/plain", "a.txt", new byte[0]), 422, BAD_TYPE);
+			assertThat(attachments(f)).isEqualTo(rows);
+			assertThat(ups(f)).isZero();
+			UUID id = created(upload(m.http(), "at-edge", p, "application/pdf", "REPORT.PDF", AttachmentTypesTest.PDF), "REPORT.PDF",
+					AttachmentTypesTest.PDF.length);
+			assertThat(row(f, id)).containsEntry("mime_type", "application/pdf");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	@Test
+	void P2E_11_20MiB_는_201_이고_한_바이트_넘으면_413_이며_chunked_도_413_이고_임시_파일이_없다() throws Exception {
+		UUID b = board("at-big");
+		Login m = login(f);
+		try {
+			UUID p = post(m.http(), "at-big");
+			long rows = attachments(f);
+			byte[] big = new byte[20_971_520];
+			Arrays.fill(big, (byte) 'a');
+			created(upload(m.http(), "at-big", p, "text/plain", "big.txt", big), "big.txt", big.length);
+			byte[] over = Arrays.copyOf(big, big.length + 1);
+			over[big.length] = 'a';
+			HttpResponse<String> filtered = upload(m.http(), "at-big", p, "text/plain", "big.txt", over);
+			refused(filtered, 413, "요청 본문이 너무 큽니다");
+			HttpResponse<String> chunked = m.http().send("POST", path("at-big", p), "text/plain", over, true, true,
+					"X-File-Name: big.txt");
+			refused(chunked, 413, "파일이 너무 큽니다 (한 파일에 20MB 까지)");
+			assertThat(attachments(f)).isEqualTo(rows + 1);
+			assertThat(ups(f)).isZero();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	@Test
+	void P2E_11_열한_번째는_409_이고_옮긴_파일이_남지_않는다() throws Exception {
+		UUID b = board("at-ten");
+		Login m = login(f);
+		try {
+			UUID p = post(m.http(), "at-ten");
+			long files = files(f);
+			for (int i = 0; i < 10; i++) {
+				created(upload(m.http(), "at-ten", p, "text/plain", "a" + i + ".txt", text("메모 " + i)), "a" + i + ".txt",
+						text("메모 " + i).length);
+			}
+			refused(upload(m.http(), "at-ten", p, "text/plain", "b.txt", text("열한 번째")), 409, "첨부는 글마다 10개까지입니다");
+			assertThat(count(f, "SELECT count(*) FROM attachments WHERE post_id = '" + p + "'")).isEqualTo(10);
+			assertThat(files(f)).isEqualTo(files + 10);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** 스펙 6.5 ⑪·P2E-11: 10개 판정은 글 행 잠금 안의 count 다. 원시 연결이 글 행을 쥔 동안 두 올리기가 잠금을 기다리고, 놓으면 하나만 201 이다. */
+	@Test
+	void P2E_11_아홉_개일_때_동시_두_요청은_하나만_201_이고_열_개를_넘지_않는다() throws Exception {
+		UUID b = board("at-race");
+		Login m = login(f);
+		try {
+			UUID p = post(m.http(), "at-race");
+			long files = files(f);
+			for (int i = 0; i < 9; i++) {
+				created(upload(m.http(), "at-race", p, "text/plain", "a" + i + ".txt", text("메모")), "a" + i + ".txt", text("메모").length);
+			}
+			List<CompletableFuture<HttpResponse<String>>> pending = new ArrayList<>();
+			try (Connection c = f.db()) {
+				c.setAutoCommit(false);
+				try (PreparedStatement s = c.prepareStatement("SELECT id FROM posts WHERE id = ? FOR UPDATE")) {
+					s.setObject(1, p);
+					s.executeQuery().close();
+				}
+				for (int i = 0; i < 2; i++) {
+					pending.add(m.http().sendStream("POST", path("at-race", p), "text/plain",
+							() -> new ByteArrayInputStream(text("동시")), true, "X-File-Name: c.txt"));
+				}
+				f.awaitLockWaiters(2);
+				c.commit();
+			}
+			List<Integer> codes = new ArrayList<>();
+			for (CompletableFuture<HttpResponse<String>> r : pending) {
+				codes.add(r.get(20, TimeUnit.SECONDS).statusCode());
+			}
+			assertThat(codes).containsExactlyInAnyOrder(201, 409);
+			assertThat(count(f, "SELECT count(*) FROM attachments WHERE post_id = '" + p + "'")).isEqualTo(10);
+			assertThat(files(f)).isEqualTo(files + 10);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/**
+	 * 스펙 1.10·6.5 ①~⑤, P2E-12: 본문을 한 바이트도 보내지 않아도 5초 안에 401·404·403·409 이고, 머리만 보낸 .exe 도 422 다(해석 5). 404
+	 * 는 남의 글·숨긴 자기 글·쓰기 부여를 뺀 게시판의 자기 글·쓸 수 있는 다른 게시판 슬러그·옮긴 자기 글의 옛 슬러그·없는 글이고, 몸이 모두 없는
+	 * 글의 몸과 같다(Review Focus 2). 존재가 관문 앞이라 미인증이어도 쓸 수 없는 글은 404, 관문이 끔 앞이라 끔 + 미인증은 403 이다.
+	 */
+	@Test
+	void P2E_12_익명_401_남의_글_못_읽는_글_다른_슬러그_404_미인증_403_끔_409_이고_모두_본문_전() throws Exception {
+		UUID gate = board("at-gate");
+		UUID ro = board(f, "at-gate-ro", List.of("anonymous post.read", "member post.read"));
+		UUID other = board("at-gate-other");
+		UUID off = BoardMediaApiTest.board(f, "at-gate-off", PUBLIC);
+		Login m = login(f);
+		Login o = login(f);
+		try {
+			UUID mine = post(m.http(), "at-gate");
+			UUID theirs = post(o.http(), "at-gate");
+			UUID hidden = post(m.http(), "at-gate");
+			f.sql("UPDATE posts SET status = 'hidden' WHERE id = ?", hidden);
+			UUID moved = post(m.http(), "at-gate");
+			f.sql("UPDATE posts SET board_id = ? WHERE id = ?", other, moved);
+			UUID offPost = post(m.http(), "at-gate-off");
+			UUID roPost = UUID.randomUUID();
+			f.sql("INSERT INTO posts (id, board_id, author_id, title, body, body_html) VALUES (?, ?, ?, '글', 'a', '<p>a</p>')", roPost,
+					ro, m.id());
+			long rows = attachments(f), files = files(f);
+			List<String> notFound = List.of(path("at-gate", theirs), path("at-gate", hidden), path("at-gate-ro", roPost),
+					path("at-gate-other", mine), path("at-gate", moved), path("at-gate", UUID.randomUUID()));
+
+			TestHttp anon = f.http();
+			String[] text = { "Content-Type: text/plain", "X-File-Name: a.txt", LEN_20MIB };
+			assertThat(anon.headersOnly("POST", path("at-gate", mine), with(auth(anon, true), text))).as("익명").isEqualTo(401);
+			for (String p : notFound) {
+				assertThat(m.http().headersOnly("POST", p, with(auth(m.http(), true), text))).as(p).isEqualTo(404);
+			}
+			ObjectNode missing = noPost(m.http().send("POST", notFound.getLast(), "text/plain", text("a"), false, true,
+					"X-File-Name: a.txt"));
+			for (String p : notFound) {
+				assertThat(noPost(m.http().send("POST", p, "text/plain", text("a"), false, true, "X-File-Name: a.txt"))).as(p)
+					.isEqualTo(missing);
+			}
+			assertThat(m.http().headersOnly("POST", path("at-gate-off", offPost), with(auth(m.http(), true), text))).as("끔")
+				.isEqualTo(409);
+			refused(m.http().send("POST", path("at-gate-off", offPost), "text/plain", text("a"), false, true, "X-File-Name: a.txt"),
+					409, "이 게시판에는 파일을 첨부할 수 없습니다");
+			String[] exe = { "Content-Type: application/octet-stream", "X-File-Name: a.exe", LEN_20MIB };
+			assertThat(m.http().headersOnly("POST", path("at-gate", mine), with(auth(m.http(), true), exe))).as(".exe 머리만")
+				.isEqualTo(422);
+			unverify(m.id());
+			assertThat(m.http().headersOnly("POST", path("at-gate", mine), with(auth(m.http(), true), text))).as("미인증")
+				.isEqualTo(403);
+			refused(m.http().send("POST", path("at-gate", mine), "text/plain", text("a"), false, true, "X-File-Name: a.txt"), 403,
+					Unverified.MESSAGE);
+			assertThat(m.http().headersOnly("POST", path("at-gate-ro", roPost), with(auth(m.http(), true), text)))
+				.as("미인증 + 쓸 수 없음").isEqualTo(404);
+			assertThat(m.http().headersOnly("POST", path("at-gate-off", offPost), with(auth(m.http(), true), text)))
+				.as("미인증 + 끔").isEqualTo(403);
+			assertThat(attachments(f)).isEqualTo(rows);
+			assertThat(files(f)).isEqualTo(files);
+		}
+		finally {
+			reverify(m.id());
+			f.sql("DELETE FROM boards WHERE id IN (?, ?, ?, ?)", gate, ro, other, off);
+		}
+	}
+
+	/**
+	 * 스펙 6.5 ⑤⑥: 한도와 디스크는 본문 앞이다. 한 문맥(한도 2, 디스크 여유 최대)에서 머리만 보낸 두 요청은 503(한도에 센다), 셋째는 429 이다 —
+	 * 한도가 디스크보다 앞이라는 것도 함께 보인다.
+	 */
+	@Test
+	void P2E_12_한도_429_와_디스크_503_은_본문_전이다() throws Exception {
+		try (AuthFixture fx = new AuthFixture().start(false, "--ondolithj.rate-limit.upload-per-hour=2",
+				"--ondolithj.media.min-free=9223372036854775807")) {
+			board(fx, "at-lim", PUBLIC);
+			Login m = login(fx);
+			UUID p = post(m.http(), "at-lim");
+			String[] head = with(auth(m.http(), true), "Content-Type: text/plain", "X-File-Name: a.txt", LEN_20MIB);
+			assertThat(m.http().headersOnly("POST", path("at-lim", p), head)).as("디스크 1").isEqualTo(503);
+			assertThat(m.http().headersOnly("POST", path("at-lim", p), head)).as("디스크 2").isEqualTo(503);
+			assertThat(m.http().headersOnly("POST", path("at-lim", p), head)).as("한도").isEqualTo(429);
+			HttpResponse<String> limited = upload(m.http(), "at-lim", p, "text/plain", "a.txt", text("a"));
+			refused(limited, 429, "잠시 뒤 다시 시도하세요");
+			assertThat(limited.headers().firstValue("Retry-After")).hasValueSatisfying(v -> assertThat(Long.parseLong(v)).isPositive());
+		}
+	}
+
+	/** 스펙 6.5 ⑪·P2E-12: ②와 ⑪ 사이(임시 파일이 생긴 뒤)에 글을 다른 게시판으로 옮기면 잠금 안의 다시 보기가 404 이고 옮긴 파일까지 지운다. */
+	@Test
+	void P2E_12_올리는_중_글을_다른_게시판으로_옮기면_404_이고_행도_파일도_남지_않는다() throws Exception {
+		midway("at-mv", "UPDATE posts SET board_id = (SELECT id FROM boards WHERE slug = 'at-mv-to') WHERE id = ?");
+	}
+
+	/** Review Focus 4: 올리는 중 글이 지워지면 404 이고 행도 파일도 남지 않는다. */
+	@Test
+	void 올리는_중_글이_지워지면_404_이고_행도_파일도_남지_않는다() throws Exception {
+		midway("at-del", "DELETE FROM posts WHERE id = ?");
+	}
+
+	private void midway(String slug, String sql) throws Exception {
+		UUID b = board(slug);
+		UUID to = board(slug + "-to");
+		Login m = login(f);
+		try {
+			UUID p = post(m.http(), slug);
+			long files = files(f);
+			CountDownLatch go = new CountDownLatch(1);
+			CompletableFuture<HttpResponse<String>> pending;
+			try {
+				pending = m.http().sendStream("POST", path(slug, p), "text/plain",
+						() -> paused(text("첫 조각\n"), text("나머지\n"), go), true, "X-File-Name: a.txt");
+				await(upsAtLeastOne(f), "임시 파일이 생김(②~⑦ 지남)");
+				f.sql(sql, p);
+			}
+			finally {
+				go.countDown();
+			}
+			assertThat(noPost(pending.get(20, TimeUnit.SECONDS)).get("detail").asString()).isEqualTo(NO_POST);
+			assertThat(count(f, "SELECT count(*) FROM attachments WHERE post_id = '" + p + "'")).isZero();
+			assertThat(files(f)).isEqualTo(files);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", b, to);
+		}
+	}
+
+	/** 해석 25·P2E-14: 이름 규칙은 422 errors.name 이다. 한글·따옴표·이모지는 그대로 저장한다. */
+	@Test
+	void P2E_14_이름의_CR_LF_제어_문자_슬래시는_422_errors_name_이고_한글_따옴표_이모지는_그대로_저장() throws Exception {
+		UUID b = board("at-name");
+		Login m = login(f);
+		try {
+			UUID p = post(m.http(), "at-name");
+			long rows = attachments(f);
+			String control = "쓸 수 없는 문자가 있습니다", slash = "파일 이름에 / 와 \\ 를 쓸 수 없습니다";
+			Map<String, String> cases = new java.util.LinkedHashMap<>();
+			cases.put("a%0D%0Ab.txt", control);
+			cases.put("a%00.txt", control);
+			cases.put("a%2Fb.txt", slash);
+			cases.put("a%5Cb.txt", slash);
+			cases.put("%E0%A4%A", "파일 이름을 읽을 수 없습니다");
+			cases.put("a".repeat(252) + ".txt", "255자 이하");
+			for (Map.Entry<String, String> c : cases.entrySet()) {
+				HttpResponse<String> r = m.http().send("POST", path("at-name", p), "text/plain", text("a"), false, true,
+						"X-File-Name: " + c.getKey());
+				assertThat(r.statusCode()).as(c.getKey()).isEqualTo(422);
+				assertThat(json.readTree(r.body()).get("errors").toString()).as(c.getKey())
+					.isEqualTo(json.writeValueAsString(Map.of("name", c.getValue())));
+			}
+			HttpResponse<String> none = m.http().send("POST", path("at-name", p), "text/plain", text("a"), false, true);
+			assertThat(none.statusCode()).isEqualTo(422);
+			assertThat(json.readTree(none.body()).get("errors").toString()).isEqualTo(json.writeValueAsString(Map.of("name", "필수입니다")));
+			assertThat(attachments(f)).isEqualTo(rows);
+			String name = "\"따옴표\" 문서 😀.txt";
+			UUID id = created(upload(m.http(), "at-name", p, "text/plain", name, text("a")), name, 1);
+			assertThat(row(f, id)).containsEntry("original_name", name);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** P2E-16: 사진(P-214)과 첨부는 같은 시간당 한도(키 upload:<회원>)를 함께 센다. */
+	@Test
+	void P2E_16_사진과_첨부를_합쳐_61번째는_429() throws Exception {
+		UUID b = board("at-sum");
+		Login m = login(f);
+		try {
+			// 첨부는 글마다 10개라 글 넷에 나눠 올린다
+			List<UUID> posts = List.of(post(m.http(), "at-sum"), post(m.http(), "at-sum"), post(m.http(), "at-sum"),
+					post(m.http(), "at-sum"));
+			byte[] img = png(4, 4);
+			for (int i = 0; i < 30; i++) {
+				BoardMediaApiTest.created(BoardMediaApiTest.photo(m.http(), "at-sum", "image/png", img));
+			}
+			for (int i = 0; i < 30; i++) {
+				created(upload(m.http(), "at-sum", posts.get(i / 10), "text/plain", "a.txt", text("a")), "a.txt", 1);
+			}
+			HttpResponse<String> limited = upload(m.http(), "at-sum", posts.get(3), "text/plain", "a.txt", text("a"));
+			refused(limited, 429, "잠시 뒤 다시 시도하세요");
+			assertThat(limited.headers().firstValue("Retry-After")).hasValueSatisfying(v -> assertThat(Long.parseLong(v)).isPositive());
+			assertThat(BoardMediaApiTest.photo(m.http(), "at-sum", "image/png", img).statusCode()).isEqualTo(429);
+		}
+		finally {
+			f.sql("DELETE FROM media WHERE uploader_id = ?", m.id());
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/**
+	 * Review Focus 1·해석 4: 첨부 본문 읽기에 전체 시한(시험은 1초)이 있다. 1바이트씩 끝없이 보내는 첨부는 시한 뒤 임시 파일이 사라지고 201 이 아니다
+	 * (408 이거나 연결 끊김). 그 시도는 시간당 한도에서 열 번으로 센다 — 한도 20 에서 두 번 뒤 다음 시도는 429 다.
+	 */
+	@Test
+	void 본문을_조금씩_끝없이_보내는_첨부는_시한_뒤_임시_파일이_사라지고_열_번으로_센다() throws Exception {
+		try (AuthFixture fx = new AuthFixture().start(false, "--ondolithj.attachments.read-limit=PT1S",
+				"--ondolithj.rate-limit.upload-per-hour=20")) {
+			board(fx, "at-slow", PUBLIC);
+			Login m = login(fx);
+			UUID p = post(m.http(), "at-slow");
+			for (int round = 0; round < 2; round++) {
+				AtomicBoolean stop = new AtomicBoolean();
+				CompletableFuture<HttpResponse<String>> pending = m.http().sendStream("POST", path("at-slow", p), "text/plain",
+						() -> drip(stop), true, "X-File-Name: a.txt");
+				try {
+					await(upsAtLeastOne(fx), "임시 파일이 생김");
+					long t0 = System.nanoTime();
+					while (ups(fx) > 0 && System.nanoTime() - t0 < TimeUnit.SECONDS.toNanos(5)) {
+						Thread.sleep(10);
+					}
+					assertThat(ups(fx)).as("5초 안에 임시 파일이 사라짐").isZero();
+				}
+				finally {
+					stop.set(true);
+				}
+				try {
+					assertThat(pending.get(10, TimeUnit.SECONDS).statusCode()).isNotEqualTo(201);
+				}
+				catch (ExecutionException | TimeoutException e) {
+					// 아직 보내는 중에 서버가 응답·종료 — 201 이 아니다
+					pending.cancel(true);
+				}
+				Thread.sleep(200);
+			}
+			refused(upload(m.http(), "at-slow", p, "text/plain", "a.txt", text("a")), 429, "잠시 뒤 다시 시도하세요");
+		}
+	}
+
+	/** Review Focus 1: 첨부는 사진 처리 자리를 쓰지 않는다 — 느린 첨부가 임시 파일을 쥔 동안 자리는 비어 있고 같은 회원의 사진이 201 이다. */
+	@Test
+	void 첨부를_올리는_동안에도_사진_처리_자리는_비어_있다() throws Exception {
+		UUID b = board("at-slot");
+		Login m = login(f);
+		try {
+			UUID p = post(m.http(), "at-slot");
+			AtomicBoolean stop = new AtomicBoolean();
+			CompletableFuture<HttpResponse<String>> pending = m.http().sendStream("POST", path("at-slot", p), "text/plain",
+					() -> drip(stop), true, "X-File-Name: a.txt");
+			try {
+				await(upsAtLeastOne(f), "임시 파일이 생김");
+				assertThat(BoardMediaApiTest.slot(f).availablePermits()).isOne();
+				BoardMediaApiTest.created(BoardMediaApiTest.photo(m.http(), "at-slot", "image/png", png(4, 4)));
+				assertThat(ups(f)).as("첨부는 아직 받는 중").isPositive();
+			}
+			finally {
+				stop.set(true);
+			}
+			assertThat(pending.get(20, TimeUnit.SECONDS).statusCode()).isEqualTo(201);
+		}
+		finally {
+			f.sql("DELETE FROM media WHERE uploader_id = ?", m.id());
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+}

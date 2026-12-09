@@ -28,6 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
  * 사진 올리기 한 행(1-C3 스펙 2.1): 메서드가 POST 이고 원본 getRequestURI() 가 정확히 MEDIA_PATH 일 때만 상한이 MEDIA_MAX(10 MiB)다.
  * 변형(끝 /, ;x, //, 대소문자, 퍼센트 인코딩)은 정확히 같지 않으니 1 MiB 다(fail-closed). 두 상한이 같은 두 갈래를 지난다.
  * 게시판 사진 올리기(Phase 2 스펙 6.5, P-214)도 같다 — 원본 getRequestURI() 가 BOARD_MEDIA 에 전체 일치할 때만 10 MiB 다.
+ * 첨부 올리기(2-E2 스펙 6.5)는 BOARD_ATTACHMENTS 에 전체 일치할 때만 20 MiB 다. 대문자 UUID 는 1 MiB 다(fail-closed — 프런트는 서버가 준 소문자 id 를 쓴다).
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -37,10 +38,16 @@ public class RequestSizeLimit extends OncePerRequestFilter {
 
 	public static final long MEDIA_MAX = 10_485_760;
 
+	/** 첨부 한 파일(본문이 파일 그대로라 여유를 두지 않는다). */
+	public static final long ATTACHMENT_MAX = 20_971_520;
+
 	static final String MEDIA_PATH = "/api/admin/pages/media";
 
 	/** 슬러그는 boards.slug CHECK 꼴(64자). 대소문자를 가리고 전체 일치(matches)로만 본다. */
 	static final Pattern BOARD_MEDIA = Pattern.compile("/api/boards/[a-z0-9][a-z0-9-]{0,63}/media");
+
+	static final Pattern BOARD_ATTACHMENTS = Pattern.compile(
+			"/api/boards/[a-z0-9][a-z0-9-]{0,63}/posts/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/attachments");
 
 	/** 세는 스트림이 상한을 넘었다. */
 	public static class TooLarge extends IOException {
@@ -93,7 +100,13 @@ public class RequestSizeLimit extends OncePerRequestFilter {
 
 	static long limit(HttpServletRequest r) {
 		String uri = r.getRequestURI();
-		return "POST".equals(r.getMethod()) && (MEDIA_PATH.equals(uri) || BOARD_MEDIA.matcher(uri).matches()) ? MEDIA_MAX : MAX;
+		if (!"POST".equals(r.getMethod())) {
+			return MAX;
+		}
+		if (BOARD_ATTACHMENTS.matcher(uri).matches()) {
+			return ATTACHMENT_MAX;
+		}
+		return MEDIA_PATH.equals(uri) || BOARD_MEDIA.matcher(uri).matches() ? MEDIA_MAX : MAX;
 	}
 
 	private static boolean tooLarge(Throwable e) {

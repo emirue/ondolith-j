@@ -365,7 +365,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["upload"];
+        post: operations["upload_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -820,6 +820,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/boards/{slug}/posts/{id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/boards/{slug}/posts/{id}/comments": {
         parameters: {
             query?: never;
@@ -1051,6 +1067,13 @@ export interface components {
         ActivateInput: {
             key?: string;
         };
+        AttachmentItem: {
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+            /** Format: int64 */
+            size?: number;
+        };
         BoardCan: {
             comment?: boolean;
             write?: boolean;
@@ -1060,6 +1083,7 @@ export interface components {
             id?: string;
         };
         BoardDetail: {
+            allow_attachments?: boolean;
             allow_comments?: boolean;
             allow_secret?: boolean;
             /** Format: int64 */
@@ -1076,6 +1100,7 @@ export interface components {
             slug?: string;
         };
         BoardInput: {
+            allow_attachments?: boolean;
             allow_comments?: boolean;
             allow_secret?: boolean;
             list_style?: string;
@@ -1152,6 +1177,7 @@ export interface components {
             password?: string;
         };
         CreateBoard: {
+            allow_attachments?: boolean;
             allow_comments?: boolean;
             allow_secret?: boolean;
             list_style?: string;
@@ -1495,6 +1521,7 @@ export interface components {
             type?: string;
         };
         PublicBoard: {
+            allow_attachments?: boolean;
             allow_comments?: boolean;
             allow_secret?: boolean;
             can?: components["schemas"]["BoardCan"];
@@ -3488,7 +3515,7 @@ export interface operations {
             };
         };
     };
-    upload: {
+    upload_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -5705,6 +5732,118 @@ export interface operations {
             };
             /** @description 입력 오류. errors.title·errors.body_html·errors.secret(비밀글을 받지 않는 게시판에서 비밀이 아닌 글을 비밀로)·errors.custom_fields·errors['custom_fields.<키>'](보내지 않은 키는 그대로) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    upload: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 퍼센트 인코딩 UTF-8 원본 이름 */
+                "X-File-Name"?: string;
+            };
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description 파일 바이트 그대로. Content-Type 은 선언 MIME, 원본 이름은 X-File-Name */
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description 첨부함. 확장자·선언 MIME·내용 판별이 모두 대조표에 맞았다 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["AttachmentItem"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 이메일 인증 전 계정(인증 필수 켬)·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 남의 글·없는 글·숨긴 글·쓸 수 없는 게시판·다른 게시판의 슬러그·UUID 가 아닌 경로(모두 같은 몸, 본문 읽기보다 앞). 올리는 사이 글이 옮겨지거나 지워져도 같다 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 파일을 받는 데 시간이 너무 걸림(본문 읽기 시한) */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 첨부를 받지 않는 게시판(관문 뒤)·글마다 10개를 넘음 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 본문이 20 MiB 를 넘음 */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description errors.name(이름 규칙) 또는 detail 만(허용되지 않는 형식·빈 파일 — 어느 검사인지 말하지 않는다) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 계정의 시간당 올리기 한도(사진과 합산, 형식 검사보다 앞이라 거절된 시도도 센다). Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 서버 저장 공간이 모자람 */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -42,7 +42,7 @@ class BoardController {
 	// can_write·can_comment: 비회원 쓰기는 범위 밖이라 로그인일 때만이다 — 익명에게 post.write·comment.write 를 줘도 거짓(S-25).
 	// can_comment 는 allow_comments 도 본다(스펙 5.4 — 끄면 작성만 막는다)
 	private static final String BOARD = BoardAccess.ACTOR
-			+ " SELECT b.slug, b.name, b.skin, b.per_page, b.allow_secret, b.allow_comments, b.list_style, (a.uid IS NOT NULL AND "
+			+ " SELECT b.slug, b.name, b.skin, b.per_page, b.allow_secret, b.allow_comments, b.list_style, b.allow_attachments, (a.uid IS NOT NULL AND "
 			+ BoardAccess.canOn(Permission.POST_WRITE, "b.id") + ") AS can_write, (a.uid IS NOT NULL AND "
 			+ BoardAccess.canOn(Permission.COMMENT_WRITE, "b.id") + " AND b.allow_comments) AS can_comment, " + FIELDS
 			+ " FROM boards b CROSS JOIN actor a WHERE b.slug = ? AND " + BoardAccess.canOn(Permission.POST_READ, "b.id");
@@ -56,7 +56,7 @@ class BoardController {
 	}
 
 	record PublicBoard(String slug, String name, String skin, int perPage, boolean allowSecret, boolean allowComments,
-			String listStyle, List<PublicField> fields, BoardCan can) {
+			String listStyle, boolean allowAttachments, List<PublicField> fields, BoardCan can) {
 	}
 
 	private final JdbcClient jdbc;
@@ -87,7 +87,7 @@ class BoardController {
 		return jdbc.sql(BOARD).params(BoardAccess.binds(actor, slug))
 			.query((rs, n) -> new PublicBoard(rs.getString("slug"), rs.getString("name"),
 					PageTemplates.orDefault(rs.getString("skin")), rs.getInt("per_page"), rs.getBoolean("allow_secret"),
-					rs.getBoolean("allow_comments"), rs.getString("list_style"),
+					rs.getBoolean("allow_comments"), rs.getString("list_style"), rs.getBoolean("allow_attachments"),
 					List.of(json.readValue(rs.getString("fields"), PublicField[].class)),
 					new BoardCan(rs.getBoolean("can_write"), rs.getBoolean("can_comment"))))
 			.optional()

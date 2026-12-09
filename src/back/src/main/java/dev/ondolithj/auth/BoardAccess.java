@@ -53,7 +53,7 @@ public final class BoardAccess {
 	 * 같은 bd·postVisible 을 쓴다(2-D 계획 해석 4).
 	 */
 	public static String readable(String boardWhere) {
-		return ", bd AS MATERIALIZED (SELECT b.id, b.per_page, b.allow_secret, b.allow_comments, "
+		return ", bd AS MATERIALIZED (SELECT b.id, b.per_page, b.allow_secret, b.allow_comments, b.allow_attachments, "
 				+ canOn(Permission.POST_READ_SECRET, "b.id") + " AS read_secret FROM boards b CROSS JOIN actor a WHERE " + boardWhere
 				+ " AND " + canOn(Permission.POST_READ, "b.id") + ")";
 	}
