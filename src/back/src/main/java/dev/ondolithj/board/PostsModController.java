@@ -14,6 +14,7 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.HashMap;
@@ -21,6 +22,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -41,6 +43,11 @@ import org.springframework.web.bind.annotation.RestController;
  * 커밋 뒤. 재인증 대상이 아니다(스펙 1.9). 제목·본문은 어떤 로그에도 남기지 않는다.
  * <p>
  * 조정 동작은 가리킨 칸만 바꾼다 — updated_at·비밀·고정·상태는 동작의 칸이 아니면 그대로이고, 이미 그 상태인 글도 204 + 기록이다(해석 9).
+ * <p>
+ * 이동(move)은 원래·대상 양쪽 범위가 있어야 한다(스코프 빠져나가기 방지, R2-13). 원래 쪽은 글의 ⓐ, 대상 게시판은 canOn(post.moderate)이다 — 읽을 수
+ * 있지만 조정할 수 없으면 403, 읽지도 못하면 없는 게시판과 같은 404 이고 둘 다 글마다 post.denied(move target_scope)를 남긴다(S-32). 판정 순서는 글
+ * 404 → 대상 404 → 글 403 → 대상 403 이고, 범위 밖 사실은 이긴 거절과 무관하게 모두 기록한다. 비밀·커스텀 필드 값·댓글·첨부는 그대로 따라간다(S-12·
+ * S-14·S-26). 잠금 차례는 글 행(id 순) → 대상 게시판(UPDATE 의 FK 검사 FOR KEY SHARE)이라 글을 먼저 잠그는 게시판 삭제와 고리가 없다.
  * <p>
  * ponytail: delete 의 CASCADE 는 댓글을 id 순이 아닌 순서로 잠근다 — 같은 댓글을 A-308 이 쥐고 있거나 답글 INSERT 의 FK 검사와 엇갈리면 40P01·500
  * 이다(R2-27 과 같은 부류, 일괄 100개가 창을 넓힌다). 재시도는 없다. 잦아지면 삭제 앞에 그 글들의 댓글을 id 순으로 잠근다.
@@ -75,9 +82,15 @@ class PostsModController {
 			+ BoardAccess.postVisibleOn("p", "p.board_id") + " AS visible FROM posts p CROSS JOIN actor a "
 			+ "WHERE p.id = ANY(?::uuid[]) ORDER BY p.id FOR UPDATE OF p";
 
+	// 이동 대상 게시판: 조정(ⓐ)과 읽기(「보인다」)를 칸으로 읽는다. 잠그지 않는다 — 게시판 행은 UPDATE 의 FK 검사만 잡는다(글 행 다음).
+	// 바인드는 binds(actor, target)
+	private static final String TARGET = BoardAccess.ACTOR + " SELECT "
+			+ BoardAccess.canOn(Permission.POST_MODERATE, "b.id") + " AS moderatable, " + BoardAccess.canOn(Permission.POST_READ, "b.id")
+			+ " AS visible FROM boards b CROSS JOIN actor a WHERE b.id = ?";
+
 	/** 동작 허용 목록(대소문자 정확히). 원문의 「수정」(edit)은 없다(S-13). */
 	private static final Map<String, Action> ACTIONS = Map.of("hide", Action.POST_HIDE, "show", Action.POST_SHOW, "pin",
-			Action.POST_PIN, "unpin", Action.POST_UNPIN, "delete", Action.POST_DELETE);
+			Action.POST_PIN, "unpin", Action.POST_UNPIN, "delete", Action.POST_DELETE, "move", Action.POST_MOVE);
 
 	// 적용 문장 — 잠근 행이라 술어를 다시 보지 않는다(A-308 과 같다). 바인드는 ids 하나
 	private static final Map<String, String> APPLY = Map.of("hide", "UPDATE posts SET status = 'hidden' WHERE id = ANY(?::uuid[])",
@@ -101,8 +114,14 @@ class PostsModController {
 	private record Target(UUID id, UUID boardId, boolean moderatable, boolean visible) {
 	}
 
-	/** 트랜잭션의 결과: 거절(null 이면 통과), 대상, 지운 글의 첨부 경로. */
-	private record Done(HttpStatus refusal, List<Target> targets, List<String> stored) {
+	/** 이동 대상 게시판의 판정 칸. */
+	private record Dest(boolean moderatable, boolean visible) {
+	}
+
+	/**
+	 * 트랜잭션의 결과: 거절(null 이면 통과)과 그 몸, 대상, 대상 게시판이 있고 범위 밖인가(move target_scope 를 남긴다), 지운 글의 첨부 경로.
+	 */
+	private record Done(HttpStatus refusal, String detail, List<Target> targets, boolean destOut, List<String> stored) {
 	}
 
 	private final JdbcClient jdbc;
@@ -156,12 +175,12 @@ class PostsModController {
 	@RequiresPermission(Permission.ADMIN_ACCESS)
 	@BoardScope({ Permission.POST_MODERATE, Permission.POST_READ_SECRET, Permission.POST_READ })
 	@PostMapping("/api/admin/posts/action")
-	@ApiResponse(responseCode = "204", description = "바꿈. hide·show 는 상태, pin·unpin 은 고정만 바꾸고 updated_at 은 그대로다. delete 는 댓글·첨부와 함께 지우고 첨부 파일 실물은 커밋 뒤 지운다. 하나라도 걸리면 아무것도 바꾸지 않는다", content = @Content)
+	@ApiResponse(responseCode = "204", description = "바꿈. hide·show 는 상태, pin·unpin 은 고정, move 는 게시판만 바꾸고 updated_at 은 그대로다. delete 는 댓글·첨부와 함께 지우고 첨부 파일 실물은 커밋 뒤 지운다. 하나라도 걸리면 아무것도 바꾸지 않는다", content = @Content)
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·ids 원소가 UUID 가 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "403", description = "admin.access 권한 없음·어느 게시판에서도 post.moderate 없음·CSRF 토큰 없음·보이는 글이 범위 밖", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "404", description = "없는 글·보이지 않는 글이 하나라도 있음(403 보다 앞)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.ids(1~100개, null·중복 없음)·errors.action(hide·show·pin·unpin·delete 밖)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "admin.access 권한 없음·어느 게시판에서도 post.moderate 없음·CSRF 토큰 없음·보이는 글이 범위 밖·이동 대상 게시판을 읽을 수 있지만 조정할 수 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "없는 글·보이지 않는 글이 하나라도 있음, 이동 대상 게시판이 없거나 읽지도 조정하지도 못함·그사이 지워짐(403 보다 앞)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.ids(1~100개, null·중복 없음)·errors.action(hide·show·pin·unpin·delete·move 밖)·errors.target_board_id(move 인데 없음)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> act(@RequestBody PostAction in, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		moderator(actor);
@@ -175,41 +194,83 @@ class PostsModController {
 		if (action == null || !ACTIONS.containsKey(action)) {
 			errors.put("action", "알 수 없는 동작입니다");
 		}
+		// move 가 아닌 동작의 target_board_id 는 읽지 않는다(해석 9)
+		UUID dest = in.targetBoardId();
+		if ("move".equals(action) && dest == null) {
+			errors.put("target_board_id", "옮길 게시판을 고르세요");
+		}
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
 		}
 		UUID[] arr = ids.toArray(UUID[]::new);
-		Done done = tx.execute(s -> {
-			List<Target> targets = jdbc.sql(LOCK).params(BoardAccess.binds(actor, (Object) arr))
-				.query((rs, n) -> new Target(rs.getObject("id", UUID.class), rs.getObject("board_id", UUID.class),
-						rs.getBoolean("moderatable"), rs.getBoolean("visible")))
-				.list();
-			// 판정(스펙 1.7): 없는 id·ⓒ 가 하나라도 있으면 404, 아니면 ⓑ 가 하나라도 있으면 403. 404 가 403 보다 앞이다(S-29)
-			HttpStatus refusal = targets.size() < arr.length || targets.stream().anyMatch(t -> !t.moderatable() && !t.visible())
-					? HttpStatus.NOT_FOUND : targets.stream().anyMatch(t -> !t.moderatable()) ? HttpStatus.FORBIDDEN : null;
-			if (refusal != null) {
-				s.setRollbackOnly();
-				return new Done(refusal, targets, List.of());
+		boolean moving = action.equals("move");
+		Done done;
+		try {
+			done = tx.execute(s -> {
+				List<Target> targets = jdbc.sql(LOCK).params(BoardAccess.binds(actor, (Object) arr))
+					.query((rs, n) -> new Target(rs.getObject("id", UUID.class), rs.getObject("board_id", UUID.class),
+							rs.getBoolean("moderatable"), rs.getBoolean("visible")))
+					.list();
+				Dest to = moving ? jdbc.sql(TARGET).params(BoardAccess.binds(actor, dest))
+					.query((rs, n) -> new Dest(rs.getBoolean("moderatable"), rs.getBoolean("visible")))
+					.optional()
+					.orElse(null) : null;
+				// 판정(스펙 1.7, S-29·S-32): 글 404(없는 id·ⓒ) → 대상 404(없음·ⓒ) → 글 403(ⓑ) → 대상 403(ⓑ)
+				boolean destOut = to != null && !to.moderatable();
+				Done judged;
+				if (targets.size() < arr.length || targets.stream().anyMatch(t -> !t.moderatable() && !t.visible())) {
+					judged = new Done(HttpStatus.NOT_FOUND, PostsController.NOT_FOUND, targets, destOut, List.of());
+				}
+				else if (moving && (to == null || !to.moderatable() && !to.visible())) {
+					judged = new Done(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND, targets, destOut, List.of());
+				}
+				else if (targets.stream().anyMatch(t -> !t.moderatable()) || destOut) {
+					judged = new Done(HttpStatus.FORBIDDEN, DENIED, targets, destOut, List.of());
+				}
+				else {
+					judged = null;
+				}
+				if (judged != null) {
+					s.setRollbackOnly();
+					return judged;
+				}
+				if (action.equals("delete")) {
+					// 잠근 뒤에 모으므로 진행 중이던 올리기의 첨부도 본다. 댓글·첨부 행은 CASCADE
+					List<String> stored = jdbc.sql("SELECT stored_path FROM attachments WHERE post_id = ANY(?::uuid[])").param(arr)
+						.query(String.class).list();
+					jdbc.sql("DELETE FROM posts WHERE id = ANY(?::uuid[])").param(arr).update();
+					return new Done(null, null, targets, false, stored);
+				}
+				if (moving) {
+					jdbc.sql("UPDATE posts SET board_id = ? WHERE id = ANY(?::uuid[])").params(dest, arr).update();
+				}
+				else {
+					jdbc.sql(APPLY.get(action)).param(arr).update();
+				}
+				return new Done(null, null, targets, false, List.of());
+			});
+		}
+		catch (DataIntegrityViolationException e) {
+			// 판정 뒤 대상 게시판이 지워졌다(FK 검사 23503, 해석 10) — 롤백됐고 없는 게시판의 404. 다른 무결성 오류는 500 그대로
+			if (moving && e.getMostSpecificCause() instanceof SQLException x && "23503".equals(x.getSQLState())) {
+				throw new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND);
 			}
-			if (action.equals("delete")) {
-				// 잠근 뒤에 모으므로 진행 중이던 올리기의 첨부도 본다. 댓글·첨부 행은 CASCADE
-				List<String> stored = jdbc.sql("SELECT stored_path FROM attachments WHERE post_id = ANY(?::uuid[])").param(arr)
-					.query(String.class).list();
-				jdbc.sql("DELETE FROM posts WHERE id = ANY(?::uuid[])").param(arr).update();
-				return new Done(null, targets, stored);
-			}
-			jdbc.sql(APPLY.get(action)).param(arr).update();
-			return new Done(null, targets, List.of());
-		});
+			throw e;
+		}
 		if (done.refusal() != null) {
-			// 커밋 밖에서 범위 밖 대상(ⓑ·ⓒ)마다 한 행. 없는 id 는 행이 없다
+			// 커밋 밖에서 범위 밖 사실마다 한 행: 글(ⓑ·ⓒ)마다 「<동작> scope」, 대상 게시판이 있고 범위 밖이면 있는 글마다 「move target_scope」.
+			// 없는 글·없는 게시판은 행이 없다
 			done.targets().stream().filter(t -> !t.moderatable()).forEach(t -> operationLog.record(actor, Action.POST_DENIED,
 					t.id().toString(), action + " scope", ClientIp.of(request)));
-			throw new Refused(done.refusal(), done.refusal() == HttpStatus.FORBIDDEN ? DENIED : PostsController.NOT_FOUND);
+			if (done.destOut()) {
+				done.targets().forEach(t -> operationLog.record(actor, Action.POST_DENIED, t.id().toString(), "move target_scope",
+						ClientIp.of(request)));
+			}
+			throw new Refused(done.refusal(), done.detail());
 		}
 		// 기록이 파일 삭제보다 앞이다(A-309 와 같다). 디스크 실패는 WARN 한 줄이고 DB 를 되돌리지 않는다(S-18)
-		done.targets().forEach(t -> operationLog.record(actor, ACTIONS.get(action), t.id().toString(), "board=" + t.boardId(),
-				ClientIp.of(request)));
+		done.targets().forEach(t -> operationLog.record(actor, ACTIONS.get(action), t.id().toString(),
+				moving ? "from=" + t.boardId() + " to=" + dest : "board=" + t.boardId(), ClientIp.of(request)));
 		files.remove(done.stored());
 		return ResponseEntity.noContent().build();
 	}

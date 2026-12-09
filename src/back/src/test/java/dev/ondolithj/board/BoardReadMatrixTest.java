@@ -585,6 +585,25 @@ class BoardReadMatrixTest {
 		assertThat(wrong).isEmpty();
 	}
 
+	/** 해석 14: 이동 대상 판정의 손으로 쓴 표(관리 경로의 C·E·P·A). 칸 차례는 PUBLIC·MEMBERS·PRIVATE·NONE·MISSING·Z. */
+	@Test
+	void 판정_함수가_손으로_쓴_이동_대상_표와_같다() {
+		Map<Who, List<String>> table = Map.of(Who.C, List.of("403", "403", "통과", "404", "404", "404"), Who.E,
+				List.of("통과", "통과", "통과", "통과", "404", "통과"), Who.P, List.of("통과", "통과", "통과", "통과", "404", "통과"),
+				Who.A, List.of("통과", "통과", "통과", "통과", "404", "통과"));
+		List<String> wrong = new ArrayList<>();
+		table.forEach((w, row) -> {
+			for (Board b : Board.values()) {
+				if (Expect.moveTarget(w, b) != act(row.get(b.ordinal()))) {
+					wrong.add(w + " " + b);
+				}
+			}
+		});
+		assertThat(List.of(Board.values())).containsExactly(Board.PUBLIC, Board.MEMBERS, Board.PRIVATE, Board.NONE, Board.MISSING,
+				Board.Z);
+		assertThat(wrong).isEmpty();
+	}
+
 	/** P2A-10: 판정 함수의 출처가 구현과 같으면 같은 실수를 함께 한다. 같은 패키지라 import 없이 닿는 Preset 도 글자로 본다. */
 	@Test
 	void 판정_함수_소스는_구현의_권한_출처를_읽지_않는다() throws Exception {
@@ -1374,7 +1393,7 @@ class BoardReadMatrixTest {
 	}
 
 	/** A-307 동작의 몫(해석 14): 다섯 동작에 Task 4 가 move(대상 PRIVATE — C·E·P·A 모두 조정하는 게시판이라 판정이 글에서만 갈린다)를 더한다. */
-	static final List<String> POST_ACTIONS = List.of("hide", "show", "pin", "unpin", "delete");
+	static final List<String> POST_ACTIONS = List.of("hide", "show", "pin", "unpin", "delete", "move");
 
 	/**
 	 * P2F-1 A-307 동작 열(「거절 칸만」): C·E·P·A × 고정 글 칸 가운데 판정이 통과가 아닌 칸마다 동작을 보낸다. 403·404 가 판정 함수와 같고(404
@@ -1421,6 +1440,63 @@ class BoardReadMatrixTest {
 		assertThat(wrong).isEmpty();
 	}
 
+	/**
+	 * P2F-1 A-307 이동 대상 열(해석 14): 글은 POSTS[PRIVATE][PUBLISHED](C·E·P·A 모두 ⓐ)이고, 판정이 통과가 아닌 대상 게시판만 보낸다. 403·404 가
+	 * 판정 함수와 같고(404 몸은 없는 게시판 id 와 같다), 글 행이 그대로이며, post.denied(move target_scope)가 대상 게시판이 있으면 1, 없는
+	 * 게시판이면 0 늘어난다.
+	 */
+	@Test
+	void A307_이동_대상의_거절_칸은_판정_함수와_같고_글이_그대로다() throws Exception {
+		UUID id = POSTS.get(Board.PRIVATE).get(Post.PUBLISHED);
+		List<String> wrong = new ArrayList<>();
+		for (Who w : List.of(Who.C, Who.E, Who.P, Who.A)) {
+			TestHttp h = session(w);
+			ObjectNode missing = notFound(h.post("/api/admin/posts/action", postAction("move", id, UUID.randomUUID())));
+			for (Board b : Board.values()) {
+				Act act = Expect.moveTarget(w, b);
+				if (act == Act.PASS) {
+					continue;
+				}
+				String before = postRow(id);
+				long logged = denied(w, "post.denied");
+				UUID target = b == Board.MISSING ? UUID.randomUUID() : BOARD_ID.get(b);
+				HttpResponse<String> r = h.post("/api/admin/posts/action", postAction("move", id, target));
+				int want = act == Act.FORBIDDEN ? 403 : 404;
+				if (r.statusCode() != want) {
+					wrong.add(w + " " + b + " " + r.statusCode());
+				}
+				else if (want == 404) {
+					assertThat(notFound(r)).as("%s %s", w, b).isEqualTo(missing);
+				}
+				else if (!json.readTree(r.body()).get("detail").asString().equals("권한이 없습니다")) {
+					wrong.add(w + " " + b + " " + r.body());
+				}
+				if (!postRow(id).equals(before)) {
+					wrong.add(w + " " + b + " 행이 바뀜");
+				}
+				if (denied(w, "post.denied") - logged != (b == Board.MISSING ? 0 : 1)) {
+					wrong.add(w + " " + b + " denied " + (denied(w, "post.denied") - logged));
+				}
+			}
+		}
+		assertThat(wrong).isEmpty();
+	}
+
+	/** P2F-5(1.6 「다른 슬러그」 열의 A-307 move 칸): E 가 API 로 옮긴 글도 SQL 로 옮긴 글과 같은 단언을 지난다. finally 에서 API 로 되돌린다. */
+	@Test
+	void A307_로_옮긴_글의_옛_슬러그는_모든_칸_404이고_새_슬러그는_판정_함수와_같다() throws Exception {
+		UUID id = POSTS.get(Board.PUBLIC).get(Post.PUBLISHED);
+		TestHttp e = session(Who.E);
+		assertThat(e.post("/api/admin/posts/action", postAction("move", id, BOARD_ID.get(Board.MEMBERS))).statusCode()).isEqualTo(204);
+		try {
+			assertMoved(id);
+		}
+		finally {
+			assertThat(e.post("/api/admin/posts/action", postAction("move", id, BOARD_ID.get(Board.PUBLIC))).statusCode())
+				.isEqualTo(204);
+		}
+	}
+
 	static String attachmentRow(UUID id) throws SQLException {
 		try (Connection c = f.db();
 				PreparedStatement s = c.prepareStatement(
@@ -1436,41 +1512,46 @@ class BoardReadMatrixTest {
 	@Test
 	void 옮긴_글의_옛_슬러그는_모든_칸_404이고_새_슬러그는_판정_함수와_같다() throws Exception {
 		UUID id = POSTS.get(Board.PUBLIC).get(Post.PUBLISHED);
-		ObjectNode missing = noPost(f.http().get(postPath(SLUG.get(Board.PUBLIC), UUID.randomUUID())));
 		f.sql("UPDATE posts SET board_id = ? WHERE id = ?", BOARD_ID.get(Board.MEMBERS), id);
 		try {
-			List<String> wrong = new ArrayList<>();
-			for (Who w : Who.values()) {
-				TestHttp h = w == Who.I ? null : session(w);
-				HttpResponse<String> old = as(w, h, postPath(SLUG.get(Board.PUBLIC), id));
-				if (old.statusCode() != 404) {
-					wrong.add(w + " 옛 슬러그 " + old.statusCode());
-				}
-				else {
-					assertThat(noPost(old)).as("%s", w).isEqualTo(missing);
-				}
-				HttpResponse<String> now = as(w, h, postPath(SLUG.get(Board.MEMBERS), id));
-				if ((now.statusCode() == 200) != Expect.publicPost(w, Board.MEMBERS, Post.PUBLISHED)) {
-					wrong.add(w + " 새 슬러그 " + now.statusCode());
-				}
-				// 2-D: 댓글 목록도 같은 주소 묶음이다
-				HttpResponse<String> oldComments = as(w, h, postPath(SLUG.get(Board.PUBLIC), id) + "/comments");
-				if (oldComments.statusCode() != 404) {
-					wrong.add(w + " 댓글 목록 옛 슬러그 " + oldComments.statusCode());
-				}
-				else {
-					assertThat(noPost(oldComments)).as("%s", w).isEqualTo(missing);
-				}
-				HttpResponse<String> nowComments = as(w, h, postPath(SLUG.get(Board.MEMBERS), id) + "/comments");
-				if ((nowComments.statusCode() == 200) != Expect.publicPost(w, Board.MEMBERS, Post.PUBLISHED)) {
-					wrong.add(w + " 댓글 목록 새 슬러그 " + nowComments.statusCode());
-				}
-			}
-			assertThat(wrong).isEmpty();
+			assertMoved(id);
 		}
 		finally {
 			f.sql("UPDATE posts SET board_id = ? WHERE id = ?", BOARD_ID.get(Board.PUBLIC), id);
 		}
+	}
+
+	/** 공개 게시판 발행 글 id 가 회원전용 게시판으로 옮겨진 뒤: 옛 슬러그의 단건·댓글 목록은 모든 칸 404, 새 슬러그는 판정 함수와 같다. */
+	static void assertMoved(UUID id) throws Exception {
+		ObjectNode missing = noPost(f.http().get(postPath(SLUG.get(Board.PUBLIC), UUID.randomUUID())));
+		List<String> wrong = new ArrayList<>();
+		for (Who w : Who.values()) {
+			TestHttp h = w == Who.I ? null : session(w);
+			HttpResponse<String> old = as(w, h, postPath(SLUG.get(Board.PUBLIC), id));
+			if (old.statusCode() != 404) {
+				wrong.add(w + " 옛 슬러그 " + old.statusCode());
+			}
+			else {
+				assertThat(noPost(old)).as("%s", w).isEqualTo(missing);
+			}
+			HttpResponse<String> now = as(w, h, postPath(SLUG.get(Board.MEMBERS), id));
+			if ((now.statusCode() == 200) != Expect.publicPost(w, Board.MEMBERS, Post.PUBLISHED)) {
+				wrong.add(w + " 새 슬러그 " + now.statusCode());
+			}
+			// 2-D: 댓글 목록도 같은 주소 묶음이다
+			HttpResponse<String> oldComments = as(w, h, postPath(SLUG.get(Board.PUBLIC), id) + "/comments");
+			if (oldComments.statusCode() != 404) {
+				wrong.add(w + " 댓글 목록 옛 슬러그 " + oldComments.statusCode());
+			}
+			else {
+				assertThat(noPost(oldComments)).as("%s", w).isEqualTo(missing);
+			}
+			HttpResponse<String> nowComments = as(w, h, postPath(SLUG.get(Board.MEMBERS), id) + "/comments");
+			if ((nowComments.statusCode() == 200) != Expect.publicPost(w, Board.MEMBERS, Post.PUBLISHED)) {
+				wrong.add(w + " 댓글 목록 새 슬러그 " + nowComments.statusCode());
+			}
+		}
+		assertThat(wrong).isEmpty();
 	}
 
 	/**

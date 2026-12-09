@@ -4323,7 +4323,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 바꿈. hide·show 는 상태, pin·unpin 은 고정만 바꾸고 updated_at 은 그대로다. delete 는 댓글·첨부와 함께 지우고 첨부 파일 실물은 커밋 뒤 지운다. 하나라도 걸리면 아무것도 바꾸지 않는다 */
+            /** @description 바꿈. hide·show 는 상태, pin·unpin 은 고정, move 는 게시판만 바꾸고 updated_at 은 그대로다. delete 는 댓글·첨부와 함께 지우고 첨부 파일 실물은 커밋 뒤 지운다. 하나라도 걸리면 아무것도 바꾸지 않는다 */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -4348,7 +4348,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description admin.access 권한 없음·어느 게시판에서도 post.moderate 없음·CSRF 토큰 없음·보이는 글이 범위 밖 */
+            /** @description admin.access 권한 없음·어느 게시판에서도 post.moderate 없음·CSRF 토큰 없음·보이는 글이 범위 밖·이동 대상 게시판을 읽을 수 있지만 조정할 수 없음 */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4357,7 +4357,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 없는 글·보이지 않는 글이 하나라도 있음(403 보다 앞) */
+            /** @description 없는 글·보이지 않는 글이 하나라도 있음, 이동 대상 게시판이 없거나 읽지도 조정하지도 못함·그사이 지워짐(403 보다 앞) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4366,7 +4366,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.ids(1~100개, null·중복 없음)·errors.action(hide·show·pin·unpin·delete 밖) */
+            /** @description 입력 오류. errors.ids(1~100개, null·중복 없음)·errors.action(hide·show·pin·unpin·delete·move 밖)·errors.target_board_id(move 인데 없음) */
             422: {
                 headers: {
                     [name: string]: unknown;

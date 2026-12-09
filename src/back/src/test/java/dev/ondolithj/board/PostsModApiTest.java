@@ -54,6 +54,8 @@ class PostsModApiTest {
 
 	static final String ACTION = "알 수 없는 동작입니다";
 
+	static final String NO_BOARD = "게시판을 찾을 수 없습니다";
+
 	static AuthFixture f;
 
 	@BeforeAll
@@ -142,6 +144,22 @@ class PostsModApiTest {
 
 	static HttpResponse<String> act(TestHttp http, String action, UUID... ids) throws Exception {
 		return http.post("/api/admin/posts/action", body(action, ids));
+	}
+
+	static String move(UUID target, UUID... ids) {
+		Map<String, Object> m = new HashMap<>(Map.of("ids", Arrays.stream(ids).map(UUID::toString).toList(), "action", "move"));
+		if (target != null) {
+			m.put("target_board_id", target.toString());
+		}
+		return json.writeValueAsString(m);
+	}
+
+	static HttpResponse<String> moveTo(TestHttp http, UUID target, UUID... ids) throws Exception {
+		return http.post("/api/admin/posts/action", move(target, ids));
+	}
+
+	static Object boardOf(UUID post) throws SQLException {
+		return one("SELECT board_id FROM posts WHERE id = ?", post);
 	}
 
 	static HttpResponse<String> list(TestHttp http, String query) throws Exception {
@@ -659,6 +677,265 @@ class PostsModApiTest {
 		}
 		finally {
 			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	// ---- 이동(스펙 7.3 move, S-32, Review Focus 4·5) ----
+
+	/** Review Focus 4: 원래·대상 양쪽 범위가 있어야 한다. 판정 순서는 글 404 → 대상 404 → 글 403 → 대상 403 이고 어느 갈래든 아무것도 바뀌지 않는다. */
+	@Test
+	void P2F_5_이동_대상이_읽을_수_있지만_조정할_수_없으면_403_읽지도_못하면_없는_게시판과_같은_404_이며_post_denied_가_남는다()
+			throws Exception {
+		UUID pub = board("pm-mv-pub", PUBLIC);
+		UUID priv = board("pm-mv-priv", PRIVATE);
+		UUID none = board("pm-mv-none", List.of());
+		try {
+			Login c = login("pm_c");
+			UUID w = writer();
+			UUID mine = post(priv, w, "옮길 글", "published", false);
+			UUID outside = post(pub, w, "옮길 글", "published", false);
+			refused(moveTo(c.http(), pub, mine), 403, DENIED);
+			assertThat(logs(c.id())).containsExactly("post.denied " + mine + " move target_scope");
+			ObjectNode missing = refused(moveTo(c.http(), UUID.randomUUID(), mine), 404, NO_BOARD);
+			assertThat(logs(c.id())).hasSize(1);
+			assertThat(refused(moveTo(c.http(), none, mine), 404, NO_BOARD)).isEqualTo(missing);
+			assertThat(logs(c.id())).hasSize(2);
+			// 섞기: 글 ⓑ + 대상 ⓒ 는 대상 404 가 글 403 보다 앞이다. 범위 밖 사실마다 행이 남는다
+			assertThat(refused(moveTo(c.http(), none, outside), 404, NO_BOARD)).isEqualTo(missing);
+			// 글 ⓐ + 대상 ⓑ 는 403
+			refused(moveTo(c.http(), pub, mine), 403, DENIED);
+			assertThat(logs(c.id())).containsExactlyInAnyOrder("post.denied " + mine + " move target_scope",
+					"post.denied " + mine + " move target_scope", "post.denied " + outside + " move scope",
+					"post.denied " + outside + " move target_scope", "post.denied " + mine + " move target_scope");
+			assertThat(boardOf(mine)).isEqualTo(priv);
+			assertThat(boardOf(outside)).isEqualTo(pub);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?, ?)", pub, priv, none);
+		}
+	}
+
+	@Test
+	void P2F_5_양쪽_범위가_있으면_옮겨지고_post_move_요약이_from_to_이다() throws Exception {
+		UUID from = board("pm-mv-from", PRIVATE);
+		UUID to = board("pm-mv-to", PRIVATE);
+		try {
+			Login c = login("pm_c");
+			UUID p = post(from, writer(), "옮길 글", "published", false);
+			noContent(moveTo(c.http(), to, p));
+			assertThat(boardOf(p)).isEqualTo(to);
+			assertThat(logs(c.id())).containsExactly("post.move " + p + " from=" + from + " to=" + to);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", from, to);
+		}
+	}
+
+	@Test
+	void P2F_5_옮긴_글은_옛_슬러그의_단건_댓글_목록_댓글_작성_첨부_올리기가_404이고_새_슬러그로는_200() throws Exception {
+		UUID pub = board("pm-mv-old", PUBLIC);
+		UUID members = board("pm-mv-new", PostsApiTest.MEMBERS);
+		try {
+			f.sql("UPDATE boards SET allow_attachments = true WHERE id IN (?, ?)", pub, members);
+			Login e = login("editor");
+			Login w = login();
+			UUID p = post(pub, w.id(), "옮길 글", "published", false);
+			noContent(moveTo(e.http(), members, p));
+			String old = "/api/boards/pm-mv-old/posts/" + p;
+			assertThat(w.http().get(old).statusCode()).isEqualTo(404);
+			assertThat(w.http().get(old + "/comments").statusCode()).isEqualTo(404);
+			assertThat(w.http().post(old + "/comments", "{\"body\": \"댓글\"}").statusCode()).isEqualTo(404);
+			String[] text = { "Content-Type: text/plain", "X-File-Name: a.txt", "Content-Length: 1" };
+			assertThat(w.http().headersOnly("POST", old + "/attachments",
+					dev.ondolithj.admin.MediaApiTest.with(dev.ondolithj.admin.MediaApiTest.auth(w.http(), true), text)))
+				.isEqualTo(404);
+			ok(w.http().get("/api/boards/pm-mv-new/posts/" + p));
+			ok(w.http().get("/api/boards/pm-mv-new/posts/" + p + "/comments"));
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", pub, members);
+		}
+	}
+
+	@Test
+	void move_에_target_board_id_가_없으면_422_이고_다른_동작의_target_board_id_는_읽지_않는다() throws Exception {
+		UUID pub = board("pm-mv-env", PUBLIC);
+		try {
+			Login e = login("editor");
+			UUID p = post(pub, writer(), "옮길 글", "published", false);
+			fieldError(moveTo(e.http(), null, p), "target_board_id", "옮길 게시판을 고르세요");
+			assertThat(boardOf(p)).isEqualTo(pub);
+			noContent(e.http().post("/api/admin/posts/action", json.writeValueAsString(Map.of("ids", List.of(p.toString()),
+					"action", "hide", "target_board_id", UUID.randomUUID().toString()))));
+			assertThat(one("SELECT status FROM posts WHERE id = ?", p)).isEqualTo("hidden");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", pub);
+		}
+	}
+
+	/** Review Focus 5·S-26: 값은 남고 보기·목록은 대상 게시판의 정의로만 보인다. 같은 키·다른 타입이어도 보기는 jsonb 값 그대로 200 이다. */
+	@Test
+	void 옮긴_글의_커스텀_필드_값은_남고_대상_정의의_키만_보이며_타입이_달라도_보기는_200_이고_보내지_않은_수정은_204() throws Exception {
+		UUID from = board("pm-cf-from", PUBLIC);
+		UUID to = board("pm-cf-to", PUBLIC);
+		try {
+			f.sql("INSERT INTO board_fields (board_id, key, label, field_type, options) VALUES (?, 'price', '값', 'text', '[]'), "
+					+ "(?, 'color', '색', 'select', '[\"빨강\", \"파랑\"]')", from, from);
+			f.sql("INSERT INTO board_fields (board_id, key, label, field_type, show_in_list) VALUES (?, 'price', '값', 'number', true)", to);
+			Login e = login("editor");
+			Login w = login();
+			UUID p = post(from, w.id(), "필드 글", "published", false);
+			f.sql("UPDATE posts SET custom_fields = '{\"price\": \"싸다\", \"color\": \"빨강\"}'::jsonb WHERE id = ?", p);
+			Object before = one("SELECT custom_fields::text FROM posts WHERE id = ?", p);
+			noContent(moveTo(e.http(), to, p));
+			assertThat(one("SELECT custom_fields::text FROM posts WHERE id = ?", p)).isEqualTo(before);
+			JsonNode view = ok(w.http().get("/api/boards/pm-cf-to/posts/" + p));
+			assertThat(view.get("custom_fields")).isEqualTo(json.readTree("{\"price\": \"싸다\"}"));
+			ok(w.http().get("/api/boards/pm-cf-to/posts"));
+			noContent(w.http().post("/api/boards/pm-cf-to/posts/" + p, "{\"title\": \"필드 글\", \"body_html\": \"<p>고침</p>\"}"));
+			assertThat(one("SELECT custom_fields::text FROM posts WHERE id = ?", p)).isEqualTo(before);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", from, to);
+		}
+	}
+
+	/** Review Focus 5·S-12·S-14: 비밀은 풀지 않고, 댓글·첨부를 받지 않는 게시판으로 옮겨도 기존 댓글·첨부가 따라간다. */
+	@Test
+	void 비밀글을_비밀글을_받지_않는_게시판으로_옮겨도_비밀이고_댓글과_첨부가_따라간다() throws Exception {
+		UUID from = board("pm-sec-from", PUBLIC);
+		UUID to = board("pm-sec-to", PUBLIC);
+		try {
+			f.sql("UPDATE boards SET allow_secret = true, allow_attachments = true WHERE id = ?", from);
+			f.sql("UPDATE boards SET allow_secret = false, allow_comments = false, allow_attachments = false WHERE id = ?", to);
+			Login e = login("editor");
+			Login w = login();
+			UUID p = post(from, w.id(), "비밀 글", "published", true);
+			UUID c = comment(p, w.id());
+			UUID file = attachment(p);
+			noContent(moveTo(e.http(), to, p));
+			assertThat(one("SELECT is_secret FROM posts WHERE id = ?", p)).isEqualTo(true);
+			JsonNode comments = ok(w.http().get("/api/boards/pm-sec-to/posts/" + p + "/comments"));
+			assertThat(comments.get("items").get(0).get("id").asString()).isEqualTo(c.toString());
+			assertThat(w.http().get("/api/attachments/" + file).statusCode()).isEqualTo(200);
+			// 작성자가 아닌 회원에게는 여전히 보이지 않는다
+			assertThat(login().http().get("/api/boards/pm-sec-to/posts/" + p).statusCode()).isEqualTo(404);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", from, to);
+		}
+	}
+
+	/** Review Focus 5·해석 10: 판정 뒤 대상 게시판이 지워지면 UPDATE 의 FK 검사가 23503 이다 — 500 이 아니라 없는 게시판의 404 이고 롤백된다. */
+	@Test
+	void 이동_중_대상_게시판이_지워지면_404_이고_아무것도_바뀌지_않는다() throws Exception {
+		UUID from = board("pm-fk-from", PUBLIC);
+		UUID to = board("pm-fk-to", PUBLIC);
+		try {
+			Login e = login("editor");
+			UUID p = post(from, writer(), "옮길 글", "published", false);
+			CompletableFuture<HttpResponse<String>> pending;
+			try (Connection c = f.db()) {
+				c.setAutoCommit(false);
+				try (PreparedStatement s = c.prepareStatement("DELETE FROM boards WHERE id = ?")) {
+					s.setObject(1, to);
+					s.executeUpdate();
+				}
+				pending = e.http().postAsync("/api/admin/posts/action", move(to, p), Duration.ofSeconds(20));
+				f.awaitLockWaiters(1);
+				c.commit();
+			}
+			refused(pending.get(20, TimeUnit.SECONDS), 404, NO_BOARD);
+			assertThat(boardOf(p)).isEqualTo(from);
+			assertThat(logs(e.id())).isEmpty();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", from, to);
+		}
+	}
+
+	/**
+	 * 주 세션 Ruling (나): A-305 게시판 삭제가 그 게시판 글을 id 순으로 먼저 잠근 뒤 경로를 모은다. A-307 이 A 의 글을 잠그고 B 로 옮기는 중에 A 를
+	 * 지우면, 삭제는 그 글을 기다렸다가 옮겨 간 뒤의 행을 건너뛴다 — 옮긴 글의 첨부 행·파일이 남고, A 에 남은 글의 파일만 지워진다. 잠금이 없으면
+	 * 경로를 먼저 모아 옮긴 글의 파일까지 지운다(행은 B 에 남고 파일만 없다).
+	 */
+	@Test
+	void 게시판_삭제와_겹친_이동은_옮긴_글의_첨부_파일을_지우지_않는다() throws Exception {
+		UUID a = board("pm-bd-a", PUBLIC);
+		UUID b = board("pm-bd-b", PUBLIC);
+		try {
+			Login admin = login("admin");
+			UUID w = writer();
+			UUID moved = post(a, w, "옮길 글", "published", false);
+			UUID stay = post(a, w, "남을 글", "published", false);
+			UUID movedFile = attachment(moved);
+			UUID stayFile = attachment(stay);
+			CompletableFuture<HttpResponse<String>> pending;
+			try (Connection c = f.db()) {
+				c.setAutoCommit(false);
+				// A-307 이동과 같은 차례: 대상 글 행을 id 순으로 잠그고 옮긴다(커밋 전)
+				try (PreparedStatement s = c.prepareStatement("SELECT id FROM posts WHERE id = ? ORDER BY id FOR UPDATE")) {
+					s.setObject(1, moved);
+					s.executeQuery().close();
+				}
+				try (PreparedStatement s = c.prepareStatement("UPDATE posts SET board_id = ? WHERE id = ?")) {
+					s.setObject(1, b);
+					s.setObject(2, moved);
+					s.executeUpdate();
+				}
+				pending = admin.http().postAsync("/api/admin/boards/" + a + "/delete", "", Duration.ofSeconds(20));
+				f.awaitLockWaiters(1);
+				c.commit();
+			}
+			noContent(pending.get(20, TimeUnit.SECONDS));
+			assertThat(boardOf(moved)).isEqualTo(b);
+			assertThat(count("SELECT count(*) FROM attachments WHERE id = ?", movedFile)).isEqualTo(1);
+			assertThat(file(movedFile)).exists();
+			assertThat(count("SELECT count(*) FROM attachments WHERE id = ?", stayFile)).isZero();
+			assertThat(file(stayFile)).doesNotExist();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", a, b);
+		}
+	}
+
+	/**
+	 * 교착 없음(주 세션 Ruling (나)): 이동은 글 행 → 대상 게시판(UPDATE 의 FK 검사) 차례로 잡고, 고친 게시판 삭제도 글 행(id 순) → 게시판 행 차례다.
+	 * 원시 연결이 고친 삭제처럼 대상 게시판 T 의 글 t 를 쥔 채, [p(다른 게시판), t] 를 T 로 옮기는 A-307 을 보낸다. A-307 은 t 를 기다리기만 하고
+	 * 게시판 행은 쥐지 않으므로 원시 연결의 DELETE 가 막히지 않는다 — 커밋 뒤 t 가 없어 A-307 은 404 이고 p 는 그대로다(40P01·500 이 아니다).
+	 */
+	@Test
+	void 이동과_대상_게시판_삭제가_겹쳐도_교착이_아니다() throws Exception {
+		UUID a = board("pm-dl-a", PUBLIC);
+		UUID t = board("pm-dl-t", PUBLIC);
+		try {
+			Login e = login("editor");
+			UUID w = writer();
+			UUID p = post(a, w, "옮길 글", "published", false);
+			UUID inT = post(t, w, "대상 게시판 글", "published", false);
+			CompletableFuture<HttpResponse<String>> pending;
+			try (Connection c = f.db()) {
+				c.setAutoCommit(false);
+				try (PreparedStatement s = c.prepareStatement("SELECT id FROM posts WHERE board_id = ? ORDER BY id FOR UPDATE")) {
+					s.setObject(1, t);
+					s.executeQuery().close();
+				}
+				pending = e.http().postAsync("/api/admin/posts/action", move(t, p, inT), Duration.ofSeconds(20));
+				f.awaitLockWaiters(1);
+				try (PreparedStatement s = c.prepareStatement("DELETE FROM boards WHERE id = ?")) {
+					s.setQueryTimeout(10);
+					s.setObject(1, t);
+					s.executeUpdate();
+				}
+				c.commit();
+			}
+			refused(pending.get(20, TimeUnit.SECONDS), 404, NO_POST);
+			assertThat(boardOf(p)).isEqualTo(a);
+			assertThat(logs(e.id())).isEmpty();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", a, t);
 		}
 	}
 }

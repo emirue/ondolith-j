@@ -40,7 +40,7 @@ public class OperationLog {
 		COMMENT_DELETE("comment.delete", "comment"), COMMENT_DENIED("comment.denied", "comment"),
 		ATTACHMENT_DELETE("attachment.delete", "attachment"), ATTACHMENT_DENIED("attachment.denied", "attachment"),
 		POST_HIDE("post.hide", "post"), POST_SHOW("post.show", "post"), POST_PIN("post.pin", "post"), POST_UNPIN("post.unpin", "post"),
-		POST_DELETE("post.delete", "post"), POST_DENIED("post.denied", "post"),
+		POST_DELETE("post.delete", "post"), POST_MOVE("post.move", "post"), POST_DENIED("post.denied", "post"),
 		MAIL_FAILED("mail.failed", "user");
 
 		private final String key;
