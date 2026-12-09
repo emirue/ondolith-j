@@ -72,7 +72,7 @@
 | `role_permissions` 유일성 | `UNIQUE (role_id, permission_id)` | `UNIQUE NULLS NOT DISTINCT (role_id, permission_id, board_id)` | 4.3-1 · **2-A1 구현** |
 | R2·R4 `covers` | `RolesController` 의 static 함수 | `Actor.covers(Set<Permission>)` 로 옮긴다 — 프리셋(`board` 패키지)도 같은 함수를 쓴다 | BQ14, 9절 S-7 · **2-A1 구현** |
 | V2 「쓰는 권한만 심는다」 | 미사용 WARN 0 | 2-A1~2-E1 동안 정해진 WARN 집합이 남고 2-E2 뒤 0(PR 마다 시험) | BQ17 · **2-A1 구현**(WARN 일곱) |
-| 요청 크기 예외 | 정확히 한 경로(`POST /api/admin/pages/media`) | 세 경로(사진 둘 — 2-E1, 첨부 하나 — 2-E2), 경로 변수는 정확한 꼴의 정규식 | BQ22, 6절 |
+| 요청 크기 예외 | 정확히 한 경로(`POST /api/admin/pages/media`) | 세 경로(사진 둘 — 2-E1, 첨부 하나 — 2-E2), 경로 변수는 정확한 꼴의 정규식 | BQ22, 6절 · **결과(2-E2)**: 첨부 `POST /api/boards/<slug>/posts/<소문자 uuid>/attachments` 정확한 꼴만 20 MiB(20,971,520바이트). 대문자 UUID·끝 `/`·`;x`·GET 은 1 MiB 413, `%2F` 변형은 Tomcat 400(`RequestSizeLimitTest` 「첨부_경로의_정확한_꼴만_20MiB_이고_변형은_1MiB」) |
 | 사진 처리 자리 | `MediaUploadController` 안 `Semaphore(1)` | 공용 빈 하나를 A-310·P-214 가 함께 쓴다. A-310 도 480px 썸네일을 만든다 | BQ3, BQ8 |
 | `media` 썸네일 | V6 이 뺐다 | V17 `thumb_mime` 로 되살린다 | BQ3 |
 | `RichEditor` | `features/admin/`, 사진 올리기 경로 고정 | 2-B 에서 `shared/ui/` 로 옮기고, 2-E1 에서 올리기를 함수 prop 으로 | 9절 S-22 · **2-B 구현**(`shared/ui/RichEditor.tsx`, 공개 쓰기 chunk 에 올리기 경로 글자가 실리나 닿지 않음 — 2-E1 이 뺀다) |
@@ -173,7 +173,7 @@
 - `auth/BoardScope.java`: `@Target(METHOD) @Retention(RUNTIME) Permission[] value()`, `@PreAuthorize` 없음. 기존 보안 표시 「정확히 하나」(`@PublicApi`·`@SignedIn`·`@RequiresPermission(ADMIN_ACCESS)`) 위에 붙는다.
 - `GuardCheck`: ① 값이 모두 `scoped()` 가 아니면 기동 실패 ② `used()` 가 값을 센다. 표시 값은 그 처리기의 질의가 `canOn` 으로 보는 키 전부다(예: 게시판 정의 API 는 2-B 에서 `POST_WRITE`, 2-D 에서 `COMMENT_WRITE` 가 더해진다 — `can` 계산).
 - 범위 권한을 쓰는 관리 API(A-307~309)는 `@RequiresPermission(ADMIN_ACCESS) @BoardScope(...)` 다. 처리기 첫 줄이 「`actor.anyBoard()` 에 그 조정 키가 없으면 403 「권한이 없습니다」」를 본다(어디에서도 조정 못 하는 사람). 게시판마다의 판정은 술어가 한다.
-- **PR 별 남는 미사용 WARN**(`GuardCheckTest` 가 집합을 정확히 단언한다): 2-A1 뒤 {`board.view`, `board.manage`, `post.write`, `post.read_secret`, `comment.write`, `post.moderate`, `comment.moderate`} → 2-A2 뒤 {`post.write`, `post.read_secret`, `comment.write`, `post.moderate`, `comment.moderate`} → 2-B 뒤 {`comment.write`, `comment.moderate`, `post.moderate`} → 2-C 뒤 같음 → 2-D 뒤 {`post.moderate`} → 2-E1 뒤 같음 → 2-E2 뒤 {}. 2-A1 뒤의 `board.view`·`board.manage` 는 나눔 때문에 생긴다(A-304·A-305 가 2-A2 에 있다 — 결정 BQ17 의 「2-A 에서 쓰는 것」은 2-A2 가 끝나야 맞는다).
+- **PR 별 남는 미사용 WARN**(`GuardCheckTest` 가 집합을 정확히 단언한다): 2-A1 뒤 {`board.view`, `board.manage`, `post.write`, `post.read_secret`, `comment.write`, `post.moderate`, `comment.moderate`} → 2-A2 뒤 {`post.write`, `post.read_secret`, `comment.write`, `post.moderate`, `comment.moderate`} → 2-B 뒤 {`comment.write`, `comment.moderate`, `post.moderate`} → 2-C 뒤 같음 → 2-D 뒤 {`post.moderate`} → 2-E1 뒤 같음 → 2-E2 뒤 {}. 2-A1 뒤의 `board.view`·`board.manage` 는 나눔 때문에 생긴다(A-304·A-305 가 2-A2 에 있다 — 결정 BQ17 의 「2-A 에서 쓰는 것」은 2-A2 가 끝나야 맞는다). **결과(2-E2)**: {} — A-309 목록·삭제가 `post.moderate` 를 쓴다(`LauncherTest` 「미사용_권한_WARN_은_정해진_집합이다」가 `isEmpty()`).
 
 ### 1.6 읽기 시험 표 — 경로 × 게시판 상태 × 글 상태 × 요청자(Review Focus 1)
 
@@ -318,7 +318,7 @@
 - `shared/Unverified.java` — `static boolean blocks(JdbcClient jdbc, UUID userId)` = `AuthSettings.read(jdbc).verificationRequired()` ∧ 그 계정의 `email_verified_at IS NULL`. 참이면 403 「이메일을 확인한 뒤 쓸 수 있습니다」. 부르는 곳은 넷: P-205 글 작성(2-B), P-208 댓글 작성(2-D), P-214 사진(2-E1), 첨부 올리기(2-E2). 수정은 부르지 않는다(결정 BQ26 의 목록). R10 은 두지 않는다.
 - **판정 순서 — 모든 Phase 2 쓰기·관리 경로가 하나로 쓴다**(검토 반영 9): 로그인(401) → **존재**(404 — 없음·못 읽음·주소 묶음·1.7 ⓒ) → **권한**(403 — 관문, 1.7 ⓑ) → **상태**(409 — `allow_comments`·`allow_attachments` 끔, 툼스톤 수정) → 한도(429) → 자원(503 — 디스크 여유) → **입력 검증**(413·415·422). 404 가 관문보다 앞이다 — 미인증 계정에게도 못 쓰는 게시판의 존재를 알리지 않는다.
   - 예외 셋: ① 대상과 무관한 권한 검사(보안 표시 `@SignedIn`·`@RequiresPermission(ADMIN_ACCESS)`·`@AdminPermission` 의 401·403, 관리 처리기 첫 줄의 `anyBoard` 403)는 존재보다 먼저다 — 대상에 대해 아무것도 알리지 않는다(1.6 의 M·W·O·S 가 관리 경로에서 대상과 무관하게 403 인 까닭). ② 요청 봉투의 모양(JSON 해석, `ids` 배열 1~100개·UUID, `action` 허용 목록, `move` 의 `targetBoardId`)은 존재를 찾기 전에 본다 — 대상을 찾을 수 없는 요청이다. ③ 첨부 「글마다 10개」 409 는 맨 끝이다 — 글 행을 잠근 트랜잭션 안에서만 확정된다(6.5 ⑪).
-- **올리기 한도**(2-E1 부터): 기존 시간 창 제한기(`hourlyLimiter`)의 키 `upload:<userId>`, 한도 `ondolithj.rate-limit.upload-per-hour` 기본 60(사진·첨부 합산 — 2-E2 가 첨부를 더한다, 원문에 없는 정책값). A-310(관리자 페이지 사진)은 세지 않는다. **결과(2-E1)**: `hourlyLimiter` 가 아니라 전용 제한기 빈 `uploadLimiter`(`AuthConfig`, 한 시간 창·키 상한 1만)다 — 키 상한을 가입·재설정과 함께 세면 한 시간에 1만 계정이 올릴 때 가입·재설정이 막힌다(S-10 과 같은 이유). 키 `upload:<userId>`, 기본 60 은 그대로다. 한도가 415·422 보다 앞이라 형식이 틀린 시도도 하나로 센다(사용자 확인 전). A-310 은 부르지 않는다. 시험: `BoardMediaApiTest` 「P2E_2_61번째_올리기는_429_이고_다른_회원은_201_이며_A310_은_세지도_막히지도_않는다」·「올리기_제한기는_가입_재설정의_hourlyLimiter_와_다른_인스턴스」.
+- **올리기 한도**(2-E1 부터): 기존 시간 창 제한기(`hourlyLimiter`)의 키 `upload:<userId>`, 한도 `ondolithj.rate-limit.upload-per-hour` 기본 60(사진·첨부 합산 — 2-E2 가 첨부를 더한다, 원문에 없는 정책값). A-310(관리자 페이지 사진)은 세지 않는다. **결과(2-E1)**: `hourlyLimiter` 가 아니라 전용 제한기 빈 `uploadLimiter`(`AuthConfig`, 한 시간 창·키 상한 1만)다 — 키 상한을 가입·재설정과 함께 세면 한 시간에 1만 계정이 올릴 때 가입·재설정이 막힌다(S-10 과 같은 이유). 키 `upload:<userId>`, 기본 60 은 그대로다. 한도가 415·422 보다 앞이라 형식이 틀린 시도도 하나로 센다(사용자 확인 전). A-310 은 부르지 않는다. 시험: `BoardMediaApiTest` 「P2E_2_61번째_올리기는_429_이고_다른_회원은_201_이며_A310_은_세지도_막히지도_않는다」·「올리기_제한기는_가입_재설정의_hourlyLimiter_와_다른_인스턴스」. **결과(2-E2)**: 첨부도 같은 빈 `uploadLimiter`·키 `upload:<userId>` 로 사진과 합산한다. 한도가 422 앞이라 형식이 틀린 첨부 시도도 센다(사용자 확인 전). 본문 읽기 시한(408)을 넘긴 첨부 시도는 열 번으로 센다(2-E1 I-1 과 같은 `PostsController.SLOW_WEIGHT`). 시험: `AttachmentsApiTest` 「P2E_16_사진과_첨부를_합쳐_61번째는_429」·「본문을_조금씩_끝없이_보내는_첨부는_시한_뒤_임시_파일이_사라지고_열_번으로_센다」.
 
 ---
 
@@ -697,6 +697,8 @@ CREATE INDEX attachments_post_id_idx ON attachments (post_id, created_at);
 
 **결과(2-E1)** — P-214 의 표시는 `@SignedIn @BoardScope({POST_READ, POST_WRITE})` 다(1.5 규칙 — 처리기가 글 작성의 `WRITABLE` 술어 `canOn(POST_READ) ∧ canOn(POST_WRITE)` 를 그대로 쓴다). 오류에 408(사진 본문 읽기 시한 — 6.5 결과)이 더해졌고 A-310 에도 408 이 있다. 목록 항목의 `cover` 는 `list_style` 과 무관하게 늘 있다(표지에 썸네일이 있으면 `/api/media/<id>/thumb`, 아니면 null) — 게시판마다 응답 모양이 갈리지 않고, 화면이 갤러리일 때만 쓴다. JSON 칸 이름은 `list_style`(snake_case)이다.
 
+**결과(2-E2)** — 표시 값은 1.5 규칙(처리기 질의가 `canOn` 으로 보는 키 전부)대로 고쳤다. 첨부 올리기는 `@SignedIn @BoardScope({POST_READ, POST_READ_SECRET, POST_WRITE})`(② 질의가 `bd` 의 읽기 술어와 `canOn(POST_WRITE)` 를 본다), A-309 삭제는 `@RequiresPermission(ADMIN_ACCESS) @BoardScope({POST_MODERATE, POST_READ_SECRET, POST_READ})`(ⓑ·ⓒ 를 가르려고 공개 모드 술어를 본다 — A-308 과 같다). 올리기 오류에 408(본문 읽기 시한 — 6.5 결과)이 더해졌다. 올리기의 404 몸은 「글을 찾을 수 없습니다」(댓글 작성과 같은 몸), 첨부 id 경로의 404 몸은 「첨부를 찾을 수 없습니다」 하나다. JSON 칸은 snake_case(`allow_attachments`·`has_attachments`·`post_id`·`post_title`·`created_at`)이고, A-309 목록의 응답 스키마 이름은 `AttachmentModList`·`AttachmentModItem`(A-308 의 `ModList`·`ModItem` 과 겹치지 않게)이다.
+
 ### 6.4 첫 Task(2-E2) — 형식 판별 라이브러리(BQ23)와 선언 MIME 대조표
 
 후보 Apache Tika core(판별만, 파서 모듈 없음). 확인할 넷: OSV 취약점(그 판), 최근 GA 릴리스(유지 상태), jar 크기, 간접 의존성(트리). 판은 context7·Maven Central 로 확인해 `pom.xml` 에 정확히 적는다. **하나라도 실패하면 이 PR 을 멈추고 사용자 확인으로 올린다** — 대안 (나) 시그니처 직접 대조는 CLAUDE.md 「업로드 검증을 직접 만들지 않는다」에, (다) 이미지로 좁히기는 원문 허용 목록에 닿는다.
@@ -707,6 +709,8 @@ CREATE INDEX attachments_post_id_idx ON attachments (post_id, created_at);
 - 6.5 ⑨ 의 선언 MIME 검사는 「확장자의 MIME 과 같다」가 아니라 **「표가 그 확장자에 받아들이는 선언 집합 안에 있다」**다. 저장 MIME 은 확장자마다 한 값이다.
 - 결과(넷과 대조표)는 `docs/decisions.md` 에 남긴다.
 - 원문은 선언 MIME 을 보지 않는다(원문 60 「클라이언트가 보낸 `Content-Type` 을 믿지 않는다」, 원문 코드 `content/upload.go` — 확장자와 내용 판별만 대조한다). 선언 검사는 결정 BQ23 이 더한 것이다. 대조표가 선언 집합을 정하지 못할 만큼 흩어지면 그 사실을 decisions 에 적고 주 세션에 올린다.
+
+**결과(2-E2)** — `docs/decisions.md` 「Phase 2-E2 첫 Task — BQ23 판별 라이브러리와 선언 MIME 대조표」. `tika-core` 3.3.1 이 넷을 통과했다. 처음 실행은 조건 (나)로 멈췄다(CP949 텍스트가 크기에 따라 `application/octet-stream`). 주 세션 Ruling 1(txt·csv 의 판별 집합 {`text/plain`, `application/octet-stream`})·Ruling 2(csv 선언 집합에 `application/vnd.ms-excel` 유지)로 풀었다(사용자 확인 전). 윈도 브라우저의 csv 선언(위 **추정**)은 현재 Chromium·Firefox 소스에서 `text/csv` 였다. 빈 `File.type` 은 프런트가 `application/octet-stream` 으로 보내고, 어느 확장자의 선언 집합에도 없어 422 다(사용자 확인 전).
 
 ### 6.5 규칙
 
@@ -726,6 +730,13 @@ CREATE INDEX attachments_post_id_idx ON attachments (post_id, created_at);
   - 사진 본문 읽기 시한: 자리 안의 본문 읽기에 전체 시한 `ondolithj.media.read-limit`(기본 60초)을 두고, 넘으면 408 「사진을 받는 데 시간이 너무 걸립니다. 다시 시도하세요」다(A-310 에도 — 사용자 확인 전). 2-E1 부터 아무 회원이 공용 자리에 닿으므로, 본문을 조금씩 보내는 요청 하나가 모든 올리기를 503 으로 만들지 않게 했다. 판정은 읽기가 돌아온 뒤라 상한은 「시한 + 소켓 읽기 대기 한 번」이다. 커넥터 `connectionTimeout` 은 60000ms(시험이 고정)이고, 그 값이 본문 읽기 대기에도 걸리는지는 재지 않았다.
   - 편집기 prop 의 모양은 `upload?: PhotoUpload` = `(file: File) => Promise<{ data?: { url?: string }; error?: unknown; response: Response }>`(openapi-fetch 결과 그대로)다 — 401 로그인 링크·413 문구·서버 `detail` 처리를 `RichEditor` 한 곳에 둔다. 요청 경로는 부르는 화면에만 있다(관리 편집 A-310, 공개 쓰기 P-214). `RichEditor.tsx` 에는 API 경로 글자가 없다.
   - 썸네일은 본문용 결과(방향 반영 뒤)에서 한 번 더 줄인다(한 번의 이중선형 — `ponytail:` 잔무늬). 필요량 식(`Photo.need`)은 바꾸지 않았다 — 썸네일 버퍼(최대 480 × 480 × 4 = 921,600바이트)는 식 밖의 SLACK 8 MiB 안이라는 가정이고, `PhotoHeapTest` 가 그대로 지난다.
+- **결과(2-E2)**
+  - ⑨ 의 확장자·선언 MIME 검사는 본문 앞(⑦ 이름 다음)이다 — 머리만 보면 되고, `.exe` 나 틀린 선언으로 20 MiB 를 받은 뒤 거절할 까닭이 없다(사용자 확인 전). 응답은 같은 422 이고, WARN(확장자·판별 결과)은 본문 뒤의 내용 판별 거절에만 남는다. 내용 판별은 임시 파일 앞 65,536바이트(작으면 전부)를 이름 힌트 없이(`Tika.detect(byte[])`) 본다. 0바이트 파일은 판별 전에 422 「허용되지 않는 파일 형식입니다」다(`byte_size > 0` CHECK 가 500 을 내지 않게 — 사용자 확인 전).
+  - 첨부는 사진 처리 자리(`PhotoStore`)를 쓰지 않는다 — 본문을 힙에 싣지 않으므로 그 자리(512MB 전제)가 필요 없고, 느린 첨부가 사진 올리기를 막지 않는다(`AttachmentsApiTest` 「첨부를_올리는_동안에도_사진_처리_자리는_비어_있다」). 대신 본문 읽기에 전체 시한 `ondolithj.attachments.read-limit`(기본 300초)을 두고, 넘으면 408 「파일을 받는 데 시간이 너무 걸립니다. 다시 시도하세요」, 그 시도는 시간당 한도에서 열 번으로 센다(사용자 확인 전). 시험은 「201 이 아님·임시 파일이 5초 안에 사라짐·열 번 셈」을 고정하고, 그 요청이 408 을 받았는지 연결이 끊겼는지는 가르지 않는다(미확인). 남는 위험: 한도가 본문 앞이라 한 계정이 동시에 여러 요청 스레드를 쥘 수 있다(`ponytail:` — Phase 4 IP 단위 한도).
+  - ⑪ 은 `allow_attachments` 를 다시 보지 않는다(「②를 다시 본 뒤」 그대로 — ②와 ⑪ 사이에 첨부를 끄면 그 올리기는 201 이다).
+  - 내려받기 헤더(확인): `Content-Type` = 저장 MIME, `Content-Disposition` = `ContentDisposition.attachment().filename(name, UTF_8)`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-cache, no-store, max-age=0, must-revalidate`(체인 기본), `Cross-Origin-Resource-Policy: same-origin`(사진 서빙과 같다 — 사용자 확인 전). Spring 7.0.10 의 ASCII 대체 꼴은 이름을 NFD 로 풀어 비 ASCII 글자(한글은 자모 하나하나, 이모지)를 `_` 로, `"` 를 `\"` 로 바꾼 `filename="…"` 이고, 그 뒤에 `filename*=UTF-8''<퍼센트 인코딩>` 이 붙는다. ASCII 이름에도 `filename*` 이 붙는다. 예(jshell 로 확인): `메모 1.txt` → `attachment; filename="____ 1.txt"; filename*=UTF-8''%EB%A9%94%EB%AA%A8%201.txt`, `"따옴표" 문서 😀.txt` → `attachment; filename="\"_______\" _____ _.txt"; filename*=UTF-8''%22%EB%94%B0%EC%98%B4%ED%91%9C%22%20%EB%AC%B8%EC%84%9C%20%F0%9F%98%80.txt`. Chromium 은 `filename*` 의 이름으로 저장한다(E2E `suggestedFilename()` 「메모 1.txt」).
+  - 첨부 사진(jpg·png·gif·webp)은 다시 인코딩하지 않는다 — 본문 사진(P-214)과 달리 EXIF(위치 등)가 남고, `attachment` + `nosniff` 로만 내려준다(사용자 확인 전).
+  - 파일 실물 삭제: P-207 은 글 행 `FOR UPDATE` → 첨부 경로 모으기 → `DELETE` → 커밋 뒤 삭제다. 잠금이 먼저라 그 글에 올리는 중인 첨부도 지운다(`AttachmentsApiTest` 「글_삭제는_진행_중인_올리기의_첨부_파일도_지운다」). A-305 게시판 삭제는 작업 로그 기록 뒤 파일을 지우고, 경로를 모은 뒤 커밋된 동시 올리기의 파일은 남는다(R2-16 받아들임, `ponytail:`). A-307 글 삭제의 파일 실물 삭제는 2-F 몫이다.
 
 ### 6.6 화면
 
@@ -733,6 +744,12 @@ CREATE INDEX attachments_post_id_idx ON attachments (post_id, created_at);
 - 보기(2-E2): 첨부 목록(이름·크기, 내려받기 링크). 이름은 텍스트 노드.
 - 목록(2-E1): `listStyle = gallery` 면 카드 격자(표지 썸네일, 없으면 그림 없는 카드, `alt` 는 제목). **결과(2-E1)**: 카드 썸네일의 `alt` 는 빈 값이다 — 제목이 같은 링크 안에 글자로 있어, `alt` 를 제목으로 두면 화면 낭독기가 제목을 두 번 읽는다(사용자 확인 전). 격자는 `grid-cols-2`(넓으면 3)이고, 서버 썸네일 꼴(`/api/media/<uuid>/thumb`)이 아니면 그림 없는 카드다. A-305 「목록 모양」은 「목록」·「갤러리」이고 새 게시판의 기본은 「목록」이다.
 - A-305: 목록 모양(2-E1)·첨부 허용(2-E2). A-309 `/admin/attachments`(`AttachmentsModPage.tsx`, 메뉴 「첨부 관리」, `post.moderate`, 2-E2).
+- **결과(2-E2)**(모두 사용자 확인 전)
+  - 쓰기·수정: 「첨부 파일」 칸(`multiple`, `accept` 아홉 확장자)은 `allow_attachments ∧ can.write` 일 때만이다(수정도 같다). 고른 파일은 글 저장이 성공한 뒤 같은 저장 동작 안에서 차례로 하나씩 올린다(동시에 보내지 않는다 — 글당 10개 잠금·한도). 올리는 동안 저장 단추는 「올리는 중…」·`aria-disabled` 이고 다시 눌러도 보내지 않는다. 20 MiB 를 넘는 파일은 요청 없이 「파일이 너무 큽니다 (한 파일에 20MB 까지)」로 실패에 넣는다. 이름은 `X-File-Name` 에 `encodeURIComponent` 로, 빈 `File.type` 은 `application/octet-stream` 으로 보낸다. 이유는 서버 `detail`(422 는 `errors.name` 먼저), 413 은 화면 문구, 401 「로그인이 끝났습니다」, 연결 실패 「보내지 못했습니다」, 그 밖의 상태 「올리지 못했습니다」.
+  - 하나라도 실패하면 새 글은 그 글의 수정 화면으로 가고, **수정은 그 화면에 머문다**(스펙은 새 글만 적었다). 화면 머리의 `role="alert"` 는 「글은 저장했지만 첨부하지 못한 파일이 있습니다」와 줄마다 「이름: 이유」(글자로만)다. 머물면 고른 파일을 비우고 글을 다시 읽는다.
+  - 수정 화면의 올린 첨부는 `allow_attachments` 와 무관하게 보이고, 줄마다 「지우기」(확인 대화상자 「첨부를 지울까요?」) → 자기 첨부 지우기 → 글을 다시 읽는다.
+  - 보기: 본문 아래 「첨부 파일」 절(h2 + 목록). `validId` 를 지난 id 의 줄만 `<a href="/api/attachments/<id>" download>` 이름(글자) + 크기(B·KB·MB, `shared/lib/fileSize.ts`). 이 `href` 하나가 html-sinks 예외 표에 있다. 첨부가 없으면 절이 없다. 목록: `has_attachments` 면 제목 덩어리에 「첨부」 글자(목록·갤러리 둘 다).
+  - A-305: 「파일 첨부 허용」 체크(새 게시판 기본 끔), 읽기 전용 줄은 이웃과 같은 「예」·「아니요」. A-309: 게시판 고르기 + 줄 목록(글 제목·파일 이름·크기·시각·「삭제」 — 320px 에서 줄바꿈되게 표 대신 A-308 과 같은 줄 목록), 삭제는 줄마다 확인 대화상자, 「이전」·「다음」은 커서 스택. **내려받기 링크가 없다** — 공개 내려받기는 공개 모드 술어라 숨긴 글의 첨부는 관리자에게도 404 다. 작업 로그 이름표 「첨부 삭제」·「첨부 조정 거절」.
 
 ### 6.7 완료 기준
 
@@ -748,19 +765,19 @@ CREATE INDEX attachments_post_id_idx ON attachments (post_id, created_at);
 
 **2-E2 (PR — `V18__attachments.sql`)**: P2E-8 ~ P2E-20
 
-- **P2E-8** (첫 Task) BQ23 확인 넷(OSV·릴리스·jar 크기·간접 의존성) 결과와 확장자 9개 대조표(판별·선언 집합·저장 MIME)가 `docs/decisions.md` 에 있고 넷이 모두 통과다. 아니면 이 PR 은 사용자 확인 전까지 멈춘다.
-- **P2E-9** (원문 81 「지우면 게이트가 통과하지 않게」) 비공개 게시판 첨부·남의 비밀글 첨부·숨긴 글 첨부를 id 로 직접 요청하면 404 다. 1.6 대조 시험이 이 메서드 이름을 요구한다.
-- **P2E-10** 4중 검증이 각각 독립 시험이다: `.exe` 422, `.png` + 선언 `application/pdf` 422, `.png` 이름에 zip 내용 422, 저장 파일 0600·폴더 0700·이름에 확장자 없음. 거부 문구는 셋 다 같다. 대조표의 비표준 선언(예: `.zip` + `application/x-zip-compressed`)은 지나고, 저장된 `mime_type` 과 내려받기 `Content-Type` 은 저장 MIME 이다. 판별에 파일 이름을 넘기지 않는다(`.csv` 이름의 PNG 내용은 422).
-- **P2E-11** 20 MiB + 1바이트 413, 11번째 첨부 409, 같은 글에 동시 두 요청(9개 있을 때)이 10개를 넘기지 않는다.
-- **P2E-12** 익명 401, 남의 글·읽을 수 없는 글·글의 게시판이 아닌 슬러그 404, 미인증 403, `allow_attachments` 끔 409(미인증이면 403 이 먼저) — 모두 본문을 읽기 전이다(읽으면 실패하는 시험 스트림). ②와 ⑪ 사이에 글을 다른 게시판으로 옮기면(처리 함수 직접 호출) 404 이고 행·파일이 남지 않는다.
-- **P2E-13** 요청 크기: 첨부 경로의 정확한 꼴만 20 MiB 이고, 끝 `/`·`;x`·대문자·`%2F` 변형은 1 MiB 에서 413 이다.
-- **P2E-14** 내려받기 응답에 `Content-Disposition: attachment` 와 `filename*=UTF-8''`, `nosniff`, `no-store` 가 있다. 이름의 CR·LF·제어 문자는 올리기에서 422 다. 한글·따옴표 이름이 헤더를 깨지 않는다.
-- **P2E-15** P-207·A-305 게시판 삭제·A-309·자기 첨부 지우기가 파일 실물을 지운다. 폴더 권한을 없애 디스크 삭제가 실패해도 DB 삭제는 커밋되고 WARN 한 줄이다.
-- **P2E-16** 올리기 한도: 시간당 61번째(사진·첨부 합산) 429.
-- **P2E-17** 1.6 시험 표의 첨부 다운로드·A-309 목록(`boards` 칸 포함)·A-309 삭제 거절 칸이 독립 판정 함수와 같다. C 가 범위 밖 공개 게시판 첨부를 지우면 403 + `attachment.denied`, 비공개 게시판 비밀글의 첨부면 404 + `attachment.denied` 이고 파일·행이 그대로다.
-- **P2E-18** 2-E2 뒤 미사용 WARN 이 없다.
-- **P2E-19** (NFR-105) 첨부 유무 열을 더해도 목록 질의 수가 P2B-1 과 같다(익명·로그인 요청자 둘 다).
-- **P2E-20** E2E: 회원이 첨부 둘을 단 글을 올리고, 보기의 첨부 링크로 내려받는다.
+- **P2E-8** (첫 Task) BQ23 확인 넷(OSV·릴리스·jar 크기·간접 의존성) 결과와 확장자 9개 대조표(판별·선언 집합·저장 MIME)가 `docs/decisions.md` 에 있고 넷이 모두 통과다. 아니면 이 PR 은 사용자 확인 전까지 멈춘다. — **결과(2-E2)**: `docs/decisions.md` 「Phase 2-E2 첫 Task」 절(처음 멈춤 → 주 세션 Ruling 1·2, 사용자 확인 전), `AttachmentTypesTest` 「대조표_판별_칸은_실제_Tika_가_이름_없이_낸_값이다」·「판별_집합은_손으로_쓴_표와_같고_octet_stream_은_txt_csv_에만」·「선언_집합은_손으로_쓴_표와_같다」·「MS949_텍스트는_Tika_결과가_크기에_따라_갈려도_세_크기_모두_txt_csv_로_받는다」·「허용_확장자는_정확히_아홉이고_저장_MIME_은_확장자마다_하나」.
+- **P2E-9** (원문 81 「지우면 게이트가 통과하지 않게」) 비공개 게시판 첨부·남의 비밀글 첨부·숨긴 글 첨부를 id 로 직접 요청하면 404 다. 1.6 대조 시험이 이 메서드 이름을 요구한다. — **결과(2-E2)**: `BoardReadMatrixTest` 「첨부_다운로드는_요청자_열_모두에서_판정_함수와_같고_404_몸은_하나다」(`DOWNLOAD_TEST` 상수로 이름을 요구), `AttachmentsApiTest` 「글을_숨기거나_비밀로_바꾸면_같은_첨부_주소가_곧바로_404_이고_응답은_no_store」.
+- **P2E-10** 4중 검증이 각각 독립 시험이다: `.exe` 422, `.png` + 선언 `application/pdf` 422, `.png` 이름에 zip 내용 422, 저장 파일 0600·폴더 0700·이름에 확장자 없음. 거부 문구는 셋 다 같다. 대조표의 비표준 선언(예: `.zip` + `application/x-zip-compressed`)은 지나고, 저장된 `mime_type` 과 내려받기 `Content-Type` 은 저장 MIME 이다. 판별에 파일 이름을 넘기지 않는다(`.csv` 이름의 PNG 내용은 422). — **결과(2-E2)**: `AttachmentsApiTest` 「P2E_10_정상_첨부는_201_이고_행_파일_권한이_맞으며_작업_로그가_없다」·「P2E_10_네_겹_검증은_각각_422_이고_문구가_같다」·「P2E_10_비표준_선언은_지나고_저장_MIME_은_표_값이다」·「P2E_10_비표준_선언_zip_의_내려받기_Content_Type_은_application_zip」, `AttachmentTypesTest` 「이름_힌트가_없어서_모르는_바이너리를_pdf_이름으로_줘도_판별은_octet_stream」·「아는_시그니처의_내용을_txt_csv_이름으로_올리면_판별에서_거절된다」.
+- **P2E-11** 20 MiB + 1바이트 413, 11번째 첨부 409, 같은 글에 동시 두 요청(9개 있을 때)이 10개를 넘기지 않는다. — **결과(2-E2)**: `AttachmentsApiTest` 「P2E_11_20MiB_는_201_이고_한_바이트_넘으면_413_이며_chunked_도_413_이고_임시_파일이_없다」·「P2E_11_열한_번째는_409_이고_옮긴_파일이_남지_않는다」·「P2E_11_아홉_개일_때_동시_두_요청은_하나만_201_이고_열_개를_넘지_않는다」.
+- **P2E-12** 익명 401, 남의 글·읽을 수 없는 글·글의 게시판이 아닌 슬러그 404, 미인증 403, `allow_attachments` 끔 409(미인증이면 403 이 먼저) — 모두 본문을 읽기 전이다(읽으면 실패하는 시험 스트림). ②와 ⑪ 사이에 글을 다른 게시판으로 옮기면(HTTP 로 본문을 보내는 도중 — 임시 파일이 생긴 것을 본 뒤 — SQL 로 옮긴다) 404 이고 행·파일이 남지 않는다. — **결과(2-E2)**: 「처리 함수 직접 호출」을 위 방법으로 바꿨다(2-D 가 P2D-2 를 트리거로 바꾼 것과 같은 정정). `AttachmentsApiTest` 「P2E_12_익명_401_남의_글_못_읽는_글_다른_슬러그_404_미인증_403_끔_409_이고_모두_본문_전」·「P2E_12_한도_429_와_디스크_503_은_본문_전이다」·「P2E_12_올리는_중_글을_다른_게시판으로_옮기면_404_이고_행도_파일도_남지_않는다」·「올리는_중_글이_지워지면_404_이고_행도_파일도_남지_않는다」.
+- **P2E-13** 요청 크기: 첨부 경로의 정확한 꼴만 20 MiB 이고, 끝 `/`·`;x`·대문자 변형은 1 MiB 에서 413, `%2F` 변형은 400 이다(Tomcat 이 필터 앞에서 막는다 — 20 MiB 로 받지 않고 처리기에 닿지 않는다). — **결과(2-E2)**: 실측 400 으로 문장을 고쳤다(2-E1 P2E-4 와 같다). `RequestSizeLimitTest` 「첨부_경로의_정확한_꼴만_20MiB_이고_변형은_1MiB」·「설치_컨텍스트의_첨부_경로_2MiB_는_404_이고_본문을_읽지_않는다」.
+- **P2E-14** 내려받기 응답에 `Content-Disposition: attachment` 와 `filename*=UTF-8''`, `nosniff`, `no-store` 가 있다. 이름의 CR·LF·제어 문자는 올리기에서 422 다. 한글·따옴표 이름이 헤더를 깨지 않는다. — **결과(2-E2)**: `AttachmentsApiTest` 「P2E_14_내려받기는_attachment_filename_star_nosniff_no_store_이고_바이트가_같다」·「P2E_14_이름의_CR_LF_제어_문자_슬래시는_422_errors_name_이고_한글_따옴표_이모지는_그대로_저장」(실제 헤더 꼴은 6.5 결과).
+- **P2E-15** P-207·A-305 게시판 삭제·A-309·자기 첨부 지우기가 파일 실물을 지운다. 폴더 권한을 없애 디스크 삭제가 실패해도 DB 삭제는 커밋되고 WARN 한 줄이다. — **결과(2-E2)**: `AttachmentsApiTest` 「P2E_15_글_삭제_게시판_삭제_자기_지우기가_파일_실물을_지운다」·「P2E_15_폴더_권한을_없애_파일_삭제가_실패해도_DB_삭제는_커밋되고_WARN_한_줄」·「글_삭제는_진행_중인_올리기의_첨부_파일도_지운다」, `AttachmentsModApiTest` 「P2E_15_A309_삭제는_204_이고_파일이_사라지며_attachment_delete_요약은_글_id」.
+- **P2E-16** 올리기 한도: 시간당 61번째(사진·첨부 합산) 429. — **결과(2-E2)**: `AttachmentsApiTest` 「P2E_16_사진과_첨부를_합쳐_61번째는_429」.
+- **P2E-17** 1.6 시험 표의 첨부 다운로드·A-309 목록(`boards` 칸 포함)·A-309 삭제 거절 칸이 독립 판정 함수와 같다. C 가 범위 밖 공개 게시판 첨부를 지우면 403 + `attachment.denied`, 비공개 게시판 비밀글의 첨부면 404 + `attachment.denied` 이고 파일·행이 그대로다. — **결과(2-E2)**: `BoardReadMatrixTest` 「첨부_다운로드는_요청자_열_모두에서_판정_함수와_같고_404_몸은_하나다」·「A309_목록은_요청자_열_모두에서_판정_함수와_같다」·「A309_삭제의_거절_칸은_판정_함수와_같고_행과_파일이_그대로다」, `AttachmentsModApiTest` 「P2E_17_C_가_범위_밖_공개_게시판_첨부를_지우면_403_attachment_denied_이고_행과_파일이_그대로」·「P2E_17_비공개_게시판_비밀글_첨부는_없는_첨부와_같은_404_이고_denied_가_남으며_없는_id_는_행이_없다」.
+- **P2E-18** 2-E2 뒤 미사용 WARN 이 없다. — **결과(2-E2)**: `LauncherTest` 「미사용_권한_WARN_은_정해진_집합이다」(`isEmpty()`).
+- **P2E-19** (NFR-105) 첨부 유무 열을 더해도 목록 질의 수가 P2B-1 과 같다(익명·로그인 요청자 둘 다). — **결과(2-E2)**: `PostsApiTest` 「P2E_19_첨부_유무_열을_더해도_목록_질의_수가_같다_익명과_로그인_둘_다」(목록 한 쪽의 증분 단언 다섯 — `%bd AS MATERIALIZED%FROM attachments%` 1 이 더해짐).
+- **P2E-20** E2E: 회원이 첨부 둘을 단 글을 올리고, 보기의 첨부 링크로 내려받는다. — **결과(2-E2)**: `e2e/attachments.spec.ts` 「회원이 첨부 둘을 단 글을 올리고 보기의 첨부 링크로 내려받으며, 320px 에서 가로 스크롤이 없다」(`PostEditPage` 의 `uploadAll` 호출을 빼는 변이로 Red — 첨부 요청 0건).
 
 ---
 
@@ -967,6 +984,8 @@ A-406 `/admin/user-fields`(`UserFieldsPage.tsx`, 메뉴 「회원 항목」, `us
 - **PostgreSQL 판**: `UNIQUE NULLS NOT DISTINCT` 는 PG 15 이상이다. 이 저장소는 이미 `pg_input_is_valid`(`OperationLog`, PG 16 이상 — 구현 때 공식 문서로 확인)를 쓰므로 최소 판을 올리지 않는다(추정). 최소 판 선언이 문서에 없다 — 배포 문서(Phase 4)에 적을 일이다.
 - **FK 검사의 잠금 모드**(5.4): 답글 INSERT 의 FK 검사가 부모 행에 `FOR KEY SHARE` 를 잡는다는 것은 추정이다. 2-D 에서 `pg_locks` 로 확인하고 P2D-13 의 경쟁 시험이 실제 동작을 단언한다. — **결과(2-D): 사실이다.** `pg_locks` 는 행 잠금의 모드를 보이지 않아 둘로 봤다. ① `NOWAIT` 충돌: 커밋 전 답글 INSERT 의 부모 행에 다른 연결의 `FOR NO KEY UPDATE NOWAIT` 는 지나고 `FOR UPDATE NOWAIT` 는 `55P03` — 그 둘을 가르는 모드는 `FOR KEY SHARE` 뿐이다. ② 표 수준: 그 연결이 `comments` 에 `RowShareLock` 을 가졌다. A-308 1단계(`FOR UPDATE OF c`) 뒤의 답글 HTTP 는 FK 검사에서 A-308 커밋까지 기다리고(`pg_locks` 의 기다림 1), 부모가 행 삭제되면 422 `errors.parent_id`, 툼스톤이 되면 201 이다. 거꾸로 FK 검사를 먼저 마친 답글이 있으면 A-308 이 그 커밋을 기다리고 부모는 툼스톤이다. 시험: `CommentLockTest` 넷(「답글_INSERT_의_FK_검사는_부모_행에_FOR_KEY_SHARE_를_잡는다」 외 셋).
 - `substring(… FROM '…(?:…)…')` 의 비포획 묶음과 `lower()` 비교(2.3) — **결과(2-A2): 캡처 묶음이 비포획 묶음보다 앞이라 `substring` 은 슬러그를 돌려준다. 꼴 변형·대문자 시험(`MenusApiTest`)이 실제 동작을 단언하고 `lower(` 빼기 변이가 Red** —, Spring `ContentDisposition` 의 `filename*` 인코딩(6.5), Flyway `outOfOrder` 기본값, `to_tsquery` 접두 질의의 조사 처리(P2B-14 로 재확인 — **결과(2-B): `to_tsquery('simple','게시판:*')` 가 「게시판을 …」 글을 찾는다. `MigrationTest` 「P2B_14_…」**), 브라우저 선언 MIME(6.4 대조표의 출처).
+  - **결과(2-E2) — Spring `ContentDisposition` 의 `filename*`**: 7.0.10 은 `filename="<ASCII 대체>"; filename*=UTF-8''<퍼센트 인코딩>` 을 낸다. 대체 꼴은 NFD 로 푼 비 ASCII 글자를 `_` 로, 따옴표를 `\"` 로 바꾼 값이고 헤더 값은 ASCII 뿐이다(실제 값은 6.5 결과, `AttachmentsApiTest` 「P2E_14_내려받기는_…」이 `ContentDisposition.parse` 로 원래 이름을 되찾는다).
+  - **결과(2-E2) — 브라우저 선언 MIME**: 결정 문서 「Phase 2-E2 첫 Task」의 「선언 MIME 출처」(Chromium·Firefox 소스, MDN). csv 는 두 브라우저 모두 `text/csv`, zip 의 `application/x-zip-compressed` 는 MDN 이 출처다. Windows 레지스트리 기본 연결과 Safari(WebKit) 표는 미확인이다.
 - **결과(2-C) — 커스텀 필드 총량은 PG 가 잰다**: 4.4 의 「16,384바이트를 넘으면 422 (DB CHECK 전에)」는 Java 로 미리 재지 않는다. CHECK 는 `octet_length(x::text)` 이고 PG jsonb 텍스트는 `": "`·`", "` 에 공백을 넣어 Jackson 압축 출력보다 길다 — 압축 바이트로 재면 경계의 값이 DB 에서 500 이 된다. V15 의 두 CHECK 에 이름을 달고(`posts_custom_fields_shape`·`board_fields_options_shape`), 쓰기의 `23514` 가운데 그 이름인 것만 422 로 바꾼다(글 `errors["custom_fields"]` 「16,384바이트 이하」, 필드 `errors.options` 「선택지가 너무 깁니다(4,096바이트 이하)」). 선택지 총량은 스펙의 빈칸이었다(1~50개 × 1~100자가 4,096바이트를 넘는다). 시험: `PostsApiTest` 「압축_JSON_으로는_이하지만_PG_텍스트로는_넘는_값도_422」, `BoardFieldsApiTest` 「선택지_50개_한글_100자는_500_이_아니라_422」.
 - 시험 전용 트리거로 INSERT 를 실패시키는 방법(P2A-14)이 Testcontainers 고정 데이터와 섞이지 않는지. 비활성 계정 I 의 세션을 경로마다 여는 방법이 로그인 한도에 걸리지 않는지(1.6). — **결과(2-A1): 걸리지 않는다.** 경로마다 SQL 활성 → 로그인 → SQL 비활성 → 요청이고, 시험 기동이 로그인 한도를 100000 으로 올려 둔다(정의 API 열 요청 60·로그인 14). **트리거(2-A2)**: `BoardsApiTest` 「P2A_14_범위_부여_INSERT_가_실패하면…」이 시험 함수·트리거를 만들고 그 시험의 `finally` 에서 `DROP TRIGGER`·함수를 지운다 — 다른 시험·고정 데이터와 섞이지 않는다.
 

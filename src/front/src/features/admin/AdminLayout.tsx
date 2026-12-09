@@ -3,6 +3,7 @@ import { NavLink, Outlet, Route } from "react-router";
 import { useLogout, useMe } from "@/features/auth/useMe";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { Button } from "@/shared/ui/button";
+import { AttachmentsModPage } from "./AttachmentsModPage";
 import { BoardEditPage } from "./BoardEditPage";
 import { BoardFieldsPage } from "./BoardFieldsPage";
 import { BoardsPage } from "./BoardsPage";
@@ -25,9 +26,9 @@ import { UsersPage } from "./UsersPage";
  * 관리자 쿼리 키는 모두 ["admin", …] 아래 — 로그인·로그아웃이 지운다(adminCache.test).
  */
 export const ADMIN_SCREENS: {
-  path: "settings" | "mail" | "oplog" | "system" | "users" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "comments" | "menus" | "themes";
+  path: "settings" | "mail" | "oplog" | "system" | "users" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "comments" | "attachments" | "menus" | "themes";
   name: string;
-  perm: "settings.update" | "log.view" | "settings.view" | "user.view" | "role.view" | "user.create" | "user.update" | "page.view" | "page.create" | "board.view" | "board.manage" | "comment.moderate" | "menu.manage" | "theme.view";
+  perm: "settings.update" | "log.view" | "settings.view" | "user.view" | "role.view" | "user.create" | "user.update" | "page.view" | "page.create" | "board.view" | "board.manage" | "comment.moderate" | "post.moderate" | "menu.manage" | "theme.view";
   menu: boolean;
   element: ReactElement;
 }[] = [
@@ -40,6 +41,7 @@ export const ADMIN_SCREENS: {
   { path: "pages", name: "페이지", perm: "page.view", menu: true, element: <PagesPage /> },
   { path: "boards", name: "게시판", perm: "board.view", menu: true, element: <BoardsPage /> },
   { path: "comments", name: "댓글 관리", perm: "comment.moderate", menu: true, element: <CommentsModPage /> },
+  { path: "attachments", name: "첨부 관리", perm: "post.moderate", menu: true, element: <AttachmentsModPage /> },
   { path: "menus", name: "메뉴", perm: "menu.manage", menu: true, element: <MenusPage /> },
   { path: "themes", name: "테마", perm: "theme.view", menu: true, element: <ThemesPage /> },
   { path: "users/new", name: "새 사용자", perm: "user.create", menu: false, element: <UserNewPage /> },
