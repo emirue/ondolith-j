@@ -64,6 +64,9 @@ export function CommentsModPage() {
   });
 
   const data = list.data;
+  // 지금 화면에 있는 줄만 고른 것으로 친다 — 다시 읽은 목록에서 밀려 나간 줄은 개수에도 전송에도 넣지 않는다(화면에 없는 댓글이 함께 지워지지 않게)
+  const shown = new Set((data?.items ?? []).map((c) => c.id ?? ""));
+  const picked = selected.filter((id) => shown.has(id));
   const error = edit.fieldErrors.body;
   return (
     <>
@@ -152,15 +155,15 @@ export function CommentsModPage() {
             </ul>
           )}
           {/* 고르지 않으면 단추가 없다 — 빈 ids 는 422 이고 확인 대화상자가 닫히지 않는다 */}
-          {selected.length > 0 && (
+          {picked.length > 0 && (
             <div className="mt-4">
               <ConfirmButton
                 label="선택 삭제"
                 title="댓글을 지울까요?"
-                description={`고른 댓글 ${selected.length}개를 지웁니다. 답글이 달린 댓글은 내용만 지워집니다`}
+                description={`고른 댓글 ${picked.length}개를 지웁니다. 답글이 달린 댓글은 내용만 지워집니다`}
                 destructive
                 save={remove}
-                values={selected}
+                values={picked}
               />
             </div>
           )}

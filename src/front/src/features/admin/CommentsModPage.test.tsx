@@ -123,6 +123,35 @@ describe("댓글 관리(A-308)", () => {
     expect(screen.getByRole("checkbox", { name: "가 댓글 고르기" })).not.toBeChecked();
   });
 
+  // 2-D 최종 검토: 고른 뒤 다시 읽은 목록에서 줄이 밀려 나가면(수정 뒤 재조회·쪽 이동 중 옛 줄) 화면에 없는 댓글이 함께 지워졌다
+  it("고른_댓글이_다시_읽은_목록에_없으면_개수에도_전송에도_넣지_않는다", async () => {
+    let reads = 0;
+    const { sent } = renderMod({
+      list: () => (reads++ === 0
+        ? json(200, { boards: BOARDS, items: ITEMS, next: null })
+        // 두 번째 읽기: 가(A)는 밀려 나갔다
+        : json(200, { boards: BOARDS, items: [ITEMS[1], ITEMS[2]], next: null })),
+    });
+    const u = userEvent.setup();
+    await waitFor(() => row("가"));
+    await u.click(screen.getByRole("checkbox", { name: "가 댓글 고르기" }));
+    await u.click(screen.getByRole("checkbox", { name: "나 댓글 고르기" }));
+    // 나를 고쳐 저장하면 다시 읽는다
+    await u.click(within(row("나")).getByRole("button", { name: "수정" }));
+    const box = within(row("나")).getByRole("textbox", { name: "댓글 수정" });
+    await u.clear(box);
+    await u.type(box, "고친 본문");
+    await u.click(within(row("나")).getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(screen.queryByRole("checkbox", { name: "가 댓글 고르기" })).toBeNull());
+    await u.click(screen.getByRole("button", { name: "선택 삭제" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "댓글을 지울까요?" });
+    expect(dialog).toHaveAccessibleDescription("고른 댓글 1개를 지웁니다. 답글이 달린 댓글은 내용만 지워집니다");
+    await u.click(within(dialog).getByRole("button", { name: "확인" }));
+    await waitFor(() => expect(sent.map((x) => x.path)).toContain("/api/admin/comments/delete"));
+    const del = sent.find((x) => x.path === "/api/admin/comments/delete")!;
+    expect(JSON.parse(del.body)).toEqual({ ids: [B] });
+  });
+
   it("삭제의_403_404_는_서버_detail_알림", async () => {
     for (const [status, detail] of [[403, "권한이 없습니다"], [404, "댓글을 찾을 수 없습니다"]] as const) {
       cleanup();
