@@ -4018,7 +4018,7 @@ Minor(고치지 않음):
 
 | # | 결과 |
 |---|---|
-| 1 | 그대로 — 아래 「바뀐 기존 시험」. 표 밖으로 바뀐 기존 시험은 없다. `PostEditPage.test` 의 2-B 본문 단언 셋은 그대로 지난다(필드가 없으면 `custom_fields` 를 보내지 않는다). E2E `boards.spec` 모의에는 `fields` 가 없고 그대로 지난다 |
+| 1 | 그대로 — 아래 「바뀐 기존 시험」. 표 밖에서 깨진 기존 시험은 없다. 새 시험을 위해 고정 데이터 형·도우미 인자·import 만 바꾼 화면 시험 파일은 아래 표에 있고, 기존 단언은 그대로다. `PostEditPage.test` 의 2-B 본문 단언 셋은 그대로 지난다(필드가 없으면 `custom_fields` 를 보내지 않는다). E2E `boards.spec` 모의에는 `fields` 가 없고 그대로 지난다 |
 | 2 | 그대로 — 오류 키는 평평한 `errors["custom_fields.<key>"]`·`errors["custom_fields"]`. 화면은 `errorSlot` 으로 정의 순번을 찾는다 |
 | 3 | 그대로 — 칸이 빠지거나 JSON `null` 이면 빈 입력(작성은 `{}`, 수정은 그대로), 객체가 아니면 422. 확인: `CustomFieldsTest` 「입력이_객체가_아니면_custom_fields_이고_null_과_NullNode_는_빈_입력」, `PostsApiTest` 「custom_fields_가_빠지거나_null_이면_작성은_빈_객체_수정은_그대로이고_객체가_아니면_422」. **OpenAPI 표시는 계획과 다르다** — 아래 「묶음 A 가 알린 것」 |
 | 4 | 그대로 — 사실(확인): 기본 `JsonMapper` 는 `1e400` 을 `DoubleNode(Infinity)` 로 읽는다(`CustomFieldsTest` 「범위_밖의_수_1e400_은_무한_DoubleNode_로_읽힌다」). HTTP 본문의 `"a\u0000b"`·`"\ud800"`·`1e400`·중첩 객체는 모두 400 이 아니라 422 `errors["custom_fields.<키>"]` 다(`PostsApiTest` 「값의_NUL_짝_없는_서로게이트_1e400_중첩_객체는_500_이_아니라_422」) |
@@ -4075,11 +4075,11 @@ Minor(고치지 않음):
 | 2 | 11 — 만들기 `BOARD_MANAGE`→`BOARD_VIEW`, 예약 키 검사 빼기, `KEY` 를 `find()`, 수정·삭제 WHERE 의 `board_id` 빼기(각각 — 수정은 아래), `23514`·`23505` 처리 빼기, `intValueExact`→`intValue`, `type_changed` 빼기, summary 에 라벨, 삭제에 `reauth.require` | 모두 Red |
 | 3 | 5 — 목록 부질의의 `show_in_list` 빼기, 보기가 `custom_fields` 를 그대로, 목록 값을 쪽 질의 밖 문장으로(강화 뒤), `COALESCE` 빼기, 보기 부질의를 `show_in_list` 만 | 모두 Red |
 | 4 | 6 — 병합 없이 요청 그대로 저장, 수정이 `{}` 위에 병합, 작성의 `defs` 를 빈 목록, 총량 처리 빼기, Java 압축 바이트로 미리 재기, 모든 무결성 오류를 422 + 계획 밖 1(필드 삭제 뒤 `custom_fields - key` UPDATE → 「키_타입_바꿈과_삭제는…」) | 모두 Red |
-| 5 | 11 — `dangerouslySetInnerHTML`(html-sinks 도 Red), `linkHref` 빼기, `fieldValue` 가 `values[key]`, RHF 이름을 키로, `toPayload` 가 모든 칸, 빈 값을 `""` 로, `PostView` 가 `CustomFieldsForm` 정적 import, 필수 판정의 공백 떼기 빼기(서버와 다름), 짝 없는 키의 머리 줄 빼기, 짝 없는 키의 초점 빼기, 수 꼴 검사 빼기 | 모두 Red |
+| 5 | 12 — `dangerouslySetInnerHTML`(html-sinks 도 Red), `linkHref` 빼기, `fieldValue` 가 `values[key]`, RHF 이름을 키로, 요소 id 를 키로, `toPayload` 가 모든 칸, 빈 값을 `""` 로, `PostView` 가 `CustomFieldsForm` 정적 import, 필수 판정의 공백 떼기 빼기(서버와 다름), 짝 없는 키의 머리 줄 빼기, 짝 없는 키의 초점 빼기, 수 꼴 검사 빼기 | 모두 Red |
 | 6 | 2 — 저장의 묻기 조건 빼기, 키 바꿈은 묻지 않기 | 모두 Red |
 | 7 | 1 — `PostEditPage` 에서 `<CustomFieldsForm>` 빼기 → `fields.spec` | Red(「색 (필수)」 칸 없음) |
 
-합계 50 변이(Task 1~4 35 + 계획 밖 1, Task 5~7 14), 모두 Red. 변이는 원복 뒤 `git status` 로 보았다.
+합계 51 변이(Task 1~4 35 + 계획 밖 1, Task 5~7 15), 모두 Red. 변이는 원복 뒤 `git status` 로 보았다.
 
 처음부터 Green 이던 것과 대신한 것(확인):
 - Task 2: 「수정 WHERE 의 `board_id` 빼기」는 존재 확인이 먼저 404 를 내 Green(해석 7) → 존재 확인과 UPDATE 둘 다 뺀 변이로 Red. 「`KEY` 를 `find` 로」는 `A1` 칸이 그대로 422 이고 `a-b`·`1a`·`__proto__` 가 DB CHECK 500 으로 Red.
@@ -4158,6 +4158,14 @@ Minor(고치지 않음):
 - A-306 의 그사이 지운 필드(404)는 실패 알림만이고 목록을 다시 읽지 않는다(MenusPage 의 줄 밖 알림은 넣지 않았다).
 - 2-B 최종 검토 Minor 는 그대로다.
 - 320px 줄바꿈은 클래스 단언과 로컬(macOS) E2E 로만 봤다. Linux 글꼴의 확인은 CI 몫이다(2-A2 교훈). 보기 `<dl>` 의 `sm` 이상 너비는 클래스 단언뿐이다.
+
+### 2-D 에 넘기는 것
+
+- 목록 질의 수 시험(P2D-8 이 지킬 것)의 단언은 이제 셋이다: `%bd AS MATERIALIZED%` 증분 3, 쪽 질의 안의 `%bd AS MATERIALIZED%board_fields%` 증분 1, 정의 API 의 `%board_fields%FROM boards%` 증분 1(`PostsApiTest` 「P2C_8_…」). 댓글 수 열도 쪽 질의 바깥 SELECT 의 부질의로 붙이면 셋이 그대로다.
+- 목록 항목 칸은 여덟(2-B 일곱 + `fields`), 보기 칸에는 `custom_fields` 가 더해졌다. 2-D 가 칸을 더하면 `PostsApiTest`·`OpenApiFileTest` 의 정확한 칸 목록을 같은 커밋에서 고친다.
+- 보기 화면 순서는 메타 줄 → 필드 `<dl>` → 본문(`.rich`) → 링크 줄이다. `PostView.test` 「P2C_9_…」가 `dl` 다음이 `.rich` 임을 단언한다. 댓글은 링크 줄 뒤가 자리다(추정 — 2-D 스펙이 정한다).
+- 공개 화면에서 확인 대화상자는 lazy chunk 꼴이다(`DeletePostButton`). 공개 `index` 기준값은 309.40 kB 다.
+- 기준 숫자: 백엔드 950, 프런트 751(57 파일), E2E 79, 셸 322.
 
 ### 2-G 에 넘기는 것
 
