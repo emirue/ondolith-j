@@ -64,7 +64,7 @@ class PhotoTest {
 	@Test
 	void JPEG_4000x3000_은_1920x1440_JPEG_이고_APP1_이_없다() throws IOException {
 		Path out = out();
-		var r = Photo.process(withExif(jpeg(4000, 3000), 1), "image/jpeg", () -> PLENTY, out);
+		var r = Photo.process(withExif(jpeg(4000, 3000), 1), "image/jpeg", () -> PLENTY, out, out());
 		assertThat(r).isEqualTo(new Photo.Ok("image/jpeg", 1920, 1440, Files.size(out)));
 		byte[] got = Files.readAllBytes(out);
 		assertThat(markers(got)).isNotEmpty().doesNotContain(0xE1);
@@ -83,7 +83,7 @@ class PhotoTest {
 		byte[] in = concat(Arrays.copyOf(png, 33), chunk("tEXt", "Comment\0x".getBytes(StandardCharsets.US_ASCII)),
 				Arrays.copyOfRange(png, 33, png.length));
 		Path out = out();
-		var r = Photo.process(in, "image/png", () -> PLENTY, out);
+		var r = Photo.process(in, "image/png", () -> PLENTY, out, out());
 		assertThat(r).isEqualTo(new Photo.Ok("image/png", 1000, 800, Files.size(out)));
 		byte[] got = Files.readAllBytes(out);
 		assertThat(got).isNotEqualTo(in);
@@ -127,7 +127,7 @@ class PhotoTest {
 		byte[] in = concat(insertAfterSoi(jpeg(300, 200), segment(0xFE, mark), segment(0xEC, mark)), mark);
 		assertThat(new String(in, StandardCharsets.ISO_8859_1)).contains("<script");
 		Path out = out();
-		assertThat(Photo.process(in, "image/jpeg", () -> PLENTY, out)).isInstanceOf(Photo.Ok.class);
+		assertThat(Photo.process(in, "image/jpeg", () -> PLENTY, out, out())).isInstanceOf(Photo.Ok.class);
 		assertThat(new String(Files.readAllBytes(out), StandardCharsets.ISO_8859_1)).doesNotContain("<script");
 	}
 
@@ -363,16 +363,16 @@ class PhotoTest {
 		byte[] text = concat("Comment\0\0".getBytes(StandardCharsets.US_ASCII), Arrays.copyOf(buf, n));
 		byte[] in = concat(Arrays.copyOf(png, 33), chunk("zTXt", text), Arrays.copyOfRange(png, 33, png.length));
 		Path out = out();
-		assertThat(Photo.process(in, "image/png", () -> PLENTY, out)).isInstanceOf(Photo.Ok.class);
+		assertThat(Photo.process(in, "image/png", () -> PLENTY, out, out())).isInstanceOf(Photo.Ok.class);
 		assertThat(new String(Files.readAllBytes(out), StandardCharsets.ISO_8859_1)).doesNotContain("zTXt");
 	}
 
 	@Test
 	void 비_sRGB_ICC_JPEG_는_변환되어_1920_이고_ICC_없는_같은_픽셀과_값이_다르다() throws IOException {
 		Path a = out(), b = out();
-		assertThat(Photo.process(iccJpeg(4000, 3000), "image/jpeg", () -> PLENTY, a))
+		assertThat(Photo.process(iccJpeg(4000, 3000), "image/jpeg", () -> PLENTY, a, out()))
 			.isEqualTo(new Photo.Ok("image/jpeg", 1920, 1440, Files.size(a)));
-		assertThat(Photo.process(jpeg(4000, 3000), "image/jpeg", () -> PLENTY, b)).isInstanceOf(Photo.Ok.class);
+		assertThat(Photo.process(jpeg(4000, 3000), "image/jpeg", () -> PLENTY, b, out())).isInstanceOf(Photo.Ok.class);
 		int icc = read(Files.readAllBytes(a)).getRGB(960, 720) & 0xFF;
 		int plain = read(Files.readAllBytes(b)).getRGB(960, 720) & 0xFF;
 		assertThat(Math.abs(plain - 128)).as("ICC 없음").isLessThanOrEqualTo(3);
@@ -420,11 +420,11 @@ class PhotoTest {
 	void 회색_JPEG_와_팔레트_PNG_도_다시_인코딩된다() throws IOException {
 		Path g = out(), p = out();
 		BufferedImage gray = new BufferedImage(300, 200, BufferedImage.TYPE_BYTE_GRAY);
-		assertThat(Photo.process(encode(gray, "jpg"), "image/jpeg", () -> PLENTY, g))
+		assertThat(Photo.process(encode(gray, "jpg"), "image/jpeg", () -> PLENTY, g, out()))
 			.isEqualTo(new Photo.Ok("image/jpeg", 300, 200, Files.size(g)));
 		assertThat(read(Files.readAllBytes(g)).getRaster().getNumBands()).isEqualTo(3);
 		BufferedImage indexed = new BufferedImage(300, 200, BufferedImage.TYPE_BYTE_INDEXED);
-		assertThat(Photo.process(encode(indexed, "png"), "image/png", () -> PLENTY, p))
+		assertThat(Photo.process(encode(indexed, "png"), "image/png", () -> PLENTY, p, out()))
 			.isEqualTo(new Photo.Ok("image/png", 300, 200, Files.size(p)));
 		assertThat(read(Files.readAllBytes(p)).getRaster().getNumBands()).isEqualTo(4);
 	}
@@ -434,11 +434,73 @@ class PhotoTest {
 		for (int[] c : new int[][] { { 20000, 3, 1920, 1 }, { 3, 20000, 1, 1920 } }) {
 			Path out = out();
 			byte[] in = encode(new BufferedImage(c[0], c[1], BufferedImage.TYPE_INT_ARGB), "png");
-			assertThat(Photo.process(in, "image/png", () -> PLENTY, out))
+			assertThat(Photo.process(in, "image/png", () -> PLENTY, out, out()))
 				.isEqualTo(new Photo.Ok("image/png", c[2], c[3], Files.size(out)));
 			BufferedImage back = read(Files.readAllBytes(out));
 			assertThat(new int[] { back.getWidth(), back.getHeight() }).containsExactly(c[2], c[3]);
 		}
+	}
+
+	// ---- 썸네일(Phase 2 스펙 6.5, BQ3)
+
+	/** 썸네일은 본문용 결과(방향 반영 뒤)를 긴 변 480 으로 줄여 같은 형식으로 메타데이터 없이 다시 인코딩한다. 본문용 결과는 그대로다. */
+	@Test
+	void 썸네일은_결과에서_긴_변_480_이고_형식과_방향이_같고_메타데이터가_없다() throws IOException {
+		byte[] mark = "<script>x</script>".getBytes(StandardCharsets.US_ASCII);
+		Path out = out(), thumb = out();
+		assertThat(Photo.process(insertAfterSoi(withExif(jpeg(4000, 3000), 1), segment(0xFE, mark)), "image/jpeg", () -> PLENTY,
+				out, thumb)).isEqualTo(new Photo.Ok("image/jpeg", 1920, 1440, Files.size(out)));
+		byte[] t = Files.readAllBytes(thumb);
+		assertThat(markers(t)).isNotEmpty().doesNotContain(0xE1, 0xFE);
+		assertThat(new String(t, StandardCharsets.ISO_8859_1)).doesNotContain("<script");
+		BufferedImage back = read(t);
+		assertThat(new int[] { back.getWidth(), back.getHeight() }).containsExactly(480, 360);
+
+		Path rotated = out();
+		assertThat(Photo.process(withExif(jpeg(4000, 3000), 6), "image/jpeg", () -> PLENTY, out(), rotated))
+			.isInstanceOf(Photo.Ok.class);
+		BufferedImage r = read(Files.readAllBytes(rotated));
+		assertThat(new int[] { r.getWidth(), r.getHeight() }).containsExactly(360, 480);
+
+		// 왼쪽 절반 투명, 오른쪽 절반 불투명 — 줄여도 양쪽 끝의 알파가 남는다
+		BufferedImage img = new BufferedImage(1000, 800, BufferedImage.TYPE_INT_ARGB);
+		for (int y = 0; y < 800; y++)
+			for (int x = 500; x < 1000; x++)
+				img.setRGB(x, y, 0xFF336699);
+		Path png = out();
+		assertThat(Photo.process(encode(img, "png"), "image/png", () -> PLENTY, out(), png)).isInstanceOf(Photo.Ok.class);
+		byte[] p = Files.readAllBytes(png);
+		assertThat(Arrays.copyOf(p, 8)).isEqualTo(Arrays.copyOf(encode(img, "png"), 8));
+		BufferedImage a = read(p);
+		assertThat(new int[] { a.getWidth(), a.getHeight() }).containsExactly(480, 384);
+		assertThat(a.getRGB(10, 10) >>> 24).isZero();
+		assertThat(a.getRGB(470, 10) >>> 24).isEqualTo(0xFF);
+	}
+
+	/**
+	 * Review Focus 2: 480 이하는 늘리지 않는다. 길쭉한 사진은 짧은 변이 0 이 되지 않는다 — 20000×3 은 본문용이 1920×1 이라 줄이면 0.25 가
+	 * 반올림으로 0 이다(4000×5 는 본문용 1920×3 이라 0.75 → 1 로 max 없이도 1).
+	 */
+	@Test
+	void 작은_사진의_썸네일은_같은_크기이고_길쭉한_사진도_짧은_변이_1_이상() throws IOException {
+		for (int[] c : new int[][] { { 300, 200, 300, 200 }, { 4000, 5, 480, 1 }, { 20000, 3, 480, 1 }, { 3, 20000, 1, 480 } }) {
+			Path thumb = out();
+			byte[] in = encode(new BufferedImage(c[0], c[1], BufferedImage.TYPE_INT_ARGB), "png");
+			assertThat(Photo.process(in, "image/png", () -> PLENTY, out(), thumb)).as("%dx%d", c[0], c[1])
+				.isInstanceOf(Photo.Ok.class);
+			BufferedImage back = read(Files.readAllBytes(thumb));
+			assertThat(new int[] { back.getWidth(), back.getHeight() }).as("%dx%d", c[0], c[1]).containsExactly(c[2], c[3]);
+		}
+	}
+
+	@Test
+	void 거부되면_썸네일_파일에_쓰지_않는다() throws IOException {
+		Path a = out(), b = out();
+		assertThat(Photo.process(jpeg(40, 30), "image/png", () -> PLENTY, out(), a)).isEqualTo(bad(MISMATCH));
+		assertThat(Photo.process(encode(new BufferedImage(8000, 6000, BufferedImage.TYPE_BYTE_BINARY), "png"), "image/png",
+				() -> PLENTY, out(), b)).isEqualTo(bad(PIXELS));
+		assertThat(Files.size(a)).isZero();
+		assertThat(Files.size(b)).isZero();
 	}
 
 	// ---- 띠 읽기(스펙 4.4.6)
@@ -655,12 +717,12 @@ class PhotoTest {
 	}
 
 	Photo.Result run(byte[] in, String declared, LongSupplier av) throws IOException {
-		return Photo.process(in, declared, av, out());
+		return Photo.process(in, declared, av, out(), out());
 	}
 
 	BufferedImage processQuadrants(byte[] in) throws IOException {
 		Path out = out();
-		assertThat(Photo.process(in, "image/jpeg", () -> PLENTY, out)).isInstanceOf(Photo.Ok.class);
+		assertThat(Photo.process(in, "image/jpeg", () -> PLENTY, out, out())).isInstanceOf(Photo.Ok.class);
 		return read(Files.readAllBytes(out));
 	}
 

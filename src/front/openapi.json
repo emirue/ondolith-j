@@ -6714,6 +6714,50 @@
         "tags" : [ "media-controller" ]
       }
     },
+    "/api/media/{id}/thumb" : {
+      "get" : {
+        "operationId" : "thumb",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "image/jpeg" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              },
+              "image/png" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "긴 변 480 이하 썸네일 바이트(형식은 본 사진과 같다). uuid 를 아는 누구에게나 — 비밀글·비공개 게시판의 사진도. inline, Cross-Origin-Resource-Policy: same-origin"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 id·UUID 가 아님·썸네일 없는 옛 사진·파일이 없음"
+          }
+        },
+        "tags" : [ "media-controller" ]
+      }
+    },
     "/api/menus" : {
       "get" : {
         "operationId" : "menus",

@@ -24,25 +24,26 @@ public final class PhotoHeapChild {
 	private PhotoHeapChild() {
 	}
 
-	private static void warmUp(Path out) throws Exception {
+	private static void warmUp(Path out, Path thumb) throws Exception {
 		for (boolean png : new boolean[] { false, true }) {
 			ByteArrayOutputStream bo = new ByteArrayOutputStream();
 			ImageIO.write(new BufferedImage(64, 64, png ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB),
 					png ? "png" : "jpg", bo);
-			Photo.process(bo.toByteArray(), png ? "image/png" : "image/jpeg", () -> 1L << 40, out);
+			Photo.process(bo.toByteArray(), png ? "image/png" : "image/jpeg", () -> 1L << 40, out, thumb);
 		}
 	}
 
 	public static void main(String[] args) throws Exception {
 		byte[] in = Files.readAllBytes(Path.of(args[0]));
 		Path out = Path.of(args[1]);
+		Path thumb = Path.of(args[1] + "-thumb");
 		String declared = (in[0] & 255) == 0xFF ? "image/jpeg" : "image/png";
 		Runtime rt = Runtime.getRuntime();
 		LongSupplier available = () -> 1L << 40;
 		byte[] held;
 		if (args[2].equals("edge")) {
 			// 가용량 0 이면 처리기가 디코드 없이 필요량을 Bad 에 실어 돌려준다 — 식을 다시 쓰지 않고 그 숫자를 쓴다
-			if (!(Photo.process(in, declared, () -> 0L, out) instanceof Photo.Bad b) || b.reason() != Photo.Reason.MEMORY) {
+			if (!(Photo.process(in, declared, () -> 0L, out, thumb) instanceof Photo.Bad b) || b.reason() != Photo.Reason.MEMORY) {
 				System.out.println("FAIL probe");
 				return;
 			}
@@ -61,7 +62,7 @@ public final class PhotoHeapChild {
 		else {
 			// 시작 때 사용 힙이 (서버의 유휴 힙 H) + 입력이 되게 한다 — 디코더·ImageIO 클래스를 먼저 올려 그 몫을 H 안에 넣고 붙잡는
 			// 양에서 뺀다(조사 탐침의 방법, 결정 문서 「조사 결과 — 줄 단위(띠) 읽기」). 안 빼면 그 몫(약 2 MB)만큼 H 를 더 쥐는 셈이다
-			warmUp(out);
+			warmUp(out, thumb);
 			System.gc();
 			long start = Integer.parseInt(args[2]) + in.length;
 			held = new byte[(int) (start - (rt.totalMemory() - rt.freeMemory()))];
@@ -69,7 +70,7 @@ public final class PhotoHeapChild {
 		}
 		String result;
 		try {
-			result = switch (Photo.process(in, declared, available, out)) {
+			result = switch (Photo.process(in, declared, available, out, thumb)) {
 				case Photo.Ok ok -> "OK " + ok.width() + " " + ok.height();
 				case Photo.Bad bad -> "FAIL " + bad.reason();
 			};
@@ -84,7 +85,7 @@ public final class PhotoHeapChild {
 			System.gc();
 			ByteArrayOutputStream bo = new ByteArrayOutputStream();
 			ImageIO.write(new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB), "jpg", bo);
-			Photo.Result again = Photo.process(bo.toByteArray(), "image/jpeg", () -> 1L << 40, out);
+			Photo.Result again = Photo.process(bo.toByteArray(), "image/jpeg", () -> 1L << 40, out, thumb);
 			System.out.println(again instanceof Photo.Ok ok ? "OK " + ok.width() + " " + ok.height() : "FAIL " + again);
 		}
 	}

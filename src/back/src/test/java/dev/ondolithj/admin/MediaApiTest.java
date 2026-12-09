@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.shared.PhotoStore;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -201,6 +202,20 @@ class MediaApiTest {
 		assertThat(count(f, "SELECT count(*) FROM operation_logs")).isEqualTo(logs);
 	}
 
+	/** Phase 2 스펙 6.5·P2E-1: A-310 도 썸네일을 만든다 — 행에 thumb_mime, stored_path 옆 -thumb 파일(0600), 긴 변 480. */
+	@Test
+	void A310_도_썸네일을_만들어_thumb_mime_과_0600_파일을_남긴다() throws Exception {
+		Stored s = stored("image/jpeg", jpeg(4000, 3000));
+		assertThat(count(f, "SELECT count(*) FROM media WHERE id = '" + s.id() + "' AND thumb_mime = 'image/jpeg'")).isOne();
+		Path thumb = Path.of(s.file() + "-thumb");
+		assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(thumb))).isEqualTo("rw-------");
+		BufferedImage back = ImageIO.read(thumb.toFile());
+		assertThat(new int[] { back.getWidth(), back.getHeight() }).containsExactly(480, 360);
+		try (Stream<Path> l = Files.list(thumb.getParent())) {
+			assertThat(l.map(p -> p.getFileName().toString())).noneMatch(n -> n.startsWith(".up-"));
+		}
+	}
+
 	/** 스펙 2.3: 권한 검사가 본문 읽기보다 먼저다. 본문을 보내지 않아도 5초 안에 응답이 온다 — 서버가 본문을 기다렸다면 -1. */
 	@Test
 	void 권한이_먼저_본문을_보내지_않아도_5초_안에_401_403() throws Exception {
@@ -334,8 +349,8 @@ class MediaApiTest {
 		};
 		CompletableFuture<HttpResponse<String>> pending = first.sendStream("POST", MEDIA, "image/jpeg", () -> slow, true);
 		try {
-			Object controller = AopTestUtils.getUltimateTargetObject(f.ctx.getBean(MediaUploadController.class));
-			Semaphore slot = (Semaphore) ReflectionTestUtils.getField(controller, "slot");
+			Object store = AopTestUtils.getUltimateTargetObject(f.ctx.getBean(PhotoStore.class));
+			Semaphore slot = (Semaphore) ReflectionTestUtils.getField(store, "slot");
 			for (int t = 0; t < 2000 && slot.availablePermits() > 0; t++) {
 				Thread.sleep(10);
 			}
@@ -401,6 +416,27 @@ class MediaApiTest {
 		}
 	}
 
+	/** 2-E1 계획 해석 7: 썸네일 응답의 헤더는 본 사진과 같다(형식은 thumb_mime). 익명 응답에 세션 쿠키가 생기지 않는다. */
+	@Test
+	void 썸네일_서빙은_200_이고_헤더가_본_사진과_같다() throws Exception {
+		for (String type : List.of("image/jpeg", "image/png")) {
+			Stored s = stored(type, type.equals("image/png") ? png(1000, 800) : jpeg(1000, 800));
+			Path thumb = Path.of(s.file() + "-thumb");
+			HttpResponse<byte[]> r = f.http().bytes("GET", "/api/media/" + s.id() + "/thumb");
+			assertThat(r.statusCode()).as(type).isEqualTo(200);
+			assertThat(r.body()).isEqualTo(Files.readAllBytes(thumb));
+			assertThat(header(r, "Content-Type")).isEqualTo(type);
+			assertThat(header(r, "Content-Length")).isEqualTo(String.valueOf(Files.size(thumb)));
+			assertThat(header(r, "Content-Disposition")).isEqualTo("inline");
+			assertThat(header(r, "Cross-Origin-Resource-Policy")).isEqualTo("same-origin");
+			assertThat(header(r, "X-Content-Type-Options")).isEqualTo("nosniff");
+			assertThat(header(r, "Content-Security-Policy")).isEqualTo(dev.ondolithj.shared.SecurityConfig.API_CSP);
+			assertThat(header(r, "X-Frame-Options")).isEqualTo("DENY");
+			assertThat(header(r, "Cache-Control")).isEqualTo(CACHE);
+			assertThat(r.headers().allValues("Set-Cookie")).noneMatch(v -> v.startsWith("SESSION="));
+		}
+	}
+
 	/**
 	 * 공개 응답은 세션·권한을 읽지 않는다(스펙 6절). 익명 쪽도 토큰 쿠키를 먼저 받아 둔다 — 체인이 토큰 쿠키 없는 요청에는 XSRF-TOKEN 을
 	 * 심기 때문이다(모든 경로 공통). 세션 쿠키는 어느 쪽에도 생기지 않는다.
@@ -435,15 +471,40 @@ class MediaApiTest {
 		assertThat(r.body()).isEmpty();
 	}
 
+	/**
+	 * 2-E1 계획 해석 7: 썸네일은 thumb_mime 이 판정한다 — 옛 사진(thumb_mime NULL)은 그 이름의 파일이 디스크에 있어도 404 다. 본 사진의
+	 * 404 둘은 1-C3 그대로다.
+	 */
 	@Test
-	void 없는_id_UUID_아님_thumb_는_404() throws Exception {
+	void 썸네일은_없는_id_UUID_아님_옛_사진_파일_없음이면_404() throws Exception {
 		Stored s = stored("image/jpeg", jpeg(40, 30));
 		TestHttp anon = f.http();
 		gone(anon.bytes("GET", "/api/media/" + UUID.randomUUID()), GONE);
 		// 형식이 틀린 경로 변수는 ApiErrors 의 기존 404(계획 「다르게 정한 것」 12)
 		gone(anon.bytes("GET", "/api/media/x"), "찾을 수 없습니다");
-		// 매핑이 없다 — 구현 전후가 같아 Red 를 보지 않는다
-		assertThat(anon.bytes("GET", "/api/media/" + s.id() + "/thumb").statusCode()).isEqualTo(404);
+		gone(anon.bytes("GET", "/api/media/" + UUID.randomUUID() + "/thumb"), GONE);
+		gone(anon.bytes("GET", "/api/media/x/thumb"), "찾을 수 없습니다");
+		// V17 전에 올린 꼴의 행 — 본 사진과 -thumb 파일을 심어 두어도 썸네일은 없다
+		UUID old = UUID.randomUUID();
+		String stored = "media/2026/12/" + old;
+		Path file = f.uploads.resolve(stored), thumb = f.uploads.resolve(stored + "-thumb");
+		Files.createDirectories(file.getParent());
+		Files.copy(s.file(), file);
+		Files.copy(s.file(), thumb);
+		f.sql("INSERT INTO media (id, stored_path, mime_type, width, height, byte_size) VALUES (?, ?, 'image/jpeg', 40, 30, 1)", old,
+				stored);
+		try {
+			assertThat(anon.bytes("GET", "/api/media/" + old).statusCode()).isEqualTo(200);
+			gone(anon.bytes("GET", "/api/media/" + old + "/thumb"), GONE);
+		}
+		finally {
+			f.sql("DELETE FROM media WHERE id = ?", old);
+			Files.delete(file);
+			Files.delete(thumb);
+		}
+		assertThat(anon.bytes("GET", "/api/media/" + s.id() + "/thumb").statusCode()).isEqualTo(200);
+		Files.delete(Path.of(s.file() + "-thumb"));
+		gone(anon.bytes("GET", "/api/media/" + s.id() + "/thumb"), GONE);
 	}
 
 	@Test

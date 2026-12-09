@@ -58,8 +58,30 @@ class MediaController {
 			.query((rs, n) -> new Row(rs.getString("stored_path"), rs.getString("mime_type")))
 			.optional()
 			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, GONE));
+		return serve(id, row.storedPath(), row.mimeType());
+	}
+
+	/**
+	 * 썸네일(Phase 2 스펙 6.3·6.5, 2-E1 계획 해석 7). 판정은 thumb_mime 이다 — 옛 사진(NULL)은 그 이름의 파일이 있어도 404 다. 헤더·공개 범위는
+	 * 본 사진과 같다: uuid 를 아는 누구에게나다(비밀글·비공개 게시판 본문의 사진도 — 사용자 결정 「주소를 아는 누구나」).
+	 */
+	@PublicApi
+	@GetMapping("/api/media/{id}/thumb")
+	@ApiResponse(responseCode = "200", description = "긴 변 480 이하 썸네일 바이트(형식은 본 사진과 같다). uuid 를 아는 누구에게나 — 비밀글·비공개 게시판의 사진도. inline, Cross-Origin-Resource-Policy: same-origin", content = {
+			@Content(mediaType = "image/jpeg", schema = @Schema(type = "string", format = "binary")),
+			@Content(mediaType = "image/png", schema = @Schema(type = "string", format = "binary")) })
+	@ApiResponse(responseCode = "404", description = "없는 id·UUID 가 아님·썸네일 없는 옛 사진·파일이 없음", content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<Resource> thumb(@PathVariable UUID id) {
+		Row row = jdbc.sql("SELECT stored_path, thumb_mime FROM media WHERE id = ? AND thumb_mime IS NOT NULL").param(id)
+			.query((rs, n) -> new Row(rs.getString("stored_path"), rs.getString("thumb_mime")))
+			.optional()
+			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, GONE));
+		return serve(id, row.storedPath() + "-thumb", row.mimeType());
+	}
+
+	private ResponseEntity<Resource> serve(UUID id, String storedPath, String mimeType) {
 		// CHECK 와 겹 둘 — 열 값이 어떻게든 바뀌어도 업로드 폴더 밖은 열지 않는다
-		Path file = uploadDir.resolve(row.storedPath()).normalize();
+		Path file = uploadDir.resolve(storedPath).normalize();
 		if (!file.startsWith(uploadDir)) {
 			throw new Refused(HttpStatus.NOT_FOUND, GONE);
 		}
@@ -68,7 +90,7 @@ class MediaController {
 			throw new Refused(HttpStatus.NOT_FOUND, GONE);
 		}
 		return ResponseEntity.ok()
-			.contentType(MediaType.parseMediaType(row.mimeType()))
+			.contentType(MediaType.parseMediaType(mimeType))
 			.header("Content-Disposition", ContentDisposition.inline().build().toString())
 			.header("Cross-Origin-Resource-Policy", "same-origin")
 			.body(new FileSystemResource(file));
