@@ -24,6 +24,11 @@ const PRESETS = [
   { key: "private", label: "비공개", hint: "편집자·운영자만 읽고 씁니다" },
 ] as const;
 
+// 목록 모양(해석 20). 값은 서버 BoardsController.LIST_STYLES·DB CHECK 와 같다(짝 시험이 서버 소스와 대조한다)
+const LIST_STYLES = ["list", "gallery"] as const;
+const LIST_STYLE_LABELS: Record<(typeof LIST_STYLES)[number], string> = { list: "목록", gallery: "갤러리" };
+const listStyleOf = (v: string | undefined) => LIST_STYLES.find((k) => k === v) ?? "list";
+
 // 서버 BoardsController 의 칸 검사와 같은 규칙·문구. 쪽당 글 수는 글자로 쥔다 — 빈 칸·소수를 숫자 변환이 바꿔 받지 않게(MenusPage 의 순서 칸과 같다)
 const fields = {
   name: nameSchema(100),
@@ -32,6 +37,7 @@ const fields = {
   per_page: z.string().min(1, "필수입니다").regex(/^\d+$/, "정수로 입력하세요").refine((v) => Number(v) >= 1 && Number(v) <= 100, "1 이상 100 이하"),
   allow_secret: z.boolean(),
   allow_comments: z.boolean(),
+  list_style: z.enum(LIST_STYLES),
 };
 // 프리셋은 기본값이 없다 — 설치자 대신 공개 범위를 고르지 않는다. 편집에는 프리셋이 없다(만들 때의 출발점일 뿐이다)
 const preset = z.enum(["public", "members", "private"], { error: "필수입니다" });
@@ -68,14 +74,14 @@ function BoardEdit({ id }: { id?: string }) {
   const form = useForm<Values>({
     // 두 스키마는 preset 이 필수냐만 다르다 — 폼 형은 선택(편집) 쪽이다
     resolver: zodResolver(id === undefined ? newSchema : editSchema) as Resolver<Values>,
-    defaultValues: { name: "", slug: "", skin: "default", per_page: "20", allow_secret: false, allow_comments: true },
+    defaultValues: { name: "", slug: "", skin: "default", per_page: "20", allow_secret: false, allow_comments: true, list_style: "list" },
   });
   const data = detail.data;
   useEffect(() => {
-    if (data) form.reset({ name: data.name ?? "", slug: data.slug ?? "", skin: templateOf(data.skin), per_page: String(data.per_page ?? ""), allow_secret: data.allow_secret ?? false, allow_comments: data.allow_comments ?? true });
+    if (data) form.reset({ name: data.name ?? "", slug: data.slug ?? "", skin: templateOf(data.skin), per_page: String(data.per_page ?? ""), allow_secret: data.allow_secret ?? false, allow_comments: data.allow_comments ?? true, list_style: listStyleOf(data.list_style) });
   }, [data]);
 
-  const input = (v: Values): components["schemas"]["BoardInput"] => ({ name: v.name, slug: v.slug, skin: v.skin, per_page: Number(v.per_page), allow_secret: v.allow_secret, allow_comments: v.allow_comments });
+  const input = (v: Values): components["schemas"]["BoardInput"] => ({ name: v.name, slug: v.slug, skin: v.skin, per_page: Number(v.per_page), allow_secret: v.allow_secret, allow_comments: v.allow_comments, list_style: v.list_style });
   const save = useSave<Values, components["schemas"]["BoardCreated"]>({
     send: async (v) => {
       if (id === undefined) return api.POST("/api/admin/boards", { body: { ...input(v), preset: v.preset } });
@@ -123,6 +129,8 @@ function BoardEdit({ id }: { id?: string }) {
           <dd>/board/{data.slug}</dd>
           <dt>모양</dt>
           <dd>{PAGE_TEMPLATES[templateOf(data.skin)].label}</dd>
+          <dt>목록 모양</dt>
+          <dd>{LIST_STYLE_LABELS[listStyleOf(data.list_style)]}</dd>
           <dt>쪽당 글 수</dt>
           <dd>{data.per_page}</dd>
           <dt>비밀글 허용</dt>
@@ -166,6 +174,13 @@ function BoardEdit({ id }: { id?: string }) {
             {PAGE_TEMPLATE_KEYS.map((key) => <option key={key} value={key}>{PAGE_TEMPLATES[key].label}</option>)}
           </select>
           {message("skin")}
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="list_style">목록 모양</Label>
+          <select id="list_style" className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-base md:text-sm" {...described("list_style")} {...form.register("list_style")}>
+            {LIST_STYLES.map((key) => <option key={key} value={key}>{LIST_STYLE_LABELS[key]}</option>)}
+          </select>
+          {message("list_style")}
         </div>
         <div className="space-y-1">
           <Label htmlFor="per_page">쪽당 글 수</Label>

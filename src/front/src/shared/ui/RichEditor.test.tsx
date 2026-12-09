@@ -3,13 +3,15 @@ import { NodeSelection } from "@tiptap/pm/state";
 import { Editor } from "@tiptap/react";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "@/shared/api/client";
 import { linkHref } from "@/shared/lib/linkHref";
 import { RichHtml } from "@/shared/ui/RichHtml";
 import { json, mockApi } from "@/test-api";
 import { ALLOWED_TAGS, editorInvariant, editorRows, links, vectors } from "@/test-vectors";
-import { EXTENSIONS, RichEditor, useRichEditor } from "./RichEditor";
+import { EXTENSIONS, RichEditor, useRichEditor, type PhotoUpload } from "./RichEditor";
 
 // jsdom 의 Range 에는 레이아웃 API 가 없다. focus 명령의 scrollIntoView 가 prosemirror-view coordsAtPos 로 부른다
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
@@ -17,17 +19,21 @@ Range.prototype.getBoundingClientRect = () => new DOMRect();
 
 let current: Editor | null = null;
 
-function Harness({ content = "<p>가나다</p>", canUpload }: { content?: string; canUpload?: boolean }) {
+// 관리 편집 화면(PageEditPage)이 넘기는 것과 같은 A-310 함수 — 경로 글자는 부르는 쪽에만 있다(해석 17)
+const a310: PhotoUpload = (file) =>
+  api.POST("/api/admin/pages/media", { body: file as unknown as string, bodySerializer: (b) => b, headers: { "Content-Type": file.type } });
+
+function Harness({ content = "<p>가나다</p>", upload }: { content?: string; upload?: boolean }) {
   const editor = useRichEditor(content);
   current = editor;
-  return <RichEditor editor={editor} label="본문" labelId="body-label" canUpload={canUpload} />;
+  return <RichEditor editor={editor} label="본문" labelId="body-label" upload={upload ? a310 : undefined} />;
 }
 
 // 401 의 로그인 링크가 지금 주소를 쓴다 — 라우터로 감싼다
-function setup(content?: string, { canUpload = false, applyAccept = true } = {}) {
+function setup(content?: string, { upload = false, applyAccept = true } = {}) {
   render(
     <MemoryRouter initialEntries={["/admin/pages/new"]}>
-      <Harness content={content} canUpload={canUpload} />
+      <Harness content={content} upload={upload} />
     </MemoryRouter>,
   );
   return { user: userEvent.setup({ applyAccept }), editor: current! };
@@ -199,13 +205,20 @@ const uploads = (f: ReturnType<typeof mockApi>) => f.mock.calls.filter(([r]) => 
 describe("RichEditor 사진", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("canUpload_가_없으면_사진_단추가_없다", () => {
+  it("RichEditor_소스에는_API_경로_글자가_없다", () => {
+    // 공개 쓰기 chunk 와 관리 chunk 가 이 파일을 함께 싣는다 — 관리자 올리기 경로가 공개 쓰기 JS 에 실리지 않게(2-B 해석 18, S-22)
+    const src = readFileSync("src/shared/ui/RichEditor.tsx", "utf-8");
+    expect(src).not.toContain("/api/admin/");
+    expect(src).not.toContain("/api/boards/");
+  });
+
+  it("upload_가_없으면_사진_단추가_없다", () => {
     setup();
     expect(screen.queryByRole("button", { name: "사진" })).toBeNull();
     expect(screen.queryByLabelText("사진 파일")).toBeNull();
     expect(screen.queryByLabelText("대체 글")).toBeNull();
     cleanup();
-    setup(undefined, { canUpload: true });
+    setup(undefined, { upload: true });
     const button = within(screen.getByRole("toolbar", { name: "서식" })).getByRole("button", { name: "사진" });
     expect(button).not.toHaveAttribute("aria-pressed");
     expect(fileInput()).toHaveAttribute("accept", "image/jpeg,image/png");
@@ -214,7 +227,7 @@ describe("RichEditor 사진", () => {
 
   it("10MiB_더하기_1_파일과_gif_는_요청_없이_안내", async () => {
     const f = mockApi(() => created());
-    const { user } = setup(undefined, { canUpload: true, applyAccept: false });
+    const { user } = setup(undefined, { upload: true, applyAccept: false });
     await user.upload(fileInput(), new File([new Uint8Array([1])], "a.gif", { type: "image/gif" }));
     expect(screen.getByRole("alert")).toHaveTextContent("jpg·png 사진만 올릴 수 있습니다");
     const big = png();
@@ -231,7 +244,7 @@ describe("RichEditor 사진", () => {
       sent = { type: req.headers.get("Content-Type"), token: req.headers.get("X-XSRF-TOKEN"), bytes: [...new Uint8Array(await req.arrayBuffer())] };
       return created();
     });
-    const { user, editor } = setup(undefined, { canUpload: true });
+    const { user, editor } = setup(undefined, { upload: true });
     await user.type(screen.getByLabelText("대체 글"), "설명");
     await user.upload(fileInput(), png([7, 8, 9]));
     await waitFor(() => expect(editor.getHTML()).toContain(`<img src="${SRC}" alt="설명">`));
@@ -246,7 +259,7 @@ describe("RichEditor 사진", () => {
   it("422_detail_이_알림에_413_은_고정_문구", async () => {
     let next = problem(422, "사진 형식이 맞지 않습니다");
     mockApi(() => next);
-    const { user, editor } = setup(undefined, { canUpload: true });
+    const { user, editor } = setup(undefined, { upload: true });
     await user.upload(fileInput(), png());
     expect(await screen.findByRole("alert")).toHaveTextContent("사진 형식이 맞지 않습니다");
     next = problem(413, "요청 본문이 너무 큽니다");
@@ -257,14 +270,14 @@ describe("RichEditor 사진", () => {
 
   it("detail_이_없는_오류_응답은_올리지_못했다는_문구", async () => {
     mockApi(() => new Response("<html>bad gateway</html>", { status: 502, headers: { "Content-Type": "text/html" } }));
-    const { user } = setup(undefined, { canUpload: true });
+    const { user } = setup(undefined, { upload: true });
     await user.upload(fileInput(), png());
     expect(await screen.findByRole("alert")).toHaveTextContent("사진을 올리지 못했습니다. 다시 시도하세요");
   });
 
   it("401_이면_새_탭_로그인_링크", async () => {
     mockApi(() => problem(401, "로그인이 필요합니다"));
-    const { user } = setup(undefined, { canUpload: true });
+    const { user } = setup(undefined, { upload: true });
     await user.upload(fileInput(), png());
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("로그인이 끝났습니다");
@@ -274,7 +287,7 @@ describe("RichEditor 사진", () => {
   });
 
   it("대체_글에_꺾쇠면_칸_오류이고_사진은_그대로", async () => {
-    const { user, editor } = setup(PHOTO, { canUpload: true });
+    const { user, editor } = setup(PHOTO, { upload: true });
     editor.commands.setNodeSelection(0);
     const input = screen.getByLabelText("대체 글");
     await user.type(input, "a<b");
@@ -288,7 +301,7 @@ describe("RichEditor 사진", () => {
 
   it("꺾쇠_대체_글로_사진을_고르면_요청_없이_칸_오류", async () => {
     const f = mockApi(() => created());
-    const { user } = setup(undefined, { canUpload: true });
+    const { user } = setup(undefined, { upload: true });
     const input = screen.getByLabelText("대체 글");
     await user.type(input, "a>b");
     await user.upload(fileInput(), png());
@@ -298,7 +311,7 @@ describe("RichEditor 사진", () => {
   });
 
   it("사진을_고르고_대체_글_적용이면_alt_가_바뀐다_비우면_alt_가_없다", async () => {
-    const { user, editor } = setup(PHOTO, { canUpload: true });
+    const { user, editor } = setup(PHOTO, { upload: true });
     const input = screen.getByLabelText("대체 글");
     editor.commands.setNodeSelection(0);
     await user.type(input, "새 설명");
@@ -311,7 +324,7 @@ describe("RichEditor 사진", () => {
   });
 
   it("고른_사진_없이_적용하면_안내", async () => {
-    const { user, editor } = setup(`<p>가나</p>${PHOTO}`, { canUpload: true });
+    const { user, editor } = setup(`<p>가나</p>${PHOTO}`, { upload: true });
     // 사진까지 걸친 글자 선택은 「고른 사진」이 아니다
     editor.commands.setTextSelection({ from: 1, to: editor.state.doc.content.size });
     await user.type(screen.getByLabelText("대체 글"), "x");
@@ -322,7 +335,7 @@ describe("RichEditor 사진", () => {
 
   it("같은_파일을_다시_골라도_다시_올린다", async () => {
     const f = mockApi(() => created());
-    const { user, editor } = setup(undefined, { canUpload: true });
+    const { user, editor } = setup(undefined, { upload: true });
     const file = png();
     for (const n of [1, 2]) {
       await user.upload(fileInput(), file);
@@ -339,7 +352,7 @@ describe("RichEditor 사진", () => {
       await gate;
       return created();
     });
-    const { user, editor } = setup(undefined, { canUpload: true });
+    const { user, editor } = setup(undefined, { upload: true });
     await user.upload(fileInput(), png());
     const button = await screen.findByRole("button", { name: "올리는 중…" });
     expect(button).toHaveAttribute("aria-disabled", "true");
@@ -359,7 +372,7 @@ describe("RichEditor 사진", () => {
       await gate;
       return created();
     });
-    const { user, editor } = setup(undefined, { canUpload: true });
+    const { user, editor } = setup(undefined, { upload: true });
     await user.upload(fileInput(), png());
     await screen.findByRole("button", { name: "올리는 중…" });
     act(() => {
@@ -377,7 +390,7 @@ describe("RichEditor 사진", () => {
       await gate;
       return created();
     });
-    const { user, editor } = setup(undefined, { canUpload: true });
+    const { user, editor } = setup(undefined, { upload: true });
     await user.upload(fileInput(), png());
     await screen.findByRole("button", { name: "올리는 중…" });
     const input = screen.getByLabelText("대체 글");
@@ -392,7 +405,7 @@ describe("RichEditor 사진", () => {
 
   it("201_이어도_서버_꼴_주소가_아니면_넣지_않고_알림", async () => {
     mockApi(() => json(201, { id: U, url: "https://evil.example/x.png" }));
-    const { user, editor } = setup(undefined, { canUpload: true });
+    const { user, editor } = setup(undefined, { upload: true });
     await user.upload(fileInput(), png());
     expect(await screen.findByRole("alert")).toHaveTextContent("사진을 올리지 못했습니다. 다시 시도하세요");
     expect(editor.getHTML()).not.toContain("<img");
@@ -402,7 +415,7 @@ describe("RichEditor 사진", () => {
     mockApi(() => {
       throw new TypeError("Failed to fetch");
     });
-    const { user, editor } = setup(undefined, { canUpload: true });
+    const { user, editor } = setup(undefined, { upload: true });
     await user.upload(fileInput(), png());
     expect(await screen.findByRole("alert")).toHaveTextContent("사진을 올리지 못했습니다. 다시 시도하세요");
     expect(photoButton()).toHaveTextContent("사진");
@@ -427,7 +440,7 @@ describe("RichEditor 사진", () => {
     ["문서 맨 앞", "<p>가나다</p>", 1],
   ])("%s: 두 장 연달아 넣으면 두 장 다 순서대로 남고 이어 친 글자는 사진 뒤", async (_name, content, at) => {
     numbered();
-    const { user, editor } = setup(content, { canUpload: true });
+    const { user, editor } = setup(content, { upload: true });
     act(() => void editor.commands.setTextSelection(at));
     await user.upload(fileInput(), png());
     await waitFor(() => expect(imgs(editor)).toEqual([nth(1)]));
@@ -445,7 +458,7 @@ describe("RichEditor 사진", () => {
 
   it("범위를_고른_채_201_이면_고른_글은_남고_사진은_범위_뒤", async () => {
     numbered();
-    const { user, editor } = setup("<p>가나</p><p>다라</p>", { canUpload: true });
+    const { user, editor } = setup("<p>가나</p><p>다라</p>", { upload: true });
     act(() => void editor.commands.setTextSelection({ from: 1, to: 3 }));
     await user.upload(fileInput(), png());
     await waitFor(() => expect(editor.getHTML()).toBe(`<p>가나</p><img src="${nth(1)}"><p>다라</p>`));
@@ -463,7 +476,7 @@ describe("RichEditor 사진", () => {
     });
     const title = document.body.appendChild(Object.assign(document.createElement("input"), { "aria-label": "제목" }));
     try {
-      const { user, editor } = setup(undefined, { canUpload: true });
+      const { user, editor } = setup(undefined, { upload: true });
       await user.upload(fileInput(), png());
       await screen.findByRole("button", { name: "올리는 중…" });
       await user.click(title);
@@ -492,7 +505,7 @@ describe("RichEditor 사진", () => {
       await gate;
       return created();
     });
-    const { user, editor } = setup(undefined, { canUpload: true });
+    const { user, editor } = setup(undefined, { upload: true });
     await user.upload(fileInput(), png());
     act(place);
     expect(editor.view.dom).not.toHaveFocus();
@@ -513,7 +526,7 @@ describe("RichEditor 사진", () => {
       act(() => void (r = f()));
       return r;
     };
-    const { editor } = setup(undefined, { canUpload: true });
+    const { editor } = setup(undefined, { upload: true });
     expect(run(() => drop(editor, transfer()))).toBe(true);
     expect(screen.getByRole("alert")).toHaveTextContent("사진은 「사진」 단추로 넣으세요");
     expect(run(() => paste(editor, transfer()))).toBe(true);

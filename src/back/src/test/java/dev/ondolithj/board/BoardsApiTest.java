@@ -376,7 +376,7 @@ class BoardsApiTest {
 			assertThat(detail.statusCode()).isEqualTo(200);
 			JsonNode d = json.readTree(detail.body());
 			assertThat(names(d)).containsExactly("id", "slug", "name", "skin", "per_page", "grant_count", "allow_secret", "allow_comments",
-					"post_count");
+					"list_style", "post_count");
 			assertThat(d.get("id").asString()).isEqualTo(ga.toString());
 			assertThat(d.get("slug").asString()).isEqualTo("bd-ls-ga");
 			assertThat(d.get("name").asString()).isEqualTo("가");
@@ -614,6 +614,42 @@ class BoardsApiTest {
 		}
 		finally {
 			f.sql("DELETE FROM boards WHERE slug IN ('bd-cm', 'bd-cm-off')");
+		}
+	}
+
+	/**
+	 * 2-E1 계획 해석 14(2-D 해석 16 과 같은 규칙): 만들기의 null 은 list, 수정의 null 은 그대로다. 허용 목록 밖은 만들기·수정 모두 422 이고
+	 * 행이 그대로다. 바뀌면 summary 에 list_style(칸 순서 name,slug,skin,per_page,allow_secret,allow_comments,list_style).
+	 */
+	@Test
+	void 목록_모양은_만들기에서_기본_list_이고_수정에서_빠지면_그대로_바뀌면_요약에_list_style_밖의_값은_422() throws Exception {
+		try {
+			Login admin = login("admin");
+			UUID id = created(create(admin.http(), board("bd-gal", "public")));
+			assertThat(detail(admin.http(), id).get("list_style").asString()).isEqualTo("list");
+			UUID on = created(create(admin.http(), with(board("bd-gal-on", "public"), "list_style", "gallery")));
+			assertThat(detail(admin.http(), on).get("list_style").asString()).isEqualTo("gallery");
+			assertThat(update(admin.http(), id, with(input("시험", "bd-gal"), "list_style", "gallery")).statusCode()).isEqualTo(204);
+			assertThat(detail(admin.http(), id).get("list_style").asString()).isEqualTo("gallery");
+			assertThat(update(admin.http(), id, input("시험", "bd-gal")).statusCode()).isEqualTo(204);
+			assertThat(detail(admin.http(), id).get("list_style").asString()).isEqualTo("gallery");
+			assertThat(update(admin.http(), id, with(input("새 이름", "bd-gal"), "list_style", "list")).statusCode()).isEqualTo(204);
+			assertThat(detail(admin.http(), id).get("list_style").asString()).isEqualTo("list");
+			String before = row(id);
+			for (String bad : List.of("", "grid", "LIST")) {
+				fieldError(create(admin.http(), with(board("bd-gal-bad", "public"), "list_style", bad)), "list_style",
+						"사용할 수 없는 목록 모양입니다");
+				assertThat(count("bd-gal-bad")).as(bad).isZero();
+				fieldError(update(admin.http(), id, with(input("다른 이름", "bd-gal"), "list_style", bad)), "list_style",
+						"사용할 수 없는 목록 모양입니다");
+				assertThat(row(id)).as(bad).isEqualTo(before);
+			}
+			String u = "board.update|board|" + id + "|";
+			assertThat(logs(admin.id())).containsExactly("board.create|board|" + id + "|bd-gal", "board.create|board|" + on + "|bd-gal-on",
+					u + "list_style", u, u + "name,list_style");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE slug IN ('bd-gal', 'bd-gal-on', 'bd-gal-bad')");
 		}
 	}
 

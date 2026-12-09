@@ -74,7 +74,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17");
 	}
 
 	@Test
@@ -271,7 +271,7 @@ class MigrationTest {
 		exec("INSERT INTO themes (key, definition) VALUES ('dark', '{}'::jsonb)");
 		flyway("classpath:db/migration").migrate();
 		assertThat(rows("SELECT key FROM themes")).containsExactly("dark");
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("16");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("17");
 		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('default', '{}'::jsonb)"))
 			.isInstanceOf(SQLException.class);
 	}
@@ -518,6 +518,39 @@ class MigrationTest {
 		exec("INSERT INTO boards (slug, name) VALUES ('mig-new', '시험')");
 		assertThat(rows("SELECT slug || ' ' || allow_comments FROM boards ORDER BY slug")).containsExactly("mig-new true",
 				"mig-old true");
+	}
+
+	/**
+	 * Phase 2 스펙 6.2(V17): 목록 모양과 썸네일 형식은 CHECK 다. 칸 없이 넣은(V17 전 꼴) 사진 행은 thumb_mime 이 NULL 이다(썸네일 없는 옛
+	 * 사진). 표지는 media FK 이고 사진을 지우면 NULL 이 되며 글은 남는다.
+	 */
+	@Test
+	void V17_목록_모양과_썸네일_형식은_CHECK_이고_표지는_사진을_지우면_NULL_이며_옛_사진은_썸네일이_없다() throws SQLException {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		UUID board = UUID.fromString(rows("INSERT INTO boards (slug, name) VALUES ('mig-gl', '시험') RETURNING id").get(0));
+		assertThat(rows("SELECT list_style FROM boards WHERE id = '" + board + "'")).containsExactly("list");
+		assertThatThrownBy(() -> exec("INSERT INTO boards (slug, name, list_style) VALUES ('mig-gl2', '시험', 'grid')"))
+			.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23514"));
+		String media = "INSERT INTO media (id, stored_path, mime_type, width, height, byte_size) VALUES (?, ?, 'image/jpeg', 1, 1, 1)";
+		UUID old = UUID.randomUUID();
+		exec(media, old, "media/2026/12/" + old);
+		assertThat(rows("SELECT thumb_mime FROM media WHERE id = '" + old + "'")).singleElement().isNull();
+		UUID gif = UUID.randomUUID();
+		assertThatThrownBy(() -> exec("INSERT INTO media (id, stored_path, mime_type, width, height, byte_size, thumb_mime) "
+				+ "VALUES (?, ?, 'image/jpeg', 1, 1, 1, 'image/gif')", gif, "media/2026/12/" + gif))
+			.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23514"));
+		String post = "INSERT INTO posts (board_id, title, body, body_html, cover_media_id) VALUES (?, '글', 'a', '<p>a</p>', ?)";
+		assertThatThrownBy(() -> exec(post, board, UUID.randomUUID()))
+			.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23503"));
+		exec(post, board, old);
+		assertThat(rows("SELECT cover_media_id FROM posts")).containsExactly(old.toString());
+		exec("DELETE FROM media WHERE id = ?", old);
+		assertThat(rows("SELECT count(*) FROM posts")).containsExactly("1");
+		assertThat(rows("SELECT cover_media_id FROM posts")).singleElement().isNull();
+		assertThat(rows("SELECT indexname FROM pg_indexes WHERE indexname = 'posts_cover_media_id_idx'"))
+			.containsExactly("posts_cover_media_id_idx");
 	}
 
 	/** 1-D 스펙 4절: 열 형식만 CHECK 한다(열거는 코드). 기존 행은 default. */

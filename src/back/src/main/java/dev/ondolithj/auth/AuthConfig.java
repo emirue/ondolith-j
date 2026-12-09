@@ -46,6 +46,15 @@ class AuthConfig {
 		return new RateLimiter(Clock.systemUTC(), Duration.ofHours(1), 10_000);
 	}
 
+	/**
+	 * 회원 사진 올리기 한도(Phase 2 스펙 1.10, 2-E1 계획 해석 4). hourlyLimiter 와 키 상한을 함께 세지 않는다 — 함께 세면 한 시간에 많은 계정이
+	 * 올릴 때 가입·재설정이 막힌다(S-10 과 같은 까닭). 받는 쪽은 {@code @Qualifier("uploadLimiter")}. A-310 은 세지 않는다.
+	 */
+	@Bean
+	RateLimiter uploadLimiter() {
+		return new RateLimiter(Clock.systemUTC(), Duration.ofHours(1), 10_000);
+	}
+
 	@Bean
 	Reauth reauth() {
 		return new Reauth(Clock.systemUTC());

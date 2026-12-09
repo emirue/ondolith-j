@@ -4410,3 +4410,188 @@ Minor(고치지 않음):
 검토자가 확인하지 못한 것: 변이 재현, 공개 `index` +5.24 kB 빌드, `ORDER BY c.id` 의 실제 효과.
 
 **불안정 후보(1회)**: 이 PR 의 수정 패스 뒤 프런트 전체 `npm test` 첫 실행이 777개 중 1개 실패했고(어느 시험인지 출력을 보존하지 못했다) 곧바로 다시 돌리니 777개 모두 통과했다. 원인은 조사하지 않았다 — 반복되면 그때 조사한다(전에는 `useSave.test` 의 초점 시험, `MePage.test` 의 초점 시험이 비슷하게 한 번씩 실패했다).
+
+## Phase 2-E1 구현 결과 (2026-12-09)
+
+스펙 `docs/superpowers/specs/2026-12-07-phase2-boards-design.md`(6절 2-E1), 계획 `docs/superpowers/plans/2026-12-09-phase2e1-gallery.md`(Task 1~7, 계획 커밋 `9e537bc`·`e7eebe7`). 브랜치 `feat/phase2e1-gallery` 의 커밋: Task 1 `ac497d7`(V17, A-305 목록 모양, 정의 API `list_style`), Task 2 `f2c83ba`(480px 썸네일, 공용 처리 자리 `PhotoStore`, A-310 썸네일, 썸네일 서빙), Task 3 `90b8628`(P-214, 전용 올리기 제한기, 게시판 사진 경로 10 MiB, 사진 읽기 시한, 공개 범위 고정 시험), Task 4 `d096085`(표지·목록 `cover`·시험 표 표지 열·질의 수), Task 5 `b01f7e1`(편집기 올리기 함수 prop, 공개 쓰기 P-214, 공개 범위 안내), Task 6 `4f2aedd`(갤러리 카드 목록, A-305 「목록 모양」 화면), Task 7(이 절, E2E `gallery.spec`, 스펙·부록 정정). 「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이며 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 시험 이름은 코드에서 grep 으로 확인했다. 메모리 측정은 하지 않았다(2-G 뒤 Phase 2 끝에 한 번 — BQ10, 썸네일 메모리 R2-10 포함).
+
+- **마이그레이션은 `V17__gallery.sql` 하나다** — `boards.list_style`(기본 `list`, CHECK `list`·`gallery`), `media.thumb_mime`, `posts.cover_media_id` + 부분 인덱스(스펙 6.2 그대로).
+- **새 의존성이 없다.** `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 이 비어 있다(확인).
+
+### 계획 「스펙 해석」 1~24 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| 1 | 표의 시험은 그대로 고쳤다(아래 「바뀐 기존 시험」). 표 밖 하나: `BoardEditPage.test` 의 보낸 본문 단언이 계획이 적은 셋(:80·:122·:156) 말고 :167(2-D 「댓글 받기」 시험)에도 있어 같은 `list_style` 갱신을 했다(같은 파일·같은 종류의 칸 추가라 작은 명백한 어긋남으로 보고 진행 — Ruling 후보). 고정 데이터 `BOARD` 에 `list_style: "list"`(API 가 늘 낸다) |
+| 2 | 그대로 — `@SignedIn @BoardScope({POST_READ, POST_WRITE})`, 처리기는 `PostsController` 안. 스펙 6.3 에 「결과(2-E1)」 줄 |
+| 3 | 그대로 — 404 → 관문 403 → 한도 429 → `PhotoStore`(415 → 503 → 503 → 413·408 → 422 → 201). 401·404·403 은 본문을 읽기 전이다(`BoardMediaApiTest` 「권한이_먼저_본문을_보내지_않아도_5초_안에_401_404_403_이고_CSRF_없으면_403」). 스펙 6.5 결과 줄 |
+| 4 | **Ruling 후보** — 전용 제한기 빈 `uploadLimiter`, 키 `upload:<userId>`, 기본 60. **형식이 틀린 시도도 시간당 한도에 센다**(한도가 415·422 앞). A-310 은 세지 않는다. 스펙 1.10 결과 줄 |
+| 5 | 그대로 — `shared/PhotoStore` 가 자리·디스크·임시 파일·`Photo.process`·원자 이동·INSERT 를 쥔다. `ImageIO.setUseCache(false)` 를 지키는 시험은 없다(아래 「앞 묶음이 알린 사실」) |
+| 6 | 그대로 — 썸네일은 본문용 결과에서 한 번의 이중선형으로 줄인다(`ponytail:` 잔무늬). 필요량 식 밖에 둔 썸네일 버퍼 가정은 `PhotoHeapTest`(-Xmx64m, 5/4 경계 포함)가 그대로 지나 확인했다. `PhotoTest` 의 `process` 직접 호출은 계획이 적은 14곳이 아니라 11곳이었다(`PhotoHeapChild` 4곳) |
+| 7 | 그대로 — `thumb_mime IS NOT NULL` 이 판정, `normalize`·`startsWith(uploadDir)` 겹 그대로 |
+| 8 | **Ruling 후보** — 사진 본문 읽기 시한 `ondolithj.media.read-limit` 기본 60초, 넘으면 408(A-310 에도). 커넥터 `connectionTimeout` 은 60000ms(`BoardMediaApiTest` 가 값을 고정). 시한 시험(「본문을_조금씩_끝없이_보내는_회원은_시한_뒤_자리를_놓고_관리자_올리기는_201」)은 「3초 안에 자리를 놓음 + 그 요청은 201 이 아님 + 이어 관리자 201」을 본다 — **그 요청이 408 을 받았는지 연결이 끊겼는지는 시험이 둘 다 받아들여 기록하지 않았다(미확인)**. 408 은 OpenAPI 응답 코드 집합(`OpenApiFileTest`)으로만 고정된다. `connectionTimeout` 이 본문 읽기 대기에도 걸리는지는 재지 않았다 |
+| 9 | 그대로 — `BoardMediaApiTest` 「GAP_33_비공개_게시판_비밀글_본문의_사진과_썸네일은_익명도_주소로_200_이고_그_글은_404」(시험 주석에 「바뀌면 사용자 결정이 바뀐 것」). 「목록에 그 글 없음」은 비공개 게시판이라 익명 목록 자체가 404 — 몸에 글 id·사진 id 가 없음을 단언했다(Ruling 후보) |
+| 10 | 그대로 — 고아 정리·계정별 총량·글당 사진 수 없음 |
+| 11 | 그대로 — `RequestSizeLimit.BOARD_MEDIA` 정확한 꼴. `/api/boards/mx%2Fy/media` 는 413 이 아니라 **400**(Tomcat 이 필터 앞에서 막음, 실측). 끝 `/`·`;x`·`//`·대문자·65자·`-` 로 시작·GET 은 1 MiB 에서 413 |
+| 12 | 그대로 — 정화된 HTML 의 첫 `img` 하나, 행이 없으면 NULL. 「존재 부질의 없이」 변이는 500 이 아니라 404 로 Red 였다 — create 의 기존 23503 처리기가 「게시판을 찾을 수 없습니다」로 바꾼다 |
+| 13 | 그대로 — `cover` 는 늘 있다. 스펙 6.3 결과 줄 |
+| 14 | 그대로 — 만들기 null 은 `list`, 수정 null 은 그대로, 그 밖 422 `errors.list_style` |
+| 15 | 그대로 — `BoardReadMatrixTest` 「갤러리_표지는_요청자_열_모두에서_목록과_같고_보이지_않는_글의_표지는_응답에_없다」 |
+| 16 | 그대로 — `PostsApiTest` 「P2E_6_…」(목록 한 쪽의 증분 넷, 익명·로그인, 1개·30개) |
+| 17 | 그대로 — `PhotoUpload` 는 `RichEditor.tsx` 의 형 하나. `PageEditPage` 는 `PhotoUpload` 를 가져오지도 않는다(lazy 부품의 맥락 타입으로 충분). `RichEditor.tsx` 에 `/api/admin/`·`/api/boards/` 가 없음을 소스 대조로, `PageEditPage` 가 `RichEditor` 를 `import type`·`lazy(() => import(…))` 로만 가져옴을 소스 대조로 고정했다(인라인 `import { type X }` 도 `verbatimModuleSyntax` 에서 부작용 import 로 남아 막는다) |
+| 18 | **Ruling 후보** — 공개 쓰기 화면 편집기 아래 「올린 사진은 주소를 아는 누구나 볼 수 있습니다. 비밀글·비공개 게시판에 넣어도 같습니다」(사진 단추가 있을 때만, `text-sm [overflow-wrap:anywhere]`). 사진 단추는 `board.can.write` 일 때만(수정 화면에서 쓰기 권한을 잃은 작성자에게는 없다). 서버 오류는 `detail` 그대로(403·404·408·415·429), 401 은 로그인 링크, 413 은 화면 고정 문구(1-C3 그대로) |
+| 19 | **Ruling 후보** — 갤러리 카드 `grid grid-cols-2 gap-4 sm:grid-cols-3`, 카드 `li.min-w-0`, 링크 하나 = 썸네일 + 제목, 그 아래 글쓴이·날짜. **`alt` 는 빈 값**(스펙은 「제목」). 계획에 더한 것: 서버 썸네일 꼴(`/api/media/<uuid>/thumb`)이 아니면 그림 없는 카드(RichEditor `MEDIA` 선례 — 목록이 다른 주소를 요청하지 않게, Ruling 후보). 제목 덩어리(공지·제목 링크·비밀글·「댓글 N」·목록 표시 필드)는 목록 줄과 카드가 함께 쓰는 모듈 안 함수 `TitleBlock` 하나 |
+| 20 | **Ruling 후보** — A-305 「목록 모양」 `<select id="list_style">` 「목록」·「갤러리」, 새 게시판 기본 「목록」, 읽기 전용 `dl` 에 「목록 모양」 줄. 선택지 값이 서버 `BoardsController.LIST_STYLES` 와 같음을 서버 소스를 읽어 대조한다(`schema.d.ts` 의 칸은 enum 없는 string 이라) |
+| 21 | 그대로 — 아래 「묶음 크기 표」. 갤러리 분기는 `index` 안의 작은 JSX(lazy 로 떼지 않음) |
+| 22 | 그대로 — `e2e/gallery.spec.ts` 하나. 계획에 더한 단언: 공개 범위 안내가 보임, 표지 없는 글은 그림 없는 카드, 사진 단추가 있는 쓰기 화면도 320px 에서 가로 넘침 0 |
+| 23 | 했다 — 스펙 5.4 교착 문장(경로 둘, 앞 40P01 처리기가 없어 500)과 R2-27 둘째 경로, 부록 B P-213 정정. P2D-2 의 「처리 함수 직접 호출」은 이미 고쳐져 있음을 확인만 했다(스펙 P2D-2 줄이 「시험 전용 `BEFORE DELETE` 트리거 … 2-D 에서 「처리 함수 직접 호출」을 바꿈」) — 확인, 이미 반영 |
+| 24 | 그대로 — 시험 문맥 `ondolithj.media.wait=PT0S` 라 A-310 이 쥔 자리에서 P-214 는 기다리지 않고 503(`BoardMediaApiTest` 「P2E_1_A310_이_자리를_쥔_동안_P214_는_503_이고_A310_은_마저_201」) |
+
+그 밖의 Ruling 후보: 실행 지시의 「411/413/415/408/429 문구가 서버 detail 인지」의 411 은 401 로 읽었다(401 은 로그인 링크 알림). 413 은 1-C3 의 `RichEditor.test` 「422_detail_이_알림에_413_은_고정_문구」대로 화면 고정 문구이고 서버 detail 이 아니다.
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff main...HEAD --numstat` 에서 삭제 줄이 있는 시험 파일은 아래가 전부다(확인). 모두 칸 추가·판 목록·도우미 공개·새 prop 이름이고 단언의 의도는 그대로거나 강해진다. `RolesApiTest`·`LauncherTest` 는 이 PR 에서 바뀌지 않았다(확인 — WARN 집합 {`post.moderate`} 그대로).
+
+| 시험 | 바꿈 | 근거 |
+|---|---|---|
+| `MigrationTest` | 판 목록·마지막 판에 `"17"`, V17 칸·CHECK 단언 더함 | 해석 1(V17) |
+| `SystemApiTest:61` | 판 목록에 `"17"` | 해석 1 |
+| `BoardsApiTest` | 상세 칸에 `list_style`(`allow_comments` 뒤) | 해석 1·14 |
+| `PostsApiTest` | 정의 API 칸에 `list_style`, 목록 항목 칸 끝에 `cover` | 해석 1·13 |
+| `OpenApiFileTest` | 경로 목록에 둘(정렬 자리), `PublicBoard`·`BoardDetail`·`CreateBoard`·`BoardInput`·`PostItem` 칸, A-310 응답 코드 집합에 `"408"` | 해석 1·8 |
+| `MediaApiTest` | 클래스와 도우미 13개(`MEDIA`·`LEN_10MIB`·`auth`·`with`·`count`·`rows`·`files`·`encode`·`jpeg`·`png`·`noise`·`upload`·`refused`)를 public 으로 — `BoardMediaApiTest` 가 다시 쓴다(계획은 넷), 단언 변경 없음. 「없는_id_UUID_아님_thumb_는_404」(매핑 없음) → 「썸네일은_없는_id_UUID_아님_옛_사진_파일_없음이면_404」, 「바쁘면_503…」 의 리플렉션 대상 `MediaUploadController.slot` → `PhotoStore.slot` | 해석 1·7 |
+| `RateLimiterTest:104` | `new RateLimitProperties(…)` 에 `uploadPerHour` 인자 | 해석 1·4 |
+| `BoardReadMatrixTest` | `WRITE_PATHS` 에 P-214, 고정 표지(`COVERS`) | 해석 15 |
+| `PhotoTest`·`PhotoHeapChild` | `Photo.process` 직접 호출(11곳·4곳)에 썸네일 임시 경로 인자. 단언은 그대로 | 해석 1·6 |
+| `RichEditor.test` | `Harness`·`setup` 의 `canUpload` → `upload`(시험 안의 A-310 함수), 「canUpload_가_없으면…」 → 「upload_가_없으면_사진_단추가_없다」. 사진 시험 단언은 그대로 | 해석 17 |
+| `PostEditPage.test` | 「편집기에_사진_단추가_없다」 → 「쓸_수_있으면_사진_단추가_있고_P214_경로로_파일_바이트를_보낸다」, `renderEdit` 가 사진 요청을 JSON 앞에서 가른다 | 해석 17·18 |
+| `BoardEditPage.test` | 보낸 본문 넷(:80·:122·:156·:167)에 `list_style`, `BOARD` 에 `list_style` | 해석 1·20 |
+| `BoardListPage.test` | 고정 형 `Board` 에 `list_style?` | 해석 19 |
+| E2E `boards.spec.ts` | 첫 시험: 쓰기 JS 의 관리자 올리기 경로 `console.log` → `toBe(0)` 단언, 「사진」 단추 `toHaveCount(0)` → `1`(모의 `can.write: true`) — **강해짐** | 해석 1, 2-B 해석 18 |
+
+### 앞 묶음이 알린 사실(Task 1~4)
+
+- **썸네일 버퍼를 필요량 식 밖에 둔 가정**(해석 6)은 `PhotoHeapTest`(-Xmx64m, 5/4 경계 포함)가 바뀌지 않고 지나 확인했다. `PhotoTest` 의 필요량 정확한 값도 그대로다.
+- **`ImageIO.setUseCache(false)` 를 지키는 시험이 없다.** 빼는 변이에 Red 가 없었다 — 지금 코드는 `Photo` 가 캐시 없는 스트림(`ByteArrayImageInputStream`·`FileImageOutputStream`)을 직접 써서 안전하다(`MediaApiTest`·`PhotoTest` 「원본이_임시_폴더…」 통과). 미래에 `ImageIO.read(InputStream)` 꼴로 바뀌면 원본이 캐시 파일로 디스크에 닿을 수 있는 회귀 위험이다(**추정**).
+- **읽기 시한 60초와 커넥터 `connectionTimeout`**: 커넥터 값 60000ms 는 확인·고정했다. 그 값이 본문 읽기 대기에도 걸리는지는 재지 않았다(미확인).
+- **썸네일 변이 입력 20000×3·3×20000 을 더했다** — 계획의 4000×5 는 본문용이 1920×3 이라 썸네일 짧은 변이 0.75→1 로 `max(1)` 없이도 1 이 되어 변이가 Red 가 되지 않는다. 20000×3 은 1920×1 → 0.25 → 0 이라 `max(1)` 이 있어야 한다.
+- **GAP_33 해석**: 위 표 9.
+- **`%2F` 변형은 Tomcat 이 400 으로 막는다**: 위 표 11.
+- 서빙의 `startsWith` 겹을 빼는 변이는 DB CHECK 가 그런 행을 막아 걸 수 없었다(미실행, 1-C3 과 같은 겹).
+
+### 변이 결과
+
+| Task | 변이 | 결과 |
+|---|---|---|
+| 1 | 0 — 지시상 보안 논리 아님(`list_style` 입력 검사) | 생략 |
+| 2 | 6 — 긴 변 상한 빼기, `max(1)` 빼기(20000×3), INSERT `thumb_mime` 빼기, 서빙 `thumb_mime IS NOT NULL` 빼기(404 대신 500), `startsWith` 빼기, `setUseCache(false)` 빼기 | 4 Red, 1 미실행(CHECK 가 막음), 1 Red 없음(위) |
+| 3 | 15 — `WRITABLE`→읽기만, 관문을 `WRITABLE` 앞, 관문 빼기, 첫 줄 본문 읽기, `hourlyLimiter` 주입, 키 `"upload"`, 한도를 415 뒤, A-310 에도 한도, `matches`→`find`, `{0,63}`→`*`, `CASE_INSENSITIVE`, 읽기 시한 빼기, 썸네일 서빙 `@SignedIn`, 재인코딩 대신 원본 저장, 서빙 CORP 헤더 빼기 | 모두 Red |
+| 4 | 7 — 정화 전 HTML 에서 표지, 존재 부질의 없이, 행이 있는 첫 사진, `thumb_mime IS NOT NULL` 빼기, UPDATE 표지 빼기, 게시판 최근 글의 표지, 쪽 질의 밖 문장 | 모두 Red |
+| 5 | 6 — `RichEditor` 에 A-310 경로 되돌리기, `PostEditPage` 가 A-310 함수, `can.write` 조건 빼기, `PageEditPage` 의 정적 값 import, 서버 `detail` 무시, 공개 범위 안내 문구 바꾸기 | 모두 Red |
+| 6 | 6 — 카드 제목 `dangerouslySetInnerHTML`(html-sinks 도 Red), 썸네일 꼴 검사 빼기, 표지 없어도 `img`, `alt` 를 글자로, 갤러리 조건 뒤집기, 목록 모양 선택지 하나 더 | 모두 Red |
+| 7 | 1 — `PostEditPage` 의 `upload` 빼기 → `gallery.spec` | Red(「사진」 단추 없음, 시한 초과) |
+
+합계 41 변이 — 39 Red, 1 미실행, 1 Red 없음(시험이 없는 장치), Task 1 생략. 변이는 원복 뒤 `git status`·`diff` 로 보았다.
+
+처음부터 Green 이던 것과 대신한 것(확인):
+- Task 5 「공개_쓰기_화면_소스에_관리자_올리기_경로가_없다」·「PageEditPage_는_RichEditor_를_타입과_lazy_로만_가져온다」 — 지키는 시험이라 처음부터 Green → `PostEditPage` 가 A-310 함수·`PageEditPage` 의 정적 값 import 변이로 Red.
+- Task 6 「썸네일은_서버_썸네일_주소만_그린다」·「목록_모양이면_cover_가_있어도_그림이_없다」 — 구현 전에는 `img` 가 아예 없어 Green → 썸네일 꼴 검사 빼기·갤러리 조건 뒤집기로 Red.
+- Task 7 `gallery.spec` 은 구현이 Task 5·6 에 있어 처음부터 Green → `upload` 빼기로 Red.
+
+### 시험 숫자(실행 직후 출력)
+
+| 묶음 | 명령 | 결과 |
+|---|---|---|
+| 셸 | `for t in tests/*.test.sh; do bash "$t"; done` | check-public 17·html-sinks 58·measure 226·pre-commit 4·summarize 17 — **322**, 실패 0 |
+| 백엔드 | Task 4 끝(`d096085`) `./mvnw -q -B test` | **1022 통과**(76 클래스), 실패·오류·건너뜀 0 — 2-D 1000 + 새 22. **묶음 B 에서 다시 돌리지 않았다**: `git diff --stat d096085 -- src/back` 이 비어 있다(확인) |
+| 프런트 | `cd src/front && npm test && npm run typecheck` | **791 통과**(59 파일), typecheck 오류 0 — 2-D 777 + 새 14(`PostEditPage.test` +5(하나를 바꾸고 다섯을 더함), `BoardListPage.test` 5, `BoardEditPage.test` 2, `RichEditor.test` 1, `PageEditPage.test` 1) |
+| E2E | `cd src/front && nice -n 19 npx playwright test`(jar 는 `d096085` 소스 — 묶음 B 가 백엔드를 바꾸지 않음) | **81 통과**, 실패 0(11.7분) — 기준 80 + 새 `gallery.spec` 하나. 앞서 `gallery.spec` 단독 1/1 통과(18.1초), `upload` 빼기 변이 Red(2.0분 시한) |
+
+### 묶음 크기 표
+
+`cd src/front && nice -n 19 npm run build`, 「larger than 500 kB」 0줄. 2-D 최종과 견준다.
+
+| 묶음 | 2-D 최종 | 2-E1 | 차이 |
+|---|---|---|---|
+| `index`(공개) | 314.64 kB | 315.71 kB | +1.07 kB(갤러리 카드 분기·`TitleBlock`) |
+| `lib` | 37.62 kB | 37.62 kB | 0 |
+| `AdminGate` | 81.01 kB | 81.83 kB | +0.82 kB(A-305 「목록 모양」, A-310 올리기 함수) |
+| `confirm` | 42.16 kB | 42.16 kB | 0 |
+| `RichEditor` | 418.85 kB | 418.73 kB | −0.12 kB(경로·`api` import 가 빠짐) |
+| `PostEditPage` | 7.52 kB | 7.87 kB | +0.35 kB(P-214 함수·안내) |
+| `DeleteCommentButton`(lazy) | 0.54 kB | 0.54 kB | 0 |
+
+공개 `index` 의 증분은 기준(+15 kB) 안이라 sourcemap 으로 나누지 않았다(몫의 풀이는 **추정**). `grep -l '/api/admin/pages/media' dist/assets/*.js` 는 `AdminGate-*.js` 하나다 — `RichEditor`·`PostEditPage` chunk 에 관리자 올리기 경로 글자가 없다(확인). `/api/boards/{slug}/media` 는 `PostEditPage-*.js` 하나다. `RichEditor` 는 따로 된 chunk 이고 `AdminGate` 는 몇백 바이트만 늘었다 — Tiptap 이 `AdminGate` 로 들어오지 않았다(확인).
+
+### D86 대조 — 2-E1 에 닿는 행(원문 86 점검표)
+
+| 행 | 원문 | 2-E1 |
+|---|---|---|
+| 2.1 | 처리기 권한 | ✓ P-214 `@SignedIn @BoardScope({POST_READ, POST_WRITE})` + 글 작성의 `WRITABLE` 술어, 썸네일 서빙 `@PublicApi`(사진 공개 범위 결정). `BoardReadMatrixTest` 의 `WRITE_PATHS` 에 P-214 |
+| 2.9 | 남용 | ✓ 시간당 60(전용 제한기, A-310 제외), 공용 처리 자리 하나(503), 본문 읽기 시한 60초(408), 디스크 `min-free` 503. 계정별 누적 총량은 없다(해석 10) |
+| 3.7 | 보안 헤더 | ✓ 썸네일 서빙의 헤더를 본 사진과 같게 단언(`MediaApiTest` 「썸네일_서빙은_200_이고_헤더가_본_사진과_같다」 — `Content-Disposition: inline`·CORP `same-origin`·`nosniff` 등, CORP 빼기 변이 Red) |
+| 4.1 | 바인딩 | ✓ 표지 부질의 `CAST(? AS uuid)`, 슬러그는 정규식 꼴 뒤 바인드 |
+| 4.8 | 본문 상한 | ✓ `/api/boards/<slug>/media` 정확한 꼴만 10 MiB, 변형은 1 MiB 413(`%2F` 는 Tomcat 400) |
+| 4.11 | XSS | ✓ 카드의 제목·이름은 글자로만(`BoardListPage.test` 「갤러리의_제목과_이름은_글자로만_그린다」, html-sinks 예외 없음, 변이 Red). 썸네일 `src` 는 서버 꼴만 |
+| 4.14 | 파일 업로드 | ✓ 1-C3 의 네 겹 그대로(확장자 대신 선언 MIME `image/jpeg`·`image/png` 정확히 + 내용 판별 + 재인코딩(EXIF 제거) + 0600 파일·0700 폴더). 썸네일도 같은 재인코딩(메타데이터 없음). 형식 위장·폴리글랏 시험 `BoardMediaApiTest` 「형식_위장과_폴리글랏은_1C3_검증으로_막히고_다시_인코딩된다」 |
+| 7.3 | 목록 질의 상수 | ✓ P2E_6(바깥 `LEFT JOIN media`, 증분 넷, 익명·로그인, 1개·30개) |
+
+### 완료 기준 P2E-1~7 대조(스펙 6.7)
+
+| 기준 | 시험 |
+|---|---|
+| P2E-1 | `BoardMediaApiTest` 「P2E_1_회원이_쓸_수_있는_게시판에_올리면_201_이고_행_파일_썸네일이_있으며_작업_로그가_없다」·「P2E_1_쓸_수_없는_없는_형식이_틀린_게시판은_같은_404_이고_미인증은_403_익명은_401」·「P2E_1_A310_이_자리를_쥔_동안_P214_는_503_이고_A310_은_마저_201」, `MediaApiTest` 「A310_도_썸네일을_만들어_thumb_mime_과_0600_파일을_남긴다」·「썸네일_서빙은_200_이고_헤더가_본_사진과_같다」·「썸네일은_없는_id_UUID_아님_옛_사진_파일_없음이면_404」, `PhotoTest` 「썸네일은_결과에서_긴_변_480_이고_형식과_방향이_같고_메타데이터가_없다」 |
+| P2E-2 | `BoardMediaApiTest` 「P2E_2_61번째_올리기는_429_이고_다른_회원은_201_이며_A310_은_세지도_막히지도_않는다」·「올리기_제한기는_가입_재설정의_hourlyLimiter_와_다른_인스턴스」 |
+| P2E-3 | `PostsApiTest` 「P2E_3_표지는_정화된_본문의_첫_사진이고_없는_사진_썸네일_없는_옛_사진이면_cover_가_null」, `BoardListPage.test` 「갤러리는_카드_격자이고_썸네일은_cover_이며_표지가_없으면_그림이_없다」 |
+| P2E-4 | `RequestSizeLimitTest` 「게시판_사진_경로의_정확한_꼴만_10MiB_이고_변형은_1MiB」 |
+| P2E-5 | `BoardReadMatrixTest` 「갤러리_표지는_요청자_열_모두에서_목록과_같고_보이지_않는_글의_표지는_응답에_없다」, `LauncherTest` 「미사용_권한_WARN_은_정해진_집합이다」 |
+| P2E-6 | `PostsApiTest` 「P2E_6_표지_열을_더해도_목록_질의_수가_같다_익명과_로그인_둘_다」 |
+| P2E-7 | `e2e/gallery.spec.ts` 「회원이 사진을 넣은 글을 쓰면 갤러리 카드에 그 썸네일이 보이고, 320px 에서 가로 스크롤이 없다」(`upload` 빼기 변이로 Red) |
+
+### 계획 Review Focus 다섯의 시험
+
+1. `PostsApiTest` 「수정에서_첫_사진을_바꾸면_표지가_바뀌고_사진을_모두_지우면_null」
+2. `PhotoTest` 「작은_사진의_썸네일은_같은_크기이고_길쭉한_사진도_짧은_변이_1_이상」(20000×3·3×20000 포함)
+3. `PostsApiTest` 「P2E_3_…」의 옛 사진 갈래(`cover` null), `BoardListPage.test` 「갤러리는_카드_격자이고_썸네일은_cover_이며_표지가_없으면_그림이_없다」
+4. `BoardListPage.test` 「갤러리_카드는_좁은_화면에서_줄바꿈된다」, `gallery.spec` 의 320px 단언(갤러리·사진 단추가 있는 쓰기 화면)
+5. `PostEditPage.test` 「P214_올리기가_401_이면_로그인_링크_알림이고_본문이_남는다」
+
+### 최종 검토에 넘길 것
+
+- 해석 10 — 계정별 누적 총량이 없다(`ponytail:` — 회원 하나가 시간당 60장 × 장당 수 MB 를 쌓을 수 있다). 저장하지 않고 떠난 글의 사진(고아 사진)은 정리하지 않는다.
+- 해석 6 — 썸네일 화질(한 번의 이중선형, `ponytail:` 잔무늬)과 필요량 식 밖의 921,600바이트(R2-10, Phase 끝 측정).
+- 해석 8 — 아무것도 보내지 않는 연결의 상한은 커넥터 `connectionTimeout`(60초)이고, 그것이 본문 읽기 대기에도 걸리는지 미확인. 시한 시험의 실제 응답(408·연결 끊김)도 미확인.
+- `ImageIO.setUseCache(false)` 를 지키는 시험이 없다(위).
+- 320px 줄바꿈은 클래스 단언과 로컬(macOS) E2E 로만 봤다. Linux 글꼴의 확인은 CI 몫이다(2-A2 교훈).
+- 2-D 최종 검토 Minor M-2~M-6 은 그대로다(M-1 은 이 PR 의 스펙 문장 정정으로 닫았다).
+
+### 2-E2 에 넘기는 것
+
+- `uploadLimiter` 빈과 키 `upload:<userId>` — 첨부가 같은 빈·같은 키로 합산한다(P2E-16). `RequestSizeLimit.limit()` 의 예외 갈래는 `MEDIA_PATH` 와 같음 ∨ `BOARD_MEDIA.matcher(uri).matches()` 꼴이다 — 첨부 20 MiB 경로를 같은 꼴로 더한다.
+- 목록 항목 칸은 열(2-D 아홉 + `cover` 끝). 칸을 더하면 `PostsApiTest`·`OpenApiFileTest` 의 정확한 칸 목록을 같은 커밋에서 고친다. 목록 한 쪽의 질의 수 단언(P2E_6)은 넷이다: `%bd AS MATERIALIZED%` 증분 3, `%bd AS MATERIALIZED%board_fields%` 1, `%bd AS MATERIALIZED%FROM comments%` 1, `%bd AS MATERIALIZED%JOIN media%` 1.
+- `BoardReadMatrixTest.WRITE_PATHS` 가 `Map.of` 한도(10쌍)에 다가간다 — 2-E2 가 넘기면 `Map.ofEntries`.
+- 공개 쓰기 화면(`PostEditPage`)은 사진 단추·안내가 `upload` 하나로 묶여 있다. 첨부 칸을 더할 때 공개 쓰기 JS 에 관리자 경로 글자가 없다는 단언(`boards.spec` 첫 시험·`PostEditPage.test` 소스 대조)을 지킨다.
+- 공개 `index` 기준값은 위 표의 2-E1 값이다.
+- 기준 숫자: 위 「시험 숫자」.
+
+### 사용자 확인 목록
+
+- **해석 8** — 사진 본문 읽기 시한 60초, 넘으면 408 「사진을 받는 데 시간이 너무 걸립니다. 다시 시도하세요」(A-310 에도). 대가: 60초 안에 10 MiB 를 못 보내는 느린 망(약 1.4 Mbps 미만)의 큰 사진은 408.
+- **해석 19** — 갤러리 카드 모양(두 칸·넓으면 세 칸, 썸네일 + 제목 링크, 그 아래 글쓴이·날짜), **`alt` 빈 값**(스펙은 「제목」), 서버 썸네일 꼴이 아니면 그림 없는 카드.
+- **해석 18** — 공개 쓰기 화면의 공개 범위 안내 「올린 사진은 주소를 아는 누구나 볼 수 있습니다. 비밀글·비공개 게시판에 넣어도 같습니다」.
+- **해석 4** — 형식이 틀린 시도(415·422)도 시간당 60에 센다.
+- **해석 20** — A-305 「목록 모양」 문구(「목록」·「갤러리」).
+- 「Phase 2 결정」의 「사용자 확인 전」 항목과 「Phase 2 스펙 해석」 — 그대로.
+
+### Phase 2-E1 독립 최종 검토 (2026-12-09, fable, 읽기 전용)
+
+Critical 없음. Important 1, Minor 5.
+
+- **I-1 (고침)** 회원 계정 하나가 처리 자리(하나, 공정)를 본문 읽기 시한(60초)까지 쥐는 요청을 되풀이하면(시간당 60회 × 60초) 한 시간 내내 A-310 포함 모든 올리기가 10초 대기 뒤 503 이다. 수정: 본문 읽기 시한(408)을 넘긴 시도는 시간당 한도에서 10번으로 센다(`PostsController.SLOW_WEIGHT`). 한 계정이 막을 수 있는 시간은 시간당 최대 6분이 된다. 시험 `BoardMediaApiTest.시한을_넘긴_올리기는_열_번으로_세어_자리_점유를_줄인다`(한도 20, 408 두 번 뒤 429) Red(201)→Green. **남는 위험**: 계정을 여럿 쓰면 막을 수 있다 — 가입 한도와 Phase 4 의 IP 단위 한도가 잇는다(Phase 4 전 필수에 「올리기 점유」 추가). 자리를 본문을 다 받은 뒤에만 잡는 방식은 대기 요청마다 최대 10 MiB 를 쥐어 1-C3 의 메모리 가정(한 번에 하나)을 깨므로 택하지 않았다(측정 없이 바꾸지 않음).
+- M-1 썸네일도 `no-store`(Q22 본 사진 결정) — 갤러리 한 쪽(최대 100장)을 볼 때마다 카드 수만큼 요청·질의가 다시 생긴다. Phase 끝 메모리 측정에 넣는다.
+- M-2 표지는 `media` 에 있는 uuid 면 타인·관리자 사진도 될 수 있다 — 본문 `img` 와 「주소를 아는 누구나」 정책과 일관.
+- M-3 `uploadLimiter` 키 상한 10,000 은 닫힌 쪽(새 계정 429) — 가입 한도로 현실성 낮음.
+- M-4 `readAllBytes` 순간 약 20 MiB(1-C3 부터).
+- M-5 갤러리 카드에서 「공지」가 링크 위 줄에 따로 놓임(모양).
+- 빈 변이 둘(서빙 `startsWith`: V6 CHECK 가 막음, `ImageIO.setUseCache(false)`: 지금 `ImageIO.read/write` 를 쓰는 곳 0건)은 효과가 작아 그대로 둔다.

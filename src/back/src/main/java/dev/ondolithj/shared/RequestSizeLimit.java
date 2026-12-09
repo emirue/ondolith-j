@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
 import org.apache.tomcat.util.http.InvalidParameterException;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -26,6 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Content-Length 초과는 읽기 전에 413, 길이가 없으면(chunked) 읽는 바이트를 세어 상한 + 1 바이트째에 끊는다.
  * 사진 올리기 한 행(1-C3 스펙 2.1): 메서드가 POST 이고 원본 getRequestURI() 가 정확히 MEDIA_PATH 일 때만 상한이 MEDIA_MAX(10 MiB)다.
  * 변형(끝 /, ;x, //, 대소문자, 퍼센트 인코딩)은 정확히 같지 않으니 1 MiB 다(fail-closed). 두 상한이 같은 두 갈래를 지난다.
+ * 게시판 사진 올리기(Phase 2 스펙 6.5, P-214)도 같다 — 원본 getRequestURI() 가 BOARD_MEDIA 에 전체 일치할 때만 10 MiB 다.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -36,6 +38,9 @@ public class RequestSizeLimit extends OncePerRequestFilter {
 	public static final long MEDIA_MAX = 10_485_760;
 
 	static final String MEDIA_PATH = "/api/admin/pages/media";
+
+	/** 슬러그는 boards.slug CHECK 꼴(64자). 대소문자를 가리고 전체 일치(matches)로만 본다. */
+	static final Pattern BOARD_MEDIA = Pattern.compile("/api/boards/[a-z0-9][a-z0-9-]{0,63}/media");
 
 	/** 세는 스트림이 상한을 넘었다. */
 	public static class TooLarge extends IOException {
@@ -87,7 +92,8 @@ public class RequestSizeLimit extends OncePerRequestFilter {
 	}
 
 	static long limit(HttpServletRequest r) {
-		return "POST".equals(r.getMethod()) && MEDIA_PATH.equals(r.getRequestURI()) ? MEDIA_MAX : MAX;
+		String uri = r.getRequestURI();
+		return "POST".equals(r.getMethod()) && (MEDIA_PATH.equals(uri) || BOARD_MEDIA.matcher(uri).matches()) ? MEDIA_MAX : MAX;
 	}
 
 	private static boolean tooLarge(Throwable e) {

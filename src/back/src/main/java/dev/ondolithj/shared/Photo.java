@@ -55,6 +55,9 @@ public final class Photo {
 
 	static final int LONG_EDGE = 1920;
 
+	/** 썸네일 긴 변(Phase 2 스펙 6.5, BQ3). */
+	static final int THUMB_EDGE = 480;
+
 	static final long SLACK = 8_388_608L;
 
 	/**
@@ -93,8 +96,9 @@ public final class Photo {
 	 * @param declared 처리기가 이미 거른 {@code image/jpeg}·{@code image/png}
 	 * @param available 가용 힙 공급자. 검사가 실패하면 {@code System.gc()} 뒤 한 번 더 부른다
 	 * @param out 이미 있는 0600 파일. 그 위에 덮어 쓴다
+	 * @param thumbOut 썸네일을 쓸 이미 있는 0600 파일. 거부되면 쓰지 않는다
 	 */
-	public static Result process(byte[] in, String declared, LongSupplier available, Path out) {
+	public static Result process(byte[] in, String declared, LongSupplier available, Path out, Path thumbOut) {
 		ImageReader reader = null;
 		// ImageIO.createImageInputStream 을 쓰지 않는다 — useCache 면 원본(EXIF 포함)을 임시 폴더 파일로 쓴다(스펙 4.1)
 		try (ImageInputStream iis = new ByteArrayImageInputStream(in)) {
@@ -138,6 +142,7 @@ public final class Photo {
 
 			BufferedImage dst = render(reader, jpeg, jpeg ? orientation(in) : 1, coefficients, BAND_BYTES).image();
 			write(dst, jpeg, out);
+			write(thumb(dst), jpeg, thumbOut);
 			return new Ok(mime, dst.getWidth(), dst.getHeight(), Files.size(out));
 		}
 		catch (IOException | RuntimeException | OutOfMemoryError e) {
@@ -366,6 +371,33 @@ public final class Photo {
 			case 8 -> new AffineTransform(0, -1, 1, 0, 0, w);
 			default -> new AffineTransform();
 		};
+	}
+
+	/**
+	 * 썸네일(Phase 2 스펙 6.5): 본문용 결과(방향 반영 뒤)를 긴 변 {@link #THUMB_EDGE} 이하로 한 번 더 줄인다. 원본을 다시 읽지 않는다. 이미
+	 * 그 이하면 그 결과를 그대로 다시 인코딩한다. 짧은 변은 1 이상이다(0 이면 BufferedImage 가 던져 정상 사진이 거부된다).
+	 * <p>
+	 * ponytail: 한 번의 이중선형이라 4배 축소에서 잔무늬가 생길 수 있다 — 화질이 모자라면 반씩 두 번 줄인다.
+	 * <p>
+	 * ponytail: 썸네일 버퍼(최대 480 × 480 × 4 = 921,600 바이트)는 필요량 식에 넣지 않았다 — SLACK 8 MiB 안이다. Phase 2 끝 측정(R2-10)에서 본다.
+	 */
+	static BufferedImage thumb(BufferedImage dst) {
+		int w = dst.getWidth(), h = dst.getHeight();
+		double k = (double) THUMB_EDGE / Math.max(w, h);
+		if (k >= 1.0)
+			return dst;
+		int tw = Math.max(1, (int) Math.round(w * k)), th = Math.max(1, (int) Math.round(h * k));
+		BufferedImage t = new BufferedImage(tw, th, dst.getType());
+		Graphics2D g = t.createGraphics();
+		try {
+			g.setComposite(AlphaComposite.Src);
+			g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+			g.drawImage(dst, 0, 0, tw, th, null);
+		}
+		finally {
+			g.dispose();
+		}
+		return t;
 	}
 
 	/** 메타데이터 없이(IIOImage 의 메타데이터 null) {@code out} 파일에 바로 쓴다 — 결과가 힙의 바이트 배열로 머물지 않는다. */

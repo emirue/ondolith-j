@@ -5,18 +5,25 @@ import dev.ondolithj.auth.BoardAccess;
 import dev.ondolithj.auth.BoardScope;
 import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.PublicApi;
+import dev.ondolithj.auth.RateLimitProperties;
+import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.auth.SignedIn;
+import dev.ondolithj.shared.ApiErrors;
 import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.CustomFields;
 import dev.ondolithj.shared.FieldErrors;
+import dev.ondolithj.shared.PhotoStore;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.RichText;
 import dev.ondolithj.shared.SiteName;
 import dev.ondolithj.shared.Unverified;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.io.InputStream;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -27,6 +34,9 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -37,6 +47,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
@@ -53,6 +64,9 @@ import tools.jackson.databind.node.ObjectNode;
  */
 @RestController
 class PostsController {
+
+	/** 408(본문 읽기 시한)을 넘긴 올리기가 시간당 한도에서 차지하는 몫. */
+	private static final int SLOW_WEIGHT = 10;
 
 	static final String NOT_FOUND = "글을 찾을 수 없습니다";
 
@@ -86,6 +100,8 @@ class PostsController {
 
 	private static final Pattern DIGITS = Pattern.compile("[0-9]+");
 
+	private static final String MEDIA_PREFIX = "/api/media/";
+
 	/** 평문 body 의 상한(posts.body CHECK). Java 길이는 PostgreSQL 글자 수보다 작지 않아 CHECK 에 먼저 닿지 않는다. */
 	static final int BODY_MAX = 50_000;
 
@@ -102,9 +118,12 @@ class PostsController {
 	private static final String FIND_MINE = HEAD + " SELECT bd.allow_secret OR p.is_secret AS secret_ok, bd.id AS board_id, "
 			+ "p.custom_fields::text AS custom_fields FROM posts p, bd, actor a WHERE " + MINE;
 
+	// 표지(스펙 6.5, 해석 12): 정화된 본문의 첫 사진 id 가 media 에 있을 때만 그 id, 아니면 NULL. 같은 문장의 부질의라 FK 23503 이 나지 않는다
+	private static final String COVER = "(SELECT m.id FROM media m WHERE m.id = CAST(? AS uuid))";
+
 	private static final String UPDATE = HEAD
 			+ " UPDATE posts p SET title = ?, body = ?, body_html = ?, is_secret = COALESCE(CAST(? AS boolean), p.is_secret), "
-			+ "custom_fields = CAST(? AS jsonb), updated_at = now() FROM bd, actor a WHERE " + MINE;
+			+ "custom_fields = CAST(? AS jsonb), cover_media_id = " + COVER + ", updated_at = now() FROM bd, actor a WHERE " + MINE;
 
 	private static final String DELETE = HEAD + " DELETE FROM posts p USING bd, actor a WHERE " + MINE;
 
@@ -116,16 +135,19 @@ class PostsController {
 		private final String key;
 
 		// 지연 조인(스펙 3.4): 안쪽이 부분 인덱스만 읽어 id 를 고르고, 바깥이 posts·users 를 잇는다. 바인드는 binds(actor, slug, limit, offset).
-		// 댓글 수는 바깥의 부질의다 — 문장 수가 늘지 않는다(스펙 5.4, P2D-8). 툼스톤은 세지 않는다
+		// 댓글 수는 바깥의 부질의다 — 문장 수가 늘지 않는다(스펙 5.4, P2D-8). 툼스톤은 세지 않는다. 표지는 바깥의 LEFT JOIN media 라 글 행과 같은
+		// 술어를 따르고(읽을 수 없는 글은 행째 없다) 문장 수가 늘지 않는다(스펙 6.3·P2E-6). 썸네일 없는 옛 사진은 NULL
 		private final String sql;
 
 		Sort(String key) {
 			this.key = key;
 			this.sql = HEAD + " SELECT p.id, p.title, NULLIF(u.display_name, '') AS author_name, p.created_at, p.view_count, "
 					+ "p.is_pinned, p.is_secret, " + shown(" AND f.show_in_list") + " AS fields, "
-					+ "(SELECT count(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL) AS comment_count FROM (SELECT p.id" + VISIBLE
+					+ "(SELECT count(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL) AS comment_count, "
+					+ "CASE WHEN m.thumb_mime IS NOT NULL THEN m.id END AS cover FROM (SELECT p.id" + VISIBLE
 					+ " ORDER BY " + orderBy() + " LIMIT ? OFFSET ?) k "
-					+ "JOIN posts p ON p.id = k.id LEFT JOIN users u ON u.id = p.author_id ORDER BY " + orderBy();
+					+ "JOIN posts p ON p.id = k.id LEFT JOIN users u ON u.id = p.author_id LEFT JOIN media m ON m.id = p.cover_media_id "
+					+ "ORDER BY " + orderBy();
 		}
 
 		String orderBy() {
@@ -153,9 +175,12 @@ class PostsController {
 		return raw.length() > 18 ? lastPage : Math.clamp(Long.parseLong(raw), 1, lastPage);
 	}
 
-	/** fields 는 목록 표시 필드의 지금 값(키 → JSON 값). commentCount 는 툼스톤을 뺀 댓글 수다. */
+	/**
+	 * fields 는 목록 표시 필드의 지금 값(키 → JSON 값). commentCount 는 툼스톤을 뺀 댓글 수다. cover 는 표지 썸네일 주소이고 표지가 없거나 썸네일
+	 * 없는 옛 사진이면 null 이다 — 게시판의 목록 모양과 무관하게 늘 있다(해석 13).
+	 */
 	record PostItem(UUID id, String title, @Schema(nullable = true) String authorName, Instant createdAt, int viewCount,
-			boolean pinned, boolean secret, Map<String, Object> fields, long commentCount) {
+			boolean pinned, boolean secret, Map<String, Object> fields, long commentCount, @Schema(nullable = true) String cover) {
 	}
 
 	record PostList(List<PostItem> items, long total, long page, long lastPage) {
@@ -188,8 +213,8 @@ class PostsController {
 	private record Mine(boolean secretOk, UUID boardId, String customFields) {
 	}
 
-	/** 칸 검사를 거친 저장값. body 는 정화한 HTML 의 jsoup 평문이다(BQ6). customFields 는 병합 결과 JSON 이다. */
-	private record Saved(String title, String body, String html, boolean secret, String customFields) {
+	/** 칸 검사를 거친 저장값. body 는 정화한 HTML 의 jsoup 평문이다(BQ6). customFields 는 병합 결과 JSON 이다. cover 는 정화한 HTML 의 첫 사진 id(없으면 null). */
+	private record Saved(String title, String body, String html, boolean secret, String customFields, UUID cover) {
 	}
 
 	private final JdbcClient jdbc;
@@ -199,10 +224,21 @@ class PostsController {
 	// 앱의 매퍼 — 값 칸(jsonb 글자)을 Map 으로 읽는다
 	private final JsonMapper json;
 
-	PostsController(JdbcClient jdbc, Views views, JsonMapper json) {
+	private final PhotoStore photos;
+
+	// 회원 사진 올리기 한도 전용(2-E1 해석 4) — 가입·재설정의 hourlyLimiter 가 아니다
+	private final RateLimiter uploads;
+
+	private final RateLimitProperties limits;
+
+	PostsController(JdbcClient jdbc, Views views, JsonMapper json, PhotoStore photos,
+			@Qualifier("uploadLimiter") RateLimiter uploads, RateLimitProperties limits) {
 		this.jdbc = jdbc;
 		this.views = views;
 		this.json = json;
+		this.photos = photos;
+		this.uploads = uploads;
+		this.limits = limits;
 	}
 
 	@SuppressWarnings("unchecked")
@@ -225,6 +261,10 @@ class PostsController {
 		}
 	}
 
+	private static String thumb(UUID cover) {
+		return cover == null ? null : MEDIA_PREFIX + cover + "/thumb";
+	}
+
 	private static Instant instant(ResultSet rs, String column) throws SQLException {
 		return rs.getObject(column, OffsetDateTime.class).toInstant();
 	}
@@ -238,11 +278,16 @@ class PostsController {
 		SiteName.error(in.title(), 200).ifPresent(m -> errors.put("title", m));
 		String html = null;
 		String body = null;
+		UUID cover = null;
 		switch (RichText.forSave(in.bodyHtml())) {
 			case RichText.Bad bad -> errors.put("body_html", bad.message());
 			case RichText.Ok ok -> {
 				html = ok.html();
-				body = Jsoup.parseBodyFragment(html).body().text();
+				Document doc = Jsoup.parseBodyFragment(html);
+				body = doc.body().text();
+				// 정화가 /api/media/<uuid> 꼴 밖의 img 를 지웠다 — 첫 img 의 src 꼬리가 uuid 다. 첫 img 만 본다(해석 12)
+				Element img = doc.selectFirst("img[src]");
+				cover = img == null ? null : UUID.fromString(img.attr("src").substring(MEDIA_PREFIX.length()));
 				if (body.length() > BODY_MAX) {
 					errors.put("body_html", "50,000자 이하");
 				}
@@ -262,7 +307,7 @@ class PostsController {
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
 		}
-		return new Saved(SiteName.strip(in.title()), body, html, secret, customFields);
+		return new Saved(SiteName.strip(in.title()), body, html, secret, customFields, cover);
 	}
 
 	@PublicApi
@@ -285,7 +330,7 @@ class PostsController {
 			.params(BoardAccess.binds(actor, slug, perPage, (current - 1) * perPage))
 			.query((rs, n) -> new PostItem(rs.getObject("id", UUID.class), rs.getString("title"), rs.getString("author_name"),
 					instant(rs, "created_at"), rs.getInt("view_count"), rs.getBoolean("is_pinned"), rs.getBoolean("is_secret"),
-					map(rs, "fields"), rs.getLong("comment_count")))
+					map(rs, "fields"), rs.getLong("comment_count"), thumb(rs.getObject("cover", UUID.class))))
 			.list();
 		return new PostList(items, total, current, lastPage);
 	}
@@ -336,9 +381,9 @@ class PostsController {
 		}
 		Saved s = checked(in, board.allowSecret(), defs(board.id()), JsonNodeFactory.instance.objectNode());
 		try {
-			UUID id = jdbc.sql("INSERT INTO posts (board_id, author_id, title, body, body_html, is_secret, custom_fields) "
-					+ "VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb)) RETURNING id")
-				.params(board.id(), actor.id(), s.title(), s.body(), s.html(), s.secret(), s.customFields())
+			UUID id = jdbc.sql("INSERT INTO posts (board_id, author_id, title, body, body_html, is_secret, custom_fields, cover_media_id) "
+					+ "VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), " + COVER + ") RETURNING id")
+				.params(board.id(), actor.id(), s.title(), s.body(), s.html(), s.secret(), s.customFields(), s.cover())
 				.query(UUID.class)
 				.single();
 			return ResponseEntity.status(HttpStatus.CREATED).body(new PostCreated(id));
@@ -350,6 +395,56 @@ class PostsController {
 				throw new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND);
 			}
 			throw e;
+		}
+	}
+
+	@SignedIn
+	@BoardScope({ Permission.POST_READ, Permission.POST_WRITE })
+	@PostMapping("/api/boards/{slug}/media")
+	@io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, description = "파일 바이트 그대로. 이름·크기·화질은 받지 않는다", content = {
+			@Content(mediaType = "image/jpeg", schema = @Schema(type = "string", format = "binary")),
+			@Content(mediaType = "image/png", schema = @Schema(type = "string", format = "binary")) })
+	@ApiResponse(responseCode = "201", description = "긴 변 1920 이하로 다시 인코딩하고 긴 변 480 썸네일을 함께 저장함. url 은 본문 img 의 src. 사진은 uuid 를 아는 누구에게나 보인다 — 비밀글·비공개 게시판의 본문에 넣어도 같다", content = @Content(mediaType = "*/*", schema = @Schema(implementation = PhotoStore.MediaCreated.class)))
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "이메일 인증 전 계정(인증 필수 켬)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "없는 게시판·읽거나 쓸 수 없는 게시판·형식이 틀린 슬러그(모두 같은 몸, 관문·한도·본문 읽기보다 앞)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "408", description = "사진을 받는 데 시간이 너무 걸림(본문 읽기 시한)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "413", description = "본문이 10 MiB 를 넘음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "415", description = "Content-Type 이 정확히 image/jpeg·image/png 가 아님(한도 뒤)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "형식이 선언과 다름·화소가 너무 많음·메모리가 모자람·읽을 수 없음(detail 만, 칸 오류 없음)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "계정의 시간당 올리기 한도(형식 검사보다 앞이라 거절된 시도도 센다). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "503", description = "처리 중인 사진이 있음(관리자 올리기와 같은 자리)·서버 저장 공간이 모자람", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<?> photo(@PathVariable String slug,
+			// 문서에 머리 매개변수로 내지 않는다 — 형식은 requestBody 의 두 미디어 형이 말한다(A-310 과 같다)
+			@Parameter(hidden = true) @RequestHeader(value = "Content-Type", required = false) String type,
+			@Parameter(hidden = true) InputStream body, @AuthenticationPrincipal Actor actor)
+			throws IOException, InterruptedException {
+		// 판정 순서(스펙 1.10·6.5, 해석 3): 존재 404 → 관문 403 → 한도 429 → PhotoStore(415 → 503 → 413·408 → 422). 본문은 PhotoStore
+		// 만 읽는다. consumes 를 쓰지 않는다 — 그러면 핸들러 고르기에서 415 가 나 권한보다 앞이 된다(1-C3 2.3)
+		if (BoardController.badSlug(slug)) {
+			throw new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND);
+		}
+		jdbc.sql(WRITABLE).params(BoardAccess.binds(actor, slug)).query((rs, n) -> rs.getObject("id", UUID.class)).optional()
+			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND));
+		if (Unverified.blocks(jdbc, actor.id())) {
+			throw new Refused(HttpStatus.FORBIDDEN, Unverified.MESSAGE);
+		}
+		RateLimiter.Decision d = uploads.hit("upload:" + actor.id(), limits.uploadPerHour());
+		if (!d.allowed()) {
+			return ApiErrors.tooMany(d.retryAfterSeconds());
+		}
+		try {
+			return ResponseEntity.status(HttpStatus.CREATED).body(photos.store(type, body, actor.id()));
+		}
+		catch (Refused r) {
+			// 본문을 느리게 보내 처리 자리를 시한(60초)까지 쥔 시도는 열 번으로 센다 — 안 그러면 한 계정이 시간당 60번 × 60초로 한 시간 내내
+			// 사이트의 모든 올리기를 막는다(2-E1 최종 검토 I-1). 계정을 여럿 쓰면 막을 수 있다 — 한도는 Phase 4 의 IP 단위 한도가 잇는다
+			if (r.status() == HttpStatus.REQUEST_TIMEOUT) {
+				for (int i = 1; i < SLOW_WEIGHT; i++) {
+					uploads.hit("upload:" + actor.id(), limits.uploadPerHour());
+				}
+			}
+			throw r;
 		}
 	}
 
@@ -376,7 +471,7 @@ class PostsController {
 		int updated;
 		try {
 			updated = jdbc.sql(UPDATE)
-				.params(BoardAccess.binds(actor, slug, s.title(), s.body(), s.html(), in.secret(), s.customFields(), id))
+				.params(BoardAccess.binds(actor, slug, s.title(), s.body(), s.html(), in.secret(), s.customFields(), s.cover(), id))
 				.update();
 		}
 		catch (DataIntegrityViolationException e) {

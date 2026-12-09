@@ -7,7 +7,6 @@ import { EditorContent, useEditor, useEditorState, type Attributes, type Editor,
 import { StarterKit } from "@tiptap/starter-kit";
 import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import { useLocation } from "react-router";
-import { api } from "@/shared/api/client";
 import { SaveAlert, type SaveFailure } from "@/shared/api/useSave";
 import { linkHref } from "@/shared/lib/linkHref";
 import { Button } from "@/shared/ui/button";
@@ -92,6 +91,12 @@ const PHOTO_MAX = 10_485_760;
 const TOO_BIG = "사진이 너무 큽니다 (한 장에 10MB 까지)";
 const UPLOAD_FAILED = "사진을 올리지 못했습니다. 다시 시도하세요";
 
+/**
+ * 사진 한 장을 올리는 함수 — openapi-fetch 결과 그대로(해석 17). 경로는 부르는 화면에만 둔다: 관리 편집은 A-310, 공개 쓰기는 P-214.
+ * 이 파일에 경로 글자를 두면 공개 쓰기 chunk 에 관리자 올리기 경로가 실린다(2-B 해석 18). 부르는 쪽은 `import type` 으로만 가져온다.
+ */
+export type PhotoUpload = (file: File) => Promise<{ data?: { url?: string }; error?: unknown; response: Response }>;
+
 /** 편집기를 만든다. content 는 처음 한 번만 싣는다. */
 export function useRichEditor(content: string, onChange?: () => void): Editor | null {
   return useEditor({ extensions: EXTENSIONS, content, onUpdate: onChange });
@@ -99,10 +104,10 @@ export function useRichEditor(content: string, onChange?: () => void): Editor | 
 
 /**
  * 본문 편집기: 라벨, 도구 막대(스펙 3.3), 링크 입력 칸, 편집 영역. 라벨을 누르면 편집기에 초점.
- * canUpload 면 「사진」 단추와 대체 글 칸(1-C3 스펙 8.2·8.3). 올리는 동안 편집기를 잠그지 않는다 — 쓰던 글이 남는다(1-C2 I-2).
- * 올리기 코드는 이 파일에만 둔다 — 공개 목록·보기 묶음에 올리기 경로가 실리지 않게(스펙 10절). 공개 쓰기 화면 chunk 에는 실리나 canUpload 가 거짓이라 닿지 않는다 — 2-E1 이 올리기를 함수 prop 으로 뺀다(S-22).
+ * upload 가 있으면 「사진」 단추와 대체 글 칸(1-C3 스펙 8.2·8.3). 올리는 동안 편집기를 잠그지 않는다 — 쓰던 글이 남는다(1-C2 I-2).
+ * 응답 처리(401 로그인 링크·413 문구·서버 detail)는 이 파일 한 곳이다. 요청 경로는 부르는 화면이 정한다(S-22).
  */
-export function RichEditor({ editor, label, labelId, error, errorId, canUpload = false }: { editor: Editor | null; label: string; labelId: string; error?: string; errorId?: string; canUpload?: boolean }) {
+export function RichEditor({ editor, label, labelId, error, errorId, upload }: { editor: Editor | null; label: string; labelId: string; error?: string; errorId?: string; upload?: PhotoUpload }) {
   const state = useEditorState({
     editor,
     selector: ({ editor: e }) => e && {
@@ -135,7 +140,7 @@ export function RichEditor({ editor, label, labelId, error, errorId, canUpload =
   // 편집 영역 속성(role="textbox" 는 Tiptap 이 늘 단다)
   useEffect(() => {
     // 파일만 든 끌어 놓기·붙여넣기(스크린숏 등)는 막는다(1-C3 스펙 8.4). 막지 않으면 Chrome 이 붙여넣기 받이(붙은 div)에
-    // data: 사진을 넣어 img-src 위반이 난다(E2E). 「사진」 단추가 없는 화면도 막는다 — 안내 자리는 canUpload 일 때만 그려진다
+    // data: 사진을 넣어 img-src 위반이 난다(E2E). 「사진」 단추가 없는 화면도 막는다 — 안내 자리는 upload 가 있을 때만 그려진다
     const onlyFiles = (dt: DataTransfer | null | undefined) => {
       if (!dt?.files.length || dt.getData("text/html") || dt.getData("text/plain")) return false;
       setPhotoFailure({ message: "사진은 「사진」 단추로 넣으세요" });
@@ -203,11 +208,11 @@ export function RichEditor({ editor, label, labelId, error, errorId, canUpload =
     editor.chain().focus().updateAttributes("image", { alt }).run();
   };
 
-  const upload = async (e: ChangeEvent<HTMLInputElement>) => {
+  const pick = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     // 바로 비운다 — 값이 남으면 같은 파일을 다시 골라도 change 가 나지 않는다(Review Focus 3)
     e.target.value = "";
-    if (!file || uploading.current) return;
+    if (!file || !upload || uploading.current) return;
     setPhotoFailure(null);
     if (!PHOTO_TYPES.includes(file.type)) return setPhotoFailure({ message: "jpg·png 사진만 올릴 수 있습니다" });
     if (file.size > PHOTO_MAX) return setPhotoFailure({ message: TOO_BIG });
@@ -215,12 +220,7 @@ export function RichEditor({ editor, label, labelId, error, errorId, canUpload =
     uploading.current = true;
     setBusy(true);
     try {
-      // 몸통은 파일 바이트 그대로(생성 형은 string — binary). CSRF 헤더는 api 클라이언트가 붙인다
-      const { data, error: problem, response } = await api.POST("/api/admin/pages/media", {
-        body: file as unknown as string,
-        bodySerializer: (b) => b,
-        headers: { "Content-Type": file.type },
-      });
+      const { data, error: problem, response } = await upload(file);
       const src = data?.url ?? "";
       if (response.ok && MEDIA.test(src)) {
         // 서버가 준 주소만 넣는다. 대체 글은 응답 때의 칸 값
@@ -268,7 +268,7 @@ export function RichEditor({ editor, label, labelId, error, errorId, canUpload =
         {tools.map(([name, pressed, run]) => (
           <Button key={name} type="button" variant={pressed ? "default" : "outline"} size="sm" aria-pressed={pressed} onClick={run}>{name}</Button>
         ))}
-        {canUpload && (
+        {upload && (
           <Button ref={photoButton} type="button" variant="outline" size="sm" aria-disabled={busy || undefined} className="aria-disabled:opacity-50" onClick={() => uploading.current || fileInput.current?.click()}>
             {busy ? "올리는 중…" : "사진"}
           </Button>
@@ -298,9 +298,9 @@ export function RichEditor({ editor, label, labelId, error, errorId, canUpload =
         <Button type="button" variant="outline" size="sm" onClick={() => editor.chain().focus().extendMarkRange("link").unsetLink().run()}>링크 빼기</Button>
       </div>
       {linkError && <p id={`${linkId}-error`} className="text-sm text-destructive">{linkError.message}</p>}
-      {canUpload && (
+      {upload && (
         <>
-          <input ref={fileInput} type="file" accept="image/jpeg,image/png" aria-label="사진 파일" hidden onChange={upload} />
+          <input ref={fileInput} type="file" accept="image/jpeg,image/png" aria-label="사진 파일" hidden onChange={pick} />
           <div className="flex items-end gap-2">
             <div className="flex-1 space-y-1">
               <Label htmlFor={altId}>대체 글</Label>

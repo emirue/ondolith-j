@@ -21,6 +21,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -65,7 +66,7 @@ class BoardReadMatrixTest {
 	static final Map<String, String> WRITE_PATHS = Map.of("POST /api/boards/{slug}/posts", "PostsApiTest",
 			"POST /api/boards/{slug}/posts/{id}", "PostsApiTest", "POST /api/boards/{slug}/posts/{id}/delete", "PostsApiTest",
 			"POST /api/boards/{slug}/posts/{id}/comments", "CommentsApiTest", "POST /api/comments/{id}", "CommentsApiTest",
-			"POST /api/comments/{id}/delete", "CommentsApiTest");
+			"POST /api/comments/{id}/delete", "CommentsApiTest", "POST /api/boards/{slug}/media", "BoardMediaApiTest");
 
 	/**
 	 * 「다른 슬러그」 열을 도는 경로 — 슬러그와 글 id 를 함께 받는다. 단건·댓글 목록은 이 클래스가, 글 수정·삭제는 PostsApiTest 「P2B_4_…」가,
@@ -92,6 +93,12 @@ class BoardReadMatrixTest {
 	 * 사라진다 — 그 id 가 「없는 댓글」이다.
 	 */
 	static final Map<Board, Map<Post, UUID>> COMMENTS = new EnumMap<>(Board.class);
+
+	/**
+	 * 고정 표지(2-E1 계획 해석 15): 고정 글마다 서로 다른 사진 행 하나(파일 없음, 썸네일 있음). id 는 시험이 정한 글자다 — 기대값을 구현의 SQL 로
+	 * 만들지 않는다.
+	 */
+	static final Map<Board, Map<Post, UUID>> COVERS = new EnumMap<>(Board.class);
 
 	/** 범위 가능 키 여섯(원문 D15 2.4) — 조각을 직접 돌리는 대조의 키 축. */
 	static final List<String> SCOPED = List.of("post.read", "post.write", "post.moderate", "post.read_secret",
@@ -146,6 +153,15 @@ class BoardReadMatrixTest {
 				comments.put(p, uuid("INSERT INTO comments (post_id, author_id, body) VALUES (?, ?, ?) RETURNING id", posts.get(p),
 						ID.get(Who.W), "댓글 " + b + " " + p));
 			}
+			Map<Post, UUID> covers = new EnumMap<>(Post.class);
+			for (Post p : Post.values()) {
+				UUID m = UUID.randomUUID();
+				f.sql("INSERT INTO media (id, stored_path, mime_type, width, height, byte_size, thumb_mime) "
+						+ "VALUES (?, ?, 'image/jpeg', 1, 1, 1, 'image/jpeg')", m, "media/2026/12/" + m);
+				f.sql("UPDATE posts SET cover_media_id = ? WHERE id = ?", m, posts.get(p));
+				covers.put(p, m);
+			}
+			COVERS.put(b, covers);
 			f.sql("DELETE FROM posts WHERE id = ?", posts.get(Post.DELETED));
 			POSTS.put(b, posts);
 			COMMENTS.put(b, comments);
@@ -767,6 +783,44 @@ class BoardReadMatrixTest {
 				l.get("items").forEach(i -> {
 					if (!i.has("comment_count") || i.get("comment_count").asLong() != 1) {
 						wrong.add(w + " " + b + " comment_count " + i.get("comment_count"));
+					}
+				});
+			}
+		}
+		assertThat(wrong).isEmpty();
+	}
+
+	/**
+	 * P2E-5(스펙 1.6 「갤러리 표지」 열): 200 목록의 항목마다 cover 는 그 글의 고정 표지 썸네일이다. 판정 함수가 보이지 않는다고 한 글(숨김·남의
+	 * 비밀글·지운 글·읽을 수 없는 게시판의 글)의 표지 id 는 응답 어디에도 없다. 사진 주소 자체는 「주소를 아는 누구나」다(BoardMediaApiTest
+	 * 「GAP_33_…」) — 이 열은 목록이 표지로 그 주소를 흘리지 않는지 본다.
+	 */
+	@Test
+	void 갤러리_표지는_요청자_열_모두에서_목록과_같고_보이지_않는_글의_표지는_응답에_없다() throws Exception {
+		List<String> wrong = new ArrayList<>();
+		for (Who w : Who.values()) {
+			TestHttp h = w == Who.I ? null : session(w);
+			for (Board b : Board.values()) {
+				HttpResponse<String> r = as(w, h, "/api/boards/" + SLUG.get(b) + "/posts");
+				for (Board ob : COVERS.keySet()) {
+					for (Post p : Post.values()) {
+						boolean shown = ob == b && r.statusCode() == 200 && p != Post.DELETED && Expect.publicPost(w, ob, p);
+						if (!shown && r.body().contains(COVERS.get(ob).get(p).toString())) {
+							wrong.add(w + " " + b + " 보이지 않는 표지 " + ob + " " + p);
+						}
+					}
+				}
+				if (r.statusCode() != 200) {
+					continue;
+				}
+				Map<String, Post> byId = new HashMap<>();
+				POSTS.get(b).forEach((p, id) -> byId.put(id.toString(), p));
+				json.readTree(r.body()).get("items").forEach(i -> {
+					Post p = byId.get(i.get("id").asString());
+					String want = "/api/media/" + COVERS.get(b).get(p) + "/thumb";
+					JsonNode cover = i.path("cover");
+					if (!cover.isString() || !want.equals(cover.asString())) {
+						wrong.add(w + " " + b + " " + p + " cover " + i.get("cover"));
 					}
 				});
 			}

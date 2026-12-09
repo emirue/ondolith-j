@@ -212,5 +212,5 @@ export function scripts(ctx: BrowserContext) {
 
 // 편집기 표지(1-C2 스펙 8절): prosemirror-view 가 편집 DOM 에 다는 클래스 이름, Tiptap 의 오류·경고 문구
 export const hasEditor = (js: string) => js.includes("ProseMirror") || /tiptap/i.test(js);
-// 사진 올리기 표지(1-C3 스펙 10절): openapi-fetch 경로 문자열. 올리기 코드는 RichEditor.tsx 안에만 있다
+// 관리자 사진 올리기 표지(1-C3 스펙 10절): openapi-fetch 경로 문자열. 2-E1 부터 이 경로는 관리 편집 화면(PageEditPage)에만 있다
 export const hasUpload = (js: string) => js.includes("/api/admin/pages/media");
