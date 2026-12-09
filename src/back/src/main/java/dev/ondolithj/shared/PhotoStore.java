@@ -1,5 +1,6 @@
 package dev.ondolithj.shared;
 
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -32,7 +33,11 @@ import org.springframework.stereotype.Component;
  * ponytail: 클라이언트가 중간에 끊으면 ClientAbortException 이 ApiErrors 의 500 로그 한 줄로 남는다(응답은 어차피 닿지 않는다) —
  * 잡음이 문제가 되면 그 예외만 조용히 넘긴다.
  * <p>
- * ponytail: 본문을 천천히 보내는 요청이 처리 자리를 쥔다(다른 올리기는 대기 뒤 503, 앱은 산다) — 문제가 되면 읽기 전체에 시한을 둔다.
+ * 본문 읽기에는 전체 시한(ondolithj.media.read-limit, 기본 60초)이 있다 — 2-E1 부터 아무 회원이 자리에 닿으므로 느린 요청 하나가 모든 올리기를
+ * 503 으로 만들지 않게(2-E1 계획 해석 8). 읽을 때마다 보고 넘으면 408 이다. 대가: 60초 안에 10 MiB 를 못 보내는 느린 망의 큰 사진은 408.
+ * <p>
+ * ponytail: 판정은 읽기가 돌아온 뒤라 상한은 「시한 + 소켓 읽기 대기 한 번」이다. 아무것도 보내지 않는 연결은 커넥터 connectionTimeout(60초,
+ * BoardMediaApiTest 가 고정)까지 자리를 쥘 수 있다 — 그 값이 본문 읽기 대기에도 걸리는지는 재지 않았다. 문제가 되면 감시 스레드로 끊는다.
  * <p>
  * ponytail: POSIX 가 아닌 파일시스템(Windows)에서는 권한 속성이 UnsupportedOperationException 으로 500 이다 — 배포 대상은 Linux.
  */
@@ -67,16 +72,20 @@ public final class PhotoStore {
 
 	private final Duration wait;
 
+	private final Duration readLimit;
+
 	/** 처리는 한 번에 하나(1-C3 스펙 4.3). 공정 — 먼저 온 요청이 먼저 얻는다. A-310 과 P-214 가 함께 쓴다. */
 	private final Semaphore slot = new Semaphore(1, true);
 
 	PhotoStore(JdbcClient jdbc, @Value("${ondolithj.upload-dir}") Path uploadDir,
 			@Value("${ondolithj.media.min-free:1073741824}") long minFree,
-			@Value("${ondolithj.media.wait:10s}") Duration wait) {
+			@Value("${ondolithj.media.wait:10s}") Duration wait,
+			@Value("${ondolithj.media.read-limit:60s}") Duration readLimit) {
 		this.jdbc = jdbc;
 		this.uploadDir = uploadDir;
 		this.minFree = minFree;
 		this.wait = wait;
+		this.readLimit = readLimit;
 		// 원본(EXIF)이 ImageIO 캐시로 임시 폴더에 써지지 않게(1-C3 스펙 4.1). 실행 jar 안의 TwelveMonkeys 를 찾게 한다(4.2)
 		ImageIO.setUseCache(false);
 		ImageIO.scanForPlugins();
@@ -84,8 +93,8 @@ public final class PhotoStore {
 	}
 
 	/**
-	 * 1-C3 차례 그대로: 415(Content-Type 이 정확히 image/jpeg·image/png 아님) → 디스크 503 → 자리 503 → 본문 읽기(413) → Photo 422 →
-	 * 저장. 거절은 {@link Refused} 다.
+	 * 1-C3 차례 그대로: 415(Content-Type 이 정확히 image/jpeg·image/png 아님) → 디스크 503 → 자리 503 → 본문 읽기(413·408) → Photo
+	 * 422 → 저장. 거절은 {@link Refused} 다.
 	 */
 	public MediaCreated store(String type, InputStream body, UUID uploaderId) throws IOException, InterruptedException {
 		if (!"image/jpeg".equals(type) && !"image/png".equals(type)) {
@@ -105,8 +114,27 @@ public final class PhotoStore {
 		Path tmp = null, thumbTmp = null;
 		try {
 			byte[] bytes;
+			long deadline = System.nanoTime() + readLimit.toNanos();
 			try {
-				bytes = body.readAllBytes();
+				bytes = new FilterInputStream(body) {
+
+					@Override
+					public int read() throws IOException {
+						return inTime(super.read());
+					}
+
+					@Override
+					public int read(byte[] b, int off, int len) throws IOException {
+						return inTime(super.read(b, off, len));
+					}
+
+					private int inTime(int n) {
+						if (System.nanoTime() - deadline > 0) {
+							throw new Refused(HttpStatus.REQUEST_TIMEOUT, "사진을 받는 데 시간이 너무 걸립니다. 다시 시도하세요");
+						}
+						return n;
+					}
+				}.readAllBytes();
 			}
 			catch (RequestSizeLimit.TooLarge e) {
 				// MVC 안이라 그대로 두면 ApiErrors 의 500 이다(스펙 2.2)

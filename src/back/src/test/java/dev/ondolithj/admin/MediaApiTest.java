@@ -40,9 +40,9 @@ import tools.jackson.databind.json.JsonMapper;
  * A-310 사진 올리기(1-C3 스펙 2·3·5절, 13.2 올리기 몫). 처리 자리 대기는 0 — 바쁨 시험이 10초를 기다리지 않게. DB·업로드 폴더를
  * 시험끼리 나눠 쓰므로 행·파일은 증분으로 센다.
  */
-class MediaApiTest {
+public class MediaApiTest {
 
-	static final String MEDIA = "/api/admin/pages/media";
+	public static final String MEDIA = "/api/admin/pages/media";
 
 	static final String TOO_BIG = "사진이 너무 큽니다 (한 장에 10MB 까지)";
 
@@ -50,7 +50,7 @@ class MediaApiTest {
 
 	static final String UNREADABLE = "사진을 읽을 수 없습니다";
 
-	static final String LEN_10MIB = "Content-Length: 10485760";
+	public static final String LEN_10MIB = "Content-Length: 10485760";
 
 	static final AtomicInteger SEQ = new AtomicInteger();
 
@@ -89,7 +89,7 @@ class MediaApiTest {
 	}
 
 	/** headersOnly 에 실을 로그인 쿠키(+ csrf 면 X-XSRF-TOKEN). 토큰 쿠키가 없으면 먼저 받는다. */
-	static String[] auth(TestHttp http, boolean csrf) throws Exception {
+	public static String[] auth(TestHttp http, boolean csrf) throws Exception {
 		if (http.xsrf() == null) {
 			http.get("/api/health");
 		}
@@ -98,23 +98,23 @@ class MediaApiTest {
 		return csrf ? new String[] { cookie, "X-XSRF-TOKEN: " + http.xsrf() } : new String[] { cookie };
 	}
 
-	static String[] with(String[] a, String... b) {
+	public static String[] with(String[] a, String... b) {
 		return Stream.concat(Arrays.stream(a), Arrays.stream(b)).toArray(String[]::new);
 	}
 
-	static long count(AuthFixture fx, String sql) throws SQLException {
+	public static long count(AuthFixture fx, String sql) throws SQLException {
 		try (Connection c = fx.db(); ResultSet r = c.createStatement().executeQuery(sql)) {
 			r.next();
 			return r.getLong(1);
 		}
 	}
 
-	static long rows(AuthFixture fx) throws SQLException {
+	public static long rows(AuthFixture fx) throws SQLException {
 		return count(fx, "SELECT count(*) FROM media");
 	}
 
 	/** 업로드 폴더 아래 보통 파일 수(임시 파일 포함). 폴더가 아직 없으면 0. */
-	static long files(Path dir) throws IOException {
+	public static long files(Path dir) throws IOException {
 		if (!Files.exists(dir)) {
 			return 0;
 		}
@@ -129,31 +129,31 @@ class MediaApiTest {
 		}
 	}
 
-	static byte[] encode(BufferedImage img, String format) throws IOException {
+	public static byte[] encode(BufferedImage img, String format) throws IOException {
 		ByteArrayOutputStream bo = new ByteArrayOutputStream();
 		assertThat(ImageIO.write(img, format, bo)).as(format).isTrue();
 		return bo.toByteArray();
 	}
 
-	static byte[] jpeg(int w, int h) throws IOException {
+	public static byte[] jpeg(int w, int h) throws IOException {
 		return encode(new BufferedImage(w, h, BufferedImage.TYPE_3BYTE_BGR), "jpg");
 	}
 
-	static byte[] png(int w, int h) throws IOException {
+	public static byte[] png(int w, int h) throws IOException {
 		return encode(new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB), "png");
 	}
 
-	static byte[] noise(int n) {
+	public static byte[] noise(int n) {
 		byte[] b = new byte[n];
 		Arrays.fill(b, (byte) 'a');
 		return b;
 	}
 
-	static HttpResponse<String> upload(TestHttp http, String type, byte[] body) throws Exception {
+	public static HttpResponse<String> upload(TestHttp http, String type, byte[] body) throws Exception {
 		return http.send("POST", MEDIA, type, body, false, true);
 	}
 
-	static void refused(HttpResponse<String> r, int status, String detail) throws Exception {
+	public static void refused(HttpResponse<String> r, int status, String detail) throws Exception {
 		assertThat(r.statusCode()).as(r.body()).isEqualTo(status);
 		assertThat(r.headers().firstValue("Content-Type")).hasValueSatisfying(v -> assertThat(v).startsWith("application/problem+json"));
 		JsonNode body = json.readTree(r.body());

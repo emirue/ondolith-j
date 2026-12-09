@@ -227,6 +227,26 @@ class RequestSizeLimitTest {
 		assertThat(anon.headersOnly("GET", MEDIA, "Content-Type: image/jpeg", LEN_2MIB)).isEqualTo(413);
 	}
 
+	/**
+	 * Phase 2 스펙 6.5·P2E-4: POST 이고 경로가 정확히 /api/boards/{슬러그 꼴}/media 일 때만 10 MiB. 끝 /·;x·//·대문자(슬러그·경로)·65자
+	 * 슬러그·GET 은 1 MiB 에서 413 이다. 인코딩된 / 는 Tomcat 이 필터 앞에서 400 으로 막는다(처리기에 닿지 않고 10 MiB 로 받지 않는다).
+	 */
+	@Test
+	void 게시판_사진_경로의_정확한_꼴만_10MiB_이고_변형은_1MiB() throws Exception {
+		TestHttp anon = f.http();
+		String ok = "/api/boards/mx/media";
+		// 1 MiB 를 넘어도 413 이 아니다 — CSRF 403(익명). 본문을 기다리지 않는다
+		assertThat(anon.headersOnly("POST", ok, "Content-Type: image/jpeg", LEN_2MIB)).isIn(401, 403);
+		assertThat(anon.headersOnly("POST", "/api/boards/" + "a".repeat(64) + "/media", "Content-Type: image/jpeg", LEN_2MIB))
+			.isIn(401, 403);
+		for (String p : List.of(ok + "/", ok + ";x", "/" + ok, "/api/boards/MX/media", "/api/boards/mx/MEDIA",
+				"/api/boards/" + "a".repeat(65) + "/media", "/api/boards/-mx/media")) {
+			assertThat(anon.headersOnly("POST", p, "Content-Type: image/jpeg", LEN_2MIB)).as(p).isEqualTo(413);
+		}
+		assertThat(anon.headersOnly("GET", ok, "Content-Type: image/jpeg", LEN_2MIB)).isEqualTo(413);
+		assertThat(anon.headersOnly("POST", "/api/boards/mx%2Fy/media", "Content-Type: image/jpeg", LEN_2MIB)).isEqualTo(400);
+	}
+
 	@Test
 	void 설치_컨텍스트의_사진_경로_2MiB_는_404_이고_본문을_읽지_않는다() throws Exception {
 		ConfigurableApplicationContext install = Launcher.startInstall(

@@ -5,18 +5,25 @@ import dev.ondolithj.auth.BoardAccess;
 import dev.ondolithj.auth.BoardScope;
 import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.PublicApi;
+import dev.ondolithj.auth.RateLimitProperties;
+import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.auth.SignedIn;
+import dev.ondolithj.shared.ApiErrors;
 import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.CustomFields;
 import dev.ondolithj.shared.FieldErrors;
+import dev.ondolithj.shared.PhotoStore;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.RichText;
 import dev.ondolithj.shared.SiteName;
 import dev.ondolithj.shared.Unverified;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.io.InputStream;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -27,6 +34,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.jsoup.Jsoup;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -37,6 +45,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
@@ -199,10 +208,21 @@ class PostsController {
 	// 앱의 매퍼 — 값 칸(jsonb 글자)을 Map 으로 읽는다
 	private final JsonMapper json;
 
-	PostsController(JdbcClient jdbc, Views views, JsonMapper json) {
+	private final PhotoStore photos;
+
+	// 회원 사진 올리기 한도 전용(2-E1 해석 4) — 가입·재설정의 hourlyLimiter 가 아니다
+	private final RateLimiter uploads;
+
+	private final RateLimitProperties limits;
+
+	PostsController(JdbcClient jdbc, Views views, JsonMapper json, PhotoStore photos,
+			@Qualifier("uploadLimiter") RateLimiter uploads, RateLimitProperties limits) {
 		this.jdbc = jdbc;
 		this.views = views;
 		this.json = json;
+		this.photos = photos;
+		this.uploads = uploads;
+		this.limits = limits;
 	}
 
 	@SuppressWarnings("unchecked")
@@ -351,6 +371,44 @@ class PostsController {
 			}
 			throw e;
 		}
+	}
+
+	@SignedIn
+	@BoardScope({ Permission.POST_READ, Permission.POST_WRITE })
+	@PostMapping("/api/boards/{slug}/media")
+	@io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, description = "파일 바이트 그대로. 이름·크기·화질은 받지 않는다", content = {
+			@Content(mediaType = "image/jpeg", schema = @Schema(type = "string", format = "binary")),
+			@Content(mediaType = "image/png", schema = @Schema(type = "string", format = "binary")) })
+	@ApiResponse(responseCode = "201", description = "긴 변 1920 이하로 다시 인코딩하고 긴 변 480 썸네일을 함께 저장함. url 은 본문 img 의 src. 사진은 uuid 를 아는 누구에게나 보인다 — 비밀글·비공개 게시판의 본문에 넣어도 같다", content = @Content(mediaType = "*/*", schema = @Schema(implementation = PhotoStore.MediaCreated.class)))
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "이메일 인증 전 계정(인증 필수 켬)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "없는 게시판·읽거나 쓸 수 없는 게시판·형식이 틀린 슬러그(모두 같은 몸, 관문·한도·본문 읽기보다 앞)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "408", description = "사진을 받는 데 시간이 너무 걸림(본문 읽기 시한)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "413", description = "본문이 10 MiB 를 넘음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "415", description = "Content-Type 이 정확히 image/jpeg·image/png 가 아님(한도 뒤)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "형식이 선언과 다름·화소가 너무 많음·메모리가 모자람·읽을 수 없음(detail 만, 칸 오류 없음)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "계정의 시간당 올리기 한도(형식 검사보다 앞이라 거절된 시도도 센다). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "503", description = "처리 중인 사진이 있음(관리자 올리기와 같은 자리)·서버 저장 공간이 모자람", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<?> photo(@PathVariable String slug,
+			// 문서에 머리 매개변수로 내지 않는다 — 형식은 requestBody 의 두 미디어 형이 말한다(A-310 과 같다)
+			@Parameter(hidden = true) @RequestHeader(value = "Content-Type", required = false) String type,
+			@Parameter(hidden = true) InputStream body, @AuthenticationPrincipal Actor actor)
+			throws IOException, InterruptedException {
+		// 판정 순서(스펙 1.10·6.5, 해석 3): 존재 404 → 관문 403 → 한도 429 → PhotoStore(415 → 503 → 413·408 → 422). 본문은 PhotoStore
+		// 만 읽는다. consumes 를 쓰지 않는다 — 그러면 핸들러 고르기에서 415 가 나 권한보다 앞이 된다(1-C3 2.3)
+		if (BoardController.badSlug(slug)) {
+			throw new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND);
+		}
+		jdbc.sql(WRITABLE).params(BoardAccess.binds(actor, slug)).query((rs, n) -> rs.getObject("id", UUID.class)).optional()
+			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND));
+		if (Unverified.blocks(jdbc, actor.id())) {
+			throw new Refused(HttpStatus.FORBIDDEN, Unverified.MESSAGE);
+		}
+		RateLimiter.Decision d = uploads.hit("upload:" + actor.id(), limits.uploadPerHour());
+		if (!d.allowed()) {
+			return ApiErrors.tooMany(d.retryAfterSeconds());
+		}
+		return ResponseEntity.status(HttpStatus.CREATED).body(photos.store(type, body, actor.id()));
 	}
 
 	@SignedIn
