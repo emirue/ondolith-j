@@ -4006,3 +4006,168 @@ Minor(고치지 않음):
 **사용자 확인 전**: 해석 11(비밀글을 끈 게시판의 기존 비밀글은 수정해도 비밀로 남고 `secret:false` 로 명시하면 해제, 비밀 아닌 글을 비밀로 바꿀 때만 422) — 검토자 의견: 해제는 되돌릴 수 없는데(다시 비밀로 바꾸면 422) **화면에 경고가 없다**. R1 확장(로그인 요청자의 글 목록·보기도 세션·`ActorQuery` 를 읽음, 익명은 0) — 부당한 확대가 아니라는 검토자 판정.
 
 검토자가 확인하지 못한 것: `BoardReadMatrixTest`·vitest·E2E 재실행, 변이 재현, 글 경로의 캐시 머리글 단언.
+
+## Phase 2-C 구현 결과 (2026-12-09)
+
+스펙 `docs/superpowers/specs/2026-12-07-phase2-boards-design.md`(4절 2-C), 계획 `docs/superpowers/plans/2026-12-09-phase2c-custom-fields.md`(Task 1~7, 계획 커밋 `ff28e2c`·`25b7f4e`). 브랜치 `feat/phase2c-custom-fields` 의 커밋: Task 1 `2ab7fa4`(V15 `board_fields`·`posts.custom_fields`, 값 검증기 `CustomFields.merge`), Task 2 `60c5054`(A-306 필드 정의 API 넷), Task 3 `b98c3aa`(읽기 — 정의 API `fields`, 목록 `fields`, 보기 `custom_fields`, 읽기 시험 표의 값 표지), Task 4 `495a487`(쓰기 — 작성·수정의 병합, 총량 422), Task 5 `c2daef7`(동적 폼·값 표시, 쓰기·수정·목록·보기), Task 6 `711fe1f`(A-306 화면, A-305 링크, 작업 로그 이름표), Task 7(이 절, E2E `fields.spec`). 「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이며 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 시험 이름은 코드에서 grep 으로 확인했다. 메모리 측정은 하지 않았다(2-G 뒤 Phase 2 끝에 한 번 — BQ10).
+
+- **마이그레이션은 `V15__board_fields.sql` 하나다** — `board_fields`(키 꼴·타입 CHECK, 선택지 총량 CHECK `board_fields_options_shape`, `(board_id, key)` UNIQUE)와 `posts.custom_fields`(jsonb, 기본 `{}`, 총량 CHECK `posts_custom_fields_shape`, GIN 없음 — BQ4).
+- **새 의존성이 없다.** `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 이 비어 있다(확인).
+
+### 계획 「스펙 해석」 1~23 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| 1 | 그대로 — 아래 「바뀐 기존 시험」. 표 밖으로 바뀐 기존 시험은 없다. `PostEditPage.test` 의 2-B 본문 단언 셋은 그대로 지난다(필드가 없으면 `custom_fields` 를 보내지 않는다). E2E `boards.spec` 모의에는 `fields` 가 없고 그대로 지난다 |
+| 2 | 그대로 — 오류 키는 평평한 `errors["custom_fields.<key>"]`·`errors["custom_fields"]`. 화면은 `errorSlot` 으로 정의 순번을 찾는다 |
+| 3 | 그대로 — 칸이 빠지거나 JSON `null` 이면 빈 입력(작성은 `{}`, 수정은 그대로), 객체가 아니면 422. 확인: `CustomFieldsTest` 「입력이_객체가_아니면_custom_fields_이고_null_과_NullNode_는_빈_입력」, `PostsApiTest` 「custom_fields_가_빠지거나_null_이면_작성은_빈_객체_수정은_그대로이고_객체가_아니면_422」. **OpenAPI 표시는 계획과 다르다** — 아래 「묶음 A 가 알린 것」 |
+| 4 | 그대로 — 사실(확인): 기본 `JsonMapper` 는 `1e400` 을 `DoubleNode(Infinity)` 로 읽는다(`CustomFieldsTest` 「범위_밖의_수_1e400_은_무한_DoubleNode_로_읽힌다」). HTTP 본문의 `"a\u0000b"`·`"\ud800"`·`1e400`·중첩 객체는 모두 400 이 아니라 422 `errors["custom_fields.<키>"]` 다(`PostsApiTest` 「값의_NUL_짝_없는_서로게이트_1e400_중첩_객체는_500_이_아니라_422」) |
+| 5 | 그대로 — 이름 단 두 CHECK 의 `23514` 만 422. 스펙 13절에 「결과(2-C)」로 옮겼다. 작성 catch 는 총량 판별을 `23503` 판별보다 먼저 둔다(겹치지 않음). **수정에도 총량 catch 를 더했다**(2-B 수정에는 catch 가 없었다) |
+| 6 | 그대로 — 판정 순서 404 → 422 → 409 → 경쟁 404 → 총량 422. 키는 바꿀 수 있고 옛 키의 값은 남는다(「키_타입_바꿈과_삭제는_기존_글의_값을_바꾸지_않는다」) |
+| 7 | 그대로 — 존재 확인·UPDATE·DELETE 가 모두 `WHERE id = ? AND board_id = ?`(「다른_게시판의_필드_id_는_수정_삭제가_404_이고_행이_그대로」). UPDATE 쪽 조건은 **이중 방어**다 — 존재 확인이 같은 조건으로 먼저 404 를 내므로 UPDATE 의 `board_id` 만 빼는 변이는 Green 이다. 둘 다 빼는 변이로 Red 를 봤다 |
+| 8 | 그대로 — 부질의 셋, `COALESCE`, `?` 연산자 없음, 값은 같은 행이라 술어를 그대로 따른다. **P2C_8 단언을 강화했다** — 아래 「묶음 A 가 알린 것」 |
+| 9 | 그대로 — `defs(boardId)` 한 문장, `checked(...)` 가 `merge` 의 오류를 같은 422 맵에 모은다. 정의·쓰기 경쟁은 `ponytail:` 주석(`PostsController` 클래스 주석) |
+| 10 | 그대로 — RHF 이름 `cf.f<i>`, id `cf-<i>`, 오류 id `cf-<i>-error`, 정의는 폼을 연 때의 사본(`useState`). `CustomFieldsForm.test` 「키가_constructor_prototype_secret_인_필드도_채워지고_오류가_제_칸에_붙는다」, `PostEditPage.test` 「게시판_정의가_다시_읽혀도_폼의_칸은_그대로다」 |
+| 11 | **Ruling 후보(사용자 확인 전)** — 고친 칸만 보내고 빈 값은 `null`, 하나도 없으면 칸 자체를 보내지 않는다. **「고친 칸」은 RHF `dirtyFields` 가 아니라 처음 값 사본과의 비교다**(계획이 허용한 대안 — Proxy 구독과 체크 묶음의 배열 dirty 를 피함, multiselect 는 집합 비교). `toPayload` 의 셋째 인자가 `initialValues` 사본이다. 쓰기 화면에서 채웠다 지운 칸은 처음 값과 같아 보내지 않는다 |
+| 12 | **Ruling 후보(사용자 확인 전)** — 수정 폼의 처음 값은 지금 타입·선택지와 맞는 값만이다. 손대지 않으면 옛 값이 남고, 필수 필드의 맞지 않는 옛 값은 빈 칸이라 다시 입력해야 저장된다(`PostEditPage.test` 「수정의_맞지_않는_옛_값은_빈_칸이고_손대지_않으면_보내지_않는다」) |
+| 13 | 그대로 — `CustomFieldValue` 는 값의 모양으로 가르고 `url` 타입 문자열만 `linkHref` 를 지나면 `<a>`. `tests/html-sinks.test.sh` 예외 표에 `shared/ui/CustomFieldValue.tsx\|href={\|1\|…` 한 줄 — 줄 없이 실패(57/1)를 본 뒤 더했다 |
+| 14 | **Ruling 후보(사용자 확인 전)** — 목록 표시 필드는 제목 칸 안 둘째 줄의 「라벨 값」 짝(`flex flex-wrap gap-x-3 text-sm [overflow-wrap:anywhere]`). 값이 있는 것(`null`·`""`·`[]` 제외)만 그리고, 없으면 줄 요소도 없다(2-B 의 `sr-only` 단언 그대로) |
+| 15 | **바뀜(작은 정정)** — `<dl>` 의 열이 `sm:grid-cols-[fit-content(12rem)_minmax(0,1fr)]` 다. 계획의 `max-content` 는 공백 없는 긴 라벨이 `sm` 이상 너비에서 넘친다(320px E2E 는 한 열이라 잡지 못함). `PostView.test` 가 클래스를 단언하고, 빌드 CSS 에 `fit-content(12rem) minmax(0,1fr)` 가 생긴 것을 확인했다 |
+| 16 | 그대로 — 머리 줄 `#cf-error`(짝 없는 키는 「게시판 항목이 바뀌었습니다. 새로 고침하세요」, `errors["custom_fields"]` 는 서버 문구), 초점은 정의에 있으면 그 칸, 없으면 `#cf-error`. `["boards", slug]` 를 무효화하지 않는다 — `ponytail:` 주석(`PostEditPage` 의 `focus`) |
+| 17 | 문구 그대로, **구현은 계획과 다르다(Ruling 후보)** — 저장 전 확인을 `ConfirmButton` 의 `ask` 가 아니라 `alert-dialog` 부품으로 폼 곁에 둔다. `ConfirmButton` 의 비-submit 꼴은 폼 검증(zod) 없이 `values` 를 보내고 Enter 제출이 물음을 건너뛰며, submit 꼴은 형이 `ask` 를 받지 않는다. 지금은 `handleSubmit`(검증)을 지난 뒤 키·타입이 바뀌었으면 묻는다(단추·Enter 같은 길). 지우기는 `ConfirmButton destructive` 그대로 |
+| 18 | 그대로이고 제목 단계만 다르다 — 경로·`ADMIN_SCREENS` 줄·A-305 링크·쿼리 키·타입 이름표·선택지 칸·알림 그대로. 화면 제목은 h2 「게시판 필드」, 폼 제목은 h3(관리자 셸이 h1 「관리자」를 쥐고 다른 관리 화면이 h2 다) |
+| 19 | 그대로 — `OplogPage.test` 「게시판_필드_동작_셋의_이름표」 |
+| 20 | 그대로 — 필드 POST 셋은 `NOT_TARGETS`(`ReauthTargetsTest`), `BoardFieldsController` 는 `BoardAccess` 를 참조하지 않는다(확인 — grep 0). 화면의 저장은 일반 단추 + `useSave`(BoardEditPage 저장과 같은 꼴)이고 지우기는 `ConfirmButton` 이라 서버가 재인증을 물으면 비밀번호 칸이 뜬다 |
+| 21 | 그대로 — `BoardReadMatrixTest` 「목록은…」·「단건은…」·「정의_API_는…」이 값 표지(`mark`)와 정의 없는 키(`gone-`)까지 본다 |
+| 22 | 그대로 — `PostView`·`BoardListPage`·`CustomFieldValue` 는 zod·`customFields.ts`·`CustomFieldsForm` 을 가져오지 않는다(`PostView.test` 「PostView_BoardListPage_CustomFieldValue_는_동적_폼과_zod_를_가져오지_않는다」). 공개 `index` +1.05 kB(아래 표) |
+| 23 | 그대로 — `e2e/fields.spec.ts` 하나. 관리자는 A-306 화면으로 필드를 더하고 게시판은 `adminPost`, 회원은 SQL 행 |
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff main...HEAD --numstat` 에서 삭제 줄이 있는 시험 파일은 아래 열이 전부다(확인). 모두 칸 추가·고정 데이터·도우미 모양이고 단언의 의도는 그대로다.
+
+| 시험 | 바꿈 | 근거 |
+|---|---|---|
+| `MigrationTest` | 판 목록·마지막 판에 `"15"` | 해석 1(V15) |
+| `SystemApiTest:61` | 판 목록에 `"15"` | 해석 1 |
+| `ReauthTargetsTest` | `NOT_TARGETS` 에 필드 POST 셋, 고정 필드 행 둘(`rt_f`·`rt_doomed_f`), `@BeforeAll`·`call()` 의 인자 | 해석 1·20. 계획의 키 `rt-f` 는 키 꼴(하이픈 불가)에 어긋나 밑줄로 넣었다(Ruling — 작은 정정) |
+| `OpenApiFileTest` | 경로 목록에 필드 경로 셋, `PublicBoard`·`PostItem`·`PostDetail`·`PostInput` 칸 | API 모양 |
+| `PostsApiTest` | 목록 항목 칸에 `fields`, 보기 칸에 `custom_fields`, 정의 칸에 `fields`, SQL 글 도우미가 `custom_fields` 칸이면 `?::jsonb`(쓰지 않게 된 `Collections` import 제거) | 해석 1 |
+| `BoardReadMatrixTest` | 고정 데이터에 표지 필드·값, 세 시험이 값까지 본다 | 해석 21. 열이 강해질 뿐 |
+| `BoardListPage.test`·`PostEditPage.test` | 시험 안 `Board` 형에 `fields?` 칸, `PostEditPage.test` 는 `fireEvent` import | 새 시험의 고정 데이터 — 기존 단언 그대로 |
+| `PostView.test` | `renderPost` 가 게시판 정의를 인자 `b`(기본 `BOARD`)로 받는다 | 같은 기본값 — 기존 단언 그대로 |
+| `BoardEditPage.test` | `cleanup` import | 새 시험 하나 |
+| `tests/html-sinks.test.sh` | `EXCEPTIONS` 한 줄 | 해석 13. 시험의 판정·다른 줄 그대로 |
+
+### 묶음 A 가 알린 것(Task 1~4)
+
+- **OpenAPI 표시는 `Map.class`** — 계획의 `@Schema(type = "object", additionalProperties = TRUE)` 는 springdoc 3.2.0(OAS 3.1)에서 레코드 칸에 `type: string` 을 낸다(`types = "object"` 는 JsonNode 스키마 `$ref`). `@Schema(implementation = Map.class)` 로 `{type: object, additionalProperties: {}}` — 목록·보기 값 칸과 같은 모양이고 `schema.d.ts` 는 `{ [key: string]: unknown }` 다.
+- **P2C_8 단언 강화(완화 아님)** — 계획의 두 단언(`%bd AS MATERIALIZED%` 증분 3, `%board_fields%` 증분 1)만으로는 「목록 값을 쪽 질의 밖 문장 하나로」 변이가 살아남는다(그 문장이 `board_fields` 를 담은 유일한 문장이 되어 1 그대로). `%bd AS MATERIALIZED%board_fields%` 증분 1(쪽 질의 안)과 정의 API 의 `%board_fields%FROM boards%` 증분 1 을 더해 Red 를 봤다. **계획 문서는 고치지 않았다**(이 절이 기록이다).
+- **필드 수정 UPDATE 의 `board_id = ?` 는 이중 방어**다(해석 7).
+- **글 수정의 총량 위반도 422** — 2-B 수정에는 catch 가 없었고, 2-C 가 작성과 같은 총량 catch 를 더했다(해석 5). 「모든 무결성 오류를 422」 변이는 2-B 「작성_중_게시판이_지워지면_500_이_아니라_404」를 Red 로 만든다.
+- `openapi.json` 의 operationId 셋(`delete_3`·`list_5`·`list_6`)이 springdoc 번호 매김으로 바뀌었다(생성물). 프런트는 `operations[...]` 를 `schema.d.ts` 밖에서 쓰지 않아 고칠 곳이 없다(확인 — grep 0).
+
+### 변이 결과
+
+| Task | 변이 | 결과 |
+|---|---|---|
+| 1 | 13 — 모르는 키 검사 빼기, 꼴이 아닌 키도 `custom_fields.<key>` 로, `number` 가 글자 수를 받기, `isFinite` 빼기, 제어 문자 검사 빼기, 서로게이트 검사 빼기, `multiselect` 중복 검사 빼기, 날짜 `LENIENT`, `url` 의 `LinkCheck.ok` 빼기, 필수를 입력만으로, 필수를 기존만으로, 사본 없이 `existing` 에 덮기, 객체 값을 `asString()` 으로 | 모두 Red |
+| 2 | 11 — 만들기 `BOARD_MANAGE`→`BOARD_VIEW`, 예약 키 검사 빼기, `KEY` 를 `find()`, 수정·삭제 WHERE 의 `board_id` 빼기(각각 — 수정은 아래), `23514`·`23505` 처리 빼기, `intValueExact`→`intValue`, `type_changed` 빼기, summary 에 라벨, 삭제에 `reauth.require` | 모두 Red |
+| 3 | 5 — 목록 부질의의 `show_in_list` 빼기, 보기가 `custom_fields` 를 그대로, 목록 값을 쪽 질의 밖 문장으로(강화 뒤), `COALESCE` 빼기, 보기 부질의를 `show_in_list` 만 | 모두 Red |
+| 4 | 6 — 병합 없이 요청 그대로 저장, 수정이 `{}` 위에 병합, 작성의 `defs` 를 빈 목록, 총량 처리 빼기, Java 압축 바이트로 미리 재기, 모든 무결성 오류를 422 + 계획 밖 1(필드 삭제 뒤 `custom_fields - key` UPDATE → 「키_타입_바꿈과_삭제는…」) | 모두 Red |
+| 5 | 11 — `dangerouslySetInnerHTML`(html-sinks 도 Red), `linkHref` 빼기, `fieldValue` 가 `values[key]`, RHF 이름을 키로, `toPayload` 가 모든 칸, 빈 값을 `""` 로, `PostView` 가 `CustomFieldsForm` 정적 import, 필수 판정의 공백 떼기 빼기(서버와 다름), 짝 없는 키의 머리 줄 빼기, 짝 없는 키의 초점 빼기, 수 꼴 검사 빼기 | 모두 Red |
+| 6 | 2 — 저장의 묻기 조건 빼기, 키 바꿈은 묻지 않기 | 모두 Red |
+| 7 | 1 — `PostEditPage` 에서 `<CustomFieldsForm>` 빼기 → `fields.spec` | Red(「색 (필수)」 칸 없음) |
+
+합계 50 변이(Task 1~4 35 + 계획 밖 1, Task 5~7 14), 모두 Red. 변이는 원복 뒤 `git status` 로 보았다.
+
+처음부터 Green 이던 것과 대신한 것(확인):
+- Task 2: 「수정 WHERE 의 `board_id` 빼기」는 존재 확인이 먼저 404 를 내 Green(해석 7) → 존재 확인과 UPDATE 둘 다 뺀 변이로 Red. 「`KEY` 를 `find` 로」는 `A1` 칸이 그대로 422 이고 `a-b`·`1a`·`__proto__` 가 DB CHECK 500 으로 Red.
+- Task 3: 위 P2C_8 강화.
+- Task 5: 「필드가_없는_게시판은_custom_fields_를_보내지_않는다」·「fields_가_없는_응답도_그린다」·「값이_없거나_필드가_없으면_dl_이_없다」는 회귀 지킴이라 처음부터 Green 이다(보안 아님). `initialValues` 의 `hasOwn` 은 타입 검사가 함수 값을 이미 걸러 변이가 Green 이라 걸지 않았다 — 값 읽기의 `hasOwn` 은 `fieldValue` 변이로 Red 를 봤다.
+- Task 7: E2E 는 구현이 Task 5·6 에 있어 처음부터 Green → 동적 폼 빼기 변이.
+
+### 시험 숫자(실행 직후 출력)
+
+| 묶음 | 명령 | 결과 |
+|---|---|---|
+| 셸 | `for t in tests/*.test.sh; do bash "$t"; done` | check-public 17·html-sinks 58·measure 226·pre-commit 4·summarize 17, 실패 0 |
+| 백엔드 | Task 4 끝(`495a487`) `./mvnw -q -B test` | **950 통과**, 실패·오류·건너뜀 0 — 그 앞 921(2-B 기록 920 + 최종 검토 `43be885` 의 하나) + 새 29(`CustomFieldsTest` 7·`BoardFieldsApiTest` 10·`PostsApiTest` 12). **묶음 B 에서 다시 돌리지 않았다**: `git diff 495a487 -- src/back` 이 비어 있다(확인) |
+| 프런트 | `cd src/front && npm test && npm run typecheck` | **751 통과**(57 파일), typecheck 오류 0 — 그 앞 718(2-B 기록 717 + `c2b4f2e` 의 하나) + 새 33(Task 5 스물셋·Task 6 열) |
+| E2E | `cd src/front && nice -n 19 npx playwright test`(jar 는 `495a487` 소스로 Task 7 에서 만듦) | **79 통과**, 실패 0(11.2분) — 기준 78 + 새 `fields.spec` 하나. HEAD `711fe1f` 의 화면 코드 + 새 spec(webServer 가 빌드) |
+
+프런트 새 33: `customFields.test` 4·`CustomFieldsForm.test` 5·`CustomFieldValue.test` 3·`PostEditPage.test` 6·`BoardListPage.test` 2·`PostView.test` 3·`BoardFieldsPage.test` 8·`BoardEditPage.test` 1·`OplogPage.test` 1. 파일 53 → 57.
+
+`BoardReadMatrixTest` 걸린 시간: Task 4 전체 실행에서 클래스 16.29초(2-B 15.30초), Task 3 단독 20.23초.
+
+### 묶음 크기 표
+
+`cd src/front && nice -n 19 npm run build`, 「larger than 500 kB」 0줄. 묶음 B 앞(Task 1~4)은 프런트 소스가 `schema.d.ts`·`openapi.json`(형)뿐이라 2-B 최종과 견준다.
+
+| 묶음 | 2-B 최종 | 2-C | 차이 |
+|---|---|---|---|
+| `index`(공개) | 308.35 kB | 309.40 kB | +1.05 kB |
+| `lib` | 37.62 kB | 37.62 kB | 0 |
+| `AdminGate` | 68.70 kB | 76.29 kB | +7.59 kB(A-306 화면) |
+| `confirm` | 41.90 kB | 42.16 kB | +0.26 kB |
+| `RichEditor` | 418.85 kB | 418.85 kB | 0 |
+| `PostEditPage` | 3.61 kB | 7.52 kB | +3.91 kB(동적 폼·zod 스키마) |
+
+공개 `index` 의 증분은 기준(+15 kB) 안이라 sourcemap 으로 나누지 않았다. `CustomFieldValue`·`filledFields` 와 목록·보기의 표시 줄이 몫이라는 것은 **추정**이다. `confirm` +0.26 kB 는 A-306 이 `AlertDialogAction` 을 처음 써서 공용 chunk 에 남았다는 **추정**이다. 동적 폼(`CustomFieldsForm`·`customFields.ts`)은 lazy `PostEditPage` 에만 있다(소스 대조 시험).
+
+### D86 대조 — 2-C 에 닿는 행(원문 86 점검표)
+
+| 행 | 원문 | 2-C |
+|---|---|---|
+| 2.6 | 소유권·읽기는 SQL 술어로 | ✓ 값이 글과 같은 행의 부질의라 목록·건수·단건의 술어를 그대로 따른다. `BoardReadMatrixTest` 세 시험이 값 표지까지 본다(Task 3 변이 Red) |
+| 3.7 | 보안 헤더 | 새 경로(`/api/admin/boards/{id}/fields`)의 헤더를 직접 단언한 시험은 없다(확인). 헤더는 체인 공통이라 같다는 것은 **추정** |
+| 4.1 | 바인딩 | ✓ 필드 키·값을 SQL 글자에 넣지 않는다 — 바인드와 칸 값(`f.key`)만, jsonb `?` 연산자 없음(코드 확인) |
+| 4.5 | 대량 할당 | ✓ `custom_fields` 에 쓰는 길은 `CustomFields.merge` 하나, 모르는 키 422(BQ18). 작성·수정 본문의 칸은 넷 |
+| 4.8 | 본문 상한 | ✓ `RequestSizeLimit.MAX` 1 MiB 안에서 병합 결과 16,384바이트(PG 텍스트 기준, 해석 5) |
+| 4.11 | XSS | ✓ 값은 글자로만, `url` 은 `linkHref` 를 지난 것만 링크, `dangerouslySetInnerHTML` 없음(html-sinks 예외는 `href={` 한 줄) |
+| 7.3 | 목록 질의 상수 | ✓ P2C_8(익명·로그인) |
+
+### 완료 기준 P2C-1~10 대조(스펙 4.6)
+
+| 기준 | 시험 |
+|---|---|
+| P2C-1 | `e2e/fields.spec.ts` 「관리자가 A-306 에서 필수 고르기 필드를 더하면 코드 수정 없이 쓰기 폼·목록·보기에 나오고, 320px 에서 가로 스크롤이 없다」 |
+| P2C-2 | `PostsApiTest` 「P2C_2_모르는_키는_custom_fields_점_키이고_꼴이_아닌_키는_custom_fields_이며_형_위반은_422」, `CustomFieldsTest` 「P2C_10_…」 표·「모르는_키는_그_키로_꼴이_아닌_키는_custom_fields_로」 |
+| P2C-3 | `PostsApiTest` 「P2C_3_필수가_없거나_빈_문자열_빈_배열_false_면_422_수정에서_보내지_않으면_기존_값으로_204」, `CustomFieldsTest` 「필수는_병합_결과로_본다」 |
+| P2C-4 | `BoardFieldsApiTest` 「P2C_4_예약_키_키_꼴_타입_라벨_선택지_순서_검사는_422_이고_행이_없다」·「P2C_4_같은_키를_동시에_만들면_하나만_201_나머지는_409」 |
+| P2C-5 | `PostsApiTest` 「P2C_5_필드를_지워도_값이_남고_수정이_그_키를_보내지_않아도_남는다」·「P2C_5_보기의_custom_fields_는_지금_정의된_키만」, `CustomFieldsTest` 「지운_필드의_옛_값은_남고_existing_은_바뀌지_않는다」 |
+| P2C-6 | `BoardFieldsApiTest` 「P2C_6_타입_변경은_204_이고_요약이_key_type_changed_이며_정의_변경_셋이_남고_값은_남지_않는다」 |
+| P2C-7 | `PostsApiTest` 「P2C_7_병합_결과_16385바이트는_422_이고_16384바이트는_201」·「압축_JSON_으로는_이하지만_PG_텍스트로는_넘는_값도_422」 |
+| P2C-8 | `PostsApiTest` 「P2C_8_목록_열_둘을_더해도_질의_수가_같고_board_fields_문장은_하나다_익명과_로그인_둘_다」 |
+| P2C-9 | `CustomFieldValue.test` 「P2C_9_값은_글자로만_그리고_url_은_linkHref_를_지난_것만_링크」, `BoardListPage.test` 「P2C_9_목록_표시_필드는_제목_아래_라벨_값이고_글자로_그린다」, `PostView.test` 「P2C_9_지금_필드의_값을_정의_순서로_dl_에_글자로」 |
+| P2C-10 | `CustomFieldsTest` 「P2C_10_타입_여덟_곱하기_맞음_틀림_없음_null」 |
+
+### 계획 Review Focus 다섯의 시험
+
+1. `PostEditPage.test` 「비워_둔_선택_칸은_null_로_보내고_저장된다」(수정 화면에서 옛 url·date 를 지움), `PostsApiTest` 「비워_둔_선택_칸의_null_은_201_이고_수정의_null_은_키를_뺀다」
+2. `CustomFieldsTest` 「P2C_10_…」 표의 틀림 칸, `PostsApiTest` 「값의_NUL_짝_없는_서로게이트_1e400_중첩_객체는_500_이_아니라_422」, `BoardFieldsApiTest` 「라벨과_선택지의_NUL_은_422」
+3. `PostsApiTest` 「압축_JSON_으로는_이하지만_PG_텍스트로는_넘는_값도_422」, `BoardFieldsApiTest` 「선택지_50개_한글_100자는_500_이_아니라_422」
+4. `CustomFieldValue.test` 「실제_모양으로_그린다_배열이_아닌_값에_join_하지_않고_날짜는_글자_그대로」, `PostEditPage.test` 「수정의_맞지_않는_옛_값은_빈_칸이고_손대지_않으면_보내지_않는다」, `BoardFieldsApiTest` 「키_타입_바꿈과_삭제는_기존_글의_값을_바꾸지_않는다」
+5. `CustomFieldsForm.test` 「짝_없는_서버_오류는_머리_줄_글자로_보인다」, `PostEditPage.test` 「서버_422_custom_fields_점_키는_그_칸_옆이고_초점이_간다」(짝 없는 키·총량 오류의 머리 줄과 초점). 계획의 이름 「…보이고_초점이_간다」는 초점 이동이 `PostEditPage` 의 `useSave` focus 에 있어 둘로 나눴다
+
+### 최종 검토에 넘길 것
+
+- 해석 16 — 폼을 연 사이 필드가 바뀌면 머리 줄 글자만 보인다. 새로 고침하면 쓴 본문을 잃는다(`ponytail:` — 잦으면 정의 사본을 바꾸며 값을 키로 옮긴다).
+- 해석 9 — 정의를 읽은 뒤 쓰기 전에 정의가 바뀌는 경쟁, 같은 글을 두 탭에서 고치는 경쟁은 「나중에 쓴 쪽」이다(`ponytail:`).
+- BQ18 비대칭(스펙 15절 5)이 「고친 칸」으로 줄었다 — 손대지 않은 칸은 보내지 않아, 폼을 연 사이 지워진 필드는 고치지 않았으면 422 가 나지 않는다.
+- A-306 의 그사이 지운 필드(404)는 실패 알림만이고 목록을 다시 읽지 않는다(MenusPage 의 줄 밖 알림은 넣지 않았다).
+- 2-B 최종 검토 Minor 는 그대로다.
+- 320px 줄바꿈은 클래스 단언과 로컬(macOS) E2E 로만 봤다. Linux 글꼴의 확인은 CI 몫이다(2-A2 교훈). 보기 `<dl>` 의 `sm` 이상 너비는 클래스 단언뿐이다.
+
+### 2-G 에 넘기는 것
+
+- `CustomFields.merge` 에 `dropUnknown` 갈래를 더하는 자리(회원 항목은 모르는 키를 버린다 — 원문 A-406, 스펙 8.4).
+- `CustomFieldsForm`·`CustomFieldValue`·`customFields.ts` 는 정의(`PublicField` 꼴)와 값 객체만 받는다 — 회원 항목 폼·표시에 같은 부품을 쓴다(P2G-8). `CustomFieldsForm` 의 머리 줄 문구 「게시판 항목이 바뀌었습니다」는 게시판 말이라 2-G 가 문구를 인자로 꺼낸다.
+- 정의 검사는 `BoardFieldsController.errors` 에 있다 — 2-G 가 예약 키만 바꿔 꺼낸다.
+
+### 사용자 확인 목록
+
+- **해석 11·12** — 고친 칸만 보내고, 타입·선택지가 바뀐 뒤 수정 폼은 맞지 않는 옛 값을 빈 칸으로 보인다. 손대지 않으면 값이 남고, 필수 필드면 다시 입력해야 저장된다.
+- **해석 14** — 목록의 필드는 열이 아니라 제목 아래 「라벨 값」 줄이다.
+- 위 표의 Ruling 후보: 해석 15(보기 `<dl>` 열 `fit-content(12rem)`), 해석 17(저장 전 확인을 `alert-dialog` 로), 해석 18(제목 단계), `ReauthTargetsTest` 고정 키 밑줄, OpenAPI `Map.class`.
+- 「Phase 2 결정」의 「사용자 확인 전」 항목과 「Phase 2 스펙 해석」 — 그대로.

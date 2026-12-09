@@ -556,16 +556,16 @@ A-306 `/admin/boards/:id/fields`(`BoardFieldsPage.tsx`, A-305 에서 링크): �
 
 ### 4.6 완료 기준
 
-- **P2C-1** (원문 80 기준 ①) E2E: A-305 로 게시판을 만들고 A-306 에서 필수 `select` 필드(목록 표시)를 더하면, 코드 수정 없이 P-205 폼·P-203 목록 열·P-204 보기에 나온다.
-- **P2C-2** 모르는 키는 422 `errors.custom_fields.<key>`, 키 꼴이 아닌 키는 `errors.custom_fields` 다. 숫자 자리의 `"1"`, 선택지 밖 값, `2026-02-30`, `javascript:alert(1)`, `multiselect` 중복·선택지 밖도 422 다.
-- **P2C-3** 필수 필드가 없거나 빈 문자열·빈 배열·`false` 면 422, 수정에서 그 키를 보내지 않았는데 기존 값이 있으면 204 다.
-- **P2C-4** 예약 키 422, 같은 키 409(동시 둘 중 하나), 선택형에 선택지 없음·선택형 아닌데 선택지·51개·101자 선택지 422 다.
-- **P2C-5** 필드를 지워도 기존 글의 JSONB 값이 남고, 수정 폼이 그 키를 보내지 않아도 남는다. 보기 응답에는 지운 필드가 없다.
-- **P2C-6** 타입 변경은 204 이고 `board.field_update` 요약이 `<key> type_changed` 다. 정의 변경 셋이 작업 로그에 남고 값은 남지 않는다.
-- **P2C-7** 병합 결과 16,385바이트는 422 다(DB 오류 500 이 아니다).
-- **P2C-8** (NFR-105) 목록 열 둘을 더해도 질의 수가 P2B-1 과 같다.
-- **P2C-9** 컴포넌트 시험: 값 `<img src=x onerror=alert(1)>` 가 목록·보기에 글자로 보이고, `url` 값 `javascript:x` 는 링크가 아니다.
-- **P2C-10** `CustomFields.merge` 단위 시험이 타입 8종 × (맞음·틀림·없음·null)을 표로 돈다.
+- **P2C-1** (원문 80 기준 ①) E2E: A-305 로 게시판을 만들고 A-306 에서 필수 `select` 필드(목록 표시)를 더하면, 코드 수정 없이 P-205 폼·P-203 목록 열·P-204 보기에 나온다. — **결과(2-C)**: `e2e/fields.spec.ts` 「관리자가 A-306 에서 필수 고르기 필드를 더하면 코드 수정 없이 쓰기 폼·목록·보기에 나오고, 320px 에서 가로 스크롤이 없다」(`PostEditPage` 에서 동적 폼을 빼는 변이로 Red).
+- **P2C-2** 모르는 키는 422 `errors.custom_fields.<key>`, 키 꼴이 아닌 키는 `errors.custom_fields` 다. 숫자 자리의 `"1"`, 선택지 밖 값, `2026-02-30`, `javascript:alert(1)`, `multiselect` 중복·선택지 밖도 422 다. — **결과(2-C)**: `PostsApiTest` 「P2C_2_모르는_키는_custom_fields_점_키이고_꼴이_아닌_키는_custom_fields_이며_형_위반은_422」, `CustomFieldsTest` 「P2C_10_…」 표·「모르는_키는_그_키로_꼴이_아닌_키는_custom_fields_로」.
+- **P2C-3** 필수 필드가 없거나 빈 문자열·빈 배열·`false` 면 422, 수정에서 그 키를 보내지 않았는데 기존 값이 있으면 204 다. — **결과(2-C)**: `PostsApiTest` 「P2C_3_필수가_없거나_빈_문자열_빈_배열_false_면_422_수정에서_보내지_않으면_기존_값으로_204」, `CustomFieldsTest` 「필수는_병합_결과로_본다」.
+- **P2C-4** 예약 키 422, 같은 키 409(동시 둘 중 하나), 선택형에 선택지 없음·선택형 아닌데 선택지·51개·101자 선택지 422 다. — **결과(2-C)**: `BoardFieldsApiTest` 「P2C_4_예약_키_키_꼴_타입_라벨_선택지_순서_검사는_422_이고_행이_없다」·「P2C_4_같은_키를_동시에_만들면_하나만_201_나머지는_409」.
+- **P2C-5** 필드를 지워도 기존 글의 JSONB 값이 남고, 수정 폼이 그 키를 보내지 않아도 남는다. 보기 응답에는 지운 필드가 없다. — **결과(2-C)**: `PostsApiTest` 「P2C_5_필드를_지워도_값이_남고_수정이_그_키를_보내지_않아도_남는다」·「P2C_5_보기의_custom_fields_는_지금_정의된_키만」, `CustomFieldsTest` 「지운_필드의_옛_값은_남고_existing_은_바뀌지_않는다」.
+- **P2C-6** 타입 변경은 204 이고 `board.field_update` 요약이 `<key> type_changed` 다. 정의 변경 셋이 작업 로그에 남고 값은 남지 않는다. — **결과(2-C)**: `BoardFieldsApiTest` 「P2C_6_타입_변경은_204_이고_요약이_key_type_changed_이며_정의_변경_셋이_남고_값은_남지_않는다」.
+- **P2C-7** 병합 결과 16,385바이트는 422 다(DB 오류 500 이 아니다). — **결과(2-C)**: `PostsApiTest` 「P2C_7_병합_결과_16385바이트는_422_이고_16384바이트는_201」·「압축_JSON_으로는_이하지만_PG_텍스트로는_넘는_값도_422」(총량은 PG 가 잰 jsonb 텍스트 — 13절).
+- **P2C-8** (NFR-105) 목록 열 둘을 더해도 질의 수가 P2B-1 과 같다. — **결과(2-C)**: `PostsApiTest` 「P2C_8_목록_열_둘을_더해도_질의_수가_같고_board_fields_문장은_하나다_익명과_로그인_둘_다」.
+- **P2C-9** 컴포넌트 시험: 값 `<img src=x onerror=alert(1)>` 가 목록·보기에 글자로 보이고, `url` 값 `javascript:x` 는 링크가 아니다. — **결과(2-C)**: `CustomFieldValue.test` 「P2C_9_값은_글자로만_그리고_url_은_linkHref_를_지난_것만_링크」, `BoardListPage.test` 「P2C_9_목록_표시_필드는_제목_아래_라벨_값이고_글자로_그린다」, `PostView.test` 「P2C_9_지금_필드의_값을_정의_순서로_dl_에_글자로」.
+- **P2C-10** `CustomFields.merge` 단위 시험이 타입 8종 × (맞음·틀림·없음·null)을 표로 돈다. — **결과(2-C)**: `CustomFieldsTest` 「P2C_10_타입_여덟_곱하기_맞음_틀림_없음_null」.
 
 ---
 
@@ -958,6 +958,7 @@ A-406 `/admin/user-fields`(`UserFieldsPage.tsx`, 메뉴 「회원 항목」, `us
 - **PostgreSQL 판**: `UNIQUE NULLS NOT DISTINCT` 는 PG 15 이상이다. 이 저장소는 이미 `pg_input_is_valid`(`OperationLog`, PG 16 이상 — 구현 때 공식 문서로 확인)를 쓰므로 최소 판을 올리지 않는다(추정). 최소 판 선언이 문서에 없다 — 배포 문서(Phase 4)에 적을 일이다.
 - **FK 검사의 잠금 모드**(5.4): 답글 INSERT 의 FK 검사가 부모 행에 `FOR KEY SHARE` 를 잡는다는 것은 추정이다. 2-D 에서 `pg_locks` 로 확인하고 P2D-13 의 경쟁 시험이 실제 동작을 단언한다.
 - `substring(… FROM '…(?:…)…')` 의 비포획 묶음과 `lower()` 비교(2.3) — **결과(2-A2): 캡처 묶음이 비포획 묶음보다 앞이라 `substring` 은 슬러그를 돌려준다. 꼴 변형·대문자 시험(`MenusApiTest`)이 실제 동작을 단언하고 `lower(` 빼기 변이가 Red** —, Spring `ContentDisposition` 의 `filename*` 인코딩(6.5), Flyway `outOfOrder` 기본값, `to_tsquery` 접두 질의의 조사 처리(P2B-14 로 재확인 — **결과(2-B): `to_tsquery('simple','게시판:*')` 가 「게시판을 …」 글을 찾는다. `MigrationTest` 「P2B_14_…」**), 브라우저 선언 MIME(6.4 대조표의 출처).
+- **결과(2-C) — 커스텀 필드 총량은 PG 가 잰다**: 4.4 의 「16,384바이트를 넘으면 422 (DB CHECK 전에)」는 Java 로 미리 재지 않는다. CHECK 는 `octet_length(x::text)` 이고 PG jsonb 텍스트는 `": "`·`", "` 에 공백을 넣어 Jackson 압축 출력보다 길다 — 압축 바이트로 재면 경계의 값이 DB 에서 500 이 된다. V15 의 두 CHECK 에 이름을 달고(`posts_custom_fields_shape`·`board_fields_options_shape`), 쓰기의 `23514` 가운데 그 이름인 것만 422 로 바꾼다(글 `errors["custom_fields"]` 「16,384바이트 이하」, 필드 `errors.options` 「선택지가 너무 깁니다(4,096바이트 이하)」). 선택지 총량은 스펙의 빈칸이었다(1~50개 × 1~100자가 4,096바이트를 넘는다). 시험: `PostsApiTest` 「압축_JSON_으로는_이하지만_PG_텍스트로는_넘는_값도_422」, `BoardFieldsApiTest` 「선택지_50개_한글_100자는_500_이_아니라_422」.
 - 시험 전용 트리거로 INSERT 를 실패시키는 방법(P2A-14)이 Testcontainers 고정 데이터와 섞이지 않는지. 비활성 계정 I 의 세션을 경로마다 여는 방법이 로그인 한도에 걸리지 않는지(1.6). — **결과(2-A1): 걸리지 않는다.** 경로마다 SQL 활성 → 로그인 → SQL 비활성 → 요청이고, 시험 기동이 로그인 한도를 100000 으로 올려 둔다(정의 API 열 요청 60·로그인 14). **트리거(2-A2)**: `BoardsApiTest` 「P2A_14_범위_부여_INSERT_가_실패하면…」이 시험 함수·트리거를 만들고 그 시험의 `finally` 에서 `DROP TRIGGER`·함수를 지운다 — 다른 시험·고정 데이터와 섞이지 않는다.
 
 ## 14. 측정·문서·보안 점검
