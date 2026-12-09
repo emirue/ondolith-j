@@ -107,7 +107,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_10"];
+        get: operations["list_11"];
         put?: never;
         post?: never;
         delete?: never;
@@ -235,7 +235,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_9"];
+        get: operations["list_10"];
         put?: never;
         post?: never;
         delete?: never;
@@ -363,7 +363,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_8"];
+        get: operations["list_9"];
         put?: never;
         post?: never;
         delete?: never;
@@ -462,6 +462,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["unpublish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/posts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_8"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/posts/action": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["act"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1544,6 +1576,12 @@ export interface components {
             scoped?: boolean;
             visitor?: boolean;
         };
+        PostAction: {
+            action?: string;
+            ids?: string[];
+            /** Format: uuid */
+            target_board_id?: string;
+        };
         PostCan: {
             edit?: boolean;
         };
@@ -1607,6 +1645,25 @@ export interface components {
             page?: number;
             /** Format: int64 */
             total?: number;
+        };
+        PostModItem: {
+            author_name?: string | null;
+            /** Format: uuid */
+            board_id?: string;
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: uuid */
+            id?: string;
+            pinned?: boolean;
+            secret?: boolean;
+            status?: string;
+            title?: string;
+        };
+        PostModList: {
+            boards?: components["schemas"]["ModBoard"][];
+            items?: components["schemas"]["PostModItem"][];
+            /** Format: uuid */
+            next?: string | null;
         };
         ProblemDetail: {
             detail?: string;
@@ -2143,7 +2200,7 @@ export interface operations {
             };
         };
     };
-    list_10: {
+    list_11: {
         parameters: {
             query?: {
                 board?: string;
@@ -2876,7 +2933,7 @@ export interface operations {
             };
         };
     };
-    list_9: {
+    list_10: {
         parameters: {
             query?: {
                 board?: string;
@@ -3540,7 +3597,7 @@ export interface operations {
             };
         };
     };
-    list_8: {
+    list_9: {
         parameters: {
             query?: {
                 page?: number;
@@ -4176,6 +4233,141 @@ export interface operations {
             };
             /** @description 없는 페이지·UUID 가 아닌 경로 */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    list_8: {
+        parameters: {
+            query?: {
+                board?: string;
+                before?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 조정할 수 있는 게시판의 글 최신순 100행(숨긴 글 포함, 비밀글은 post.read_secret 이 있거나 작성자일 때). 조정할 수 없는·없는 board 는 빈 목록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PostModList"];
+                };
+            };
+            /** @description board·before 가 UUID 가 아님 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description admin.access 권한 없음·어느 게시판에서도 post.moderate 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    act: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostAction"];
+            };
+        };
+        responses: {
+            /** @description 바꿈. hide·show 는 상태, pin·unpin 은 고정만 바꾸고 updated_at 은 그대로다. delete 는 댓글·첨부와 함께 지우고 첨부 파일 실물은 커밋 뒤 지운다. 하나라도 걸리면 아무것도 바꾸지 않는다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님·ids 원소가 UUID 가 아님 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description admin.access 권한 없음·어느 게시판에서도 post.moderate 없음·CSRF 토큰 없음·보이는 글이 범위 밖 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 글·보이지 않는 글이 하나라도 있음(403 보다 앞) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.ids(1~100개, null·중복 없음)·errors.action(hide·show·pin·unpin·delete 밖) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

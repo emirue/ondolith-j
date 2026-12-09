@@ -59,7 +59,8 @@ class BoardReadMatrixTest {
 	static final Set<String> PATHS = Set.of("GET /api/boards/{slug}", "GET /api/menus", "GET /api/boards/{slug}/posts",
 			"GET /api/boards/{slug}/posts/{id}", "GET /api/boards/{slug}/posts/{id}/comments", "GET /api/admin/comments",
 			"POST /api/admin/comments/delete", "POST /api/admin/comments/{id}", "GET /api/attachments/{id}",
-			"GET /api/admin/attachments", "POST /api/admin/attachments/{id}/delete", "GET /api/search");
+			"GET /api/admin/attachments", "POST /api/admin/attachments/{id}/delete", "GET /api/search",
+			"GET /api/admin/posts", "POST /api/admin/posts/action");
 
 	/**
 	 * 표 밖 쓰기 경로 → 그 경로를 단언하는 시험 클래스(같은 패키지). 쓰기는 읽기 표의 요청자 열로 돌지 않고, 소유·관문·주소 묶음을 그 클래스가
@@ -1300,6 +1301,126 @@ class BoardReadMatrixTest {
 		assertThat(wrong).isEmpty();
 	}
 
+	/** P2F-1 A-307 목록 열(A-309 꼴, 키 post.moderate): 상태 코드·items(고정 글)·boards(고정 게시판)가 판정 함수와 같다. */
+	@Test
+	void A307_목록은_요청자_열_모두에서_판정_함수와_같다() throws Exception {
+		Set<String> fixture = new HashSet<>();
+		POSTS.values().forEach(m -> m.values().forEach(id -> fixture.add(id.toString())));
+		Set<String> fixtureBoards = new HashSet<>();
+		BOARD_ID.values().forEach(id -> fixtureBoards.add(id.toString()));
+		List<String> wrong = new ArrayList<>();
+		for (Who w : Who.values()) {
+			HttpResponse<String> r = as(w, w == Who.I ? null : session(w), "/api/admin/posts");
+			int expected = switch (w) {
+				case N, I -> 401;
+				case M, W, O, S -> 403;
+				default -> 200;
+			};
+			if (r.statusCode() != expected) {
+				wrong.add(w + " " + r.statusCode());
+				continue;
+			}
+			if (expected != 200) {
+				continue;
+			}
+			JsonNode body = json.readTree(r.body());
+			Set<String> items = new TreeSet<>();
+			body.get("items").forEach(i -> items.add(i.get("id").asString()));
+			items.retainAll(fixture);
+			Set<String> boards = new TreeSet<>();
+			body.get("boards").forEach(b -> boards.add(b.get("id").asString()));
+			boards.retainAll(fixtureBoards);
+			Set<String> want = new TreeSet<>();
+			Set<String> wantBoards = new TreeSet<>();
+			for (Board b : POSTS.keySet()) {
+				for (Post p : Post.values()) {
+					if (Expect.moderateList(w, b, p, "post.moderate")) {
+						want.add(POSTS.get(b).get(p).toString());
+					}
+				}
+				if (Expect.canOn(w, "post.moderate", b)) {
+					wantBoards.add(BOARD_ID.get(b).toString());
+				}
+			}
+			if (!items.equals(want)) {
+				wrong.add(w + " items " + items.size() + " " + want.size());
+			}
+			if (!boards.equals(wantBoards)) {
+				wrong.add(w + " boards " + boards + " " + wantBoards);
+			}
+		}
+		assertThat(wrong).isEmpty();
+	}
+
+	/** A-307 동작이 보내는 본문(ids 하나). move 면 대상 게시판 target 을 싣는다. */
+	static String postAction(String action, UUID id, UUID target) {
+		Map<String, Object> body = new HashMap<>(Map.of("ids", List.of(id.toString()), "action", action));
+		if (target != null) {
+			body.put("target_board_id", target.toString());
+		}
+		return json.writeValueAsString(body);
+	}
+
+	/** 글 행에서 A-307 동작이 바꿀 수 있는 칸(글자). 없으면 「없음」. */
+	static String postRow(UUID id) throws SQLException {
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement(
+						"SELECT row(board_id, status, is_pinned, is_secret, updated_at)::text FROM posts WHERE id = ?")) {
+			s.setObject(1, id);
+			try (ResultSet r = s.executeQuery()) {
+				return r.next() ? r.getString(1) : "없음";
+			}
+		}
+	}
+
+	/** A-307 동작의 몫(해석 14): 다섯 동작에 Task 4 가 move(대상 PRIVATE — C·E·P·A 모두 조정하는 게시판이라 판정이 글에서만 갈린다)를 더한다. */
+	static final List<String> POST_ACTIONS = List.of("hide", "show", "pin", "unpin", "delete");
+
+	/**
+	 * P2F-1 A-307 동작 열(「거절 칸만」): C·E·P·A × 고정 글 칸 가운데 판정이 통과가 아닌 칸마다 동작을 보낸다. 403·404 가 판정 함수와 같고(404
+	 * 몸은 없는 글과 같다), 글 행과 첨부 파일이 그대로이며, 요청마다 post.denied 가 대상이 있으면 1, 지움 칸이면 0 늘어난다. 통과 칸은 보내지
+	 * 않는다 — 공유 고정 데이터가 바뀐다(PostsModApiTest 가 본다).
+	 */
+	@Test
+	void A307_동작의_거절_칸은_판정_함수와_같고_행과_파일이_그대로다() throws Exception {
+		List<String> wrong = new ArrayList<>();
+		for (Who w : List.of(Who.C, Who.E, Who.P, Who.A)) {
+			TestHttp h = session(w);
+			for (String action : POST_ACTIONS) {
+				UUID target = action.equals("move") ? BOARD_ID.get(Board.PRIVATE) : null;
+				ObjectNode missing = noPost(h.post("/api/admin/posts/action", postAction(action, UUID.randomUUID(), target)));
+				for (Board b : POSTS.keySet()) {
+					for (Post p : Post.values()) {
+						Act act = Expect.moderate(w, b, p, "post.moderate");
+						if (act == Act.PASS) {
+							continue;
+						}
+						UUID id = POSTS.get(b).get(p);
+						String before = postRow(id);
+						Path file = f.uploads.resolve("attachments/2026/12/" + ATTACHMENTS.get(b).get(p));
+						int want = act == Act.FORBIDDEN ? 403 : 404;
+						long rows = p == Post.DELETED ? 0 : 1;
+						long logged = denied(w, "post.denied");
+						HttpResponse<String> r = h.post("/api/admin/posts/action", postAction(action, id, target));
+						if (r.statusCode() != want) {
+							wrong.add(w + " " + b + " " + p + " " + action + " " + r.statusCode());
+						}
+						else if (want == 404) {
+							assertThat(noPost(r)).as("%s %s %s %s", w, b, p, action).isEqualTo(missing);
+						}
+						if (!postRow(id).equals(before) || p != Post.DELETED && !Files.exists(file)) {
+							wrong.add(w + " " + b + " " + p + " " + action + " 행이나 파일이 바뀜");
+						}
+						if (denied(w, "post.denied") - logged != rows) {
+							wrong.add(w + " " + b + " " + p + " " + action + " denied " + (denied(w, "post.denied") - logged));
+						}
+					}
+				}
+			}
+		}
+		assertThat(wrong).isEmpty();
+	}
+
 	static String attachmentRow(UUID id) throws SQLException {
 		try (Connection c = f.db();
 				PreparedStatement s = c.prepareStatement(
@@ -1378,6 +1499,6 @@ class BoardReadMatrixTest {
 			}
 		}
 		assertThat(access).isEqualTo(scoped).containsExactly("AttachmentsController", "AttachmentsModController", "BoardController", "CommentsController",
-				"CommentsModController", "MenuController", "PostsController", "SearchController");
+				"CommentsModController", "MenuController", "PostsController", "PostsModController", "SearchController");
 	}
 }
