@@ -874,6 +874,10 @@
             "format" : "date-time",
             "type" : "string"
           },
+          "custom_fields" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
           "id" : {
             "format" : "uuid",
             "type" : "string"
@@ -920,6 +924,10 @@
           "created_at" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "fields" : {
+            "additionalProperties" : { },
+            "type" : "object"
           },
           "id" : {
             "format" : "uuid",
@@ -1001,6 +1009,12 @@
           "can" : {
             "$ref" : "#/components/schemas/BoardCan"
           },
+          "fields" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PublicField"
+            },
+            "type" : "array"
+          },
           "name" : {
             "type" : "string"
           },
@@ -1012,6 +1026,32 @@
             "type" : "string"
           },
           "slug" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PublicField" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "options" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "required" : {
+            "type" : "boolean"
+          },
+          "show_in_list" : {
+            "type" : "boolean"
+          },
+          "type" : {
             "type" : "string"
           }
         },

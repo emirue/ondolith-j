@@ -38,6 +38,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 공개 글 목록·보기·작성·수정·삭제(Phase 2 스펙 3.3·3.4). 글을 찾는 질의는 모두 ACTOR + READABLE(슬러그의 읽을 수 있는 게시판 bd)로 시작하고
@@ -60,9 +61,20 @@ class PostsController {
 
 	private static final String COUNT = HEAD + " SELECT count(*)" + VISIBLE;
 
+	/**
+	 * 글 p 의 커스텀 필드 값 가운데 지금 정의된 키만(스펙 4.3·S-26) — and 는 필드 f 의 조건을 더한다. 값은 글과 같은 행의 부질의라 목록·건수·단건의
+	 * 술어를 그대로 따른다(1.6, 해석 8). 키는 칸 값으로만 쓴다(바인드·SQL 글자에 넣지 않는다). jsonb ? 는 JDBC 자리표시자와 겹쳐 쓰지 않고,
+	 * jsonb_object_agg 는 0행이면 NULL 이라 COALESCE 가 있어야 한다.
+	 */
+	private static String shown(String and) {
+		return "COALESCE((SELECT jsonb_object_agg(f.key, p.custom_fields -> f.key) FROM board_fields f WHERE f.board_id = p.board_id"
+				+ and + " AND p.custom_fields -> f.key IS NOT NULL), '{}')";
+	}
+
 	// 글쓴이 이름은 표시 이름이 비었거나 글쓴이가 지워졌으면 NULL 이다. 이메일은 읽지 않는다(BQ25)
 	private static final String VIEW = HEAD + " SELECT p.id, p.title, p.body_html, NULLIF(u.display_name, '') AS author_name, "
-			+ "p.created_at, p.updated_at, p.view_count, p.is_pinned, p.is_secret, COALESCE(p.author_id = a.uid, false) AS can_edit "
+			+ "p.created_at, p.updated_at, p.view_count, p.is_pinned, p.is_secret, COALESCE(p.author_id = a.uid, false) AS can_edit, "
+			+ shown("") + " AS custom_fields "
 			+ "FROM posts p JOIN bd ON bd.id = p.board_id CROSS JOIN actor a LEFT JOIN users u ON u.id = p.author_id "
 			+ "WHERE p.id = ? AND " + BoardAccess.postVisible("p");
 
@@ -100,7 +112,8 @@ class PostsController {
 		Sort(String key) {
 			this.key = key;
 			this.sql = HEAD + " SELECT p.id, p.title, NULLIF(u.display_name, '') AS author_name, p.created_at, p.view_count, "
-					+ "p.is_pinned, p.is_secret FROM (SELECT p.id" + VISIBLE + " ORDER BY " + orderBy() + " LIMIT ? OFFSET ?) k "
+					+ "p.is_pinned, p.is_secret, " + shown(" AND f.show_in_list") + " AS fields FROM (SELECT p.id" + VISIBLE
+					+ " ORDER BY " + orderBy() + " LIMIT ? OFFSET ?) k "
 					+ "JOIN posts p ON p.id = k.id LEFT JOIN users u ON u.id = p.author_id ORDER BY " + orderBy();
 		}
 
@@ -129,8 +142,9 @@ class PostsController {
 		return raw.length() > 18 ? lastPage : Math.clamp(Long.parseLong(raw), 1, lastPage);
 	}
 
+	/** fields 는 목록 표시 필드의 지금 값(키 → JSON 값). */
 	record PostItem(UUID id, String title, @Schema(nullable = true) String authorName, Instant createdAt, int viewCount,
-			boolean pinned, boolean secret) {
+			boolean pinned, boolean secret, Map<String, Object> fields) {
 	}
 
 	record PostList(List<PostItem> items, long total, long page, long lastPage) {
@@ -141,7 +155,8 @@ class PostsController {
 	}
 
 	record PostDetail(UUID id, String title, String bodyHtml, @Schema(nullable = true) String authorName, Instant createdAt,
-			Instant updatedAt, int viewCount, boolean pinned, boolean secret, PostCan can) {
+			Instant updatedAt, int viewCount, boolean pinned, boolean secret, Map<String, Object> customFields,
+			PostCan can) {
 	}
 
 	/** 작성·수정 본문 — 받을 칸만(스펙 1.7). board_id·author_id·status·is_pinned·view_count 는 보내도 읽지 않는다. secret 의 null 은 작성에서 거짓, 수정에서는 기존 값 그대로다(2-B 최종 검토 — 빠뜨린 요청이 비밀글을 말없이 공개하지 않게). */
@@ -162,9 +177,18 @@ class PostsController {
 
 	private final Views views;
 
-	PostsController(JdbcClient jdbc, Views views) {
+	// 앱의 매퍼 — 값 칸(jsonb 글자)을 Map 으로 읽는다
+	private final JsonMapper json;
+
+	PostsController(JdbcClient jdbc, Views views, JsonMapper json) {
 		this.jdbc = jdbc;
 		this.views = views;
+		this.json = json;
+	}
+
+	@SuppressWarnings("unchecked")
+	private Map<String, Object> map(ResultSet rs, String column) throws SQLException {
+		return json.readValue(rs.getString(column), Map.class);
 	}
 
 	private static Instant instant(ResultSet rs, String column) throws SQLException {
@@ -216,7 +240,8 @@ class PostsController {
 		List<PostItem> items = jdbc.sql(Sort.of(sort).sql)
 			.params(BoardAccess.binds(actor, slug, perPage, (current - 1) * perPage))
 			.query((rs, n) -> new PostItem(rs.getObject("id", UUID.class), rs.getString("title"), rs.getString("author_name"),
-					instant(rs, "created_at"), rs.getInt("view_count"), rs.getBoolean("is_pinned"), rs.getBoolean("is_secret")))
+					instant(rs, "created_at"), rs.getInt("view_count"), rs.getBoolean("is_pinned"), rs.getBoolean("is_secret"),
+					map(rs, "fields")))
 			.list();
 		return new PostList(items, total, current, lastPage);
 	}
@@ -235,7 +260,7 @@ class PostsController {
 			.query((rs, n) -> new PostDetail(rs.getObject("id", UUID.class), rs.getString("title"),
 					RichText.clean(rs.getString("body_html")), rs.getString("author_name"), instant(rs, "created_at"),
 					instant(rs, "updated_at"), rs.getInt("view_count"), rs.getBoolean("is_pinned"), rs.getBoolean("is_secret"),
-					new PostCan(rs.getBoolean("can_edit"))))
+					map(rs, "custom_fields"), new PostCan(rs.getBoolean("can_edit"))))
 			.optional()
 			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
 		// 읽을 수 있는 글을 돌려줄 때만 센다 — 404 는 세지도 제한기 키를 쓰지도 않는다(BQ21)

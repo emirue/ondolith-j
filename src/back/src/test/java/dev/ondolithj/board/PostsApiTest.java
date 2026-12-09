@@ -17,7 +17,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -101,7 +100,7 @@ class PostsApiTest {
 				+ "WHERE r.key = ? AND p.key = ? RETURNING id", board, role, perm);
 	}
 
-	/** SQL 글. cols 가 body·body_html·status·is_secret·is_pinned·view_count·created_at 을 바꾼다(열 이름은 시험의 글자). */
+	/** SQL 글. cols 가 body·body_html·status·is_secret·is_pinned·view_count·created_at·custom_fields 를 바꾼다(열 이름은 시험의 글자). */
 	static UUID post(UUID board, UUID author, String title, Map<String, Object> cols) throws SQLException {
 		Map<String, Object> all = new LinkedHashMap<>(Map.of("body", "a", "body_html", "<p>a</p>"));
 		all.putAll(cols);
@@ -110,8 +109,10 @@ class PostsApiTest {
 		params.add(author);
 		params.add(title);
 		params.addAll(all.values());
+		// custom_fields 는 JSON 글자로 받아 jsonb 로 바꾼다
 		return uuid("INSERT INTO posts (board_id, author_id, title, " + String.join(", ", all.keySet()) + ") VALUES (?, ?::uuid, ?, "
-				+ String.join(", ", Collections.nCopies(all.size(), "?")) + ") RETURNING id", params.toArray());
+				+ String.join(", ", all.keySet().stream().map(k -> k.equals("custom_fields") ? "?::jsonb" : "?").toList())
+				+ ") RETURNING id", params.toArray());
 	}
 
 	static UUID post(UUID board, UUID author, String title) throws SQLException {
@@ -214,7 +215,8 @@ class PostsApiTest {
 			assertThat(l.get("last_page").asLong()).isEqualTo(1);
 			JsonNode first = l.get("items").get(0);
 			// 본문·검색 벡터·이메일이 없다(원문 86 7.12)
-			assertThat(names(first)).containsExactly("id", "title", "author_name", "created_at", "view_count", "pinned", "secret");
+			assertThat(names(first)).containsExactly("id", "title", "author_name", "created_at", "view_count", "pinned", "secret",
+					"fields");
 			assertThat(first.get("id").asString()).isEqualTo(pinned.toString());
 			assertThat(first.get("author_name").asString()).isEqualTo("글쓴이 W");
 			assertThat(first.get("pinned").asBoolean()).isTrue();
@@ -380,7 +382,7 @@ class PostsApiTest {
 			UUID id = post(b, w.id(), "보기", Map.of("body_html", "<p onclick=\"x\">a</p><script>alert(1)</script>"));
 			JsonNode v = ok(view(f.http(), "ps-view", id));
 			assertThat(names(v)).containsExactly("id", "title", "body_html", "author_name", "created_at", "updated_at", "view_count",
-					"pinned", "secret", "can");
+					"pinned", "secret", "custom_fields", "can");
 			assertThat(names(v.get("can"))).containsExactly("edit");
 			assertThat(v.get("body_html").asString()).isEqualTo("<p>a</p>");
 			assertThat(v.get("id").asString()).isEqualTo(id.toString());
@@ -516,7 +518,7 @@ class PostsApiTest {
 			f.sql("UPDATE boards SET allow_secret = true WHERE id = ?", pub);
 			Login member = login();
 			JsonNode d = ok(member.http().get("/api/boards/ps-def"));
-			assertThat(names(d)).containsExactly("slug", "name", "skin", "per_page", "allow_secret", "can");
+			assertThat(names(d)).containsExactly("slug", "name", "skin", "per_page", "allow_secret", "fields", "can");
 			assertThat(names(d.get("can"))).containsExactly("write");
 			assertThat(d.get("allow_secret").asBoolean()).isTrue();
 			assertThat(d.at("/can/write").asBoolean()).isTrue();
@@ -546,6 +548,143 @@ class PostsApiTest {
 						+ " FROM boards b CROSS JOIN actor a WHERE b.slug = ?")
 				.params(null, false, "ps-anon").query(Boolean.class).single();
 			assertThat(raw).isTrue();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	// ---- 커스텀 필드 읽기(2-C 스펙 4.3, S-26, P2C-5·8) ----
+
+	/** SQL 필드 정의. 라벨은 「라벨 <키>」. 게시판을 지우면 CASCADE 로 간다. */
+	static void field(UUID board, String key, String type, boolean required, boolean showInList, int sortOrder,
+			String... options) throws SQLException {
+		f.sql("INSERT INTO board_fields (board_id, key, label, field_type, is_required, show_in_list, options, sort_order) "
+				+ "VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?)", board, key, "라벨 " + key, type, required, showInList,
+				json.writeValueAsString(List.of(options)), sortOrder);
+	}
+
+	/** 해석 8: 목록 표시 필드의 값은 쪽 질의의 부질의다 — 문장 수가 2-B 와 같고 board_fields 를 담은 문장은 쪽 질의 하나다. */
+	@Test
+	void P2C_8_목록_열_둘을_더해도_질의_수가_같고_board_fields_문장은_하나다_익명과_로그인_둘_다() throws Exception {
+		UUID one = board("ps-cq1", PUBLIC);
+		UUID many = board("ps-cq30", PUBLIC);
+		try {
+			for (UUID b : List.of(one, many)) {
+				field(b, "a", "text", false, true, 0);
+				field(b, "n", "number", false, true, 1);
+				field(b, "c", "text", false, false, 2);
+			}
+			Login w = login();
+			String values = "{\"a\": \"에이\", \"n\": 3, \"c\": \"씨\"}";
+			post(one, w.id(), "하나", Map.of("custom_fields", values));
+			f.sql("INSERT INTO posts (board_id, author_id, title, body, body_html, custom_fields) "
+					+ "SELECT ?, ?, '시험 글 ' || g, 'a', '<p>a</p>', ?::jsonb FROM generate_series(1, 30) g", many, w.id(), values);
+			Login member = login();
+			for (TestHttp h : List.of(f.http(), member.http())) {
+				long logged = h == member.http() ? 1 : 0;
+				for (String slug : List.of("ps-cq1", "ps-cq30")) {
+					long before = reads("%bd AS MATERIALIZED%");
+					long fields = reads("%board_fields%");
+					long page = reads("%bd AS MATERIALIZED%board_fields%");
+					long actor = actorQueries();
+					JsonNode l = ok(list(h, slug, ""));
+					assertThat(l.get("items").size()).as(slug).isEqualTo(slug.equals("ps-cq1") ? 1 : 20);
+					l.get("items").forEach(i -> assertThat(names(i.get("fields"))).containsExactlyInAnyOrder("a", "n"));
+					assertThat(reads("%bd AS MATERIALIZED%") - before).as("%s %s", slug, logged).isEqualTo(3);
+					assertThat(reads("%board_fields%") - fields).as("%s %s", slug, logged).isEqualTo(1);
+					// 그 하나가 술어를 실은 쪽 질의다 — 값만 따로 읽는 문장이 아니다
+					assertThat(reads("%bd AS MATERIALIZED%board_fields%") - page).as("%s %s", slug, logged).isEqualTo(1);
+					assertThat(actorQueries() - actor).as("%s %s", slug, logged).isEqualTo(logged);
+				}
+				long boards = reads("%FROM boards%");
+				long fields = reads("%board_fields%");
+				long def = reads("%board_fields%FROM boards%");
+				assertThat(ok(h.get("/api/boards/ps-cq30")).get("fields").size()).isEqualTo(3);
+				assertThat(reads("%FROM boards%") - boards).isEqualTo(1);
+				assertThat(reads("%board_fields%") - fields).isEqualTo(1);
+				assertThat(reads("%board_fields%FROM boards%") - def).isEqualTo(1);
+			}
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", one, many);
+		}
+	}
+
+	@Test
+	void 목록_fields_는_목록_표시_필드의_지금_값만이고_필드가_없으면_빈_객체() throws Exception {
+		UUID b = board("ps-cf-list", PUBLIC);
+		UUID bare = board("ps-cf-bare", PUBLIC);
+		try {
+			field(b, "a", "text", false, true, 0);
+			field(b, "s", "select", false, true, 1, "가", "나");
+			field(b, "c", "text", false, false, 2);
+			UUID w = f.user("posts" + SEQ.incrementAndGet() + "@ondolith.test");
+			post(b, w, "모두", Map.of("created_at", ago(2), "custom_fields",
+					"{\"a\": \"에이\", \"s\": \"가\", \"c\": \"씨\", \"gone\": \"지운 필드\"}"));
+			post(b, w, "목록 밖만", Map.of("created_at", ago(1), "custom_fields", "{\"c\": \"씨\"}"));
+			post(bare, w, "필드 없음", Map.of("custom_fields", "{\"gone\": \"지운 필드\"}"));
+			JsonNode items = ok(list(f.http(), "ps-cf-list", "")).get("items");
+			assertThat(items.get(0).get("fields").toString()).isEqualTo("{}");
+			JsonNode all = items.get(1).get("fields");
+			assertThat(names(all)).containsExactlyInAnyOrder("a", "s");
+			assertThat(all.get("a").asString()).isEqualTo("에이");
+			assertThat(all.get("s").asString()).isEqualTo("가");
+			JsonNode none = ok(list(f.http(), "ps-cf-bare", "")).get("items").get(0).get("fields");
+			assertThat(none.isObject()).as("%s", none).isTrue();
+			assertThat(none.toString()).isEqualTo("{}");
+			assertThat(ok(f.http().get("/api/boards/ps-cf-bare")).get("fields").toString()).isEqualTo("[]");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", b, bare);
+		}
+	}
+
+	/** S-26: 보기는 지금 정의된 키의 값만 내보낸다(목록 밖 필드 포함). 지운 필드의 값은 DB 에 남고 응답에만 없다. */
+	@Test
+	void P2C_5_보기의_custom_fields_는_지금_정의된_키만() throws Exception {
+		UUID b = board("ps-cf-view", PUBLIC);
+		try {
+			field(b, "color", "text", false, false, 0);
+			UUID id = post(b, null, "보기", Map.of("custom_fields", "{\"color\": \"빨강\", \"gone\": \"지운 필드\"}"));
+			String stored = (String) one("SELECT custom_fields::text FROM posts WHERE id = ?", id);
+			JsonNode v = ok(view(f.http(), "ps-cf-view", id)).get("custom_fields");
+			assertThat(names(v)).containsExactly("color");
+			assertThat(v.get("color").asString()).isEqualTo("빨강");
+			f.sql("DELETE FROM board_fields WHERE board_id = ? AND key = 'color'", b);
+			assertThat(ok(view(f.http(), "ps-cf-view", id)).get("custom_fields").toString()).isEqualTo("{}");
+			assertThat(one("SELECT custom_fields::text FROM posts WHERE id = ?", id)).isEqualTo(stored);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	@Test
+	void 정의_API_의_fields_는_순서_키_순이고_칸이_정확하다() throws Exception {
+		UUID b = board("ps-cf-def", PUBLIC);
+		try {
+			field(b, "z", "text", false, false, 0);
+			field(b, "b", "select", true, true, 1, "가", "나");
+			field(b, "a", "checkbox", false, false, 1);
+			JsonNode fields = ok(f.http().get("/api/boards/ps-cf-def")).get("fields");
+			List<String> keys = new ArrayList<>();
+			fields.forEach(i -> keys.add(i.get("key").asString()));
+			assertThat(keys).containsExactly("z", "a", "b");
+			for (JsonNode i : fields) {
+				assertThat(names(i)).containsExactlyInAnyOrder("key", "label", "type", "required", "show_in_list", "options");
+			}
+			JsonNode select = fields.get(2);
+			assertThat(select.get("label").asString()).isEqualTo("라벨 b");
+			assertThat(select.get("type").asString()).isEqualTo("select");
+			assertThat(select.get("required").asBoolean()).isTrue();
+			assertThat(select.get("show_in_list").asBoolean()).isTrue();
+			assertThat(select.get("options").toString()).isEqualTo("[\"가\",\"나\"]");
+			JsonNode checkbox = fields.get(1);
+			assertThat(checkbox.get("required").isBoolean()).isTrue();
+			assertThat(checkbox.get("required").asBoolean()).isFalse();
+			assertThat(checkbox.get("show_in_list").asBoolean()).isFalse();
+			assertThat(checkbox.get("options").toString()).isEqualTo("[]");
 		}
 		finally {
 			f.sql("DELETE FROM boards WHERE id = ?", b);

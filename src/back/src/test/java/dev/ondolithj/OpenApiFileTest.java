@@ -263,7 +263,11 @@ class OpenApiFileTest {
 		assertThat(publicBoard.at("/404/content/application~1problem+json/schema/$ref").asString())
 			.isEqualTo("#/components/schemas/ProblemDetail");
 		assertThat(fieldNames(written.at("/components/schemas/PublicBoard/properties"))).containsExactlyInAnyOrder("slug",
-				"name", "skin", "per_page", "allow_secret", "can");
+				"name", "skin", "per_page", "allow_secret", "fields", "can");
+		assertThat(written.at("/components/schemas/PublicBoard/properties/fields/items/$ref").asString())
+			.isEqualTo("#/components/schemas/PublicField");
+		assertThat(fieldNames(written.at("/components/schemas/PublicField/properties"))).containsExactlyInAnyOrder("key", "label",
+				"type", "required", "show_in_list", "options");
 		assertThat(written.at("/components/schemas/PublicBoard/properties/can/$ref").asString())
 			.isEqualTo("#/components/schemas/BoardCan");
 		assertThat(fieldNames(written.at("/components/schemas/BoardCan/properties"))).containsExactly("write");
@@ -278,10 +282,18 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/components/schemas/PostList/properties"))).containsExactlyInAnyOrder("items",
 				"total", "page", "last_page");
 		assertThat(fieldNames(written.at("/components/schemas/PostItem/properties"))).containsExactlyInAnyOrder("id",
-				"title", "author_name", "created_at", "view_count", "pinned", "secret");
+				"title", "author_name", "created_at", "view_count", "pinned", "secret", "fields");
 		assertThat(written.at("/components/schemas/PostItem/properties/author_name").toString()).contains("null");
 		assertThat(fieldNames(written.at("/components/schemas/PostDetail/properties"))).containsExactlyInAnyOrder("id",
-				"title", "body_html", "author_name", "created_at", "updated_at", "view_count", "pinned", "secret", "can");
+				"title", "body_html", "author_name", "created_at", "updated_at", "view_count", "pinned", "secret", "custom_fields",
+				"can");
+		// 커스텀 필드 값은 키·값을 받는 객체다(2-C 계획 Task 3) — additionalProperties 가 있고 false 가 아니다
+		for (String values : java.util.List.of("PostItem/properties/fields", "PostDetail/properties/custom_fields")) {
+			JsonNode v = written.at("/components/schemas/" + values);
+			assertThat(v.path("type").asString()).as(values).isEqualTo("object");
+			assertThat(v.has("additionalProperties")).as(values).isTrue();
+			assertThat(v.get("additionalProperties").isBoolean() && !v.get("additionalProperties").asBoolean()).as(values).isFalse();
+		}
 		assertThat(written.at("/components/schemas/PostDetail/properties/author_name").toString()).contains("null");
 		assertThat(fieldNames(written.at("/components/schemas/PostCan/properties"))).containsExactly("edit");
 		// 공개 글 쓰기(Phase 2 스펙 3.3). 요청 레코드는 받을 칸만이다(1.7)

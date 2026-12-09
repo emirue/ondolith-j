@@ -1240,6 +1240,9 @@ export interface components {
             can?: components["schemas"]["PostCan"];
             /** Format: date-time */
             created_at?: string;
+            custom_fields?: {
+                [key: string]: unknown;
+            };
             /** Format: uuid */
             id?: string;
             pinned?: boolean;
@@ -1259,6 +1262,9 @@ export interface components {
             author_name?: string | null;
             /** Format: date-time */
             created_at?: string;
+            fields?: {
+                [key: string]: unknown;
+            };
             /** Format: uuid */
             id?: string;
             pinned?: boolean;
@@ -1292,11 +1298,20 @@ export interface components {
         PublicBoard: {
             allow_secret?: boolean;
             can?: components["schemas"]["BoardCan"];
+            fields?: components["schemas"]["PublicField"][];
             name?: string;
             /** Format: int32 */
             per_page?: number;
             skin?: string;
             slug?: string;
+        };
+        PublicField: {
+            key?: string;
+            label?: string;
+            options?: string[];
+            required?: boolean;
+            show_in_list?: boolean;
+            type?: string;
         };
         PublicPage: {
             body_html?: string;

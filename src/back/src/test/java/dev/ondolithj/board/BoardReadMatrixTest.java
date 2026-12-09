@@ -116,12 +116,17 @@ class BoardReadMatrixTest {
 				}));
 			}
 		}
+		// 값 표지(2-C 계획 해석 21): 게시판마다 목록 표시 필드 mark, 글마다 mark 값과 정의가 없는 키 gone(지운 필드의 값)
+		for (UUID b : BOARD_ID.values()) {
+			f.sql("INSERT INTO board_fields (board_id, key, label, field_type, show_in_list) VALUES (?, 'mark', '표지', 'text', true)", b);
+		}
 		for (Board b : BOARD_ID.keySet()) {
 			Map<Post, UUID> posts = new EnumMap<>(Post.class);
 			for (Post p : Post.values()) {
-				posts.put(p, uuid("INSERT INTO posts (board_id, author_id, title, body, body_html, status, is_secret) "
-						+ "VALUES (?, ?, ?, 'a', '<p>a</p>', ?, ?) RETURNING id", BOARD_ID.get(b), ID.get(Who.W), b + " " + p,
-						p == Post.HIDDEN ? "hidden" : "published", p == Post.SECRET));
+				posts.put(p, uuid("INSERT INTO posts (board_id, author_id, title, body, body_html, status, is_secret, custom_fields) "
+						+ "VALUES (?, ?, ?, 'a', '<p>a</p>', ?, ?, jsonb_build_object('mark', ?::text, 'gone', ?::text)) RETURNING id",
+						BOARD_ID.get(b), ID.get(Who.W), b + " " + p, p == Post.HIDDEN ? "hidden" : "published", p == Post.SECRET,
+						b + " " + p, "gone-" + b + "-" + p));
 			}
 			f.sql("DELETE FROM posts WHERE id = ?", posts.get(Post.DELETED));
 			POSTS.put(b, posts);
@@ -520,8 +525,17 @@ class BoardReadMatrixTest {
 			TestHttp h = w == Who.I ? null : session(w);
 			for (Board b : Board.values()) {
 				HttpResponse<String> r = get(w == Who.I ? session(w) : h, SLUG.get(b));
+				if (r.body().contains("gone-")) {
+					wrong.add(w + " " + b + " gone-");
+				}
 				if (r.statusCode() == 200) {
 					ok(r, SLUG.get(b));
+					// 해석 21: 정의는 지금 필드 mark 하나뿐이다
+					List<String> keys = new ArrayList<>();
+					json.readTree(r.body()).path("fields").forEach(i -> keys.add(i.get("key").asString()));
+					if (!keys.equals(List.of("mark"))) {
+						wrong.add(w + " " + b + " fields " + keys);
+					}
 					JsonNode write = json.readTree(r.body()).at("/can/write");
 					assertThat(write.isBoolean()).as("%s %s %s", w, b, r.body()).isTrue();
 					if (write.asBoolean() != Expect.canWrite(w, b)) {
@@ -679,6 +693,9 @@ class BoardReadMatrixTest {
 			TestHttp h = w == Who.I ? null : session(w);
 			for (Board b : Board.values()) {
 				HttpResponse<String> r = as(w, h, "/api/boards/" + SLUG.get(b) + "/posts");
+				if (r.body().contains("gone-")) {
+					wrong.add(w + " " + b + " gone-");
+				}
 				if ((r.statusCode() == 200) != Expect.boardRead(w, b)) {
 					wrong.add(w + " " + b + " " + r.statusCode());
 					continue;
@@ -688,12 +705,13 @@ class BoardReadMatrixTest {
 					continue;
 				}
 				JsonNode l = json.readTree(r.body());
+				// 항목마다 (id, fields.mark) — 값이 글과 같은 술어를 따른다(해석 21, 기대값은 판정 함수와 글자)
 				Set<String> got = new TreeSet<>();
-				l.get("items").forEach(i -> got.add(i.get("id").asString()));
+				l.get("items").forEach(i -> got.add(i.get("id").asString() + " " + i.at("/fields/mark").asString("")));
 				Set<String> want = new TreeSet<>();
 				for (Post p : List.of(Post.PUBLISHED, Post.HIDDEN, Post.SECRET)) {
 					if (Expect.publicPost(w, b, p)) {
-						want.add(POSTS.get(b).get(p).toString());
+						want.add(POSTS.get(b).get(p) + " " + b + " " + p);
 					}
 				}
 				if (!got.equals(want) || l.get("total").asLong() != Expect.listed(w, b)) {
@@ -714,9 +732,16 @@ class BoardReadMatrixTest {
 				for (Post p : Post.values()) {
 					UUID id = POSTS.get(b).get(p);
 					HttpResponse<String> r = as(w, h, postPath(SLUG.get(b), id));
+					if (r.body().contains("gone-")) {
+						wrong.add(w + " " + b + " " + p + " gone-");
+					}
 					if (r.statusCode() == 200) {
-						if (!json.readTree(r.body()).get("id").asString().equals(id.toString())) {
+						JsonNode v = json.readTree(r.body());
+						if (!v.get("id").asString().equals(id.toString())) {
 							wrong.add(w + " " + b + " " + p + " 다른 글");
+						}
+						if (!String.valueOf(v.get("custom_fields")).equals(json.writeValueAsString(Map.of("mark", b + " " + p)))) {
+							wrong.add(w + " " + b + " " + p + " custom_fields " + v.get("custom_fields"));
 						}
 					}
 					else {
