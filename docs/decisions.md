@@ -4600,7 +4600,7 @@ Critical 없음. Important 1, Minor 5.
 
 스펙 `docs/superpowers/specs/2026-12-07-phase2-boards-design.md` 6.4, 계획 `docs/superpowers/plans/2026-12-10-phase2e2-attachments.md` Task 1·해석 6. 「확인」은 이 Task 가 직접 본 사실, 「주 세션 확인」은 계획 작성 때 확인해 계획에 적힌 사실(이 Task 에서 다시 보지 않음), 「추정」은 보지 못한 판단이다.
 
-**P2E-8: 멈춤 — 조건 (나).** 같은 확장자의 정상 표본이 Tika 에서 서로 다른 값을 낸다. 윈도 엑셀·메모장의 CP949(MS949) 텍스트가 크기에 따라 `text/plain` 또는 `application/octet-stream` 이다. 판별 칸 하나로 정할 수 없어 Task 2 로 가지 않고 사용자 확인으로 올린다. 대조표·시험은 고치지 않았다.
+**P2E-8: 처음 실행은 멈춤(조건 (나)) → 주 세션 Ruling 1·2(아래, 사용자 확인 전)로 풀고 넷 모두 통과.** 같은 확장자의 정상 표본이 Tika 에서 서로 다른 값을 냈다. 윈도 엑셀·메모장의 CP949(MS949) 텍스트가 크기에 따라 `text/plain` 또는 `application/octet-stream` 이다. 판별 칸 하나로 정할 수 없어 멈췄고(커밋 `2c11c03`), 주 세션이 txt·csv 의 판별 칸을 집합으로 정했다.
 
 ### 확인 넷
 
@@ -4625,7 +4625,7 @@ Critical 없음. Important 1, Minor 5.
 | txt UTF-8 한글, UTF-8 BOM 한글 | `text/plain` | 같음 |
 | csv UTF-8 `이름,값\n가,1\n`(짧음)·3,289바이트(`\r\n` 40행) | `text/plain` | 같음 |
 | csv UTF-16LE + BOM(짧음·3,028바이트) | `text/plain` | 같음 |
-| **csv MS949 14바이트(`이름,값\n가,1\n`)** | **`application/octet-stream`** | **다름** |
+| **csv MS949 13바이트(`이름,값\n가,1\n`)** | **`application/octet-stream`** | **다름** |
 | csv MS949 27·52·103바이트(긴 표본의 앞부분) | `text/plain` | 같음 |
 | **csv MS949 205·412바이트, 2,401바이트(`\r\n` 40행)** | **`application/octet-stream`** | **다름** |
 | **MS949 일반 글 `가나다라마바사\n`** | **`application/octet-stream`** | txt 도 같은 문제 |
@@ -4634,7 +4634,7 @@ Critical 없음. Important 1, Minor 5.
 | 위장: `<html><script>…`, `MZ` 머리, `<svg xmlns=…/>` | `text/html`, `application/x-msdownload`, `image/svg+xml`(모두 표 밖) | 같음 |
 
 - 범위는 csv 만이 아니다. CP949 텍스트는 `.txt` 도 같다 — 결정이 txt·csv 를 함께 덮어야 한다.
-- 실제 엑셀 내보내기 CSV 는 205바이트를 넘는 쪽이다(위 2,401바이트 표본). 짧은 MS949 표본만 `text/plain` 이 나오는 것은 크기 구간의 우연이다(추정 — Tika 3.3.1 `MimeTypes.getMimeType(byte[])` 가 짧은 입력과 긴 입력에 다른 텍스트 판별기를 쓴다).
+- 실제 엑셀 내보내기 CSV 는 205바이트를 넘는 쪽이다(위 2,401바이트 표본). 27~103바이트 MS949 표본만 `text/plain` 이 나오는 것은 크기 구간의 우연이다(추정 — Tika 3.3.1 `MimeTypes.getMimeType(byte[])` 가 짧은 입력과 긴 입력에 다른 텍스트 판별기를 쓴다).
 
 ### 선언 MIME 출처 (2026-12-10 확인)
 
@@ -4645,7 +4645,7 @@ Critical 없음. Important 1, Minor 5.
 - 조건 (다)(주류 브라우저가 아홉 가운데 정상 파일에 빈 값·`application/octet-stream` 을 낸다는 출처)·(라)(출처끼리 충돌)는 걸리지 않았다.
 - 덧붙인 사실: 현재 Chromium·Firefox 소스에서는 csv 에 `application/vnd.ms-excel` 이 나오는 경로를 찾지 못했다(둘 다 csv 를 플랫폼 조회보다 앞에서 `text/csv` 로 정한다). 표 가정의 이 값은 출처가 없는 추가 값이다 — 충돌이 아니라 사용자 결정 항목이다.
 
-### 대조표 (계획 해석 6 의 가정 — 위 결과로 확정하지 못함)
+### 대조표 (Ruling 1·2 반영 — 사용자 확인 전)
 
 | 확장자 | 판별(내용만) | 선언 집합 | 저장 MIME |
 |---|---|---|---|
@@ -4655,8 +4655,8 @@ Critical 없음. Important 1, Minor 5.
 | webp | `image/webp` | `image/webp` | `image/webp` |
 | pdf | `application/pdf` | `application/pdf` | `application/pdf` |
 | zip | `application/zip` | `application/zip`, `application/x-zip-compressed` | `application/zip` |
-| txt | `text/plain` (**CP949 는 `application/octet-stream`**) | `text/plain` | `text/plain` |
-| csv | `text/plain` (**CP949 는 `application/octet-stream`**) | `text/csv`, `application/vnd.ms-excel`(출처 없음) | `text/csv` |
+| txt | `text/plain`, `application/octet-stream`(Ruling 1) | `text/plain` | `text/plain` |
+| csv | `text/plain`, `application/octet-stream`(Ruling 1) | `text/csv`, `application/vnd.ms-excel`(Ruling 2) | `text/csv` |
 
 - Ruling 후보(계획 해석 6) — 빈 `File.type` 이면 프런트가 `application/octet-stream` 을 보내고, 표는 그 값을 어느 확장자에도 받지 않는다(422).
 
@@ -4664,12 +4664,17 @@ Critical 없음. Important 1, Minor 5.
 
 Tika 3.3.1 문서(`Tika`·`Detector`·`MimeTypes` javadoc)에는 스레드 안전 문장이 없다(확인). 소스 근거(**추정**): `Tika` 의 `detector` 필드는 `final` 이고, `detect(byte[])` 는 부를 때마다 새 `TikaInputStream` 을 감싸며, `MimeTypes` 의 등록 변경 메서드는 `synchronized` 이고 판별은 초기화 뒤 읽기만 한다.
 
-### 사용자가 정할 것
+### 주 세션 Ruling (2026-12-10, 사용자 확인 전)
 
-1. **CP949 텍스트(txt·csv).** 후보와 대가:
-   - (ㄱ) txt·csv 의 판별 값에 `application/octet-stream` 도 받는다 — 텍스트 두 확장자의 내용 검사가 사실상 확장자 + 선언 검사로 줄어든다(모르는 바이너리가 `.txt` 로 들어온다. 내려받기는 `attachment` + `nosniff` 라 브라우저가 실행하지 않는다).
-   - (ㄴ) UTF-8·BOM 있는 텍스트만 받는다 — 한국어 윈도 엑셀의 기본 「CSV(쉼표로 분리)」와 옛 메모장 ANSI 저장이 422 로 막힌다.
-   - (ㄷ) 텍스트에 문자셋 판별을 보탠다(예: Tika 의 다른 모듈·직접 디코딩 검사) — 새 의존성이거나 「업로드 검증을 직접 만들지 않는다」에 닿는지 판단이 필요하다.
-2. **csv 선언 집합의 `application/vnd.ms-excel`** — 현재 Chromium·Firefox 소스에서 나오는 경로를 찾지 못했다. 옛 판·다른 브라우저를 위해 남길지 뺄지.
+멈춤 때 올린 후보는 셋이었다 — (ㄱ) txt·csv 판별에 octet-stream 도 받기, (ㄴ) UTF-8·BOM 텍스트만 받기(한국어 엑셀 기본 CSV 가 422), (ㄷ) 문자셋 판별 보태기(새 의존성 또는 「업로드 검증을 직접 만들지 않는다」). 주 세션은 (ㄱ)을 골랐다.
 
-구현(`pom.xml` 의 `tika-core` 블록, `AttachmentTypes`·`AttachmentTypesTest`)은 결정을 기다리며 커밋하지 않았다. 시험 6개 가운데 「대조표_판별_칸은_실제_Tika_가_이름_없이_낸_값이다」 하나가 MS949 표본에서 실패하고 나머지 다섯은 지났다.
+1. **Ruling 1 — txt·csv 두 확장자에만 판별 집합 {`text/plain`, `application/octet-stream`}.**
+   - 까닭: Tika 3.3.1 이 CP949 텍스트를 크기에 따라 octet-stream 으로 낸다(위 표). Tika 의 octet-stream 은 「아는 시그니처가 하나도 맞지 않음」이라, exe·html·svg·pdf·zip·이미지를 `.txt`·`.csv` 로 바꿔 올리면 여전히 거절된다(`AttachmentTypesTest` 「아는_시그니처의_내용을_txt_csv_이름으로_올리면_판별에서_거절된다」).
+   - 다른 일곱 확장자는 octet-stream 을 받지 않는다(「판별_집합은_손으로_쓴_표와_같고_octet_stream_은_txt_csv_에만」).
+   - 저장 MIME 은 확장자 고정(txt `text/plain`, csv `text/csv`)이고, 내려받기는 `attachment` + `nosniff` + `no-store` 다.
+   - 바이트 훑기(NUL 검사 등)를 따로 만들지 않는다(CLAUDE.md 「업로드 검증을 직접 만들지 않는다」).
+   - **대가**: Tika 도 모르는 바이너리를 `.txt`·`.csv` 로 올려 같은 이름으로 내려받을 수 있다(시험이 이 사실을 고정한다 — 무작위 4,096바이트는 txt 로 받고 pdf 로는 받지 않는다). UTF-16LE BOM 없는 텍스트도 octet-stream 이라 받는다.
+   - 시험: MS949 세 크기(13·52·2,401바이트, Tika 값 octet-stream·`text/plain`·octet-stream)를 모두 txt·csv 로 받는다(「MS949_텍스트는_Tika_결과가_크기에_따라_갈려도_세_크기_모두_txt_csv_로_받는다」).
+2. **Ruling 2 — csv 선언 집합에 `application/vnd.ms-excel` 을 남긴다.** 선언은 약한 신호이고, 저장 MIME 은 확장자 고정, 내용 판별은 따로 한다. 현재 Chromium·Firefox 소스에는 이 값이 나오는 경로가 없다. Windows 레지스트리 기본 연결과 Safari(WebKit) 확장자 표는 **미확인**이다.
+
+변이(`AttachmentTypesTest`, 하나씩 걸고 되돌림 — 모두 Red): 판별에 이름 힌트(`detect(prefix, "f.pdf")`) / 선언 검사를 「저장 MIME 과 같음」으로 / 선언 검사 빼기 / `TYPES` 에 html 더하기 / txt·csv 가 아무 판별값이나 받게(Ruling 1 a) / octet-stream 을 모든 확장자에 받게(Ruling 1 b).
