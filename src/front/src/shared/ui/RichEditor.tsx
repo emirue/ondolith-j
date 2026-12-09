@@ -100,7 +100,7 @@ export function useRichEditor(content: string, onChange?: () => void): Editor | 
 /**
  * 본문 편집기: 라벨, 도구 막대(스펙 3.3), 링크 입력 칸, 편집 영역. 라벨을 누르면 편집기에 초점.
  * canUpload 면 「사진」 단추와 대체 글 칸(1-C3 스펙 8.2·8.3). 올리는 동안 편집기를 잠그지 않는다 — 쓰던 글이 남는다(1-C2 I-2).
- * 올리기 코드는 이 파일에만 둔다 — 공개 묶음에 올리기 경로가 실리지 않게(스펙 10절).
+ * 올리기 코드는 이 파일에만 둔다 — 공개 목록·보기 묶음에 올리기 경로가 실리지 않게(스펙 10절). 공개 쓰기 화면 chunk 에는 실리나 canUpload 가 거짓이라 닿지 않는다 — 2-E1 이 올리기를 함수 prop 으로 뺀다(S-22).
  */
 export function RichEditor({ editor, label, labelId, error, errorId, canUpload = false }: { editor: Editor | null; label: string; labelId: string; error?: string; errorId?: string; canUpload?: boolean }) {
   const state = useEditorState({

@@ -21,7 +21,7 @@ import { RichHtml } from "@/shared/ui/RichHtml";
 
 // 편집기(Tiptap)는 둘째 코드 분할 경계 — AdminGate chunk 가 500 kB 경고 아래에 남게(1-D3 스펙 7절, 결정 15). 옛 chunk 가 404 면 같은 꼴의 대체 문구(1-C4 Task 7)
 const RichEditorField = lazy(() =>
-  import("./RichEditor").then((m) => ({ default: m.RichEditorField })).catch(() => ({ default: () => <p role="alert" className="text-sm text-destructive">편집기를 불러오지 못했습니다. 새로 고침하세요</p> })),
+  import("@/shared/ui/RichEditor").then((m) => ({ default: m.RichEditorField })).catch(() => ({ default: () => <p role="alert" className="text-sm text-destructive">편집기를 불러오지 못했습니다. 새로 고침하세요</p> })),
 );
 
 // 서버 Slug.error 와 같은 규칙·문구. 예약어는 서버 422 가 알린다(목록을 프런트에 두지 않는다)

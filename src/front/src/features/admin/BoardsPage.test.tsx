@@ -10,8 +10,8 @@ const A = "00000000-0000-4000-8000-0000000000b1";
 const B = "00000000-0000-4000-8000-0000000000b2";
 const LIST = {
   items: [
-    { id: A, name: "자유", slug: "free", grant_count: 6 },
-    { id: B, name: "비밀 창고", slug: "vault", grant_count: 0 },
+    { id: A, name: "자유", slug: "free", grant_count: 6, post_count: 3 },
+    { id: B, name: "비밀 창고", slug: "vault", grant_count: 0, post_count: 0 },
   ],
 };
 
@@ -32,18 +32,18 @@ describe("게시판 목록(A-304)", () => {
   it("P2A_19_부여_없는_게시판은_부여_없음_관리자만_봅니다를_글자로_보인다", async () => {
     renderBoards();
     const [, vault] = await rows();
-    expect(within(vault!).getAllByRole("cell")[2]).toHaveTextContent(/^부여 없음 — 관리자만 봅니다$/);
+    expect(within(vault!).getAllByRole("cell")[3]).toHaveTextContent(/^부여 없음 — 관리자만 봅니다$/);
   });
 
-  it("목록은_이름_링크_주소_부여_행_수", async () => {
+  it("목록은_이름_링크_주소_글_수_부여_행_수", async () => {
     renderBoards();
     expect(screen.getByRole("heading", { name: "게시판" })).toBeInTheDocument();
     const table = await screen.findByRole("table", { name: "게시판 목록" });
-    expect(within(table).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["이름", "주소", "부여"]);
+    expect(within(table).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["이름", "주소", "글", "부여"]);
     const [free] = await rows();
     const cells = within(free!).getAllByRole("cell");
     expect(within(cells[0]!).getByRole("link", { name: "자유" })).toHaveAttribute("href", `/admin/boards/${A}`);
-    expect(cells.map((c) => c.textContent)).toEqual(["자유", "/board/free", "6"]);
+    expect(cells.map((c) => c.textContent)).toEqual(["자유", "/board/free", "3", "6"]);
   });
 
   it("board_manage_가_있을_때만_새_게시판_링크", async () => {

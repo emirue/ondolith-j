@@ -72,7 +72,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14");
 	}
 
 	@Test
@@ -269,7 +269,7 @@ class MigrationTest {
 		exec("INSERT INTO themes (key, definition) VALUES ('dark', '{}'::jsonb)");
 		flyway("classpath:db/migration").migrate();
 		assertThat(rows("SELECT key FROM themes")).containsExactly("dark");
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("13");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("14");
 		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('default', '{}'::jsonb)"))
 			.isInstanceOf(SQLException.class);
 	}
@@ -418,6 +418,26 @@ class MigrationTest {
 		for (String role : List.of("anonymous", "member", "admin")) {
 			assertThat(rows(permsOf(role))).as(role).isEmpty();
 		}
+	}
+
+	/**
+	 * Phase 2 스펙 3.2·P2B-14: 공개 목록 부분 인덱스 셋은 비밀글 술어 칸을 INCLUDE 하고 발행 글만 담는다. 2인자 simple 사전은 조사를 떼지
+	 * 않아 접두 질의만 「게시판을」을 찾는다(원문 30 실측 재확인, 스펙 13절).
+	 */
+	@Test
+	void P2B_14_공개_목록_부분_인덱스_셋은_INCLUDE_를_갖고_게시판_접두_질의가_조사_붙은_글을_찾는다() throws SQLException {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		for (String idx : List.of("posts_board_pub_created_idx", "posts_board_pub_views_idx", "posts_board_pub_title_idx")) {
+			assertThat(rows("SELECT pg_get_indexdef('" + idx + "'::regclass)")).as(idx).singleElement().asString()
+				.contains("INCLUDE (is_secret, author_id)").endsWith("WHERE (status = 'published'::text)");
+		}
+		UUID board = UUID.fromString(rows("INSERT INTO boards (slug, name) VALUES ('mig-posts', '시험') RETURNING id").get(0));
+		exec("INSERT INTO posts (board_id, title, body, body_html) VALUES (?, '공지', '게시판을 새로 열었습니다', "
+				+ "'<p>게시판을 새로 열었습니다</p>')", board);
+		assertThat(rows("SELECT count(*) FROM posts WHERE search_vector @@ to_tsquery('simple', '게시판:*')")).containsExactly("1");
+		assertThat(rows("SELECT count(*) FROM posts WHERE search_vector @@ to_tsquery('simple', '게시판')")).containsExactly("0");
 	}
 
 	/** 1-D 스펙 4절: 열 형식만 CHECK 한다(열거는 코드). 기존 행은 default. */

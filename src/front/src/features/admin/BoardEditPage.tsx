@@ -30,6 +30,7 @@ const fields = {
   slug: z.string().min(1, "필수입니다").max(64, "64자 이하").regex(/^[a-z0-9][a-z0-9-]*$/, "소문자·숫자·하이픈만 쓸 수 있습니다"),
   skin: z.enum(PAGE_TEMPLATE_KEYS),
   per_page: z.string().min(1, "필수입니다").regex(/^\d+$/, "정수로 입력하세요").refine((v) => Number(v) >= 1 && Number(v) <= 100, "1 이상 100 이하"),
+  allow_secret: z.boolean(),
 };
 // 프리셋은 기본값이 없다 — 설치자 대신 공개 범위를 고르지 않는다. 편집에는 프리셋이 없다(만들 때의 출발점일 뿐이다)
 const preset = z.enum(["public", "members", "private"], { error: "필수입니다" });
@@ -66,14 +67,14 @@ function BoardEdit({ id }: { id?: string }) {
   const form = useForm<Values>({
     // 두 스키마는 preset 이 필수냐만 다르다 — 폼 형은 선택(편집) 쪽이다
     resolver: zodResolver(id === undefined ? newSchema : editSchema) as Resolver<Values>,
-    defaultValues: { name: "", slug: "", skin: "default", per_page: "20" },
+    defaultValues: { name: "", slug: "", skin: "default", per_page: "20", allow_secret: false },
   });
   const data = detail.data;
   useEffect(() => {
-    if (data) form.reset({ name: data.name ?? "", slug: data.slug ?? "", skin: templateOf(data.skin), per_page: String(data.per_page ?? "") });
+    if (data) form.reset({ name: data.name ?? "", slug: data.slug ?? "", skin: templateOf(data.skin), per_page: String(data.per_page ?? ""), allow_secret: data.allow_secret ?? false });
   }, [data]);
 
-  const input = (v: Values): components["schemas"]["BoardInput"] => ({ name: v.name, slug: v.slug, skin: v.skin, per_page: Number(v.per_page) });
+  const input = (v: Values): components["schemas"]["BoardInput"] => ({ name: v.name, slug: v.slug, skin: v.skin, per_page: Number(v.per_page), allow_secret: v.allow_secret });
   const save = useSave<Values, components["schemas"]["BoardCreated"]>({
     send: async (v) => {
       if (id === undefined) return api.POST("/api/admin/boards", { body: { ...input(v), preset: v.preset } });
@@ -123,6 +124,10 @@ function BoardEdit({ id }: { id?: string }) {
           <dd>{PAGE_TEMPLATES[templateOf(data.skin)].label}</dd>
           <dt>쪽당 글 수</dt>
           <dd>{data.per_page}</dd>
+          <dt>비밀글 허용</dt>
+          <dd>{data.allow_secret ? "예" : "아니요"}</dd>
+          <dt>글</dt>
+          <dd>{data.post_count ?? 0}개</dd>
         </dl>
       </>
     );
@@ -163,6 +168,10 @@ function BoardEdit({ id }: { id?: string }) {
           <Input id="per_page" type="number" inputMode="numeric" min={1} max={100} {...described("per_page")} {...form.register("per_page")} />
           {message("per_page")}
         </div>
+        <div className="flex items-center gap-2">
+          <input id="allow_secret" type="checkbox" {...form.register("allow_secret")} />
+          <Label htmlFor="allow_secret">비밀글 허용</Label>
+        </div>
         {id === undefined && (
           <fieldset className="space-y-2" {...(error("preset") ? { "aria-describedby": "preset-error" } : {})}>
             <legend className="text-sm font-medium">권한 프리셋</legend>
@@ -188,7 +197,7 @@ function BoardEdit({ id }: { id?: string }) {
           <ConfirmButton
             label="삭제"
             title="게시판을 지울까요?"
-            description={`/board/${data.slug} 게시판과 이 게시판의 범위 부여 ${data.grant_count ?? 0}행을 지웁니다. 이 주소를 가리키는 메뉴 항목은 남지만 공개 메뉴에서는 빠집니다`}
+            description={`/board/${data.slug} 게시판을 지웁니다. 글 ${data.post_count ?? 0}개와 범위 부여 ${data.grant_count ?? 0}행이 함께 지워집니다. 이 주소를 가리키는 메뉴 항목은 남지만 공개 메뉴에서는 빠집니다`}
             destructive
             save={remove}
             values={null}

@@ -95,6 +95,27 @@ describe("PublicShell", () => {
     await waitFor(() => expect(screen.queryByText("편집자 전용")).toBeNull());
   });
 
+  it("로그아웃하면_게시판_캐시가_지워진다", async () => {
+    // 해석 19·Review Focus 1: 편집자가 본 비공개 게시판·비밀글 제목이 같은 탭의 다음 방문자에게 캐시로 남지 않는다
+    let client!: ReturnType<typeof useQueryClient>;
+    function Probe() {
+      client = useQueryClient();
+      return null;
+    }
+    mockApi((req) => {
+      const { pathname } = new URL(req.url);
+      if (pathname === "/api/auth/logout") return new Response(null, { status: 204 });
+      if (pathname === "/api/me") return json(200, { user: { email: "u@ondolith.test", display_name: "이름" }, can: {} });
+      return ok(req);
+    });
+    renderShell("/login", <Probe />);
+    client.setQueryData(["boards", "priv"], { slug: "priv", name: "편집자 전용" });
+    client.setQueryData(["boards", "priv", "post", "x"], { title: "비밀 제목" });
+    fireEvent.click(await within(await screen.findByRole("banner")).findByRole("button", { name: "로그아웃" }));
+    await waitFor(() => expect(client.getQueryData(["boards", "priv"])).toBeUndefined());
+    expect(client.getQueryData(["boards", "priv", "post", "x"])).toBeUndefined();
+  });
+
   it("사이트_이름_링크는_슬래시", async () => {
     mockApi(ok);
     renderShell("/login");

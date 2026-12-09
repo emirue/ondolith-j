@@ -46,4 +46,21 @@ public final class BoardAccess {
 				     AND (r.key NOT IN ('anonymous', 'member') OR pm.key = ANY(%s))))""".formatted(p.key(), boardId,
 				ActorQuery.VISITOR_KEYS);
 	}
+
+	/**
+	 * 「슬러그의 읽을 수 있는 게시판」 CTE bd(Phase 2 스펙 1.2). ACTOR 뒤에 붙고 바인드는 binds(actor, slug, …) 순서다. 게시판 하나를 게시판
+	 * 읽기로 거르고 비밀 판정 read_secret 을 게시판마다 한 번 칸으로 계산한다 — 글 행마다 canOn 을 돌리지 않는다(S-19). 글을 bd 와 잇는 것
+	 * 자체가 주소 묶음이다: 다른 게시판의 슬러그·옮긴 글의 옛 슬러그로 오면 행이 없다.
+	 */
+	public static final String READABLE = ", bd AS MATERIALIZED (SELECT b.id, b.per_page, b.allow_secret, "
+			+ canOn(Permission.POST_READ_SECRET, "b.id") + " AS read_secret FROM boards b CROSS JOIN actor a WHERE b.slug = ? AND "
+			+ canOn(Permission.POST_READ, "b.id") + ")";
+
+	/**
+	 * ① 공개 모드 글(스펙 1.2): 발행 ∧ (비밀 아님 ∨ 작성자 ∨ 이 게시판의 post.read_secret). 본 질의에 별칭 bd(READABLE)·a(actor)가 있어야
+	 * 한다. superuser 도 숨긴 글은 보지 않는다(관리 화면 몫). 목록·건수·단건이 이 조각 하나를 쓴다.
+	 */
+	public static String postVisible(String p) {
+		return "%1$s.status = 'published' AND (NOT %1$s.is_secret OR %1$s.author_id = a.uid OR bd.read_secret)".formatted(p);
+	}
 }

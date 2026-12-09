@@ -3784,3 +3784,225 @@ Minor(고치지 않음):
 **불안정 후보(1회, 이 PR 의 수정 패스 전체 시험)**: `SignupLimitTest.확인_API_는_로그인_버킷을_공유한다…`(`:168`, 401 을 기대했는데 429)가 880개 중 1건 실패했고 그 클래스만 다시 돌리면 통과했다. 메뉴 변경과 무관한 1분 고정 창 시험(`withinOneWindow`)이다. 원인은 조사하지 않았다 — 반복되면 그때 조사한다.
 
 **CI 에서만 드러난 320px 넘침(이 PR 의 첫 CI)**: 관리자 메뉴가 열 개가 되자(「게시판」 추가) Linux 글꼴의 320px 폭에서 가로 스크롤이 8px 생겨 E2E 둘(`me.spec` 「긴 표시 이름도 320px…」, `menus.spec` 「좁은 화면에서…」)이 실패했다. 로컬 macOS 글꼴에서는 통과했다(글꼴 폭 차이). 원인은 `AdminLayout` 메뉴 목록이 `flex gap-4` 로 줄바꿈이 없었던 것이다. **수정**: `flex flex-wrap gap-x-4 gap-y-1`(공개 메뉴 `SiteMenu` 와 같은 방식, 메뉴는 앞으로도 늘어난다). 시험: `AdminLayout.test` 「메뉴 목록은 줄바꿈된다」(Red→Green, 열 항목). 실제 Linux 폭에서의 해소는 이 수정 뒤 CI 의 같은 E2E 둘이 확인한다. 같은 날 CI 의 Maven 배포본 내려받기 네트워크 실패 한 번은 실패한 작업만 다시 돌렸다(코드와 무관).
+
+## Phase 2-B 구현 결과 (2026-12-08)
+
+스펙 `docs/superpowers/specs/2026-12-07-phase2-boards-design.md`(3절 2-B), 계획 `docs/superpowers/plans/2026-12-08-phase2b-posts.md`(Task 1~9, 계획 커밋 `093e410`·`a8df412`). 브랜치 `feat/phase2b-posts` 의 커밋: Task 1 `dd60ff4`(V14 `posts`·`allow_secret`, A-304 글 수, A-305 비밀글 허용·삭제 대화상자의 글 수), Task 2 `a8239ad`(게시판 CTE·공개 모드 조각, 목록·보기, 정의 API 의 `allow_secret`·`can.write`), Task 3 `9894d05`(작성·본인 수정·삭제, 인증 전 계정 관문), Task 4 `4ceb730`(조회수 — 전용 제한기·30초 모아 쓰기), Task 5 `ee4eae3`(읽기 시험 표 2-B 열, `BoardAccess`·`@BoardScope` 클래스 대조), Task 6 `e03af35`(공개 목록·보기 화면, 로그인·로그아웃의 게시판 캐시) + `7d61d6c`(쪽 이동 prop 이름 — 아래 T6-4), Task 7 `b840446`(쓰기·수정 화면, `RichEditor` 를 `shared/ui` 로), Task 8 `fdeface`(E2E `boards.spec`), Task 9(이 절). 「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이며 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 시험 이름은 코드에서 grep 으로 확인했다. 메모리 측정은 하지 않았다(2-G 뒤 Phase 2 끝에 한 번 — BQ10).
+
+- **마이그레이션은 `V14__posts.sql` 하나다** — `posts`(평문 `body`·`is_secret`·`search_vector` 생성 열·GIN·정렬 부분 인덱스 셋)와 `boards.allow_secret`.
+- **새 의존성이 없다.** `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 이 비어 있다(확인).
+
+### 계획 「스펙 해석」 1~27 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| 1 | 그대로 — 아래 「바뀐 기존 시험」. 표 밖으로 바뀐 기존 시험은 없다(`e2e/editor.spec.ts` 는 해석 27 의 몫) |
+| 2 | 그대로 — 작성 `{POST_READ, POST_WRITE}`, 수정·삭제 `{POST_READ, POST_READ_SECRET}`. `BoardReadMatrixTest` 「BoardScope_처리기_집합이_시험_표의_경로와_같다」가 지난다 |
+| 3 | 그대로 — `BoardAccess.READABLE`(MATERIALIZED `bd` CTE, `read_secret` 칸 한 번)과 `postVisible(p)`. 글을 읽는 질의 여섯이 모두 `ACTOR + READABLE` 로 시작한다. 술어 변이 다섯(아래 Task 2 ①②③⑫⑬)이 Red |
+| 4 | 그대로이고 모양만 다르다 — 쪽 함수는 `[0-9]+` 를 한 번 보고 18자리를 넘으면 마지막 쪽이다(계획의 두 꼴과 같은 결과). `PostsApiTest` 「쪽_꼴_변형은_1쪽_또는_마지막_쪽이고_200」에 ` 2`(공백)·`0x2`·19자리를 더했다 |
+| 5 | 그대로 — 질의 셋, 쪽은 지연 조인, 고정 글 먼저. 「P2B_1_목록_한_쪽의_질의_수는_글_1개와_30개에서_같다_익명과_로그인_둘_다」 |
+| 6 | 그대로 — `NULLIF(u.display_name, '')`, 이메일을 읽는 질의 없음. 화면은 「이름 없음」(`BoardListPage.test`·`PostView.test`) |
+| 7 | 그대로 — 목록·작성은 「게시판을 찾을 수 없습니다」, 보기·수정·삭제는 「글을 찾을 수 없습니다」. 보기 0행인데 글이 있으면 403 을 내는 변이가 다른 슬러그·숨김 시험(몸 같음 단언)에서 Red |
+| 8 | 그대로 — 보기 응답의 `view_count` 는 DB 값(OpenAPI 설명에 「최대 30초 늦다」) |
+| 9 | **다르게(Ruling 후보 T4-1)** — 일괄 UPDATE 대신 글마다 `UPDATE … SET view_count = view_count + ? WHERE id = ?` 한 문장이다. `JdbcClient` 에 batch 가 없고 이 코드베이스는 `JdbcTemplate` 을 쓰지 않는다. 글당 30초에 한 번이라 문장 수는 같은 꼴이다(`ponytail:` unnest 로 묶을 때). flush 오류는 WARN 하나이고 **꺼낸 글 하나의 셈만** 버린다(남은 글은 다음 차례 — 해석 9 보다 덜 잃는다). 타이머는 `scheduleWithFixedDelay`(겹치지 않게). 셈은 `ConcurrentHashMap` 의 `merge`·`remove` |
+| 10 | **사실(확인)**: 관문은 정상 흐름으로 닿지 않는 겹이다 — 인증 필수가 켜져 있으면 미인증 계정은 로그인부터 403 이고, 켤 때 미인증 세션을 끊는다. 시험은 SQL 로 인증을 지운 세션으로 닿는다(「P2B_6_인증_필수_켬_미인증_계정의_작성은_403_끄면_201_인증한_계정은_켬에도_201」). `Unverified.blocks` 는 계정 행이 없으면 막는 쪽이다(`NOT EXISTS` 인증된 행) |
+| 11 | **Ruling 후보 — 사용자 확인 전.** 서버: 수정의 422 는 비밀이 아닌 글을 비밀로 바꿀 때만이다(「비밀글을_받지_않게_된_게시판의_기존_비밀글은_secret_true_로_고쳐도_비밀이고_false_면_풀리며_비밀_아닌_글을_비밀로는_422」). 문언대로(`bd.allow_secret` 만 보기) 바꾸는 변이가 그 시험에서 Red. 화면: 수정 화면은 `allow_secret ∨ post.secret` 일 때 체크 칸을 보이고 지금 값으로 채운다(`PostEditPage.test` 「비밀글을_받지_않게_된_게시판의_기존_비밀글_수정은_체크된_칸을_보인다」) |
+| 12 | 그대로 — 생성 null 은 거짓, 수정 null 은 그대로, summary 칸 순서 `name,slug,skin,per_page,allow_secret`(`BoardsApiTest` 「비밀글_허용은_만들기에서_기본_거짓이고_수정에서_빠지면_그대로_바뀌면_요약에_allow_secret」) |
+| 13 | 그대로 — INSERT 의 `23503` 만 404. 시험의 첫 기대 「게시판이 지워졌다(0)」는 틀렸고(FK 위반으로 문장이 되돌려지며 트리거의 DELETE 도 되돌려진다) 「게시판이 남는다(1)」로 고쳤다 — 404 가 존재 확인이 아니라 `23503` 처리에서 왔음을 본다. 처리가 제약 이름을 보지 않아 **작성 중 계정이 지워져도(`author_id` FK) 같은 404** 다(아래 「최종 검토에 넘길 것」) |
+| 14 | 그대로 — 칸 검사를 한 번에 모은다(`checked(in, secretOk)` 가 작성·수정 공용). 평문 50,000 은 201, 50,001 은 422 |
+| 15 | 그대로 — 「can_edit_은_작성자만이고_superuser_도_거짓」. 수정·삭제의 세 문장(찾기·UPDATE·DELETE)이 꼬리 술어 상수 `MINE` 하나를 쓴다 |
+| 16 | 그대로 — 상관 부질의, 상태·비밀을 거르지 않음(「P2B_13_목록과_상세의_글_수이고_게시판_삭제는_글을_CASCADE_로_지운다」) |
+| 17 | 그대로 — `BoardEditPage.test` 「삭제는_글_수와_부여_행_수를_말하는_확인_대화상자이고…」 |
+| 18 | **사실(확인)**: 공개 쓰기 화면이 받은 JS 가운데 관리자 올리기 경로 글자(`/api/admin/pages/media`)가 든 파일이 1개다(`RichEditor` chunk — E2E 로그, 단언 없음). 공개 목록·보기 JS 에는 0 이다(단언). 쓰기 화면에 「사진」 단추가 없고(`canUpload` 거짓 — 단위·E2E 단언) 닿는 길이 없다. 2-E1 이 올리기를 함수 prop 으로 빼면 사라진다(S-22). `RichEditor.tsx` 머리 주석을 「공개 목록·보기 묶음에」로 고쳤다 |
+| 19 | 그대로 — `useLogout`·`LoginPage` 가 `removeQueries({ queryKey: ["boards"] })`. 두 줄 각각을 빼는 변이가 `PublicShell.test` 「로그아웃하면_게시판_캐시가_지워진다」·`LoginPage.test` 「로그인하면_게시판_캐시를_지운다」에서 Red. 메뉴와 달리 `reset` 이 아니어도 된다 — 두 곳 모두 그 뒤 다른 주소로 옮기고, 로그인 화면에는 게시판 화면이 떠 있지 않다 |
+| 20 | 그대로 — `BoardReadMatrixTest` 「BoardAccess_를_쓰는_처리기_클래스와_BoardScope_처리기_클래스가_같다」(`ClassUtils.getUserClass` 의 `dev.ondolithj` 처리기, 집합 `BoardController·MenuController·PostsController`). **2-A1 최종 검토 Minor 6 을 닫는다** |
+| 21 | 그대로 — 단건은 `BoardReadMatrixTest` 「다른_슬러그로_부른_단건은_모든_칸_404」·「옮긴_글의_옛_슬러그는_모든_칸_404이고_새_슬러그는_판정_함수와_같다」(그 시험 안에서 옮기고 `finally` 에서 되돌림), 쓰기 둘은 `WRITE_PATHS` → `PostsApiTest` 「P2B_4_…」 |
+| 22 | 그대로 — `<ul aria-label="글 목록">`, `sm` 이상 grid(제목 열 `minmax(0,1fr)`), 머리 줄 `aria-hidden`, 칸마다 `sr-only` 이름표, 좁으면 `flex flex-wrap`. 제목 링크·글쓴이·게시판 이름 h1·보기의 h1 과 글쓴이 줄이 `[overflow-wrap:anywhere]` 다(클래스 단언 — 2-A2 CI 교훈). 320px E2E 는 로컬(macOS 글꼴)에서 통과했다. Linux 글꼴의 확인은 CI 몫이다 |
+| 23 | 그대로 — 10개 묶음, 닿을 수 없는 단추 없음, `aria-current="page"`, `flex flex-wrap`, 정렬 유지, 응답의 `page` 를 현재 쪽으로. prop 이름만 `href` 가 아니라 `link` 다(T6-4) |
+| 24 | 그대로이고 한 칸 더 — 수정 화면은 `can.edit` 만 본다. 게시판 `can.write` 가 거짓이어도 자기 글은 고친다(서버 수정 술어가 작성자·게시판 읽기만 보고 `post.write` 를 보지 않는다 — 같은 뜻). 시험 칸 하나(`PostEditPage.test` 「게시판이_없거나_can_write_가_거짓이면…」 끝) |
+| 25 | 그대로 — `App.tsx` 의 lazy `PostEditPage` 하나, 그 안에서 `RichEditorField` 정적 import. `PostEditPage` 를 정적 import 로 바꾸는 변이가 `boards.spec` 첫 시험에서 Red(편집기 표지가 든 공개 목록·보기 JS 2) |
+| 26 | **R1 확장 — 사용자 확인 전(같은 항목).** 로그인 요청자의 글 목록·보기가 세션과 `ActorQuery` 를 읽는다. 익명은 그대로 0 이다(P2B_1 이 익명·로그인 둘로 질의 수를 본다) |
+| 27 | 그대로 — E2E 회원은 admin 해시를 복사한 SQL 행. `compose` 와 함께 `scripts`·`hasEditor`·`hasUpload` 도 `e2e/stack.ts` 로 옮겼다(T8-1) |
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff main...HEAD --numstat` 에서 삭제 줄이 있는 시험 파일은 아래 열이 전부다(확인). 옮긴 `RichEditor.test`·`RichEditorField.test` 는 내용이 그대로다(git 이름 바꿈, 삭제 줄 0). 모두 새 정확한 값이거나 경로·호출 모양만 바뀌었고, 단언의 의도는 그대로다.
+
+| 시험 | 바꿈 | 근거 |
+|---|---|---|
+| `MigrationTest` | 판 목록·마지막 판에 `"14"`, 새 「P2B_14_…」 | 해석 1(V14) |
+| `SystemApiTest:61` | 판 목록에 `"14"` | 해석 1 |
+| `BoardsApiTest` | 목록 항목 칸에 `post_count`, 상세 칸에 `allow_secret`·`post_count` | API 모양(해석 1·16) |
+| `OpenApiFileTest` | `BoardItem`·`BoardDetail`·`CreateBoard`·`BoardInput`·`PublicBoard` 칸, 경로 목록에 글 경로 | API 모양 |
+| `LauncherTest` | 미사용 WARN 다섯 → 셋(`post.write`·`post.read_secret` 이 빠짐) | 스펙 1.5. 정확한 집합 단언 그대로 |
+| `BoardReadMatrixTest` | `PATHS` 에 글 경로, `WRITE_PATHS`, 「정의_API_는…」에 `can.write` 불리언 칸 단언, `notFound` 를 detail 인자 꼴로 나눔(같은 단언) | 해석 1·21. 열이 강해질 뿐 |
+| `Expect` | `grants()` 에 `anonymous post.write PUBLIC` 한 행(데이터) | S-25 — 손으로 쓴 기존 표 셋은 그대로 Green |
+| `BoardsPage.test` | 고정 데이터에 `post_count`, 열 `["이름", "주소", "글", "부여"]`, P2A_19 의 칸 번호 `[2]`→`[3]`(「글」 열이 들어가 「부여」 칸이 한 칸 밀림 — 같은 「부여 없음 — 관리자만 봅니다」 단언) | 해석 1 |
+| `BoardEditPage.test` | 고정 데이터에 `allow_secret`·`post_count`, 만들기·수정 본문에 `allow_secret`, 삭제 대화상자 문구, 시험 이름 「삭제는_부여_행_수를…」→「삭제는_글_수와_부여_행_수를…」 | 해석 1·17 |
+| `PageEditPage.test`·`PageEditPageLoadFailed.test` | `vi.mock("./RichEditor")` → `vi.mock("@/shared/ui/RichEditor")` | 해석 1. 옛 경로로 되돌리면 `PageEditPageLoadFailed.test` 가 Red(mock 이 말없이 빗나간다 — 확인) |
+| `e2e/editor.spec.ts` | 로컬 `compose`·`scripts`·`hasEditor`·`hasUpload` 를 지우고 `./stack` 에서 import | 해석 27·T8-1. 같은 식, 21 시험 그대로 통과 |
+
+### 구현하며 정한 것·Ruling 후보(모두 사용자 확인 전)
+
+| # | 자리 | 정한 것 |
+|---|---|---|
+| 해석 11 | 비밀글을 끈 게시판의 기존 비밀글 수정 | 위 표 — 사용자 확인 전 |
+| R1 확장 | 글 목록·보기(해석 26) | 위 표 — 사용자 확인 전 |
+| T2-1 | `Set-Cookie` 없음(P2B-7) | 체인이 토큰 쿠키 없는 요청에 `XSRF-TOKEN` 을 심는다(모든 경로 공통, 기존 `MediaApiTest` 관례). 그래서 토큰 쿠키를 먼저 받은 클라이언트로 `Set-Cookie` 0 을 보고, 처음 온 요청은 「`XSRF-TOKEN` 밖의 쿠키 없음」을 본다. P2B-7 을 「조회수·세션 쿠키 없음」으로 읽었다(「목록과_보기_응답에_Set_Cookie_가_없다」) |
+| T2-2 | `BoardController.badSlug` | 정의·목록·보기 셋이 쓰도록 꺼냈다 |
+| T4-1 | `Views` 쓰기 | 해석 9 의 표 |
+| T6-1 | 보기 화면의 모양 | 보기도 게시판 정의(`["boards", slug]` — 목록과 같은 키라 캐시)를 읽어 `<main>` 을 게시판 skin 으로 그린다. 정의나 글이 404 면 「찾을 수 없습니다」 |
+| T6-2 | 삭제 뒤 캐시 | 목록 키 `["boards", slug, "posts"]` 만 지운다 — 떠 있는 보기 쿼리를 다시 읽으면 404 로 「찾을 수 없습니다」가 깜빡인다. `PostView.test` 가 삭제 뒤 글 GET 이 다시 나가지 않음을 본다 |
+| T6-3 | 정렬 고르기와 초점 | 쪽이 바뀌면 h1 로 초점을 옮기되(M-3) 정렬은 넣지 않았다 — 고르는 동안(화살표마다 change) 초점이 빠지지 않게. 쪽 2 이상에서 정렬을 바꾸면 쪽이 빠지며 h1 로 옮겨 간다(코드로 읽은 것 — 시험 없음) |
+| T6-4 | 쪽 이동 prop 이름 | `href` 대신 `link`. 셸 `tests/html-sinks.test.sh` 가 화면 코드의 `href={` 글자를 세서 Task 9 전체 시험에서 1 실패했다(실제 `<a href>` 가 아니다). 예외를 더하지 않고 이름을 바꿨다(`7d61d6c`). 기존 시험을 고친 것이 아니다 |
+| T7-1 | `usePost(slug, id?)` | id 가 없으면 `enabled: false` — 쓰기·수정 한 부품이 같은 훅을 쓴다 |
+| T7-2 | 쓰기 화면 실패 알림 | `SaveAlert focus`(공개 계정 화면 관례). 422 는 칸 옆 오류만(`useSave` M-2) |
+| T8-1 | E2E 도우미 | 해석 27 의 표 |
+
+### 묶음 B 가 알린 것(Task 3~5)
+
+- **Task 4 시험 강화**: 계획의 「404 뒤 W 200, flush 뒤 1(셌으면 2, 키를 썼으면 0)」은 「질의 앞에서 센다」 변이에서 Green 이었다 — 404 가 1 을 세고 그 키가 W 의 200 을 막아 합이 1 로 같다. 404 뒤 flush 해서 0, W 200 뒤 flush 해서 1 을 따로 보게 고쳤고(「못_읽는_요청자의_404_는_세지_않고_제한기_키도_쓰지_않는다」) 그 뒤 Red. 강화이지 완화가 아니다.
+- **Task 5 소스 대조 변이 대체**: 보기의 `@BoardScope` 를 지우는 변이는 경로 대조에서 Red 이고 클래스 단위 소스 대조에서는 Green 이다(같은 클래스의 목록 처리기가 표시를 가짐 — 해석 20 의 `ponytail:` 그대로). 소스 대조의 Red 는 「표시 없는 처리기 클래스 `BoardsController` 에 `BoardAccess.ACTOR` 참조를 넣기」 변이로 봤다.
+- **`Views` 의 일괄 UPDATE 대신 글마다 UPDATE** — 해석 9.
+- **쓰는 사이 계정이 지워지면 FK 위반이 404** — 해석 13.
+- **`Unverified.blocks` 는 계정 행이 없으면 막는다** — 해석 10.
+
+### 변이 결과
+
+| Task | 변이 | 결과 |
+|---|---|---|
+| 1 | 없음(계획 — 스키마·관리 칸, CASCADE 는 FK) | — |
+| 2 | 15 — ① `postVisible` 의 status 빼기 ② 작성자 갈래 빼기 ③ `read_secret` 을 `canOn(POST_READ)` ④ 건수 WHERE 를 status 만 ⑤ 요청 `sort` 를 ORDER BY 에 ⑥ 쪽 상한 자르기 빼기 ⑦ 꼴 검사 없이 `parseLong` ⑧ 보기 `JOIN bd ON true` ⑨ 보기 정화 빼기 ⑩ `can.write` 의 `a.uid IS NOT NULL` 빼기 ⑪ 글쓴이 `coalesce(…, u.email)` ⑫ 쪽 질의만 `postVisible` 빼기 ⑬ 보기만 status 만 ⑭ 보기 0행인데 글 있으면 403 ⑮ 건수를 슬러그 키 전역 캐시로 | 모두 Red |
+| 3 | 13 — 관문 호출 빼기, 관문을 존재 확인 앞으로, `blocks` 가 설정·인증 여부를 안 봄(둘), 작성 `POST_WRITE`→`POST_READ`, `MINE` 의 author·`board_id`·`postVisible` 빼기(셋), `forSave` 대신 요청 문자열, body 에 HTML, 작성 `allow_secret` 검사 빼기, 수정 비밀 규칙을 문언대로, `23503` 처리 빼기 | 모두 Red |
+| 4 | 6 — `hit` 를 질의 앞으로(강화 뒤), 키 = ip 만, 키 = postId 만, `hourlyLimiter` 주입, destroy 의 flush 빼기, `X-Forwarded-For` 첫 값 | 모두 Red |
+| 5 | 8 — `postVisible` status 빼기, 작성자 갈래 빼기, `read_secret` → `POST_READ`, 보기 `JOIN bd ON true`, 보기 `@BoardScope` 지우기(경로 대조 Red·소스 대조 Green), 표시 없는 클래스에 `BoardAccess.ACTOR`(소스 대조 Red), 정의 API `a.uid IS NOT NULL` 빼기, `Expect.canWrite` 의 N·I 빼기 | 모두 Red |
+| 6 | 9 — 로그아웃 `["boards"]` 줄 빼기, 로그인 같은 줄 빼기, 보기 본문을 `RichHtml` 대신 날 `dangerouslySetInnerHTML`(→ `<script>` 요소가 남음), 목록 제목을 HTML 로(→ 링크 이름이 글자가 아님), 목록 링크 mouseenter 에 글 GET(→ 조회수 요청이 목록에서 남), 「글쓰기」의 `can.write` 조건 빼기, `usePost` 404 를 오류로, `useBoard` 404 를 오류로, 목록 404 인데 게시판 이름 그리기 | 모두 Red(`useBoard` 변이는 「정의만 404」 칸을 더한 뒤) |
+| 7 | 2 — 쓰기의 `can.write` 조건 빼기, 수정의 `can.edit` 조건 빼기(계획은 변이 없음 — 판정은 서버, 화면 단추 숨김만 본다) + 옮기기 확인 1(mock 경로를 옛 값으로) | 모두 Red |
+| 8 | 1 — `PostEditPage` 를 정적 import | Red(편집기 표지가 든 공개 목록·보기 JS 2) |
+
+합계 54 변이 + 옮기기 확인 1, 모두 Red(Task 5 의 하나는 두 대조 가운데 경로 대조만 Red — 위). 모든 변이는 원복 뒤 내용이 같은지(`cmp`·`git status`) 보았다.
+
+처음부터 Green 이던 시험과 대신한 것(확인):
+- Task 2: 「익명에게_post_write_를_줘도_can_write_는_거짓」은 칸이 없어 `asBoolean` 이 거짓이라 헛통과였다 → 「`can/write` 가 불리언 칸인지」 단언을 먼저 더해 Red.
+- Task 4: 위 「묶음 B 가 알린 것」 첫 줄.
+- Task 5: 시험 표 열 전부(구현이 Task 2·3 에 있음) → 변이 여덟.
+- Task 6: App 「운영_상태에서_board_슬러그는_페이지가_아니라_게시판_목록이다」는 「`/api/pages` 요청 없음」만 보면 처음부터 Green 이다(`/board/x` 는 원래 `*` 의 NotFound) → 게시판 h1·글 경로 요청을 양성으로 단언해 Red. `useBoard` 404 변이는 처음 Green(게시판·목록 둘 다 404 인 칸만 봄) → 「정의만 404 — 목록 응답의 글 제목도 보이지 않는다」 칸을 더해 Red. 보기의 「형식이 틀린 id」 칸의 대문자 UUID 는 처음에 `0…01`(글자 없음 — 대문자 꼴이 같아 헛통과)이라 글자가 섞인 id 로 바꿨다.
+- Task 8: E2E 셋 모두(구현이 Task 6·7 에 있음) → 정적 import 변이.
+
+### 시험 숫자(실행 직후 출력)
+
+| 묶음 | 명령 | 결과 |
+|---|---|---|
+| 셸 | `for t in tests/*.test.sh; do bash "$t"; done`(HEAD `7d61d6c`) | check-public 17·html-sinks 58·measure 226·pre-commit 4·summarize 17, 실패 0. 그 앞 `fdeface` 에서 html-sinks 57/1(T6-4) |
+| 백엔드 | 묶음 B 끝(`ee4eae3`) `./mvnw -q -B test` | **920 통과**(70 클래스), 실패·오류·건너뜀 0 — 기준 880 + 새 40. **묶음 C 에서 다시 돌리지 않았다**: `git diff --stat ee4eae3 -- src/back` 이 비어 있다(확인) |
+| 프런트 | `cd src/front && npm test && npm run typecheck`(`fdeface`) | **717 통과**(53 파일), typecheck 오류 0 — 기준 681 + 새 36(Task 1 하나·Task 6 스물넷·Task 7 열하나 — 아래). `7d61d6c` 의 prop 이름 바꿈 뒤 `src/features/boards` 4 파일 31 통과, `npm run build`(tsc 포함) exit 0 |
+| E2E | `cd src/front && nice -n 19 npx playwright test`(jar 는 Task 8 에서 만든 것 — 백엔드 변경 없음) | **78 통과**, 실패 0(10.6분) — 기준 75 + 새 `boards.spec` 셋. HEAD `7d61d6c` 의 화면 코드(webServer 가 빌드) |
+
+프런트 새 36: `Pagination.test` 4·`BoardListPage.test` 11·`PostView.test` 6·`PostEditPage.test` 10·`App.test` 2·`LoginPage.test` 1·`PublicShell.test` 1·`BoardEditPage.test` 1(Task 1 「비밀글_허용_체크는_상세의_값으로_채워지고_바꾸면_보낸다」). 파일 49 → 53(새 넷, `RichEditor` 시험 둘은 옮김).
+
+`BoardReadMatrixTest` 걸린 시간: 묶음 B 끝 전체 실행에서 클래스 15.30초(20 시험), Task 5 단독 17.86초(새 열: 단건 3.14·다른 슬러그 3.02·정의 API 1.64·목록 1.35·옮긴 글 0.84초).
+
+### 묶음 크기 표
+
+`cd src/front && nice -n 19 npm run build`, 「larger than 500 kB」 0줄.
+
+| 묶음 | 2-A2 최종 | 2-B 최종 | 차이 |
+|---|---|---|---|
+| `index` | 301.28 kB | 308.35 kB | +7.07 kB (수정 전 350.60 kB — 아래 「공개 index +49 kB 를 되돌림」) |
+| `lib` | 37.62 kB | 37.62 kB | 0 |
+| `AdminGate` | 110.08 kB | 68.70 kB | −41.38 kB |
+| `RichEditor` | 기록 없음(기준 `ee4eae3` sourcemap 빌드 418.89 kB) | 418.81 kB(같은 sourcemap 빌드 418.86 kB) | ≈0 |
+| `PostEditPage` | — | 3.61 kB(새 chunk) | — |
+
+**`index` 증분의 원인(확인 — `ee4eae3` 와 HEAD 를 sourcemap 으로 빌드해 `index`·`AdminGate` 의 `sources` 를 견줌)**: 보기 화면의 삭제 확인(`ConfirmButton`)이 공개 묶음에 들어오면서 Radix AlertDialog 묶음(`@radix-ui/react-alert-dialog`·`react-dialog`·`react-focus-scope`·`react-dismissable-layer`·`react-portal`·`react-presence` 등, `react-remove-scroll`·`aria-hidden`·`tslib` 등 35 모듈)과 `shared/ui/alert-dialog.tsx`·`confirm.tsx` 가 `AdminGate` 에서 `index` 로 옮겨 왔다. `index` 에 새로 든 우리 코드는 `features/boards` 넷(목록·보기·쪽 이동·queries)뿐이다. `AdminGate` 가 준 몫(−41.38)이 옮겨 간 공용 코드이고 나머지(+7.94)가 새 화면이라는 나눔은 **추정**이다(파일별 바이트는 재지 않았다). 공개 첫 로드(`index` + `lib`)는 338.90 → 388.22 kB 다. 편집기(`ProseMirror`·`tiptap`)는 `index` 에 없다(E2E 단언).
+
+### D86 대조 — 2-B 에 닿는 행(스펙 14절)
+
+| 행 | 원문 | 2-B |
+|---|---|---|
+| 1.14 | 인증 전 계정의 쓰기 막기 | ✓ 쓰기 지점(작성)이 `Unverified.blocks` 하나를 부른다 — 「P2B_6_…」·「판정_순서는_404_관문_422이고…」. 정상 흐름으로는 닿지 않는 겹이다(해석 10) |
+| 2.6 | 소유권·읽기는 SQL 술어로 | ✓ 목록·건수·보기·수정·삭제의 판정이 질의 WHERE(`READABLE`·`postVisible`·`MINE`)이고 Java 불리언 바인드가 없다. 술어 변이 Red(Task 2·3·5) |
+| 2.9 | 쓰기 남용 한도 | **없음(사실)** — 글 작성에 요청 한도가 없다(2-B 범위 밖, 스펙도 정하지 않음). 관리자 경로 한도만 기존대로 |
+| 3.7 | 보안 헤더 | 새 경로의 헤더를 직접 단언한 시험은 없다(확인). 헤더는 체인 공통(`SecurityConfig`)이고 `SecurityDefaultsTest` 가 `/api/health` 로 본다 — 새 경로도 같다는 것은 **추정**(설정이 경로를 가르지 않음) |
+| 4.1 | 바인딩·결합은 허용 목록 | ✓ 정렬은 `Sort` enum 의 상수 조각만 ORDER BY 에 붙고(요청 문자열을 붙이는 변이 Red), 쪽은 숫자로 고친 값의 바인드다 |
+| 4.8 | 본문 상한 | ✓ `RequestSizeLimit.MAX` 1 MiB 가 모든 POST 앞에 있다(사진 경로만 예외 — 글 경로를 직접 보낸 시험은 없고 `RequestSizeLimitTest` 가 다른 경로로 본다). 그 안에서 평문 50,000자·`body_html` 200,000자(DB CHECK)·제목 200자 |
+| 7.3 | 목록 질의 상수 | ✓ P2B_1(글 1개와 30개, 익명·로그인) |
+| 7.11 | 지연 조인·부분 인덱스 | ✓ 쪽 질의의 안쪽이 id 만 고른다. 부분 인덱스 셋의 `INCLUDE (is_secret, author_id)` — 「P2B_14_…」. 실행 계획(Index Only Scan)은 시험으로 단언하지 않았다 |
+| 7.12 | 목록에 본문 없음 | ✓ 목록 항목 칸이 정확히 일곱(「목록은_발행된_글만_고정_글이_먼저이고_칸이_정확하다」) |
+| 7.13 | 「전체 N건」 | 요청마다 `count(*)`(BQ20, `ponytail:` — 큰 게시판에서 느리면 게시판별로 기억) |
+
+### 완료 기준 P2B-1~14 대조(스펙 3.6)
+
+| 기준 | 시험 |
+|---|---|
+| P2B-1 | `PostsApiTest` 「P2B_1_목록_한_쪽의_질의_수는_글_1개와_30개에서_같다_익명과_로그인_둘_다」 |
+| P2B-2 | `PostsApiTest` 「P2B_2_정렬은_허용_목록이고_밖이면_최신순이며_쪽은_고쳐_받는다」·「쪽_꼴_변형은_1쪽_또는_마지막_쪽이고_200」 |
+| P2B-3 | `PostsApiTest` 「P2B_3_작성과_수정_본문의_board_id_author_id_status_is_pinned_view_count_는_반영되지_않는다」 |
+| P2B-4 | `PostsApiTest` 「P2B_4_남의_글_없는_글_다른_게시판_경로_옮긴_자기_글의_옛_슬러그_숨긴_자기_글_못_읽게_된_게시판의_자기_글의_수정_삭제는_같은_404이고_행이_그대로」 |
+| P2B-5 | `BoardReadMatrixTest` 「목록은_요청자_열_모두에서_판정_함수와_같다」·「단건은_요청자_열_모두에서_판정_함수와_같고_404_몸은_하나다」·「다른_슬러그로_부른_단건은_모든_칸_404」·「옮긴_글의_옛_슬러그는_모든_칸_404이고_새_슬러그는_판정_함수와_같다」·「정의_API_는_요청자_열_모두에서_판정_함수와_같다」·「판정_함수가_손으로_쓴_can_write_표와_같다」·「판정_함수가_손으로_쓴_공개_모드_글_표와_같다」, `PostsApiTest` 「비밀글을_받지_않는_게시판에_secret_true_작성은_422」 |
+| P2B-6 | `PostsApiTest` 「P2B_6_인증_필수_켬_미인증_계정의_작성은_403_끄면_201_인증한_계정은_켬에도_201」·「판정_순서는_404_관문_422이고_못_쓰는_게시판은_미인증_계정에게도_틀린_본문에도_404」·「익명의_작성_수정_삭제는_401」 |
+| P2B-7 | `PostsApiTest` 「P2B_7_같은_IP_가_같은_글을_두_번_열면_flush_뒤_1_만_오른다」·「hit_는_바로_쓰지_않고_flush_가_쓴다」·「못_읽는_요청자의_404_는_세지_않고_제한기_키도_쓰지_않는다」·「다른_IP_와_다른_글은_따로_센다」·「destroy_는_남은_셈을_쓴다」·「조회수_제한기는_가입_재설정의_제한기와_다른_인스턴스다」·「목록과_보기_응답에_Set_Cookie_가_없다」, `BoardListPage.test` 「목록은_글_보기를_요청하지_않는다」 |
+| P2B-8 | `PostsApiTest` 「P2B_8_저장된_본문은_forSave_를_지난_것이고_평문은_text_이며_넘치는_값은_422」·「벡터_입력을_저장하면_저장값과_보기_응답이_server_와_같다」 |
+| P2B-9 | `PostsApiTest` 「P2B_9_표시_이름이_빈_글쓴이와_지워진_글쓴이는_author_name_null_이고_응답에_이메일이_없다」, `BoardListPage.test` 「이름_없는_글쓴이는_이름_없음」, `PostView.test` 「이름_없는_글쓴이는_이름_없음이고_비밀글이_아니면_표시가_없다」 |
+| P2B-10 | `LauncherTest` 「미사용_권한_WARN_은_정해진_집합이다」(셋) |
+| P2B-11 | `e2e/boards.spec.ts` 「공개 목록·보기 JS 에는 편집기·올리기 표지가 없고 쓰기 화면에는 편집기 표지가 있다」·「공개 쓰기 화면에서 한글 IME 조합(ㅎ→하→한)이 그대로 남는다」, 세 시험의 `guard`·`watch(...).check()`(CSP 위반 0) |
+| P2B-12 | `e2e/boards.spec.ts` 「회원이 키보드만으로 글을 쓰고 목록 1쪽에서 보고 지우며, 쪽 이동은 번호·마지막으로 가고, 320px 에서 가로 스크롤이 없다」, `Pagination.test` 「목록은_줄바꿈된다」, `BoardListPage.test` 「제목은_글자로_그리고_제목과_글쓴이는_줄바꿈된다」, `PostView.test` 「본문은_RichHtml_로_정화해_그린다」(h1·글쓴이 줄 클래스) |
+| P2B-13 | `BoardsApiTest` 「P2B_13_목록과_상세의_글_수이고_게시판_삭제는_글을_CASCADE_로_지운다」, `BoardsPage.test` 「목록은_이름_링크_주소_글_수_부여_행_수」, `BoardEditPage.test` 「삭제는_글_수와_부여_행_수를_말하는_확인_대화상자이고…」 |
+| P2B-14 | `MigrationTest` 「P2B_14_공개_목록_부분_인덱스_셋은_INCLUDE_를_갖고_게시판_접두_질의가_조사_붙은_글을_찾는다」 |
+
+### 계획 Review Focus 다섯의 시험
+
+1. `PublicShell.test` 「로그아웃하면_게시판_캐시가_지워진다」, `LoginPage.test` 「로그인하면_게시판_캐시를_지운다」
+2. `PostsApiTest` 「X_Forwarded_For_를_바꿔_보내도_한_번만_센다」
+3. `PostsApiTest` 「쪽_꼴_변형은_1쪽_또는_마지막_쪽이고_200」
+4. `PostsApiTest` 「비밀글을_받지_않게_된_게시판의_기존_비밀글은_secret_true_로_고쳐도_비밀이고_false_면_풀리며_비밀_아닌_글을_비밀로는_422」, `PostEditPage.test` 「비밀글을_받지_않게_된_게시판의_기존_비밀글_수정은_체크된_칸을_보인다」
+5. `PostsApiTest` 「익명에게_post_write_를_줘도_can_write_는_거짓」·「익명의_작성_수정_삭제는_401」
+
+### 최종 검토에 넘길 것
+
+- 2-A1 최종 검토 Minor 2·5 는 그대로다. Minor 6 은 해석 20 으로 닫는다.
+- **공개 `index` +49.32 kB → 되돌림(주 세션, 최종 검토 전)**: 보기 화면의 삭제 확인(`ConfirmButton`)이 Radix AlertDialog 를 공개 묶음으로 끌어와 350.60 kB 였다. 삭제 단추를 `DeletePostButton.tsx` 로 떼어 `lazy` 로 불러오게 했다(작성자에게만 보이는 단추). 결과: 공개 `index` **308.35 kB**(+7.07 — 새 화면 몫), `confirm` chunk 41.90 kB·`DeletePostButton` 0.69 kB 가 따로 떨어졌다. 시험: `PostView.test` 「PostView 는 확인 대화상자를 정적으로 가져오지 않는다」(정적 import 가 있으면 Red, 분리 뒤 Green), 삭제 단추 시험은 비동기 대기. 1-C2 의 「공개 묶음을 작게」 목표를 지킨다.
+- 공개 쓰기 chunk 의 관리자 올리기 경로 글자(해석 18) — 닿지 않고 2-E1 이 뺀다.
+- 조회수: 비정상 종료 때 최대 30초 몫을 잃는다. IP 는 `ClientIp` 한 곳이라 프록시 뒤 배포의 IP 판단 한계(R2-22)가 그대로다.
+- 「전체 N건」은 요청마다 센다(R2-19, `ponytail:`).
+- 작성의 `23503` 처리가 제약 이름을 보지 않아 작성 중 계정이 지워져도 404 「게시판을 찾을 수 없습니다」다(해석 13). 계정 삭제 API 가 아직 없어 지금은 닿지 않는다(2-A2 M-5 와 같은 꼴) — 탈퇴(Phase 3)를 만들 때 제약 이름으로 가린다.
+- 320px 줄바꿈은 클래스 단언과 로컬 E2E 로만 봤다. Linux 글꼴의 확인은 CI 몫이다(2-A2 교훈).
+- 미사용 WARN 셋이 남는다(`comment.write`·`comment.moderate`·`post.moderate`) — 2-D·2-F 에서 줄어든다(BQ17).
+
+### 2-C 에 넘기는 것
+
+- 쓰기·수정 화면(`features/boards/PostEditPage.tsx`)의 폼은 `{title, secret}` zod 스키마 + 편집기다. 2-C 의 동적 폼(`CustomFieldsForm`)은 이 폼 안에 들어가고, 보내는 본문에 `custom_fields` 가 더해진다. 422 의 칸 오류는 `useSave` 의 `fieldErrors` 를 그대로 쓴다(`errors.custom_fields.<key>`).
+- 서버 칸 검사는 `PostsController` 의 `checked(in, secretOk)` 가 작성·수정 공용으로 한 번에 모은다. 2-C 의 `CustomFields.merge` 는 같은 422 안에 들어간다(판정 순서 404 → 관문 → 422 그대로).
+- 목록 질의는 지연 조인이고 항목 칸이 정확히 일곱이다(본문 없음). 2-C 의 `fields`(`show_in_list`)는 바깥 질의에 붙는다 — P2B_1 의 질의 수 시험이 상수를 지킨다.
+- 공개 글 캐시 키는 모두 `["boards", …]` 아래다. 정의 API 에 `fields` 가 더해져도 같은 키다.
+- 공개 `index` 에 이미 Radix AlertDialog 가 있다(위). 2-C 공개 폼이 쓰는 부품은 `PostEditPage` chunk 쪽에 둔다.
+
+### 사용자 확인 목록
+
+- **해석 11** — 비밀글을 받지 않게 된 게시판의 기존 비밀글 수정: 이미 비밀인 글은 `secret: true` 로 고쳐도 비밀로 남고(422 아님), `false` 면 작성자가 푼다. 비밀이 아닌 글을 비밀로 바꾸는 것만 422 다. 수정 화면은 이미 비밀인 글에 체크된 칸을 보인다.
+- **R1 확장**(해석 26) — 로그인 요청자의 글 목록·보기가 세션과 `ActorQuery` 를 읽는다(2-A1 R1·2-A2 확장과 같은 항목). 익명은 그대로 0 이다.
+- 「Phase 2 결정」의 「사용자 확인 전」 항목과 「Phase 2 스펙 해석」 — 그대로.
+- 위 「구현하며 정한 것·Ruling 후보」 전부.
+
+### 2-B 최종 검토 (2026-12-08, 독립 검토자 fable)
+
+범위는 `git diff 21f09e3..c2b4f2e -- src`. **Critical 0, 검토자 Important 0 → 주 세션이 Minor 1 을 Important 로 올려 고침, Minor 6**. 검토자는 `PostsApiTest` 31개를 돌려 통과를 확인하고 프런트 빌드가 성공함을 보았다(`BoardReadMatrixTest`·vitest·E2E·변이 재현은 이 검토에서 돌리지 않았다. 작성 쪽 숫자는 「Phase 2-B 구현 결과」).
+
+**Important(고침)**: 글 수정 요청에서 `secret` 을 빼거나 `null` 로 보내면 거짓으로 읽혀 **비밀글이 말없이 공개**됐다(`PostsController`). 화면은 늘 값을 보내므로 API 를 직접 부르는 클라이언트만 겪지만 공개는 되돌릴 수 없는 노출이고, 게시판 수정의 「null 은 그대로」(해석 12)와도 어긋났다. **Ruling(주 세션)**: 수정에서 `secret` 이 없거나 `null` 이면 기존 값 그대로(`COALESCE(CAST(? AS boolean), p.is_secret)`), 명시한 `false` 는 여전히 해제, 작성에서는 `null` 이 거짓. 시험: `PostsApiTest` 「수정에서 secret 을 빼거나 null 로 보내면 기존 비밀 여부가 그대로다」(Red: 비밀이 false 로 풀림 → Green). 스펙 3.4 해석 문장에 반영.
+
+확인한 것: `FROM posts` 를 읽는 SQL 전수 — `PostsController` 의 여섯(건수·쪽·보기·찾기·UPDATE·DELETE)이 모두 `ACTOR + READABLE` 로 시작해 같은 `postVisible` 을 쓰고, 나머지 둘은 관리 `post_count`(`board.view` 전용)와 조회수 UPDATE. 없음·못 읽음·다른 슬러그·옮긴 글은 같은 0행이라 같은 404 몸·같은 질의 수. 정렬은 enum 상수만 SQL 에 들어간다. 소유는 SQL 술어 `MINE` 하나이고 요청 본문은 세 칸뿐(`board_id`·`author_id` 는 서버가 정함). 글 본문은 `RichText` 정화(`vectors.json` 80개 이상 대조)와 화면의 DOMPurify, 제목·이름은 글자로만. 글쓴이 질의는 이메일을 읽지 않는다. 공개 JS 에 편집기 표지와 관리자 올리기 경로는 `RichEditor` chunk 에만 있고, `AlertDialog` 는 `confirm` chunk 로 떨어졌다. 삭제된 단언은 모두 칸 추가·경로·옮기기이고 완화는 없다.
+
+Minor(고치지 않음):
+
+| # | 내용 | 효과 | 처리 |
+|---|---|---|---|
+| M-2 | 수정에서 비밀 허용 판정(`FIND_MINE`)과 `UPDATE` 가 다른 문장 — 그 사이 관리자가 `allow_secret` 을 끄면 비밀 아닌 글이 비밀로 저장 | 창이 매우 좁고 피해 없음 | `UPDATE` 의 WHERE 에 같은 조건을 넣으면 닫힘. 기록만 |
+| M-3 | `PostView.tsx` 의 `DeletePostButton` lazy 에만 `.catch` 대체가 없다(`App.tsx` 의 다른 lazy 는 있다) | chunk 를 못 받으면(배포로 파일 이름이 바뀐 뒤 열어 둔 탭) 작성자가 자기 글을 열 때 글 전체가 오류 경계로 바뀜 | 작성자에게만. 기록만 |
+| M-4 | 조회수 키가 (IP, 글)이라 IPv6 대역처럼 주소를 바꿀 수 있는 요청자는 창마다 최대 20,000 조회를 부풀려 `sort=views` 를 흔들 수 있다. 상한에 닿으면 그 창이 끝날 때까지 모든 글의 조회수가 멈춘다 | 읽기·가입은 막히지 않음(전용 인스턴스) | Phase 4 전 정할 자리. `ponytail:` 에 방향을 더하는 것은 다음 PR |
+| M-5 | `view_count` 가 인덱스 칸이라 조회수 UPDATE 가 HOT 이 못 되고 글마다 인덱스 일곱을 다시 쓴다 | 30초 모아 쓰기로 묶임 | Phase 2 끝 측정에서 본다 |
+| M-6 | 수정 폼이 캐시된 글로 한 번만 채워져, 다른 기기에서 고친 뒤 옛 캐시가 남은 탭에서 저장하면 새 내용을 덮는다 | 작성자 본인에게만 드물게 | 기록만 |
+| M-7 | 글 작성에 횟수 제한이 없다(요청 하나는 1 MiB) | 회원 한 명이 글을 무한히 쓸 수 있다. 원문 P-205 와 스펙도 요구하지 않음 | Phase 4 전에 정할 자리 |
+
+**사용자 확인 전**: 해석 11(비밀글을 끈 게시판의 기존 비밀글은 수정해도 비밀로 남고 `secret:false` 로 명시하면 해제, 비밀 아닌 글을 비밀로 바꿀 때만 422) — 검토자 의견: 해제는 되돌릴 수 없는데(다시 비밀로 바꾸면 422) **화면에 경고가 없다**. R1 확장(로그인 요청자의 글 목록·보기도 세션·`ActorQuery` 를 읽음, 익명은 0) — 부당한 확대가 아니라는 검토자 판정.
+
+검토자가 확인하지 못한 것: `BoardReadMatrixTest`·vitest·E2E 재실행, 변이 재현, 글 경로의 캐시 머리글 단언.

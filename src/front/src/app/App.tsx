@@ -3,6 +3,8 @@ import { lazy, Suspense, useCallback, useState } from "react";
 import { Route, Routes } from "react-router";
 import { fetchHealth } from "@/shared/api/health";
 import { UserMenu } from "@/features/auth/UserMenu";
+import { BoardListPage } from "@/features/boards/BoardListPage";
+import { PostView } from "@/features/boards/PostView";
 import { HomePage } from "@/features/home/HomePage";
 import { WaitingScreen } from "@/features/install/WaitingScreen";
 import { PageView } from "@/features/page/PageView";
@@ -48,6 +50,11 @@ const SignupPage = lazy(() =>
   import("@/features/account/SignupPage").then((m) => ({ default: m.SignupPage })).catch(() => ({ default: () => <LoadFailed name="회원가입" /> })),
 );
 
+// 글쓰기·수정은 따로 받는다 — 편집기(Tiptap)가 공개 묶음에 들지 않게(4.3-12, 해석 25). 실패하면 같은 대체 화면
+const PostEditPage = lazy(() =>
+  import("@/features/boards/PostEditPage").then((m) => ({ default: m.PostEditPage })).catch(() => ({ default: () => <LoadFailed name="글쓰기" /> })),
+);
+
 function LoadFailed({ name }: { name: string }) {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   return (
@@ -89,6 +96,10 @@ function Running() {
           <Route path="/verify" element={<Suspense fallback={null}><VerifyPage /></Suspense>} />
           <Route path="/me" element={<Suspense fallback={null}><MePage /></Suspense>} />
           <Route path="/me/password" element={<Suspense fallback={null}><MePasswordPage /></Suspense>} />
+          <Route path="/board/:slug" element={<BoardListPage />} />
+          <Route path="/board/:slug/write" element={<Suspense fallback={null}><PostEditPage /></Suspense>} />
+          <Route path="/board/:slug/:id" element={<PostView />} />
+          <Route path="/board/:slug/:id/edit" element={<Suspense fallback={null}><PostEditPage /></Suspense>} />
           <Route path="/:slug" element={<PageView />} />
           <Route path="*" element={<NotFound />} />
         </Route>
