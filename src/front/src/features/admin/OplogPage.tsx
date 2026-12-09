@@ -44,6 +44,8 @@ const ACTIONS: Record<string, string> = {
   "board.field_create": "게시판 필드 추가",
   "board.field_update": "게시판 필드 수정",
   "board.field_delete": "게시판 필드 삭제",
+  "comment.delete": "댓글 삭제",
+  "comment.denied": "댓글 조정 거절",
 };
 
 function actor(item: OplogItem) {

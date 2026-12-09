@@ -31,6 +31,7 @@ const fields = {
   skin: z.enum(PAGE_TEMPLATE_KEYS),
   per_page: z.string().min(1, "필수입니다").regex(/^\d+$/, "정수로 입력하세요").refine((v) => Number(v) >= 1 && Number(v) <= 100, "1 이상 100 이하"),
   allow_secret: z.boolean(),
+  allow_comments: z.boolean(),
 };
 // 프리셋은 기본값이 없다 — 설치자 대신 공개 범위를 고르지 않는다. 편집에는 프리셋이 없다(만들 때의 출발점일 뿐이다)
 const preset = z.enum(["public", "members", "private"], { error: "필수입니다" });
@@ -67,14 +68,14 @@ function BoardEdit({ id }: { id?: string }) {
   const form = useForm<Values>({
     // 두 스키마는 preset 이 필수냐만 다르다 — 폼 형은 선택(편집) 쪽이다
     resolver: zodResolver(id === undefined ? newSchema : editSchema) as Resolver<Values>,
-    defaultValues: { name: "", slug: "", skin: "default", per_page: "20", allow_secret: false },
+    defaultValues: { name: "", slug: "", skin: "default", per_page: "20", allow_secret: false, allow_comments: true },
   });
   const data = detail.data;
   useEffect(() => {
-    if (data) form.reset({ name: data.name ?? "", slug: data.slug ?? "", skin: templateOf(data.skin), per_page: String(data.per_page ?? ""), allow_secret: data.allow_secret ?? false });
+    if (data) form.reset({ name: data.name ?? "", slug: data.slug ?? "", skin: templateOf(data.skin), per_page: String(data.per_page ?? ""), allow_secret: data.allow_secret ?? false, allow_comments: data.allow_comments ?? true });
   }, [data]);
 
-  const input = (v: Values): components["schemas"]["BoardInput"] => ({ name: v.name, slug: v.slug, skin: v.skin, per_page: Number(v.per_page), allow_secret: v.allow_secret });
+  const input = (v: Values): components["schemas"]["BoardInput"] => ({ name: v.name, slug: v.slug, skin: v.skin, per_page: Number(v.per_page), allow_secret: v.allow_secret, allow_comments: v.allow_comments });
   const save = useSave<Values, components["schemas"]["BoardCreated"]>({
     send: async (v) => {
       if (id === undefined) return api.POST("/api/admin/boards", { body: { ...input(v), preset: v.preset } });
@@ -126,6 +127,8 @@ function BoardEdit({ id }: { id?: string }) {
           <dd>{data.per_page}</dd>
           <dt>비밀글 허용</dt>
           <dd>{data.allow_secret ? "예" : "아니요"}</dd>
+          <dt>댓글 받기</dt>
+          <dd>{data.allow_comments ? "예" : "아니요"}</dd>
           <dt>글</dt>
           <dd>{data.post_count ?? 0}개</dd>
         </dl>
@@ -172,6 +175,11 @@ function BoardEdit({ id }: { id?: string }) {
         <div className="flex items-center gap-2">
           <input id="allow_secret" type="checkbox" {...form.register("allow_secret")} />
           <Label htmlFor="allow_secret">비밀글 허용</Label>
+        </div>
+        {/* 끄면 작성만 막는다 — 있는 댓글은 그대로 보인다(S-14) */}
+        <div className="flex items-center gap-2">
+          <input id="allow_comments" type="checkbox" {...form.register("allow_comments")} />
+          <Label htmlFor="allow_comments">댓글 받기</Label>
         </div>
         {id === undefined && (
           <fieldset className="space-y-2" {...(error("preset") ? { "aria-describedby": "preset-error" } : {})}>
