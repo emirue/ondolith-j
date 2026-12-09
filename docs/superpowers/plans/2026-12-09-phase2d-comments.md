@@ -54,7 +54,7 @@
 - TDD 로 한다. Red 를 눈으로 본 뒤 구현한다. 단언 완화·skip 은 금지다. 바뀌는 기존 시험은 해석 1 의 표에 있는 것뿐이고, 새 정확한 값으로 고친다.
 - **시험 범위(사용자 지시)**
   - Task 는 자기 Step 이 적은 클래스·파일만 돌린다. 단, 처리기를 더하거나 바꾸는 Task 는 **전역 집합 시험**도 함께 돈다. `BoardReadMatrixTest`(대조), `OpenApiFileTest`, 관리 POST 를 더하면 `ReauthTargetsTest`, WARN 이 바뀌면 `LauncherTest` 다.
-  - 백엔드 전체는 묶음 A 끝(Task 5 Step 6)에서 한 번 돈다. 프런트 전체·E2E 전체는 Task 8 에서만 돈다.
+  - 백엔드 전체는 묶음 A2 끝(Task 5 Step 6)에서 한 번 돈다. 프런트 전체·E2E 전체는 Task 8 에서만 돈다.
   - 변이는 각 Task 의 「변이」 줄에만 건다. 대상은 보안 논리다.
     - 모든 읽기 경로가 같은 술어(댓글 목록·`comment_count`·A-308 목록)
     - 주소 묶음, 쓰기 판정 순서, 본인·조정자 권한의 구분
@@ -187,7 +187,10 @@
      - 트리거: `BEFORE DELETE ON comments FOR EACH ROW`. 본문이 `'경쟁'` 인 행이면 그 행의 답글을 INSERT 한다. 그러면 바깥 DELETE 의 NO ACTION 검사가 23503 이다(추정 — 시험이 확인한다).
      - 「먼저 EXISTS 로 보고 지우기(23503 처리 없음)」 변이는 이 시험에서 500 으로 Red 다.
      - P2A-14 처럼 `finally` 에서 트리거·함수를 지운다.
-     - 트리거가 23503 을 내지 않으면 멈추고 보고한다(스펙 문장을 고쳐야 한다).
+     - **대체 길**: 트리거가 23503 이 아니라 SQLSTATE `27000`(「tuple to be deleted was already modified by an operation triggered by the current command」) 등을 내면 시험 방법이 안 되는 것이다. 스펙을 뒤집는 일이 아니므로 멈추지 않는다.
+       - 증거는 「미리 넣은 답글이 있으면 툼스톤」 시험(P2D_2 첫 시험)으로 둔다.
+       - 경쟁 주입이 안 됐다는 사실과 SQLSTATE 를 결과 절에 적는다.
+       - Task 8 에서 스펙 P2D-2 문장(「처리 함수 직접 호출」)을 고친다.
 10. **Ruling 후보 — 자식 없는 툼스톤이 남는다**
     - 본인 삭제로 툼스톤의 마지막 답글을 지워도 툼스톤은 남는다. S-33 은 A-308 의 같은 요청만 다룬다.
     - 목록에 「삭제된 댓글입니다」 한 줄이 답글 없이 보인다. 코드를 더하지 않는 가장 작은 쪽이다.
@@ -257,7 +260,8 @@
       - 모드: `NOWAIT` 충돌 표로 정한다. `FOR NO KEY UPDATE` 는 지나고 `FOR UPDATE` 만 막히면 `FOR KEY SHARE` 다.
       - 표 수준: `pg_locks` 의 `RowShareLock` 으로 FK 검사가 잠그는 SELECT 를 했음을 본다.
     - 기다림은 잠들지 않고 `pg_locks` 의 `NOT granted` 를 돌아 본다. 원시 연결에 `lock_timeout` 을 걸어 버그가 시험을 멈추지 않게 한다.
-    - 결과가 스펙 5.4 의 추정과 다르면 결과를 적는다. HTTP 결과가 500 이면(스펙은 422·201 을 요구) 멈추고 보고한다.
+    - **원시 연결에서 실패한 문장은 그 트랜잭션 전체를 중단시킨다**(다음 문장은 `25P02`). 그래서 실패를 기대하는 탐침(`NOWAIT` 등)은 그 연결의 마지막 문장이거나, 따로 연 셋째 연결에서 보낸다. 잇는 일이 있는 연결에서는 `SAVEPOINT`·`ROLLBACK TO SAVEPOINT` 로 감싼다.
+    - DB 의 사실이 스펙 5.4 의 경쟁 모델과 어긋나면(예: FK 검사가 `FOR KEY SHARE` 가 아니어서 기다림이 생기지 않는다) 멈추고 보고한다. HTTP 결과가 500 이면 스펙은 422·201 을 요구하므로, Task 3·4 의 버그로 보고 고친다.
 25. **질의 수**(P2D-8, 2-C 가 넘긴 단언 셋 그대로)
     - 목록 한 쪽의 증분
       - `%bd AS MATERIALIZED%` 3
@@ -317,7 +321,7 @@
 
 ---
 
-## 백엔드 — 묶음 A
+## 백엔드 — 묶음 A1(Task 1~3)·A2(Task 4~5)
 
 ### Task 1: M-1 정정·V16·A-305 `allow_comments`·정의 API `allow_comments`·`can.comment` (스펙 5.2, 5.3 정의·A-305, P2D-2 DB 부분·P2D-5 정의 부분, 해석 2·16·17·18)
 
@@ -501,7 +505,7 @@
   - Review Focus 3 「확인_뒤_글이_지워지면_작성은_404」 — 시험 트리거 `BEFORE INSERT ON comments` 가 본문이 `'글 지움'` 인 행일 때만 `NEW.post_id` 의 글을 지운다. 그러면 `comments_post_fk` 위반이 나고(추정 — 시험이 본다), 응답은 404 「글을 찾을 수 없습니다」다. `finally` 에서 트리거·함수를 지운다.
   - `OpenApiFileTest`: 경로 `/api/comments/{id}`·`/api/comments/{id}/delete`, `CommentInput` 칸 `body`·`parent_id`
 - [ ] **Step 2: Red** — `-Dtest='CommentsApiTest,BoardReadMatrixTest'`. Expected: 경로 없음·대조 불일치.
-- [ ] **Step 3: 구현 → Green** — 같은 명령 + `OpenApiFileTest`, `gen:api`·`typecheck`. Expected: 실패 0. 트리거 시험이 23503 을 못 만들면 멈추고 보고한다(해석 9).
+- [ ] **Step 3: 구현 → Green** — 같은 명령 + `OpenApiFileTest`, `gen:api`·`typecheck`. Expected: 실패 0. 트리거 시험이 23503 을 못 만들면(예: `27000`) 해석 9 의 대체 길로 간다 — 멈추지 않는다.
 - [ ] **Step 4: 변이**(하나씩)
   - `WRITABLE` 에서 `canOn(COMMENT_WRITE)` 빼기 → 판정 순서 시험 Red
   - `WRITABLE` 의 `postVisible` 빼기 → 숨긴 글 칸 Red
@@ -612,7 +616,7 @@
 ### Task 5: 경쟁·교착을 사실로 — FK 잠금 모드, A-308 과 답글, 글 CASCADE 와 40P01 (스펙 5.4 경쟁·교착, 13절, P2D-13 경쟁, R2-27, 해석 24) + 백엔드 전체
 
 **Files:**
-- Create: `src/back/src/test/java/dev/ondolithj/board/CommentLockTest.java`(제품 코드는 바꾸지 않는다 — 결과가 다르면 멈추고 보고)
+- Create: `src/back/src/test/java/dev/ondolithj/board/CommentLockTest.java`(제품 코드는 바꾸지 않는다. DB 사실이 스펙의 경쟁 모델과 어긋나면 멈추고 보고, HTTP 500 은 Task 3·4 를 고친다 — 해석 24)
 
 **Interfaces:**
 - Consumes: `CommentsModController.LOCK`·`DELETE_LEAVES`·`TOMBSTONE`(Task 4), `AuthFixture.db()`, `TestHttp`
@@ -626,7 +630,7 @@
      - 연결 A 가 X 의 답글을 INSERT 하고 커밋하지 않는다.
      - `pg_locks` 에서 A 의 pid 가 `comments` 에 `RowShareLock` 을 가졌다.
      - 연결 B 의 `SELECT 1 FROM comments WHERE id = X FOR NO KEY UPDATE NOWAIT` 는 지난다.
-     - 같은 꼴의 `FOR UPDATE NOWAIT` 는 SQLState `55P03` 이다.
+     - 같은 꼴의 `FOR UPDATE NOWAIT` 는 SQLState `55P03` 이다. 이 탐침은 B 의 마지막 문장이라 B 가 중단돼도 괜찮다(해석 24) — 이 꼴을 시험 4 에 옮기지 않는다.
   2. 「A308_이_잠근_부모에_보낸_답글은_커밋까지_기다리고_부모가_지워지면_422_툼스톤이면_201」(P2D-13)
      - (가) 자식 없는 X
        - 원시 연결이 `LOCK`([X])을 잡는다.
@@ -643,7 +647,7 @@
      - 한 글에 X(먼저 만든, id `…f`)와 Y(나중에 만든 X 의 답글, id `…1`)를 **id 를 지정해** 넣는다. id 순과 만든 순이 반대다.
      - 원시 A 가 `LOCK`([Y])을 잡는다. A-308 1단계(id 순)가 Y 를 먼저 잡은 중간이다.
      - 원시 B 가 스레드에서 `DELETE FROM posts WHERE id = ?` 한다 → `waitBlocked()`.
-     - A 의 `SELECT 1 FROM comments WHERE id = X FOR UPDATE NOWAIT` 가 `55P03` 이어야 한다(B 가 X 를 먼저 잡았다).
+     - **셋째 연결 C** 의 `SELECT 1 FROM comments WHERE id = X FOR UPDATE NOWAIT` 가 `55P03` 이어야 한다(B 가 X 를 먼저 잡았다). A 에서 보내면 안 된다 — 실패한 탐침이 A 의 트랜잭션을 중단시켜, 다음 `LOCK` 이 `40P01` 이 아니라 `25P02` 가 된다.
      - 그 뒤 A 가 `LOCK`([X])을 건다. A·B 가운데 정확히 하나가 SQLState `40P01` 이다.
      - NOWAIT 가 지나면(CASCADE 가 Y 를 먼저 잡는다) 교착을 억지로 만들지 않는다. 관찰한 사실(교착 없음·차례)을 단언하는 시험으로 바꾸고 결과 절에 적는다.
 - [ ] **Step 2: 실행** — `-Dtest='CommentLockTest'`. Expected: 넷 통과.
@@ -656,8 +660,8 @@
   - 기다림이 생긴 자리
   - 40P01 이 어느 쪽에 났는가, 또는 교착이 없었는가
 - [ ] **Step 4: 커밋** `댓글 5: 경쟁·교착 사실 시험 — 답글 FK 는 FOR KEY SHARE, A-308 잠금 중 답글은 커밋을 기다려 422·201, 글 CASCADE 와 엇갈린 잠금은 40P01`
-- [ ] **Step 5: (묶음 A 끝) 셸 시험** — `for t in tests/*.test.sh; do bash "$t" || exit 1; done`
-- [ ] **Step 6: (묶음 A 끝) 백엔드 전체** — `cd src/back && nice -n 19 mise x -- ./mvnw -q -B test`
+- [ ] **Step 5: (묶음 A2 끝) 셸 시험** — `for t in tests/*.test.sh; do bash "$t" || exit 1; done`
+- [ ] **Step 6: (묶음 A2 끝) 백엔드 전체** — `cd src/back && nice -n 19 mise x -- ./mvnw -q -B test`
   - Expected: 실패 0. 숫자를 적는다(2-C 기록 950 + 새 시험).
   - 해석 1 표 밖의 실패는 고치기 전에 멈추고 보고한다.
 
@@ -787,10 +791,11 @@
   - `docs/decisions.md`
   - `docs/appendix-a.md` — FR-505 비고(2-D 구현)
   - `docs/appendix-b.md` — P-208·P-209·P-210·A-308 비고
-  - 스펙 세 군데
+  - 스펙(셋, 해석 9 의 대체 길이면 넷)
     - 5.6 P2D-1~14 끝에 「결과(2-D): <시험 이름>」 한 줄씩
     - 5.3 표의 `@BoardScope` 값(해석 3)
     - 13절 FK 잠금 모드와 10절 R2-27 에 Task 5 결과를 「결과(2-D)」로
+    - 해석 9 의 대체 길로 갔으면 P2D-2 의 「처리 함수 직접 호출」 문장
 
 **Interfaces:**
 - Consumes: `installSite`·`loginAdmin`·`login`·`watch`(`stack.ts`), `adminPost`(`mailbox.ts`), `stack.sql`
@@ -908,15 +913,16 @@
 
 | 묶음 | Task | 산출물 | 묶음 끝의 확인 |
 |---|---|---|---|
-| A 백엔드 | 1·2·3·4·5 | V16·M-1·A-305 칸·정의 API, 댓글 목록·`comment_count`, 작성·본인 수정·삭제, A-308, 경쟁 사실 | 셸 + 백엔드 전체(Task 5 Step 5·6) |
+| A1 백엔드 공개 | 1·2·3 | V16·M-1·A-305 칸·정의 API, 댓글 목록·`comment_count`, 작성·본인 수정·삭제 | Task 별 클래스 + 전역 집합 시험 |
+| A2 백엔드 조정·경쟁 | 4·5 | A-308, 경쟁·교착 사실 | 셸 + 백엔드 전체(Task 5 Step 5·6) |
 | B 프런트·마감 | 6·7·8 | 공개 댓글 화면, A-308 화면·메뉴·이름표·A-305 칸, E2E·문서·PR | 전체(`mise run test`·`mise run e2e`·빌드) |
 
-- Task 1 은 작다(한 줄 정정·마이그레이션·칸 셋). 그래서 A 의 다섯은 실제로 넷 남짓이다. 묶음 A 를 둘로 나눠야 하면 Task 3 뒤가 경계다. 백엔드 전체는 여전히 Task 5 끝 한 번이다.
+- 백엔드/프런트 경계는 그대로이고, 백엔드를 실행 크기(3~4 Task)에 맞춰 둘로 나눴다. 가장 위험한 Task 4·5 가 한 묶음이다. 백엔드 전체는 A2 끝 한 번이다.
 - 차례는 바꾸지 않는다.
   - Task 2·3 은 Task 1 의 V16, Task 3 은 Task 2 의 `readable`, Task 4 는 Task 3 의 `bodyError`·`CommentBody`, Task 5 는 Task 3·4 의 처리기와 `LOCK`·`DELETE_LEAVES`·`TOMBSTONE` 을 쓴다.
   - Task 6 은 Task 1~3 의 `schema.d.ts`, Task 7 은 Task 1·4 의 것에 기댄다.
   - Task 8 의 jar 는 Task 1~5 를 담아야 한다.
-- 묶음 A 의 시험 실행은 Task 마다 자기 클래스와 전역 집합 시험뿐이다(Global Constraints).
+- 묶음 A1·A2 의 시험 실행은 Task 마다 자기 클래스와 전역 집합 시험뿐이다(Global Constraints).
 
 ## 자체 검토
 
