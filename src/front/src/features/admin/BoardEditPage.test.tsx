@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -163,6 +163,19 @@ describe("게시판 만들기·편집(A-305)", () => {
     expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
     expect(screen.queryByRole("button", { name: "삭제" })).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("편집_화면은_board_manage_면_필드_관리_링크가_있고_새_게시판과_board_view_만이면_없다", async () => {
+    renderEdit();
+    expect(await screen.findByRole("link", { name: "필드 관리" })).toHaveAttribute("href", `/admin/boards/${ID}/fields`);
+    cleanup();
+    renderEdit({ route: "/admin/boards/new" });
+    expect(await screen.findByRole("heading", { name: "새 게시판" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "필드 관리" })).toBeNull();
+    cleanup();
+    renderEdit({ can: VIEWER });
+    expect(await screen.findByText("/board/free")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "필드 관리" })).toBeNull();
   });
 
   it("불러오기_실패는_게시판을_불러오지_못했습니다", async () => {

@@ -35,6 +35,8 @@ public class OperationLog {
 		THEME_ACTIVATE("theme.activate", "theme"), THEME_UPLOAD("theme.upload", "theme"), THEME_DELETE("theme.delete", "theme"),
 		BOARD_CREATE("board.create", "board"), BOARD_UPDATE("board.update", "board"), BOARD_DELETE("board.delete", "board"),
 		BOARD_DENIED("board.denied", "board"),
+		BOARD_FIELD_CREATE("board.field_create", "board_field"), BOARD_FIELD_UPDATE("board.field_update", "board_field"),
+		BOARD_FIELD_DELETE("board.field_delete", "board_field"),
 		MAIL_FAILED("mail.failed", "user");
 
 		private final String key;

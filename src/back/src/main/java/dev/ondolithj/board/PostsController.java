@@ -7,6 +7,7 @@ import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.PublicApi;
 import dev.ondolithj.auth.SignedIn;
 import dev.ondolithj.shared.ClientIp;
+import dev.ondolithj.shared.CustomFields;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.RichText;
@@ -38,11 +39,17 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * 공개 글 목록·보기·작성·수정·삭제(Phase 2 스펙 3.3·3.4). 글을 찾는 질의는 모두 ACTOR + READABLE(슬러그의 읽을 수 있는 게시판 bd)로 시작하고
  * 글을 bd 와 잇는다 — 게시판 읽기·주소 묶음·공개 모드(postVisible)·소유가 같은 WHERE 다. 읽은 뒤 Java 에서 거르지 않는다(건수로 존재가 샌다).
  * 없음·못 읽음·다른 게시판의 슬러그는 같은 404 이고, 403 은 작성의 관문뿐이다. 자기 글의 쓰기는 작업 로그를 남기지 않는다(스펙 1.8) — 문장 하나씩이다.
+ * ponytail: 정의를 읽은 뒤 쓰기 전에 정의가 바뀌는 경쟁과 같은 글을 두 탭에서 고치는 경쟁은 받아들인다 — 제목·본문과 같은 「나중에 쓴 쪽」이다(2-B M-6, 2-C
+ * 계획 해석 9). 잦으면 정의를 쓰기 문장의 부질의로 합친다.
  */
 @RestController
 class PostsController {
@@ -60,9 +67,20 @@ class PostsController {
 
 	private static final String COUNT = HEAD + " SELECT count(*)" + VISIBLE;
 
+	/**
+	 * 글 p 의 커스텀 필드 값 가운데 지금 정의된 키만(스펙 4.3·S-26) — and 는 필드 f 의 조건을 더한다. 값은 글과 같은 행의 부질의라 목록·건수·단건의
+	 * 술어를 그대로 따른다(1.6, 해석 8). 키는 칸 값으로만 쓴다(바인드·SQL 글자에 넣지 않는다). jsonb ? 는 JDBC 자리표시자와 겹쳐 쓰지 않고,
+	 * jsonb_object_agg 는 0행이면 NULL 이라 COALESCE 가 있어야 한다.
+	 */
+	private static String shown(String and) {
+		return "COALESCE((SELECT jsonb_object_agg(f.key, p.custom_fields -> f.key) FROM board_fields f WHERE f.board_id = p.board_id"
+				+ and + " AND p.custom_fields -> f.key IS NOT NULL), '{}')";
+	}
+
 	// 글쓴이 이름은 표시 이름이 비었거나 글쓴이가 지워졌으면 NULL 이다. 이메일은 읽지 않는다(BQ25)
 	private static final String VIEW = HEAD + " SELECT p.id, p.title, p.body_html, NULLIF(u.display_name, '') AS author_name, "
-			+ "p.created_at, p.updated_at, p.view_count, p.is_pinned, p.is_secret, COALESCE(p.author_id = a.uid, false) AS can_edit "
+			+ "p.created_at, p.updated_at, p.view_count, p.is_pinned, p.is_secret, COALESCE(p.author_id = a.uid, false) AS can_edit, "
+			+ shown("") + " AS custom_fields "
 			+ "FROM posts p JOIN bd ON bd.id = p.board_id CROSS JOIN actor a LEFT JOIN users u ON u.id = p.author_id "
 			+ "WHERE p.id = ? AND " + BoardAccess.postVisible("p");
 
@@ -80,10 +98,13 @@ class PostsController {
 	private static final String MINE = "p.board_id = bd.id AND p.id = ? AND p.author_id = a.uid AND " + BoardAccess.postVisible("p");
 
 	// 비밀로 둘 수 있는가: 게시판이 받거나 이미 비밀인 글(해석 11 — 비밀글 허용을 끈 뒤 손대지 않은 저장이 422 이거나 비밀이 풀리지 않게)
-	private static final String FIND_MINE = HEAD + " SELECT bd.allow_secret OR p.is_secret FROM posts p, bd, actor a WHERE " + MINE;
+	// 병합할 기존 값과 정의를 읽을 게시판 id 도 함께 돌려준다(2-C 계획 해석 9)
+	private static final String FIND_MINE = HEAD + " SELECT bd.allow_secret OR p.is_secret AS secret_ok, bd.id AS board_id, "
+			+ "p.custom_fields::text AS custom_fields FROM posts p, bd, actor a WHERE " + MINE;
 
 	private static final String UPDATE = HEAD
-			+ " UPDATE posts p SET title = ?, body = ?, body_html = ?, is_secret = COALESCE(CAST(? AS boolean), p.is_secret), updated_at = now() FROM bd, actor a WHERE " + MINE;
+			+ " UPDATE posts p SET title = ?, body = ?, body_html = ?, is_secret = COALESCE(CAST(? AS boolean), p.is_secret), "
+			+ "custom_fields = CAST(? AS jsonb), updated_at = now() FROM bd, actor a WHERE " + MINE;
 
 	private static final String DELETE = HEAD + " DELETE FROM posts p USING bd, actor a WHERE " + MINE;
 
@@ -100,7 +121,8 @@ class PostsController {
 		Sort(String key) {
 			this.key = key;
 			this.sql = HEAD + " SELECT p.id, p.title, NULLIF(u.display_name, '') AS author_name, p.created_at, p.view_count, "
-					+ "p.is_pinned, p.is_secret FROM (SELECT p.id" + VISIBLE + " ORDER BY " + orderBy() + " LIMIT ? OFFSET ?) k "
+					+ "p.is_pinned, p.is_secret, " + shown(" AND f.show_in_list") + " AS fields FROM (SELECT p.id" + VISIBLE
+					+ " ORDER BY " + orderBy() + " LIMIT ? OFFSET ?) k "
 					+ "JOIN posts p ON p.id = k.id LEFT JOIN users u ON u.id = p.author_id ORDER BY " + orderBy();
 		}
 
@@ -129,8 +151,9 @@ class PostsController {
 		return raw.length() > 18 ? lastPage : Math.clamp(Long.parseLong(raw), 1, lastPage);
 	}
 
+	/** fields 는 목록 표시 필드의 지금 값(키 → JSON 값). */
 	record PostItem(UUID id, String title, @Schema(nullable = true) String authorName, Instant createdAt, int viewCount,
-			boolean pinned, boolean secret) {
+			boolean pinned, boolean secret, Map<String, Object> fields) {
 	}
 
 	record PostList(List<PostItem> items, long total, long page, long lastPage) {
@@ -141,11 +164,16 @@ class PostsController {
 	}
 
 	record PostDetail(UUID id, String title, String bodyHtml, @Schema(nullable = true) String authorName, Instant createdAt,
-			Instant updatedAt, int viewCount, boolean pinned, boolean secret, PostCan can) {
+			Instant updatedAt, int viewCount, boolean pinned, boolean secret, Map<String, Object> customFields,
+			PostCan can) {
 	}
 
-	/** 작성·수정 본문 — 받을 칸만(스펙 1.7). board_id·author_id·status·is_pinned·view_count 는 보내도 읽지 않는다. secret 의 null 은 작성에서 거짓, 수정에서는 기존 값 그대로다(2-B 최종 검토 — 빠뜨린 요청이 비밀글을 말없이 공개하지 않게). */
-	record PostInput(String title, String bodyHtml, Boolean secret) {
+	/**
+	 * 작성·수정 본문 — 받을 칸만(스펙 1.7). board_id·author_id·status·is_pinned·view_count 는 보내도 읽지 않는다. secret 의 null 은 작성에서 거짓, 수정에서는 기존 값 그대로다(2-B 최종 검토 — 빠뜨린 요청이 비밀글을 말없이 공개하지 않게).
+	 * customFields 도 같다: 빠지거나 null 이면 빈 입력이다 — 작성은 {}, 수정은 그대로(2-C 계획 해석 3). 보낸 키만 덮고 보내지 않은 키는 남는다(BQ18).
+	 */
+	record PostInput(String title, String bodyHtml, Boolean secret,
+			@Schema(implementation = Map.class) JsonNode customFields) {
 	}
 
 	record PostCreated(UUID id) {
@@ -154,25 +182,56 @@ class PostsController {
 	private record Writable(UUID id, boolean allowSecret) {
 	}
 
-	/** 칸 검사를 거친 저장값. body 는 정화한 HTML 의 jsoup 평문이다(BQ6). */
-	private record Saved(String title, String body, String html, boolean secret) {
+	/** 수정이 찾은 자기 글: 비밀로 둘 수 있는가, 게시판 id, 기존 값(jsonb 글자). */
+	private record Mine(boolean secretOk, UUID boardId, String customFields) {
+	}
+
+	/** 칸 검사를 거친 저장값. body 는 정화한 HTML 의 jsoup 평문이다(BQ6). customFields 는 병합 결과 JSON 이다. */
+	private record Saved(String title, String body, String html, boolean secret, String customFields) {
 	}
 
 	private final JdbcClient jdbc;
 
 	private final Views views;
 
-	PostsController(JdbcClient jdbc, Views views) {
+	// 앱의 매퍼 — 값 칸(jsonb 글자)을 Map 으로 읽는다
+	private final JsonMapper json;
+
+	PostsController(JdbcClient jdbc, Views views, JsonMapper json) {
 		this.jdbc = jdbc;
 		this.views = views;
+		this.json = json;
+	}
+
+	@SuppressWarnings("unchecked")
+	private Map<String, Object> map(ResultSet rs, String column) throws SQLException {
+		return json.readValue(rs.getString(column), Map.class);
+	}
+
+	/** 게시판의 필드 정의(해석 9). 작성은 WRITABLE 뒤, 수정은 FIND_MINE 뒤에 부른다 — 쓰기 질의 수는 NFR-105 대상이 아니다. */
+	private List<CustomFields.Def> defs(UUID boardId) {
+		return jdbc.sql("SELECT key, field_type, is_required, options::text FROM board_fields WHERE board_id = ?").param(boardId)
+			.query((rs, n) -> new CustomFields.Def(rs.getString("key"), rs.getString("field_type"), rs.getBoolean("is_required"),
+					List.of(json.readValue(rs.getString("options"), String[].class))))
+			.list();
+	}
+
+	/** 총량 CHECK(posts_custom_fields_shape)는 PG 가 잰 jsonb 텍스트 바이트다 — 그 위반만 422 로 바꾼다(해석 5). */
+	private static void tooBig(DataIntegrityViolationException e) {
+		if (CustomFields.violates(e, "posts_custom_fields_shape")) {
+			throw new FieldErrors(Map.of("custom_fields", "16,384바이트 이하"));
+		}
 	}
 
 	private static Instant instant(ResultSet rs, String column) throws SQLException {
 		return rs.getObject(column, OffsetDateTime.class).toInstant();
 	}
 
-	/** 칸 검사를 한 번에 모은다(해석 14). secretOk 가 거짓이면 secret 참은 422 다 — 작성은 allow_secret, 수정은 그것 ∨ 이미 비밀. */
-	private static Saved checked(PostInput in, boolean secretOk) {
+	/**
+	 * 칸 검사를 한 번에 모은다(해석 14). secretOk 가 거짓이면 secret 참은 422 다 — 작성은 allow_secret, 수정은 그것 ∨ 이미 비밀. custom_fields 는
+	 * CustomFields.merge 하나로만 쓴다(BQ18) — 그 오류도 같은 422 맵에 모은다.
+	 */
+	private static Saved checked(PostInput in, boolean secretOk, List<CustomFields.Def> defs, ObjectNode existing) {
 		Map<String, String> errors = new HashMap<>();
 		SiteName.error(in.title(), 200).ifPresent(m -> errors.put("title", m));
 		String html = null;
@@ -191,10 +250,17 @@ class PostsController {
 		if (secret && !secretOk) {
 			errors.put("secret", "비밀글을 받지 않는 게시판입니다");
 		}
+		String customFields = null;
+		try {
+			customFields = CustomFields.merge(defs, in.customFields(), existing).toString();
+		}
+		catch (FieldErrors e) {
+			errors.putAll(e.errors());
+		}
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
 		}
-		return new Saved(SiteName.strip(in.title()), body, html, secret);
+		return new Saved(SiteName.strip(in.title()), body, html, secret, customFields);
 	}
 
 	@PublicApi
@@ -216,7 +282,8 @@ class PostsController {
 		List<PostItem> items = jdbc.sql(Sort.of(sort).sql)
 			.params(BoardAccess.binds(actor, slug, perPage, (current - 1) * perPage))
 			.query((rs, n) -> new PostItem(rs.getObject("id", UUID.class), rs.getString("title"), rs.getString("author_name"),
-					instant(rs, "created_at"), rs.getInt("view_count"), rs.getBoolean("is_pinned"), rs.getBoolean("is_secret")))
+					instant(rs, "created_at"), rs.getInt("view_count"), rs.getBoolean("is_pinned"), rs.getBoolean("is_secret"),
+					map(rs, "fields")))
 			.list();
 		return new PostList(items, total, current, lastPage);
 	}
@@ -235,7 +302,7 @@ class PostsController {
 			.query((rs, n) -> new PostDetail(rs.getObject("id", UUID.class), rs.getString("title"),
 					RichText.clean(rs.getString("body_html")), rs.getString("author_name"), instant(rs, "created_at"),
 					instant(rs, "updated_at"), rs.getInt("view_count"), rs.getBoolean("is_pinned"), rs.getBoolean("is_secret"),
-					new PostCan(rs.getBoolean("can_edit"))))
+					map(rs, "custom_fields"), new PostCan(rs.getBoolean("can_edit"))))
 			.optional()
 			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
 		// 읽을 수 있는 글을 돌려줄 때만 센다 — 404 는 세지도 제한기 키를 쓰지도 않는다(BQ21)
@@ -251,7 +318,7 @@ class PostsController {
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "이메일 인증 전 계정(인증 필수 켬)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "없는 게시판·읽거나 쓸 수 없는 게시판·형식이 틀린 슬러그(모두 같은 몸, 관문·입력 검사보다 앞)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.title·errors.body_html·errors.secret", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.title·errors.body_html·errors.secret·errors.custom_fields(객체가 아님·키 꼴이 아님·16,384바이트 초과)·errors['custom_fields.<키>'](모르는 키·값 형식·필수)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<PostCreated> create(@PathVariable String slug, @RequestBody PostInput in,
 			@AuthenticationPrincipal Actor actor) {
 		// 판정 순서(스펙 1.10): 존재 404 → 관문 403 → 입력 422
@@ -265,13 +332,17 @@ class PostsController {
 		if (Unverified.blocks(jdbc, actor.id())) {
 			throw new Refused(HttpStatus.FORBIDDEN, Unverified.MESSAGE);
 		}
-		Saved s = checked(in, board.allowSecret());
+		Saved s = checked(in, board.allowSecret(), defs(board.id()), JsonNodeFactory.instance.objectNode());
 		try {
-			UUID id = jdbc.sql("INSERT INTO posts (board_id, author_id, title, body, body_html, is_secret) VALUES (?, ?, ?, ?, ?, ?) "
-					+ "RETURNING id").params(board.id(), actor.id(), s.title(), s.body(), s.html(), s.secret()).query(UUID.class).single();
+			UUID id = jdbc.sql("INSERT INTO posts (board_id, author_id, title, body, body_html, is_secret, custom_fields) "
+					+ "VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb)) RETURNING id")
+				.params(board.id(), actor.id(), s.title(), s.body(), s.html(), s.secret(), s.customFields())
+				.query(UUID.class)
+				.single();
 			return ResponseEntity.status(HttpStatus.CREATED).body(new PostCreated(id));
 		}
 		catch (DataIntegrityViolationException e) {
+			tooBig(e);
 			// 존재 확인 뒤 게시판이 지워졌다(FK 위반, 해석 13) — 없는 게시판의 404. 다른 무결성 오류는 500 그대로
 			if (e.getMostSpecificCause() instanceof SQLException x && "23503".equals(x.getSQLState())) {
 				throw new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND);
@@ -288,18 +359,30 @@ class PostsController {
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "남의 글·없는 글·숨긴 글·다른 게시판의 슬러그·읽을 수 없는 게시판·UUID 가 아닌 경로(모두 같은 몸, 입력 검사보다 앞)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.title·errors.body_html·errors.secret(비밀글을 받지 않는 게시판에서 비밀이 아닌 글을 비밀로)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.title·errors.body_html·errors.secret(비밀글을 받지 않는 게시판에서 비밀이 아닌 글을 비밀로)·errors.custom_fields·errors['custom_fields.<키>'](보내지 않은 키는 그대로)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> update(@PathVariable String slug, @PathVariable UUID id, @RequestBody PostInput in,
 			@AuthenticationPrincipal Actor actor) {
 		// 존재 404 → 입력 422. 관문은 부르지 않는다(BQ26 — 작성만)
 		if (BoardController.badSlug(slug)) {
 			throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
 		}
-		boolean secretOk = jdbc.sql(FIND_MINE).params(BoardAccess.binds(actor, slug, id)).query(Boolean.class).optional()
+		Mine mine = jdbc.sql(FIND_MINE).params(BoardAccess.binds(actor, slug, id))
+			.query((rs, n) -> new Mine(rs.getBoolean("secret_ok"), rs.getObject("board_id", UUID.class), rs.getString("custom_fields")))
+			.optional()
 			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
-		Saved s = checked(in, secretOk);
+		Saved s = checked(in, mine.secretOk(), defs(mine.boardId()), (ObjectNode) json.readTree(mine.customFields()));
+		int updated;
+		try {
+			updated = jdbc.sql(UPDATE)
+				.params(BoardAccess.binds(actor, slug, s.title(), s.body(), s.html(), in.secret(), s.customFields(), id))
+				.update();
+		}
+		catch (DataIntegrityViolationException e) {
+			tooBig(e);
+			throw e;
+		}
 		// 0행이면 읽은 뒤 그사이 지워지거나 숨겨졌다 — 같은 404
-		if (jdbc.sql(UPDATE).params(BoardAccess.binds(actor, slug, s.title(), s.body(), s.html(), in.secret(), id)).update() == 0) {
+		if (updated == 0) {
 			throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
 		}
 		return ResponseEntity.noContent().build();

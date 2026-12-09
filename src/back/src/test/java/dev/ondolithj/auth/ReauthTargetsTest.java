@@ -51,15 +51,16 @@ class ReauthTargetsTest {
 			"POST /api/admin/pages/media", "POST /api/admin/menus", "POST /api/admin/menus/{id}", "POST /api/admin/menus/{id}/delete",
 			"POST /api/admin/themes/active", "POST /api/admin/themes/{key}/delete",
 			"POST /api/admin/users/{id}/display-name", "POST /api/admin/mail/test", "POST /api/admin/boards",
-			"POST /api/admin/boards/{id}");
+			"POST /api/admin/boards/{id}", "POST /api/admin/boards/{id}/fields", "POST /api/admin/boards/{id}/fields/{fieldId}",
+			"POST /api/admin/boards/{id}/fields/{fieldId}/delete");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
 	 * menu·doomedMenu 는 @BeforeAll 이 만든 메뉴(doomedMenu 는 삭제만 쓴다). board·doomedBoard 는 @BeforeAll 이 만든 게시판(doomedBoard 는
-	 * 삭제만 쓴다).
+	 * 삭제만 쓴다). field·doomedField 는 @BeforeAll 이 board 에 만든 필드(doomedField 는 삭제만 쓴다).
 	 */
 	record Ids(UUID user, UUID role, UUID operator, UUID page, UUID doomed, UUID menu, UUID doomedMenu, UUID board,
-			UUID doomedBoard) {
+			UUID doomedBoard, UUID field, UUID doomedField) {
 	}
 
 	record Call(String path, String body) {
@@ -79,6 +80,8 @@ class ReauthTargetsTest {
 		f.sql("INSERT INTO menus (title, url) VALUES ('rt-menu', '/rt'), ('rt-doomed-menu', '/rt')");
 		f.sql("INSERT INTO themes (key, definition) VALUES ('rt-doomed', '{\"format\": 1}'::jsonb)");
 		f.sql("INSERT INTO boards (slug, name) VALUES ('rt-board', '시험'), ('rt-doomed-board', '시험')");
+		f.sql("INSERT INTO board_fields (board_id, key, label, field_type) SELECT id, k, '시험', 'text' FROM boards, "
+				+ "(VALUES ('rt_f'), ('rt_doomed_f')) v(k) WHERE slug = 'rt-board'");
 		// 시험 발송은 닫힌 포트로 가 곧바로 refused 200 이다(1-E 스펙 13.3)
 		int closed;
 		try (ServerSocket s = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
@@ -172,6 +175,13 @@ class ReauthTargetsTest {
 			case "POST /api/admin/boards/{id}" -> new Call("/api/admin/boards/" + ids.board(),
 					"{\"name\":\"시험\",\"slug\":\"rt-board\",\"skin\":\"default\",\"per_page\":20}");
 			case "POST /api/admin/boards/{id}/delete" -> new Call("/api/admin/boards/" + ids.doomedBoard() + "/delete", "");
+			// 필드 정의 셋은 대상 아님(Phase 2 스펙 1.9). 만들기는 키를 매번 새로, 수정은 같은 값으로, 삭제는 doomedField
+			case "POST /api/admin/boards/{id}/fields" -> new Call("/api/admin/boards/" + ids.board() + "/fields", "{\"key\":\"rt_f"
+					+ SEQ.incrementAndGet() + "\",\"label\":\"시험\",\"type\":\"text\",\"required\":false,\"show_in_list\":false,\"options\":[],\"sort_order\":0}");
+			case "POST /api/admin/boards/{id}/fields/{fieldId}" -> new Call("/api/admin/boards/" + ids.board() + "/fields/" + ids.field(),
+					"{\"key\":\"rt_f\",\"label\":\"시험\",\"type\":\"text\",\"required\":false,\"show_in_list\":false,\"options\":[],\"sort_order\":0}");
+			case "POST /api/admin/boards/{id}/fields/{fieldId}/delete" -> new Call(
+					"/api/admin/boards/" + ids.board() + "/fields/" + ids.doomedField() + "/delete", "");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
@@ -216,12 +226,13 @@ class ReauthTargetsTest {
 						"SELECT (SELECT id FROM roles WHERE key = 'editor'), (SELECT id FROM roles WHERE key = 'operator'), "
 								+ "(SELECT id FROM pages WHERE slug = 'rt-page'), (SELECT id FROM pages WHERE slug = 'rt-doomed'), "
 								+ "(SELECT id FROM menus WHERE title = 'rt-menu'), (SELECT id FROM menus WHERE title = 'rt-doomed-menu'), "
-								+ "(SELECT id FROM boards WHERE slug = 'rt-board'), (SELECT id FROM boards WHERE slug = 'rt-doomed-board')");
+								+ "(SELECT id FROM boards WHERE slug = 'rt-board'), (SELECT id FROM boards WHERE slug = 'rt-doomed-board'), "
+								+ "(SELECT id FROM board_fields WHERE key = 'rt_f'), (SELECT id FROM board_fields WHERE key = 'rt_doomed_f')");
 				ResultSet r = s.executeQuery()) {
 			r.next();
 			return new Ids(user, r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getObject(3, UUID.class),
 					r.getObject(4, UUID.class), r.getObject(5, UUID.class), r.getObject(6, UUID.class), r.getObject(7, UUID.class),
-					r.getObject(8, UUID.class));
+					r.getObject(8, UUID.class), r.getObject(9, UUID.class), r.getObject(10, UUID.class));
 		}
 	}
 

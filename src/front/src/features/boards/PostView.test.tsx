@@ -20,11 +20,11 @@ const post = (over: Record<string, unknown> = {}) => ({
   view_count: 7, pinned: false, secret: false, can: { edit: false }, ...over,
 });
 
-function renderPost(route: string, { p = post() as unknown, del = () => new Response(null, { status: 204 }) as Response } = {}) {
+function renderPost(route: string, { p = post() as unknown, del = () => new Response(null, { status: 204 }) as Response, b = BOARD as unknown } = {}) {
   const f = mockApi((req) => {
     const { pathname } = new URL(req.url);
     if (pathname === "/api/site") return json(200, { name: "사이트", type: "cms" });
-    if (pathname === "/api/boards/free") return json(200, BOARD);
+    if (pathname === "/api/boards/free") return json(200, b);
     if (pathname === `/api/boards/free/posts/${U}`) return p instanceof Response ? p : json(200, p);
     if (pathname === `/api/boards/free/posts/${U}/delete`) return del();
     return json(404, { status: 404, detail: "x" });
@@ -124,10 +124,57 @@ describe("글 보기", () => {
 
 // 공개 묶음을 작게 둔다(1-C2 의 목표). 삭제 확인 대화상자(Radix AlertDialog, 관리자 묶음 크기급)는 작성자에게만 보이는 단추라
 // 정적으로 가져오면 모든 방문자의 첫 로드에 실린다 — 2-B 최종 빌드에서 공개 index 가 +49 kB 였다.
+describe("보기의 커스텀 필드(2-C)", () => {
+  const field = (key: string, type: string, over: Record<string, unknown> = {}) => ({ key, label: key, type, required: false, show_in_list: false, options: [], ...over });
+
+  it("P2C_9_지금_필드의_값을_정의_순서로_dl_에_글자로", async () => {
+    const xss = "<img src=x onerror=alert(1)>";
+    const fields = [field("site", "url", { label: "누리집" }), field("color", "select", { label: "색" }), field("note", "text", { label: "<i>메모</i>" }),
+      field("empty", "text", { label: "빈칸" }), field("multi", "multiselect", { label: "여럿" }), field("bad", "url", { label: "나쁜 주소" })];
+    renderPost(`/board/free/${U}`, {
+      b: { ...BOARD, fields },
+      p: post({ custom_fields: { color: "파랑", multi: ["가", "나"], note: xss, site: "https://x.test/", empty: "", bad: "javascript:alert(1)" } }),
+    });
+    await screen.findByRole("heading", { level: 1, name: "첫 글" });
+    const dl = document.querySelector("main dl")!;
+    expect([...dl.querySelectorAll("dt")].map((d) => [d.textContent, d.nextElementSibling?.textContent])).toEqual([
+      ["누리집", "https://x.test/"], ["색", "파랑"], ["<i>메모</i>", xss], ["여럿", "가, 나"], ["나쁜 주소", "javascript:alert(1)"],
+    ]);
+    expect(within(dl as HTMLElement).getByRole("link", { name: "https://x.test/" })).toHaveAttribute("href", "https://x.test/");
+    expect(dl.querySelectorAll("a")).toHaveLength(1);
+    expect(dl.querySelector("img, i")).toBeNull();
+    // 메타 줄과 본문 사이
+    expect(dl.nextElementSibling).toHaveClass("rich");
+    // 2-A2 CI 교훈: 긴 라벨·값이 넘치지 않게. 라벨 열은 12rem 까지(공백 없는 긴 라벨이 sm 이상에서 넘치지 않게)
+    expect(dl).toHaveClass("grid", "[overflow-wrap:anywhere]", "sm:grid-cols-[fit-content(12rem)_minmax(0,1fr)]");
+  });
+
+  it("값이_없거나_필드가_없으면_dl_이_없다", async () => {
+    renderPost(`/board/free/${U}`, { b: { ...BOARD, fields: [field("color", "text")] }, p: post({ custom_fields: {} }) });
+    await screen.findByRole("heading", { level: 1, name: "첫 글" });
+    expect(document.querySelector("main dl")).toBeNull();
+    cleanup();
+    renderPost(`/board/free/${U}`);
+    await screen.findByRole("heading", { level: 1, name: "첫 글" });
+    expect(document.querySelector("main dl")).toBeNull();
+  });
+});
+
 describe("공개 묶음 크기", () => {
   it("PostView 는 확인 대화상자를 정적으로 가져오지 않는다(삭제 단추는 lazy)", () => {
     const src = readFileSync("src/features/boards/PostView.tsx", "utf-8");
     expect(src).not.toMatch(/from\s+["']@\/shared\/ui\/confirm["']/);
     expect(src).toMatch(/lazy\(/);
+  });
+
+  it("PostView_BoardListPage_CustomFieldValue_는_동적_폼과_zod_를_가져오지_않는다", () => {
+    // 해석 22: 동적 폼·zod 스키마는 lazy 쓰기 화면만 싣는다
+    for (const f of ["src/features/boards/PostView.tsx", "src/features/boards/BoardListPage.tsx", "src/shared/ui/CustomFieldValue.tsx"]) {
+      const src = readFileSync(f, "utf-8");
+      expect(src, f).not.toMatch(/from\s+["']zod["']/);
+      expect(src, f).not.toMatch(/shared\/lib\/customFields/);
+      expect(src, f).not.toMatch(/CustomFieldsForm/);
+    }
+    expect(readFileSync("src/shared/ui/CustomFieldValue.tsx", "utf-8")).toMatch(/shared\/lib\/linkHref/);
   });
 });

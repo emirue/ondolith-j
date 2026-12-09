@@ -2,6 +2,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { useSite } from "@/features/home/useSite";
 import { PAGE_TEMPLATES, templateOf } from "@/features/page/pageTemplates";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
+import { CustomFieldValue, filledFields } from "@/shared/ui/CustomFieldValue";
 import { Label } from "@/shared/ui/label";
 import { NotFound } from "@/shared/ui/NotFound";
 import { Pagination } from "./Pagination";
@@ -34,6 +35,7 @@ function BoardList({ slug }: { slug: string }) {
   const name = board.data.name ?? "";
   const list = posts.data;
   const items = list?.items ?? [];
+  const listed = (board.data.fields ?? []).filter((f) => f.show_in_list);
   const pageLink = (p: number) => `?${new URLSearchParams({ page: String(p), ...(sort ? { sort } : {}) })}`;
   return (
     <main className={PAGE_TEMPLATES[templateOf(board.data.skin)].main}>
@@ -60,19 +62,28 @@ function BoardList({ slug }: { slug: string }) {
             <span>제목</span><span>글쓴이</span><span>날짜</span><span>조회</span>
           </div>
           <ul aria-label="글 목록" className="divide-y">
-            {items.map((p) => (
+            {items.map((p) => {
+              const shown = filledFields(listed, p.fields);
+              return (
               <li key={p.id} className={`flex flex-wrap gap-x-3 gap-y-1 py-2 ${GRID}`}>
                 <span className="w-full min-w-0 sm:w-auto">
                   <span className="sr-only">제목 </span>
                   {p.pinned && <span className="mr-2 text-sm font-semibold">공지</span>}
                   <Link to={`/board/${slug}/${p.id}`} className="underline [overflow-wrap:anywhere]">{p.title}</Link>
                   {p.secret && <span className="ml-2 text-sm">비밀글</span>}
+                  {/* 목록 표시 필드는 열이 아니라 제목 아래 「라벨 값」 줄이다(2-C 해석 14). 값이 없으면 줄도 없다 */}
+                  {shown.length > 0 && (
+                    <span className="mt-1 flex flex-wrap gap-x-3 text-sm [overflow-wrap:anywhere]">
+                      {shown.map(([f, v]) => <span key={f.key} className="min-w-0"><span className="font-medium">{f.label}</span> <CustomFieldValue type={f.type} value={v} /></span>)}
+                    </span>
+                  )}
                 </span>
                 <span className="min-w-0 text-sm [overflow-wrap:anywhere]"><span className="sr-only">글쓴이 </span>{p.author_name ?? "이름 없음"}</span>
                 <span className="text-sm"><span className="sr-only">날짜 </span>{p.created_at && new Date(p.created_at).toLocaleDateString()}</span>
                 <span className="text-sm"><span className="sr-only">조회 </span>{p.view_count}</span>
               </li>
-            ))}
+              );
+            })}
           </ul>
         </>
       ))}

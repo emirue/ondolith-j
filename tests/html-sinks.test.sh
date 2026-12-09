@@ -12,6 +12,7 @@ NAMES=(dangerouslySetInnerHTML innerHTML outerHTML insertAdjacentHTML document.w
 EXCEPTIONS=(
   "shared/ui/RichHtml.tsx|dangerouslySetInnerHTML|1|서버 정화 두 번 + DOMPurify(1-C1 스펙 8.1)"
   "features/site/SiteMenu.tsx|href={|1|linkHref 가 통과시킨 외부 주소만(1-C4 스펙 6절)"
+  "shared/ui/CustomFieldValue.tsx|href={|1|linkHref 가 통과시킨 url 필드 값만(2-C 스펙 4.4)"
   "features/site/applyTheme.ts|setProperty|1|색 일곱 키를 도는 for 안 한 줄, 값은 ^#[0-9a-f]{6}\$ 만(1-D 스펙 8.3)"
 )
 

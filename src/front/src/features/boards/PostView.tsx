@@ -1,8 +1,9 @@
-import { lazy, Suspense } from "react";
+import { Fragment, lazy, Suspense } from "react";
 import { Link, useParams } from "react-router";
 import { useSite } from "@/features/home/useSite";
 import { PAGE_TEMPLATES, templateOf } from "@/features/page/pageTemplates";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
+import { CustomFieldValue, filledFields } from "@/shared/ui/CustomFieldValue";
 import { NotFound } from "@/shared/ui/NotFound";
 import { RichHtml } from "@/shared/ui/RichHtml";
 import { useBoard, usePost, validId, validSlug } from "./queries";
@@ -28,6 +29,7 @@ function Post({ slug, id }: { slug: string; id: string }) {
   if (!board.data || !post.data) return null;
   const p = post.data;
   const title = p.title ?? "";
+  const shown = filledFields(board.data.fields, p.custom_fields);
   return (
     <main className={PAGE_TEMPLATES[templateOf(board.data.skin)].main}>
       <title>{site.data ? `${title} – ${site.data.name}` : title}</title>
@@ -38,6 +40,17 @@ function Post({ slug, id }: { slug: string; id: string }) {
         <span>조회 {p.view_count}</span>
         {p.secret && <span>비밀글</span>}
       </div>
+      {/* 지금 정의된 필드의 값만, 정의 순서로(S-26). 라벨 열은 12rem 까지 — 공백 없는 긴 라벨이 넓은 화면에서 넘치지 않게 */}
+      {shown.length > 0 && (
+        <dl className="mb-4 grid gap-x-4 gap-y-1 sm:grid-cols-[fit-content(12rem)_minmax(0,1fr)] [overflow-wrap:anywhere]">
+          {shown.map(([f, v]) => (
+            <Fragment key={f.key}>
+              <dt className="font-medium">{f.label}</dt>
+              <dd><CustomFieldValue type={f.type} value={v} /></dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
       {/* 서버가 정화한 본문을 페이지와 같은 렌더러로 — DOMPurify 를 한 번 더 지난다 */}
       <RichHtml html={p.body_html ?? ""} />
       <div className="mt-6 flex flex-wrap items-start gap-2">

@@ -113,6 +113,14 @@ describe("작업 로그", () => {
     expect(cells).toEqual(Object.values(labels));
   });
 
+  it("게시판_필드_동작_셋의_이름표", async () => {
+    const labels = { "board.field_create": "게시판 필드 추가", "board.field_update": "게시판 필드 수정", "board.field_delete": "게시판 필드 삭제" };
+    renderOplog(() => json(200, { items: Object.keys(labels).map((action) => row({ action, target_type: "board_field" })), page: 1, page_size: 100, total: 3 }));
+    const table = await screen.findByRole("table", { name: "작업 로그" });
+    const cells = within(table).getAllByRole("row").slice(1).map((tr) => within(tr).getAllByRole("cell")[2]!.textContent);
+    expect(cells).toEqual(Object.values(labels));
+  });
+
   it("테마 동작 셋의 이름표(1-D 스펙 7.1, 1-D1 미룬 M-5)", async () => {
     const labels = { "theme.activate": "테마 켜기", "theme.upload": "테마 올리기", "theme.delete": "테마 삭제" };
     renderOplog(() => json(200, { items: Object.keys(labels).map((action) => row({ action })), page: 1, page_size: 100, total: 3 }));

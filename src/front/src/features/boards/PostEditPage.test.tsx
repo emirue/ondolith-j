@@ -1,6 +1,6 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/react";
-import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -21,7 +21,7 @@ const U = "a0000000-0000-4000-8000-00000000000f";
 const AT = "2026-12-01T01:02:03Z";
 const MEMBER = { user: { email: "member@ondolith.test", display_name: "회원" }, can: {} };
 const ANON = { user: null, can: {} };
-type Board = { slug: string; name: string; skin: string; per_page: number; allow_secret: boolean; can: { write: boolean } };
+type Board = { slug: string; name: string; skin: string; per_page: number; allow_secret: boolean; can: { write: boolean }; fields?: unknown[] };
 const board = (over: Partial<Board> = {}): Board => ({ slug: "free", name: "자유 게시판", skin: "default", per_page: 20, allow_secret: true, can: { write: true }, ...over });
 const post = (over: Record<string, unknown> = {}) => ({
   id: U, title: "첫 글", body_html: "<p>본문</p>", author_name: "회원", created_at: AT, updated_at: AT,
@@ -232,5 +232,127 @@ describe("글쓰기", () => {
     expect(screen.getByRole("toolbar", { name: "서식" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "사진" })).toBeNull();
     expect(screen.queryByLabelText("사진 파일")).toBeNull();
+  });
+});
+
+const field = (key: string, type: string, over: Record<string, unknown> = {}) => ({ key, label: key, type, required: false, show_in_list: false, options: [], ...over });
+const COLOR = field("color", "select", { label: "색", required: true, options: ["빨강", "파랑"] });
+const SITE = field("site", "url", { label: "누리집" });
+const DAY = field("day", "date", { label: "날짜" });
+
+async function writeBody(u: ReturnType<typeof userEvent.setup>) {
+  await u.type(await screen.findByLabelText("제목"), "새 글");
+  const editor = await editorReady();
+  act(() => {
+    editor.commands.insertContent("본문");
+  });
+}
+
+describe("커스텀 필드(2-C)", () => {
+  it("필드가_있으면_폼에_나오고_고친_값만_custom_fields_로_보낸다", async () => {
+    const { sent } = renderEdit("/board/free/write", { b: board({ fields: [COLOR, SITE, DAY] }) });
+    const u = userEvent.setup();
+    await writeBody(u);
+    await u.selectOptions(screen.getByRole("combobox", { name: "색 (필수)" }), "파랑");
+    // 채웠다 지운 칸은 처음 값과 같다 — 고친 칸이 아니라 보내지 않는다("" 가 가면 주소 꼴에 걸린다)
+    await u.type(screen.getByRole("textbox", { name: "누리집" }), "x");
+    await u.clear(screen.getByRole("textbox", { name: "누리집" }));
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.body).toEqual({ title: "새 글", body_html: "<p>본문</p>", secret: false, custom_fields: { color: "파랑" } });
+  });
+
+  it("비워_둔_선택_칸은_null_로_보내고_저장된다", async () => {
+    // Review Focus 1: 지운 url·date 가 "" 로 가면 LinkCheck·날짜 꼴에 걸려 422 다 — null(값 없음)로 보낸다
+    const { sent } = renderEdit(`/board/free/${U}/edit`, {
+      b: board({ fields: [COLOR, SITE, DAY] }),
+      p: post({ custom_fields: { color: "빨강", site: "https://x.test/", day: "2026-02-28" } }),
+    });
+    const site = await screen.findByRole("textbox", { name: "누리집" });
+    expect(site).toHaveValue("https://x.test/");
+    expect(screen.getByLabelText("날짜")).toHaveValue("2026-02-28");
+    expect(screen.getByRole("combobox", { name: "색 (필수)" })).toHaveValue("빨강");
+    await editorReady();
+    const u = userEvent.setup();
+    await u.clear(site);
+    fireEvent.change(screen.getByLabelText("날짜"), { target: { value: "" } });
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.body).toEqual({ title: "첫 글", body_html: "<p>본문</p>", secret: false, custom_fields: { site: null, day: null } });
+  });
+
+  it("수정의_맞지_않는_옛_값은_빈_칸이고_손대지_않으면_보내지_않는다", async () => {
+    // 해석 11·12(Ruling 후보): text 였다가 number 가 된 옛 값 "abc" — 칸은 비고, 손대지 않으면 서버 병합이 옛 값을 남긴다
+    const n = field("n", "number", { label: "수" });
+    const { sent } = renderEdit(`/board/free/${U}/edit`, { b: board({ fields: [n] }), p: post({ custom_fields: { n: "abc" } }) });
+    expect(await screen.findByRole("spinbutton", { name: "수" })).toHaveValue(null);
+    await editorReady();
+    const u = userEvent.setup();
+    await u.type(screen.getByLabelText("제목"), " 고침");
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.body).toEqual({ title: "첫 글 고침", body_html: "<p>본문</p>", secret: false });
+
+    // 필수면 다시 입력해야 저장된다 — 빈 칸을 zod 가 먼저 막는다
+    cleanup();
+    const again = renderEdit(`/board/free/${U}/edit`, { b: board({ fields: [{ ...n, required: true }] }), p: post({ custom_fields: { n: "abc" } }) });
+    const box = await screen.findByRole("spinbutton", { name: "수 (필수)" });
+    expect(box).toHaveValue(null);
+    await editorReady();
+    await userEvent.setup().click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(box).toHaveAccessibleDescription("입력해 주세요"));
+    await settle();
+    expect(again.sent).toEqual([]);
+  });
+
+  it("서버_422_custom_fields_점_키는_그_칸_옆이고_초점이_간다", async () => {
+    let next = problem(422, { errors: { "custom_fields.site": "올바른 값이 아닙니다" } });
+    renderEdit("/board/free/write", { b: board({ fields: [COLOR, SITE] }), reply: () => next });
+    const u = userEvent.setup();
+    await writeBody(u);
+    await u.selectOptions(screen.getByRole("combobox", { name: "색 (필수)" }), "빨강");
+    await u.type(screen.getByRole("textbox", { name: "누리집" }), "ftp://x");
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    const site = screen.getByRole("textbox", { name: "누리집" });
+    await waitFor(() => expect(site).toHaveFocus());
+    expect(site).toHaveAccessibleDescription("올바른 값이 아닙니다");
+    expect(site).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    // 폼을 연 사이 필드가 지워졌다(Review Focus 5) — 짝 없는 키는 머리 줄 글자로, 초점도 그리로
+    next = problem(422, { errors: { "custom_fields.gone": "알 수 없는 항목입니다" } });
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(document.getElementById("cf-error")).toHaveFocus());
+    expect(document.getElementById("cf-error")).toHaveTextContent("게시판 항목이 바뀌었습니다. 새로 고침하세요");
+
+    next = problem(422, { errors: { custom_fields: "16,384바이트 이하" } });
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(document.getElementById("cf-error")).toHaveTextContent(/^16,384바이트 이하$/));
+    await waitFor(() => expect(document.getElementById("cf-error")).toHaveFocus());
+  });
+
+  it("필드가_없는_게시판은_custom_fields_를_보내지_않는다", async () => {
+    // 손대지 않은 선택 필드만 있어도 같다 — 칸 자체를 싣지 않는다(해석 11)
+    for (const fields of [[], [field("note", "text", { label: "메모" })]]) {
+      cleanup();
+      const { sent } = renderEdit("/board/free/write", { b: board({ fields }) });
+      const u = userEvent.setup();
+      await writeBody(u);
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]!.body).toEqual({ title: "새 글", body_html: "<p>본문</p>", secret: false });
+    }
+  });
+
+  it("게시판_정의가_다시_읽혀도_폼의_칸은_그대로다", async () => {
+    // 해석 10: 폼의 정의는 연 때의 사본이다 — 다시 읽힌 정의로 순번 이름과 값이 어긋나지 않게
+    renderEdit(`/board/free/${U}/edit`, { b: board({ fields: [field("note", "text", { label: "메모" })] }), p: post({ custom_fields: { note: "옛 메모" } }) });
+    expect(await screen.findByRole("textbox", { name: "메모" })).toHaveValue("옛 메모");
+    act(() => {
+      client.setQueryData(["boards", "free"], board({ fields: [field("other", "text", { label: "다른" })] }));
+    });
+    await settle();
+    expect(screen.getByRole("textbox", { name: "메모" })).toHaveValue("옛 메모");
+    expect(screen.queryByRole("textbox", { name: "다른" })).toBeNull();
   });
 });
