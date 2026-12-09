@@ -1108,6 +1108,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/site": {
         parameters: {
             query?: never;
@@ -1666,6 +1682,27 @@ export interface components {
             boards?: components["schemas"]["BoardRef"][];
             permissions?: components["schemas"]["PermissionView"][];
             roles?: components["schemas"]["RoleView"][];
+        };
+        SearchItem: {
+            author_name?: string | null;
+            board_name?: string;
+            board_slug?: string;
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: uuid */
+            id?: string;
+            snippet?: string;
+            title?: string;
+        };
+        SearchList: {
+            capped?: boolean;
+            items?: components["schemas"]["SearchItem"][];
+            /** Format: int64 */
+            last_page?: number;
+            /** Format: int64 */
+            page?: number;
+            /** Format: int64 */
+            total?: number;
         };
         SettingsRequest: {
             email_verification_required?: boolean;
@@ -6756,6 +6793,38 @@ export interface operations {
             };
             /** @description 없는 주소·초안·형식이 틀린 슬러그 */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    search: {
+        parameters: {
+            query?: {
+                q?: string;
+                page?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 읽을 수 있는 게시판의 공개 모드 글 가운데 제목·본문에 낱말이 모두 든 것(접두), 최신순 20개씩. 건수는 10,000 에서 멈춘다(capped). page 는 고쳐 받는다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SearchList"];
+                };
+            };
+            /** @description 입력 오류. errors.q(글자·숫자 낱말이 없음 — 빈 값·공백·연산자만) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

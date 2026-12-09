@@ -59,7 +59,7 @@ class BoardReadMatrixTest {
 	static final Set<String> PATHS = Set.of("GET /api/boards/{slug}", "GET /api/menus", "GET /api/boards/{slug}/posts",
 			"GET /api/boards/{slug}/posts/{id}", "GET /api/boards/{slug}/posts/{id}/comments", "GET /api/admin/comments",
 			"POST /api/admin/comments/delete", "POST /api/admin/comments/{id}", "GET /api/attachments/{id}",
-			"GET /api/admin/attachments", "POST /api/admin/attachments/{id}/delete");
+			"GET /api/admin/attachments", "POST /api/admin/attachments/{id}/delete", "GET /api/search");
 
 	/**
 	 * 표 밖 쓰기 경로 → 그 경로를 단언하는 시험 클래스(같은 패키지). 쓰기는 읽기 표의 요청자 열로 돌지 않고, 소유·관문·주소 묶음을 그 클래스가
@@ -854,6 +854,45 @@ class BoardReadMatrixTest {
 	}
 
 	/**
+	 * P2F-1 통합 검색 열(2-F 계획 해석 14): 낱말 셋(published·hidden·secret)은 고정 글 제목의 상태 낱말이다. 늘 200 이고, 항목은 모든 고정
+	 * 게시판 × 그 상태 가운데 공개 모드 글이며 total 이 그 수다(hidden 은 모든 칸에서 0). 보이지 않는 고정 글의 id·제목은 응답 글자 어디에도
+	 * 없다 — 요약·순서로 새지 않는다(갤러리 표지 열과 같은 단언).
+	 */
+	@Test
+	void 통합_검색은_요청자_열_모두에서_판정_함수와_같고_보이지_않는_글은_응답_어디에도_없다() throws Exception {
+		List<String> wrong = new ArrayList<>();
+		for (Who w : Who.values()) {
+			TestHttp h = w == Who.I ? null : session(w);
+			for (Post word : List.of(Post.PUBLISHED, Post.HIDDEN, Post.SECRET)) {
+				HttpResponse<String> r = as(w, h, "/api/search?q=" + word.name().toLowerCase(Locale.ROOT));
+				if (r.statusCode() != 200) {
+					wrong.add(w + " " + word + " " + r.statusCode());
+					continue;
+				}
+				Set<String> want = new TreeSet<>();
+				for (Board b : POSTS.keySet()) {
+					for (Post p : Post.values()) {
+						boolean shown = p == word && Expect.publicPost(w, b, p);
+						if (shown) {
+							want.add(POSTS.get(b).get(p).toString());
+						}
+						else if (r.body().contains(POSTS.get(b).get(p).toString()) || r.body().contains(b + " " + p)) {
+							wrong.add(w + " " + word + " 보이지 않는 글 " + b + " " + p);
+						}
+					}
+				}
+				JsonNode l = json.readTree(r.body());
+				Set<String> got = new TreeSet<>();
+				l.get("items").forEach(i -> got.add(i.get("id").asString()));
+				if (!got.equals(want) || l.get("total").asLong() != want.size() || l.path("capped").asBoolean(true)) {
+					wrong.add(w + " " + word + " 항목 " + got.size() + "/" + want.size() + " total " + l.get("total"));
+				}
+			}
+		}
+		assertThat(wrong).isEmpty();
+	}
+
+	/**
 	 * P2E-5(스펙 1.6 「갤러리 표지」 열): 200 목록의 항목마다 cover 는 그 글의 고정 표지 썸네일이다. 판정 함수가 보이지 않는다고 한 글(숨김·남의
 	 * 비밀글·지운 글·읽을 수 없는 게시판의 글)의 표지 id 는 응답 어디에도 없다. 사진 주소 자체는 「주소를 아는 누구나」다(BoardMediaApiTest
 	 * 「GAP_33_…」) — 이 열은 목록이 표지로 그 주소를 흘리지 않는지 본다.
@@ -1339,6 +1378,6 @@ class BoardReadMatrixTest {
 			}
 		}
 		assertThat(access).isEqualTo(scoped).containsExactly("AttachmentsController", "AttachmentsModController", "BoardController", "CommentsController",
-				"CommentsModController", "MenuController", "PostsController");
+				"CommentsModController", "MenuController", "PostsController", "SearchController");
 	}
 }

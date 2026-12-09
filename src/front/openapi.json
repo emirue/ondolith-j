@@ -1461,6 +1461,60 @@
         },
         "type" : "object"
       },
+      "SearchItem" : {
+        "properties" : {
+          "author_name" : {
+            "type" : [ "string", "null" ]
+          },
+          "board_name" : {
+            "type" : "string"
+          },
+          "board_slug" : {
+            "type" : "string"
+          },
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "snippet" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SearchList" : {
+        "properties" : {
+          "capped" : {
+            "type" : "boolean"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/SearchItem"
+            },
+            "type" : "array"
+          },
+          "last_page" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "page" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "SettingsRequest" : {
         "properties" : {
           "email_verification_required" : {
@@ -7419,6 +7473,49 @@
           }
         },
         "tags" : [ "page-controller" ]
+      }
+    },
+    "/api/search" : {
+      "get" : {
+        "operationId" : "search",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "q",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SearchList"
+                }
+              }
+            },
+            "description" : "읽을 수 있는 게시판의 공개 모드 글 가운데 제목·본문에 낱말이 모두 든 것(접두), 최신순 20개씩. 건수는 10,000 에서 멈춘다(capped). page 는 고쳐 받는다"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.q(글자·숫자 낱말이 없음 — 빈 값·공백·연산자만)"
+          }
+        },
+        "tags" : [ "search-controller" ]
       }
     },
     "/api/site" : {
