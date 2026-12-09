@@ -64,11 +64,36 @@ public final class BoardAccess {
 	 */
 	public static final String READABLE = readable("b.slug = ?");
 
+	/** 비밀 조건(스펙 1.2): 비밀글이 아니거나, 글의 작성자이거나, readSecret(그 게시판의 post.read_secret 을 낸 SQL 식)이 참. */
+	public static String secretOk(String p, String readSecret) {
+		return "(NOT %1$s.is_secret OR %1$s.author_id = a.uid OR %2$s)".formatted(p, readSecret);
+	}
+
 	/**
-	 * ① 공개 모드 글(스펙 1.2): 발행 ∧ (비밀 아님 ∨ 작성자 ∨ 이 게시판의 post.read_secret). 본 질의에 별칭 bd(READABLE)·a(actor)가 있어야
-	 * 한다. superuser 도 숨긴 글은 보지 않는다(관리 화면 몫). 목록·건수·단건이 이 조각 하나를 쓴다.
+	 * ① 공개 모드 글(스펙 1.2): 발행 ∧ 비밀 조건(이 게시판의 post.read_secret 은 bd.read_secret). 본 질의에 별칭 bd(READABLE)·a(actor)가
+	 * 있어야 한다. superuser 도 숨긴 글은 보지 않는다(관리 화면 몫). 목록·건수·단건이 이 조각 하나를 쓴다.
 	 */
 	public static String postVisible(String p) {
-		return "%1$s.status = 'published' AND (NOT %1$s.is_secret OR %1$s.author_id = a.uid OR bd.read_secret)".formatted(p);
+		return p + ".status = 'published' AND " + secretOk(p, "bd.read_secret");
+	}
+
+	/**
+	 * 「조정할 수 있는 게시판」 CTE mb(id, name, read_secret) — 여러 게시판을 걸치는 조정 목록이 글과 잇기 전에 만든다(스펙 1.2 질의 수).
+	 * ACTOR 뒤에 붙고 바인드가 없다. 응답의 boards 칸도 이 CTE 에서 읽는다(검토 반영 5 — 조정하지 못하는 게시판의 이름이 새지 않는다).
+	 */
+	public static String moderatable(Permission m) {
+		return ", mb AS MATERIALIZED (SELECT b.id, b.name, " + canOn(Permission.POST_READ_SECRET, "b.id")
+				+ " AS read_secret FROM boards b CROSS JOIN actor a WHERE " + canOn(m, "b.id") + ")";
+	}
+
+	/** ② 조정 모드 글(스펙 1.2): 그 게시판의 조정 키 m ∧ 비밀 조건. 상태를 거르지 않는다. 관리 동작이 대상(≤100행)마다 판정한다. */
+	public static String postModeratable(Permission m, String p, String boardId) {
+		return canOn(m, boardId) + " AND " + secretOk(p, canOn(Permission.POST_READ_SECRET, boardId));
+	}
+
+	/** ① 공개 모드 글을 CTE 없이: 게시판 읽기 ∧ 발행 ∧ 비밀 조건. 관리 동작이 「보이는 대상」(스펙 1.7 ⓑ)을 가를 때 쓴다. */
+	public static String postVisibleOn(String p, String boardId) {
+		return canOn(Permission.POST_READ, boardId) + " AND " + p + ".status = 'published' AND "
+				+ secretOk(p, canOn(Permission.POST_READ_SECRET, boardId));
 	}
 }

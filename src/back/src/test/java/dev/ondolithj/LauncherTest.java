@@ -66,7 +66,7 @@ class LauncherTest {
 		assertThat(out.getAll()).contains("Started");
 		Set<String> unused = Pattern.compile("어느 API 도 쓰지 않는 권한: ([a-z._]+)").matcher(out.getAll()).results()
 			.map(m -> m.group(1)).collect(Collectors.toSet());
-		assertThat(unused).containsExactlyInAnyOrder("comment.moderate", "post.moderate");
+		assertThat(unused).containsExactly("post.moderate");
 	}
 
 	@Test

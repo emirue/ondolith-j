@@ -53,9 +53,10 @@ class BoardReadMatrixTest {
 
 	static AuthFixture f;
 
-	/** 시험 표의 경로 열(스펙 1.6). 2-A1 은 정의 API, 2-A2 가 공개 메뉴, 2-B 가 글 목록·단건, 2-D 가 댓글 목록을 더했다. */
+	/** 시험 표의 경로 열(스펙 1.6). 2-A1 은 정의 API, 2-A2 가 공개 메뉴, 2-B 가 글 목록·단건, 2-D 가 댓글 목록과 A-308 셋을 더했다. */
 	static final Set<String> PATHS = Set.of("GET /api/boards/{slug}", "GET /api/menus", "GET /api/boards/{slug}/posts",
-			"GET /api/boards/{slug}/posts/{id}", "GET /api/boards/{slug}/posts/{id}/comments");
+			"GET /api/boards/{slug}/posts/{id}", "GET /api/boards/{slug}/posts/{id}/comments", "GET /api/admin/comments",
+			"POST /api/admin/comments/delete", "POST /api/admin/comments/{id}");
 
 	/**
 	 * 표 밖 쓰기 경로 → 그 경로를 단언하는 시험 클래스(같은 패키지). 쓰기는 읽기 표의 요청자 열로 돌지 않고, 소유·관문·주소 묶음을 그 클래스가
@@ -892,6 +893,130 @@ class BoardReadMatrixTest {
 		assertThat(wrong).isEmpty();
 	}
 
+	/** 그 계정이 남긴 comment.denied 행 수. */
+	static long denied(Who w) throws SQLException {
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement(
+						"SELECT count(*) FROM operation_logs WHERE actor_user_id = ? AND action = 'comment.denied'")) {
+			s.setObject(1, ID.get(w));
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				return r.getLong(1);
+			}
+		}
+	}
+
+	/** 댓글 행(글자). 없으면 「없음」. */
+	static String commentRow(UUID id) throws SQLException {
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement(
+						"SELECT row(post_id, parent_id, author_id, body, deleted_at, created_at, updated_at)::text FROM comments WHERE id = ?")) {
+			s.setObject(1, id);
+			try (ResultSet r = s.executeQuery()) {
+				return r.next() ? r.getString(1) : "없음";
+			}
+		}
+	}
+
+	/**
+	 * P2D-9 A-308 목록 열: N·I 는 401, admin.access 가 없는 M·W·O·S 는 403(표 밖). C·E·P·A 는 200 이고, 고정 댓글 가운데 items 에 있는 것과
+	 * boards 의 고정 게시판이 판정 함수(조정 모드 목록·canOn)와 같다. 지움 칸의 댓글은 없다.
+	 */
+	@Test
+	void A308_목록은_요청자_열_모두에서_판정_함수와_같다() throws Exception {
+		Set<String> fixture = new HashSet<>();
+		COMMENTS.values().forEach(m -> m.values().forEach(id -> fixture.add(id.toString())));
+		Set<String> fixtureBoards = new HashSet<>();
+		BOARD_ID.values().forEach(id -> fixtureBoards.add(id.toString()));
+		List<String> wrong = new ArrayList<>();
+		for (Who w : Who.values()) {
+			HttpResponse<String> r = as(w, w == Who.I ? null : session(w), "/api/admin/comments");
+			int expected = switch (w) {
+				case N, I -> 401;
+				case M, W, O, S -> 403;
+				default -> 200;
+			};
+			if (r.statusCode() != expected) {
+				wrong.add(w + " " + r.statusCode());
+				continue;
+			}
+			if (expected != 200) {
+				continue;
+			}
+			JsonNode body = json.readTree(r.body());
+			Set<String> items = new TreeSet<>();
+			body.get("items").forEach(i -> items.add(i.get("id").asString()));
+			items.retainAll(fixture);
+			Set<String> want = new TreeSet<>();
+			Set<String> boards = new TreeSet<>();
+			body.get("boards").forEach(b -> boards.add(b.get("id").asString()));
+			boards.retainAll(fixtureBoards);
+			Set<String> wantBoards = new TreeSet<>();
+			for (Board b : POSTS.keySet()) {
+				for (Post p : Post.values()) {
+					if (Expect.moderateList(w, b, p, "comment.moderate")) {
+						want.add(COMMENTS.get(b).get(p).toString());
+					}
+				}
+				if (Expect.canOn(w, "comment.moderate", b)) {
+					wantBoards.add(BOARD_ID.get(b).toString());
+				}
+			}
+			if (!items.equals(want)) {
+				wrong.add(w + " items " + items.size() + " " + want.size());
+			}
+			if (!boards.equals(wantBoards)) {
+				wrong.add(w + " boards " + boards + " " + wantBoards);
+			}
+		}
+		assertThat(wrong).isEmpty();
+	}
+
+	/**
+	 * P2D-9 A-308 삭제·수정 열(스펙 1.6 「거절 칸만」): C·E·P·A × 고정 글 칸 가운데 판정이 통과가 아닌 칸마다 삭제(ids 하나)와 수정(정상 본문)을
+	 * 보낸다. 403·404 가 판정 함수와 같고(404 몸은 없는 댓글과 같다), 댓글 행이 그대로이며, 요청마다 comment.denied 가 대상이 있으면 1, 지움
+	 * 칸이면 0 늘어난다. 통과 칸은 보내지 않는다 — 공유 고정 데이터가 바뀐다(P2D-3·P2D-12 가 본다).
+	 */
+	@Test
+	void A308_삭제_수정의_거절_칸은_판정_함수와_같고_데이터가_그대로다() throws Exception {
+		List<String> wrong = new ArrayList<>();
+		for (Who w : List.of(Who.C, Who.E, Who.P, Who.A)) {
+			TestHttp h = session(w);
+			ObjectNode missing = notFound(h.post("/api/admin/comments/delete", "{\"ids\": [\"" + UUID.randomUUID() + "\"]}"),
+					"댓글을 찾을 수 없습니다");
+			for (Board b : POSTS.keySet()) {
+				for (Post p : Post.values()) {
+					Act act = Expect.moderate(w, b, p, "comment.moderate");
+					if (act == Act.PASS) {
+						continue;
+					}
+					UUID id = COMMENTS.get(b).get(p);
+					String before = commentRow(id);
+					int want = act == Act.FORBIDDEN ? 403 : 404;
+					long rows = p == Post.DELETED ? 0 : 1;
+					for (String[] call : List.of(new String[] { "/api/admin/comments/delete", "{\"ids\": [\"" + id + "\"]}" },
+							new String[] { "/api/admin/comments/" + id, "{\"body\": \"고침\"}" })) {
+						long logged = denied(w);
+						HttpResponse<String> r = h.post(call[0], call[1]);
+						if (r.statusCode() != want) {
+							wrong.add(w + " " + b + " " + p + " " + call[0] + " " + r.statusCode());
+						}
+						else if (want == 404) {
+							assertThat(notFound(r, "댓글을 찾을 수 없습니다")).as("%s %s %s", w, b, p).isEqualTo(missing);
+						}
+						if (!commentRow(id).equals(before)) {
+							wrong.add(w + " " + b + " " + p + " " + call[0] + " 행이 바뀜");
+						}
+						if (denied(w) - logged != rows) {
+							wrong.add(w + " " + b + " " + p + " " + call[0] + " denied " + (denied(w) - logged));
+						}
+					}
+				}
+			}
+		}
+		assertThat(wrong).isEmpty();
+	}
+
 	/** 해석 21: 공유 고정 데이터라 이 시험 안에서 옮기고 finally 에서 되돌린다(A-307 이동과 같은 결과). */
 	@Test
 	void 옮긴_글의_옛_슬러그는_모든_칸_404이고_새_슬러그는_판정_함수와_같다() throws Exception {
@@ -958,7 +1083,7 @@ class BoardReadMatrixTest {
 				access.add(type.getSimpleName());
 			}
 		}
-		assertThat(access).isEqualTo(scoped).containsExactly("BoardController", "CommentsController", "MenuController",
-				"PostsController");
+		assertThat(access).isEqualTo(scoped).containsExactly("BoardController", "CommentsController", "CommentsModController",
+				"MenuController", "PostsController");
 	}
 }
