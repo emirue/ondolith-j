@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.postgresql.util.PSQLException;
+import org.springframework.dao.DataIntegrityViolationException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
@@ -124,6 +126,15 @@ public final class CustomFields {
 			case "url" -> v.isString() && LinkCheck.ok(v.asString()) ? v : null;
 			default -> null;
 		};
+	}
+
+	/**
+	 * 이 이름의 CHECK 위반(23514)인가(해석 5). 총량 CHECK 는 PG 가 잰 jsonb 텍스트 바이트라 Java 로 미리 재지 않고, 그 위반만 422 로 바꾼다 —
+	 * 다른 무결성 오류는 부른 쪽이 그대로 던진다.
+	 */
+	public static boolean violates(DataIntegrityViolationException e, String constraint) {
+		return e.getMostSpecificCause() instanceof PSQLException x && "23514".equals(x.getSQLState())
+				&& x.getServerErrorMessage() != null && constraint.equals(x.getServerErrorMessage().getConstraint());
 	}
 
 	private static boolean realDate(String s) {
