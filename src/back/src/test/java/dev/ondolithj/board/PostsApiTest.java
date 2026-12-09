@@ -889,6 +889,35 @@ class PostsApiTest {
 		}
 	}
 
+	/**
+	 * 2-B 최종 검토 I: 수정 요청에서 secret 을 빼거나 null 로 보내면 비밀글이 말없이 공개되던 것(되돌릴 수 없는 노출)을 막는다 — 값이 없으면
+	 * 기존 값 그대로다(게시판 수정의 「null 은 그대로」, 해석 12 와 같다). 명시한 false 는 여전히 해제다. 작성에서는 null 이 거짓이다.
+	 */
+	@Test
+	void 수정에서_secret_을_빼거나_null_로_보내면_기존_비밀_여부가_그대로다() throws Exception {
+		UUID b = board("ps-s3", PUBLIC);
+		try {
+			f.sql("UPDATE boards SET allow_secret = true WHERE id = ?", b);
+			Login w = login();
+			UUID sec = created(write(w.http(), "ps-s3", input("비밀", "<p>a</p>", true)));
+			UUID plain = created(write(w.http(), "ps-s3", input("공개", "<p>a</p>", false)));
+			for (String body : List.of("{\"title\":\"비밀\",\"body_html\":\"<p>b</p>\"}",
+					"{\"title\":\"비밀\",\"body_html\":\"<p>b</p>\",\"secret\":null}")) {
+				noContent(edit(w.http(), "ps-s3", sec, body));
+				assertThat(one("SELECT is_secret FROM posts WHERE id = ?", sec)).as(body).isEqualTo(true);
+				assertThat(one("SELECT body FROM posts WHERE id = ?", sec)).as(body).isEqualTo("b");
+			}
+			noContent(edit(w.http(), "ps-s3", plain, "{\"title\":\"공개\",\"body_html\":\"<p>c</p>\"}"));
+			assertThat(one("SELECT is_secret FROM posts WHERE id = ?", plain)).isEqualTo(false);
+			// 작성에서는 null·누락이 거짓이다
+			UUID made = created(write(w.http(), "ps-s3", "{\"title\":\"새 글\",\"body_html\":\"<p>a</p>\"}"));
+			assertThat(one("SELECT is_secret FROM posts WHERE id = ?", made)).isEqualTo(false);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
 	/** 해석 13: 존재 확인 뒤 INSERT 전에 게시판이 지워지면 FK 위반(23503)이다 — 없는 게시판의 404 로 바꾼다. */
 	@Test
 	void 작성_중_게시판이_지워지면_500_이_아니라_404() throws Exception {

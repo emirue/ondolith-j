@@ -83,7 +83,7 @@ class PostsController {
 	private static final String FIND_MINE = HEAD + " SELECT bd.allow_secret OR p.is_secret FROM posts p, bd, actor a WHERE " + MINE;
 
 	private static final String UPDATE = HEAD
-			+ " UPDATE posts p SET title = ?, body = ?, body_html = ?, is_secret = ?, updated_at = now() FROM bd, actor a WHERE " + MINE;
+			+ " UPDATE posts p SET title = ?, body = ?, body_html = ?, is_secret = COALESCE(CAST(? AS boolean), p.is_secret), updated_at = now() FROM bd, actor a WHERE " + MINE;
 
 	private static final String DELETE = HEAD + " DELETE FROM posts p USING bd, actor a WHERE " + MINE;
 
@@ -144,7 +144,7 @@ class PostsController {
 			Instant updatedAt, int viewCount, boolean pinned, boolean secret, PostCan can) {
 	}
 
-	/** 작성·수정 본문 — 받을 칸만(스펙 1.7). board_id·author_id·status·is_pinned·view_count 는 보내도 읽지 않는다. secret 의 null 은 거짓이다. */
+	/** 작성·수정 본문 — 받을 칸만(스펙 1.7). board_id·author_id·status·is_pinned·view_count 는 보내도 읽지 않는다. secret 의 null 은 작성에서 거짓, 수정에서는 기존 값 그대로다(2-B 최종 검토 — 빠뜨린 요청이 비밀글을 말없이 공개하지 않게). */
 	record PostInput(String title, String bodyHtml, Boolean secret) {
 	}
 
@@ -299,7 +299,7 @@ class PostsController {
 			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
 		Saved s = checked(in, secretOk);
 		// 0행이면 읽은 뒤 그사이 지워지거나 숨겨졌다 — 같은 404
-		if (jdbc.sql(UPDATE).params(BoardAccess.binds(actor, slug, s.title(), s.body(), s.html(), s.secret(), id)).update() == 0) {
+		if (jdbc.sql(UPDATE).params(BoardAccess.binds(actor, slug, s.title(), s.body(), s.html(), in.secret(), id)).update() == 0) {
 			throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
 		}
 		return ResponseEntity.noContent().build();

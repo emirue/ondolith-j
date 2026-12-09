@@ -3983,3 +3983,26 @@ Minor(고치지 않음):
 - **R1 확장**(해석 26) — 로그인 요청자의 글 목록·보기가 세션과 `ActorQuery` 를 읽는다(2-A1 R1·2-A2 확장과 같은 항목). 익명은 그대로 0 이다.
 - 「Phase 2 결정」의 「사용자 확인 전」 항목과 「Phase 2 스펙 해석」 — 그대로.
 - 위 「구현하며 정한 것·Ruling 후보」 전부.
+
+### 2-B 최종 검토 (2026-12-08, 독립 검토자 fable)
+
+범위는 `git diff 21f09e3..c2b4f2e -- src`. **Critical 0, 검토자 Important 0 → 주 세션이 Minor 1 을 Important 로 올려 고침, Minor 6**. 검토자는 `PostsApiTest` 31개를 돌려 통과를 확인하고 프런트 빌드가 성공함을 보았다(`BoardReadMatrixTest`·vitest·E2E·변이 재현은 이 검토에서 돌리지 않았다. 작성 쪽 숫자는 「Phase 2-B 구현 결과」).
+
+**Important(고침)**: 글 수정 요청에서 `secret` 을 빼거나 `null` 로 보내면 거짓으로 읽혀 **비밀글이 말없이 공개**됐다(`PostsController`). 화면은 늘 값을 보내므로 API 를 직접 부르는 클라이언트만 겪지만 공개는 되돌릴 수 없는 노출이고, 게시판 수정의 「null 은 그대로」(해석 12)와도 어긋났다. **Ruling(주 세션)**: 수정에서 `secret` 이 없거나 `null` 이면 기존 값 그대로(`COALESCE(CAST(? AS boolean), p.is_secret)`), 명시한 `false` 는 여전히 해제, 작성에서는 `null` 이 거짓. 시험: `PostsApiTest` 「수정에서 secret 을 빼거나 null 로 보내면 기존 비밀 여부가 그대로다」(Red: 비밀이 false 로 풀림 → Green). 스펙 3.4 해석 문장에 반영.
+
+확인한 것: `FROM posts` 를 읽는 SQL 전수 — `PostsController` 의 여섯(건수·쪽·보기·찾기·UPDATE·DELETE)이 모두 `ACTOR + READABLE` 로 시작해 같은 `postVisible` 을 쓰고, 나머지 둘은 관리 `post_count`(`board.view` 전용)와 조회수 UPDATE. 없음·못 읽음·다른 슬러그·옮긴 글은 같은 0행이라 같은 404 몸·같은 질의 수. 정렬은 enum 상수만 SQL 에 들어간다. 소유는 SQL 술어 `MINE` 하나이고 요청 본문은 세 칸뿐(`board_id`·`author_id` 는 서버가 정함). 글 본문은 `RichText` 정화(`vectors.json` 80개 이상 대조)와 화면의 DOMPurify, 제목·이름은 글자로만. 글쓴이 질의는 이메일을 읽지 않는다. 공개 JS 에 편집기 표지와 관리자 올리기 경로는 `RichEditor` chunk 에만 있고, `AlertDialog` 는 `confirm` chunk 로 떨어졌다. 삭제된 단언은 모두 칸 추가·경로·옮기기이고 완화는 없다.
+
+Minor(고치지 않음):
+
+| # | 내용 | 효과 | 처리 |
+|---|---|---|---|
+| M-2 | 수정에서 비밀 허용 판정(`FIND_MINE`)과 `UPDATE` 가 다른 문장 — 그 사이 관리자가 `allow_secret` 을 끄면 비밀 아닌 글이 비밀로 저장 | 창이 매우 좁고 피해 없음 | `UPDATE` 의 WHERE 에 같은 조건을 넣으면 닫힘. 기록만 |
+| M-3 | `PostView.tsx` 의 `DeletePostButton` lazy 에만 `.catch` 대체가 없다(`App.tsx` 의 다른 lazy 는 있다) | chunk 를 못 받으면(배포로 파일 이름이 바뀐 뒤 열어 둔 탭) 작성자가 자기 글을 열 때 글 전체가 오류 경계로 바뀜 | 작성자에게만. 기록만 |
+| M-4 | 조회수 키가 (IP, 글)이라 IPv6 대역처럼 주소를 바꿀 수 있는 요청자는 창마다 최대 20,000 조회를 부풀려 `sort=views` 를 흔들 수 있다. 상한에 닿으면 그 창이 끝날 때까지 모든 글의 조회수가 멈춘다 | 읽기·가입은 막히지 않음(전용 인스턴스) | Phase 4 전 정할 자리. `ponytail:` 에 방향을 더하는 것은 다음 PR |
+| M-5 | `view_count` 가 인덱스 칸이라 조회수 UPDATE 가 HOT 이 못 되고 글마다 인덱스 일곱을 다시 쓴다 | 30초 모아 쓰기로 묶임 | Phase 2 끝 측정에서 본다 |
+| M-6 | 수정 폼이 캐시된 글로 한 번만 채워져, 다른 기기에서 고친 뒤 옛 캐시가 남은 탭에서 저장하면 새 내용을 덮는다 | 작성자 본인에게만 드물게 | 기록만 |
+| M-7 | 글 작성에 횟수 제한이 없다(요청 하나는 1 MiB) | 회원 한 명이 글을 무한히 쓸 수 있다. 원문 P-205 와 스펙도 요구하지 않음 | Phase 4 전에 정할 자리 |
+
+**사용자 확인 전**: 해석 11(비밀글을 끈 게시판의 기존 비밀글은 수정해도 비밀로 남고 `secret:false` 로 명시하면 해제, 비밀 아닌 글을 비밀로 바꿀 때만 422) — 검토자 의견: 해제는 되돌릴 수 없는데(다시 비밀로 바꾸면 422) **화면에 경고가 없다**. R1 확장(로그인 요청자의 글 목록·보기도 세션·`ActorQuery` 를 읽음, 익명은 0) — 부당한 확대가 아니라는 검토자 판정.
+
+검토자가 확인하지 못한 것: `BoardReadMatrixTest`·vitest·E2E 재실행, 변이 재현, 글 경로의 캐시 머리글 단언.
