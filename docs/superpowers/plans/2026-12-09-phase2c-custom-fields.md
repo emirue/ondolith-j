@@ -245,8 +245,11 @@
       - `select`·`multiselect` 는 모든 값이 지금 선택지 안에 있을 때만
       - 그 밖은 빈 칸이다(빈 글자·`false`·`[]`).
     - 손대지 않고 저장하면 보내지 않으므로(해석 11) 옛 값이 남는다. 빈 칸을 고쳐 저장하면 새 값으로 덮인다.
-    - 그래서 사용자는 「보기에는 값이 있는데 수정 폼에는 빈 칸」을 본다. 대신 값을 잃지 않는다. 필드 편집 경고 문구(해석 17)가 이것을 말한다.
-    - 되돌리는 비용: 맞지 않는 값을 글자 칸으로 보이려면 타입별 분기 하나.
+    - **필수 필드의 맞지 않는 옛 값은 다시 입력해야 저장된다.** 빈 칸이라 zod 가 「입력해 주세요」로 먼저 막는다. 서버는 병합 결과가 비어 있지 않아 통과시키지만, 화면이 서버보다 엄격한 쪽이다. 가장 작은 쪽이라 코드를 더하지 않는다.
+    - 그래서 사용자는 「보기에는 값이 있는데 수정 폼에는 빈 칸」을 본다. 선택 필드는 값을 잃지 않고, 필수 필드는 다시 입력을 요구받는다. 필드 편집 경고 문구(해석 17)가 둘을 말한다.
+    - 되돌리는 비용
+      - 맞지 않는 값을 글자 칸으로 보이려면 타입별 분기 하나.
+      - 필수도 서버처럼 통과시키려면 `customFieldsSchema(defs, existing)` 로 시그니처를 바꾼다.
 13. **표시 — 글자로만, 실제 모양으로**(스펙 4.4, R2-11)
     - `CustomFieldValue({ type, value })` 는 선언된 타입이 아니라 값의 모양으로 가른다(옛 값에 `.join` 을 부르면 공개 화면이 오류 경계로 넘어간다).
       - `string`·`number` → 글자
@@ -275,7 +278,7 @@
     - `["boards", slug]` 를 무효화하지 않는다. 정의가 바뀌면 순번 이름이 어긋난다(해석 10). `ponytail:` 한 줄 — 새로 고침하면 쓴 본문을 잃는다. 잦으면 정의 사본을 바꾸며 값을 키로 옮긴다.
 17. **A-306 저장 전 확인**(스펙 4.5 「타입을 바꾸면 저장 전 경고」 + 키 바꿈)
     - 수정에서 타입이나 키가 불러온 값과 다르면 저장 단추가 묻는다(`ConfirmButton` 의 `ask`). 제목은 「필드를 바꿀까요?」다.
-    - 설명: 「키나 타입을 바꾸면 이미 쓴 글의 값이 화면에 보이지 않거나 새 타입과 맞지 않을 수 있습니다. 값은 지우지 않습니다. 맞지 않는 값은 글 수정 화면에서 빈 칸으로 보입니다」
+    - 설명: 「키나 타입을 바꾸면 이미 쓴 글의 값이 화면에 보이지 않거나 새 타입과 맞지 않을 수 있습니다. 값은 지우지 않습니다. 맞지 않는 값은 글 수정 화면에서 빈 칸으로 보이고, 필수 항목이면 다시 입력해야 저장됩니다」
     - 지우기 설명은 스펙 문구 「이미 쓴 글의 값은 남고 화면에만 보이지 않습니다」(제목 「필드를 지울까요?」)다.
 18. **A-306 화면 자리**
     - 경로 `/admin/boards/:id/fields`, `ADMIN_SCREENS` 에 `{ path: "boards/:id/fields", name: "게시판 필드", perm: "board.manage", menu: false }`.
@@ -561,7 +564,7 @@
   - `PostsController`
     - `PostItem(UUID id, String title, String authorName, Instant createdAt, int viewCount, boolean pinned, boolean secret, Map<String, Object> fields)`
     - `PostDetail(UUID id, String title, String bodyHtml, String authorName, Instant createdAt, Instant updatedAt, int viewCount, boolean pinned, boolean secret, Map<String, Object> customFields, PostCan can)`
-    - 값 칸 OpenAPI: `type: object`, `additionalProperties` 참(`OpenApiFileTest` 가 고정한다)
+    - 값 칸 OpenAPI: `type: object`, `additionalProperties` 가 있고 `false` 가 아니다(`OpenApiFileTest` 가 고정한다 — springdoc 이 `true`·`{}` 어느 꼴을 내도 된다)
 
 - [ ] **Step 1: 실패하는 시험**
   - `PostsApiTest`(필드는 SQL 도우미 `field(board, key, type, required, showInList, options…)` 로 넣고, 글 값은 기존 `post(…, Map.of("custom_fields", …))` 꼴 — `::jsonb` 캐스트가 필요하면 도우미가 건다)
@@ -583,7 +586,7 @@
   - `BoardReadMatrixTest`: 해석 21 의 고정 데이터와 세 시험의 단언
   - `OpenApiFileTest`
     - `PublicBoard` 칸에 `fields`(`PublicField` `$ref` 배열), `PublicField` 칸
-    - `PostItem` 에 `fields`, `PostDetail` 에 `custom_fields`(둘 다 `type` object, `additionalProperties` 참)
+    - `PostItem` 에 `fields`, `PostDetail` 에 `custom_fields`(둘 다 `type` object, `additionalProperties` 가 있고 `false` 가 아니다)
 - [ ] **Step 2: Red** — `-Dtest='PostsApiTest,BoardReadMatrixTest'`. Expected: 칸이 없다(이름 단언·값 표지 단언 실패).
 - [ ] **Step 3: 구현 → Green** — `-Dtest='PostsApiTest,BoardReadMatrixTest,OpenApiFileTest'`, `gen:api`·`typecheck`. Expected: 실패 0. `BoardReadMatrixTest` 의 클래스 시간을 스크래치에 적는다(R2-18 — 2-B 15.30초).
 - [ ] **Step 4: 변이**(하나씩)
@@ -651,7 +654,7 @@
   - 「압축_JSON_으로는_이하지만_PG_텍스트로는_넘는_값도_422」(Review Focus 3)
     - text 필드 둘을 둔다. Jackson 압축 출력 바이트가 16,384 이하이고 PG 텍스트가 넘도록 길이를 고른다.
     - 시험 안에서 `JsonMapper` 로 압축 바이트를 재어 그 전제를 단언하고, 기대는 422 다.
-  - `OpenApiFileTest`: `PostInput` 칸 `title, body_html, secret, custom_fields`, `custom_fields` 는 object·`additionalProperties` 참.
+  - `OpenApiFileTest`: `PostInput` 칸 `title, body_html, secret, custom_fields`, `custom_fields` 는 object·`additionalProperties` 가 있고 `false` 가 아니다.
 - [ ] **Step 2: Red** — `-Dtest='PostsApiTest'`. Expected: 모르는 키가 그대로 지나 201, 필수가 없다, 총량이 500.
 - [ ] **Step 3: 구현 → Green** — `-Dtest='PostsApiTest,OpenApiFileTest,CustomFieldsTest'`, `gen:api`·`typecheck`. Expected: 실패 0. 2-B 의 `PostsApiTest` 기존 시험이 바뀌지 않고 지난다.
 - [ ] **Step 4: 변이**(하나씩)
@@ -753,7 +756,9 @@
   - `PostEditPage.test`
     - 「필드가_있으면_폼에_나오고_고친_값만_custom_fields_로_보낸다」 — 본문 `toEqual({ title, body_html, secret: false, custom_fields: { color: "파랑" } })`
     - 「비워_둔_선택_칸은_null_로_보내고_저장된다」(Review Focus 1) — url·date 를 채웠다 지우면 `null` 이다.
-    - 「수정의_맞지_않는_옛_값은_빈_칸이고_손대지_않으면_보내지_않는다」(Review Focus 4) — 기존 `{n: "abc"}`·정의 number → 칸이 비어 있고, 제목만 고쳐 저장하면 본문에 `custom_fields` 가 없다.
+    - 「수정의_맞지_않는_옛_값은_빈_칸이고_손대지_않으면_보내지_않는다」(Review Focus 4, 해석 12)
+      - 선택 number 의 옛 값 `{n: "abc"}` → 칸이 비어 있고, 제목만 고쳐 저장하면 본문에 `custom_fields` 가 없다.
+      - 필수 number 의 옛 값 `"abc"` → 칸이 비어 있고, 저장하면 칸 옆에 「입력해 주세요」가 보이며 요청이 나가지 않는다.
     - 「서버_422_custom_fields_점_키는_그_칸_옆이고_초점이_간다」
     - 「필드가_없는_게시판은_custom_fields_를_보내지_않는다」 — 기존 :100·:115·:146 이 그대로 지나는 것과 같은 뜻을 이름으로 둔다.
     - 「게시판_정의가_다시_읽혀도_폼의_칸은_그대로다」(해석 10) — 쿼리 데이터를 바꿔도 칸 이름표가 그대로다.
@@ -766,6 +771,7 @@
   - `html-sinks`: 예외 줄 없이 `bash tests/html-sinks.test.sh` 가 `CustomFieldValue.tsx: href={` 로 실패함을 본 뒤 줄을 더한다.
 - [ ] **Step 2: Red** — `npx vitest run src/shared/lib/customFields.test.ts src/shared/ui/CustomFieldsForm.test.tsx src/shared/ui/CustomFieldValue.test.tsx src/features/boards`. Expected: 모듈 없음·칸 없음.
 - [ ] **Step 3: 구현 → Green** — 같은 명령 + `npm run typecheck` + `bash tests/html-sinks.test.sh`. Expected: 실패 0. 2-B 의 `features/boards` 기존 시험이 바뀌지 않고 지난다.
+  - 「고친_값만_custom_fields_로_보낸다」가 Red 로 남을 수 있다. RHF `formState` 는 Proxy 라, 그리는 중에 읽지 않은 `dirtyFields` 가 갱신되지 않을 수 있다(7.92 에서 그런지는 확인하지 않았다). 그러면 RHF 에 기대지 않는다. `toPayload` 의 셋째 인자를 `initialValues` 사본(이미 들고 있다)으로 바꾸고, 칸마다 값을 견준다(배열은 원소 비교). 고른 쪽을 결과 절에 적는다.
 - [ ] **Step 4: 변이**(하나씩)
   - `CustomFieldValue` 가 `dangerouslySetInnerHTML` → P2C_9 Red(html-sinks 도 Red)
   - url 에서 `linkHref` 빼기 → P2C_9 Red
