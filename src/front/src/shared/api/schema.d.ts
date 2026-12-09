@@ -924,6 +924,7 @@ export interface components {
             key?: string;
         };
         BoardCan: {
+            comment?: boolean;
             write?: boolean;
         };
         BoardCreated: {
@@ -931,6 +932,7 @@ export interface components {
             id?: string;
         };
         BoardDetail: {
+            allow_comments?: boolean;
             allow_secret?: boolean;
             /** Format: int64 */
             grant_count?: number;
@@ -945,6 +947,7 @@ export interface components {
             slug?: string;
         };
         BoardInput: {
+            allow_comments?: boolean;
             allow_secret?: boolean;
             name?: string;
             /** Format: int32 */
@@ -984,6 +987,7 @@ export interface components {
             password?: string;
         };
         CreateBoard: {
+            allow_comments?: boolean;
             allow_secret?: boolean;
             name?: string;
             /** Format: int32 */
@@ -1299,6 +1303,7 @@ export interface components {
             type?: string;
         };
         PublicBoard: {
+            allow_comments?: boolean;
             allow_secret?: boolean;
             can?: components["schemas"]["BoardCan"];
             fields?: components["schemas"]["PublicField"][];
@@ -4949,7 +4954,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 게시판 정의. skin 은 허용 목록 밖이면 default. can.write 는 로그인 ∧ 이 게시판의 post.write */
+            /** @description 게시판 정의. skin 은 허용 목록 밖이면 default. can.write 는 로그인 ∧ 이 게시판의 post.write, can.comment 는 로그인 ∧ 이 게시판의 comment.write ∧ allow_comments */
             200: {
                 headers: {
                     [name: string]: unknown;

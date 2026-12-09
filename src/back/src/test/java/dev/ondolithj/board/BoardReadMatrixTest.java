@@ -391,6 +391,14 @@ class BoardReadMatrixTest {
 			Board.NONE, "××××××○○○",
 			Board.MISSING, "×××××××××");
 
+	/** 스펙 5.4 can.comment(○ 참 · × 거짓). 열은 COLS. S 는 비공개 게시판의 comment.write 로 can.write 와 갈린다(해석 18). */
+	static final Map<Board, String> CAN_COMMENT = Map.of(
+			Board.PUBLIC, "×○○○○○○○○",
+			Board.MEMBERS, "×○○○○○○○○",
+			Board.PRIVATE, "××××○×○○○",
+			Board.NONE, "××××××○○○",
+			Board.MISSING, "×××××××××");
+
 	/** 스펙 1.6 공개 모드 글(○ 있음·200 · × 없음·404). 게시판 「*」는 지움(모든 게시판). */
 	static final List<String> PUBLIC_POST = List.of(
 			"PUBLIC PUBLISHED ○○○○○○○○○",
@@ -467,6 +475,20 @@ class BoardReadMatrixTest {
 	}
 
 	@Test
+	void 판정_함수가_손으로_쓴_can_comment_표와_같다() {
+		List<String> wrong = new ArrayList<>();
+		CAN_COMMENT.forEach((b, cells) -> {
+			for (int i = 0; i < COLS.size(); i++) {
+				if (Expect.canComment(COLS.get(i), b) != (cells.charAt(i) == '○')) {
+					wrong.add(b + " " + COLS.get(i));
+				}
+			}
+		});
+		assertThat(CAN_COMMENT).hasSize(5);
+		assertThat(wrong).isEmpty();
+	}
+
+	@Test
 	void 판정_함수가_손으로_쓴_공개_모드_글_표와_같다() {
 		List<String> wrong = new ArrayList<>();
 		for (String row : PUBLIC_POST) {
@@ -514,7 +536,7 @@ class BoardReadMatrixTest {
 	}
 
 	/**
-	 * P2A-10·P2A-9(M 열): 요청자 열 열 개 × 게시판(표 밖 Z 포함). 200 이면 판정이 참이고 can.write 가 판정 함수와 같으며, 404 의 몸은 모두
+	 * P2A-10·P2A-9(M 열): 요청자 열 열 개 × 게시판(표 밖 Z 포함). 200 이면 판정이 참이고 can.write·can.comment 가 판정 함수와 같으며, 404 의 몸은 모두
 	 * 없는 게시판과 같다.
 	 */
 	@Test
@@ -540,6 +562,11 @@ class BoardReadMatrixTest {
 					assertThat(write.isBoolean()).as("%s %s %s", w, b, r.body()).isTrue();
 					if (write.asBoolean() != Expect.canWrite(w, b)) {
 						wrong.add(w + " " + b + " can.write " + write);
+					}
+					JsonNode comment = json.readTree(r.body()).at("/can/comment");
+					assertThat(comment.isBoolean()).as("%s %s %s", w, b, r.body()).isTrue();
+					if (comment.asBoolean() != Expect.canComment(w, b)) {
+						wrong.add(w + " " + b + " can.comment " + comment);
 					}
 				}
 				else {

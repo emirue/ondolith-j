@@ -80,7 +80,10 @@ final class Expect {
 				new Grant("member", "comment.moderate", Board.MEMBERS),
 				new Grant("anonymous", "post.read_secret", Board.PRIVATE),
 				// S-25: 방문자 키라 R9 를 지나 조각은 익명에게 참이다 — 이 행이 없으면 can.write 의 로그인 조건이 아무 일도 하지 않는다
-				new Grant("anonymous", "post.write", Board.PUBLIC));
+				new Grant("anonymous", "post.write", Board.PUBLIC),
+				// 2-D 계획 해석 18: 위와 같은 이유로 can.comment 의 로그인 조건을 지키는 행, 그리고 S·비공개 칸에서 can.comment 를 can.write 와
+				// 가르는 행(없으면 comment.write 를 post.write 로 바꾼 구현이 모든 칸에서 같다)
+				new Grant("anonymous", "comment.write", Board.PUBLIC), new Grant("mx_s", "comment.write", Board.PRIVATE));
 	}
 
 	/** 유효 역할(원문 D15 1.1): 익명 {anonymous}, 로그인 {anonymous, member} ∪ 시험 역할. */
@@ -133,6 +136,14 @@ final class Expect {
 	/** can.write(스펙 3.4, S-25): 로그인 ∧ 그 게시판의 post.write. 익명(N)과 비활성 세션(I)은 키가 있어도 거짓이다. */
 	static boolean canWrite(Who w, Board b) {
 		return w != Who.N && w != Who.I && canOn(w, "post.write", b);
+	}
+
+	/**
+	 * can.comment(스펙 5.4): 로그인 ∧ 그 게시판의 comment.write ∧ allow_comments. 고정 게시판은 모두 allow_comments 참이다. 익명(N)과 비활성
+	 * 세션(I)은 키가 있어도 거짓이다.
+	 */
+	static boolean canComment(Who w, Board b) {
+		return w != Who.N && w != Who.I && canOn(w, "comment.write", b);
 	}
 
 	/** ② 조정 모드 글(스펙 1.2): 그 게시판의 조정 키 ∧ 비밀 조건. 상태를 거르지 않는다(지운 글은 없다). */

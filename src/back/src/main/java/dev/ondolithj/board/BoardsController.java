@@ -49,7 +49,7 @@ class BoardsController {
 
 	// 부여 행 수는 그 게시판의 범위 행이다(전역 행은 세지 않는다). 글 수는 상태·비밀을 거르지 않는다 — 삭제 대화상자의 「함께 지워질
 	// 글」이다(해석 16). 게시판 수와 관계없이 문장 하나
-	private static final String SELECT = "SELECT b.id, b.slug, b.name, b.skin, b.per_page, b.allow_secret, "
+	private static final String SELECT = "SELECT b.id, b.slug, b.name, b.skin, b.per_page, b.allow_secret, b.allow_comments, "
 			+ "(SELECT count(*) FROM role_permissions rp WHERE rp.board_id = b.id) AS grant_count, "
 			+ "(SELECT count(*) FROM posts p WHERE p.board_id = b.id) AS post_count FROM boards b ";
 
@@ -61,24 +61,24 @@ class BoardsController {
 
 	/** skin 은 저장값 그대로다(편집 폼이 읽는다). */
 	record BoardDetail(UUID id, String slug, String name, String skin, int perPage, long grantCount, boolean allowSecret,
-			long postCount) {
+			boolean allowComments, long postCount) {
 	}
 
 	/**
 	 * 고정 레코드 — 받을 칸만. perPage 가 Integer 면 Jackson 3 이 20.5 를 20 으로 말없이 자른다 — 숫자 꼴로 받아 errors 가 정수만
-	 * 통과시킨다(A-204 sort_order 와 같다). allowSecret 의 null 은 거짓이다.
+	 * 통과시킨다(A-204 sort_order 와 같다). allowSecret 의 null 은 거짓, allowComments 의 null 은 참이다(DB 기본값, 스펙 5.2).
 	 */
 	record CreateBoard(String name, String slug, String skin, @Schema(implementation = Integer.class) BigDecimal perPage,
-			String preset, Boolean allowSecret) {
+			String preset, Boolean allowSecret, Boolean allowComments) {
 	}
 
 	/** 201 몸. UsersController.Created 는 admin 패키지 전용이다. */
 	record BoardCreated(UUID id) {
 	}
 
-	/** 수정 본문 — 만들기에서 preset 을 뺀 칸(프리셋은 생성 시점의 출발점일 뿐이다). allowSecret 의 null 은 그대로 둔다(해석 12). */
+	/** 수정 본문 — 만들기에서 preset 을 뺀 칸(프리셋은 생성 시점의 출발점일 뿐이다). allowSecret·allowComments 의 null 은 그대로 둔다(해석 12). */
 	record BoardInput(String name, String slug, String skin, @Schema(implementation = Integer.class) BigDecimal perPage,
-			Boolean allowSecret) {
+			Boolean allowSecret, Boolean allowComments) {
 	}
 
 	/** 넣은 행의 DB 값(작업 로그 summary 는 DB 의 슬러그). */
@@ -160,7 +160,7 @@ class BoardsController {
 		return jdbc.sql(SELECT + "WHERE b.id = ?").param(id)
 			.query((rs, n) -> new BoardDetail(rs.getObject("id", UUID.class), rs.getString("slug"), rs.getString("name"),
 					rs.getString("skin"), rs.getInt("per_page"), rs.getLong("grant_count"), rs.getBoolean("allow_secret"),
-					rs.getLong("post_count")))
+					rs.getBoolean("allow_comments"), rs.getLong("post_count")))
 			.optional()
 			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND));
 	}
@@ -197,9 +197,10 @@ class BoardsController {
 		// 먼저 세지 않는다 — 동시 생성 둘이 다 지나간다. UNIQUE 가 막고, 위반은 롤백된 뒤 여기서 409 로 바꾼다
 		try {
 			made = tx.execute(s -> {
-				Made b = jdbc.sql("INSERT INTO boards (slug, name, skin, per_page, allow_secret) VALUES (?, ?, ?, ?, ?) RETURNING id, slug")
+				Made b = jdbc.sql("INSERT INTO boards (slug, name, skin, per_page, allow_secret, allow_comments) VALUES (?, ?, ?, ?, ?, ?) "
+						+ "RETURNING id, slug")
 					.params(in.slug(), SiteName.strip(in.name()), in.skin(), in.perPage().intValueExact(),
-							Boolean.TRUE.equals(in.allowSecret()))
+							Boolean.TRUE.equals(in.allowSecret()), !Boolean.FALSE.equals(in.allowComments()))
 					.query(Made.class)
 					.single();
 				int n = 0;
@@ -246,12 +247,13 @@ class BoardsController {
 		String name = SiteName.strip(in.name());
 		int perPage = in.perPage().intValueExact();
 		Optional<String> changed;
-		// 옛 값은 같은 문장의 자기 조인으로 읽는다(FROM 의 o 는 고치기 전 행). 0행이면 그사이 지워졌다. allow_secret 이 null 이면 그대로
+		// 옛 값은 같은 문장의 자기 조인으로 읽는다(FROM 의 o 는 고치기 전 행). 0행이면 그사이 지워졌다. allow_secret·allow_comments 가 null 이면 그대로
 		try {
 			changed = jdbc.sql("UPDATE boards b SET name = ?, slug = ?, skin = ?, per_page = ?, "
-					+ "allow_secret = COALESCE(?::boolean, o.allow_secret), updated_at = now() FROM boards o "
-					+ "WHERE b.id = ? AND o.id = b.id RETURNING o.name, o.slug, o.skin, o.per_page, o.allow_secret")
-				.params(name, in.slug(), in.skin(), perPage, in.allowSecret(), id)
+					+ "allow_secret = COALESCE(?::boolean, o.allow_secret), allow_comments = COALESCE(?::boolean, o.allow_comments), "
+					+ "updated_at = now() FROM boards o "
+					+ "WHERE b.id = ? AND o.id = b.id RETURNING o.name, o.slug, o.skin, o.per_page, o.allow_secret, o.allow_comments")
+				.params(name, in.slug(), in.skin(), perPage, in.allowSecret(), in.allowComments(), id)
 				.query((rs, n) -> {
 					List<String> c = new ArrayList<>();
 					if (!rs.getString("name").equals(name)) {
@@ -268,6 +270,9 @@ class BoardsController {
 					}
 					if (in.allowSecret() != null && rs.getBoolean("allow_secret") != in.allowSecret()) {
 						c.add("allow_secret");
+					}
+					if (in.allowComments() != null && rs.getBoolean("allow_comments") != in.allowComments()) {
+						c.add("allow_comments");
 					}
 					return String.join(",", c);
 				})

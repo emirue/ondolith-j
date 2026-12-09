@@ -109,7 +109,8 @@ class BoardFieldsController {
 			errors.put("key", "쓸 수 없는 키입니다");
 		}
 		SiteName.error(in.label(), 100).ifPresent(m -> errors.put("label", m));
-		if (!CustomFields.TYPES.contains(in.type())) {
+		// null 을 먼저 본다 — 불변 Set 의 contains(null) 은 NPE(500)다(2-C 최종 검토 M-1)
+		if (in.type() == null || !CustomFields.TYPES.contains(in.type())) {
 			errors.put("type", "알 수 없는 타입입니다");
 		}
 		List<String> options = options(in);

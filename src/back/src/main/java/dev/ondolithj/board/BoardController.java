@@ -39,22 +39,24 @@ class BoardController {
 			+ "'required', f.is_required, 'show_in_list', f.show_in_list, 'options', f.options) ORDER BY f.sort_order, f.key) "
 			+ "FROM board_fields f WHERE f.board_id = b.id), '[]') AS fields";
 
-	// can_write: 비회원 쓰기는 범위 밖이라 로그인일 때만이다 — 익명에게 post.write 를 줘도 거짓(S-25)
+	// can_write·can_comment: 비회원 쓰기는 범위 밖이라 로그인일 때만이다 — 익명에게 post.write·comment.write 를 줘도 거짓(S-25).
+	// can_comment 는 allow_comments 도 본다(스펙 5.4 — 끄면 작성만 막는다)
 	private static final String BOARD = BoardAccess.ACTOR
-			+ " SELECT b.slug, b.name, b.skin, b.per_page, b.allow_secret, (a.uid IS NOT NULL AND "
-			+ BoardAccess.canOn(Permission.POST_WRITE, "b.id") + ") AS can_write, " + FIELDS + " FROM boards b CROSS JOIN actor a WHERE b.slug = ? AND "
-			+ BoardAccess.canOn(Permission.POST_READ, "b.id");
+			+ " SELECT b.slug, b.name, b.skin, b.per_page, b.allow_secret, b.allow_comments, (a.uid IS NOT NULL AND "
+			+ BoardAccess.canOn(Permission.POST_WRITE, "b.id") + ") AS can_write, (a.uid IS NOT NULL AND "
+			+ BoardAccess.canOn(Permission.COMMENT_WRITE, "b.id") + " AND b.allow_comments) AS can_comment, " + FIELDS
+			+ " FROM boards b CROSS JOIN actor a WHERE b.slug = ? AND " + BoardAccess.canOn(Permission.POST_READ, "b.id");
 
 	/** 이 게시판에서 요청자가 할 수 있는 것(공개 화면의 단추). /api/me 의 can 은 「어느 게시판에서든」이라 쓰지 않는다. */
-	record BoardCan(boolean write) {
+	record BoardCan(boolean write, boolean comment) {
 	}
 
 	/** 공개 필드 정의(스펙 4.3) — 쓰기·수정 폼과 목록·보기 표시가 읽는다. id·순서는 내보내지 않는다(배열 순서가 순서다). */
 	record PublicField(String key, String label, String type, boolean required, boolean showInList, List<String> options) {
 	}
 
-	record PublicBoard(String slug, String name, String skin, int perPage, boolean allowSecret, List<PublicField> fields,
-			BoardCan can) {
+	record PublicBoard(String slug, String name, String skin, int perPage, boolean allowSecret, boolean allowComments,
+			List<PublicField> fields, BoardCan can) {
 	}
 
 	private final JdbcClient jdbc;
@@ -73,9 +75,9 @@ class BoardController {
 	}
 
 	@PublicApi
-	@BoardScope({ Permission.POST_READ, Permission.POST_WRITE })
+	@BoardScope({ Permission.POST_READ, Permission.POST_WRITE, Permission.COMMENT_WRITE })
 	@GetMapping("/api/boards/{slug}")
-	@ApiResponse(responseCode = "200", description = "게시판 정의. skin 은 허용 목록 밖이면 default. can.write 는 로그인 ∧ 이 게시판의 post.write")
+	@ApiResponse(responseCode = "200", description = "게시판 정의. skin 은 허용 목록 밖이면 default. can.write 는 로그인 ∧ 이 게시판의 post.write, can.comment 는 로그인 ∧ 이 게시판의 comment.write ∧ allow_comments")
 	@ApiResponse(responseCode = "404", description = "없는 게시판·읽을 수 없는 게시판·형식이 틀린 슬러그(모두 같은 몸)", content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
 	PublicBoard board(@PathVariable String slug, @AuthenticationPrincipal Actor actor) {
 		// 형식이 틀리면 DB 에 가지 않는다
@@ -85,7 +87,8 @@ class BoardController {
 		return jdbc.sql(BOARD).params(BoardAccess.binds(actor, slug))
 			.query((rs, n) -> new PublicBoard(rs.getString("slug"), rs.getString("name"),
 					PageTemplates.orDefault(rs.getString("skin")), rs.getInt("per_page"), rs.getBoolean("allow_secret"),
-					List.of(json.readValue(rs.getString("fields"), PublicField[].class)), new BoardCan(rs.getBoolean("can_write"))))
+					rs.getBoolean("allow_comments"), List.of(json.readValue(rs.getString("fields"), PublicField[].class)),
+					new BoardCan(rs.getBoolean("can_write"), rs.getBoolean("can_comment"))))
 			.optional()
 			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
 	}

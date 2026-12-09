@@ -11,6 +11,9 @@
       },
       "BoardCan" : {
         "properties" : {
+          "comment" : {
+            "type" : "boolean"
+          },
           "write" : {
             "type" : "boolean"
           }
@@ -28,6 +31,9 @@
       },
       "BoardDetail" : {
         "properties" : {
+          "allow_comments" : {
+            "type" : "boolean"
+          },
           "allow_secret" : {
             "type" : "boolean"
           },
@@ -61,6 +67,9 @@
       },
       "BoardInput" : {
         "properties" : {
+          "allow_comments" : {
+            "type" : "boolean"
+          },
           "allow_secret" : {
             "type" : "boolean"
           },
@@ -165,6 +174,9 @@
       },
       "CreateBoard" : {
         "properties" : {
+          "allow_comments" : {
+            "type" : "boolean"
+          },
           "allow_secret" : {
             "type" : "boolean"
           },
@@ -1007,6 +1019,9 @@
       },
       "PublicBoard" : {
         "properties" : {
+          "allow_comments" : {
+            "type" : "boolean"
+          },
           "allow_secret" : {
             "type" : "boolean"
           },
@@ -5367,7 +5382,7 @@
                 }
               }
             },
-            "description" : "게시판 정의. skin 은 허용 목록 밖이면 default. can.write 는 로그인 ∧ 이 게시판의 post.write"
+            "description" : "게시판 정의. skin 은 허용 목록 밖이면 default. can.write 는 로그인 ∧ 이 게시판의 post.write, can.comment 는 로그인 ∧ 이 게시판의 comment.write ∧ allow_comments"
           },
           "404" : {
             "content" : {

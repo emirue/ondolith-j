@@ -518,8 +518,8 @@ class PostsApiTest {
 			f.sql("UPDATE boards SET allow_secret = true WHERE id = ?", pub);
 			Login member = login();
 			JsonNode d = ok(member.http().get("/api/boards/ps-def"));
-			assertThat(names(d)).containsExactly("slug", "name", "skin", "per_page", "allow_secret", "fields", "can");
-			assertThat(names(d.get("can"))).containsExactly("write");
+			assertThat(names(d)).containsExactly("slug", "name", "skin", "per_page", "allow_secret", "allow_comments", "fields", "can");
+			assertThat(names(d.get("can"))).containsExactly("write", "comment");
 			assertThat(d.get("allow_secret").asBoolean()).isTrue();
 			assertThat(d.at("/can/write").asBoolean()).isTrue();
 			JsonNode anonymous = ok(f.http().get("/api/boards/ps-def"));
@@ -530,6 +530,35 @@ class PostsApiTest {
 		}
 		finally {
 			f.sql("DELETE FROM boards WHERE id IN (?, ?)", pub, ro);
+		}
+	}
+
+	/**
+	 * 스펙 5.4·P2D-5: can.comment = 로그인 ∧ 이 게시판의 comment.write ∧ allow_comments. 익명은 방문자 키 comment.write 를 받아도 거짓이다
+	 * (S-25 와 같은 이유 — 비회원 쓰기는 범위 밖).
+	 */
+	@Test
+	void P2D_5_allow_comments_끔이면_정의의_allow_comments_와_can_comment_가_거짓이고_로그인한_쓸_수_있는_회원도_거짓() throws Exception {
+		UUID b = board("ps-cm", List.of("anonymous post.read", "anonymous comment.write", "member post.read", "member comment.write"));
+		try {
+			Login member = login();
+			JsonNode on = ok(member.http().get("/api/boards/ps-cm"));
+			// 칸이 없으면 asBoolean 이 거짓이라 헛통과한다 — 불리언 칸이 있는지 먼저 본다
+			assertThat(on.get("allow_comments").isBoolean()).as("%s", on).isTrue();
+			assertThat(on.at("/can/comment").isBoolean()).as("%s", on).isTrue();
+			assertThat(on.get("allow_comments").asBoolean()).isTrue();
+			assertThat(on.at("/can/comment").asBoolean()).isTrue();
+			JsonNode anonymous = ok(f.http().get("/api/boards/ps-cm"));
+			assertThat(anonymous.at("/can/comment").isBoolean()).as("%s", anonymous).isTrue();
+			assertThat(anonymous.at("/can/comment").asBoolean()).isFalse();
+			f.sql("UPDATE boards SET allow_comments = false WHERE id = ?", b);
+			JsonNode off = ok(member.http().get("/api/boards/ps-cm"));
+			assertThat(off.get("allow_comments").asBoolean()).isFalse();
+			assertThat(off.at("/can/comment").isBoolean()).as("%s", off).isTrue();
+			assertThat(off.at("/can/comment").asBoolean()).isFalse();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
 		}
 	}
 

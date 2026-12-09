@@ -263,14 +263,14 @@ class OpenApiFileTest {
 		assertThat(publicBoard.at("/404/content/application~1problem+json/schema/$ref").asString())
 			.isEqualTo("#/components/schemas/ProblemDetail");
 		assertThat(fieldNames(written.at("/components/schemas/PublicBoard/properties"))).containsExactlyInAnyOrder("slug",
-				"name", "skin", "per_page", "allow_secret", "fields", "can");
+				"name", "skin", "per_page", "allow_secret", "allow_comments", "fields", "can");
 		assertThat(written.at("/components/schemas/PublicBoard/properties/fields/items/$ref").asString())
 			.isEqualTo("#/components/schemas/PublicField");
 		assertThat(fieldNames(written.at("/components/schemas/PublicField/properties"))).containsExactlyInAnyOrder("key", "label",
 				"type", "required", "show_in_list", "options");
 		assertThat(written.at("/components/schemas/PublicBoard/properties/can/$ref").asString())
 			.isEqualTo("#/components/schemas/BoardCan");
-		assertThat(fieldNames(written.at("/components/schemas/BoardCan/properties"))).containsExactly("write");
+		assertThat(fieldNames(written.at("/components/schemas/BoardCan/properties"))).containsExactlyInAnyOrder("write", "comment");
 		// 공개 글 목록·보기(Phase 2 스펙 3.3). 못 읽음·다른 게시판의 슬러그는 없는 것과 같은 404 다
 		for (String path : java.util.List.of("/paths/~1api~1boards~1{slug}~1posts/get/responses",
 				"/paths/~1api~1boards~1{slug}~1posts~1{id}/get/responses")) {
@@ -307,12 +307,12 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/components/schemas/BoardItem/properties"))).containsExactlyInAnyOrder("id",
 				"slug", "name", "grant_count", "post_count");
 		assertThat(fieldNames(written.at("/components/schemas/BoardDetail/properties"))).containsExactlyInAnyOrder("id",
-				"slug", "name", "skin", "per_page", "grant_count", "allow_secret", "post_count");
+				"slug", "name", "skin", "per_page", "grant_count", "allow_secret", "allow_comments", "post_count");
 		assertThat(fieldNames(written.at("/components/schemas/CreateBoard/properties"))).containsExactlyInAnyOrder("name",
-				"slug", "skin", "per_page", "preset", "allow_secret");
+				"slug", "skin", "per_page", "preset", "allow_secret", "allow_comments");
 		assertThat(fieldNames(written.at("/components/schemas/BoardCreated/properties"))).containsExactly("id");
 		assertThat(fieldNames(written.at("/components/schemas/BoardInput/properties"))).containsExactlyInAnyOrder("name",
-				"slug", "skin", "per_page", "allow_secret");
+				"slug", "skin", "per_page", "allow_secret", "allow_comments");
 		// A-306 필드 정의(Phase 2 스펙 4.3)
 		assertThat(fieldNames(written.at("/paths/~1api~1admin~1boards~1{id}~1fields"))).containsExactlyInAnyOrder("get", "post");
 		assertThat(fieldNames(written.at("/paths/~1api~1admin~1boards~1{id}~1fields~1{fieldId}/post/responses")))
