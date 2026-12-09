@@ -105,7 +105,7 @@ test("사용자 생성 → 운영자 부여 → 그 사용자는 메뉴 아홉·
   await page.getByRole("main").getByRole("button", { name: "로그아웃" }).click(); // 머리글에도 하나 있다
   await loginAdmin(page, "op@ondolith.test", USER_PASSWORD);
   const menu = page.getByRole("navigation", { name: "관리자 메뉴" });
-  await expect(menu.getByRole("link")).toHaveText(["사이트 설정", "메일 설정", "작업 로그", "시스템 정보", "사용자", "역할", "페이지", "게시판", "댓글 관리", "메뉴", "테마"]);
+  await expect(menu.getByRole("link")).toHaveText(["사이트 설정", "메일 설정", "작업 로그", "시스템 정보", "사용자", "역할", "페이지", "게시판", "댓글 관리", "첨부 관리", "메뉴", "테마"]);
 
   // 「없다」는 행이 그려진 것을 본 뒤에 센다 — 응답 전이면 그냥 통과한다
   await menu.getByRole("link", { name: "사용자", exact: true }).click();
