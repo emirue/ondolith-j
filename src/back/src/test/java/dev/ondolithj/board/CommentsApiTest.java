@@ -804,4 +804,30 @@ class CommentsApiTest {
 			f.sql("DELETE FROM boards WHERE id = ?", b);
 		}
 	}
+
+	/**
+	 * 2-D 계획 해석 7: 부모 확인(EXISTS)을 지난 뒤 부모가 지워지면 INSERT 의 부모 FK(comments_parent_fk) 위반이다 — 500 이 아니라 P2D-1 과
+	 * 같은 422 errors.parent_id 다(실제 경쟁은 A-308 잠금, P2D-13). 시험 전용 BEFORE INSERT 트리거가 본문이 「부모 지움」인 행일 때만 그 부모를 지운다.
+	 */
+	@Test
+	void 확인_뒤_부모가_지워지면_작성은_같은_422() throws Exception {
+		UUID b = board("cm-orphan");
+		f.sql("CREATE FUNCTION cm_orphan() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN DELETE FROM comments WHERE id = NEW.parent_id; "
+				+ "RETURN NEW; END $$");
+		f.sql("CREATE TRIGGER cm_orphan BEFORE INSERT ON comments FOR EACH ROW WHEN (NEW.body = '부모 지움') EXECUTE FUNCTION cm_orphan()");
+		try {
+			Login w = login();
+			UUID p = post(b, w.id());
+			UUID parent = comment(p, null, w.id(), "부모", 1);
+			ObjectNode wrong = fieldError(write(w.http(), "cm-orphan", p, input("답", UUID.randomUUID())), "parent_id", NO_PARENT);
+			assertThat(fieldError(write(w.http(), "cm-orphan", p, input("부모 지움", parent)), "parent_id", NO_PARENT)).isEqualTo(wrong);
+			// 트리거의 부모 DELETE 도 실패한 INSERT 와 함께 되돌려진다 — 댓글 수가 그대로다
+			assertThat(count(p)).isEqualTo(1);
+		}
+		finally {
+			f.sql("DROP TRIGGER IF EXISTS cm_orphan ON comments");
+			f.sql("DROP FUNCTION IF EXISTS cm_orphan()");
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
 }

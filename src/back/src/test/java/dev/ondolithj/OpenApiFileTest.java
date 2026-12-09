@@ -270,7 +270,7 @@ class OpenApiFileTest {
 				"type", "required", "show_in_list", "options");
 		assertThat(written.at("/components/schemas/PublicBoard/properties/can/$ref").asString())
 			.isEqualTo("#/components/schemas/BoardCan");
-		assertThat(fieldNames(written.at("/components/schemas/BoardCan/properties"))).containsExactlyInAnyOrder("write", "comment");
+		assertThat(fieldNames(written.at("/components/schemas/BoardCan/properties"))).containsExactly("comment", "write");
 		// 공개 글 목록·보기(Phase 2 스펙 3.3). 못 읽음·다른 게시판의 슬러그는 없는 것과 같은 404 다
 		for (String path : java.util.List.of("/paths/~1api~1boards~1{slug}~1posts/get/responses",
 				"/paths/~1api~1boards~1{slug}~1posts~1{id}/get/responses")) {
