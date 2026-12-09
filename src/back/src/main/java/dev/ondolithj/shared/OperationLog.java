@@ -38,6 +38,7 @@ public class OperationLog {
 		BOARD_FIELD_CREATE("board.field_create", "board_field"), BOARD_FIELD_UPDATE("board.field_update", "board_field"),
 		BOARD_FIELD_DELETE("board.field_delete", "board_field"),
 		COMMENT_DELETE("comment.delete", "comment"), COMMENT_DENIED("comment.denied", "comment"),
+		ATTACHMENT_DELETE("attachment.delete", "attachment"), ATTACHMENT_DENIED("attachment.denied", "attachment"),
 		MAIL_FAILED("mail.failed", "user");
 
 		private final String key;
