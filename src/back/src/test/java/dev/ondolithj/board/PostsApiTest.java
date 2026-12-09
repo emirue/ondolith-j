@@ -209,7 +209,7 @@ class PostsApiTest {
 			post(b, w.id(), "다", Map.of("created_at", ago(1), "status", "hidden"));
 			post(b, w.id(), "라", Map.of("created_at", ago(2)));
 			JsonNode l = ok(list(f.http(), "ps-list", ""));
-			assertThat(names(l)).containsExactly("items", "total", "page", "last_page");
+			assertThat(names(l)).containsExactly("items", "total", "capped", "page", "last_page");
 			assertThat(titles(l)).containsExactly("나", "라", "가");
 			assertThat(l.get("total").asLong()).isEqualTo(3);
 			assertThat(l.get("page").asLong()).isEqualTo(1);

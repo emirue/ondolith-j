@@ -1583,6 +1583,7 @@ export interface components {
             view_count?: number;
         };
         PostList: {
+            capped?: boolean;
             items?: components["schemas"]["PostItem"][];
             /** Format: int64 */
             last_page?: number;
@@ -5816,6 +5817,7 @@ export interface operations {
             query?: {
                 page?: string;
                 sort?: string;
+                q?: string;
             };
             header?: never;
             path: {
@@ -5825,7 +5827,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 공개 모드 글 한 쪽. 고정 글이 먼저다. sort 는 latest·views·title(밖이면 latest), page 는 고쳐 받는다(1 미만·정수가 아니면 1, 마지막 너머면 마지막) */
+            /** @description 공개 모드 글 한 쪽. 고정 글이 먼저다. sort 는 latest·views·title(밖이면 latest), page 는 고쳐 받는다(1 미만·정수가 아니면 1, 마지막 너머면 마지막). q 는 제목·본문 낱말 검색(글자·숫자 낱말 10개까지 접두 & — 낱말이 없으면 q 가 없는 것과 같다)이고 건수는 10,000 에서 멈춘다(capped) */
             200: {
                 headers: {
                     [name: string]: unknown;

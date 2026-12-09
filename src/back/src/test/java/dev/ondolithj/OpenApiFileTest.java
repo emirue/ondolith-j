@@ -280,7 +280,7 @@ class OpenApiFileTest {
 				.isEqualTo("#/components/schemas/ProblemDetail");
 		}
 		assertThat(fieldNames(written.at("/components/schemas/PostList/properties"))).containsExactlyInAnyOrder("items",
-				"total", "page", "last_page");
+				"total", "capped", "page", "last_page");
 		assertThat(fieldNames(written.at("/components/schemas/PostItem/properties"))).containsExactlyInAnyOrder("id",
 				"title", "author_name", "created_at", "view_count", "pinned", "secret", "fields", "comment_count", "cover",
 				"has_attachments");

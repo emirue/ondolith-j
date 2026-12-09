@@ -814,6 +814,46 @@ class BoardReadMatrixTest {
 	}
 
 	/**
+	 * P2F-1 게시판 안 q 열(2-F 계획 해석 14): q 는 게시판 enum 이름 소문자 — 고정 글 제목(「<게시판> <글 상태>」)의 낱말이라 그 게시판의 고정 글이
+	 * 모두 맞는다. 200 은 게시판 읽기와 같고, 항목은 공개 모드 글, total 은 그 수, capped 는 거짓이다. 404 몸은 없는 게시판과 같다.
+	 */
+	@Test
+	void 게시판_안_q_는_요청자_열_모두에서_판정_함수와_같다() throws Exception {
+		ObjectNode missing = notFound(f.http().get("/api/boards/" + SLUG.get(Board.MISSING) + "/posts"));
+		List<String> wrong = new ArrayList<>();
+		for (Who w : Who.values()) {
+			TestHttp h = w == Who.I ? null : session(w);
+			for (Board b : Board.values()) {
+				HttpResponse<String> r = as(w, h,
+						"/api/boards/" + SLUG.get(b) + "/posts?q=" + b.name().toLowerCase(Locale.ROOT));
+				if ((r.statusCode() == 200) != Expect.boardRead(w, b)) {
+					wrong.add(w + " " + b + " " + r.statusCode());
+					continue;
+				}
+				if (r.statusCode() != 200) {
+					assertThat(notFound(r)).as("%s %s", w, b).isEqualTo(missing);
+					continue;
+				}
+				JsonNode l = json.readTree(r.body());
+				Set<String> got = new TreeSet<>();
+				l.get("items").forEach(i -> got.add(i.get("id").asString()));
+				Set<String> want = new TreeSet<>();
+				for (Post p : List.of(Post.PUBLISHED, Post.HIDDEN, Post.SECRET)) {
+					if (Expect.publicPost(w, b, p)) {
+						want.add(POSTS.get(b).get(p).toString());
+					}
+				}
+				if (!got.equals(want) || l.get("total").asLong() != Expect.listed(w, b) || !l.path("capped").isBoolean()
+						|| l.path("capped").asBoolean()) {
+					wrong.add(w + " " + b + " 항목 " + got.size() + "/" + want.size() + " total " + l.get("total") + " capped "
+							+ l.get("capped"));
+				}
+			}
+		}
+		assertThat(wrong).isEmpty();
+	}
+
+	/**
 	 * P2E-5(스펙 1.6 「갤러리 표지」 열): 200 목록의 항목마다 cover 는 그 글의 고정 표지 썸네일이다. 판정 함수가 보이지 않는다고 한 글(숨김·남의
 	 * 비밀글·지운 글·읽을 수 없는 게시판의 글)의 표지 id 는 응답 어디에도 없다. 사진 주소 자체는 「주소를 아는 누구나」다(BoardMediaApiTest
 	 * 「GAP_33_…」) — 이 열은 목록이 표지로 그 주소를 흘리지 않는지 본다.
