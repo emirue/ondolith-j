@@ -20,9 +20,10 @@ const post = (over: Record<string, unknown> = {}) => ({
   view_count: 7, pinned: false, secret: false, can: { edit: false }, ...over,
 });
 
-function renderPost(route: string, { p = post() as unknown, del = () => new Response(null, { status: 204 }) as Response, b = BOARD as unknown } = {}) {
+function renderPost(route: string, { p = post() as unknown, del = () => new Response(null, { status: 204 }) as Response, b = BOARD as unknown, comments = undefined as (() => Response) | undefined } = {}) {
   const f = mockApi((req) => {
     const { pathname } = new URL(req.url);
+    if (comments && pathname === `/api/boards/free/posts/${U}/comments`) return comments();
     if (pathname === "/api/site") return json(200, { name: "사이트", type: "cms" });
     if (pathname === "/api/boards/free") return json(200, b);
     if (pathname === `/api/boards/free/posts/${U}`) return p instanceof Response ? p : json(200, p);
@@ -115,6 +116,16 @@ describe("글 보기", () => {
     }
   });
 
+  it("글_아래에_댓글_구역이_있다", async () => {
+    const f = renderPost(`/board/free/${U}`, { comments: () => json(200, { items: [{ id: U, parent_id: null, author_name: "댓글쓴이", body: "댓글 본문", deleted: false, can: { edit: false } }] }) });
+    const section = await screen.findByRole("region", { name: "댓글" });
+    expect(await within(section).findByText("댓글 본문")).toBeInTheDocument();
+    expect(document.querySelector("main")!.contains(section)).toBe(true);
+    // 글 GET 은 한 번 — 댓글이 글을 다시 읽지 않는다(조회수)
+    await settle();
+    expect(calls(f).filter((c) => c === `GET /api/boards/free/posts/${U}`)).toHaveLength(1);
+  });
+
   it("불러오지_못하면_고정_문구이고_서버_detail_을_그리지_않는다", async () => {
     renderPost(`/board/free/${U}`, { p: json(500, { status: 500, detail: "비밀-detail-x" }) });
     expect(await screen.findByRole("alert")).toHaveTextContent("글을 불러오지 못했습니다");
@@ -161,10 +172,17 @@ describe("보기의 커스텀 필드(2-C)", () => {
 });
 
 describe("공개 묶음 크기", () => {
-  it("PostView 는 확인 대화상자를 정적으로 가져오지 않는다(삭제 단추는 lazy)", () => {
-    const src = readFileSync("src/features/boards/PostView.tsx", "utf-8");
-    expect(src).not.toMatch(/from\s+["']@\/shared\/ui\/confirm["']/);
-    expect(src).toMatch(/lazy\(/);
+  it("PostView·Comments 는 확인 대화상자·폼·zod 를 정적으로 가져오지 않는다(삭제 단추는 lazy)", () => {
+    for (const f of ["src/features/boards/PostView.tsx", "src/features/boards/Comments.tsx"]) {
+      const src = readFileSync(f, "utf-8");
+      expect(src, f).not.toMatch(/from\s+["']@\/shared\/ui\/(confirm|alert-dialog)["']/);
+      expect(src, f).not.toMatch(/from\s+["'](react-hook-form|zod)["']/);
+      expect(src, f).toMatch(/lazy[<(]/);
+    }
+    // 댓글 삭제 단추는 lazy 로만, chunk 를 못 받으면 단추만 없다(2-B M-3)
+    const comments = readFileSync("src/features/boards/Comments.tsx", "utf-8");
+    expect(comments).not.toMatch(/from\s+["']\.\/DeleteCommentButton["']/);
+    expect(comments).toMatch(/lazy(<.*>)?\(\(\) => import\("\.\/DeleteCommentButton"\)\.catch\(/);
   });
 
   it("PostView_BoardListPage_CustomFieldValue_는_동적_폼과_zod_를_가져오지_않는다", () => {

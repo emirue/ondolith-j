@@ -221,6 +221,17 @@ describe("목록의 커스텀 필드(2-C)", () => {
     }
   });
 
+  it("댓글_수는_제목_뒤_글자이고_0_이면_없다", async () => {
+    renderList("/board/free", { posts: list([item({ secret: true, comment_count: 3 }), item({ id: U2, title: "둘째", comment_count: 0 }), item({ id: U3, title: "셋째" })]) });
+    await screen.findByText("전체 3건");
+    const [a, b, c] = rows();
+    const count = within(a!).getByText("댓글 3");
+    expect(count.previousElementSibling).toHaveTextContent("비밀글");
+    expect(count.parentElement).toBe(within(a!).getByRole("link", { name: "첫 글" }).parentElement);
+    expect(b).not.toHaveTextContent("댓글");
+    expect(c).not.toHaveTextContent("댓글");
+  });
+
   it("fields_가_없는_응답도_그린다", async () => {
     // E2E 모의(boards.spec)와 같은 꼴 — 정의·항목에 fields 가 없다
     renderList("/board/free", { posts: list([item()]) });

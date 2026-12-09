@@ -6,6 +6,7 @@ import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { CustomFieldValue, filledFields } from "@/shared/ui/CustomFieldValue";
 import { NotFound } from "@/shared/ui/NotFound";
 import { RichHtml } from "@/shared/ui/RichHtml";
+import { Comments } from "./Comments";
 import { useBoard, usePost, validId, validSlug } from "./queries";
 
 // 삭제 확인 대화상자(Radix AlertDialog)는 작성자에게만 보이는 단추라 공개 묶음에 싣지 않는다 — 별도 chunk 로 뗀다
@@ -62,6 +63,7 @@ function Post({ slug, id }: { slug: string; id: string }) {
           </>
         )}
       </div>
+      <Comments slug={slug} id={id} board={board.data} />
     </main>
   );
 }

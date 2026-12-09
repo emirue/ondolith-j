@@ -236,6 +236,26 @@ class BoardFieldsApiTest {
 		}
 	}
 
+	/** 2-C 최종 검토 M-1(2-D 계획 해석 2): type 이 빠지거나 null 이면 TYPES.contains(null) 이 NPE 로 500 이었다 — 같은 422 다. */
+	@Test
+	void type_이_빠지거나_null_이면_만들기_수정_모두_422_errors_type_이고_행이_그대로() throws Exception {
+		UUID b = board("cf-type-null");
+		try {
+			TestHttp h = login("admin").http();
+			Map<String, Object> missing = field("color", "text");
+			missing.remove("type");
+			fieldError(create(h, b, missing), "type", "알 수 없는 타입입니다");
+			fieldError(create(h, b, with(field("color", "text"), "type", null)), "type", "알 수 없는 타입입니다");
+			assertThat(fields(b)).isZero();
+			UUID id = created(create(h, b, field("color", "text")));
+			fieldError(update(h, b, id, with(field("color", "text"), "type", null)), "type", "알 수 없는 타입입니다");
+			assertThat(strings("SELECT field_type FROM board_fields WHERE id = ?", id)).containsExactly("text");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
 	@Test
 	void 라벨과_선택지의_NUL_은_422() throws Exception {
 		UUID b = board("cf-nul");

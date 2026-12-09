@@ -107,9 +107,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_4"];
+        get: operations["list_5"];
         put?: never;
-        post: operations["create_4"];
+        post: operations["create_5"];
         delete?: never;
         options?: never;
         head?: never;
@@ -125,7 +125,7 @@ export interface paths {
         };
         get: operations["detail_1"];
         put?: never;
-        post: operations["update_3"];
+        post: operations["update_5"];
         delete?: never;
         options?: never;
         head?: never;
@@ -141,7 +141,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["delete_4"];
+        post: operations["delete_6"];
         delete?: never;
         options?: never;
         head?: never;
@@ -155,9 +155,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_5"];
+        get: operations["list_6"];
         put?: never;
-        post: operations["create_5"];
+        post: operations["create_6"];
         delete?: never;
         options?: never;
         head?: never;
@@ -173,7 +173,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["update_4"];
+        post: operations["update_6"];
         delete?: never;
         options?: never;
         head?: never;
@@ -189,7 +189,55 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["delete_3"];
+        post: operations["delete_5"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_9"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/comments/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["delete_4"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/comments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["update_4"];
         delete?: never;
         options?: never;
         head?: never;
@@ -235,9 +283,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_3"];
+        get: operations["list_4"];
         put?: never;
-        post: operations["create_3"];
+        post: operations["create_4"];
         delete?: never;
         options?: never;
         head?: never;
@@ -253,7 +301,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["update_2"];
+        post: operations["update_3"];
         delete?: never;
         options?: never;
         head?: never;
@@ -269,7 +317,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["delete_2"];
+        post: operations["delete_3"];
         delete?: never;
         options?: never;
         head?: never;
@@ -283,7 +331,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_7"];
+        get: operations["list_8"];
         put?: never;
         post?: never;
         delete?: never;
@@ -299,9 +347,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_2"];
+        get: operations["list_3"];
         put?: never;
-        post: operations["create_2"];
+        post: operations["create_3"];
         delete?: never;
         options?: never;
         head?: never;
@@ -333,7 +381,7 @@ export interface paths {
         };
         get: operations["detail"];
         put?: never;
-        post: operations["update_1"];
+        post: operations["update_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -349,7 +397,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["delete_1"];
+        post: operations["delete_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -411,7 +459,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_6"];
+        get: operations["list_7"];
         put?: never;
         post?: never;
         delete?: never;
@@ -555,9 +603,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_1"];
+        get: operations["list_2"];
         put?: never;
-        post: operations["create_1"];
+        post: operations["create_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -749,7 +797,23 @@ export interface paths {
         };
         get: operations["view"];
         put?: never;
-        post: operations["update"];
+        post: operations["update_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/boards/{slug}/posts/{id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_1"];
+        put?: never;
+        post: operations["create_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -757,6 +821,38 @@ export interface paths {
         trace?: never;
     };
     "/api/boards/{slug}/posts/{id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["delete_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/comments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/comments/{id}/delete": {
         parameters: {
             query?: never;
             header?: never;
@@ -924,6 +1020,7 @@ export interface components {
             key?: string;
         };
         BoardCan: {
+            comment?: boolean;
             write?: boolean;
         };
         BoardCreated: {
@@ -931,6 +1028,7 @@ export interface components {
             id?: string;
         };
         BoardDetail: {
+            allow_comments?: boolean;
             allow_secret?: boolean;
             /** Format: int64 */
             grant_count?: number;
@@ -945,6 +1043,7 @@ export interface components {
             slug?: string;
         };
         BoardInput: {
+            allow_comments?: boolean;
             allow_secret?: boolean;
             name?: string;
             /** Format: int32 */
@@ -980,10 +1079,46 @@ export interface components {
             primary?: string;
             "primary-foreground"?: string;
         };
+        CommentBody: {
+            body?: string;
+        };
+        CommentCan: {
+            edit?: boolean;
+        };
+        CommentCreated: {
+            /** Format: uuid */
+            id?: string;
+        };
+        CommentIds: {
+            ids?: string[];
+        };
+        CommentInput: {
+            body?: string;
+            /** Format: uuid */
+            parent_id?: string | null;
+        };
+        CommentItem: {
+            author_name?: string | null;
+            body?: string;
+            can?: components["schemas"]["CommentCan"];
+            /** Format: date-time */
+            created_at?: string;
+            deleted?: boolean;
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            parent_id?: string | null;
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        CommentList: {
+            items?: components["schemas"]["CommentItem"][];
+        };
         CompleteInput: {
             password?: string;
         };
         CreateBoard: {
+            allow_comments?: boolean;
             allow_secret?: boolean;
             name?: string;
             /** Format: int32 */
@@ -1152,6 +1287,29 @@ export interface components {
             success?: boolean;
             version?: string;
         };
+        ModBoard: {
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+        };
+        ModItem: {
+            author_name?: string | null;
+            body?: string;
+            /** Format: date-time */
+            created_at?: string;
+            deleted?: boolean;
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            post_id?: string;
+            post_title?: string;
+        };
+        ModList: {
+            boards?: components["schemas"]["ModBoard"][];
+            items?: components["schemas"]["ModItem"][];
+            /** Format: uuid */
+            next?: string | null;
+        };
         OplogItem: {
             action?: string;
             actor_email?: string;
@@ -1263,6 +1421,8 @@ export interface components {
         };
         PostItem: {
             author_name?: string | null;
+            /** Format: int64 */
+            comment_count?: number;
             /** Format: date-time */
             created_at?: string;
             fields?: {
@@ -1299,6 +1459,7 @@ export interface components {
             type?: string;
         };
         PublicBoard: {
+            allow_comments?: boolean;
             allow_secret?: boolean;
             can?: components["schemas"]["BoardCan"];
             fields?: components["schemas"]["PublicField"][];
@@ -1796,7 +1957,7 @@ export interface operations {
             };
         };
     };
-    list_4: {
+    list_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -1843,7 +2004,7 @@ export interface operations {
             };
         };
     };
-    create_4: {
+    create_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -1979,7 +2140,7 @@ export interface operations {
             };
         };
     };
-    update_3: {
+    update_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -2066,7 +2227,7 @@ export interface operations {
             };
         };
     };
-    delete_4: {
+    delete_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -2122,7 +2283,7 @@ export interface operations {
             };
         };
     };
-    list_5: {
+    list_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -2180,7 +2341,7 @@ export interface operations {
             };
         };
     };
-    create_5: {
+    create_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -2269,7 +2430,7 @@ export interface operations {
             };
         };
     };
-    update_4: {
+    update_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -2357,7 +2518,7 @@ export interface operations {
             };
         };
     };
-    delete_3: {
+    delete_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -2396,6 +2557,228 @@ export interface operations {
             };
             /** @description 없는 필드·다른 게시판의 필드·없는 게시판·UUID 가 아닌 경로 */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    list_9: {
+        parameters: {
+            query?: {
+                board?: string;
+                before?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 조정할 수 있는 게시판의 댓글 최신순 100행(숨긴 글 포함, 비밀글은 post.read_secret 이 있을 때). 조정할 수 없는·없는 board 는 빈 목록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ModList"];
+                };
+            };
+            /** @description board·before 가 UUID 가 아님 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description admin.access 권한 없음·어느 게시판에서도 comment.moderate 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    delete_4: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentIds"];
+            };
+        };
+        responses: {
+            /** @description 지움. 답글과 자식 없는 최상위는 행 삭제, 자식 있는 최상위는 툼스톤. 하나라도 걸리면 아무것도 지우지 않는다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님·ids 원소가 UUID 가 아님 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description admin.access 권한 없음·어느 게시판에서도 comment.moderate 없음·CSRF 토큰 없음·보이는 댓글이 범위 밖 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 댓글·보이지 않는 댓글이 하나라도 있음(403 보다 앞) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.ids(1~100개, null·중복 없음) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    update_4: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentBody"];
+            };
+        };
+        responses: {
+            /** @description 고침. body·updated_at 만 바뀌고 작성자는 그대로다. 성공은 작업 로그에 남기지 않는다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description admin.access 권한 없음·어느 게시판에서도 comment.moderate 없음·CSRF 토큰 없음·보이는 댓글이 범위 밖 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 댓글·보이지 않는 댓글·UUID 가 아닌 경로 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 툼스톤(입력 검사보다 앞) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.body(빈 값·쓸 수 없는 문자·2,000자 초과) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2606,7 +2989,7 @@ export interface operations {
             };
         };
     };
-    list_3: {
+    list_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -2653,7 +3036,7 @@ export interface operations {
             };
         };
     };
-    create_3: {
+    create_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -2722,7 +3105,7 @@ export interface operations {
             };
         };
     };
-    update_2: {
+    update_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -2800,7 +3183,7 @@ export interface operations {
             };
         };
     };
-    delete_2: {
+    delete_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -2856,7 +3239,7 @@ export interface operations {
             };
         };
     };
-    list_7: {
+    list_8: {
         parameters: {
             query?: {
                 page?: number;
@@ -2923,7 +3306,7 @@ export interface operations {
             };
         };
     };
-    list_2: {
+    list_3: {
         parameters: {
             query?: {
                 page?: number;
@@ -2990,7 +3373,7 @@ export interface operations {
             };
         };
     };
-    create_2: {
+    create_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -3215,7 +3598,7 @@ export interface operations {
             };
         };
     };
-    update_1: {
+    update_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -3302,7 +3685,7 @@ export interface operations {
             };
         };
     };
-    delete_1: {
+    delete_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -3559,7 +3942,7 @@ export interface operations {
             };
         };
     };
-    list_6: {
+    list_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -4220,7 +4603,7 @@ export interface operations {
             };
         };
     };
-    list_1: {
+    list_2: {
         parameters: {
             query?: {
                 page?: number;
@@ -4288,7 +4671,7 @@ export interface operations {
             };
         };
     };
-    create_1: {
+    create_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -4949,7 +5332,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 게시판 정의. skin 은 허용 목록 밖이면 default. can.write 는 로그인 ∧ 이 게시판의 post.write */
+            /** @description 게시판 정의. skin 은 허용 목록 밖이면 default. can.write 는 로그인 ∧ 이 게시판의 post.write, can.comment 는 로그인 ∧ 이 게시판의 comment.write ∧ allow_comments */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5106,7 +5489,7 @@ export interface operations {
             };
         };
     };
-    update: {
+    update_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -5176,7 +5559,120 @@ export interface operations {
             };
         };
     };
-    delete: {
+    list_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 글의 댓글 전부. 최상위는 작성 순, 답글은 부모 아래 작성 순. 툼스톤은 deleted·빈 본문·이름 null */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CommentList"];
+                };
+            };
+            /** @description 없는 글·숨긴 글·읽을 수 없는 비밀글·다른 게시판의 슬러그·읽을 수 없는 게시판·UUID 가 아닌 경로(글과 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    create_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentInput"];
+            };
+        };
+        responses: {
+            /** @description 씀. 본문은 앞뒤 공백을 떼고 저장한다 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CommentCreated"];
+                };
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 이메일 인증 전 계정(인증 필수 켬)·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 글·숨긴 글·읽을 수 없는 비밀글·댓글을 쓸 수 없는 게시판·다른 게시판의 슬러그·UUID 가 아닌 경로(글과 같은 몸, 관문보다 앞) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 댓글을 받지 않는 게시판(입력 검사보다 앞) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.body(빈 값·쓸 수 없는 문자·2,000자 초과)·errors.parent_id(같은 글의 살아 있는 최상위 댓글이 아님) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    delete_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -5214,6 +5710,122 @@ export interface operations {
                 };
             };
             /** @description 남의 글·없는 글·숨긴 글·다른 게시판의 슬러그·읽을 수 없는 게시판·UUID 가 아닌 경로(모두 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentBody"];
+            };
+        };
+        responses: {
+            /** @description 고침. body·updated_at 만 바뀐다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 남의 댓글·없는 댓글·툼스톤·숨긴 글이나 읽을 수 없는 게시판의 댓글·UUID 가 아닌 경로(모두 같은 몸, 입력 검사보다 앞) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.body */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지움. 답글이 있으면 툼스톤(빈 본문)으로 남고, 없으면 행을 지운다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 남의 댓글·없는 댓글·툼스톤·숨긴 글이나 읽을 수 없는 게시판의 댓글·UUID 가 아닌 경로(모두 같은 몸) */
             404: {
                 headers: {
                     [name: string]: unknown;

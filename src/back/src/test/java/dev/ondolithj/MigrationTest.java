@@ -11,11 +11,13 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.Test;
+import org.postgresql.util.PSQLException;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -72,7 +74,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16");
 	}
 
 	@Test
@@ -269,7 +271,7 @@ class MigrationTest {
 		exec("INSERT INTO themes (key, definition) VALUES ('dark', '{}'::jsonb)");
 		flyway("classpath:db/migration").migrate();
 		assertThat(rows("SELECT key FROM themes")).containsExactly("dark");
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("15");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("16");
 		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('default', '{}'::jsonb)"))
 			.isInstanceOf(SQLException.class);
 	}
@@ -438,6 +440,84 @@ class MigrationTest {
 				+ "'<p>게시판을 새로 열었습니다</p>')", board);
 		assertThat(rows("SELECT count(*) FROM posts WHERE search_vector @@ to_tsquery('simple', '게시판:*')")).containsExactly("1");
 		assertThat(rows("SELECT count(*) FROM posts WHERE search_vector @@ to_tsquery('simple', '게시판')")).containsExactly("0");
+	}
+
+	/** 시험 글 하나(V16 시험). */
+	UUID commentPost() throws SQLException {
+		UUID board = UUID.fromString(rows("INSERT INTO boards (slug, name) VALUES ('mig-cm', '시험') RETURNING id").get(0));
+		return UUID.fromString(rows("INSERT INTO posts (board_id, title, body, body_html) VALUES ('" + board
+				+ "', '글', 'a', '<p>a</p>') RETURNING id").get(0));
+	}
+
+	UUID comment(UUID post, UUID parent) throws SQLException {
+		try (Connection c = DriverManager.getConnection(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
+				PreparedStatement s = c.prepareStatement("INSERT INTO comments (post_id, parent_id, body) VALUES (?, ?, 'a') RETURNING id")) {
+			s.setObject(1, post);
+			s.setObject(2, parent);
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				return r.getObject(1, UUID.class);
+			}
+		}
+	}
+
+	/**
+	 * Phase 2 스펙 5.2·P2D-2(원문 30 3-1 실측 재확인): parent_id 는 NO ACTION 이라 자식 있는 댓글의 DELETE 는 이름 단 FK 의 23503 이고,
+	 * 글 DELETE 의 CASCADE 는 부모·자식을 한 문장에서 지워 통과한다.
+	 */
+	@Test
+	void P2D_2_자식_있는_댓글의_DELETE_는_23503_이고_글_DELETE_는_부모와_자식을_한_문장에서_지운다() throws SQLException {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		UUID post = commentPost();
+		UUID parent = comment(post, null);
+		comment(post, parent);
+		assertThatThrownBy(() -> exec("DELETE FROM comments WHERE id = ?", parent))
+			.isInstanceOfSatisfying(PSQLException.class, e -> {
+				assertThat(e.getSQLState()).isEqualTo("23503");
+				assertThat(e.getServerErrorMessage().getConstraint()).isEqualTo("comments_parent_fk");
+			});
+		assertThat(rows("SELECT count(*) FROM comments")).containsExactly("2");
+		try (Connection c = DriverManager.getConnection(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
+				PreparedStatement s = c.prepareStatement("DELETE FROM posts WHERE id = ?")) {
+			s.setObject(1, post);
+			assertThat(s.executeUpdate()).isEqualTo(1);
+		}
+		assertThat(rows("SELECT count(*) FROM comments")).containsExactly("0");
+	}
+
+	/** 원문 30 「comments」의 CHECK 둘 + 본문 상한(원문 3-2): 2,001자, 툼스톤의 본문, 자기 자신을 부모로. */
+	@Test
+	void 댓글_CHECK_셋은_23514() throws SQLException {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		UUID post = commentPost();
+		exec("INSERT INTO comments (post_id, body) VALUES (?, ?)", post, "가".repeat(2000));
+		UUID self = UUID.randomUUID();
+		for (Object[] bad : List.of(new Object[] { "INSERT INTO comments (post_id, body) VALUES (?, ?)", post, "가".repeat(2001) },
+				new Object[] { "INSERT INTO comments (post_id, body, deleted_at) VALUES (?, ?, now())", post, "x" },
+				new Object[] { "INSERT INTO comments (id, post_id, parent_id, body) VALUES (?, ?, ?, 'a')", self, post, self })) {
+			assertThatThrownBy(() -> exec((String) bad[0], Arrays.copyOfRange(bad, 1, bad.length))).as("%s", bad[0])
+				.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23514"));
+		}
+		exec("INSERT INTO comments (post_id, body, deleted_at) VALUES (?, '', now())", post);
+		assertThat(rows("SELECT count(*) FROM comments")).containsExactly("2");
+	}
+
+	/** Phase 2 스펙 5.2: 기존 게시판도 새 게시판도 댓글을 받는다. */
+	@Test
+	void boards_allow_comments_는_기본_참() throws SQLException {
+		Flyway to15 = Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword())
+			.locations("classpath:db/migration").target("15").cleanDisabled(false).load();
+		to15.clean();
+		to15.migrate();
+		exec("INSERT INTO boards (slug, name) VALUES ('mig-old', '시험')");
+		flyway("classpath:db/migration").migrate();
+		exec("INSERT INTO boards (slug, name) VALUES ('mig-new', '시험')");
+		assertThat(rows("SELECT slug || ' ' || allow_comments FROM boards ORDER BY slug")).containsExactly("mig-new true",
+				"mig-old true");
 	}
 
 	/** 1-D 스펙 4절: 열 형식만 CHECK 한다(열거는 코드). 기존 행은 default. */

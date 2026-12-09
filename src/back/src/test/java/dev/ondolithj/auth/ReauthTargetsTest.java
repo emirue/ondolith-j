@@ -52,15 +52,17 @@ class ReauthTargetsTest {
 			"POST /api/admin/themes/active", "POST /api/admin/themes/{key}/delete",
 			"POST /api/admin/users/{id}/display-name", "POST /api/admin/mail/test", "POST /api/admin/boards",
 			"POST /api/admin/boards/{id}", "POST /api/admin/boards/{id}/fields", "POST /api/admin/boards/{id}/fields/{fieldId}",
-			"POST /api/admin/boards/{id}/fields/{fieldId}/delete");
+			"POST /api/admin/boards/{id}/fields/{fieldId}/delete", "POST /api/admin/comments/delete",
+			"POST /api/admin/comments/{id}");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
 	 * menu·doomedMenu 는 @BeforeAll 이 만든 메뉴(doomedMenu 는 삭제만 쓴다). board·doomedBoard 는 @BeforeAll 이 만든 게시판(doomedBoard 는
-	 * 삭제만 쓴다). field·doomedField 는 @BeforeAll 이 board 에 만든 필드(doomedField 는 삭제만 쓴다).
+	 * 삭제만 쓴다). field·doomedField 는 @BeforeAll 이 board 에 만든 필드(doomedField 는 삭제만 쓴다). comment·doomedComment 는
+	 * @BeforeAll 이 board 의 글에 만든 댓글(doomedComment 는 A-308 삭제만 쓴다).
 	 */
 	record Ids(UUID user, UUID role, UUID operator, UUID page, UUID doomed, UUID menu, UUID doomedMenu, UUID board,
-			UUID doomedBoard, UUID field, UUID doomedField) {
+			UUID doomedBoard, UUID field, UUID doomedField, UUID comment, UUID doomedComment) {
 	}
 
 	record Call(String path, String body) {
@@ -82,6 +84,9 @@ class ReauthTargetsTest {
 		f.sql("INSERT INTO boards (slug, name) VALUES ('rt-board', '시험'), ('rt-doomed-board', '시험')");
 		f.sql("INSERT INTO board_fields (board_id, key, label, field_type) SELECT id, k, '시험', 'text' FROM boards, "
 				+ "(VALUES ('rt_f'), ('rt_doomed_f')) v(k) WHERE slug = 'rt-board'");
+		f.sql("INSERT INTO posts (board_id, title, body, body_html) SELECT id, '시험', 'a', '<p>a</p>' FROM boards WHERE slug = 'rt-board'");
+		f.sql("INSERT INTO comments (post_id, body) SELECT p.id, v.b FROM posts p JOIN boards b ON b.id = p.board_id, "
+				+ "(VALUES ('rt-c'), ('rt-doomed-c')) v(b) WHERE b.slug = 'rt-board'");
 		// 시험 발송은 닫힌 포트로 가 곧바로 refused 200 이다(1-E 스펙 13.3)
 		int closed;
 		try (ServerSocket s = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
@@ -182,6 +187,10 @@ class ReauthTargetsTest {
 					"{\"key\":\"rt_f\",\"label\":\"시험\",\"type\":\"text\",\"required\":false,\"show_in_list\":false,\"options\":[],\"sort_order\":0}");
 			case "POST /api/admin/boards/{id}/fields/{fieldId}/delete" -> new Call(
 					"/api/admin/boards/" + ids.board() + "/fields/" + ids.doomedField() + "/delete", "");
+			// A-308 삭제·수정은 대상 아님(Phase 2 스펙 1.9). 삭제는 doomedComment, 수정은 같은 본문으로
+			case "POST /api/admin/comments/delete" -> new Call("/api/admin/comments/delete",
+					"{\"ids\": [\"" + ids.doomedComment() + "\"]}");
+			case "POST /api/admin/comments/{id}" -> new Call("/api/admin/comments/" + ids.comment(), "{\"body\": \"rt-c\"}");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
@@ -227,12 +236,14 @@ class ReauthTargetsTest {
 								+ "(SELECT id FROM pages WHERE slug = 'rt-page'), (SELECT id FROM pages WHERE slug = 'rt-doomed'), "
 								+ "(SELECT id FROM menus WHERE title = 'rt-menu'), (SELECT id FROM menus WHERE title = 'rt-doomed-menu'), "
 								+ "(SELECT id FROM boards WHERE slug = 'rt-board'), (SELECT id FROM boards WHERE slug = 'rt-doomed-board'), "
-								+ "(SELECT id FROM board_fields WHERE key = 'rt_f'), (SELECT id FROM board_fields WHERE key = 'rt_doomed_f')");
+								+ "(SELECT id FROM board_fields WHERE key = 'rt_f'), (SELECT id FROM board_fields WHERE key = 'rt_doomed_f'), "
+								+ "(SELECT id FROM comments WHERE body = 'rt-c'), (SELECT id FROM comments WHERE body = 'rt-doomed-c')");
 				ResultSet r = s.executeQuery()) {
 			r.next();
 			return new Ids(user, r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getObject(3, UUID.class),
 					r.getObject(4, UUID.class), r.getObject(5, UUID.class), r.getObject(6, UUID.class), r.getObject(7, UUID.class),
-					r.getObject(8, UUID.class), r.getObject(9, UUID.class), r.getObject(10, UUID.class));
+					r.getObject(8, UUID.class), r.getObject(9, UUID.class), r.getObject(10, UUID.class), r.getObject(11, UUID.class),
+					r.getObject(12, UUID.class));
 		}
 	}
 

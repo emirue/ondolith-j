@@ -13,7 +13,7 @@ const NEW_ID = "00000000-0000-4000-8000-0000000000b2";
 const PASSWORD = "reauth-pass-fake-9";
 const MANAGER = { "board.view": true, "board.manage": true };
 const VIEWER = { "board.view": true };
-const BOARD = { id: ID, name: "자유", slug: "free", skin: "default", per_page: 20, grant_count: 6, allow_secret: false, post_count: 3 };
+const BOARD = { id: ID, name: "자유", slug: "free", skin: "default", per_page: 20, grant_count: 6, allow_secret: false, allow_comments: true, post_count: 3 };
 
 const problem = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/problem+json" } });
@@ -77,7 +77,7 @@ describe("게시판 만들기·편집(A-305)", () => {
     expect(await screen.findByRole("heading", { name: "게시판 편집" })).toBeInTheDocument();
     expect(sent).toHaveLength(1);
     expect(sent[0]!.path).toBe("/api/admin/boards");
-    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "공지", slug: "notice", skin: "wide", per_page: 30, allow_secret: false, preset: "members" });
+    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "공지", slug: "notice", skin: "wide", per_page: 30, allow_secret: false, allow_comments: true, preset: "members" });
     expect(screen.getByTestId("notice")).toHaveTextContent("게시판을 만들었습니다");
   });
 
@@ -119,7 +119,7 @@ describe("게시판 만들기·편집(A-305)", () => {
     await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("게시판을 저장했습니다"));
     expect(sent).toHaveLength(1);
     expect(sent[0]!.path).toBe(`/api/admin/boards/${ID}`);
-    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "자유게시판", slug: "free", skin: "default", per_page: 20, allow_secret: false });
+    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "자유게시판", slug: "free", skin: "default", per_page: 20, allow_secret: false, allow_comments: true });
   });
 
   it("삭제는_글_수와_부여_행_수를_말하는_확인_대화상자이고_재인증_403_이면_비밀번호를_물은_뒤_지우고_목록으로", async () => {
@@ -153,7 +153,26 @@ describe("게시판 만들기·편집(A-305)", () => {
     await u.click(box);
     await u.click(screen.getByRole("button", { name: "저장" }));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "자유", slug: "free", skin: "default", per_page: 20, allow_secret: false });
+    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "자유", slug: "free", skin: "default", per_page: 20, allow_secret: false, allow_comments: true });
+  });
+
+  it("댓글_받기는_새_게시판에서_켜져_있고_끄면_false_를_보낸다", async () => {
+    const sent = renderEdit({ route: "/admin/boards/new", post: () => json(201, { id: NEW_ID }) });
+    const u = await fillNew("공개");
+    const box = screen.getByRole("checkbox", { name: "댓글 받기" });
+    expect(box).toBeChecked();
+    await u.click(box);
+    await u.click(screen.getByRole("button", { name: "만들기" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(JSON.parse(sent[0]!.body)).toEqual({ name: "공지", slug: "notice", skin: "wide", per_page: 30, allow_secret: false, allow_comments: false, preset: "public" });
+    cleanup();
+    // 편집은 불러온 값, 읽기 전용은 「댓글 받기 아니요」
+    renderEdit({ board: { ...BOARD, allow_comments: false } });
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "댓글 받기" })).not.toBeChecked());
+    cleanup();
+    renderEdit({ can: VIEWER, board: { ...BOARD, allow_comments: false } });
+    const dt = await screen.findByText("댓글 받기");
+    expect(dt.nextElementSibling).toHaveTextContent("아니요");
   });
 
   it("board_manage_가_없으면_저장_삭제_단추가_없다", async () => {

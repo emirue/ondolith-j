@@ -49,3 +49,16 @@ export function usePost(slug: string, id: string | undefined) {
     },
   });
 }
+
+/** 글의 댓글 전부(쪽을 나누지 않는다 — 스펙 11절). 404 면 null — 못 읽는 글과 없는 글이 같은 몸이다. */
+export function useComments(slug: string, id: string) {
+  return useQuery({
+    queryKey: ["boards", slug, "post", id, "comments"],
+    queryFn: async () => {
+      const { data, response } = await api.GET("/api/boards/{slug}/posts/{id}/comments", { params: { path: { slug, id } } });
+      if (response.status === 404) return null;
+      if (!response.ok || !data) throw new LoadError(response.status);
+      return data;
+    },
+  });
+}

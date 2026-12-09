@@ -124,6 +124,20 @@ describe("관리자 셸 메뉴", () => {
     expect(within(after).getAllByRole("link").map((a) => a.textContent)).toEqual(["페이지", "메뉴"]);
   });
 
+  // /api/me 의 can 은 전역 ∪ 범위 부여라 범위 조정자(C)에게도 보인다. 막는 것은 서버다
+  it("comment_moderate_만_있으면_댓글_관리만_보인다", async () => {
+    renderLayout({ "comment.moderate": true });
+    const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    expect(await within(nav).findByRole("link", { name: "댓글 관리" })).toHaveAttribute("href", "/admin/comments");
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["댓글 관리"]);
+    cleanup();
+    vi.unstubAllGlobals();
+    renderLayout({ "board.view": true, "comment.moderate": false, "menu.manage": true });
+    const after = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    await within(after).findByRole("link", { name: "메뉴" });
+    expect(within(after).getAllByRole("link").map((a) => a.textContent)).toEqual(["게시판", "메뉴"]);
+  });
+
   it("권한이 모두 true 면 메뉴는 아홉", async () => {
     renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "page.view": true, "menu.manage": true, "theme.view": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
@@ -133,10 +147,10 @@ describe("관리자 셸 메뉴", () => {
 
   // 항목이 열 개가 되자 Linux 글꼴의 320px 에서 8px 넘쳤다(2-A2 CI). 메뉴는 앞으로도 늘어나므로 줄바꿈으로 막는다
   it("메뉴 목록은 줄바꿈된다(좁은 화면에서 가로로 넘치지 않는다)", async () => {
-    renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "page.view": true, "board.view": true, "menu.manage": true, "theme.view": true });
+    renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "page.view": true, "board.view": true, "comment.moderate": true, "menu.manage": true, "theme.view": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     await within(nav).findByRole("link", { name: "테마" });
-    expect(within(nav).getAllByRole("link")).toHaveLength(10);
+    expect(within(nav).getAllByRole("link")).toHaveLength(11);
     expect(within(nav).getByRole("list")).toHaveClass("flex", "flex-wrap");
   });
 

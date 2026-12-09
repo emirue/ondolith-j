@@ -375,7 +375,8 @@ class BoardsApiTest {
 			HttpResponse<String> detail = op.get("/api/admin/boards/" + ga);
 			assertThat(detail.statusCode()).isEqualTo(200);
 			JsonNode d = json.readTree(detail.body());
-			assertThat(names(d)).containsExactly("id", "slug", "name", "skin", "per_page", "grant_count", "allow_secret", "post_count");
+			assertThat(names(d)).containsExactly("id", "slug", "name", "skin", "per_page", "grant_count", "allow_secret", "allow_comments",
+					"post_count");
 			assertThat(d.get("id").asString()).isEqualTo(ga.toString());
 			assertThat(d.get("slug").asString()).isEqualTo("bd-ls-ga");
 			assertThat(d.get("name").asString()).isEqualTo("가");
@@ -585,6 +586,34 @@ class BoardsApiTest {
 		}
 		finally {
 			f.sql("DELETE FROM boards WHERE slug IN ('bd-sec', 'bd-sec-on')");
+		}
+	}
+
+	/**
+	 * 2-D 계획 해석 16(2-B 해석 12 와 같은 규칙): 만들기의 null 은 참(DB 기본값, 스펙 5.2), 수정의 null 은 그대로다. 바뀌면 summary 에
+	 * allow_comments(칸 순서 name,slug,skin,per_page,allow_secret,allow_comments).
+	 */
+	@Test
+	void 댓글_허용은_만들기에서_기본_참이고_수정에서_빠지면_그대로_바뀌면_요약에_allow_comments() throws Exception {
+		try {
+			Login admin = login("admin");
+			UUID id = created(create(admin.http(), board("bd-cm", "public")));
+			assertThat(detail(admin.http(), id).get("allow_comments").asBoolean()).isTrue();
+			UUID off = created(create(admin.http(), with(board("bd-cm-off", "public"), "allow_comments", false)));
+			assertThat(detail(admin.http(), off).get("allow_comments").asBoolean()).isFalse();
+			assertThat(update(admin.http(), id, with(input("시험", "bd-cm"), "allow_comments", false)).statusCode()).isEqualTo(204);
+			assertThat(detail(admin.http(), id).get("allow_comments").asBoolean()).isFalse();
+			assertThat(update(admin.http(), id, input("시험", "bd-cm")).statusCode()).isEqualTo(204);
+			assertThat(detail(admin.http(), id).get("allow_comments").asBoolean()).isFalse();
+			assertThat(update(admin.http(), id, with(with(input("새 이름", "bd-cm"), "allow_secret", true), "allow_comments", true))
+				.statusCode()).isEqualTo(204);
+			assertThat(detail(admin.http(), id).get("allow_comments").asBoolean()).isTrue();
+			String u = "board.update|board|" + id + "|";
+			assertThat(logs(admin.id())).containsExactly("board.create|board|" + id + "|bd-cm", "board.create|board|" + off + "|bd-cm-off",
+					u + "allow_comments", u, u + "name,allow_secret,allow_comments");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE slug IN ('bd-cm', 'bd-cm-off')");
 		}
 	}
 

@@ -216,7 +216,7 @@ class PostsApiTest {
 			JsonNode first = l.get("items").get(0);
 			// 본문·검색 벡터·이메일이 없다(원문 86 7.12)
 			assertThat(names(first)).containsExactly("id", "title", "author_name", "created_at", "view_count", "pinned", "secret",
-					"fields");
+					"fields", "comment_count");
 			assertThat(first.get("id").asString()).isEqualTo(pinned.toString());
 			assertThat(first.get("author_name").asString()).isEqualTo("글쓴이 W");
 			assertThat(first.get("pinned").asBoolean()).isTrue();
@@ -298,6 +298,87 @@ class PostsApiTest {
 		}
 		finally {
 			f.sql("DELETE FROM boards WHERE id IN (?, ?)", one, many);
+		}
+	}
+
+	/** SQL 댓글. deleted 면 툼스톤(본문 '', V16 CHECK)이다. */
+	static UUID comment(UUID post, UUID parent, UUID author, boolean deleted) throws SQLException {
+		return uuid("INSERT INTO comments (post_id, parent_id, author_id, body, deleted_at) "
+				+ "VALUES (?, ?::uuid, ?, ?, CASE WHEN ? THEN now() END) RETURNING id", post, parent, author, deleted ? "" : "댓글",
+				deleted);
+	}
+
+	/**
+	 * P2D-8(2-D 계획 해석 25): 댓글 수 열은 쪽 질의의 부질의라 목록의 문장 수가 P2B_1·P2C_8 과 같고, 댓글을 세는 문장은 쪽 질의 하나다. 댓글
+	 * 목록은 댓글 수와 무관하게 bd 로 시작하는 한 문장이다(글 확인과 댓글 읽기를 나누지 않는다). 로그인 요청자는 세션 복원의 ActorQuery 하나가 더해진다.
+	 */
+	@Test
+	void P2D_8_댓글_수_열을_더해도_목록_질의_수가_같고_댓글_목록은_댓글_수와_무관하게_한_문장이다_익명과_로그인_둘_다() throws Exception {
+		UUID one = board("ps-dq1", PUBLIC);
+		UUID many = board("ps-dq30", PUBLIC);
+		try {
+			Login w = login();
+			UUID single = post(one, w.id(), "하나");
+			comment(single, null, w.id(), false);
+			f.sql("INSERT INTO posts (board_id, author_id, title, body, body_html) "
+					+ "SELECT ?, ?, '시험 글 ' || g, 'a', '<p>a</p>' FROM generate_series(1, 29) g", many, w.id());
+			UUID busy = post(many, w.id(), "댓글 많은 글");
+			// 툼스톤 하나 + 그 답글·최상위가 섞인 스물아홉
+			UUID dead = comment(busy, null, w.id(), true);
+			for (int i = 0; i < 29; i++) {
+				comment(busy, i % 2 == 0 ? dead : null, w.id(), false);
+			}
+			Login member = login();
+			for (TestHttp h : List.of(f.http(), member.http())) {
+				long logged = h == member.http() ? 1 : 0;
+				for (String slug : List.of("ps-dq1", "ps-dq30")) {
+					long before = reads("%bd AS MATERIALIZED%");
+					long page = reads("%bd AS MATERIALIZED%board_fields%");
+					long counted = reads("%bd AS MATERIALIZED%FROM comments%");
+					long actor = actorQueries();
+					JsonNode l = ok(list(h, slug, ""));
+					assertThat(l.get("items").size()).as(slug).isEqualTo(slug.equals("ps-dq1") ? 1 : 20);
+					assertThat(reads("%bd AS MATERIALIZED%") - before).as("%s %s", slug, logged).isEqualTo(3);
+					assertThat(reads("%bd AS MATERIALIZED%board_fields%") - page).as("%s %s", slug, logged).isEqualTo(1);
+					assertThat(reads("%bd AS MATERIALIZED%FROM comments%") - counted).as("%s %s", slug, logged).isEqualTo(1);
+					assertThat(actorQueries() - actor).as("%s %s", slug, logged).isEqualTo(logged);
+				}
+				for (Object[] c : List.of(new Object[] { "ps-dq1", single, 1 }, new Object[] { "ps-dq30", busy, 30 })) {
+					long before = reads("%bd AS MATERIALIZED%");
+					long joined = reads("%bd AS MATERIALIZED%JOIN comments%");
+					long actor = actorQueries();
+					JsonNode l = ok(h.get("/api/boards/" + c[0] + "/posts/" + c[1] + "/comments"));
+					assertThat(l.get("items").size()).as("%s", c[0]).isEqualTo(c[2]);
+					assertThat(reads("%bd AS MATERIALIZED%") - before).as("%s %s", c[0], logged).isEqualTo(1);
+					assertThat(reads("%bd AS MATERIALIZED%JOIN comments%") - joined).as("%s %s", c[0], logged).isEqualTo(1);
+					assertThat(actorQueries() - actor).as("%s %s", c[0], logged).isEqualTo(logged);
+				}
+			}
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id IN (?, ?)", one, many);
+		}
+	}
+
+	/** 스펙 5.4: 목록의 댓글 수는 툼스톤을 세지 않는다(툼스톤 아래 답글은 센다). 댓글이 없으면 0 이다. */
+	@Test
+	void 목록의_comment_count_는_툼스톤을_세지_않는다() throws Exception {
+		UUID b = board("ps-cc", PUBLIC);
+		try {
+			Login w = login();
+			UUID p = post(b, w.id(), "글", Map.of("created_at", ago(1)));
+			post(b, w.id(), "빈 글", Map.of("created_at", ago(2)));
+			UUID dead = comment(p, null, w.id(), true);
+			comment(p, dead, w.id(), false);
+			comment(p, null, w.id(), false);
+			JsonNode items = ok(list(f.http(), "ps-cc", "")).get("items");
+			assertThat(titles(ok(list(f.http(), "ps-cc", "")))).containsExactly("글", "빈 글");
+			assertThat(items.get(0).get("comment_count").asLong()).isEqualTo(2);
+			assertThat(items.get(1).get("comment_count").isNumber()).isTrue();
+			assertThat(items.get(1).get("comment_count").asLong()).isZero();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
 		}
 	}
 
@@ -518,8 +599,8 @@ class PostsApiTest {
 			f.sql("UPDATE boards SET allow_secret = true WHERE id = ?", pub);
 			Login member = login();
 			JsonNode d = ok(member.http().get("/api/boards/ps-def"));
-			assertThat(names(d)).containsExactly("slug", "name", "skin", "per_page", "allow_secret", "fields", "can");
-			assertThat(names(d.get("can"))).containsExactly("write");
+			assertThat(names(d)).containsExactly("slug", "name", "skin", "per_page", "allow_secret", "allow_comments", "fields", "can");
+			assertThat(names(d.get("can"))).containsExactly("write", "comment");
 			assertThat(d.get("allow_secret").asBoolean()).isTrue();
 			assertThat(d.at("/can/write").asBoolean()).isTrue();
 			JsonNode anonymous = ok(f.http().get("/api/boards/ps-def"));
@@ -530,6 +611,35 @@ class PostsApiTest {
 		}
 		finally {
 			f.sql("DELETE FROM boards WHERE id IN (?, ?)", pub, ro);
+		}
+	}
+
+	/**
+	 * 스펙 5.4·P2D-5: can.comment = 로그인 ∧ 이 게시판의 comment.write ∧ allow_comments. 익명은 방문자 키 comment.write 를 받아도 거짓이다
+	 * (S-25 와 같은 이유 — 비회원 쓰기는 범위 밖).
+	 */
+	@Test
+	void P2D_5_allow_comments_끔이면_정의의_allow_comments_와_can_comment_가_거짓이고_로그인한_쓸_수_있는_회원도_거짓() throws Exception {
+		UUID b = board("ps-cm", List.of("anonymous post.read", "anonymous comment.write", "member post.read", "member comment.write"));
+		try {
+			Login member = login();
+			JsonNode on = ok(member.http().get("/api/boards/ps-cm"));
+			// 칸이 없으면 asBoolean 이 거짓이라 헛통과한다 — 불리언 칸이 있는지 먼저 본다
+			assertThat(on.get("allow_comments").isBoolean()).as("%s", on).isTrue();
+			assertThat(on.at("/can/comment").isBoolean()).as("%s", on).isTrue();
+			assertThat(on.get("allow_comments").asBoolean()).isTrue();
+			assertThat(on.at("/can/comment").asBoolean()).isTrue();
+			JsonNode anonymous = ok(f.http().get("/api/boards/ps-cm"));
+			assertThat(anonymous.at("/can/comment").isBoolean()).as("%s", anonymous).isTrue();
+			assertThat(anonymous.at("/can/comment").asBoolean()).isFalse();
+			f.sql("UPDATE boards SET allow_comments = false WHERE id = ?", b);
+			JsonNode off = ok(member.http().get("/api/boards/ps-cm"));
+			assertThat(off.get("allow_comments").asBoolean()).isFalse();
+			assertThat(off.at("/can/comment").isBoolean()).as("%s", off).isTrue();
+			assertThat(off.at("/can/comment").asBoolean()).isFalse();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
 		}
 	}
 
