@@ -244,7 +244,8 @@ function PageEdit({ id }: { id?: string }) {
               labelId="body_html-label"
               error={save.fieldErrors.body_html}
               errorId="body_html-error"
-              canUpload={can?.["page.update"] === true}
+              // A-310. 몸통은 파일 바이트 그대로(생성 형은 string — binary). CSRF 헤더는 api 클라이언트가 붙인다
+              upload={can?.["page.update"] === true ? (file) => api.POST("/api/admin/pages/media", { body: file as unknown as string, bodySerializer: (b) => b, headers: { "Content-Type": file.type } }) : undefined}
             />
           </Suspense>
           <Button type="submit" aria-disabled={save.pending || !editor || undefined} className="aria-disabled:opacity-50">

@@ -57,7 +57,10 @@ function PostEdit({ slug, id }: { slug: string; id?: string }) {
   return <PostForm slug={slug} id={id} board={b} post={p ?? undefined} />;
 }
 
-/** 본문은 편집기가 쥔다 — 폼 상태에 사본을 두지 않는다(PageEditPage 꼴). 사진 단추는 2-E1 전까지 없다(canUpload 거짓). */
+/**
+ * 본문은 편집기가 쥔다 — 폼 상태에 사본을 두지 않는다(PageEditPage 꼴).
+ * 사진은 P-214 로 올린다 — 이 게시판에 쓸 수 있을 때만(수정 화면에서 쓰기 권한을 잃은 작성자에게는 단추가 없다, 해석 18).
+ */
 function PostForm({ slug, id, board, post }: { slug: string; id?: string; board: Board; post?: Post }) {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   const navigate = useNavigate();
@@ -104,6 +107,10 @@ function PostForm({ slug, id, board, post }: { slug: string; id?: string; board:
     },
   });
 
+  // 몸통은 파일 바이트 그대로(생성 형은 string — binary). CSRF 헤더는 api 클라이언트가 붙인다
+  const upload = board.can?.write === true
+    ? (file: File) => api.POST("/api/boards/{slug}/media", { params: { path: { slug } }, body: file as unknown as string, bodySerializer: (b) => b, headers: { "Content-Type": file.type } })
+    : undefined;
   const titleError = form.formState.errors.title?.message ?? save.fieldErrors.title;
   const secretError = save.fieldErrors.secret;
   return (
@@ -126,7 +133,9 @@ function PostForm({ slug, id, board, post }: { slug: string; id?: string; board:
           </div>
         )}
         <CustomFieldsForm defs={cf.defs} form={form} errors={save.fieldErrors} />
-        <RichEditorField onChange={noop} onEditor={setEditor} label="본문" labelId="body_html-label" error={save.fieldErrors.body_html} errorId="body_html-error" />
+        <RichEditorField onChange={noop} onEditor={setEditor} label="본문" labelId="body_html-label" error={save.fieldErrors.body_html} errorId="body_html-error" upload={upload} />
+        {/* 사용자 결정 「주소를 아는 누구나」(1-C 사진 공개 범위) — 비밀글에 넣으면 숨겨진다고 오해하지 않게 */}
+        {upload && <p className="text-sm [overflow-wrap:anywhere]">올린 사진은 주소를 아는 누구나 볼 수 있습니다. 비밀글·비공개 게시판에 넣어도 같습니다</p>}
         <Button type="submit" aria-disabled={save.pending || !editor || undefined} className="aria-disabled:opacity-50">
           {save.pending ? "처리 중…" : "저장"}
         </Button>

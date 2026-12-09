@@ -1,7 +1,8 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/react";
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, LocationProbe, mockApi, renderWithQuery } from "@/test-api";
@@ -37,16 +38,25 @@ function Grab() {
 }
 
 type Sent = { path: string; body: unknown };
+type Photo = { path: string; type: string | null; bytes: number[] };
+const M = "b0000000-0000-4000-8000-0000000000aa";
 
 function renderEdit(route: string, {
   me = MEMBER as unknown,
   b = board() as Board | Response,
   p = post() as unknown,
   reply = (path: string): Response => (path.endsWith("/posts") ? json(201, { id: U }) : new Response(null, { status: 204 })),
+  photo = (): Response => json(201, { id: M, url: `/api/media/${M}` }),
 } = {}) {
   const sent: Sent[] = [];
+  const photos: Photo[] = [];
   const f = mockApi(async (req) => {
     const { pathname } = new URL(req.url);
+    // 사진 본문은 JSON 이 아니라 파일 바이트다
+    if (req.method === "POST" && pathname.endsWith("/media")) {
+      photos.push({ path: pathname, type: req.headers.get("Content-Type"), bytes: [...new Uint8Array(await req.arrayBuffer())] });
+      return photo();
+    }
     if (req.method === "POST") {
       sent.push({ path: pathname, body: await req.json() });
       return reply(pathname);
@@ -69,7 +79,7 @@ function renderEdit(route: string, {
     route,
     { notice: true },
   );
-  return { f, sent };
+  return { f, sent, photos };
 }
 
 // 편집 영역. Tiptap 은 DOM 에 편집기를 단다(dom.editor = this)
@@ -224,14 +234,82 @@ describe("글쓰기", () => {
     }
   });
 
-  it("편집기에_사진_단추가_없다", async () => {
-    // 사진 올리기는 2-E1 전까지 끈다(canUpload 거짓, 스펙 3.1)
-    renderEdit("/board/free/write");
-    expect(await screen.findByRole("textbox", { name: "본문" })).toBeInTheDocument();
+});
+
+const SCOPE = "올린 사진은 주소를 아는 누구나 볼 수 있습니다. 비밀글·비공개 게시판에 넣어도 같습니다";
+const pngFile = (bytes = [1, 2, 3]) => new File([new Uint8Array(bytes)], "a.png", { type: "image/png" });
+const problemOf = (status: number, detail: string) => problem(status, { status, detail });
+
+describe("사진 올리기(P-214)", () => {
+  it("쓸_수_있으면_사진_단추가_있고_P214_경로로_파일_바이트를_보낸다", async () => {
+    document.cookie = "XSRF-TOKEN=t-1";
+    const { photos } = renderEdit("/board/free/write");
+    const editor = await editorReady();
+    const toolbar = screen.getByRole("toolbar", { name: "서식" });
+    expect(within(toolbar).getByRole("button", { name: "사진" })).toBeInTheDocument();
+    await userEvent.setup().upload(screen.getByLabelText("사진 파일"), pngFile([7, 8, 9]));
+    await waitFor(() => expect(editor.getHTML()).toContain(`<img src="/api/media/${M}">`));
+    expect(photos).toEqual([{ path: "/api/boards/free/media", type: "image/png", bytes: [7, 8, 9] }]);
+  });
+
+  it("can_write_가_거짓인_수정_화면에는_사진_단추도_안내도_없다", async () => {
+    // 쓰기 권한을 잃은 작성자도 자기 글은 고친다 — P-214 는 404 일 테니 단추를 두지 않는다(해석 18)
+    renderEdit(`/board/free/${U}/edit`, { b: board({ can: { write: false } }) });
+    await editorReady();
     await settle();
     expect(screen.getByRole("toolbar", { name: "서식" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "사진" })).toBeNull();
     expect(screen.queryByLabelText("사진 파일")).toBeNull();
+    expect(screen.queryByText(SCOPE)).toBeNull();
+  });
+
+  it("사진_공개_범위_안내가_사진_단추와_함께_보인다", async () => {
+    // 사용자 결정 「주소를 아는 누구나」(1-C 사진 공개 범위) — 이 문구가 사라지면 결정을 알리지 않는 것이다
+    renderEdit(`/board/free/${U}/edit`);
+    await editorReady();
+    expect(screen.getByRole("button", { name: "사진" })).toBeInTheDocument();
+    const notice = screen.getByText(SCOPE);
+    // 320px: 단추 줄은 넘치면 접히고 안내는 어디서나 끊긴다
+    expect(notice).toHaveClass("[overflow-wrap:anywhere]");
+    expect(screen.getByRole("toolbar", { name: "서식" })).toHaveClass("flex-wrap");
+  });
+
+  it("P214_올리기가_401_이면_로그인_링크_알림이고_본문이_남는다", async () => {
+    renderEdit("/board/free/write", { photo: () => problemOf(401, "로그인이 필요합니다") });
+    const editor = await editorReady();
+    act(() => {
+      editor.commands.insertContent("쓰던 글");
+    });
+    await userEvent.setup().upload(screen.getByLabelText("사진 파일"), pngFile());
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("로그인이 끝났습니다");
+    expect(within(alert).getByRole("link", { name: "다시 로그인" })).toHaveAttribute("href", `/login?next=${encodeURIComponent("/board/free/write")}`);
+    expect(editor.getHTML()).toBe("<p>쓰던 글</p>");
+  });
+
+  it("P214_오류는_서버_detail_을_그대로_보이고_413_은_크기_문구", async () => {
+    // 판정은 서버다 — 화면은 서버 문구를 고치지 않는다(413 은 필터 문구가 섞여 화면 문구, 1-C3)
+    const cases: [number, string, string][] = [
+      [403, "이메일을 확인한 뒤 쓸 수 있습니다", "이메일을 확인한 뒤 쓸 수 있습니다"],
+      [404, "게시판을 찾을 수 없습니다", "게시판을 찾을 수 없습니다"],
+      [408, "사진을 받는 데 시간이 너무 걸립니다. 다시 시도하세요", "사진을 받는 데 시간이 너무 걸립니다. 다시 시도하세요"],
+      [415, "jpg·png 사진만 올릴 수 있습니다", "jpg·png 사진만 올릴 수 있습니다"],
+      [429, "잠시 뒤 다시 시도하세요", "잠시 뒤 다시 시도하세요"],
+      [413, "요청 본문이 너무 큽니다", "사진이 너무 큽니다 (한 장에 10MB 까지)"],
+    ];
+    for (const [status, detail, shown] of cases) {
+      cleanup();
+      renderEdit("/board/free/write", { photo: () => problemOf(status, detail) });
+      const editor = await editorReady();
+      await userEvent.setup().upload(screen.getByLabelText("사진 파일"), pngFile());
+      expect(await screen.findByRole("alert"), String(status)).toHaveTextContent(shown);
+      expect(editor.getHTML(), String(status)).not.toContain("<img");
+    }
+  });
+
+  it("공개_쓰기_화면_소스에_관리자_올리기_경로가_없다", () => {
+    // 공개 쓰기 chunk 에 관리자 경로 글자가 실리지 않는다(2-B 해석 18). 빌드 결과는 E2E 「공개 목록·보기 JS…」가 본다
+    expect(readFileSync("src/features/boards/PostEditPage.tsx", "utf-8")).not.toContain("/api/admin/");
   });
 });
 

@@ -2,6 +2,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/react";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, LocationProbe, mockApi, renderWithQuery } from "@/test-api";
@@ -713,5 +714,18 @@ describe("삭제", () => {
     expect(await screen.findByTestId("location")).toHaveTextContent("/admin/pages");
     expect(screen.getByTestId("notice")).toHaveTextContent("페이지를 지웠습니다");
     expect(state.sent.map((s) => s.path)).toEqual([`/api/admin/pages/${U}/delete`]);
+  });
+});
+
+describe("편집기 코드 분할", () => {
+  it("PageEditPage_는_RichEditor_를_타입과_lazy_로만_가져온다", () => {
+    // 값을 하나라도 정적으로 가져오면 Tiptap 전체가 AdminGate chunk 로 들어온다(1-D3 Task 16, 해석 17).
+    // 인라인 `import { type X }` 도 verbatimModuleSyntax 에서 부작용 import 로 남으므로 막는다
+    const src = readFileSync("src/features/admin/PageEditPage.tsx", "utf-8");
+    const statics = src.split("\n").filter((line) => /from\s+["']@\/shared\/ui\/RichEditor["']/.test(line) || /^import\s+["']@\/shared\/ui\/RichEditor["']/.test(line));
+    for (const line of statics) expect(line).toMatch(/^import type \{[^}]*\} from "@\/shared\/ui\/RichEditor";$/);
+    const dynamics = src.match(/import\(\s*["']@\/shared\/ui\/RichEditor["']\s*\)/g) ?? [];
+    expect(dynamics).toHaveLength(1);
+    expect(src).toMatch(/= lazy\(\(\) =>\s*import\("@\/shared\/ui\/RichEditor"\)/);
   });
 });
