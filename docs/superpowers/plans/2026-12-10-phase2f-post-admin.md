@@ -133,6 +133,7 @@
      - `NOT_TARGETS` 에 `POST /api/admin/posts/action` 을 더한다.
      - 요청 표에 `{"ids": ["<ids.post()>"], "action": "pin"}` 을 더한다. 고정은 다시 보내도 204 다.
      - `Ids` 끝에 `UUID post` 를 더한다. `ids()` 가 `(SELECT post_id FROM comments WHERE body = 'rt-c')` 로 읽는다.
+     - 이 기준점은 `NOT_TARGETS` 를 어떤 차례로 돌아도 그대로다(확인 — A-308 수정 호출 :197 이 본문을 `rt-c` 그대로 다시 쓰고, A-308 삭제는 `doomedComment` 만 지운다).
    - 이 표에 없는 기존 시험이 깨지면 고치기 전에 멈추고 보고한다.
    - 확인한 것
      - 그대로 지나는 시험
@@ -179,6 +180,7 @@
 5. **통합 검색**(스펙 7.2·7.3, P-212)
    - `HEAD = ACTOR + BoardAccess.readable("TRUE")`
      - `readable` 의 `bd` 에 `b.slug, b.name` 을 더한다. 바인드가 늘지 않아 기존 `READABLE`·댓글·첨부 `BY_ID` 는 그대로다.
+     - 부르는 곳은 `PostsController`·`CommentsController`·`AttachmentsController` 셋뿐이다(grep 확인). 그 질의들이 `bd` 와 잇는 표(`posts`·`comments`·`attachments`·`users`)에는 `slug`·`name` 칸이 없어 이름이 겹치지 않는다.
      - `"TRUE"` 는 「모든 게시판 가운데 읽을 수 있는 것」이다. 게시판마다 한 번 판정하고, 글 행마다 판정하지 않는다(스펙 1.2).
    - 꼬리는 `FROM posts p JOIN bd ON bd.id = p.board_id CROSS JOIN actor a … WHERE postVisible("p") AND SearchTerms.MATCH` 다.
    - `COUNT` 는 `count(*) FROM (SELECT 1 … LIMIT 10001) k` 다.
@@ -268,6 +270,21 @@
     - 남는 고리는 R2-27 과 같은 부류다. A-307 `delete` 의 CASCADE 가 댓글을 id 순이 아닌 순서로 잠근다. 그래서 같은 댓글을 A-308 이 쥐고 있거나 답글 INSERT 의 FK 검사와 엇갈리면 `40P01`·500 이다.
       - 일괄 삭제(글 100개)는 그 창을 넓힌다. 받아들인다 — `ponytail:` 한 줄, 재시도 없음(저장소 관례).
       - 잦아지면 삭제 앞에 그 글들의 댓글을 id 순으로 잠근다. 새 고리가 없다는 것은 **추정**이다.
+    - **Ruling 후보 — A-305 게시판 삭제와 A-307 이동이 겹치면 옮겨 간 글의 첨부 파일이 지워진다**(2-F 가 이동을 더해 새로 생긴 창이다)
+      - 확인: `BoardsController` 삭제(:330-334)는 잠금 없는 `SELECT t.stored_path … WHERE p.board_id = ?` 로 경로를 모은 뒤 `DELETE FROM boards` 한다.
+      - 차례
+        1. A-307 이 게시판 A 의 글을 잠근다(B 로 옮기는 중).
+        2. A-305 가 A 를 지우며 그 글들의 첨부 경로를 모은다(잠금을 기다리지 않는다).
+        3. A-305 의 CASCADE 는 A-307 의 잠금을 기다린다.
+        4. A-307 이 커밋한다. 다시 본 `board_id = A` 가 거짓이라 옮긴 글은 CASCADE 에서 빠진다.
+        5. A-305 가 커밋하고 그 파일을 지운다.
+      - 결과: 행은 게시판 B 에 남고 파일만 없다(내려받기 404 + WARN). R2-16 이 받아들인 것은 반대 방향(고아 파일)이고, 저장소 규칙은 「고아 파일이 고아 행보다 낫다」다.
+      - (가) 받아들인다 — `ponytail:` 한 줄과 결정 문서 기록뿐이다.
+      - (나) `BoardsController` 삭제가 경로를 모으기 전에 `SELECT p.id FROM posts p WHERE p.board_id = ? ORDER BY p.id FOR UPDATE` 로 그 게시판 글을 잠근다.
+        - 기존 `ponytail:` 주석(:330)이 이미 적어 둔 올림 길이다.
+        - A-307 과 같은 id 순이라 새 고리가 없다.
+        - 시험은 Task 4 의 FK 경쟁 꼴로 둔다: 원시 연결이 A-307 처럼 원래 게시판 글을 잠그고 옮긴다 → A-305 삭제(재인증 창 안)를 비동기로 보낸다 → 잠금 대기 1 → `COMMIT` → 옮긴 글의 첨부 파일이 남아 있다.
+      - 2-E2 코드를 건드리므로 **주 세션이 고른다.** (나)면 Task 4 에 `board/BoardsController.java` 와 그 시험(「게시판_삭제와_겹친_이동은_옮긴_글의_첨부_파일을_지우지_않는다」)을 더하고, 변이 하나(잠금 빼기 → Red)를 건다.
 13. **작업 로그**(스펙 1.8)
     - `OperationLog.Action` 에 일곱을 더한다: `POST_HIDE("post.hide", "post")`·`POST_SHOW`·`POST_PIN`·`POST_UNPIN`·`POST_DELETE`·`POST_MOVE`·`POST_DENIED`. Task 3 이 여섯을, Task 4 가 `POST_MOVE` 를 더한다.
     - 요약은 「2-F 에서 정한 것」 표다. 스펙 7.3 「`post.delete` 행(요약 글 id 와 게시판 id)」은 target_id = 글 id, summary = `board=<uuid>` 로 읽는다. Task 6 에서 「결과(2-F)」 줄로 적는다.
@@ -795,7 +812,7 @@
 - [ ] **Step 6: 결정 문서** — `## Phase 2-F 구현 결과 (<날짜>)` 절을 「Phase 2-E2 독립 최종 검토」 뒤에 둔다. 담는 것:
   - 기본 사실: Task 별 커밋. 마이그레이션 없음·새 의존성 없음은 `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 가 빈 값이고 `ls …/db/migration` 마지막이 V18 인 것으로 보인다
   - 이 계획 「스펙 해석」 1~19 의 실제 결과
-    - Ruling 후보: 해석 3(NFC)·5(쪽 20·한도 없음)·7(실행 계획 시험 없음)·9·10·17·18
+    - Ruling 후보: 해석 3(NFC)·5(쪽 20·한도 없음)·7(실행 계획 시험 없음)·9·10·12(게시판 삭제·이동 경쟁)·17·18
     - 사실로 적을 것
       - 경계 입력 가운데 400 이 나온 입력과 몸(Tomcat)
       - 어휘소 없는 낱말(`²`)이 실제로 NOTICE 인지 — 해석 3 「추정」
@@ -820,12 +837,12 @@
       - 4.2 검색어(연산자 벗기기·상한), 4.11 XSS(제목·요약 글자로만)
       - 7.3 목록 질의 상수, 7.10 정렬 허용 목록
   - 최종 검토에 넘길 것
-    - 해석 12 의 일괄 삭제 교착 창(R2-27)
+    - 해석 12 의 일괄 삭제 교착 창(R2-27)과 게시판 삭제·이동 경쟁(고른 쪽과 시험)
     - 해석 5 의 검색 요청 한도 없음과 R2-20 비용
     - 해석 3 의 분해형 저장 글
     - 320px 는 클래스 단언과 로컬 E2E 뿐(Linux 글꼴은 CI 몫)
   - 2-G 에 넘기는 것: 시험 표 경로 열(2-F 뒤 `PATHS`·`WRITE_PATHS` 수), 기준 숫자, `index` 기준값
-  - 사용자 확인 목록: 해석 3·5·7·9·10·17·18, 「Phase 2 결정」의 「사용자 확인 전」 항목 그대로
+  - 사용자 확인 목록: 해석 3·5·7·9·10·12·17·18, 「Phase 2 결정」의 「사용자 확인 전」 항목 그대로
 - [ ] **Step 7: 전체 시험·빌드**
   - 명령
     - `nice -n 19 mise run test`
@@ -845,6 +862,7 @@
 - [ ] **Step 12: PR 본문 초안**(주 세션에 넘긴다 — push·PR 은 사용자 승인 뒤). 반드시 넣는 것:
   - 맨 위: 사용자 확인 전
     - 해석 9·10: 조정 동작이 바꾸는 칸, 이미 그 상태여도 기록, 비밀글은 옮겨도 비밀, `move target_scope` 행 모양
+    - 해석 12: 게시판 삭제와 이동이 겹칠 때의 첨부 파일 — 주 세션이 고른 (가)·(나)
     - 해석 5: 통합 검색 쪽 크기 20, 검색 요청 한도 없음(Phase 4)
     - 해석 3: 검색어 NFC 정규화
     - 해석 7: 실행 계획 시험 없음(비용은 Phase 끝 측정)
