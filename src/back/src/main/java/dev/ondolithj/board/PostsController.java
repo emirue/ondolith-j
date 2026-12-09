@@ -115,13 +115,15 @@ class PostsController {
 
 		private final String key;
 
-		// 지연 조인(스펙 3.4): 안쪽이 부분 인덱스만 읽어 id 를 고르고, 바깥이 posts·users 를 잇는다. 바인드는 binds(actor, slug, limit, offset)
+		// 지연 조인(스펙 3.4): 안쪽이 부분 인덱스만 읽어 id 를 고르고, 바깥이 posts·users 를 잇는다. 바인드는 binds(actor, slug, limit, offset).
+		// 댓글 수는 바깥의 부질의다 — 문장 수가 늘지 않는다(스펙 5.4, P2D-8). 툼스톤은 세지 않는다
 		private final String sql;
 
 		Sort(String key) {
 			this.key = key;
 			this.sql = HEAD + " SELECT p.id, p.title, NULLIF(u.display_name, '') AS author_name, p.created_at, p.view_count, "
-					+ "p.is_pinned, p.is_secret, " + shown(" AND f.show_in_list") + " AS fields FROM (SELECT p.id" + VISIBLE
+					+ "p.is_pinned, p.is_secret, " + shown(" AND f.show_in_list") + " AS fields, "
+					+ "(SELECT count(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL) AS comment_count FROM (SELECT p.id" + VISIBLE
 					+ " ORDER BY " + orderBy() + " LIMIT ? OFFSET ?) k "
 					+ "JOIN posts p ON p.id = k.id LEFT JOIN users u ON u.id = p.author_id ORDER BY " + orderBy();
 		}
@@ -151,9 +153,9 @@ class PostsController {
 		return raw.length() > 18 ? lastPage : Math.clamp(Long.parseLong(raw), 1, lastPage);
 	}
 
-	/** fields 는 목록 표시 필드의 지금 값(키 → JSON 값). */
+	/** fields 는 목록 표시 필드의 지금 값(키 → JSON 값). commentCount 는 툼스톤을 뺀 댓글 수다. */
 	record PostItem(UUID id, String title, @Schema(nullable = true) String authorName, Instant createdAt, int viewCount,
-			boolean pinned, boolean secret, Map<String, Object> fields) {
+			boolean pinned, boolean secret, Map<String, Object> fields, long commentCount) {
 	}
 
 	record PostList(List<PostItem> items, long total, long page, long lastPage) {
@@ -283,7 +285,7 @@ class PostsController {
 			.params(BoardAccess.binds(actor, slug, perPage, (current - 1) * perPage))
 			.query((rs, n) -> new PostItem(rs.getObject("id", UUID.class), rs.getString("title"), rs.getString("author_name"),
 					instant(rs, "created_at"), rs.getInt("view_count"), rs.getBoolean("is_pinned"), rs.getBoolean("is_secret"),
-					map(rs, "fields")))
+					map(rs, "fields"), rs.getLong("comment_count")))
 			.list();
 		return new PostList(items, total, current, lastPage);
 	}

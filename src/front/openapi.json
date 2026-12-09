@@ -164,6 +164,58 @@
         },
         "type" : "object"
       },
+      "CommentCan" : {
+        "properties" : {
+          "edit" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "CommentItem" : {
+        "properties" : {
+          "author_name" : {
+            "type" : [ "string", "null" ]
+          },
+          "body" : {
+            "type" : "string"
+          },
+          "can" : {
+            "$ref" : "#/components/schemas/CommentCan"
+          },
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "deleted" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "parent_id" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
+          },
+          "updated_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CommentList" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CommentItem"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "CompleteInput" : {
         "properties" : {
           "password" : {
@@ -936,6 +988,10 @@
         "properties" : {
           "author_name" : {
             "type" : [ "string", "null" ]
+          },
+          "comment_count" : {
+            "format" : "int64",
+            "type" : "integer"
           },
           "created_at" : {
             "format" : "date-time",
@@ -3052,7 +3108,7 @@
     },
     "/api/admin/oplog" : {
       "get" : {
-        "operationId" : "list_7",
+        "operationId" : "list_8",
         "parameters" : [ {
           "in" : "query",
           "name" : "page",
@@ -3845,7 +3901,7 @@
     },
     "/api/admin/roles" : {
       "get" : {
-        "operationId" : "list_6",
+        "operationId" : "list_7",
         "responses" : {
           "200" : {
             "content" : {
@@ -5659,6 +5715,50 @@
           }
         },
         "tags" : [ "posts-controller" ]
+      }
+    },
+    "/api/boards/{slug}/posts/{id}/comments" : {
+      "get" : {
+        "operationId" : "list_6",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "slug",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommentList"
+                }
+              }
+            },
+            "description" : "글의 댓글 전부. 최상위는 작성 순, 답글은 부모 아래 작성 순. 툼스톤은 deleted·빈 본문·이름 null"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 글·숨긴 글·읽을 수 없는 비밀글·다른 게시판의 슬러그·읽을 수 없는 게시판·UUID 가 아닌 경로(글과 같은 몸)"
+          }
+        },
+        "tags" : [ "comments-controller" ]
       }
     },
     "/api/boards/{slug}/posts/{id}/delete" : {

@@ -66,7 +66,7 @@ class OpenApiFileTest {
 		Files.writeString(OUT, json.writeValueAsString(sorted(merged)) + "\n");
 
 		JsonNode written = json.readTree(Files.readString(OUT));
-		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/account/password/complete", "/api/account/password/forgot", "/api/account/password/token", "/api/account/signup", "/api/account/verify", "/api/admin", "/api/admin/boards", "/api/admin/boards/{id}", "/api/admin/boards/{id}/delete", "/api/admin/boards/{id}/fields", "/api/admin/boards/{id}/fields/{fieldId}", "/api/admin/boards/{id}/fields/{fieldId}/delete", "/api/admin/mail", "/api/admin/mail/test", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/media", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/system", "/api/admin/themes", "/api/admin/themes/active", "/api/admin/themes/{key}", "/api/admin/themes/{key}/delete", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/display-name", "/api/admin/users/{id}/reset-password", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/auth/login", "/api/auth/logout", "/api/boards/{slug}", "/api/boards/{slug}/posts", "/api/boards/{slug}/posts/{id}", "/api/boards/{slug}/posts/{id}/delete", "/api/health", "/api/install", "/api/me", "/api/me/display-name", "/api/me/password", "/api/media/{id}", "/api/menus", "/api/pages/{slug}", "/api/site");
+		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/account/password/complete", "/api/account/password/forgot", "/api/account/password/token", "/api/account/signup", "/api/account/verify", "/api/admin", "/api/admin/boards", "/api/admin/boards/{id}", "/api/admin/boards/{id}/delete", "/api/admin/boards/{id}/fields", "/api/admin/boards/{id}/fields/{fieldId}", "/api/admin/boards/{id}/fields/{fieldId}/delete", "/api/admin/mail", "/api/admin/mail/test", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/media", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/system", "/api/admin/themes", "/api/admin/themes/active", "/api/admin/themes/{key}", "/api/admin/themes/{key}/delete", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/display-name", "/api/admin/users/{id}/reset-password", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/auth/login", "/api/auth/logout", "/api/boards/{slug}", "/api/boards/{slug}/posts", "/api/boards/{slug}/posts/{id}", "/api/boards/{slug}/posts/{id}/comments", "/api/boards/{slug}/posts/{id}/delete", "/api/health", "/api/install", "/api/me", "/api/me/display-name", "/api/me/password", "/api/media/{id}", "/api/menus", "/api/pages/{slug}", "/api/site");
 		assertThat(fieldNames(written.at("/components/schemas/InstallRequest/properties"))).contains("db_host",
 				"admin_password_confirm");
 		// 프런트가 응답을 캐스팅하지 않게, 실제로 내는 상태 코드와 Problem Details 본문을 문서에 담는다
@@ -282,8 +282,20 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/components/schemas/PostList/properties"))).containsExactlyInAnyOrder("items",
 				"total", "page", "last_page");
 		assertThat(fieldNames(written.at("/components/schemas/PostItem/properties"))).containsExactlyInAnyOrder("id",
-				"title", "author_name", "created_at", "view_count", "pinned", "secret", "fields");
+				"title", "author_name", "created_at", "view_count", "pinned", "secret", "fields", "comment_count");
 		assertThat(written.at("/components/schemas/PostItem/properties/author_name").toString()).contains("null");
+		// 공개 댓글 목록(Phase 2 스펙 5.3). 못 읽는 글·다른 게시판의 슬러그는 없는 글과 같은 404 다
+		JsonNode comments = written.at("/paths/~1api~1boards~1{slug}~1posts~1{id}~1comments/get/responses");
+		assertThat(fieldNames(comments)).containsExactlyInAnyOrder("200", "404");
+		assertThat(comments.at("/404/content/application~1problem+json/schema/$ref").asString())
+			.isEqualTo("#/components/schemas/ProblemDetail");
+		assertThat(fieldNames(written.at("/components/schemas/CommentList/properties"))).containsExactly("items");
+		assertThat(fieldNames(written.at("/components/schemas/CommentItem/properties"))).containsExactlyInAnyOrder("id",
+				"parent_id", "author_name", "body", "created_at", "updated_at", "deleted", "can");
+		for (String nullable : java.util.List.of("parent_id", "author_name")) {
+			assertThat(written.at("/components/schemas/CommentItem/properties/" + nullable).toString()).as(nullable).contains("null");
+		}
+		assertThat(fieldNames(written.at("/components/schemas/CommentCan/properties"))).containsExactly("edit");
 		assertThat(fieldNames(written.at("/components/schemas/PostDetail/properties"))).containsExactlyInAnyOrder("id",
 				"title", "body_html", "author_name", "created_at", "updated_at", "view_count", "pinned", "secret", "custom_fields",
 				"can");

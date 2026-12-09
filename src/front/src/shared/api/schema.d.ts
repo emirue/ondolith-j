@@ -283,7 +283,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_7"];
+        get: operations["list_8"];
         put?: never;
         post?: never;
         delete?: never;
@@ -411,7 +411,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_6"];
+        get: operations["list_7"];
         put?: never;
         post?: never;
         delete?: never;
@@ -756,6 +756,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/boards/{slug}/posts/{id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_6"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/boards/{slug}/posts/{id}/delete": {
         parameters: {
             query?: never;
@@ -982,6 +998,26 @@ export interface components {
             "muted-foreground"?: string;
             primary?: string;
             "primary-foreground"?: string;
+        };
+        CommentCan: {
+            edit?: boolean;
+        };
+        CommentItem: {
+            author_name?: string | null;
+            body?: string;
+            can?: components["schemas"]["CommentCan"];
+            /** Format: date-time */
+            created_at?: string;
+            deleted?: boolean;
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            parent_id?: string | null;
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        CommentList: {
+            items?: components["schemas"]["CommentItem"][];
         };
         CompleteInput: {
             password?: string;
@@ -1267,6 +1303,8 @@ export interface components {
         };
         PostItem: {
             author_name?: string | null;
+            /** Format: int64 */
+            comment_count?: number;
             /** Format: date-time */
             created_at?: string;
             fields?: {
@@ -2861,7 +2899,7 @@ export interface operations {
             };
         };
     };
-    list_7: {
+    list_8: {
         parameters: {
             query?: {
                 page?: number;
@@ -3564,7 +3602,7 @@ export interface operations {
             };
         };
     };
-    list_6: {
+    list_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -5172,6 +5210,38 @@ export interface operations {
             };
             /** @description 입력 오류. errors.title·errors.body_html·errors.secret(비밀글을 받지 않는 게시판에서 비밀이 아닌 글을 비밀로)·errors.custom_fields·errors['custom_fields.<키>'](보내지 않은 키는 그대로) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    list_6: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 글의 댓글 전부. 최상위는 작성 순, 답글은 부모 아래 작성 순. 툼스톤은 deleted·빈 본문·이름 null */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CommentList"];
+                };
+            };
+            /** @description 없는 글·숨긴 글·읽을 수 없는 비밀글·다른 게시판의 슬러그·읽을 수 없는 게시판·UUID 가 아닌 경로(글과 같은 몸) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

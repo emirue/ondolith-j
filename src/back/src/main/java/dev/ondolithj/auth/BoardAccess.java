@@ -48,13 +48,21 @@ public final class BoardAccess {
 	}
 
 	/**
-	 * 「슬러그의 읽을 수 있는 게시판」 CTE bd(Phase 2 스펙 1.2). ACTOR 뒤에 붙고 바인드는 binds(actor, slug, …) 순서다. 게시판 하나를 게시판
-	 * 읽기로 거르고 비밀 판정 read_secret 을 게시판마다 한 번 칸으로 계산한다 — 글 행마다 canOn 을 돌리지 않는다(S-19). 글을 bd 와 잇는 것
-	 * 자체가 주소 묶음이다: 다른 게시판의 슬러그·옮긴 글의 옛 슬러그로 오면 행이 없다.
+	 * 「읽을 수 있는 게시판」 CTE bd(Phase 2 스펙 1.2). ACTOR 뒤에 붙는다. boardWhere 가 게시판 하나를 고르는 조건(바인드 하나)이고, 게시판 읽기로
+	 * 거른 뒤 비밀 판정 read_secret 을 게시판마다 한 번 칸으로 계산한다 — 글 행마다 canOn 을 돌리지 않는다(S-19). 슬러그 경로와 댓글 id 경로가
+	 * 같은 bd·postVisible 을 쓴다(2-D 계획 해석 4).
 	 */
-	public static final String READABLE = ", bd AS MATERIALIZED (SELECT b.id, b.per_page, b.allow_secret, "
-			+ canOn(Permission.POST_READ_SECRET, "b.id") + " AS read_secret FROM boards b CROSS JOIN actor a WHERE b.slug = ? AND "
-			+ canOn(Permission.POST_READ, "b.id") + ")";
+	public static String readable(String boardWhere) {
+		return ", bd AS MATERIALIZED (SELECT b.id, b.per_page, b.allow_secret, b.allow_comments, "
+				+ canOn(Permission.POST_READ_SECRET, "b.id") + " AS read_secret FROM boards b CROSS JOIN actor a WHERE " + boardWhere
+				+ " AND " + canOn(Permission.POST_READ, "b.id") + ")";
+	}
+
+	/**
+	 * 「슬러그의 읽을 수 있는 게시판」 bd. 바인드는 binds(actor, slug, …) 순서다. 글을 bd 와 잇는 것 자체가 주소 묶음이다: 다른 게시판의 슬러그·
+	 * 옮긴 글의 옛 슬러그로 오면 행이 없다.
+	 */
+	public static final String READABLE = readable("b.slug = ?");
 
 	/**
 	 * ① 공개 모드 글(스펙 1.2): 발행 ∧ (비밀 아님 ∨ 작성자 ∨ 이 게시판의 post.read_secret). 본 질의에 별칭 bd(READABLE)·a(actor)가 있어야
