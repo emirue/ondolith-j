@@ -512,4 +512,63 @@ class BoardMediaApiTest {
 			assertThat(rows(slowFx)).isEqualTo(rows + 1);
 		}
 	}
+
+	/**
+	 * 최종 검토 I-1: 본문을 느리게 보내 자리를 60초씩 쥐는 회원이 시간당 60번이면 한 시간 내내 올리기를 막는다. 본문 읽기 시한(408)을
+	 * 넘긴 시도는 10번으로 센다(한도 20 → 두 번째 408 뒤 다음 시도는 429).
+	 */
+	@Test
+	void 시한을_넘긴_올리기는_열_번으로_세어_자리_점유를_줄인다() throws Exception {
+		try (AuthFixture fx2 = new AuthFixture().start(false, "--ondolithj.media.wait=PT0S", "--ondolithj.media.read-limit=PT1S",
+				"--ondolithj.rate-limit.upload-per-hour=20")) {
+			board(fx2, "bm-weight", PUBLIC);
+			Login member = login(fx2);
+			byte[] img = png(4, 4);
+			for (int round = 0; round < 2; round++) {
+				AtomicBoolean stop = new AtomicBoolean();
+				InputStream drip = new InputStream() {
+					@Override
+					public int read() throws IOException {
+						byte[] one = new byte[1];
+						return read(one, 0, 1) < 0 ? -1 : one[0] & 255;
+					}
+
+					@Override
+					public int read(byte[] buf, int off, int len) throws IOException {
+						if (stop.get()) {
+							return -1;
+						}
+						try {
+							Thread.sleep(200);
+						}
+						catch (InterruptedException e) {
+							throw new InterruptedIOException();
+						}
+						buf[off] = (byte) 0xFF;
+						return 1;
+					}
+				};
+				CompletableFuture<HttpResponse<String>> pending = member.http().sendStream("POST", path("bm-weight"), "image/jpeg",
+						() -> drip, true);
+				Semaphore slot = slot(fx2);
+				for (int t = 0; t < 2000 && slot.availablePermits() > 0; t++) {
+					Thread.sleep(10);
+				}
+				long held = System.nanoTime();
+				while (slot.availablePermits() == 0 && System.nanoTime() - held < TimeUnit.SECONDS.toNanos(5)) {
+					Thread.sleep(10);
+				}
+				stop.set(true);
+				try {
+					pending.get(10, TimeUnit.SECONDS);
+				}
+				catch (ExecutionException | TimeoutException e) {
+					pending.cancel(true);
+				}
+				// 한도 20 에서 408 한 번 = 10 — 둘째 408 직후 합이 20 이라 그다음은 429
+				Thread.sleep(200);
+			}
+			assertThat(photo(member.http(), "bm-weight", "image/png", img).statusCode()).isEqualTo(429);
+		}
+	}
 }

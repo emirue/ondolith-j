@@ -65,6 +65,9 @@ import tools.jackson.databind.node.ObjectNode;
 @RestController
 class PostsController {
 
+	/** 408(본문 읽기 시한)을 넘긴 올리기가 시간당 한도에서 차지하는 몫. */
+	private static final int SLOW_WEIGHT = 10;
+
 	static final String NOT_FOUND = "글을 찾을 수 없습니다";
 
 	private static final String PROBLEM = "application/problem+json";
@@ -430,7 +433,19 @@ class PostsController {
 		if (!d.allowed()) {
 			return ApiErrors.tooMany(d.retryAfterSeconds());
 		}
-		return ResponseEntity.status(HttpStatus.CREATED).body(photos.store(type, body, actor.id()));
+		try {
+			return ResponseEntity.status(HttpStatus.CREATED).body(photos.store(type, body, actor.id()));
+		}
+		catch (Refused r) {
+			// 본문을 느리게 보내 처리 자리를 시한(60초)까지 쥔 시도는 열 번으로 센다 — 안 그러면 한 계정이 시간당 60번 × 60초로 한 시간 내내
+			// 사이트의 모든 올리기를 막는다(2-E1 최종 검토 I-1). 계정을 여럿 쓰면 막을 수 있다 — 한도는 Phase 4 의 IP 단위 한도가 잇는다
+			if (r.status() == HttpStatus.REQUEST_TIMEOUT) {
+				for (int i = 1; i < SLOW_WEIGHT; i++) {
+					uploads.hit("upload:" + actor.id(), limits.uploadPerHour());
+				}
+			}
+			throw r;
+		}
 	}
 
 	@SignedIn
