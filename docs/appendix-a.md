@@ -31,7 +31,7 @@ ondolith `docs/10-requirements.md` 의 FR·NFR 행을 기계적으로 뽑았다.
 | FR-212 | 회원 탈퇴 | 선택 | 2 | 그대로 |  |
 | FR-213 | 소셜 계정 연결·해제 | 선택 | 1 | 그대로 |  |
 | FR-214 | 이메일 인증 | 필수 | 1 | 그대로 | 1-E3: A-201 「이메일 인증 필수」(기본 켬, 끄는 저장은 재인증). 켬이면 확인 전 로그인은 대조 뒤 403 + 확인 메일 재발송(계정 시간당 3), 비밀번호 방식 확인은 `/verify`(P-112, 토큰 + 가입 비밀번호, 24시간 1회). V12 가 1-E 이전 계정의 인증 시각을 채운다. 시험: `LoginTest`, `VerifyApiTest`, `EmailVerificationTest`, `MigrationTest`, `VerifyPage.test`, E2E `signup.spec` |
-| FR-215 | 회원 프로필 항목 정의 | 필수 | 2 | 그대로 |  |
+| FR-215 | 회원 프로필 항목 정의 | 필수 | 2 | 그대로 | 2-G 구현(`V19__user_fields.sql`): A-406 정의 API 넷(`user.update` — 시드에서는 관리자만, 재인증 대상 아님) — 키 꼴·타입 여덟·선택지는 2-C 와 같은 검사(`CustomFields.defErrors`), 예약 키 여덟(`id`·`email`·`password`·`display_name`·`is_active`·`is_admin`·`email_verified_at`·`custom_fields`), 키는 전역 유일(409), 정의를 지워도 값은 남는다. 공개 정의 `GET /api/user-fields`(정의만). 값(`users.custom_fields`, 16,384바이트)은 가입 세 갈래(BCrypt·INSERT 앞 검증, 기존 주소는 저장 안 함)와 내 정보 `POST /api/me/fields`(본인 행만)에서 `CustomFields.merge(…, dropUnknown)` 로만 쓴다 — 모르는 키는 조용히 버린다(글은 422 그대로). A-402 상세에 지금 정의된 항목의 값(읽기 전용). A-401 목록 열(`show_in_list`)은 없다(S-20). 작업 로그 `user.field_*` 셋(요약은 키). 시험: `UserFieldsApiTest`, `SignupApiTest`, `CustomFieldsTest`, `UserFieldsPage.test`·`SignupPage.test`·`MePage.test`·`UserDetailPage.test`, E2E `user-fields.spec` |
 | FR-216 | 공개 폼 스팸 방지 | 필수 | 6 | 그대로 |  |
 | FR-217 | 회원가입 닫기 | 필수 | 6 | 그대로 | 1-E3(U-E1 승인으로 앞당김): A-201 「회원가입 받지 않음」 — 가입 POST 가 다른 검사보다 먼저 403, 로그인 화면·공개 머리글의 「회원가입」 링크가 사라짐. 이미 보낸 가입 링크·확인 링크·비밀번호 찾기는 그대로 된다. 시험: `SignupApiTest` 「가입을_닫으면_세_갈래_모두_403_이고_행이_늘지_않으며_다른_검사보다_먼저」, `VerifyApiTest` 「가입을_닫아도_가입_링크_P105_P104_로그인_403_재발송은_된다」, E2E `signup.spec` 「가입 닫기: …」 |
 | FR-218 | 아이디 저장 | 선택 | 6 | 그대로 |  |

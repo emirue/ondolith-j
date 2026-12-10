@@ -19,6 +19,7 @@ import { SettingsPage } from "./SettingsPage";
 import { SystemPage } from "./SystemPage";
 import { ThemesPage } from "./ThemesPage";
 import { UserDetailPage } from "./UserDetailPage";
+import { UserFieldsPage } from "./UserFieldsPage";
 import { UserNewPage } from "./UserNewPage";
 import { UsersPage } from "./UsersPage";
 
@@ -27,7 +28,7 @@ import { UsersPage } from "./UsersPage";
  * 관리자 쿼리 키는 모두 ["admin", …] 아래 — 로그인·로그아웃이 지운다(adminCache.test).
  */
 export const ADMIN_SCREENS: {
-  path: "settings" | "mail" | "oplog" | "system" | "users" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "posts" | "comments" | "attachments" | "menus" | "themes";
+  path: "settings" | "mail" | "oplog" | "system" | "users" | "user-fields" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "posts" | "comments" | "attachments" | "menus" | "themes";
   name: string;
   perm: "settings.update" | "log.view" | "settings.view" | "user.view" | "role.view" | "user.create" | "user.update" | "page.view" | "page.create" | "board.view" | "board.manage" | "comment.moderate" | "post.moderate" | "menu.manage" | "theme.view";
   menu: boolean;
@@ -38,6 +39,7 @@ export const ADMIN_SCREENS: {
   { path: "oplog", name: "작업 로그", perm: "log.view", menu: true, element: <OplogPage /> },
   { path: "system", name: "시스템 정보", perm: "settings.view", menu: true, element: <SystemPage /> },
   { path: "users", name: "사용자", perm: "user.view", menu: true, element: <UsersPage /> },
+  { path: "user-fields", name: "회원 항목", perm: "user.update", menu: true, element: <UserFieldsPage /> },
   { path: "roles", name: "역할", perm: "role.view", menu: true, element: <RolesPage /> },
   { path: "pages", name: "페이지", perm: "page.view", menu: true, element: <PagesPage /> },
   { path: "boards", name: "게시판", perm: "board.view", menu: true, element: <BoardsPage /> },

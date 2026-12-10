@@ -303,6 +303,8 @@
 | `post.hide`·`post.show`·`post.pin`·`post.unpin`·`post.delete`·`post.move`·`post.denied` | post | 2-F | A-307 | move 는 `from=<uuid> to=<uuid>`, denied 는 `<동작> scope` |
 | `user.field_create`·`_update`·`_delete` | user_field | 2-G | A-406 | 키(DB 값) |
 
+- **결과(2-G)**: `user.field_*` 셋은 타입을 바꿔도 요약이 키뿐이다(2-C 의 ` type_changed` 꼬리 없음 — 사용자 확인 전). 라벨·선택지·회원 값은 어느 행에도 없다 — `UserFieldsApiTest` 「P2G_6_정의_변경_셋이_user_field_행으로_남고_요약은_키뿐이며_라벨_선택지_값이_없다」. 내 정보 항목 저장(`/api/me/fields`)은 남기지 않는다(본인 수정). A-406 이름표는 「회원 항목 추가·수정·삭제」(`OplogPage.test` 「회원_항목_동작_셋의_이름표」).
+
 - 본문·제목·필드 값·파일 이름은 남기지 않는다. 자기 글·댓글·첨부의 수정·삭제(P-206·207·209·210, 첨부 지우기)는 남기지 않는다(원문 19 P-207 「본인 삭제에는 요구사항이 없다」).
 - A-308 「수정」의 성공은 남기지 않는다 — 원문 15 7절 「반드시 기록」 표는 「남의 글·댓글 **삭제**」만 적고, 「이 표에 없는 SC-5 화면은 기록하지 않는다. 판단이 갈리면 화면이 아니라 이 표를 고친다」고 한다. 거절(범위 밖)은 원문 19 A-308 대로 `comment.denied` 로 남긴다.
 - 기존 `role.grant_permission`·`role.revoke_permission` 은 summary 만 바뀐다(1.4).
@@ -312,7 +314,7 @@
 
 새 `/api/admin` POST 는 그 단계에서 둘 중 하나에 넣는다.
 - **TARGETS**: `POST /api/admin/boards/{id}/delete`(2-A2, 원문 15 5.3-1 「A-305 게시판 삭제」).
-- **NOT_TARGETS**: `POST /api/admin/boards`·`/boards/{id}`(2-A2), `/boards/{id}/fields`·`/boards/{id}/fields/{fieldId}`·`…/delete`(2-C), `/comments/delete`·`/comments/{id}`(2-D, A-308 삭제·수정), `/attachments/{id}/delete`(2-E2), `/posts/action`(2-F), `/user-fields`·`/user-fields/{id}`·`…/delete`(2-G). 원문 5.3-1 표에 없는 동작이다. 2-A1 은 새 `/api/admin` POST 가 없다(역할 부여·빼기는 기존 분류 그대로).
+- **NOT_TARGETS**: `POST /api/admin/boards`·`/boards/{id}`(2-A2), `/boards/{id}/fields`·`/boards/{id}/fields/{fieldId}`·`…/delete`(2-C), `/comments/delete`·`/comments/{id}`(2-D, A-308 삭제·수정), `/attachments/{id}/delete`(2-E2), `/posts/action`(2-F), `/user-fields`·`/user-fields/{id}`·`…/delete`(2-G). **결과(2-G)**: `ReauthTargetsTest` 의 `NOT_TARGETS` 에 셋을 더했고 「관리자_경로의_GET_이_아닌_처리기는_모두_분류되고_표의_키는_모두_있다」·「대상_아님은_창이_닫혀도_재인증_type_을_내지_않는다」가 지난다(기준점 `rt_uf`·`rt_doomed_uf` — 키는 밑줄).원문 5.3-1 표에 없는 동작이다. 2-A1 은 새 `/api/admin` POST 가 없다(역할 부여·빼기는 기존 분류 그대로).
 
 ### 1.10 쓰기 관문과 올리기 한도(BQ26·BQ8)
 
@@ -863,6 +865,12 @@ P-212 `/search`(`features/boards/SearchPage.tsx`, 공개 머리글에 검색 칸
 | `POST /api/me/fields` | `@SignedIn` | `{customFields}` | 204 | 401·422 |
 | `GET /api/admin/users/{id}`(A-402) | 그대로(`@AdminPermission(USER_UPDATE)`) | — | + `customFields:[{key, label, type, value}]`(지금 정의된 항목만, 정의 순) | 그대로 |
 
+- **결과(2-G)**
+  - JSON 칸은 요청·응답 모두 snake_case 다 — 가입·내 정보 요청 `custom_fields`, A-402 응답 `custom_fields`, 422 키 `custom_fields`·`custom_fields.<키>`, 정의 칸 `sort_order`. 표의 `customFields`·`showInList` 는 Java 이름이다.
+  - 응답 코드 집합(OpenAPI): A-406 목록 200·401·403·429, 만들기 201·400·401·403·409·422·429(만들기에는 404 가 없다), 수정 204·400·401·403·404·409·422·429, 삭제 204·401·403·404·429. 공개 정의 200, 내 값 GET 200·401, 내 값 저장 204·400·401·403·422. 가입 성공은 세 갈래 모두 204 다.
+  - 스키마 이름: `UserFieldItem`·`UserFieldList`·`UserFieldInput`(A-406, `show_in_list` 없음), `ProfileField`·`ProfileFieldList`(공개 정의 — 칸 다섯, `id`·`sort_order` 없음. 2-C `PublicField` 와 이름이 달라 합쳐지지 않는다), `MyFields`·`MyFieldsInput`, `UserFieldValue`(`value` 는 형을 묶지 않는다 — 생성 형 `unknown`). 만들기 응답은 `UsersController.Created` 를 다시 쓴다.
+  - 처리기 자리: A-406 은 `admin/UserFieldsController`, 공개 정의·내 값은 `account/ProfileFieldsController`(`auth/MeController` 가 아니다 — 검증기를 `account` 가 쓴다).
+
 ### 8.4 규칙
 
 - 정의 검사는 2-C 와 같고, 예약 키는 `id`·`email`·`password`·`display_name`·`is_active`·`is_admin`·`email_verified_at`·`custom_fields`(원문 19 A-406 「계정 기본 항목」), 키 중복은 409(전역 유일).
@@ -872,22 +880,36 @@ P-212 `/search`(`features/boards/SearchPage.tsx`, 공개 머리글에 검색 칸
 - 정의를 지워도 회원 값은 남는다(원문 14 3절 규칙 4). 관리자 생성(A-402)·설치는 프로필 칸을 받지 않는다.
 - **A-402 상세의 값 표시**(검토 반영 13): 원문 13 A-406 「A-401 목록의 추가 열도 여기서 정해진다」는 운영자가 회원 값을 본다는 뜻이다. 가장 작은 노출로 A-402 상세(`user.update` — A-406 정의와 같은 권한, 시드에서는 admin 만)에 **지금 정의된 항목의 값만** 읽기 전용으로 싣는다(지운 정의의 값은 싣지 않는다 — S-26 과 같다). 값은 텍스트 노드로만 그린다(`url` 은 `linkHref` 를 지난 것만 링크). A-402 에서 값을 고치지 않는다(원문 19 A-406 「회원별 값 — 여기서 받으면 정의 화면이 남의 정보를 바꾸는 창구가 된다」).
 - A-401 목록 열(`show_in_list`)은 두지 않는다 — 주 세션 결정(검토 반영 13). 원문 기능을 줄인 것이라 15절에 적는다. 넣으려면 `user_fields.show_in_list` 열(마이그레이션)·A-401 질의·목록 화면이 필요하다.
+- **결과(2-G)**(「사용자 확인 전」은 Ruling 후보)
+  - 정의 검사는 `BoardFieldsController.errors` 를 `shared/CustomFields.defErrors(…, reserved)` 로 옮겨 두 화면이 함께 쓴다(문구·칸 이름 그대로, `BoardFieldsApiTest` 무수정 통과). 정의 개수 상한은 없고 A-406 은 쪽을 나누지 않는다(사용자 확인 전 — 원문 A-406·2-C 와 같다).
+  - `merge(…, dropUnknown)`: 참이면 키 꼴이 아닌 키와 정의에 없는 키를 **값과 상관없이** 건너뛴다 — `null` 을 보내도 그 키의 옛 값은 지워지지 않는다. 객체가 아닌 입력(`"x"`·`[1]`·`1`)은 `dropUnknown` 이어도 422 `errors.custom_fields` 이고(사용자 확인 전), 정의된 키의 형 위반(NUL·짝 없는 서로게이트 포함)·필수는 그대로 422 다.
+  - 가입: 검증 자리는 칸 검사 바로 뒤, BCrypt·INSERT 앞이다(「계정 조회보다 앞」의 계정 조회는 `INSERT … ON CONFLICT DO NOTHING` 이다). 칸 오류와 항목 오류는 422 하나의 `errors` 맵에 함께 온다(사용자 확인 전). 링크 갈래도 값을 검증·저장한다. 기존 주소는 `ON CONFLICT (email) DO NOTHING` 이 그대로 「값을 저장하지 않는다」다.
+  - **16 KiB 와 ON CONFLICT 의 실제 순서**: 가입 값이 PG jsonb 텍스트로 16,385바이트(압축 JSON 으로는 16,384)면 새 주소·기존 활성·기존 비활성 모두 같은 422 `errors.custom_fields` 「16,384바이트 이하」이고 행이 늘지 않는다 — PostgreSQL 18 이 CHECK 를 ON CONFLICT 판정보다 먼저 본다(시험으로 확인). 그래서 INSERT 앞에 미리 재는 길((나)안)은 넣지 않았다. INSERT 예외가 메일 일감보다 앞이라 일감도 없다.
+  - 내 정보 GET 은 지금 정의된 키의 값만 싣는다(사용자 확인 전 — S-26·S-34 와 같다). 같은 회원의 동시 저장은 나중에 쓴 쪽이 이긴다(`ponytail:`, 2-C 해석 9 와 같다).
+  - 정의를 지운 뒤 같은 키로 다시 만들면 옛 값이 되살아난다 — 값 보존의 귀결이다(2-C 최종 검토 M-4 와 같은 부류, 11절). 지우기 확인 문구가 「회원이 넣은 값은 남고 화면에만 보이지 않습니다」를 말한다.
+  - 남의 주소(아직 계정이 없는 주소)로 가입하면 가입자가 넣은 표시 이름·회원 항목 값이 그 계정 행에 남는다. 링크 갈래는 주인이 메일 링크로 비밀번호를 정할 때, 비밀번호 갈래는 주인이 P-104 → P-105 로 가져갈 때 그 값을 물려받는다. 기존 주소에는 저장되지 않는다. 받아들인다는 기록은 1-E 스펙·결정 문서에 없다 — **사용자 확인 전**(결정 문서 「Phase 2-G 구현 결과」 Ruling 후보 1).
 
 ### 8.5 화면
 
 A-406 `/admin/user-fields`(`UserFieldsPage.tsx`, 메뉴 「회원 항목」, `user.update` — 2-C `BoardFieldsPage` 와 같은 모양). 가입(`SignupPage.tsx`)과 `/me`(`MePage.tsx`)에 `CustomFieldsForm`. A-402 상세(`UserDetailPage.tsx`)에 「회원 항목」 읽기 전용 목록(라벨·값).
 
+- **결과(2-G)**(사용자 확인 전)
+  - A-406: `BoardFieldsPage` 의 본문을 `features/admin/FieldDefsPage.tsx` 의 `FieldDefsPage({ kind, boardId })` 로 꺼내 두 화면이 함께 쓴다. 갈래마다 다른 것은 파일 안 표 하나(API 넷·쿼리 키·예약 키·「목록에 보임」 칸·문구)다. 회원 쪽은 게시판 설정 링크와 「목록에 보임」 칸이 없고 `show_in_list` 를 보내지 않는다. 메뉴 「회원 항목」은 「사용자」 바로 뒤다.
+  - 가입: 폼은 사이트 설정과 정의(`["user-fields"]`)가 모두 온 뒤 그린다. 정의 읽기에 실패하면 항목 없이 그린다(서버가 막는다). 항목 칸은 비밀번호(링크 모양은 표시 이름) 칸 뒤, 「가입」 단추 앞이다. 고른 항목이 없으면 `custom_fields` 칸 자체를 보내지 않는다. 머리 줄 문구는 「회원 항목이 바뀌었습니다. 새로 고침하세요」(`CustomFieldsForm` 의 선택 prop `changed`).
+  - 내 정보: 표시 이름 폼 아래 h2 「회원 항목」, 단추 「회원 항목 저장」, 알림 「회원 항목을 저장했습니다」. 쿼리 키는 `["me", "fields"]` — 로그인·로그아웃이 지우는 `["me"]` 아래다. 정의가 없으면 절이 없고, 읽기 실패는 `role` 없는 글자 「회원 항목을 불러오지 못했습니다」다. 저장 성공 뒤 다시 읽은 값으로 폼을 새로 연다.
+  - A-402: 계정 `<dl>` 바로 뒤 h3 「회원 항목」과 `<dl>`(라벨 `dt`, 값 `dd` — 2-C `CustomFieldValue`). 값이 없으면 절이 없다.
+
 ### 8.6 완료 기준
 
-- **P2G-1** E2E: A-406 에서 필수 `select` 항목을 더하면 가입 화면에 나오고, 가입한 회원의 `/me` 에 그 값이 보이며 고칠 수 있다.
-- **P2G-2** 예약 키(`email` 등) 422, 같은 키 409 다. 가입·`/me` 저장의 모르는 값 키(지운 정의의 키, 키 꼴이 아닌 키 포함)는 오류 없이 지나고(201·204) 저장되지 않는다. 같은 `merge` 의 글 호출은 여전히 422 다(P2C-2 그대로).
-- **P2G-3** 가입 세 갈래 모두 필수 항목이 빠지면 422 이고 계정·메일 일감이 생기지 않는다. 항목 정의가 없으면 `customFields` 없는 요청이 지금처럼 지난다(1-E3 시험 단언 변경 없음).
-- **P2G-4** 정의를 지워도 회원 값이 남고, `/me` 저장에서 그 키를 보내지 않아도 남는다.
-- **P2G-5** `/me` 저장 본문의 `id`·`email`·역할 칸은 읽지 않는다. 남의 값은 바뀌지 않는다.
-- **P2G-6** `user.field_*` 행이 남고 값은 남지 않는다. NOT_TARGETS 에 셋이 있다.
-- **P2G-7** `GET /api/user-fields` 가 익명에게 정의만 주고 어떤 회원 값도 없다.
-- **P2G-8** 동적 폼은 2-C 와 같은 부품이다(새 타입 분기를 만들지 않는다 — 컴포넌트 시험이 같은 부품을 두 곳에서 그린다).
-- **P2G-9** A-402 상세가 지금 정의된 항목의 값을 글자로 보인다(값 `<img src=x onerror=alert(1)>` 가 글자, `url` 값 `javascript:x` 는 링크가 아니다 — 컴포넌트 시험). 지운 정의의 값은 응답에 없다. `user.update` 없는 요청자는 403 이고, A-401 목록 응답에는 값이 없다.
+- **P2G-1** E2E: A-406 에서 필수 `select` 항목을 더하면 가입 화면에 나오고, 가입한 회원의 `/me` 에 그 값이 보이며 고칠 수 있다. — **결과(2-G)**: `e2e/user-fields.spec.ts` 「관리자가 A-406 에서 필수 고르기 항목을 더하면 가입 화면에 나오고, 가입한 회원이 내 정보에서 그 값을 보고 고치며, 320px 에서 가로 스크롤이 없다」(`SignupPage` 에서 `CustomFieldsForm` 을 빼는 변이로 Red — 「지역 (필수)」 칸 없음).
+- **P2G-2** 예약 키(`email` 등) 422, 같은 키 409 다. 가입·`/me` 저장의 모르는 값 키(지운 정의의 키, 키 꼴이 아닌 키 포함)는 오류 없이 지나고(201·204) 저장되지 않는다. 같은 `merge` 의 글 호출은 여전히 422 다(P2C-2 그대로). — **결과(2-G)**: 성공은 가입·`/me` 모두 204 다(201 없음). `UserFieldsApiTest` 「P2G_2_예약_키_여덟과_키_꼴_타입_라벨_선택지_순서_검사는_422_이고_행이_없다」·「P2G_2_같은_키는_409_이고_수정으로_다른_항목의_키로_바꿔도_409_동시에_만들면_하나만_201」·「P2G_2_내_정보_저장의_모르는_키와_꼴이_아닌_키는_204_이고_저장되지_않는다」, `SignupApiTest` 「P2G_2_가입의_모르는_키와_꼴이_아닌_키는_204_이고_저장되지_않으며_정의된_값은_저장된다」, `CustomFieldsTest` 「dropUnknown_은_모르는_키와_꼴이_아닌_키를_오류_없이_버리고_옛_값을_남긴다」·「dropUnknown_이어도_객체가_아닌_입력과_정의된_키의_형_위반_필수는_422」, `PostsApiTest` 「P2C_2_모르는_키는_custom_fields_점_키이고_꼴이_아닌_키는_custom_fields_이며_형_위반은_422」(그대로).
+- **P2G-3** 가입 세 갈래 모두 필수 항목이 빠지면 422 이고 계정·메일 일감이 생기지 않는다. 항목 정의가 없으면 `customFields` 없는 요청이 지금처럼 지난다(1-E3 시험 단언 변경 없음). — **결과(2-G)**: `SignupApiTest` 「P2G_3_세_갈래_모두_필수_항목이_빠지면_새_주소와_기존_주소가_같은_422_이고_행_메일_BCrypt_가_없다」·「가입_값_16385바이트는_새_주소와_기존_주소_모두_같은_422_이고_16384는_204」, 1-E3 가입 시험 단언 무변경(바뀐 것은 레코드 칸이 는 `direct`·`toString` 시험의 생성자 인자뿐).
+- **P2G-4** 정의를 지워도 회원 값이 남고, `/me` 저장에서 그 키를 보내지 않아도 남는다. — **결과(2-G)**: `UserFieldsApiTest` 「P2G_4_정의를_지워도_회원_값이_남고_없는_id_의_수정_삭제는_404」·「P2G_4_정의를_지워도_값이_남고_내_정보_저장이_그_키를_보내지_않아도_남는다」.
+- **P2G-5** `/me` 저장 본문의 `id`·`email`·역할 칸은 읽지 않는다. 남의 값은 바뀌지 않는다. — **결과(2-G)**: `UserFieldsApiTest` 「P2G_5_내_정보_저장_본문의_id_email_역할_칸은_읽지_않고_남의_값은_그대로다」.
+- **P2G-6** `user.field_*` 행이 남고 값은 남지 않는다. NOT_TARGETS 에 셋이 있다. — **결과(2-G)**: `UserFieldsApiTest` 「P2G_6_정의_변경_셋이_user_field_행으로_남고_요약은_키뿐이며_라벨_선택지_값이_없다」, `ReauthTargetsTest` 「관리자_경로의_GET_이_아닌_처리기는_모두_분류되고_표의_키는_모두_있다」.
+- **P2G-7** `GET /api/user-fields` 가 익명에게 정의만 주고 어떤 회원 값도 없다. — **결과(2-G)**: `UserFieldsApiTest` 「P2G_7_익명_GET_api_user_fields_는_정의만_주고_회원_값이_없다」(로그인 요청자에게도 같은 몸).
+- **P2G-8** 동적 폼은 2-C 와 같은 부품이다(새 타입 분기를 만들지 않는다 — 컴포넌트 시험이 같은 부품을 두 곳에서 그린다). — **결과(2-G)**: `CustomFieldsForm.test` 「P2G_8_가입과_내_정보는_같은_부품을_쓰고_타입_분기를_새로_만들지_않는다」, `SignupPage.test` 「정의가_있으면_필수_고르기_칸을_그리고_고른_값을_custom_fields_로_보낸다」·`MePage.test` 「회원_항목이_있으면_지금_값으로_채워_보이고_고친_칸만_보낸다」(둘 다 `#cf-0`).
+- **P2G-9** A-402 상세가 지금 정의된 항목의 값을 글자로 보인다(값 `<img src=x onerror=alert(1)>` 가 글자, `url` 값 `javascript:x` 는 링크가 아니다 — 컴포넌트 시험). 지운 정의의 값은 응답에 없다. `user.update` 없는 요청자는 403 이고, A-401 목록 응답에는 값이 없다. — **결과(2-G)**: `UserFieldsApiTest` 「P2G_9_A402_상세는_지금_정의된_항목의_값만_정의_순으로_싣고_지운_정의의_값은_없다」·「P2G_9_A402_상세는_user_update_가_없으면_403_이고_A401_목록에는_값이_없다」, `UserDetailPage.test` 「P2G_9_회원_항목_값은_글자로만_그리고_url_은_linkHref_를_지난_것만_링크」.
 
 ---
 
@@ -974,6 +996,7 @@ A-406 `/admin/user-fields`(`UserFieldsPage.tsx`, 메뉴 「회원 항목」, `us
 - 표시 이름의 방향 문자(`Cf`) 사칭은 그대로다(BQ25, `ponytail:` — 신고가 생기면 가입·A-402·P-108 검증을 함께 좁힌다).
 - 댓글은 쪽을 나누지 않는다. A-304~306 도 나누지 않는다(S-28).
 - 2-G 의 회원 값은 A-401 목록에 보이지 않는다 — A-402 상세에서만 본다(S-20·S-34).
+- 2-G 의 회원 항목 정의를 지운 뒤 같은 키로 다시 만들면 회원 값이 되살아난다(값 보존의 귀결 — 2-C 최종 검토 M-4 와 같은 부류, 사용자 확인 전).
 
 ## 12. Review Focus — 구현 계획이 시험으로 옮길 입력
 

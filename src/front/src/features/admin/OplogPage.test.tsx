@@ -121,6 +121,14 @@ describe("작업 로그", () => {
     expect(cells).toEqual(Object.values(labels));
   });
 
+  it("회원_항목_동작_셋의_이름표", async () => {
+    const labels = { "user.field_create": "회원 항목 추가", "user.field_update": "회원 항목 수정", "user.field_delete": "회원 항목 삭제" };
+    renderOplog(() => json(200, { items: Object.keys(labels).map((action) => row({ action, target_type: "user_field" })), page: 1, page_size: 100, total: 3 }));
+    const table = await screen.findByRole("table", { name: "작업 로그" });
+    const cells = within(table).getAllByRole("row").slice(1).map((tr) => within(tr).getAllByRole("cell")[2]!.textContent);
+    expect(cells).toEqual(Object.values(labels));
+  });
+
   it("댓글_동작_둘의_이름표", async () => {
     const labels = { "comment.delete": "댓글 삭제", "comment.denied": "댓글 조정 거절" };
     renderOplog(() => json(200, { items: Object.keys(labels).map((action) => row({ action, target_type: "comment" })), page: 1, page_size: 100, total: 2 }));

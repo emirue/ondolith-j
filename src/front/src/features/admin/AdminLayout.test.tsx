@@ -172,7 +172,14 @@ describe("관리자 셸 메뉴", () => {
     renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "user.create": true, "user.update": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     await within(nav).findByRole("link", { name: "역할" });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정", "작업 로그", "시스템 정보", "사용자", "역할"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정", "작업 로그", "시스템 정보", "사용자", "회원 항목", "역할"]);
+  });
+
+  it("can_user_update_면_회원_항목이_사용자_바로_뒤", async () => {
+    renderLayout({ "user.view": true, "user.update": true, "role.view": true });
+    const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    expect(await within(nav).findByRole("link", { name: "회원 항목" })).toHaveAttribute("href", "/admin/user-fields");
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사용자", "회원 항목", "역할"]);
   });
 
   it("/admin/users/new 는 사용자 상세가 아니라 「새 사용자」 화면", async () => {

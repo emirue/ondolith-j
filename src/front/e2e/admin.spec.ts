@@ -5,7 +5,7 @@ test("관리자 셸 흐름: 메뉴 열 → 이름 저장 → 알림 → 홈 → 
   await installSite(page, stack);
   await loginAdmin(page);
   const menu = page.getByRole("navigation", { name: "관리자 메뉴" });
-  await expect(menu.getByRole("link")).toHaveText(["사이트 설정", "메일 설정", "작업 로그", "시스템 정보", "사용자", "역할", "페이지", "게시판", "글 관리", "댓글 관리", "첨부 관리", "메뉴", "테마"]);
+  await expect(menu.getByRole("link")).toHaveText(["사이트 설정", "메일 설정", "작업 로그", "시스템 정보", "사용자", "회원 항목", "역할", "페이지", "게시판", "글 관리", "댓글 관리", "첨부 관리", "메뉴", "테마"]);
 
   await menu.getByRole("link", { name: "사이트 설정" }).click();
   await page.getByLabel("사이트 이름").fill("바뀐 이름");
