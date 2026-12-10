@@ -53,7 +53,8 @@ class ReauthTargetsTest {
 			"POST /api/admin/users/{id}/display-name", "POST /api/admin/mail/test", "POST /api/admin/boards",
 			"POST /api/admin/boards/{id}", "POST /api/admin/boards/{id}/fields", "POST /api/admin/boards/{id}/fields/{fieldId}",
 			"POST /api/admin/boards/{id}/fields/{fieldId}/delete", "POST /api/admin/comments/delete",
-			"POST /api/admin/comments/{id}", "POST /api/admin/attachments/{id}/delete", "POST /api/admin/posts/action");
+			"POST /api/admin/comments/{id}", "POST /api/admin/attachments/{id}/delete", "POST /api/admin/posts/action",
+			"POST /api/admin/user-fields", "POST /api/admin/user-fields/{id}", "POST /api/admin/user-fields/{id}/delete");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -61,10 +62,12 @@ class ReauthTargetsTest {
 	 * 삭제만 쓴다). field·doomedField 는 @BeforeAll 이 board 에 만든 필드(doomedField 는 삭제만 쓴다). comment·doomedComment 는
 	 * @BeforeAll 이 board 의 글에 만든 댓글(doomedComment 는 A-308 삭제만 쓴다). doomedAttachment 는 같은 글의 첨부 행(파일 없음 — A-309
 	 * 삭제는 204 이고 deleteIfExists 라 WARN 도 없다). post 는 comment 의 글이다 — A-308 수정이 본문을 rt-c 그대로 다시 쓰고 A-308 삭제는
-	 * doomedComment 만 지우므로 어느 차례로 돌아도 그대로다.
+	 * doomedComment 만 지우므로 어느 차례로 돌아도 그대로다. userField·doomedUserField 는 @BeforeAll 이 만든 회원
+	 * 항목(doomedUserField 는 삭제만 쓴다).
 	 */
 	record Ids(UUID user, UUID role, UUID operator, UUID page, UUID doomed, UUID menu, UUID doomedMenu, UUID board,
-			UUID doomedBoard, UUID field, UUID doomedField, UUID comment, UUID doomedComment, UUID doomedAttachment, UUID post) {
+			UUID doomedBoard, UUID field, UUID doomedField, UUID comment, UUID doomedComment, UUID doomedAttachment, UUID post,
+			UUID userField, UUID doomedUserField) {
 	}
 
 	record Call(String path, String body) {
@@ -92,6 +95,8 @@ class ReauthTargetsTest {
 		f.sql("INSERT INTO attachments (post_id, stored_path, original_name, mime_type, byte_size) SELECT p.id, "
 				+ "'attachments/2026/12/' || gen_random_uuid(), 'rt-doomed-a.txt', 'text/plain', 1 FROM posts p JOIN boards b ON b.id = p.board_id "
 				+ "WHERE b.slug = 'rt-board'");
+		// 회원 항목 키는 밑줄이다(하이픈은 키 꼴 위반)
+		f.sql("INSERT INTO user_fields (key, label, field_type) VALUES ('rt_uf', '시험', 'text'), ('rt_doomed_uf', '시험', 'text')");
 		// 시험 발송은 닫힌 포트로 가 곧바로 refused 200 이다(1-E 스펙 13.3)
 		int closed;
 		try (ServerSocket s = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
@@ -201,6 +206,12 @@ class ReauthTargetsTest {
 			// A-307 동작은 대상 아님(2-F 계획 해석 16). 고정은 다시 보내도 204 다
 			case "POST /api/admin/posts/action" -> new Call("/api/admin/posts/action",
 					"{\"ids\": [\"" + ids.post() + "\"], \"action\": \"pin\"}");
+			// 회원 항목 정의 셋은 대상 아님(Phase 2 스펙 1.9). 키가 전역 유일이라 만들기는 매번 새로, 수정은 같은 값으로, 삭제는 doomedUserField
+			case "POST /api/admin/user-fields" -> new Call("/api/admin/user-fields", "{\"key\":\"rt_uf" + SEQ.incrementAndGet()
+					+ "\",\"label\":\"시험\",\"type\":\"text\",\"required\":false,\"options\":[],\"sort_order\":0}");
+			case "POST /api/admin/user-fields/{id}" -> new Call("/api/admin/user-fields/" + ids.userField(),
+					"{\"key\":\"rt_uf\",\"label\":\"시험\",\"type\":\"text\",\"required\":false,\"options\":[],\"sort_order\":0}");
+			case "POST /api/admin/user-fields/{id}/delete" -> new Call("/api/admin/user-fields/" + ids.doomedUserField() + "/delete", "");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
@@ -249,13 +260,15 @@ class ReauthTargetsTest {
 								+ "(SELECT id FROM board_fields WHERE key = 'rt_f'), (SELECT id FROM board_fields WHERE key = 'rt_doomed_f'), "
 								+ "(SELECT id FROM comments WHERE body = 'rt-c'), (SELECT id FROM comments WHERE body = 'rt-doomed-c'), "
 								+ "(SELECT id FROM attachments WHERE original_name = 'rt-doomed-a.txt'), "
-								+ "(SELECT post_id FROM comments WHERE body = 'rt-c')");
+								+ "(SELECT post_id FROM comments WHERE body = 'rt-c'), "
+								+ "(SELECT id FROM user_fields WHERE key = 'rt_uf'), (SELECT id FROM user_fields WHERE key = 'rt_doomed_uf')");
 				ResultSet r = s.executeQuery()) {
 			r.next();
 			return new Ids(user, r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getObject(3, UUID.class),
 					r.getObject(4, UUID.class), r.getObject(5, UUID.class), r.getObject(6, UUID.class), r.getObject(7, UUID.class),
 					r.getObject(8, UUID.class), r.getObject(9, UUID.class), r.getObject(10, UUID.class), r.getObject(11, UUID.class),
-					r.getObject(12, UUID.class), r.getObject(13, UUID.class), r.getObject(14, UUID.class));
+					r.getObject(12, UUID.class), r.getObject(13, UUID.class), r.getObject(14, UUID.class), r.getObject(15, UUID.class),
+					r.getObject(16, UUID.class));
 		}
 	}
 

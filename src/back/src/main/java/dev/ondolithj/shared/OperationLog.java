@@ -37,6 +37,8 @@ public class OperationLog {
 		BOARD_DENIED("board.denied", "board"),
 		BOARD_FIELD_CREATE("board.field_create", "board_field"), BOARD_FIELD_UPDATE("board.field_update", "board_field"),
 		BOARD_FIELD_DELETE("board.field_delete", "board_field"),
+		USER_FIELD_CREATE("user.field_create", "user_field"), USER_FIELD_UPDATE("user.field_update", "user_field"),
+		USER_FIELD_DELETE("user.field_delete", "user_field"),
 		COMMENT_DELETE("comment.delete", "comment"), COMMENT_DENIED("comment.denied", "comment"),
 		ATTACHMENT_DELETE("attachment.delete", "attachment"), ATTACHMENT_DENIED("attachment.denied", "attachment"),
 		POST_HIDE("post.hide", "post"), POST_SHOW("post.show", "post"), POST_PIN("post.pin", "post"), POST_UNPIN("post.unpin", "post"),
