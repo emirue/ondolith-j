@@ -307,6 +307,41 @@ describe("갤러리 목록(2-E1)", () => {
   });
 });
 
+describe("게시판 안 검색(2-F)", () => {
+  const posted = (f: ReturnType<typeof mockApi>) => f.mock.calls.map(([r]) => new URL(r.url)).filter((u) => u.pathname === "/api/boards/free/posts");
+  const at = (search: Record<string, string>) => `/board/free?${new URLSearchParams(search)}`;
+
+  it("게시판_안_검색은_q_로_다시_읽고_쪽_링크와_정렬_바꾸기가_q_를_지킨다", async () => {
+    const f = renderList("/board/free?page=2&sort=views", { posts: list([item()], { total: 70, page: 2, last_page: 4 }) });
+    const form = await screen.findByRole("search", { name: "게시판 안 검색" });
+    const u = userEvent.setup();
+    await u.type(within(form).getByRole("searchbox", { name: "게시판 안 검색" }), "낱말 둘{Enter}");
+    // 쪽은 1로(page 가 빠진다), 정렬은 지킨다
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(at({ sort: "views", q: "낱말 둘" })));
+    await waitFor(() => expect(Object.fromEntries(posted(f).at(-1)!.searchParams)).toEqual({ sort: "views", q: "낱말 둘" }));
+    const nav = await screen.findByRole("navigation", { name: "쪽 이동" });
+    expect(within(nav).getByRole("link", { name: "3" })).toHaveAttribute("href", at({ page: "3", sort: "views", q: "낱말 둘" }));
+    await u.selectOptions(screen.getByLabelText("정렬"), "제목순");
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(at({ sort: "title", q: "낱말 둘" })));
+    await waitFor(() => expect(Object.fromEntries(posted(f).at(-1)!.searchParams)).toEqual({ sort: "title", q: "낱말 둘" }));
+    // 빈 검색어로 다시 내면 q 가 빠진다 — 게시판 전체
+    await u.clear(screen.getByRole("searchbox", { name: "게시판 안 검색" }));
+    await u.type(screen.getByRole("searchbox", { name: "게시판 안 검색" }), "{Enter}");
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/board\/free\?sort=title$/));
+  });
+
+  it("q_결과가_상한이면_전체_10000건_이상이고_없으면_검색_결과가_없습니다", async () => {
+    renderList("/board/free?q=x", { posts: list([item()], { total: 10000, capped: true, last_page: 500 }) });
+    expect(await screen.findByText("전체 10,000건 이상")).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: "게시판 안 검색" })).toHaveValue("x");
+    cleanup();
+    renderList("/board/free?q=x", { posts: list([]) });
+    expect(await screen.findByText("검색 결과가 없습니다")).toBeInTheDocument();
+    expect(screen.queryByText("글이 없습니다")).toBeNull();
+    expect(screen.getByText("전체 0건")).toBeInTheDocument();
+  });
+});
+
 describe("목록의 첨부 표시(2-E2)", () => {
   it("첨부가_있는_글은_첨부를_글자로_보인다", async () => {
     for (const b of [board(), gallery()]) {

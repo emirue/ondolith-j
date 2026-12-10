@@ -22,14 +22,28 @@ export function useBoard(slug: string) {
   });
 }
 
-/** 글 한 쪽. 주소의 page·sort 를 그대로 보낸다 — 고쳐 받기는 서버가 한다(S-9). 404 면 null. */
-export function usePosts(slug: string, page: string | null, sort: string | null) {
+/** 글 한 쪽. 주소의 page·sort·q 를 그대로 보낸다 — 고쳐 받기·검색어 벗기기는 서버가 한다(S-9, 2-F 해석 3). 404 면 null. */
+export function usePosts(slug: string, page: string | null, sort: string | null, q: string | null = null) {
   return useQuery({
-    queryKey: ["boards", slug, "posts", page ?? "", sort ?? ""],
+    queryKey: ["boards", slug, "posts", page ?? "", sort ?? "", q ?? ""],
     queryFn: async () => {
-      const query = { page: page ?? undefined, sort: sort ?? undefined };
+      const query = { page: page ?? undefined, sort: sort ?? undefined, q: q ?? undefined };
       const { data, response } = await api.GET("/api/boards/{slug}/posts", { params: { path: { slug }, query } });
       if (response.status === 404) return null;
+      if (!response.ok || !data) throw new LoadError(response.status);
+      return data;
+    },
+  });
+}
+
+/** 통합 검색 한 쪽(P-212). 빈 검색어는 요청하지 않는다. 422(낱말 없음)면 서버 errors.q 를 { invalid } 로 돌려준다. */
+export function useSearch(q: string, page: string | null) {
+  return useQuery({
+    queryKey: ["boards", "search", q, page ?? ""],
+    enabled: q.trim() !== "",
+    queryFn: async () => {
+      const { data, error, response } = await api.GET("/api/search", { params: { query: { q, page: page ?? undefined } } });
+      if (response.status === 422) return { invalid: error?.errors?.q ?? "" };
       if (!response.ok || !data) throw new LoadError(response.status);
       return data;
     },
