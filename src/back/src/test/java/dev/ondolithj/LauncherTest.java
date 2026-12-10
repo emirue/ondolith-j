@@ -1,12 +1,15 @@
 package dev.ondolithj;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.config.ConfigFile;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -130,5 +133,22 @@ class LauncherTest {
 			assertThat(f.ctx.getEnvironment().getProperty("ondolithj.site-url")).isEqualTo("http://site.ondolith.test");
 			assertThat(f.ctx.getEnvironment().getProperty("ondolithj.seal-key")).isEqualTo(f.config.sealKey());
 		}
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void P3A1_5_모드_읽기의_연결이_실패하면_운영_컨텍스트를_띄우지_않고_출력에_DB_비밀번호와_JDBC_주소가_없다(CapturedOutput out)
+			throws Exception {
+		String url = "jdbc:postgresql://127.0.0.1:" + SwitchTest.freePort() + "/p3a1";
+		ConfigFile config = new ConfigFile(url, "app", "p3a1-secret-pw", URI.create("http://site.ondolith.test"), false,
+				ConfigFile.newSealKey(), dir.resolve("u"), dir.resolve("b"), Instant.now());
+		var before = Launcher.current();
+		Throwable thrown = catchThrowable(() -> Launcher.startRunning(config, "--server.port=0", "--server.address=127.0.0.1",
+				"--spring.datasource.hikari.initialization-fail-timeout=1"));
+		assertThat(thrown).hasMessageContaining("사이트 유형을 읽지 못했습니다");
+		assertThat(Launcher.current()).isSameAs(before);
+		StringWriter stack = new StringWriter();
+		thrown.printStackTrace(new PrintWriter(stack));
+		assertThat(out.getAll() + stack).doesNotContain("p3a1-secret-pw").doesNotContain(url);
 	}
 }

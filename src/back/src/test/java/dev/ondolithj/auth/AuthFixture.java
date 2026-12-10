@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.Launcher;
 import dev.ondolithj.TestHttp;
+import dev.ondolithj.TestShop;
 import dev.ondolithj.config.ConfigFile;
 import dev.ondolithj.mail.MailQueue;
 import java.net.URI;
@@ -57,6 +58,13 @@ public final class AuthFixture implements AutoCloseable {
 				"--ondolithj.rate-limit.login-account=100000", "--ondolithj.rate-limit.admin-ip=100000"));
 		args.addAll(List.of(extra));
 		return startWith(secureCookies, args.toArray(String[]::new));
+	}
+
+	/** shop 사이트로 띄운다(3-A1 스펙 A1-15): DB 를 먼저 마이그레이션하고 site.type=shop 을 넣은 뒤 start 와 같다. */
+	public AuthFixture startShop(boolean secureCookies, String... extra) throws Exception {
+		pg.start();
+		TestShop.mark(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
+		return start(secureCookies, extra);
 	}
 
 	/** 횟수 제한 시험용: 주어진 인자만(없으면 기본 한도). */

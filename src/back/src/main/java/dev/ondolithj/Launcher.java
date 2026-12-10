@@ -1,11 +1,17 @@
 package dev.ondolithj;
 
+import dev.ondolithj.commerce.CommerceModule;
 import dev.ondolithj.config.ConfigFile;
 import dev.ondolithj.config.ConfigLoad;
 import dev.ondolithj.install.ContextSwitch;
 import dev.ondolithj.install.InstallApplication;
 import dev.ondolithj.install.InstallTarget;
+import dev.ondolithj.shared.Restart;
+import dev.ondolithj.shared.SiteMode;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.IntConsumer;
@@ -86,10 +92,24 @@ public final class Launcher {
 		return current;
 	}
 
-	/** DB 접속 값은 기본 속성으로만 넘긴다(환경변수·파일로 새지 않게). */
+	/**
+	 * DB 접속 값은 기본 속성으로만 넘긴다(환경변수·파일로 새지 않게).
+	 * 사이트 유형은 컨텍스트를 띄우기 전에 DB 에서 읽고, shop 일 때만 커머스 패키지를 소스로 더한다(3-A1 스펙 A1-1·A1-2).
+	 */
 	public static ConfigurableApplicationContext startRunning(ConfigFile config, String... args) {
-		current = new SpringApplicationBuilder(RunningApplication.class)
-			.properties(Map.of("spring.datasource.url", config.dbUrl(), "spring.datasource.username", config.dbUser(),
+		SiteMode mode;
+		try (Connection c = DriverManager.getConnection(config.dbUrl(), config.dbUser(), config.dbPassword())) {
+			mode = SiteMode.read(c);
+		} catch (SQLException e) {
+			// 원인을 잇지 않는다 — 접속 오류 문구에 JDBC 주소·계정이 실릴 수 있다(원문 86 6.6)
+			throw new IllegalStateException("사이트 유형을 읽지 못했습니다(SQLState " + e.getSQLState() + ")");
+		}
+		Class<?>[] sources = mode == SiteMode.SHOP ? new Class<?>[] { RunningApplication.class, CommerceModule.class }
+				: new Class<?>[] { RunningApplication.class };
+		current = new SpringApplicationBuilder(sources).initializers(c -> {
+			c.getBeanFactory().registerSingleton("siteMode", mode);
+			c.getBeanFactory().registerSingleton("restart", new Restart(() -> restartRunning(c, config, args)));
+		}).properties(Map.of("spring.datasource.url", config.dbUrl(), "spring.datasource.username", config.dbUser(),
 					"spring.datasource.password", config.dbPassword(),
 					// 사진 저장 폴더(1-C3 스펙 5.1). 설치처마다 설정 파일의 upload.dir 로 바꾼다
 					"ondolithj.upload-dir", config.uploadDir().toString(),
@@ -114,6 +134,17 @@ public final class Launcher {
 			startRunning(config, args);
 		} catch (Throwable t) {
 			log.error("운영 모드로 바꾸지 못했습니다. 다시 시작하면 운영 모드로 뜹니다", t);
+			exitHandler.accept(1);
+		}
+	}
+
+	/** 사이트 유형을 바꾼 뒤(3-A1 스펙 2.4) 운영 컨텍스트를 닫고(정상 종료) 같은 인자로 다시 띄운다. 새 컨텍스트가 유형을 다시 읽는다. 실패하면 종료 1(R-3). */
+	static void restartRunning(ConfigurableApplicationContext old, ConfigFile config, String[] args) {
+		try {
+			old.close();
+			startRunning(config, args);
+		} catch (Throwable t) {
+			log.error("사이트 유형을 바꿔 다시 띄우지 못했습니다. settings 의 site.type 을 되돌린 뒤 다시 시작하세요", t);
 			exitHandler.accept(1);
 		}
 	}

@@ -3,7 +3,9 @@ package dev.ondolithj;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.ondolithj.commerce.CommerceModule;
 import dev.ondolithj.config.ConfigFile;
+import dev.ondolithj.shared.SiteMode;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -159,5 +161,13 @@ class SwitchTest {
 			r.next();
 			assertThat(r.getString(1)).isNull();
 		}
+	}
+
+	@Test
+	void P3A1_4_설치에서_shop_을_고르면_첫_운영_컨텍스트가_shop_이다() throws Exception {
+		install(freePort(), newDb());
+		var ctx = Launcher.current();
+		assertThat(ctx.getBean(SiteMode.class)).isEqualTo(SiteMode.SHOP);
+		assertThat(ctx.getBeanNamesForType(CommerceModule.class)).isNotEmpty();
 	}
 }
