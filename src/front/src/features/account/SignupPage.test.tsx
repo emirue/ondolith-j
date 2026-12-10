@@ -111,6 +111,23 @@ describe("/signup 모양", () => {
     expect(screen.queryByRole("button", { name: "가입" })).toBeNull();
   });
 
+  it.each([
+    ["비밀번호에서 링크로", PASSWORD_SITE, LINK, false, { email: ADDRESS, display_name: NAME }],
+    ["링크에서 비밀번호로", LINK, PASSWORD_SITE, true, { email: ADDRESS, display_name: NAME, password: PASSWORD }],
+  ] as const)("폼이_열린_사이_가입_방식이_바뀌면_칸과_검사가_함께_바뀐다_%s", async (_, from, to, withPassword, body) => {
+    const site: Site = { ...from };
+    const f = renderSignup(site);
+    await email();
+    // 창 초점에서 /api/site 를 다시 읽은 것과 같다
+    Object.assign(site, to);
+    await act(() => client.refetchQueries({ queryKey: ["site"] }));
+    await waitFor(() => expect(screen.queryByLabelText("비밀번호") !== null).toBe(withPassword));
+    await fill({ withPassword });
+    await userEvent.setup().click(submit());
+    await waitFor(() => expect(posts(f)).toHaveLength(1));
+    expect(await posts(f)[0]![0].json()).toEqual(body);
+  });
+
   it("칸의_autocomplete_는_username_nickname_new_password_둘", async () => {
     renderSignup(PASSWORD_SITE);
     expect(await email()).toHaveAttribute("autocomplete", "username");

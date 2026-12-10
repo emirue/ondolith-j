@@ -99,7 +99,8 @@ function Ask({ settled, open, required, method, onSent }: { settled: boolean; op
       {!settled || fields.isPending ? null : open === false ? (
         <p>{CLOSED}</p> // 정확히 false 일 때만 막는다 — 없거나 읽기에 실패하면 폼을 그리고 서버가 막는다
       ) : (
-        <SignupForm defs={fields.data?.items ?? []} required={required} method={method} onSent={onSent} />
+        // 폼이 열린 사이 /api/site 를 다시 읽어 링크 모양이 바뀌면 새로 연다 — 칸과 검사(스키마 사본)가 함께 바뀌게
+        <SignupForm key={String(required === true && method === "link")} defs={fields.data?.items ?? []} required={required} method={method} onSent={onSent} />
       )}
     </>
   );
