@@ -189,3 +189,97 @@ describe("/me 화면", () => {
     });
   });
 });
+
+describe("/me 회원 항목(2-G)", () => {
+  const REGION = { key: "region", label: "지역", type: "select", required: true, options: ["서울", "부산"] };
+  const NOTE = { key: "note", label: "메모", type: "text", required: false, options: [] };
+  const isFields = (req: Request) => new URL(req.url).pathname === "/api/me/fields";
+  let client: QueryClient;
+  function Grab() {
+    client = useQueryClient();
+    return null;
+  }
+
+  /** /api/me/fields 를 경로로 가른다. GET 은 state 를 내고 POST 는 post 가 답한다(state 를 바꿀 수 있다). */
+  function renderFields({ fields = [REGION, NOTE] as unknown[], values = { region: "서울", note: "a" } as Record<string, unknown>, read = undefined as (() => Response) | undefined, post = (_s: { values: Record<string, unknown> }): Response => new Response(null, { status: 204 }) } = {}) {
+    const state = { values };
+    const sent: unknown[] = [];
+    const f = mockApi(async (req) => {
+      if (isMe(req)) return json(200, ME);
+      if (!isFields(req)) return json(404, {});
+      if (req.method === "GET") return read ? read() : json(200, { fields, values: state.values });
+      sent.push(await req.json());
+      return post(state);
+    });
+    renderWithQuery(<><Grab /><Routes><Route path="/me" element={<MePage />} /></Routes></>, "/me", { notice: true });
+    return { f, sent };
+  }
+  const region = () => screen.findByRole("combobox", { name: "지역 (필수)" });
+  const saveButton = () => screen.getByRole("button", { name: "회원 항목 저장" });
+
+  it("회원_항목이_있으면_지금_값으로_채워_보이고_고친_칸만_보낸다", async () => {
+    const { sent } = renderFields();
+    expect(screen.getByRole("heading", { level: 1, name: "내 정보" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2, name: "회원 항목" })).toBeInTheDocument();
+    const select = await region();
+    expect(select).toHaveAttribute("id", "cf-0");
+    expect(select).toHaveValue("서울");
+    expect(screen.getByRole("textbox", { name: "메모" })).toHaveValue("a");
+    const u = userEvent.setup();
+    await u.selectOptions(select, "부산");
+    await u.click(saveButton());
+    await waitFor(() => expect(sent).toEqual([{ custom_fields: { region: "부산" } }]));
+  });
+
+  it("저장하면_알림이고_다시_읽은_값이_처음_값이다", async () => {
+    const { sent } = renderFields({ post: (s) => {
+      s.values = { region: "부산", note: "a" };
+      return new Response(null, { status: 204 });
+    } });
+    const u = userEvent.setup();
+    const old = await region();
+    await u.selectOptions(old, "부산");
+    await u.click(saveButton());
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("회원 항목을 저장했습니다"));
+    // 다시 읽은 값으로 폼을 새로 연다(새 요소) — 처음 값 사본이 새 값이라 바로 저장하면 보낼 칸이 없다
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "지역 (필수)" })).not.toBe(old));
+    expect(screen.getByRole("combobox", { name: "지역 (필수)" })).toHaveValue("부산");
+    await u.click(saveButton());
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toEqual({ custom_fields: {} });
+  });
+
+  it("서버_422_는_그_칸_옆이다", async () => {
+    renderFields({ post: () => json(422, { status: 422, errors: { "custom_fields.region": "올바른 값이 아닙니다" } }) });
+    const select = await region();
+    await userEvent.setup().click(saveButton());
+    await waitFor(() => expect(select).toHaveAccessibleDescription("올바른 값이 아닙니다"));
+    await waitFor(() => expect(select).toHaveFocus());
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("정의가_없으면_회원_항목_절이_없다", async () => {
+    const { f } = renderFields({ fields: [], values: {} });
+    await nameInput();
+    await waitFor(() => expect(f.mock.calls.some(([r]) => isFields(r))).toBe(true));
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect(screen.queryByRole("heading", { name: "회원 항목" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "회원 항목 저장" })).toBeNull();
+  });
+
+  it("회원_항목_읽기_실패는_alert_가_아닌_글자다", async () => {
+    renderFields({ read: () => json(500, { status: 500 }) });
+    expect(await screen.findByText("회원 항목을 불러오지 못했습니다")).toBeInTheDocument();
+    expect(screen.queryAllByRole("alert")).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "회원 항목 저장" })).toBeNull();
+  });
+
+  it("회원_항목_쿼리_키는_me_아래다", async () => {
+    // 로그인·로그아웃이 ["me"] 를 지운다 — 앞 사람의 값이 같은 탭의 다음 사람에게 남지 않는다(Review Focus 6)
+    renderFields();
+    await region();
+    expect(client.getQueryCache().find({ queryKey: ["me", "fields"], exact: true })?.state.data).toBeDefined();
+    client.removeQueries({ queryKey: ["me"] });
+    expect(client.getQueryCache().findAll().filter((q) => JSON.stringify(q.state.data ?? null).includes("서울"))).toEqual([]);
+  });
+});

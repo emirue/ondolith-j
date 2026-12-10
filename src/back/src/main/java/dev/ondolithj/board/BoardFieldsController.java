@@ -16,8 +16,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import java.math.BigDecimal;
 import java.sql.SQLException;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -51,12 +49,6 @@ class BoardFieldsController {
 	static final Set<String> RESERVED = Set.of("id", "title", "body", "author_id", "board_id");
 
 	private static final String PROBLEM = "application/problem+json";
-
-	private static final String REQUIRED = "필수입니다";
-
-	private static final String OPTIONS_COUNT = "선택지를 1~50개 넣으세요";
-
-	private static final String OPTION_TEXT = "선택지는 1~100자 글자입니다";
 
 	private static final String SELECT = "SELECT id, key, label, field_type, is_required, show_in_list, options::text, sort_order "
 			+ "FROM board_fields WHERE board_id = ? ORDER BY sort_order, key";
@@ -95,54 +87,9 @@ class BoardFieldsController {
 		this.json = json;
 	}
 
-	/** 만들기·수정이 함께 쓰는 칸 검사(해석 6, 바꿀 수 있는 맵). */
+	/** 만들기·수정이 함께 쓰는 칸 검사(해석 6, 바꿀 수 있는 맵). 본문은 회원 항목과 함께 쓴다(2-G 해석 2). */
 	static Map<String, String> errors(FieldInput in) {
-		Map<String, String> errors = new HashMap<>();
-		String key = in.key();
-		if (key == null || key.isEmpty()) {
-			errors.put("key", REQUIRED);
-		}
-		else if (!CustomFields.KEY.matcher(key).matches()) {
-			errors.put("key", "소문자로 시작하는 소문자·숫자·밑줄 32자 이하");
-		}
-		else if (RESERVED.contains(key)) {
-			errors.put("key", "쓸 수 없는 키입니다");
-		}
-		SiteName.error(in.label(), 100).ifPresent(m -> errors.put("label", m));
-		// null 을 먼저 본다 — 불변 Set 의 contains(null) 은 NPE(500)다(2-C 최종 검토 M-1)
-		if (in.type() == null || !CustomFields.TYPES.contains(in.type())) {
-			errors.put("type", "알 수 없는 타입입니다");
-		}
-		List<String> options = options(in);
-		boolean choice = "select".equals(in.type()) || "multiselect".equals(in.type());
-		if (choice && (options.isEmpty() || options.size() > 50)) {
-			errors.put("options", OPTIONS_COUNT);
-		}
-		else if (!choice && !options.isEmpty()) {
-			errors.put("options", "이 타입은 선택지를 받지 않습니다");
-		}
-		else {
-			Set<String> seen = new HashSet<>();
-			for (String o : options) {
-				if (SiteName.error(o, 100).isPresent()) {
-					errors.put("options", OPTION_TEXT);
-					break;
-				}
-				if (!seen.add(SiteName.strip(o))) {
-					errors.put("options", "같은 선택지가 있습니다");
-					break;
-				}
-			}
-		}
-		if (in.sortOrder() != null) {
-			try {
-				in.sortOrder().intValueExact(); // 소수부가 있거나 int 밖이면 던진다(1.0·1e2 는 받는다)
-			}
-			catch (ArithmeticException e) {
-				errors.put("sort_order", "정수로 입력하세요");
-			}
-		}
-		return errors;
+		return CustomFields.defErrors(in.key(), in.label(), in.type(), in.options(), in.sortOrder(), RESERVED);
 	}
 
 	private static List<String> options(FieldInput in) {

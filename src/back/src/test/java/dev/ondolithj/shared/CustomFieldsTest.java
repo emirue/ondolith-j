@@ -36,7 +36,7 @@ class CustomFieldsTest {
 	}
 
 	static Map<String, String> errors(List<Def> defs, JsonNode input, ObjectNode existing) {
-		FieldErrors e = catchThrowableOfType(FieldErrors.class, () -> CustomFields.merge(defs, input, existing));
+		FieldErrors e = catchThrowableOfType(FieldErrors.class, () -> CustomFields.merge(defs, input, existing, false));
 		assertThat(e).as("%s", input).isNotNull();
 		return e.errors();
 	}
@@ -68,21 +68,21 @@ class CustomFieldsTest {
 			List<Def> defs = List.of(def("f", row.type(), false));
 			for (String[] g : row.good()) {
 				ObjectNode stored = obj("{\"f\":" + g[1] + "}");
-				ObjectNode got = CustomFields.merge(defs, node("{\"f\":" + g[0] + "}"), obj("{}"));
+				ObjectNode got = CustomFields.merge(defs, node("{\"f\":" + g[0] + "}"), obj("{}"), false);
 				if (!got.equals(stored)) {
 					wrong.add(row.type() + " 맞음 " + g[0] + " → " + got);
 				}
 				// 없음: 보내지 않은 키는 기존 값 그대로, null: 키가 빠진다
-				if (!CustomFields.merge(defs, obj("{}"), stored.deepCopy()).equals(stored)) {
+				if (!CustomFields.merge(defs, obj("{}"), stored.deepCopy(), false).equals(stored)) {
 					wrong.add(row.type() + " 없음 " + g[0]);
 				}
-				if (!CustomFields.merge(defs, node("{\"f\":null}"), stored.deepCopy()).equals(obj("{}"))) {
+				if (!CustomFields.merge(defs, node("{\"f\":null}"), stored.deepCopy(), false).equals(obj("{}"))) {
 					wrong.add(row.type() + " null " + g[0]);
 				}
 			}
 			for (String b : row.bad()) {
 				try {
-					ObjectNode got = CustomFields.merge(defs, node("{\"f\":" + b + "}"), obj("{}"));
+					ObjectNode got = CustomFields.merge(defs, node("{\"f\":" + b + "}"), obj("{}"), false);
 					wrong.add(row.type() + " 틀림 " + b + " 이 지남 → " + got);
 				}
 				catch (FieldErrors e) {
@@ -106,16 +106,16 @@ class CustomFieldsTest {
 	@Test
 	void 필수는_병합_결과로_본다() {
 		List<Def> text = List.of(def("f", "text", true));
-		assertThat(CustomFields.merge(text, obj("{}"), obj("{\"f\":\"a\"}"))).isEqualTo(obj("{\"f\":\"a\"}"));
+		assertThat(CustomFields.merge(text, obj("{}"), obj("{\"f\":\"a\"}"), false)).isEqualTo(obj("{\"f\":\"a\"}"));
 		Map<String, String> required = Map.of("custom_fields.f", CustomFields.REQUIRED);
 		assertThat(errors(text, obj("{\"f\":\"\"}"), obj("{\"f\":\"a\"}"))).isEqualTo(required);
 		assertThat(errors(text, obj("{\"f\":null}"), obj("{\"f\":\"a\"}"))).isEqualTo(required);
 		assertThat(errors(text, obj("{}"), obj("{}"))).isEqualTo(required);
 		List<Def> checkbox = List.of(def("f", "checkbox", true));
 		assertThat(errors(checkbox, obj("{\"f\":false}"), obj("{}"))).isEqualTo(required);
-		assertThat(CustomFields.merge(checkbox, obj("{\"f\":true}"), obj("{}"))).isEqualTo(obj("{\"f\":true}"));
+		assertThat(CustomFields.merge(checkbox, obj("{\"f\":true}"), obj("{}"), false)).isEqualTo(obj("{\"f\":true}"));
 		// 지금 타입과 맞지 않는 옛 값은 비어 있지 않으면 필수를 지난다(해석 4)
-		assertThat(CustomFields.merge(checkbox, obj("{}"), obj("{\"f\":\"x\"}"))).isEqualTo(obj("{\"f\":\"x\"}"));
+		assertThat(CustomFields.merge(checkbox, obj("{}"), obj("{\"f\":\"x\"}"), false)).isEqualTo(obj("{\"f\":\"x\"}"));
 		assertThat(errors(List.of(def("f", "multiselect", true)), obj("{\"f\":[]}"), obj("{}"))).isEqualTo(required);
 	}
 
@@ -130,23 +130,64 @@ class CustomFieldsTest {
 		}
 	}
 
+	static Map<String, String> dropped(List<Def> defs, JsonNode input, ObjectNode existing) {
+		FieldErrors e = catchThrowableOfType(FieldErrors.class, () -> CustomFields.merge(defs, input, existing, true));
+		assertThat(e).as("%s", input).isNotNull();
+		return e.errors();
+	}
+
+	/** Review Focus 5: 회원 항목(dropUnknown)은 모르는 키·꼴이 아닌 키를 값과 상관없이 건너뛴다 — null 이어도 옛 값이 남는다. 글 호출은 422 그대로다. */
+	@Test
+	void dropUnknown_은_모르는_키와_꼴이_아닌_키를_오류_없이_버리고_옛_값을_남긴다() {
+		List<Def> defs = List.of(def("f", "text", false));
+		ObjectNode existing = obj("{\"gone\":\"old\",\"f\":\"a\"}");
+		String longKey = "{\"" + "a".repeat(33) + "\":1}";
+		for (String input : List.of("{\"nope\":\"x\"}", "{\"__proto__\":\"x\"}", "{\"a-b\":1}", "{\"\":1}", longKey,
+				"{\"gone\":\"new\"}", "{\"gone\":null}")) {
+			assertThat(CustomFields.merge(defs, node(input), existing, true)).as(input).isEqualTo(existing);
+		}
+		assertThat(CustomFields.merge(defs, obj("{\"f\":\"b\",\"nope\":\"x\"}"), existing, true))
+			.isEqualTo(obj("{\"gone\":\"old\",\"f\":\"b\"}"));
+		assertThat(existing).isEqualTo(obj("{\"gone\":\"old\",\"f\":\"a\"}"));
+		// 같은 입력의 글 호출(P2C_2 그대로)
+		assertThat(errors(defs, node("{\"nope\":\"x\"}"), existing)).isEqualTo(Map.of("custom_fields.nope", CustomFields.UNKNOWN));
+		assertThat(errors(defs, node("{\"gone\":null}"), existing)).isEqualTo(Map.of("custom_fields.gone", CustomFields.UNKNOWN));
+		for (String input : List.of("{\"__proto__\":\"x\"}", "{\"a-b\":1}", "{\"\":1}", longKey)) {
+			assertThat(errors(defs, node(input), existing)).as(input).isEqualTo(Map.of("custom_fields", CustomFields.INVALID));
+		}
+	}
+
+	/** Review Focus 5: 키를 버리는 규칙이지 봉투를 받는 규칙이 아니다(해석 3 Ruling 후보). */
+	@Test
+	void dropUnknown_이어도_객체가_아닌_입력과_정의된_키의_형_위반_필수는_422() {
+		List<Def> defs = List.of(def("f", "text", false));
+		for (String input : List.of("\"x\"", "[1]", "1")) {
+			assertThat(dropped(defs, node(input), obj("{}"))).as(input).isEqualTo(Map.of("custom_fields", CustomFields.INVALID));
+		}
+		for (String input : List.of("{\"f\":1}", "{\"f\":\"a\\u0000b\"}", "{\"f\":\"\\ud800\"}")) {
+			assertThat(dropped(defs, node(input), obj("{}"))).as(input).isEqualTo(Map.of("custom_fields.f", CustomFields.INVALID));
+		}
+		assertThat(dropped(List.of(def("f", "text", true)), obj("{\"nope\":\"x\"}"), obj("{}")))
+			.isEqualTo(Map.of("custom_fields.f", CustomFields.REQUIRED));
+	}
+
 	@Test
 	void 입력이_객체가_아니면_custom_fields_이고_null_과_NullNode_는_빈_입력() {
 		List<Def> defs = List.of(def("f", "text", false));
 		for (String input : List.of("[]", "\"x\"", "1")) {
 			assertThat(errors(defs, node(input), obj("{}"))).as(input).isEqualTo(Map.of("custom_fields", CustomFields.INVALID));
 		}
-		assertThat(CustomFields.merge(defs, null, obj("{\"f\":\"a\"}"))).isEqualTo(obj("{\"f\":\"a\"}"));
-		assertThat(CustomFields.merge(defs, NullNode.getInstance(), obj("{\"f\":\"a\"}"))).isEqualTo(obj("{\"f\":\"a\"}"));
+		assertThat(CustomFields.merge(defs, null, obj("{\"f\":\"a\"}"), false)).isEqualTo(obj("{\"f\":\"a\"}"));
+		assertThat(CustomFields.merge(defs, NullNode.getInstance(), obj("{\"f\":\"a\"}"), false)).isEqualTo(obj("{\"f\":\"a\"}"));
 	}
 
 	@Test
 	void 지운_필드의_옛_값은_남고_existing_은_바뀌지_않는다() {
 		List<Def> defs = List.of(def("f", "text", false), def("g", "text", false));
 		ObjectNode existing = obj("{\"gone\":\"x\",\"f\":\"a\"}");
-		assertThat(CustomFields.merge(defs, obj("{\"f\":\"b\"}"), existing)).isEqualTo(obj("{\"gone\":\"x\",\"f\":\"b\"}"));
+		assertThat(CustomFields.merge(defs, obj("{\"f\":\"b\"}"), existing, false)).isEqualTo(obj("{\"gone\":\"x\",\"f\":\"b\"}"));
 		assertThat(existing).isEqualTo(obj("{\"gone\":\"x\",\"f\":\"a\"}"));
-		assertThat(CustomFields.merge(defs, obj("{\"f\":null}"), existing)).isEqualTo(obj("{\"gone\":\"x\"}"));
+		assertThat(CustomFields.merge(defs, obj("{\"f\":null}"), existing, false)).isEqualTo(obj("{\"gone\":\"x\"}"));
 		assertThat(existing).isEqualTo(obj("{\"gone\":\"x\",\"f\":\"a\"}"));
 		// f 를 덮은 뒤 g 에서 오류가 나도 existing 은 그대로다
 		assertThat(errors(defs, obj("{\"f\":\"c\",\"g\":1}"), existing)).isEqualTo(Map.of("custom_fields.g", CustomFields.INVALID));

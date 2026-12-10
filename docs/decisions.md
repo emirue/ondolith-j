@@ -5055,3 +5055,200 @@ Critical 없음. Important 2, Minor 7.
   - A-307 동작: 봉투 422 가 대상 조회 앞, 한 트랜잭션에서 id 순으로 잠근다. 게시판 삭제도 글 → 게시판 순서라 고리가 없다. 첨부 경로는 잠근 뒤 모으고 파일은 커밋·기록 뒤에 지운다. 이동은 `board_id` 만 바꾼다. 작업 로그 라벨 일곱은 V3 형식 CHECK 에 맞고 재인증 비대상은 스펙 1.9 대로다.
   - 프런트: `dangerouslySetInnerHTML` 없음, 링크는 `validSlug`·`validId` 뒤에만 만든다. 검색 키는 `["boards", …]` 아래라 로그인·로그아웃이 지운다. `picked`·`moveTo` 는 지금 응답으로 거른다. A-307 화면은 lazy 관리자 묶음에만 있다.
   - 시험의 질: `Expect` 는 SQL 과 별개의 Java 판정이고 손으로 쓴 표와 대조한다. 삭제 줄이 있는 시험 파일은 배열·칸 추가와 `assertMoved` 추출뿐이라 약해진 단언이 없다. 잠금 시험은 잠금 대기 수를 기다리는 방식이라 sleep 에 기대지 않는다.
+
+## Phase 2-G 구현 결과 (2026-12-10)
+
+스펙 `docs/superpowers/specs/2026-12-07-phase2-boards-design.md`(8절 2-G), 계획 `docs/superpowers/plans/2026-12-10-phase2g-user-fields.md`(Task 1~5, 계획 커밋 `12fcada`). 브랜치 `feat/phase2g-user-fields` 의 커밋: Task 1 `e20798e`(V19, 정의 검사를 `CustomFields.defErrors` 로, A-406 정의 API 넷, 공개 정의, `user.field_*`, 재인증 분류), Task 2 `02af458`(`merge(…, dropUnknown)`, 내 정보 항목 `GET·POST /api/me/fields`, 가입 세 갈래 검증·16 KiB), Task 3 `89861b9`(A-402 상세의 값), Task 4 `bf88598`(가입·내 정보 동적 폼, A-402 값 표시), Task 5(이 절, A-406 화면·메뉴·라벨, E2E `user-fields.spec`, 스펙·부록 정정). 「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이며 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 시험 이름은 코드에서 grep 으로 확인했다. 메모리 측정은 하지 않았다(이 PR 뒤 Phase 2 끝에 한 번 — BQ10).
+
+- **마이그레이션은 `V19__user_fields.sql` 하나다** — `ls src/back/src/main/resources/db/migration | sort -V` 의 마지막이 `V19__user_fields.sql` 이다(확인).
+- **새 의존성이 없다** — `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 가 빈 값이다(확인).
+
+### Ruling 후보 1 — 남의 주소로 가입하면 가입자가 넣은 값이 그 계정에 남는다(사용자 확인 전, 맨 위에 둔다)
+
+계획 해석 4 는 이것을 「표시 이름과 같은 부류이고 1-E3 이 받아들였다(C-1), 새 결정이 아니다」라고 적었다. 코드와 문서를 다시 봤다.
+
+- **실제 동작(코드로 확인 — `SignupController.signup`)**: 아직 계정이 없는 주소로 가입하면 세 갈래 모두 `INSERT … (email, display_name, password_hash, custom_fields) … ON CONFLICT (email) DO NOTHING` 이 가입자가 넣은 표시 이름·회원 항목 값으로 행을 만든다.
+  - 링크 갈래: 주소의 주인이 메일 링크로 비밀번호를 정하면 그 값을 그대로 물려받는다.
+  - 비밀번호 갈래: 주인이 P-104 → P-105 로 계정을 가져가면 그 값을 물려받는다(가입자의 비밀번호만 사라진다).
+  - 인증 끔: 가입자가 그 계정을 쓴다(1-E 스펙 I-6 — 받아들인 위험).
+  - 기존 주소(활성·비활성)에는 값이 저장되지 않는다(`SignupApiTest` 「기존_주소로의_가입은_값을_저장하지_않는다」).
+  - 주인은 내 정보에서 그 값을 고칠 수 있다. 관리자가 나중에 그 키의 정의를 지우면 주인의 내 정보·A-402 에 보이지 않다가 같은 키로 다시 만들면 되살아난다(해석 9). A-402 에는 그 값을 누가 넣었는지 알리는 표시가 없다.
+- **받아들인다는 기록은 없다(확인)**: 1-E 스펙 7.4(가입 세 갈래)·T 표(T1·T31)·결정 문서 C-1 은 「남이 비밀번호를 쥐는 길」을 닫는 결정이다. 가입자가 넣은 **표시 이름**이 주인의 계정에 남는 것을 받아들인다는 문장은 찾지 못했다(1-E 스펙·결정 문서 grep — 「남의 주소」·「표시 이름」). 그래서 「1-E3 이 받아들였다」는 사실로 적지 않는다.
+- 노출 범위: 회원 항목 값은 공개 응답에 없다(`GET /api/user-fields`·A-401 목록 — 시험으로 확인). 보는 사람은 본인(내 정보)과 `user.update` 보유자(A-402)다.
+- 고르는 길(사용자): ① 표시 이름과 같이 받아들인다(지금 코드). ② 인증 켬 갈래에서는 가입 때 값을 받지 않고 로그인 뒤 내 정보에서만 받는다. ③ 주인이 계정을 가져갈 때(P-105 첫 비밀번호 설정) 가입 값을 비운다. ②·③ 은 표시 이름을 어떻게 할지도 함께 정해야 한다.
+
+### 묶음 A 와 Task 4 가 알린 사실·Ruling
+
+1. **16 KiB 와 ON CONFLICT 의 순서(해석 4 추정의 결과)**: 가입 값이 PG jsonb 텍스트로 16,385바이트(압축 JSON 으로는 16,384)면 새 주소·기존 활성·기존 비활성 모두 같은 422 `errors.custom_fields` 「16,384바이트 이하」이고 행 증분이 0 이다 — PostgreSQL 18 이 CHECK 를 ON CONFLICT 판정보다 먼저 본다(`SignupApiTest` 「가입_값_16385바이트는_새_주소와_기존_주소_모두_같은_422_이고_16384는_204」, 확인). 계획의 (가)를 그대로 두었고 INSERT 앞에 미리 재는 (나)는 넣지 않았다. INSERT 예외가 메일 일감보다 앞이라 일감도 없다(코드로 확인, 시험은 행 수만 본다).
+2. Task 1 — 시험 도우미 `field`·`values` 는 첫 인자로 `AuthFixture` 를 받는다(계획 시그니처에는 없다 — 클래스마다 컨테이너가 따로라 `SignupApiTest` 가 쓰려면 필요). `defErrors` 로 옮긴 문구 상수 셋은 `CustomFields.REQUIRED` 와 이름이 겹쳐 글자로 옮겼다(문구 무변경, `BoardFieldsApiTest` 무수정 통과). A-406 목록 칸 시험 「A406_목록은_순서_키_순이고_칸이_정확하다」를 더했다(계획 Step 1 밖, 2-C 꼴).
+3. Task 2 — 23514 → 422 매핑은 `ProfileFieldsController.refusal` 하나를 가입·내 정보가 함께 쓴다. Red 는 컴파일용 껍데기(`merge` 넷째 인자·`SignupInput` 칸만 더하고 무시)로 옳은 이유를 먼저 봤다. 「기존_주소로의_가입은_값을_저장하지_않는다」는 처음부터 Green 이 되지 않게 새 주소가 값을 싣는 단언을 앞에 두었다.
+4. Task 3 — 「P2G_9_A402_상세는_user_update_가_없으면_403_이고_A401_목록에는_값이_없다」는 지금도 참인 단언(403·목록 무노출) 앞에 admin 상세에 값이 실리는 단언을 두어 Red 를 냈다. 변이 ② 중 `OpenApiFileTest` 가 `openapi.json` 을 변이 상태로 다시 써서, 원복 뒤 `OpenApiFileTest`·`gen:api` 를 다시 돌려 커밋했다(`UserItem` 에 `custom_fields` 없음 확인).
+5. Task 4 — 가입 폼은 사이트 설정과 정의가 모두 온 뒤 마운트하는 자식 `SignupForm` 으로 옮겼다(정의 사본을 `useForm` 앞에 쥐려고 — h1 과 첫 초점은 그대로 `Ask`). 내 정보 폼은 저장 성공 뒤 `["me", "fields"]` 다시 읽기를 기다린 다음 `fresh` 로 새로 연다 — 표시 이름 저장의 `["me"]` 접두 무효화가 입력 중인 회원 항목 칸을 덮지 않는다.
+
+### 계획 「스펙 해석」 1~17 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| 1 | 표의 시험만 고쳤다(아래 「바뀐 기존 시험」). 표 밖은 둘이고 단언은 그대로다 — `SignupPage.test` 의 `renderSignup` 에 정의 응답 인자(셋째, 없으면 404 그대로), `CustomFieldsForm.test` 의 `Harness` 에 `changed` prop 전달. `e2e/users.spec.ts:108` 은 운영자 메뉴라 바꾸지 않았고 통과했다(확인) |
+| 2 | 그대로 — `CustomFields.defErrors(…, reserved)`, `BoardFieldsController.errors` 는 한 줄 위임(묶음 A Ruling 2) |
+| 3 | 그대로 — `dropUnknown` 은 꼴이 아닌 키·정의 없는 키를 값과 상관없이 건너뛰고 `null` 도 옛 값을 지우지 않는다. **Ruling 후보** 객체가 아닌 입력은 `dropUnknown` 이어도 422 `errors.custom_fields` |
+| 4 | 그대로(가) — 검증 자리는 칸 검사 바로 뒤(BCrypt·INSERT 앞), 링크 갈래도 검증·저장. **Ruling 후보** 칸 오류와 항목 오류가 422 하나에. 16 KiB 는 묶음 A 사실 1. 남의 주소 가입은 위 Ruling 후보 1 |
+| 5 | 그대로 — GET 질의 둘, POST 는 `WHERE id = actor.id AND is_active`, 0행이면 401. **Ruling 후보** 지금 정의된 키의 값만 싣는다, 동시 저장은 나중 쓴 쪽(`ponytail:`) |
+| 6 | 그대로 — `DEFS` 는 선택지를 배열로 읽고, 공개 처리기는 `users` 를 읽지 않으며 `Actor` 를 받지 않는다 |
+| 7 | **Ruling 후보** — 정의 개수 상한 없음, A-406 쪽 나누기 없음 |
+| 8 | 그대로 — 만들기 422 → 409 → 총량 422, 수정 404 → 422 → 409 → 경쟁 404 → 총량 422, 삭제는 `RETURNING key`. 키 전역 유일. **Ruling 후보** 요약은 키뿐(` type_changed` 없음) |
+| 9 | **Ruling 후보** — 정의를 지운 뒤 같은 키로 다시 만들면 옛 값이 되살아난다. 지우기 확인 문구 「회원이 넣은 값은 남고 화면에만 보이지 않습니다」. 스펙 11절에 한 줄 |
+| 10 | 그대로 — V19 제약 넷에 이름(`user_fields_key_uniq`·`user_fields_options_shape`·`user_fields_options_when`·`users_custom_fields_shape`) |
+| 11 | 그대로 — 사용자 행 문장의 부질의라 `UsersApiTest` 「상세_질의_수는_역할_수와_관계없이_같다」가 4 그대로. `schema.d.ts` 의 `UserFieldValue.value` 는 `unknown`(형을 묶지 않음, 확인). **Ruling 후보** 값이 있는 항목만 정의 순, 값이 없으면 `custom_fields: []`. A-401 목록은 그대로 |
+| 12 | 그대로 — A-406 POST 셋은 `NOT_TARGETS` |
+| 13 | 그대로 — `BoardReadMatrixTest` 경로 열·WARN 집합 {}·`pom.xml`·`package.json`·`package-lock.json` 무변경 |
+| 14 | **Ruling 후보** — 가입·내 정보 화면(스펙 8.5 결과). 계획과 달리한 곳은 묶음 A Ruling 5 둘(가입 폼 자식, 내 정보 `fresh`) |
+| 15 | **Ruling 후보** — `FieldDefsPage({ kind, boardId })` 추출(주 세션 결정). 갈래 표는 `kindOf` 함수 하나(API 넷은 경로를 글자 그대로 둔 함수 — 생성 형 검사를 지난다, 쿼리 키, 예약 키, `showInList`, 문구). 회원 쪽 예약 키는 서버 여덟과 같다. `show_in_list` 는 폼 값에 남지만(기본 거짓) 회원 쪽에서는 그리지도 보내지도 않는다. 메뉴 「회원 항목」은 「사용자」 바로 뒤. `BoardFieldsPage.test` 무수정 통과(확인) |
+| 16 | **Ruling 후보** — A-402 화면 그대로(계정 `<dl>` 바로 뒤 h3·`<dl>`, 값이 없으면 절 없음) |
+| 17 | 그대로 — `e2e/user-fields.spec.ts` 하나. 방문자 문맥을 처음부터 320px 로 열어 가입·내 정보를 그 폭에서 진행했다 |
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff main...HEAD --numstat` 에서 삭제 줄이 있는 시험 파일은 아래가 전부다(Task 5 커밋 뒤 확인). `UserFieldsApiTest`·`UserFieldsPage.test`·`user-fields.spec` 은 새 파일이고, `MePage.test`·`UserDetailPage.test`·`OplogPage.test` 는 더하기만 했다.
+
+| 시험 | 바꿈 | 근거 |
+|---|---|---|
+| `MigrationTest` :77·:274 | 판 목록에 `"19"`, 마지막 판 `"19"` | 해석 1 |
+| `admin/SystemApiTest` :61 | 판 목록에 `"19"` | 해석 1 |
+| `auth/ReauthTargetsTest` | `NOT_TARGETS` 셋, `Ids` 끝 `userField`·`doomedUserField`, `@BeforeAll` 기준점 `rt_uf`·`rt_doomed_uf`, `call` | 해석 1·12 |
+| `OpenApiFileTest` | 경로 넷(`/api/admin/user-fields` 셋·`/api/me/fields`·`/api/user-fields`, 정렬 자리), `UserDetail` 에 `custom_fields`, 새 스키마 | 해석 1 |
+| `shared/CustomFieldsTest` | `merge` 호출 12곳에 넷째 인자 `false`(단언 그대로) | 해석 1 |
+| `account/SignupApiTest` :218·:511 | `new SignupInput(…, null)`(레코드 칸이 하나 늘었다, 단언 그대로) | 해석 1 |
+| `SignupPage.test` | `renderSignup` 셋째 인자(정의 응답, 없으면 404 그대로) | 표 밖 — 해석 1 결과 |
+| `CustomFieldsForm.test` | `Harness` 에 `changed` prop | 표 밖 — 해석 1 결과 |
+| `AdminLayout.test` :175 | `["사이트 설정", "메일 설정", "작업 로그", "시스템 정보", "사용자", "회원 항목", "역할"]` | 해석 1 |
+| E2E `admin.spec:8` | 「사용자」 뒤에 「회원 항목」 | 해석 1 |
+
+### 변이 결과
+
+| Task | 변이 | 결과 |
+|---|---|---|
+| 1 | 4 — 목록 처리기 `USER_UPDATE` → `USER_VIEW`, 만들기 처리기 같은 바꿈, `RESERVED` 를 글 예약 키로, `defErrors` 의 예약 검사 빼기 | 모두 Red(넷째는 `UserFieldsApiTest` P2G_2 와 `BoardFieldsApiTest` P2C_4 둘 다 — 한 곳이 두 화면을 지킨다) |
+| 2 | 7 — `dropUnknown` 갈래가 정의 없는 키를 `out.set`, 꼴 아닌 키 저장, 글 호출을 `true` 로, `MyFieldsInput.id` 를 UPDATE 바인드로, 가입 `merge` 를 INSERT 뒤로, `ON CONFLICT DO UPDATE`, `users_custom_fields_shape` 매핑 빼기 | 모두 Red(다섯째는 P2G_3 행 +1 외 넷, 여섯째는 「기존_주소로의…」와 1-E3 알림 시험 다섯, 일곱째는 16 KiB 둘이 500) |
+| 3 | 2 — 부질의를 `jsonb_each` 로(정의와 잇지 않음), A-401 `LIST`·`UserItem` 에 `custom_fields` | 모두 Red |
+| 4 | 3 — A-402 값을 `dangerouslySetInnerHTML` 로, `url` 을 `linkHref` 없이 `<a href>` 로, 내 정보 쿼리 키를 `["profile-fields"]` 로 | 모두 Red(첫째·둘째는 html-sinks 도 Red, 첫째는 「P2G_8_…」도, 셋째는 「저장하면_알림이고_다시_읽은_값이_처음_값이다」도) |
+| 5 | 1(E2E) — `SignupPage` 에서 `CustomFieldsForm` 을 `false && …` 로 빼기(빌드의 `noUnusedLocals` 를 지나게) | Red(「지역 (필수)」 칸 없음) |
+
+합계 17 변이 — 17 Red. 변이는 원복 뒤 원본 사본과 `cmp`(또는 `git status`·`diff`)로 보았다. 화면 Task 5 는 계획대로 보안 변이가 없다(판정은 서버).
+
+처음부터 Green 이던 것(확인): `SignupPage.test` 「정의가_0개면_custom_fields_를_보내지_않는다」·`UserDetailPage.test` 「회원_항목_값이_없으면_절이_없다」(지금 동작을 지키는 시험, 보안 아님), `e2e/user-fields.spec.ts`(구현이 Task 4 에 있어 처음부터 Green — `CustomFieldsForm` 빼기로 Red).
+
+### 시험 숫자(실행 직후 출력)
+
+| 묶음 | 명령 | 결과 |
+|---|---|---|
+| 셸 | `for t in tests/*.test.sh; do bash "$t" || exit 1; done`(Task 5) | check-public 17·html-sinks 58·measure 226·pre-commit 4·summarize 17 — **322**, 실패 0 |
+| 백엔드 | `./mvnw -q -B test`(묶음 A 끝, Task 3 뒤 한 번) | **1145 실행**, 실패·오류·건너뜀 0 — 기준 1119(2-F 1117 + 2-F 최종 검토 I-1 시험 둘) + 새 26(`UserFieldsApiTest` 19·`CustomFieldsTest` 2·`SignupApiTest` 5). 묶음 B 는 백엔드를 바꾸지 않아(`git diff --stat 89861b9 -- src/back` 빈 값, 확인) 계획 Step 7 대로 다시 돌리지 않았다. `InstallApiTest` 불안정은 나오지 않았다 |
+| 프런트 | `npm test && npm run typecheck`(Task 5) | **858 통과**(64 파일), typecheck 오류 0 — 2-F 835 + 새 23(Task 4: `MePage.test` 6·`SignupPage.test` 4·`CustomFieldsForm.test` 2·`UserDetailPage.test` 2, Task 5: `UserFieldsPage.test` 7·`AdminLayout.test` 1·`OplogPage.test` 1) |
+| E2E | `nice -n 19 mise run e2e`(jar 를 이 브랜치에서 다시 빌드) | **84 실행, 84 통과**(12.2분) — 2-F 83 + 새 `user-fields.spec`. 불안정으로 적어 둔 `gallery.spec`·`layout.spec:134` 도 이번에는 통과했다. 앞서 Task 5 Step 4 의 여섯 묶음(`user-fields`·`admin`·`users`·`signup`·`me`·`fields`) 21/21 통과(`users.spec` 무수정). E2E 컨테이너 잔여 0, dangling 볼륨 8 → 8 |
+
+### 묶음 크기 표
+
+`cd src/front && nice -n 19 npm run build`, 「larger than 500 kB」 0줄. 2-F 와 견준다.
+
+| 묶음 | 2-F | 2-G | 차이 |
+|---|---|---|---|
+| `index`(공개) | 319.64 kB | 319.70 kB | +0.06 kB |
+| `lib` | 37.62 kB | 37.62 kB | 0 |
+| `AdminGate` | 89.45 kB | 91.95 kB | +2.50 kB(A-406 화면·메뉴·라벨 셋·`FieldDefsPage` 갈래 표 — 풀이는 **추정**) |
+| `confirm` | 42.13 kB | 42.13 kB | 0 |
+| `RichEditor` | 418.70 kB | 418.70 kB | 0 |
+| `PostEditPage` | 10.73 kB | 7.34 kB | −3.39 kB(동적 폼이 아래 새 공용 chunk 로 나갔다) |
+| `CustomFieldsForm`(새 공용 chunk) | — | 3.66 kB | `PostEditPage`·`SignupPage`·`MePage` 가 함께 싣는다(게시판 머리 줄 문구가 이 chunk 에만 있다 — 확인) |
+| `SignupPage` | 기록 없음(1-E3 끝 6.09 kB) | 7.03 kB | 2-F 기준 미기록 |
+| `MePage` | 기록 없음(1-E4 끝 2.49 kB) | 4.23 kB | 2-F 기준 미기록 |
+
+공개 `index` 의 증분은 기준(+15 kB) 안이라 sourcemap 으로 나누지 않았다. `grep -l 'user-fields' dist/assets/index-*.js` 는 빈 값이다(확인 — `api/admin/user-fields` 는 `AdminGate` 에만, `/api/user-fields` 는 `SignupPage` 에만, `/api/me/fields` 는 `MePage` 에만).
+
+### 완료 기준 P2G-1~9 대조(스펙 8.6)
+
+| 기준 | 시험 |
+|---|---|
+| P2G-1 | `e2e/user-fields.spec.ts` 「관리자가 A-406 에서 필수 고르기 항목을 더하면 가입 화면에 나오고, 가입한 회원이 내 정보에서 그 값을 보고 고치며, 320px 에서 가로 스크롤이 없다」 |
+| P2G-2 | `UserFieldsApiTest` 「P2G_2_예약_키_여덟과_키_꼴_타입_라벨_선택지_순서_검사는_422_이고_행이_없다」·「P2G_2_같은_키는_409_이고_수정으로_다른_항목의_키로_바꿔도_409_동시에_만들면_하나만_201」·「P2G_2_내_정보_저장의_모르는_키와_꼴이_아닌_키는_204_이고_저장되지_않는다」, `SignupApiTest` 「P2G_2_가입의_모르는_키와_꼴이_아닌_키는_204_이고_저장되지_않으며_정의된_값은_저장된다」, `CustomFieldsTest` 「dropUnknown_은_…」·「dropUnknown_이어도_…」, `PostsApiTest` 「P2C_2_모르는_키는_custom_fields_점_키이고_꼴이_아닌_키는_custom_fields_이며_형_위반은_422」(그대로). 스펙의 「(201·204)」는 204 다 |
+| P2G-3 | `SignupApiTest` 「P2G_3_세_갈래_모두_필수_항목이_빠지면_새_주소와_기존_주소가_같은_422_이고_행_메일_BCrypt_가_없다」, 1-E3 가입 시험 단언 무변경 |
+| P2G-4 | `UserFieldsApiTest` 「P2G_4_정의를_지워도_회원_값이_남고_없는_id_의_수정_삭제는_404」·「P2G_4_정의를_지워도_값이_남고_내_정보_저장이_그_키를_보내지_않아도_남는다」 |
+| P2G-5 | `UserFieldsApiTest` 「P2G_5_내_정보_저장_본문의_id_email_역할_칸은_읽지_않고_남의_값은_그대로다」 |
+| P2G-6 | `UserFieldsApiTest` 「P2G_6_정의_변경_셋이_user_field_행으로_남고_요약은_키뿐이며_라벨_선택지_값이_없다」, `ReauthTargetsTest` 「관리자_경로의_GET_이_아닌_처리기는_모두_분류되고_표의_키는_모두_있다」 |
+| P2G-7 | `UserFieldsApiTest` 「P2G_7_익명_GET_api_user_fields_는_정의만_주고_회원_값이_없다」 |
+| P2G-8 | `CustomFieldsForm.test` 「P2G_8_가입과_내_정보는_같은_부품을_쓰고_타입_분기를_새로_만들지_않는다」, `SignupPage.test` 「정의가_있으면_필수_고르기_칸을_그리고_고른_값을_custom_fields_로_보낸다」·`MePage.test` 「회원_항목이_있으면_지금_값으로_채워_보이고_고친_칸만_보낸다」(둘 다 `#cf-0`) |
+| P2G-9 | `UserFieldsApiTest` 「P2G_9_A402_상세는_지금_정의된_항목의_값만_정의_순으로_싣고_지운_정의의_값은_없다」·「P2G_9_A402_상세는_user_update_가_없으면_403_이고_A401_목록에는_값이_없다」, `UserDetailPage.test` 「P2G_9_회원_항목_값은_글자로만_그리고_url_은_linkHref_를_지난_것만_링크」 |
+
+### 계획 Review Focus 여섯의 시험
+
+1. `SignupApiTest` 「P2G_3_…」·「가입_값_16385바이트는_새_주소와_기존_주소_모두_같은_422_이고_16384는_204」
+2. `UserFieldsApiTest` 「P2G_7_익명_GET_api_user_fields_는_정의만_주고_회원_값이_없다」
+3. `UserFieldsApiTest` 「P2G_5_내_정보_저장_본문의_id_email_역할_칸은_읽지_않고_남의_값은_그대로다」
+4. `UserFieldsApiTest` 「내_정보_저장_16385바이트는_422_이고_16384는_204」, `SignupApiTest` 「가입_값_16385바이트는_…」
+5. `CustomFieldsTest` 「dropUnknown_은_모르는_키와_꼴이_아닌_키를_오류_없이_버리고_옛_값을_남긴다」·「dropUnknown_이어도_객체가_아닌_입력과_정의된_키의_형_위반_필수는_422」
+6. `UserDetailPage.test` 「P2G_9_회원_항목_값은_글자로만_그리고_url_은_linkHref_를_지난_것만_링크」, `MePage.test` 「회원_항목_쿼리_키는_me_아래다」
+
+### D86 대조 — 2-G 에 닿는 행(원문 86 점검표)
+
+| 행 | 원문 | 2-G |
+|---|---|---|
+| 2.1 | 처리기 권한 | ✓ A-406 넷은 `@AdminPermission(USER_UPDATE)`(운영자·편집자 403, 익명 401 — 변이 Red), 공개 정의 `@PublicApi`(정의만), 내 값 `@SignedIn` + `WHERE id = actor.id`, A-402 값은 기존 `USER_UPDATE` |
+| 2.5 | 대량 할당 | ✓ 가입·내 정보 입력은 고정 레코드(`SignupInput`·`MyFieldsInput` — 본문의 `id`·`email`·역할·`is_active` 를 읽지 않음, P2G-5), 값은 `merge(…, dropUnknown)` 로만 쓰고 모르는 키는 버린다(변이 Red) |
+| 4.1 | 바인딩 | ✓ 키는 칸 값으로만 쓰고 SQL 에 잇지 않는다(`u.custom_fields -> f.key`, 바인드 `CAST(? AS jsonb)`), id 는 UUID 바인드 |
+| 4.5 | 대량 할당(입력 칸) | ✓ 2.5 와 같다. 예약 키 여덟은 정의 검사가 막는다(DB 가 아니다 — V19 머리 주석) |
+| 4.8 | 본문 상한 | ✓ 값 16,384바이트(PG jsonb 텍스트 기준, 이름 단 CHECK → 422, 가입·내 정보 둘 다 경계 시험), 선택지 4,096바이트 |
+| 4.11 | XSS | ✓ A-402·내 정보·가입의 라벨·값은 글자로만(`dangerouslySetInnerHTML` 변이 Red, html-sinks 예외 표 그대로), `url` 은 `linkHref` 를 지난 것만 링크(`javascript:x` 변이 Red) |
+
+### 최종 검토에 넘길 것
+
+- 위 Ruling 후보 1 — 남의 주소 가입 값(기록 없음).
+- 해석 9 — 정의를 지운 뒤 같은 키로 다시 만들면 값이 되살아난다(2-C M-4 부류). 해석 5 — 같은 회원의 동시 저장은 나중 쓴 쪽.
+- 필수 항목을 나중에 더하면 기존 회원은 다음 내 정보 저장에서 채워야 한다(가입·표시 이름 저장은 막지 않는다).
+- 320px 는 클래스 단언과 로컬(macOS) E2E 뿐이다(Linux 글꼴은 CI 몫).
+- `FieldDefsPage` 의 회원 쪽 폼 값에 `show_in_list`(기본 거짓)가 남는다 — 그리지도 보내지도 않는다(해석 15).
+
+### Phase 2 끝 측정에 넘기는 것
+
+- 기준 숫자는 위 「시험 숫자」, 공개 `index` 기준값은 위 「묶음 크기 표」의 2-G 값이다.
+- 가입 요청은 정의 SELECT 하나가 늘었다(새 주소·중복에 같다). 내 정보 항목 GET 은 질의 둘, 공개 정의는 하나다(요청당 상수).
+
+### 사용자 확인 목록
+
+- **Ruling 후보 1** — 남의 주소로 가입하면 가입자가 넣은 표시 이름·회원 항목 값이 주인의 계정에 남는다(위 절 — 받아들인다는 기록 없음).
+- **해석 3** — 회원 항목은 모르는 키를 버린다(글은 422 — 비대칭, 스펙 15절 5). 객체가 아닌 입력은 422.
+- **해석 4** — 가입은 칸 오류와 항목 오류를 422 하나로. 16 KiB 는 (가) 그대로(PG 가 CHECK 를 먼저 본다 — 사실).
+- **해석 5·8·9** — 지금 정의된 키만 보임, 동시 저장은 나중 쓴 쪽, 요약은 키뿐, 정의를 다시 만들면 값이 되살아남.
+- **해석 7** — 정의 개수 상한 없음, A-406 쪽 나누기 없음.
+- **해석 11** — A-402 는 값이 있는 항목만 정의 순, 값이 없으면 빈 배열.
+- **해석 14·15·16** — 가입·내 정보·A-406·A-402 화면 자리와 문구(스펙 8.5 결과), `FieldDefsPage` 추출, 메뉴 자리(「사용자」 바로 뒤).
+- 「Phase 2 결정」의 「사용자 확인 전」 항목과 「Phase 2 스펙 해석」 — 그대로.
+
+### Phase 2-G 독립 최종 검토 (2026-12-10, fable, 읽기 전용)
+
+Critical 없음. Important 2, Minor 6. I-1·I-2 는 PR 본문 「사용자 확인 전」 맨 위에 둔다.
+
+- **I-1 (이번에 고치지 않음 — Ruling 후보, 사용자 확인 전)** 남의 주소로 가입하면 가입 값이 주인 계정에 남는다(`account/SignupController.java:59-60,163`, 위 「Ruling 후보 1」). 판정: 기밀 위협은 아니고, 무결성 문제가 표시 이름과 같은 부류로 넓어진 것이다. main 의 INSERT 도 `display_name` 을 같은 방식으로 넣었고, 받아들인다는 기록은 1-E 스펙·결정 문서에 없다. 값은 본인 `/api/me/fields` 와 `user.update` 보유자의 A-402 에만 나오고 공개 응답·메일·A-401 에는 없다. 새로 생긴 것 둘:
+  - ① 값의 뜻을 관리자가 정한다(동의 체크·연락처 등). 링크 갈래에서 주인은 P-105 로 비밀번호만 정하고 항목 폼을 보지 않으므로, 가입자가 넣은 필수 `agree=true` 가 본인 값처럼 A-402 에 「예」로 뜬다(출처 표시 없음).
+  - ② 먼저 쓴 쪽이 이긴다. 공격자가 `victim@x` 로 먼저 가입 → 주인이 직접 가입하며 넣은 값은 `ON CONFLICT DO NOTHING` 으로 버려진다 → 주인이 재설정으로 계정을 가져가면 공격자 값이 남는다.
+  - 권고(후보): 첫 비밀번호 설정(P-105) 때 가입 값을 비운다 — 가장 작은 안. 받아들이면 스펙 11절에 명시한다. 머지 보류 사유는 아니다.
+  - 실행 세션 결정: 고치지 않고 사용자 확인 대상으로 맨 위에 올린다. 1-E 인증 경로를 2-G 에서 건드리지 않기 위해서이고, 노출 경로가 본인·`user.update` 보유자뿐이라 효과가 작다.
+- **I-2 (이번에 고치지 않음 — Ruling 후보, 사용자 확인 전)** 같은 키로 다시 만들면 옛 값이 필수를 통과한다(`shared/CustomFields.java:147-151,210-213`, `admin/UserFieldsController.java:143-154`). 체크 `agree`(마케팅) 삭제 → 필수 체크 `agree`(약관) 생성 → 옛 `true` 를 가진 회원이 A-402 에 「예」로 뜨고 필수도 통과한다. 타입이 달라도 `empty()` 가 비어 있지 않으면 통과한다(text `"x"` → 필수 checkbox). 만들 때 경고가 없다(`FieldDefsPage.tsx` 의 확인 창은 고치기 때 키·타입 변경만). 해석 9 의 Ruling 후보와 뿌리가 같고 시험이 없다. 회원이 미래 키에 값을 미리 심을 수는 없다(`dropUnknown` 이 가입·내 정보 둘 다 막는다 — 검토가 확인). 후보: 만들 때 그 키의 옛 값을 비우거나(원문 14 3절 규칙 4 「지워도 값 남음」과 충돌), 필수 판정에서 값이 타입에 맞는지 본다 — 둘 다 사용자 확인 뒤.
+- **M-1 (고침)** `SignupPage.tsx` 의 `SignupForm` 이 스키마(`cf` 사본 — 링크 모양이면 비밀번호 칸·스키마 없음, 아니면 비밀번호 필수)를 마운트 때 한 번 고정했다. 폼이 열린 사이 가입 방식이 password↔link 로 바뀌고 `/api/site` 를 창 초점에서 다시 읽으면 칸만 바뀌고 검사는 그대로라, password→link 는 「가입」이 아무 문구 없이 죽고 link→password 는 `password` 없이 보낸다(main 은 렌더마다 resolver 를 골랐다 — 회귀).
+  - 수정: 부모 `Ask` 가 `<SignupForm key={링크 모양 여부}>` 로 모양이 바뀌면 폼을 새로 연다(입력한 값은 비워진다).
+  - 시험: `SignupPage.test` 「폼이_열린_사이_가입_방식이_바뀌면_칸과_검사가_함께_바뀐다_%s」(비밀번호에서 링크로·링크에서 비밀번호로 — `/api/site` 응답을 바꿔 다시 읽힌 뒤 보이는 칸만 채워 제출) Red(비밀번호→링크: `/api/account/signup` 요청 0건, 링크→비밀번호: 본문에 `password` 없음) → Green. 커밋은 「회원 항목 4: 독립 최종 검토 수정 — 가입 방식이 바뀌면 폼을 새로 연다, 검토 기록」.
+- M-2 `MePage.tsx` 는 저장이 성공하면 다시 읽기를 기다렸다가 폼을 새로 연다. 느린 망에서는 그 사이 친 글자가 지워지고, 그 사이 낸 둘째 저장은 서버에 반영되지만 화면에는 옛 값이 남는다(고친 칸만 보내므로 서버 값을 덮지는 않는다).
+- M-3 `ProfileFieldsController` 는 읽고→합치고→통째로 쓴다. 두 탭이 서로 다른 칸을 동시에 저장하면 한쪽이 사라진다(`ponytail:` 표기, 수용).
+- M-4 지운 정의의 값이 16 KiB 총량에 계속 잡히는데 회원은 `null` 로도 못 지운다. 옛 값이 15 KiB 면 새 항목 저장이 계속 422 이고, 관리자가 그 키를 되살려야 풀린다.
+- M-5 가입이 닫혀 있어도(`signup_closed`) 익명에게 라벨·선택지가 모두 나간다. P2G-7 대로이나, 내부용 라벨을 넣는 설치처에는 노출이다.
+- M-6 시험 공백: I-2 의 되살아남·옛 값 필수 통과, I-1 ② 의 미완료 행 재가입 값 폐기(M-1 은 이번에 시험을 더했다). `CustomFieldsForm.test` 의 P2G_8 은 소스 grep 단언이다.
+- 구현자 판단 둘(가입 폼을 자식 `SignupForm` 으로 둔 것, 내 정보 폼이 저장 뒤 다시 읽기를 기다리는 것)은 검토가 M-1·M-2 로 다뤘다.
+- 문제 없다고 본 영역(검토 원문 요약)
+  - 가입 검증 자리·비노출: `merge` 가 계정 조회·BCrypt·INSERT 앞이다. 16 KiB 는 CHECK 가 ON CONFLICT 보다 먼저라 세 경우 같은 422 이고, P2G_3 이 본문 동일·행·메일·BCrypt 0 을 단언한다.
+  - `/api/me/fields`: `WHERE id = actor.id AND is_active`, 익명 401·CSRF 403·필수는 병합 결과·0행 401 시험이 있다. `__proto__`·꼴이 아닌 키·중첩에 500 이 없다.
+  - 글 호출 회귀 없음(`PostsController` 만 `false`).
+  - A-406: 넷 모두 `USER_UPDATE`, 전역 UNIQUE → 409, 예약 키 여덟, 로그 요약은 키뿐, NOT_TARGETS.
+  - A-402: 정적 SQL 부질의·정의 순·지운 키 없음·403·A-401 무노출.
+  - V19: V15 와 같은 꼴, 상수 기본값이라 표를 다시 쓰지 않는다.
+  - 프런트: 값은 글자로만, `url` 은 `linkHref` 를 지난 것만 링크, 같은 `CustomFieldsForm`, 쿼리 키 `["me","fields"]` 가 로그아웃에서 지워진다, `FieldDefsPage` 게시판 갈래 그대로.
+  - 삭제 줄이 있는 기존 시험 10개는 판 번호·인자 추가·메뉴 배열뿐이다.
+  - 미확인: 320px·묶음 크기·시험 숫자는 구현자 보고만 봤다.

@@ -1,5 +1,6 @@
 package dev.ondolithj.shared;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -17,7 +18,8 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * 커스텀 필드 값 검증기(Phase 2 스펙 4.4, 2-C 계획 해석 2·3·4). posts.custom_fields 에 쓰는 길은 merge 하나다(BQ18). 결과는 existing 의
+ * 커스텀 필드 값 검증기(Phase 2 스펙 4.4·8.4, 2-C 계획 해석 2·3·4). posts·users 의 custom_fields 에 쓰는 길은 merge 하나다(BQ18).
+ * 글은 모르는 키가 422 이고, 회원 항목(dropUnknown)은 조용히 버린다. 결과는 existing 의
  * 사본에 입력 키를 덮은 것 — 보내지 않은 키(지운 필드의 옛 값 포함)는 남고, null 은 키를 뺀다. 오류는 한 번에 모아 FieldErrors 로 던진다.
  * 필드별 길이·범위 상한은 없고(BQ19) 총량은 DB CHECK(posts_custom_fields_shape)가 잰다(해석 5).
  */
@@ -48,7 +50,60 @@ public final class CustomFields {
 	private CustomFields() {
 	}
 
-	public static ObjectNode merge(List<Def> defs, JsonNode input, ObjectNode existing) {
+	/**
+	 * 정의 만들기·수정이 함께 쓰는 칸 검사(2-C 해석 6, 2-G 해석 2). 게시판 필드와 회원 항목이 예약 키만 달리 넘긴다. 바꿀 수 있는 맵을
+	 * 돌려준다 — 칸 이름은 key·label·type·options·sort_order.
+	 */
+	public static Map<String, String> defErrors(String key, String label, String type, List<String> options,
+			BigDecimal sortOrder, Set<String> reserved) {
+		Map<String, String> errors = new HashMap<>();
+		if (key == null || key.isEmpty()) {
+			errors.put("key", "필수입니다");
+		}
+		else if (!KEY.matcher(key).matches()) {
+			errors.put("key", "소문자로 시작하는 소문자·숫자·밑줄 32자 이하");
+		}
+		else if (reserved.contains(key)) {
+			errors.put("key", "쓸 수 없는 키입니다");
+		}
+		SiteName.error(label, 100).ifPresent(m -> errors.put("label", m));
+		// null 을 먼저 본다 — 불변 Set 의 contains(null) 은 NPE(500)다(2-C 최종 검토 M-1)
+		if (type == null || !TYPES.contains(type)) {
+			errors.put("type", "알 수 없는 타입입니다");
+		}
+		List<String> opts = options == null ? List.of() : options;
+		boolean choice = "select".equals(type) || "multiselect".equals(type);
+		if (choice && (opts.isEmpty() || opts.size() > 50)) {
+			errors.put("options", "선택지를 1~50개 넣으세요");
+		}
+		else if (!choice && !opts.isEmpty()) {
+			errors.put("options", "이 타입은 선택지를 받지 않습니다");
+		}
+		else {
+			Set<String> seen = new HashSet<>();
+			for (String o : opts) {
+				if (SiteName.error(o, 100).isPresent()) {
+					errors.put("options", "선택지는 1~100자 글자입니다");
+					break;
+				}
+				if (!seen.add(SiteName.strip(o))) {
+					errors.put("options", "같은 선택지가 있습니다");
+					break;
+				}
+			}
+		}
+		if (sortOrder != null) {
+			try {
+				sortOrder.intValueExact(); // 소수부가 있거나 int 밖이면 던진다(1.0·1e2 는 받는다)
+			}
+			catch (ArithmeticException e) {
+				errors.put("sort_order", "정수로 입력하세요");
+			}
+		}
+		return errors;
+	}
+
+	public static ObjectNode merge(List<Def> defs, JsonNode input, ObjectNode existing, boolean dropUnknown) {
 		Map<String, Def> byKey = new HashMap<>();
 		defs.forEach(d -> byKey.put(d.key(), d));
 		ObjectNode out = existing.deepCopy();
@@ -60,6 +115,10 @@ public final class CustomFields {
 			else {
 				for (Map.Entry<String, JsonNode> e : input.properties()) {
 					String key = e.getKey();
+					// 회원 항목은 정의에 없는 키(꼴이 아닌 키 포함)를 값과 상관없이 건너뛴다 — null 이어도 옛 값이 남는다(2-G 해석 3)
+					if (dropUnknown && !byKey.containsKey(key)) {
+						continue;
+					}
 					// 꼴이 아닌 키는 오류 키로 되돌리지 않는다(스펙 4.4)
 					if (!KEY.matcher(key).matches()) {
 						errors.put(FIELD, INVALID);

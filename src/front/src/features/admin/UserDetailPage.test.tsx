@@ -540,3 +540,37 @@ describe("사용자 상세", () => {
     expect(screen.queryByText("target@ondolith.test")).toBeNull();
   });
 });
+
+describe("사용자 상세 회원 항목(2-G)", () => {
+  const section = () => screen.getByRole("heading", { level: 3, name: "회원 항목" }).nextElementSibling as HTMLElement;
+
+  it("P2G_9_회원_항목_값은_글자로만_그리고_url_은_linkHref_를_지난_것만_링크", async () => {
+    renderDetail({ initial: user({ custom_fields: [
+      { key: "bio", label: "소개", type: "text", value: "<img src=x onerror=alert(1)>" },
+      { key: "home", label: "누리집", type: "url", value: "javascript:x" },
+      { key: "site", label: "사이트", type: "url", value: "https://example.test/" },
+    ] }) });
+    await screen.findByText("target@ondolith.test");
+    const dl = section();
+    expect(dl.tagName).toBe("DL");
+    expect([...dl.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["소개", "누리집", "사이트"]);
+    expect([...dl.querySelectorAll("dd")].map((d) => d.textContent)).toEqual(["<img src=x onerror=alert(1)>", "javascript:x", "https://example.test/"]);
+    expect(document.querySelector("img")).toBeNull();
+    expect(within(dl).queryByRole("link", { name: "javascript:x" })).toBeNull();
+    expect(within(dl).getAllByRole("link")).toHaveLength(1);
+    expect(within(dl).getByRole("link", { name: "https://example.test/" })).toHaveAttribute("href", "https://example.test/");
+    // 읽기 전용 — 고치는 칸·단추가 없다
+    expect(within(dl).queryAllByRole("textbox")).toHaveLength(0);
+    expect(within(dl).queryAllByRole("combobox")).toHaveLength(0);
+    expect(within(dl).queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("회원_항목_값이_없으면_절이_없다", async () => {
+    for (const initial of [user({ custom_fields: [] }), user()]) {
+      renderDetail({ initial });
+      await screen.findByText("target@ondolith.test");
+      expect(screen.queryByRole("heading", { name: "회원 항목" })).toBeNull();
+      cleanup();
+    }
+  });
+});
