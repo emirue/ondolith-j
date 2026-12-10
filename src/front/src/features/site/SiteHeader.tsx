@@ -9,12 +9,13 @@ export const HEADERS = {
 
 export const headerOf = (v: string | undefined) => HEADERS[v !== undefined && Object.hasOwn(HEADERS, v) ? (v as keyof typeof HEADERS) : "bar"];
 
-/** 공개 화면 머리글(표시만). 메뉴·사용자 칸은 노드로 받는다. */
-export function SiteHeader({ name, layout, menu, user }: { name?: string; layout?: string; menu: ReactNode; user: ReactNode }) {
+/** 공개 화면 머리글(표시만). 메뉴·검색·사용자 칸은 노드로 받는다. */
+export function SiteHeader({ name, layout, menu, search, user }: { name?: string; layout?: string; menu: ReactNode; search?: ReactNode; user: ReactNode }) {
   return (
     <header className={`site-header ${headerOf(layout).header}`}>
       {name && <Link to="/">{name}</Link>}
       {menu}
+      {search}
       {user}
     </header>
   );

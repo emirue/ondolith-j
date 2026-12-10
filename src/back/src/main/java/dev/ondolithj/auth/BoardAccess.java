@@ -50,10 +50,10 @@ public final class BoardAccess {
 	/**
 	 * 「읽을 수 있는 게시판」 CTE bd(Phase 2 스펙 1.2). ACTOR 뒤에 붙는다. boardWhere 가 게시판 하나를 고르는 조건(바인드 하나)이고, 게시판 읽기로
 	 * 거른 뒤 비밀 판정 read_secret 을 게시판마다 한 번 칸으로 계산한다 — 글 행마다 canOn 을 돌리지 않는다(S-19). 슬러그 경로와 댓글 id 경로가
-	 * 같은 bd·postVisible 을 쓴다(2-D 계획 해석 4).
+	 * 같은 bd·postVisible 을 쓴다(2-D 계획 해석 4). slug·name 은 통합 검색(boardWhere "TRUE" — 모든 게시판 가운데 읽을 수 있는 것)의 결과 칸이다.
 	 */
 	public static String readable(String boardWhere) {
-		return ", bd AS MATERIALIZED (SELECT b.id, b.per_page, b.allow_secret, b.allow_comments, b.allow_attachments, "
+		return ", bd AS MATERIALIZED (SELECT b.id, b.slug, b.name, b.per_page, b.allow_secret, b.allow_comments, b.allow_attachments, "
 				+ canOn(Permission.POST_READ_SECRET, "b.id") + " AS read_secret FROM boards b CROSS JOIN actor a WHERE " + boardWhere
 				+ " AND " + canOn(Permission.POST_READ, "b.id") + ")";
 	}

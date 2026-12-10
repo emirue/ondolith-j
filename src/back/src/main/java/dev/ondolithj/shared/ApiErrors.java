@@ -4,6 +4,7 @@ import dev.ondolithj.auth.Reauth;
 import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.TypeMismatchException;
@@ -93,6 +94,16 @@ public class ApiErrors extends ResponseEntityExceptionHandler {
 		ProblemDetail p = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, "비밀번호를 다시 입력하세요");
 		p.setType(REAUTH_REQUIRED);
 		return ResponseEntity.status(HttpStatus.FORBIDDEN).body(p);
+	}
+
+	/**
+	 * 질의 문자열의 퍼센트 인코딩·UTF-8 이 깨졌다(%ZZ·%E0%A4 등). Tomcat 11 은 처리기가 매개변수를 처음 읽을 때 이 예외를 던진다 — 요청 형식
+	 * 오류라 400 이다(500 이 아니다, 2-F Review Focus 2). 값은 깨져 있을 수 있고 검색어일 수 있어 로그에 남기지 않는다.
+	 */
+	@ExceptionHandler(InvalidParameterException.class)
+	ResponseEntity<ProblemDetail> badParameter() {
+		return ResponseEntity.badRequest()
+			.body(ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "요청 형식이 올바르지 않습니다"));
 	}
 
 	@ExceptionHandler(Exception.class)

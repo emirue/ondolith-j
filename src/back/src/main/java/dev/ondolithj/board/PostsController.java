@@ -83,6 +83,13 @@ class PostsController {
 	private static final String COUNT = HEAD + " SELECT count(*)" + VISIBLE;
 
 	/**
+	 * q 가 있을 때의 건수(스펙 7.3, 해석 4): 상한 + 1 에서 멈춘다. q 가 없는 문장(COUNT·Sort.sql)은 글자 그대로 둔다 — 「q 가 null 이면 참」으로
+	 * 합치면 일반 계획이 GIN 을 버릴 수 있고 질의 수 시험의 like 셈이 바뀐다. 바인드는 binds(actor, slug, tsquery).
+	 */
+	static final String COUNT_Q = HEAD + " SELECT count(*) FROM (SELECT 1" + VISIBLE + " AND " + SearchTerms.MATCH + " LIMIT "
+			+ (SearchTerms.CAP + 1) + ") k";
+
+	/**
 	 * 글 p 의 커스텀 필드 값 가운데 지금 정의된 키만(스펙 4.3·S-26) — and 는 필드 f 의 조건을 더한다. 값은 글과 같은 행의 부질의라 목록·건수·단건의
 	 * 술어를 그대로 따른다(1.6, 해석 8). 키는 칸 값으로만 쓴다(바인드·SQL 글자에 넣지 않는다). jsonb ? 는 JDBC 자리표시자와 겹쳐 쓰지 않고,
 	 * jsonb_object_agg 는 0행이면 NULL 이라 COALESCE 가 있어야 한다.
@@ -145,14 +152,23 @@ class PostsController {
 		// 부질의다(P2E-19)
 		private final String sql;
 
+		// 게시판 안 q(해석 4): 안쪽에 검색 술어만 더한 같은 문장. 정렬은 2-B 키 그대로이고 고정 글이 먼저다. 바인드는 binds(actor, slug, tsquery,
+		// limit, offset)
+		final String searched;
+
 		Sort(String key) {
 			this.key = key;
-			this.sql = HEAD + " SELECT p.id, p.title, NULLIF(u.display_name, '') AS author_name, p.created_at, p.view_count, "
+			this.sql = select("");
+			this.searched = select(" AND " + SearchTerms.MATCH);
+		}
+
+		private String select(String and) {
+			return HEAD + " SELECT p.id, p.title, NULLIF(u.display_name, '') AS author_name, p.created_at, p.view_count, "
 					+ "p.is_pinned, p.is_secret, " + shown(" AND f.show_in_list") + " AS fields, "
 					+ "(SELECT count(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL) AS comment_count, "
 					+ "CASE WHEN m.thumb_mime IS NOT NULL THEN m.id END AS cover, "
 					+ "EXISTS (SELECT 1 FROM attachments t WHERE t.post_id = p.id) AS has_attachments FROM (SELECT p.id" + VISIBLE
-					+ " ORDER BY " + orderBy() + " LIMIT ? OFFSET ?) k "
+					+ and + " ORDER BY " + orderBy() + " LIMIT ? OFFSET ?) k "
 					+ "JOIN posts p ON p.id = k.id LEFT JOIN users u ON u.id = p.author_id LEFT JOIN media m ON m.id = p.cover_media_id "
 					+ "ORDER BY " + orderBy();
 		}
@@ -191,7 +207,8 @@ class PostsController {
 			boolean hasAttachments) {
 	}
 
-	record PostList(List<PostItem> items, long total, long page, long lastPage) {
+	/** capped 는 q 의 건수가 상한(10,000)을 넘어 total 이 상한일 때만 참이다. q 가 없으면 늘 거짓이다(BQ20 — 상한 없는 건수). */
+	record PostList(List<PostItem> items, long total, boolean capped, long page, long lastPage) {
 	}
 
 	/** 작성자만 참이다 — superuser 도 남의 글은 공개 화면에서 고치지 않는다(A-307 몫). */
@@ -328,27 +345,42 @@ class PostsController {
 	@PublicApi
 	@BoardScope({ Permission.POST_READ, Permission.POST_READ_SECRET })
 	@GetMapping("/api/boards/{slug}/posts")
-	@ApiResponse(responseCode = "200", description = "공개 모드 글 한 쪽. 고정 글이 먼저다. sort 는 latest·views·title(밖이면 latest), page 는 고쳐 받는다(1 미만·정수가 아니면 1, 마지막 너머면 마지막)")
+	@ApiResponse(responseCode = "200", description = "공개 모드 글 한 쪽. 고정 글이 먼저다. sort 는 latest·views·title(밖이면 latest), page 는 고쳐 받는다(1 미만·정수가 아니면 1, 마지막 너머면 마지막). q 는 제목·본문 낱말 검색(글자·숫자 낱말 10개까지 접두 & — 낱말이 없으면 q 가 없는 것과 같다)이고 건수는 10,000 에서 멈춘다(capped)")
 	@ApiResponse(responseCode = "404", description = "없는 게시판·읽을 수 없는 게시판·형식이 틀린 슬러그(모두 같은 몸)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	PostList list(@PathVariable String slug, @RequestParam(required = false) String page,
-			@RequestParam(required = false) String sort, @AuthenticationPrincipal Actor actor) {
+			@RequestParam(required = false) String sort, @RequestParam(required = false) String q,
+			@AuthenticationPrincipal Actor actor) {
 		if (BoardController.badSlug(slug)) {
 			throw new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND);
 		}
-		// 질의 셋(게시판·건수·쪽)이고 글 수와 무관하다(NFR-105). ponytail: 건수는 요청마다 센다(BQ20) — 큰 게시판에서 느리면 게시판별로 기억한다
+		// 질의 셋(게시판·건수·쪽)이고 글 수와 무관하다(NFR-105). 게시판 질의가 먼저라 읽을 수 없는 게시판의 q 도 q 없을 때와 같은 404 다.
+		// ponytail: 건수는 요청마다 센다(BQ20) — 큰 게시판에서 느리면 게시판별로 기억한다
 		int perPage = jdbc.sql(PER_PAGE).params(BoardAccess.binds(actor, slug)).query(Integer.class).optional()
 			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND));
-		long total = jdbc.sql(COUNT).params(BoardAccess.binds(actor, slug)).query(Long.class).single();
+		String terms = SearchTerms.tsquery(q).orElse(null);
+		long total;
+		boolean capped = false;
+		if (terms == null) {
+			total = jdbc.sql(COUNT).params(BoardAccess.binds(actor, slug)).query(Long.class).single();
+		}
+		else {
+			long n = jdbc.sql(COUNT_Q).params(BoardAccess.binds(actor, slug, terms)).query(Long.class).single();
+			capped = n > SearchTerms.CAP;
+			total = Math.min(n, SearchTerms.CAP);
+		}
 		long lastPage = Math.max(1, (total + perPage - 1) / perPage);
 		long current = page(page, lastPage);
-		List<PostItem> items = jdbc.sql(Sort.of(sort).sql)
-			.params(BoardAccess.binds(actor, slug, perPage, (current - 1) * perPage))
+		Sort s = Sort.of(sort);
+		long offset = (current - 1) * perPage;
+		List<PostItem> items = jdbc.sql(terms == null ? s.sql : s.searched)
+			.params(terms == null ? BoardAccess.binds(actor, slug, perPage, offset)
+					: BoardAccess.binds(actor, slug, terms, perPage, offset))
 			.query((rs, n) -> new PostItem(rs.getObject("id", UUID.class), rs.getString("title"), rs.getString("author_name"),
 					instant(rs, "created_at"), rs.getInt("view_count"), rs.getBoolean("is_pinned"), rs.getBoolean("is_secret"),
 					map(rs, "fields"), rs.getLong("comment_count"), thumb(rs.getObject("cover", UUID.class)),
 					rs.getBoolean("has_attachments")))
 			.list();
-		return new PostList(items, total, current, lastPage);
+		return new PostList(items, total, capped, current, lastPage);
 	}
 
 	@PublicApi

@@ -1091,6 +1091,25 @@
         },
         "type" : "object"
       },
+      "PostAction" : {
+        "properties" : {
+          "action" : {
+            "type" : "string"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "target_board_id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "PostCan" : {
         "properties" : {
           "edit" : {
@@ -1220,6 +1239,9 @@
       },
       "PostList" : {
         "properties" : {
+          "capped" : {
+            "type" : "boolean"
+          },
           "items" : {
             "items" : {
               "$ref" : "#/components/schemas/PostItem"
@@ -1237,6 +1259,59 @@
           "total" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "PostModItem" : {
+        "properties" : {
+          "author_name" : {
+            "type" : [ "string", "null" ]
+          },
+          "board_id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "pinned" : {
+            "type" : "boolean"
+          },
+          "secret" : {
+            "type" : "boolean"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PostModList" : {
+        "properties" : {
+          "boards" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ModBoard"
+            },
+            "type" : "array"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PostModItem"
+            },
+            "type" : "array"
+          },
+          "next" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
           }
         },
         "type" : "object"
@@ -1454,6 +1529,60 @@
               "$ref" : "#/components/schemas/RoleView"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "SearchItem" : {
+        "properties" : {
+          "author_name" : {
+            "type" : [ "string", "null" ]
+          },
+          "board_name" : {
+            "type" : "string"
+          },
+          "board_slug" : {
+            "type" : "string"
+          },
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "snippet" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SearchList" : {
+        "properties" : {
+          "capped" : {
+            "type" : "boolean"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/SearchItem"
+            },
+            "type" : "array"
+          },
+          "last_page" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "page" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -2125,7 +2254,7 @@
     },
     "/api/admin/attachments" : {
       "get" : {
-        "operationId" : "list_10",
+        "operationId" : "list_11",
         "parameters" : [ {
           "in" : "query",
           "name" : "board",
@@ -2967,7 +3096,7 @@
     },
     "/api/admin/comments" : {
       "get" : {
-        "operationId" : "list_9",
+        "operationId" : "list_10",
         "parameters" : [ {
           "in" : "query",
           "name" : "board",
@@ -3702,7 +3831,7 @@
     },
     "/api/admin/oplog" : {
       "get" : {
-        "operationId" : "list_8",
+        "operationId" : "list_9",
         "parameters" : [ {
           "in" : "query",
           "name" : "page",
@@ -4440,6 +4569,162 @@
           }
         },
         "tags" : [ "pages-controller" ]
+      }
+    },
+    "/api/admin/posts" : {
+      "get" : {
+        "operationId" : "list_8",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "board",
+          "required" : false,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "before",
+          "required" : false,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PostModList"
+                }
+              }
+            },
+            "description" : "조정할 수 있는 게시판의 글 최신순 100행(숨긴 글 포함, 비밀글은 post.read_secret 이 있거나 작성자일 때). 조정할 수 없는·없는 board 는 빈 목록"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "board·before 가 UUID 가 아님"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "admin.access 권한 없음·어느 게시판에서도 post.moderate 없음"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "posts-mod-controller" ]
+      }
+    },
+    "/api/admin/posts/action" : {
+      "post" : {
+        "operationId" : "act",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PostAction"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "바꿈. hide·show 는 상태, pin·unpin 은 고정, move 는 게시판만 바꾸고 updated_at 은 그대로다. delete 는 댓글·첨부와 함께 지우고 첨부 파일 실물은 커밋 뒤 지운다. 하나라도 걸리면 아무것도 바꾸지 않는다"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·ids 원소가 UUID 가 아님"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "admin.access 권한 없음·어느 게시판에서도 post.moderate 없음·CSRF 토큰 없음·보이는 글이 범위 밖·이동 대상 게시판을 읽을 수 있지만 조정할 수 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 글·보이지 않는 글이 하나라도 있음, 이동 대상 게시판이 없거나 읽지도 조정하지도 못함·그사이 지워짐(403 보다 앞)"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.ids(1~100개, null·중복 없음)·errors.action(hide·show·pin·unpin·delete·move 밖)·errors.target_board_id(move 인데 없음)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "posts-mod-controller" ]
       }
     },
     "/api/admin/reauth" : {
@@ -6304,6 +6589,13 @@
           "schema" : {
             "type" : "string"
           }
+        }, {
+          "in" : "query",
+          "name" : "q",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
         } ],
         "responses" : {
           "200" : {
@@ -6314,7 +6606,7 @@
                 }
               }
             },
-            "description" : "공개 모드 글 한 쪽. 고정 글이 먼저다. sort 는 latest·views·title(밖이면 latest), page 는 고쳐 받는다(1 미만·정수가 아니면 1, 마지막 너머면 마지막)"
+            "description" : "공개 모드 글 한 쪽. 고정 글이 먼저다. sort 는 latest·views·title(밖이면 latest), page 는 고쳐 받는다(1 미만·정수가 아니면 1, 마지막 너머면 마지막). q 는 제목·본문 낱말 검색(글자·숫자 낱말 10개까지 접두 & — 낱말이 없으면 q 가 없는 것과 같다)이고 건수는 10,000 에서 멈춘다(capped)"
           },
           "404" : {
             "content" : {
@@ -7409,6 +7701,49 @@
           }
         },
         "tags" : [ "page-controller" ]
+      }
+    },
+    "/api/search" : {
+      "get" : {
+        "operationId" : "search",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "q",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SearchList"
+                }
+              }
+            },
+            "description" : "읽을 수 있는 게시판의 공개 모드 글 가운데 제목·본문에 낱말이 모두 든 것(접두), 최신순 20개씩. 건수는 10,000 에서 멈춘다(capped). page 는 고쳐 받는다"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.q(글자·숫자 낱말이 없음 — 빈 값·공백·연산자만)"
+          }
+        },
+        "tags" : [ "search-controller" ]
       }
     },
     "/api/site" : {

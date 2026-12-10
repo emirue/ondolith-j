@@ -327,8 +327,12 @@ class BoardsController {
 		reauth.require(request);
 		// 메뉴는 읽지도 쓰지도 않는다 — 지운 게시판의 항목은 공개 메뉴 술어(BQ7)가 뺀다. 건수 확인은 화면 대화상자(BQ24)다. 첨부 경로를 같은
 		// 트랜잭션에서 모으고 파일 실물은 커밋 뒤 지운다(2-E2 스펙 6.5).
-		// ponytail: 경로를 모은 뒤 커밋된 동시 올리기의 파일은 남는다(R2-16 받아들임) — 잦으면 그 게시판 글을 id 순으로 먼저 잠근다
+		// 그 게시판 글을 id 순으로 먼저 잠근다(2-F 주 세션 Ruling (나)) — A-307 이 그 글을 다른 게시판으로 옮기는 중이면 커밋을 기다렸다가 옮겨 간
+		// 행을 건너뛰고(다시 본 board_id 가 다르다), 뒤의 경로 모으기도 새 스냅숏이라 옮긴 글의 파일을 지우지 않는다. A-307 도 글 행(id 순) → 게시판
+		// 차례라 고리가 없고, 올리는 중인 첨부(⑪ 이 글 행을 쥠)도 기다린 뒤 경로 모으기가 본다.
+		// ponytail: 잠근 뒤 그 게시판으로 새로 들어온 글(작성·이동)의 첨부 파일은 CASCADE 로 행만 지워지고 파일이 남는다(R2-16 과 같은 고아 파일)
 		Gone gone = tx.execute(s -> {
+			jdbc.sql("SELECT p.id FROM posts p WHERE p.board_id = ? ORDER BY p.id FOR UPDATE").param(id).query(UUID.class).list();
 			List<String> stored = jdbc.sql("SELECT t.stored_path FROM attachments t JOIN posts p ON p.id = t.post_id WHERE p.board_id = ?")
 				.param(id).query(String.class).list();
 			return jdbc.sql("DELETE FROM boards WHERE id = ? RETURNING slug").param(id).query(String.class).optional()

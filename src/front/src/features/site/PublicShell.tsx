@@ -6,6 +6,7 @@ import { applyTheme } from "./applyTheme";
 import { SiteFooter } from "./SiteFooter";
 import { SiteHeader } from "./SiteHeader";
 import { SiteMenu } from "./SiteMenu";
+import { SiteSearch } from "./SiteSearch";
 
 // ponytail: 서버가 안 대답해도 내용은 보인다. 늦게 온 테마는 그때 적용된다(1-D 스펙 6.4). 올릴 때: 서버가 첫 응답에 테마를 싣는 Phase 4(D-2)
 const FOUC_MAX_MS = 2000;
@@ -35,7 +36,13 @@ export function PublicShell() {
 
   return (
     <>
-      <SiteHeader name={name} layout={theme?.layout?.header} menu={<SiteMenu layout={theme?.layout?.menu} />} user={<UserMenu signup={site.data?.signup_open === true} />} />
+      <SiteHeader
+        name={name}
+        layout={theme?.layout?.header}
+        menu={<SiteMenu layout={theme?.layout?.menu} />}
+        search={<SiteSearch />}
+        user={<UserMenu signup={site.data?.signup_open === true} />}
+      />
       <Outlet />
       <SiteFooter name={name} layout={theme?.layout?.header} />
     </>

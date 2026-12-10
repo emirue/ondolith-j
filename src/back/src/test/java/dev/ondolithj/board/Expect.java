@@ -164,4 +164,15 @@ final class Expect {
 		}
 		return publicPost(w, b, p) ? Act.FORBIDDEN : Act.NOT_FOUND;
 	}
+
+	/**
+	 * A-307 이동 대상 게시판(스펙 1.7·S-32): 그 게시판의 post.moderate 면 통과, 아니고 읽을 수 있으면 403, 읽지도 못하면(없는 게시판 포함) 404.
+	 * 원래 게시판 쪽은 글의 판정(moderate)이 따로 본다.
+	 */
+	static Act moveTarget(Who w, Board b) {
+		if (canOn(w, "post.moderate", b)) {
+			return Act.PASS;
+		}
+		return boardRead(w, b) ? Act.FORBIDDEN : Act.NOT_FOUND;
+	}
 }

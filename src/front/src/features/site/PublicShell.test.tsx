@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HomePage } from "@/features/home/HomePage";
 import { PageView } from "@/features/page/PageView";
 import { NotFound } from "@/shared/ui/NotFound";
-import { json, mockApi, renderWithQuery } from "@/test-api";
+import { json, LocationProbe, mockApi, renderWithQuery } from "@/test-api";
 import { PublicShell } from "./PublicShell";
 import type { ReactNode } from "react";
 import { Route, Routes } from "react-router";
@@ -343,5 +344,26 @@ describe("PublicShell 레이아웃(1-D2 스펙 6.5)", () => {
     expect(within(screen.getByRole("navigation", { name: "사이트 메뉴" })).getByRole("link", { name: "소개" })).toBe(about);
     expect(screen.getByRole("heading", { level: 1, name: "내 사이트" })).toBe(h1);
     expect(h1).toHaveFocus();
+  });
+});
+
+describe("PublicShell 검색 칸(2-F 해석 17)", () => {
+  it("머리글_검색_칸은_banner_안의_search_역할이다", async () => {
+    mockApi(ok);
+    renderShell("/login");
+    const form = within(await screen.findByRole("banner")).getByRole("search", { name: "사이트 검색" });
+    expect(within(form).getByRole("searchbox", { name: "검색어" })).toHaveClass("min-w-0");
+    expect(within(form).getByRole("button", { name: "검색" })).toBeInTheDocument();
+  });
+
+  it("머리글_검색_칸에서_Enter_면_q_를_싣고_search_로_간다", async () => {
+    const f = mockApi(ok);
+    renderShell("/", <LocationProbe />);
+    const box = within(await screen.findByRole("banner")).getByRole("searchbox", { name: "검색어" });
+    await userEvent.setup().type(box, "게시판 소개{Enter}");
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(`/search?${new URLSearchParams({ q: "게시판 소개" })}`));
+    expect(screen.getByTestId("location").textContent).toBe("/search?q=%EA%B2%8C%EC%8B%9C%ED%8C%90+%EC%86%8C%EA%B0%9C");
+    // 검색 칸은 요청하지 않는다 — 찾는 것은 /search 화면이다
+    expect(f.mock.calls.some(([r]) => new URL(r.url).pathname === "/api/search")).toBe(false);
   });
 });

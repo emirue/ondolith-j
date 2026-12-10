@@ -5,6 +5,7 @@ import { fetchHealth } from "@/shared/api/health";
 import { UserMenu } from "@/features/auth/UserMenu";
 import { BoardListPage } from "@/features/boards/BoardListPage";
 import { PostView } from "@/features/boards/PostView";
+import { SearchPage } from "@/features/boards/SearchPage";
 import { HomePage } from "@/features/home/HomePage";
 import { WaitingScreen } from "@/features/install/WaitingScreen";
 import { PageView } from "@/features/page/PageView";
@@ -100,6 +101,7 @@ function Running() {
           <Route path="/board/:slug/write" element={<Suspense fallback={null}><PostEditPage /></Suspense>} />
           <Route path="/board/:slug/:id" element={<PostView />} />
           <Route path="/board/:slug/:id/edit" element={<Suspense fallback={null}><PostEditPage /></Suspense>} />
+          <Route path="/search" element={<SearchPage />} />
           <Route path="/:slug" element={<PageView />} />
           <Route path="*" element={<NotFound />} />
         </Route>

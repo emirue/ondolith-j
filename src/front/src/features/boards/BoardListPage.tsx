@@ -3,7 +3,9 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { useSite } from "@/features/home/useSite";
 import { PAGE_TEMPLATES, templateOf } from "@/features/page/pageTemplates";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
+import { Button } from "@/shared/ui/button";
 import { CustomFieldValue, filledFields } from "@/shared/ui/CustomFieldValue";
+import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import type { components } from "@/shared/api/schema";
 import { NotFound } from "@/shared/ui/NotFound";
@@ -57,9 +59,10 @@ function BoardList({ slug }: { slug: string }) {
   const [params, setParams] = useSearchParams();
   const page = params.get("page");
   const sort = params.get("sort");
+  const q = params.get("q");
   const site = useSite();
   const board = useBoard(slug);
-  const posts = usePosts(slug, page, sort);
+  const posts = usePosts(slug, page, sort, q);
   // 정렬은 넣지 않는다 — 고르는 동안(화살표마다 change) 초점이 h1 로 빠지지 않게
   const heading = useFocusOnMount<HTMLHeadingElement>(board.data, page);
   if (board.data === null || posts.data === null) return <NotFound />;
@@ -70,28 +73,45 @@ function BoardList({ slug }: { slug: string }) {
   const list = posts.data;
   const items = list?.items ?? [];
   const listed = (board.data.fields ?? []).filter((f) => f.show_in_list);
-  const pageLink = (p: number) => `?${new URLSearchParams({ page: String(p), ...(sort ? { sort } : {}) })}`;
+  // 쪽 링크·정렬 바꾸기는 검색어를 지킨다. 없으면 싣지 않는다(검색어 없는 주소는 2-B 그대로)
+  const withQ: Record<string, string> = q ? { q } : {};
+  const pageLink = (p: number) => `?${new URLSearchParams({ page: String(p), ...(sort ? { sort } : {}), ...withQ })}`;
   const date = (p: Item) => p.created_at && new Date(p.created_at).toLocaleDateString();
   return (
     <main className={PAGE_TEMPLATES[templateOf(board.data.skin)].main}>
       <title>{site.data ? `${name} – ${site.data.name}` : name}</title>
       <h1 ref={heading} tabIndex={-1} className="mb-4 text-2xl font-semibold outline-none [overflow-wrap:anywhere]">{name}</h1>
       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        {list && <p>전체 {list.total}건</p>}
+        {list && <p>{list.capped ? "전체 10,000건 이상" : `전체 ${list.total}건`}</p>}
         <div className="flex items-center gap-2">
           <Label htmlFor="sort">정렬</Label>
           <select
             id="sort"
             className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-base md:text-sm"
             value={SORTS.find(([key]) => key === sort)?.[0] ?? "latest"}
-            onChange={(e) => setParams({ sort: e.target.value })}
+            onChange={(e) => setParams({ sort: e.target.value, ...withQ })}
           >
             {SORTS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </div>
         {board.data.can?.write === true && <Link to={`/board/${slug}/write`} className="underline">글쓰기</Link>}
+        {/* 쪽은 1로(page 를 싣지 않는다). 빈 검색어면 q 를 뺀다 — 게시판 전체 */}
+        <form
+          role="search"
+          aria-label="게시판 안 검색"
+          className="flex min-w-0 items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const next = String(new FormData(e.currentTarget).get("q") ?? "").trim();
+            setParams({ ...(sort ? { sort } : {}), ...(next ? { q: next } : {}) });
+          }}
+        >
+          <Label htmlFor="board-q" className="sr-only">게시판 안 검색</Label>
+          <Input id="board-q" type="search" name="q" defaultValue={q ?? ""} className="min-w-0" />
+          <Button type="submit" variant="outline">검색</Button>
+        </form>
       </div>
-      {list && (items.length === 0 ? <p>글이 없습니다</p> : board.data.list_style === "gallery" ? (
+      {list && (items.length === 0 ? <p>{q ? "검색 결과가 없습니다" : "글이 없습니다"}</p> : board.data.list_style === "gallery" ? (
         <ul aria-label="글 목록" className="grid grid-cols-2 gap-4 sm:grid-cols-3">
           {items.map((p) => (
             <li key={p.id} className="min-w-0">
