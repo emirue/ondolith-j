@@ -331,7 +331,7 @@ class PostsController {
 		}
 		String customFields = null;
 		try {
-			customFields = CustomFields.merge(defs, in.customFields(), existing).toString();
+			customFields = CustomFields.merge(defs, in.customFields(), existing, false).toString();
 		}
 		catch (FieldErrors e) {
 			errors.putAll(e.errors());

@@ -9,6 +9,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -22,11 +23,12 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 회원 프로필 항목(Phase 2 스펙 8절, FR-215): A-406 정의 API, 공개 정의. user_fields 는 전역 표라 시험마다 지우고 회원 값도 되돌린다
+ * 회원 프로필 항목(Phase 2 스펙 8절, FR-215): A-406 정의 API, 공개 정의, 내 정보 항목(/api/me/fields). user_fields 는 전역 표라 시험마다 지우고 회원 값도 되돌린다
  * (계획 Global Constraints). 작업 로그는 지울 수 없어 요청자를 시험마다 새로 만든다.
  */
 class UserFieldsApiTest {
@@ -356,5 +358,162 @@ class UserFieldsApiTest {
 		HttpResponse<String> signedIn = member.http().get("/api/user-fields");
 		assertThat(signedIn.statusCode()).isEqualTo(200);
 		assertThat(signedIn.body()).isEqualTo(r.body());
+	}
+
+	// --- 내 정보 항목(P-108) ---
+
+	static final String ME = "/api/me/fields";
+
+	/** 정의 region(select 필수, 서울·부산)·note(text). */
+	static void meDefs() throws SQLException {
+		field(f, "region", "select", true, 1, "서울", "부산");
+		field(f, "note", "text", false, 2);
+	}
+
+	static JsonNode stored(UUID user) throws SQLException {
+		return json.readTree(strings("SELECT custom_fields::text FROM users WHERE id = ?", user).getFirst());
+	}
+
+	static String mine(Map<String, Object> values) {
+		return json.writeValueAsString(Map.of("custom_fields", values));
+	}
+
+	@Test
+	void 내_정보_GET_은_정의와_지금_정의된_키의_값만() throws Exception {
+		meDefs();
+		Login m = login();
+		values(f, m.id(), "{\"region\":\"서울\",\"gone\":\"x\"}");
+		HttpResponse<String> r = m.http().get(ME);
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+		JsonNode body = json.readTree(r.body());
+		assertThat(names(body)).containsExactlyInAnyOrder("fields", "values");
+		List<String> keys = new ArrayList<>();
+		body.get("fields").forEach(i -> keys.add(i.get("key").asString()));
+		assertThat(keys).containsExactly("region", "note");
+		for (JsonNode i : body.get("fields")) {
+			assertThat(names(i)).containsExactlyInAnyOrder("key", "label", "type", "required", "options");
+		}
+		assertThat(body.get("values")).isEqualTo(json.readTree("{\"region\":\"서울\"}"));
+		HttpResponse<String> none = login().http().get(ME);
+		assertThat(json.readTree(none.body()).get("values").toString()).isEqualTo("{}");
+	}
+
+	@Test
+	void P2G_2_내_정보_저장의_모르는_키와_꼴이_아닌_키는_204_이고_저장되지_않는다() throws Exception {
+		meDefs();
+		Login m = login();
+		Map<String, Object> values = new LinkedHashMap<>();
+		values.put("region", "부산");
+		values.put("nope", "x");
+		values.put("a-b", 1);
+		values.put("email", "x@ondolith.test");
+		HttpResponse<String> r = m.http().post(ME, mine(values));
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(204);
+		assertThat(stored(m.id())).isEqualTo(json.readTree("{\"region\":\"부산\"}"));
+	}
+
+	@Test
+	void P2G_4_정의를_지워도_값이_남고_내_정보_저장이_그_키를_보내지_않아도_남는다() throws Exception {
+		meDefs();
+		Login m = login();
+		values(f, m.id(), "{\"region\":\"서울\",\"note\":\"옛 값\"}");
+		f.sql("DELETE FROM user_fields WHERE key = 'note'");
+		assertThat(m.http().post(ME, mine(Map.of("region", "부산"))).statusCode()).isEqualTo(204);
+		assertThat(stored(m.id())).isEqualTo(json.readTree("{\"region\":\"부산\",\"note\":\"옛 값\"}"));
+		assertThat(m.http().post(ME, mine(Map.of("note", "새 값"))).statusCode()).isEqualTo(204);
+		assertThat(stored(m.id())).isEqualTo(json.readTree("{\"region\":\"부산\",\"note\":\"옛 값\"}"));
+	}
+
+	/** Review Focus 3: 본문의 다른 칸은 읽지 않는다. 바꾸는 행은 늘 요청자 행이다. */
+	@Test
+	void P2G_5_내_정보_저장_본문의_id_email_역할_칸은_읽지_않고_남의_값은_그대로다() throws Exception {
+		meDefs();
+		Login me = login();
+		Login other = login();
+		values(f, other.id(), "{\"region\":\"부산\"}");
+		String account = "SELECT email || '|' || is_active || '|' || password_hash || '|' || "
+				+ "(SELECT count(*) FROM user_roles WHERE user_id = u.id) FROM users u WHERE id = ?";
+		String before = strings(account, me.id()).getFirst();
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("id", other.id().toString());
+		body.put("user_id", other.id().toString());
+		body.put("email", "other@ondolith.test");
+		body.put("roles", List.of("admin"));
+		body.put("is_active", false);
+		body.put("password_hash", "x");
+		body.put("custom_fields", Map.of("region", "서울"));
+		HttpResponse<String> r = me.http().post(ME, json.writeValueAsString(body));
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(204);
+		assertThat(stored(me.id())).isEqualTo(json.readTree("{\"region\":\"서울\"}"));
+		assertThat(stored(other.id())).isEqualTo(json.readTree("{\"region\":\"부산\"}"));
+		assertThat(strings(account, me.id())).containsExactly(before);
+		assertThat(strings("SELECT count(*) FROM users WHERE email = 'other@ondolith.test'")).containsExactly("0");
+	}
+
+	@Test
+	void 내_정보_필수는_병합_결과로_보고_형_위반은_422() throws Exception {
+		meDefs();
+		Login m = login();
+		fieldError(m.http().post(ME, mine(Map.of())), "custom_fields.region", "입력해 주세요");
+		fieldError(m.http().post(ME, mine(Map.of("region", "대구"))), "custom_fields.region", "올바른 값이 아닙니다");
+		assertThat(stored(m.id()).toString()).isEqualTo("{}");
+		values(f, m.id(), "{\"region\":\"서울\"}");
+		assertThat(m.http().post(ME, mine(Map.of())).statusCode()).isEqualTo(204);
+		// custom_fields 가 빠지면 빈 입력이다(2-C 해석 3)
+		assertThat(m.http().post(ME, "{}").statusCode()).isEqualTo(204);
+		assertThat(stored(m.id())).isEqualTo(json.readTree("{\"region\":\"서울\"}"));
+	}
+
+	/** Review Focus 4: PG jsonb 텍스트 {"note": "…"} 는 값 + 12바이트다. 16,373자는 압축 JSON 으로 16,384 이지만 PG 로 16,385 다. */
+	@Test
+	void 내_정보_저장_16385바이트는_422_이고_16384는_204() throws Exception {
+		field(f, "note", "text", false, 1);
+		Login m = login();
+		fieldError(m.http().post(ME, mine(Map.of("note", "a".repeat(16_373)))), "custom_fields", "16,384바이트 이하");
+		assertThat(stored(m.id()).toString()).isEqualTo("{}");
+		assertThat(m.http().post(ME, mine(Map.of("note", "a".repeat(16_372)))).statusCode()).isEqualTo(204);
+		assertThat(strings("SELECT octet_length(custom_fields::text) FROM users WHERE id = ?", m.id())).containsExactly("16384");
+	}
+
+	@Test
+	void 익명은_내_정보_항목_GET_POST_가_401_이고_CSRF_없으면_403() throws Exception {
+		meDefs();
+		assertThat(f.http().get(ME).statusCode()).isEqualTo(401);
+		assertThat(f.http().post(ME, mine(Map.of("region", "서울"))).statusCode()).isEqualTo(401);
+		Login m = login();
+		assertThat(m.http().postRaw(ME, mine(Map.of("region", "서울"))).statusCode()).isEqualTo(403);
+		assertThat(stored(m.id()).toString()).isEqualTo("{}");
+	}
+
+	/** 요청이 값 읽기를 지난 뒤, 쓰기 직전에 계정이 꺼진다(MeApiTest 「요청_중에_비활성화되면…」 꼴). */
+	@Test
+	@Timeout(90)
+	void 요청_중에_비활성화되면_0행이고_401() throws Exception {
+		meDefs();
+		Login m = login();
+		CompletableFuture<HttpResponse<String>> sent;
+		try (Connection c = f.db()) {
+			c.setAutoCommit(false);
+			try {
+				try (Statement s = c.createStatement()) {
+					s.execute("SET lock_timeout = '5s'");
+					s.execute("SET statement_timeout = '30s'");
+					s.execute("LOCK TABLE users IN SHARE MODE");
+				}
+				sent = m.http().postAsync(ME, mine(Map.of("region", "서울")), Duration.ofSeconds(30));
+				f.awaitLockWaiters(1);
+				try (PreparedStatement g = c.prepareStatement("UPDATE users SET is_active = false WHERE id = ?")) {
+					g.setObject(1, m.id());
+					g.executeUpdate();
+				}
+				c.commit();
+			}
+			finally {
+				c.rollback();
+			}
+		}
+		HttpResponse<String> r = sent.get(30, TimeUnit.SECONDS);
+		refused(r, 401, "로그인이 필요합니다");
+		assertThat(stored(m.id()).toString()).isEqualTo("{}");
 	}
 }

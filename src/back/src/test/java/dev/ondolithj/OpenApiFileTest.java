@@ -66,7 +66,7 @@ class OpenApiFileTest {
 		Files.writeString(OUT, json.writeValueAsString(sorted(merged)) + "\n");
 
 		JsonNode written = json.readTree(Files.readString(OUT));
-		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/account/password/complete", "/api/account/password/forgot", "/api/account/password/token", "/api/account/signup", "/api/account/verify", "/api/admin", "/api/admin/attachments", "/api/admin/attachments/{id}/delete", "/api/admin/boards", "/api/admin/boards/{id}", "/api/admin/boards/{id}/delete", "/api/admin/boards/{id}/fields", "/api/admin/boards/{id}/fields/{fieldId}", "/api/admin/boards/{id}/fields/{fieldId}/delete", "/api/admin/comments", "/api/admin/comments/delete", "/api/admin/comments/{id}", "/api/admin/mail", "/api/admin/mail/test", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/media", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/posts", "/api/admin/posts/action", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/system", "/api/admin/themes", "/api/admin/themes/active", "/api/admin/themes/{key}", "/api/admin/themes/{key}/delete", "/api/admin/user-fields", "/api/admin/user-fields/{id}", "/api/admin/user-fields/{id}/delete", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/display-name", "/api/admin/users/{id}/reset-password", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/attachments/{id}", "/api/attachments/{id}/delete", "/api/auth/login", "/api/auth/logout", "/api/boards/{slug}", "/api/boards/{slug}/media", "/api/boards/{slug}/posts", "/api/boards/{slug}/posts/{id}", "/api/boards/{slug}/posts/{id}/attachments", "/api/boards/{slug}/posts/{id}/comments", "/api/boards/{slug}/posts/{id}/delete", "/api/comments/{id}", "/api/comments/{id}/delete", "/api/health", "/api/install", "/api/me", "/api/me/display-name", "/api/me/password", "/api/media/{id}", "/api/media/{id}/thumb", "/api/menus", "/api/pages/{slug}", "/api/search", "/api/site", "/api/user-fields");
+		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/account/password/complete", "/api/account/password/forgot", "/api/account/password/token", "/api/account/signup", "/api/account/verify", "/api/admin", "/api/admin/attachments", "/api/admin/attachments/{id}/delete", "/api/admin/boards", "/api/admin/boards/{id}", "/api/admin/boards/{id}/delete", "/api/admin/boards/{id}/fields", "/api/admin/boards/{id}/fields/{fieldId}", "/api/admin/boards/{id}/fields/{fieldId}/delete", "/api/admin/comments", "/api/admin/comments/delete", "/api/admin/comments/{id}", "/api/admin/mail", "/api/admin/mail/test", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/media", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/posts", "/api/admin/posts/action", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/system", "/api/admin/themes", "/api/admin/themes/active", "/api/admin/themes/{key}", "/api/admin/themes/{key}/delete", "/api/admin/user-fields", "/api/admin/user-fields/{id}", "/api/admin/user-fields/{id}/delete", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/display-name", "/api/admin/users/{id}/reset-password", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/attachments/{id}", "/api/attachments/{id}/delete", "/api/auth/login", "/api/auth/logout", "/api/boards/{slug}", "/api/boards/{slug}/media", "/api/boards/{slug}/posts", "/api/boards/{slug}/posts/{id}", "/api/boards/{slug}/posts/{id}/attachments", "/api/boards/{slug}/posts/{id}/comments", "/api/boards/{slug}/posts/{id}/delete", "/api/comments/{id}", "/api/comments/{id}/delete", "/api/health", "/api/install", "/api/me", "/api/me/display-name", "/api/me/fields", "/api/me/password", "/api/media/{id}", "/api/media/{id}/thumb", "/api/menus", "/api/pages/{slug}", "/api/search", "/api/site", "/api/user-fields");
 		assertThat(fieldNames(written.at("/components/schemas/InstallRequest/properties"))).contains("db_host",
 				"admin_password_confirm");
 		// 프런트가 응답을 캐스팅하지 않게, 실제로 내는 상태 코드와 Problem Details 본문을 문서에 담는다
@@ -365,7 +365,8 @@ class OpenApiFileTest {
 				"target_board_id");
 		// 커스텀 필드 값은 키·값을 받는 객체다(2-C 계획 Task 3) — additionalProperties 가 있고 false 가 아니다
 		for (String values : java.util.List.of("PostItem/properties/fields", "PostDetail/properties/custom_fields",
-				"PostInput/properties/custom_fields")) {
+				"PostInput/properties/custom_fields", "MyFields/properties/values", "MyFieldsInput/properties/custom_fields",
+				"SignupInput/properties/custom_fields")) {
 			JsonNode v = written.at("/components/schemas/" + values);
 			assertThat(v.path("type").asString()).as(values).isEqualTo("object");
 			assertThat(v.has("additionalProperties")).as(values).isTrue();
@@ -415,6 +416,17 @@ class OpenApiFileTest {
 				"label", "type", "required", "options", "sort_order");
 		assertThat(fieldNames(written.at("/components/schemas/UserFieldInput/properties"))).containsExactlyInAnyOrder("key",
 				"label", "type", "required", "options", "sort_order");
+		// 내 정보 항목(8.3 P-108)·가입의 항목 값(8.3). 요청 레코드는 받을 칸만이다(1.7)
+		assertThat(fieldNames(written.at("/paths/~1api~1me~1fields/get/responses"))).containsExactlyInAnyOrder("200", "401");
+		assertThat(fieldNames(written.at("/paths/~1api~1me~1fields/post/responses")))
+			.containsExactlyInAnyOrder("204", "400", "401", "403", "422");
+		assertThat(fieldNames(written.at("/components/schemas/MyFields/properties"))).containsExactlyInAnyOrder("fields", "values");
+		assertThat(written.at("/components/schemas/MyFields/properties/fields/items/$ref").asString())
+			.isEqualTo("#/components/schemas/ProfileField");
+		assertThat(fieldNames(written.at("/components/schemas/MyFieldsInput/properties"))).containsExactly("custom_fields");
+		assertThat(fieldNames(written.at("/components/schemas/SignupInput/properties"))).containsExactlyInAnyOrder("email",
+				"display_name", "password", "custom_fields");
+		assertThat(written.at("/paths/~1api~1account~1signup/post/responses/422/description").asString()).contains("custom_fields");
 		// 공개 회원 항목 정의(8.3). 칸 다섯 — id·sort_order·show_in_list 가 없다
 		assertThat(fieldNames(written.at("/paths/~1api~1user-fields/get/responses"))).containsExactly("200");
 		assertThat(fieldNames(written.at("/components/schemas/ProfileFieldList/properties"))).containsExactly("items");

@@ -18,7 +18,8 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * 커스텀 필드 값 검증기(Phase 2 스펙 4.4, 2-C 계획 해석 2·3·4). posts.custom_fields 에 쓰는 길은 merge 하나다(BQ18). 결과는 existing 의
+ * 커스텀 필드 값 검증기(Phase 2 스펙 4.4·8.4, 2-C 계획 해석 2·3·4). posts·users 의 custom_fields 에 쓰는 길은 merge 하나다(BQ18).
+ * 글은 모르는 키가 422 이고, 회원 항목(dropUnknown)은 조용히 버린다. 결과는 existing 의
  * 사본에 입력 키를 덮은 것 — 보내지 않은 키(지운 필드의 옛 값 포함)는 남고, null 은 키를 뺀다. 오류는 한 번에 모아 FieldErrors 로 던진다.
  * 필드별 길이·범위 상한은 없고(BQ19) 총량은 DB CHECK(posts_custom_fields_shape)가 잰다(해석 5).
  */
@@ -102,7 +103,7 @@ public final class CustomFields {
 		return errors;
 	}
 
-	public static ObjectNode merge(List<Def> defs, JsonNode input, ObjectNode existing) {
+	public static ObjectNode merge(List<Def> defs, JsonNode input, ObjectNode existing, boolean dropUnknown) {
 		Map<String, Def> byKey = new HashMap<>();
 		defs.forEach(d -> byKey.put(d.key(), d));
 		ObjectNode out = existing.deepCopy();
@@ -114,6 +115,10 @@ public final class CustomFields {
 			else {
 				for (Map.Entry<String, JsonNode> e : input.properties()) {
 					String key = e.getKey();
+					// 회원 항목은 정의에 없는 키(꼴이 아닌 키 포함)를 값과 상관없이 건너뛴다 — null 이어도 옛 값이 남는다(2-G 해석 3)
+					if (dropUnknown && !byKey.containsKey(key)) {
+						continue;
+					}
 					// 꼴이 아닌 키는 오류 키로 되돌리지 않는다(스펙 4.4)
 					if (!KEY.matcher(key).matches()) {
 						errors.put(FIELD, INVALID);

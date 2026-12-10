@@ -285,7 +285,7 @@ export interface paths {
         };
         get: operations["view_1"];
         put?: never;
-        post: operations["save_1"];
+        post: operations["save_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -573,7 +573,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["save"];
+        post: operations["save_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1108,6 +1108,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mine"];
+        put?: never;
+        post: operations["save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/password": {
         parameters: {
             query?: never;
@@ -1565,6 +1581,17 @@ export interface components {
             /** Format: uuid */
             next?: string | null;
         };
+        MyFields: {
+            fields?: components["schemas"]["ProfileField"][];
+            values?: {
+                [key: string]: unknown;
+            };
+        };
+        MyFieldsInput: {
+            custom_fields?: {
+                [key: string]: unknown;
+            };
+        };
         OplogItem: {
             action?: string;
             actor_email?: string;
@@ -1842,6 +1869,9 @@ export interface components {
             signup_method?: string;
         };
         SignupInput: {
+            custom_fields?: {
+                [key: string]: unknown;
+            };
             display_name?: string;
             email?: string;
             password?: string;
@@ -2170,7 +2200,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.email·errors.display_name·errors.password(비밀번호·끔 갈래) */
+            /** @description 입력 오류. errors.email·errors.display_name·errors.password(비밀번호·끔 갈래)·errors.custom_fields(객체가 아님·16,384바이트 초과)·errors['custom_fields.<키>'](회원 항목 필수·형 — 정의에 없는 키는 조용히 버린다) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3299,7 +3329,7 @@ export interface operations {
             };
         };
     };
-    save_1: {
+    save_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -4744,7 +4774,7 @@ export interface operations {
             };
         };
     };
-    save: {
+    save_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -7167,6 +7197,93 @@ export interface operations {
                 };
             };
             /** @description 입력 오류. errors.display_name */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    mine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 회원 항목 정의와 내 값(지금 정의된 키만) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MyFields"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MyFieldsInput"];
+            };
+        };
+        responses: {
+            /** @description 저장됨. 정의에 없는 키는 조용히 버린다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문을 읽을 수 없음 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함·쓰는 사이 계정이 꺼짐 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.custom_fields(객체가 아님·16,384바이트 초과)·errors['custom_fields.<키>'](필수·형) */
             422: {
                 headers: {
                     [name: string]: unknown;

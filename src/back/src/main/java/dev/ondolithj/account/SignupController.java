@@ -10,6 +10,7 @@ import dev.ondolithj.mail.MailTexts;
 import dev.ondolithj.shared.ApiErrors;
 import dev.ondolithj.shared.AuthSettings;
 import dev.ondolithj.shared.ClientIp;
+import dev.ondolithj.shared.CustomFields;
 import dev.ondolithj.shared.EmailCheck;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.Password;
@@ -29,6 +30,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -37,6 +39,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 /**
  * P-103 회원가입 세 갈래(1-E 스펙 7.4). 응답은 갈래마다 새 주소·중복(활성·비활성)이 같고(상태·본문·쿠키 이름) 세션을 만들지 않는다.
@@ -51,14 +55,19 @@ class SignupController {
 
 	static final String CLOSED = "지금은 회원가입을 받지 않습니다.";
 
-	private static final String INSERT = "INSERT INTO users (email, display_name, password_hash) VALUES (?, ?, ?) "
-			+ "ON CONFLICT (email) DO NOTHING RETURNING id";
+	// 기존 주소면 아무것도 쓰지 않는다 — 회원 항목 값도 저장하지 않는다(Phase 2 스펙 8.4)
+	private static final String INSERT = "INSERT INTO users (email, display_name, password_hash, custom_fields) "
+			+ "VALUES (?, ?, ?, CAST(? AS jsonb)) ON CONFLICT (email) DO NOTHING RETURNING id";
 
 	// 가입 시도 알림은 활성·비활성 모두 저장된 주소로 보낸다(6.3)
 	private static final String FIND = "SELECT id, email FROM users WHERE email = ?";
 
-	/** 고정 레코드 — 역할·is_active·인증 시각·id 는 받지 않는다(T19). {@code toString} 은 비밀번호를 가린다. */
-	record SignupInput(String email, String displayName, String password) {
+	/**
+	 * 고정 레코드 — 역할·is_active·인증 시각·id 는 받지 않는다(T19). customFields 는 회원 항목 값이다(Phase 2 스펙 8.3). {@code toString} 은
+	 * 비밀번호를 가린다.
+	 */
+	record SignupInput(String email, String displayName, String password,
+			@Schema(implementation = Map.class) JsonNode customFields) {
 
 		@Override
 		public String toString() {
@@ -104,13 +113,13 @@ class SignupController {
 		this.encoder = encoder;
 	}
 
-	/** 차례는 16절 N-8: 설정 한 번 → 가입 가능(403) → 버킷(429) → 칸 검사(422) → 갈래별 일 → 204. */
+	/** 차례는 16절 N-8: 설정 한 번 → 가입 가능(403) → 버킷(429) → 칸 검사(422, 회원 항목 포함) → 갈래별 일 → 204. */
 	@PublicApi
 	@PostMapping("/api/account/signup")
 	@ApiResponse(responseCode = "204", description = "받았음(갈래마다 새 주소·중복이 같다)", content = @Content)
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "가입 불가(닫힘·메일 없음)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.email·errors.display_name·errors.password(비밀번호·끔 갈래)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.email·errors.display_name·errors.password(비밀번호·끔 갈래)·errors.custom_fields(객체가 아님·16,384바이트 초과)·errors['custom_fields.<키>'](회원 항목 필수·형 — 정의에 없는 키는 조용히 버린다)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "요청이 너무 많음(IP 시간당). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<?> signup(@RequestBody SignupInput in, HttpServletRequest request) {
 		// 한 값으로 가입 가능·갈래를 정한다(N-25) — 두 번 읽으면 그 사이 바뀐 설정으로 갈래가 엇갈린다
@@ -133,14 +142,30 @@ class SignupController {
 		if (branch != AuthSettings.Branch.LINK) {
 			Password.error(in.password()).ifPresent(e -> errors.put("password", e));
 		}
+		// 회원 항목도 같은 422 맵에 모은다 — 세 갈래 모두 BCrypt·INSERT 보다 앞이라 새 주소·중복이 같다(2-G 해석 4)
+		String customFields = null;
+		try {
+			customFields = CustomFields.merge(ProfileFieldsController.defs(jdbc), in.customFields(),
+					JsonNodeFactory.instance.objectNode(), true).toString();
+		}
+		catch (FieldErrors e) {
+			errors.putAll(e.errors());
+		}
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
 		}
 		String email = EmailCheck.normalize(in.email());
 		// 비밀번호·끔 갈래는 새 주소·중복 모두 BCrypt 한 번(T2). 트랜잭션 밖에서 먼저 한다
 		String hash = branch == AuthSettings.Branch.LINK ? "" : encoder.encode(in.password());
-		Optional<UUID> created = jdbc.sql(INSERT).params(email, SiteName.strip(in.displayName()), hash).query(UUID.class)
-			.optional();
+		Optional<UUID> created;
+		// 총량 CHECK 는 INSERT 에서 난다 — PG 는 CHECK 를 ON CONFLICT 판정보다 먼저 보아 중복 주소도 같은 422 다(Task 2 시험으로 확인)
+		try {
+			created = jdbc.sql(INSERT).params(email, SiteName.strip(in.displayName()), hash, customFields).query(UUID.class)
+				.optional();
+		}
+		catch (DataIntegrityViolationException e) {
+			throw ProfileFieldsController.refusal(e);
+		}
 		if (created.isPresent()) {
 			UUID id = created.get();
 			switch (branch) {

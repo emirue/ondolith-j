@@ -2,6 +2,7 @@ package dev.ondolithj.account;
 
 import static dev.ondolithj.auth.AuthFixture.loginBody;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
@@ -13,6 +14,7 @@ import dev.ondolithj.mail.MailLinks;
 import dev.ondolithj.mail.MailQueue;
 import dev.ondolithj.shared.AuthSettings.Branch;
 import dev.ondolithj.shared.EmailCheck;
+import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.Seal;
 import jakarta.mail.Multipart;
 import java.net.http.HttpResponse;
@@ -215,7 +217,7 @@ class SignupApiTest {
 
 	/** 원격 주소 127.0.0.1(MockHttpServletRequest 기본값)에서 보낸 것과 같다. */
 	static ResponseEntity<?> direct(SignupController c, String email) {
-		return c.signup(new SignupController.SignupInput(email, NAME, PASS), new MockHttpServletRequest());
+		return c.signup(new SignupController.SignupInput(email, NAME, PASS, null), new MockHttpServletRequest());
 	}
 
 	/** 발송 스레드를 래치로 멈춘다(설정을 읽은 뒤 편지 함수에서 기다린다). 돌려준 래치를 내리면 풀린다. */
@@ -503,12 +505,151 @@ class SignupApiTest {
 		assertThat(login(e, "owner-pass-5e1b-not-real")).isEqualTo(204);
 	}
 
+	// --- 회원 항목(Phase 2 스펙 8.4, 2-G 계획 해석 4). 정의는 시험마다 넣고 finally 에서 지운다 — 남으면 위 1-E3 시험이 422 로 깨진다 ---
+
+	static String withFields(String email, Map<String, Object> customFields) {
+		Map<String, Object> m = new HashMap<>();
+		m.put("email", email);
+		m.put("display_name", NAME);
+		m.put("password", PASS);
+		m.put("custom_fields", customFields);
+		return JSON.writeValueAsString(m);
+	}
+
+	static String stored(String email) {
+		return f.ctx.getBean(JdbcClient.class).sql("SELECT custom_fields::text FROM users WHERE email = ?").param(email)
+			.query(String.class).single();
+	}
+
+	/** Review Focus 1: 항목 422 는 새 주소·기존 활성·기존 비활성이 같은 몸이고 행·메일·BCrypt 가 없다. */
+	@Test
+	void P2G_3_세_갈래_모두_필수_항목이_빠지면_새_주소와_기존_주소가_같은_422_이고_행_메일_BCrypt_가_없다() throws Exception {
+		UserFieldsApiTest.field(f, "region", "select", true, 1, "서울", "부산");
+		CountingEncoder encoder = new CountingEncoder();
+		SignupController c = handler(f, encoder);
+		try {
+			for (Branch b : Branch.values()) {
+				branch(b);
+				String fresh = email();
+				String active = email();
+				f.user(active);
+				String inactive = email();
+				UUID off = f.user(inactive);
+				f.sql("UPDATE users SET is_active = false WHERE id = ?", off);
+				long before = users();
+				List<HttpResponse<String>> rs = List.of(signup(fresh), signup(active), signup(inactive));
+				for (HttpResponse<String> r : rs) {
+					assertThat(errorKeys(r)).as("%s", b).containsExactly("custom_fields.region");
+					assertThat(r.body()).as("%s", b).isEqualTo(rs.get(0).body());
+				}
+				assertThat(users()).as("%s", b).isEqualTo(before);
+				f.drainMail();
+				assertThat(List.of(rcpt(fresh), rcpt(active), rcpt(inactive))).as("%s", b).containsOnly(false);
+				for (String e : List.of(email(), active)) {
+					encoder.reset();
+					assertThat(catchThrowableOfType(FieldErrors.class, () -> direct(c, e))).as("%s %s", b, e).isNotNull();
+					assertThat(encoder.encodes()).as("%s %s", b, e).isZero();
+				}
+			}
+		}
+		finally {
+			f.sql("DELETE FROM user_fields");
+		}
+	}
+
+	@Test
+	void P2G_2_가입의_모르는_키와_꼴이_아닌_키는_204_이고_저장되지_않으며_정의된_값은_저장된다() throws Exception {
+		UserFieldsApiTest.field(f, "region", "select", false, 1, "서울", "부산");
+		try {
+			for (Branch b : List.of(Branch.OFF, Branch.LINK, Branch.PASSWORD)) {
+				branch(b);
+				String e = email();
+				Map<String, Object> values = new LinkedHashMap<>();
+				values.put("region", "서울");
+				values.put("nope", "x");
+				values.put("a-b", 1);
+				HttpResponse<String> r = post(withFields(e, values));
+				assertThat(r.statusCode()).as("%s %s", b, r.body()).isEqualTo(204);
+				assertThat(stored(e)).as("%s", b).isEqualTo("{\"region\": \"서울\"}");
+			}
+			f.drainMail();
+		}
+		finally {
+			f.sql("DELETE FROM user_fields");
+		}
+	}
+
+	/** 새 주소는 값을 싣고, 기존 주소(가입 시도 알림 갈래)는 ON CONFLICT DO NOTHING 이라 값을 바꾸지 않는다. */
+	@Test
+	void 기존_주소로의_가입은_값을_저장하지_않는다() throws Exception {
+		UserFieldsApiTest.field(f, "region", "select", false, 1, "서울", "부산");
+		try {
+			branch(Branch.OFF);
+			String fresh = email();
+			assertThat(post(withFields(fresh, Map.of("region", "서울"))).statusCode()).isEqualTo(204);
+			assertThat(stored(fresh)).isEqualTo("{\"region\": \"서울\"}");
+			String existing = email();
+			UserFieldsApiTest.values(f, f.user(existing), "{\"region\":\"부산\"}");
+			assertThat(post(withFields(existing, Map.of("region", "서울"))).statusCode()).isEqualTo(204);
+			assertThat(stored(existing)).isEqualTo("{\"region\": \"부산\"}");
+			f.drainMail();
+		}
+		finally {
+			f.sql("DELETE FROM user_fields");
+		}
+	}
+
+	@Test
+	void 가입의_칸_오류와_항목_오류는_한_422_에_모인다() throws Exception {
+		UserFieldsApiTest.field(f, "region", "select", true, 1, "서울", "부산");
+		try {
+			assertThat(errorKeys(post(body("not-an-email", NAME, PASS)))).containsExactlyInAnyOrder("email", "custom_fields.region");
+		}
+		finally {
+			f.sql("DELETE FROM user_fields");
+		}
+	}
+
+	/**
+	 * Review Focus 1·4: PG jsonb 텍스트 {"note": "…"} 는 값 + 12바이트다(16,373자는 압축 JSON 으로 16,384). 총량 CHECK 는 INSERT 에서 나므로
+	 * 기존 주소(ON CONFLICT)도 같은 422 여야 계정 유무가 갈리지 않는다(해석 4).
+	 */
+	@Test
+	void 가입_값_16385바이트는_새_주소와_기존_주소_모두_같은_422_이고_16384는_204() throws Exception {
+		UserFieldsApiTest.field(f, "note", "text", false, 1);
+		try {
+			branch(Branch.OFF);
+			String active = email();
+			f.user(active);
+			String inactive = email();
+			UUID off = f.user(inactive);
+			f.sql("UPDATE users SET is_active = false WHERE id = ?", off);
+			long before = users();
+			Map<String, Object> big = Map.of("note", "a".repeat(16_373));
+			List<HttpResponse<String>> rs = List.of(post(withFields(email(), big)), post(withFields(active, big)),
+					post(withFields(inactive, big)));
+			for (HttpResponse<String> r : rs) {
+				assertThat(errorKeys(r)).containsExactly("custom_fields");
+				assertThat(JSON.readTree(r.body()).at("/errors/custom_fields").asString()).isEqualTo("16,384바이트 이하");
+				assertThat(r.body()).isEqualTo(rs.get(0).body());
+			}
+			assertThat(users()).isEqualTo(before);
+			String fits = email();
+			assertThat(post(withFields(fits, Map.of("note", "a".repeat(16_372)))).statusCode()).isEqualTo(204);
+			assertThat(one("SELECT octet_length(custom_fields::text) FROM users WHERE email = ?", fits)).isEqualTo(16_384);
+			f.drainMail();
+		}
+		finally {
+			f.sql("DELETE FROM user_fields");
+		}
+	}
+
 	// --- 로그·CSRF ---
 
 	/** T23: 가입 요청 INFO 한 줄. 주소·비밀번호가 없다. */
 	@Test
 	void 요청_레코드의_toString_은_비밀번호를_가리고_앱_로그에_주소와_비밀번호가_없다(CapturedOutput out) throws Exception {
-		assertThat(new SignupController.SignupInput("x@ondolith.test", NAME, PASS).toString()).isEqualTo("SignupInput[]");
+		assertThat(new SignupController.SignupInput("x@ondolith.test", NAME, PASS, null).toString()).isEqualTo("SignupInput[]");
 		String a = email();
 		String b = email();
 		branch(Branch.OFF);

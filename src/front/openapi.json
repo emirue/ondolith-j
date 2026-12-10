@@ -897,6 +897,30 @@
         },
         "type" : "object"
       },
+      "MyFields" : {
+        "properties" : {
+          "fields" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ProfileField"
+            },
+            "type" : "array"
+          },
+          "values" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "MyFieldsInput" : {
+        "properties" : {
+          "custom_fields" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
       "OplogItem" : {
         "properties" : {
           "action" : {
@@ -1640,6 +1664,10 @@
       },
       "SignupInput" : {
         "properties" : {
+          "custom_fields" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
           "display_name" : {
             "type" : "string"
           },
@@ -2229,7 +2257,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.email·errors.display_name·errors.password(비밀번호·끔 갈래)"
+            "description" : "입력 오류. errors.email·errors.display_name·errors.password(비밀번호·끔 갈래)·errors.custom_fields(객체가 아님·16,384바이트 초과)·errors['custom_fields.<키>'](회원 항목 필수·형 — 정의에 없는 키는 조용히 버린다)"
           },
           "429" : {
             "content" : {
@@ -3501,7 +3529,7 @@
         "tags" : [ "mail-controller" ]
       },
       "post" : {
-        "operationId" : "save_1",
+        "operationId" : "save_2",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -5121,7 +5149,7 @@
     },
     "/api/admin/settings" : {
       "post" : {
-        "operationId" : "save",
+        "operationId" : "save_1",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -7885,6 +7913,93 @@
           }
         },
         "tags" : [ "me-controller" ]
+      }
+    },
+    "/api/me/fields" : {
+      "get" : {
+        "operationId" : "mine",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MyFields"
+                }
+              }
+            },
+            "description" : "회원 항목 정의와 내 값(지금 정의된 키만)"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          }
+        },
+        "tags" : [ "profile-fields-controller" ]
+      },
+      "post" : {
+        "operationId" : "save",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MyFieldsInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "저장됨. 정의에 없는 키는 조용히 버린다"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문을 읽을 수 없음"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함·쓰는 사이 계정이 꺼짐"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "CSRF 토큰 없음"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.custom_fields(객체가 아님·16,384바이트 초과)·errors['custom_fields.<키>'](필수·형)"
+          }
+        },
+        "tags" : [ "profile-fields-controller" ]
       }
     },
     "/api/me/password" : {
