@@ -4,13 +4,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
+import java.net.URLEncoder;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
@@ -342,6 +346,48 @@ class SearchApiTest {
 		}
 	}
 
+	/**
+	 * 독립 최종 검토 I-1: 글에 그대로 있는 날짜·도메인·메일·전화번호·판 번호·결합 문자 낱말을 같은 글자와 그 접두로 찾는다. search_vector 를 만든
+	 * PG 파서가 검색어도 가른다(Java 가 글자·숫자로 가르면 2026-12-10 이 2026 & 12 & 10 이 되어 글의 2026·-12·-10 과 맞지 않았다).
+	 */
+	@Test
+	void 글에_있는_날짜_도메인_메일_전화번호_판_번호_결합_문자_낱말을_그대로와_접두로_찾는다() throws Exception {
+		UUID b = board("sr-tokens", PUBLIC);
+		try {
+			UUID w = writer();
+			Map<String, List<String>> cases = new LinkedHashMap<>();
+			cases.put("2026-12-10", List.of("2026-12-10", "2026-12"));
+			cases.put("node.js", List.of("node.js", "node."));
+			cases.put("a@b.ondolith.test", List.of("a@b.ondolith.test"));
+			cases.put("010-1234-5678", List.of("010-1234-5678", "010-1234"));
+			cases.put("1.2.3", List.of("1.2.3", "1.2"));
+			cases.put("हिन्दी", List.of("हिन्दी"));
+			Map<String, UUID> posts = new LinkedHashMap<>();
+			boolean inTitle = true;
+			for (String token : cases.keySet()) {
+				posts.put(token, inTitle ? post(b, w, "모임 " + token, "연락 바람", "published", false)
+						: post(b, w, "모임 안내", "연락 " + token + " 바람", "published", false));
+				inTitle = !inTitle;
+			}
+			List<String> wrong = new ArrayList<>();
+			for (var e : cases.entrySet()) {
+				List<String> want = List.of(posts.get(e.getKey()).toString());
+				for (String q : e.getValue()) {
+					String enc = "?q=" + URLEncoder.encode(q, StandardCharsets.UTF_8);
+					List<String> all = ids(ok(search(f.http(), enc)));
+					List<String> in = ids(ok(list(f.http(), "sr-tokens", enc)));
+					if (!all.equals(want) || !in.equals(want)) {
+						wrong.add(q + " 통합 " + all.size() + " 게시판 " + in.size());
+					}
+				}
+			}
+			assertThat(wrong).isEmpty();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
 	/** 해석 15: 결과 1개·30개에서 건수·쪽 두 문장이다. 익명은 ActorQuery 를 부르지 않고 로그인은 세션 복원의 한 번이다. */
 	@Test
 	void P2F_8_통합_검색_한_쪽의_질의_수는_결과_수와_무관하다_익명과_로그인_둘_다() throws Exception {
@@ -423,7 +469,7 @@ class SearchApiTest {
 		UUID b = board("sr-edge", PUBLIC);
 		try {
 			post(b, writer(), "경계 글", "본문", "published", false);
-			List<String> valid = List.of("%00", "%E2%80%8B", "%C2%B2%C2%BD%E2%85%AB%E2%91%A0", "%EF%BC%A1%EF%BC%A2%EF%BC%A3",
+			List<String> valid = List.of("%00", "x%00y", "%E2%80%8B", "%C2%B2%C2%BD%E2%85%AB%E2%91%A0", "%EF%BC%A1%EF%BC%A2%EF%BC%A3",
 					"e%CC%81", "%F0%A0%80%80".repeat(60),
 					String.join("%20", List.of("w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8", "w9", "w10", "w11")),
 					"abcd+".repeat(1000));

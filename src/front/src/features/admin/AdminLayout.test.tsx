@@ -139,7 +139,7 @@ describe("관리자 셸 메뉴", () => {
   });
 
   // A-309 는 post.moderate 다(P2E-18). 범위 조정자에게도 보인다 — 막는 것은 서버다
-  it("post_moderate_만_있으면_첨부_관리만_보인다", async () => {
+  it("post_moderate_만_있으면_글_관리와_첨부_관리만_보인다", async () => {
     renderLayout({ "post.moderate": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     expect(await within(nav).findByRole("link", { name: "첨부 관리" })).toHaveAttribute("href", "/admin/attachments");
