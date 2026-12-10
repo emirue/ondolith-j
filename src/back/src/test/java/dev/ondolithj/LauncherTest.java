@@ -58,18 +58,36 @@ class LauncherTest {
 
 	/**
 	 * 기동 점검의 미사용 권한 WARN 은 PR 마다 정해진 집합이다(Phase 2 스펙 1.5·BQ17 — 2-E2 뒤 0). 1-E 까지는 「WARN 이 없다」였다(E2-12).
-	 * 2-A2 뒤 다섯: post.read 는 공개 정의 API(@BoardScope), board.* 둘은 A-304·A-305 가 쓴다.
+	 * 3-A1(스펙 A1-5, P3A1-9): cms 는 쇼핑몰 전용 키를 WARN 대신 INFO 한 줄로 접고, shop 은 모든 키를 센다.
 	 */
+	static Set<String> unusedWarnings(CapturedOutput out) {
+		return Pattern.compile("어느 API 도 쓰지 않는 권한: ([a-z._]+)").matcher(out.getAll()).results().map(m -> m.group(1))
+			.collect(Collectors.toSet());
+	}
+
+	static final String SHOP_INFO = "사이트 유형 cms — 쇼핑몰이 아니라 등록하지 않은 API·권한: ";
+
 	@Test
 	@ExtendWith(OutputCaptureExtension.class)
-	void 미사용_권한_WARN_은_정해진_집합이다(CapturedOutput out) throws Exception {
+	void P3A1_9_cms_기동은_미사용_권한_WARN_이_없고_INFO_한_줄에_product_manage(CapturedOutput out) throws Exception {
 		try (AuthFixture f = new AuthFixture().start(false)) {
 			assertThat(f.ctx.isRunning()).isTrue();
 		}
 		assertThat(out.getAll()).contains("Started");
-		Set<String> unused = Pattern.compile("어느 API 도 쓰지 않는 권한: ([a-z._]+)").matcher(out.getAll()).results()
-			.map(m -> m.group(1)).collect(Collectors.toSet());
-		assertThat(unused).isEmpty();
+		assertThat(unusedWarnings(out)).isEmpty();
+		assertThat(out.getAll().lines().filter(l -> l.contains(SHOP_INFO))).singleElement().asString()
+			.endsWith(SHOP_INFO + "product.manage").contains("INFO");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void P3A1_9_shop_기동은_WARN_도_INFO_줄도_없다(CapturedOutput out) throws Exception {
+		try (AuthFixture f = new AuthFixture().startShop(false)) {
+			assertThat(f.ctx.isRunning()).isTrue();
+		}
+		assertThat(out.getAll()).contains("Started");
+		assertThat(unusedWarnings(out)).isEmpty();
+		assertThat(out.getAll()).doesNotContain(SHOP_INFO);
 	}
 
 	@Test

@@ -10,17 +10,15 @@ import dev.ondolithj.shared.OperationLog;
 import dev.ondolithj.shared.OperationLog.Action;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.SiteName;
+import dev.ondolithj.shared.Tree;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -59,9 +57,6 @@ class MenusController {
 	 * ponytail: 전역 잠금 — 메뉴 쓰기가 잦아지면 트리 단위 키로 나눈다
 	 */
 	static final long TREE_LOCK = 4_160_283_911_507L;
-
-	/** 깊이 10(뿌리 = 1단계, 스펙 4.1). */
-	static final int MAX_DEPTH = 10;
 
 	record MenuInput(String title, String url, UUID parentId,
 			@Schema(implementation = Integer.class) BigDecimal sortOrder) {
@@ -129,51 +124,12 @@ class MenusController {
 		}
 	}
 
-	/**
-	 * 새 부모 아래로 두어도 되는지 본다(스펙 4.3 의 4~6). 오류 문구 또는 null. id 는 추가면 null. 바꾸는 항목 주변만 본다 — DB 를
-	 * 직접 고쳐 생긴 순환이 다른 항목의 쓰기를 막지 않게 방문 집합으로 끊는다.
-	 */
-	static String parentError(Map<UUID, UUID> parentOf, UUID id, UUID parentId) {
-		int d = 0; // 새 부모의 깊이(부모가 없으면 0)
-		Set<UUID> seen = new HashSet<>();
-		for (UUID p = parentId; p != null; p = parentOf.get(p)) {
-			if (p.equals(id)) {
-				return "자기 자신이나 하위 메뉴를 상위 메뉴로 지정할 수 없습니다";
-			}
-			if (!seen.add(p) || ++d > MAX_DEPTH) {
-				return DEPTH;
-			}
-		}
-		int h = 1; // 대상의 서브트리 높이 — 추가는 새 잎 하나
-		if (id != null) {
-			Map<UUID, List<UUID>> kids = new HashMap<>();
-			parentOf.forEach((c, p) -> {
-				if (p != null) {
-					kids.computeIfAbsent(p, k -> new ArrayList<>()).add(c);
-				}
-			});
-			h = 0;
-			Set<UUID> below = new HashSet<>(Set.of(id));
-			for (List<UUID> level = List.of(id); !level.isEmpty(); h++) {
-				List<UUID> next = new ArrayList<>();
-				for (UUID n : level) {
-					for (UUID k : kids.getOrDefault(n, List.of())) {
-						if (below.add(k)) {
-							next.add(k);
-						}
-					}
-				}
-				level = next;
-			}
-		}
-		return d + h > MAX_DEPTH ? DEPTH : null;
-	}
-
 	private static void parentOk(Map<UUID, UUID> parentOf, UUID id, UUID parentId) {
 		parentExists(parentOf, parentId);
-		String error = parentError(parentOf, id, parentId);
-		if (error != null) {
-			throw new FieldErrors(Map.of("parent_id", error));
+		Tree.Problem problem = Tree.parentError(parentOf, id, parentId);
+		if (problem != null) {
+			throw new FieldErrors(Map.of("parent_id",
+					problem == Tree.Problem.CYCLE ? "자기 자신이나 하위 메뉴를 상위 메뉴로 지정할 수 없습니다" : DEPTH));
 		}
 	}
 

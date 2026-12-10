@@ -2,9 +2,11 @@ package dev.ondolithj.commerce;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -21,7 +23,7 @@ import org.springframework.util.ClassUtils;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 /**
- * 커머스 게이팅(3-A1 스펙 2.2): cms 컨텍스트에 커머스가 「존재하지 않음」을 구조·소스로 본다.
+ * 커머스 게이팅(3-A1 스펙 2.2): cms 컨텍스트에 커머스가 「존재하지 않음」을 구조·HTTP·소스로 본다.
  * 이 패키지의 시험 클래스에는 스프링 애너테이션을 달지 않는다 — shop 컨텍스트의 CommerceModule 이 시험 클래스패스까지 스캔한다.
  */
 class GatingTest {
@@ -85,6 +87,37 @@ class GatingTest {
 		assertThat(commerceBeans(cms.ctx)).isZero();
 		assertThat(commerceBeans(shop.ctx)).isGreaterThanOrEqualTo(1);
 		assertThat(shop.ctx.getBeanNamesForType(CommerceModule.class)).isNotEmpty();
+		assertThat(commerceHandlers(shop.ctx)).isGreaterThanOrEqualTo(4);
+	}
+
+	/**
+	 * 404 하나로는 부재가 증명되지 않는다(스펙 2.2 ②). URL 층이 permitAll 이라 처리기가 없으면 MVC 가 404 를, 있으면 메서드 보안이 401 을 낸다.
+	 * 없는 경로의 몸은 경로를 실을 수 있어 각자의 경로 꼬리를 바꾼 뒤 견준다.
+	 */
+	@Test
+	void P3A1_2_cms_에서는_익명_관리자_GET_과_토큰을_실은_POST_모두_404_이고_몸은_경로_치환_뒤_지어낸_경로와_같다() throws Exception {
+		TestHttp anon = cms.http();
+		HttpResponse<String> real = anon.get("/api/admin/shop/categories");
+		HttpResponse<String> made = anon.get("/api/admin/shop/nope-3a1");
+		assertThat(real.statusCode()).as(real.body()).isEqualTo(404);
+		assertThat(made.statusCode()).isEqualTo(404);
+		assertThat(real.body().replace("admin/shop/categories", "{p}"))
+			.isEqualTo(made.body().replace("admin/shop/nope-3a1", "{p}"));
+		cms.user("gating-cms@ondolith.test", "admin");
+		TestHttp admin = cms.loginAs("gating-cms@ondolith.test");
+		assertThat(admin.get("/api/admin/shop/categories").statusCode()).isEqualTo(404);
+		assertThat(admin.post("/api/admin/shop/categories", "{\"name\":\"시험\",\"slug\":\"gating-cms\"}").statusCode())
+			.isEqualTo(404);
+	}
+
+	@Test
+	void P3A1_2_shop_에서는_익명_401_superuser_GET_200_POST_201() throws Exception {
+		assertThat(shop.http().get("/api/admin/shop/categories").statusCode()).isEqualTo(401);
+		shop.user("gating-shop@ondolith.test", "admin");
+		TestHttp admin = shop.loginAs("gating-shop@ondolith.test");
+		assertThat(admin.get("/api/admin/shop/categories").statusCode()).isEqualTo(200);
+		HttpResponse<String> r = admin.post("/api/admin/shop/categories", "{\"name\":\"시험\",\"slug\":\"gating-shop\"}");
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(201);
 	}
 
 	@Test

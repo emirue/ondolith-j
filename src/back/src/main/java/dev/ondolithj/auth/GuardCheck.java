@@ -1,5 +1,6 @@
 package dev.ondolithj.auth;
 
+import dev.ondolithj.shared.SiteMode;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.sql.Connection;
@@ -54,10 +55,14 @@ public class GuardCheck implements SmartInitializingSingleton {
 
 	private final ObjectProvider<Allowed> allowed;
 
-	GuardCheck(ListableBeanFactory beans, ObjectProvider<DataSource> dataSource, ObjectProvider<Allowed> allowed) {
+	private final ObjectProvider<SiteMode> siteMode;
+
+	GuardCheck(ListableBeanFactory beans, ObjectProvider<DataSource> dataSource, ObjectProvider<Allowed> allowed,
+			ObjectProvider<SiteMode> siteMode) {
 		this.beans = beans;
 		this.dataSource = dataSource;
 		this.allowed = allowed;
+		this.siteMode = siteMode;
 	}
 
 	@Override
@@ -77,7 +82,13 @@ public class GuardCheck implements SmartInitializingSingleton {
 			problems.addAll(checkDb(ds));
 			EnumSet<Permission> unused = EnumSet.allOf(Permission.class);
 			unused.removeAll(used);
-			unused.forEach(p -> log.warn("어느 API 도 쓰지 않는 권한: {}", p.key()));
+			// cms 에 없는 쇼핑몰 전용 키는 경고가 아니라 INFO 한 줄이다(3-A1 스펙 A1-5). 운영 컨텍스트에는 siteMode 빈이 늘 있다
+			boolean cms = siteMode.getIfAvailable() == SiteMode.CMS;
+			List<String> folded = unused.stream().filter(p -> cms && p.shop()).map(Permission::key).toList();
+			unused.stream().filter(p -> !(cms && p.shop())).forEach(p -> log.warn("어느 API 도 쓰지 않는 권한: {}", p.key()));
+			if (!folded.isEmpty()) {
+				log.info("사이트 유형 cms — 쇼핑몰이 아니라 등록하지 않은 API·권한: {}", String.join(", ", folded));
+			}
 		}
 		if (!problems.isEmpty()) {
 			throw new IllegalStateException("권한 표시 점검 실패:\n- " + String.join("\n- ", problems));
