@@ -1,0 +1,7 @@
+시나리오=S5 회차=2 판정=PASS
+기동(s)=6.032 앱유휴(MiB)=196.6 DB유휴(MiB)=53.0 티어(MB)=1024
+부하중앱최고표본(MiB)=231.0 앱cgroup최고(MiB)=235.4 부하중DB최고(MiB)=56.6
+처리량(req/s)=299.09 / 1115.19 요청=목록 5000/0/0 단건 5000/0/0
+swap허용(MiB)=0 VMSwapFree시작(MiB)=./measure.sh: line 122: printf: write error: Broken pipe
+724
+앱swap최고(MiB)=0.0

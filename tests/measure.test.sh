@@ -117,7 +117,7 @@ chk "프로필 빈 값은 기존 경로" "0|/api/site /api/site /api/health" "$(
 chk "모르는 프로필은 거부" "1|" "$(TARGET=core LOAD_PROFILE=public-x run target_paths)"
 chk "측정 앱에 프로필은 거부" "1|" "$(TARGET=bench LOAD_PROFILE=public-s run target_paths)"
 chk "TARGET 미지정(측정 앱)에 프로필은 거부" "1|" "$(LOAD_PROFILE=public-s run target_paths)"
-chk "measure 는 프로필 오류를 docker 전에 하네스 실패로" "하네스 실패: TARGET·LOAD_PROFILE 조합이 틀리다 (TARGET=bench|core, LOAD_PROFILE 은 core 에서 public-s|public-m|public-l)" \
+chk "measure 는 프로필 오류를 docker 전에 하네스 실패로" "하네스 실패: TARGET·LOAD_PROFILE 조합이 틀리다 (TARGET=bench|core, LOAD_PROFILE 은 core 에서 public-s|public-m|public-l|board|board-q|search-wide)" \
 	"$(export TARGET=bench LOAD_PROFILE=public-s JAR=/nonexistent/p.jar; docker() { echo "docker 호출됨" >&2; return 1; }; measure S6 1 2>&1 >/dev/null)"
 
 # --- size_gt <실제> <하한>: 부하 앞 점검의 응답 바이트 판정(하한만 본다 — 정확한 JSON 바이트 식은 쓰지 않는다)
@@ -353,6 +353,50 @@ exit=2" "$(PF_BYTES=FAIL pf /api/menus 400)"
 chk "바이트가 비면 하네스 실패(exit 2)" "1" "$(PF_BYTES='' pf /api/menus 400 | grep -c 'exit=2')"
 chk "하한이 비면 하네스 실패(exit 2)" "1" "$(PF_BYTES=500 pf /api/menus '' | grep -c 'exit=2')"
 rm -rf "$T"
+
+# --- Phase 2 끝 측정: 게시판 프로필(코어만). 칸에 공백이 없어야 read -r 로 갈린다(검색어는 퍼센트 인코딩)
+chk "프로필 board(목록 1쪽, 글 1000 보기)" "0|/api/site /api/boards/measure-board/posts /api/boards/measure-board/posts/00000000-0000-4000-8000-000000001000" "$(TARGET=core LOAD_PROFILE=board run target_paths)"
+chk "프로필 board-q(게시판 안 q=게시, 통합 q=a)" "0|/api/site /api/boards/measure-board/posts?q=%EA%B2%8C%EC%8B%9C /api/search?q=a" "$(TARGET=core LOAD_PROFILE=board-q run target_paths)"
+chk "프로필 search-wide(한 글자 접두 열 개, 구절)" "0|/api/site /api/search?q=a%20b%20c%20d%20e%20f%20g%20h%20i%20j /api/search?q=2026-1" "$(TARGET=core LOAD_PROFILE=search-wide run target_paths)"
+chk "측정 앱에 board 는 거부" "1|" "$(TARGET=bench LOAD_PROFILE=board run target_paths)"
+for p in board board-q search-wide; do chk "$p 경로는 칸 셋" "3" "$(TARGET=core LOAD_PROFILE=$p target_paths | wc -w | tr -d ' ')"; done
+# board_floors <시드 출력> <프로필>: board 의 단건 칸(글 보기)만 보기 하한, 다른 칸은 쪽 하한(0건·빈 쪽을 거른다)
+BSEED=$'board|2000|40|5|6000|1038|1965|720|1595\nsearch|1883|1957|1937|486'
+chk "board 하한" "0|720 1595" "$(run board_floors "$BSEED" board)"
+chk "board-q 하한" "0|720 720" "$(run board_floors "$BSEED" board-q)"
+chk "search-wide 하한" "0|720 720" "$(run board_floors "$BSEED" search-wide)"
+chk "board 줄이 없으면 실패" "1|" "$(run board_floors 'search|1|2|3|4' board)"
+chk "쪽 하한이 숫자가 아니면 실패" "1|" "$(run board_floors 'board|2000|40|5|6000|1038|1965|x|1595' board-q)"
+chk "보기 하한이 비면 실패" "1|" "$(run board_floors 'board|2000|40|5|6000|1038|1965|720|' board)"
+chk "모르는 프로필은 실패" "1|" "$(run board_floors "$BSEED" public-s)"
+chk "measure 가 게시판 시드를 넣는다" "1" "$(grep -c '<"$ROOT/scripts/measure-board-seed.sql"' measure.sh)"
+chk "measure 가 부하 뒤 EXPLAIN 을 남긴다" "1" "$(grep -c '<"$ROOT/scripts/measure-board-explain.sql"' measure.sh)"
+
+# --- A5: 코어 jar 첨부 Tika 첫 사용·썸네일(Phase 2 끝 측정). 자원은 S5, 대상은 코어만
+chk "A5 는 S5 와 같은 자원" "$(run scenario S5)" "$(run scenario A5)"
+chk "measure A5 는 TARGET=core 만" "하네스 실패: A5 는 TARGET=core·LOAD_PROFILE 없이" \
+	"$(export TARGET=bench JAR=/nonexistent/p.jar; docker() { echo "docker 호출됨" >&2; return 1; }; measure A5 1 2>&1 >/dev/null)"
+chk "measure A5 에 프로필은 거부" "하네스 실패: A5 는 TARGET=core·LOAD_PROFILE 없이" \
+	"$(export TARGET=core LOAD_PROFILE=board JAR=/nonexistent/p.jar; docker() { echo "docker 호출됨" >&2; return 1; }; measure A5 1 2>&1 >/dev/null)"
+# perf_mib <jcmd PerfCounter.print 출력>: "힙 used 합(MiB) 메타스페이스 used(MiB) 적재 클래스 수"
+PC=$'java.cls.loadedClasses=15028\nsun.gc.generation.0.space.0.used=0\nsun.gc.generation.0.space.1.used=0\nsun.gc.generation.0.space.2.used=1440048\nsun.gc.generation.1.space.0.used=34402008\nsun.gc.generation.1.capacity=44879872\nsun.gc.metaspace.used=80457824\nsun.gc.metaspace.capacity=81330176'
+chk "힙·메타·클래스" "0|34.2 76.7 15028" "$(run perf_mib "$PC")"
+chk "클래스 줄이 없으면 실패" "1|" "$(run perf_mib "$(grep -v loadedClasses <<<"$PC")")"
+chk "메타 used 줄이 없으면 실패" "1|" "$(run perf_mib "$(grep -v metaspace.used <<<"$PC")")"
+chk "세대 used 줄이 없으면 실패" "1|" "$(run perf_mib "$(grep -v 'space\.[0-9]*\.used' <<<"$PC")")"
+chk "값이 숫자가 아니면 실패" "1|" "$(run perf_mib "${PC/80457824/abc}")"
+chk "attach 오류 출력은 실패" "1|" "$(run perf_mib 'com.sun.tools.attach.AttachNotSupportedException: Unable to open socket file')"
+# attach_ok <이름=상태 …>: 데우기(첨부 끔)는 409, 첨부 두 바퀴·사진은 201 이어야 한다
+OKS="warm=409 txt1=201 pdf1=201 jpg1=201 txt2=201 pdf2=201 jpg2=201 photo=201"
+chk "첨부·사진이 기대대로" "0" "$(run attach_ok "$OKS" | cut -d'|' -f1)"
+chk "데우기가 201 이면 실패(Tika 첫 사용이 데우기에 섞인다)" "1" "$(run attach_ok "${OKS/warm=409/warm=201}" | cut -d'|' -f1)"
+chk "첨부 422 는 실패" "1" "$(run attach_ok "${OKS/jpg1=201/jpg1=422}" | cut -d'|' -f1)"
+chk "사진이 빠지면 실패" "1" "$(run attach_ok "${OKS% photo=201}" | cut -d'|' -f1)"
+chk "빈 값은 실패" "1" "$(run attach_ok '' | cut -d'|' -f1)"
+chk "실패 사유에 받은 상태" "1" "$(attach_ok "${OKS/pdf1=201/pdf1=-}" 2>&1 >/dev/null | grep -c 'pdf1=-')"
+# 관리자 넣기는 photo_run·attach_run 이 함께 쓰고, 인증을 마친 계정이다(1-E3 뒤 미인증 로그인은 403)
+chk "관리자 넣기는 한 곳" "1" "$(grep -c "INSERT INTO users (email, password_hash" measure.sh)"
+chk "관리자는 인증 마침" "1" "$(grep -c "INSERT INTO users (email, password_hash, email_verified_at)" measure.sh)"
 
 echo "measure: 통과 $pass / 실패 $fail"
 [ "$fail" -eq 0 ]

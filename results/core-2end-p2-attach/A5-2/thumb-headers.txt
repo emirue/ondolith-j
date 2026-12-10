@@ -1,0 +1,21 @@
+Connecting to bench-app:8080 (172.29.0.3:8080)
+  HTTP/1.1 200 
+  Content-Disposition: inline
+  Cross-Origin-Resource-Policy: same-origin
+  Accept-Ranges: bytes
+  X-Content-Type-Options: nosniff
+  X-XSS-Protection: 0
+  Cache-Control: no-cache, no-store, max-age=0, must-revalidate
+  Pragma: no-cache
+  Expires: 0
+  X-Frame-Options: DENY
+  Content-Security-Policy: default-src 'none'; frame-ancestors 'none'
+  Referrer-Policy: strict-origin-when-cross-origin
+  Content-Type: image/jpeg
+  Content-Length: 15054
+  Date: Thu, 10 Dec 2026 05:02:26 GMT
+  Connection: close
+  
+saving to '/dev/null'
+null                 100% |********************************| 15054  0:00:00 ETA
+'/dev/null' saved
