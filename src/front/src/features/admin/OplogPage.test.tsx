@@ -137,6 +137,17 @@ describe("작업 로그", () => {
     expect(cells).toEqual(Object.values(labels));
   });
 
+  it("post_동작_일곱의_라벨", async () => {
+    const labels = {
+      "post.hide": "글 숨김", "post.show": "글 보이기", "post.pin": "글 고정", "post.unpin": "글 고정 풀기",
+      "post.delete": "글 삭제", "post.move": "글 이동", "post.denied": "글 조정 거절",
+    };
+    renderOplog(() => json(200, { items: Object.keys(labels).map((action) => row({ action, target_type: "post" })), page: 1, page_size: 100, total: 7 }));
+    const table = await screen.findByRole("table", { name: "작업 로그" });
+    const cells = within(table).getAllByRole("row").slice(1).map((tr) => within(tr).getAllByRole("cell")[2]!.textContent);
+    expect(cells).toEqual(Object.values(labels));
+  });
+
   it("테마 동작 셋의 이름표(1-D 스펙 7.1, 1-D1 미룬 M-5)", async () => {
     const labels = { "theme.activate": "테마 켜기", "theme.upload": "테마 올리기", "theme.delete": "테마 삭제" };
     renderOplog(() => json(200, { items: Object.keys(labels).map((action) => row({ action })), page: 1, page_size: 100, total: 3 }));

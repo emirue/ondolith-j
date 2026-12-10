@@ -4863,3 +4863,169 @@ Critical 없음. Important 1, Minor 8.
 - M-7 A-309 커서 행이 지워지면 빈 쪽이 된다(A-308 과 같은 꼴).
 - M-8 `Content-Length` 가 20 MiB 를 넘으면 필터의 413 이 404 보다 앞이다(글과 무관한 판정이라 존재 노출 없음).
 - 확인 못 함: 파일 이름 NFD 의 실제 브라우저 값, Range 요청(206) 시험 없음, Tika 첫 사용 시 mime 정의 로딩의 지연·힙(측정에 넣는다).
+
+## Phase 2-F 구현 결과 (2026-12-10)
+
+스펙 `docs/superpowers/specs/2026-12-07-phase2-boards-design.md`(7절 2-F), 계획 `docs/superpowers/plans/2026-12-10-phase2f-post-admin.md`(Task 1~6, 계획 커밋 `7428f6b`·`ae9c152`). 브랜치 `feat/phase2f-post-admin` 의 커밋: Task 1 `ae7b83c`(검색어 벗기기, 게시판 안 `q`·`capped`·10,000 상한), Task 2 `98dd570`(통합 검색 P-212, 경계 입력, 생성 열 구조 시험), Task 3 `8fed4e4`(A-307 목록·숨김·보이기·고정·고정 풀기·삭제, 재인증 분류), Task 4 `b719901`(A-307 이동, 게시판 삭제와 이동 경쟁 (나)), Task 5 `deaac44`(머리글 검색 칸, `/search`, 게시판 목록 검색 칸), Task 6(이 절, A-307 화면·메뉴·라벨, E2E `search.spec`, 스펙·부록 정정). 「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이며 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 시험 이름은 코드에서 grep 으로 확인했다. 메모리 측정은 하지 않았다(2-G 뒤 Phase 2 끝에 한 번 — BQ10, 검색 비용 R2-20 포함).
+
+- **마이그레이션이 없다** — `ls src/back/src/main/resources/db/migration | sort -V` 의 마지막이 `V18__attachments.sql` 이다(확인).
+- **새 의존성이 없다** — `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 가 빈 값이다(확인).
+
+### 묶음 A 의 Ruling(주 세션, 사실)
+
+1. **깨진 퍼센트 인코딩 400** — 계획은 Tomcat 이 처리기 앞에서 400 을 낸다고 가정했다. 실제로는 Tomcat 11 이 처리기의 `@RequestParam` 읽기에서 `InvalidParameterException` 을 던져 2-B 게시판 목록부터 500 이었다. `shared/ApiErrors` 에 그 예외를 400 「요청 형식이 올바르지 않습니다」(Problem Details)로 바꾸는 처리기 하나를 더했다(계획 파일 밖, 모든 `@RequestParam` 경로에 걸린다). 공통 오류 꼴이라 경로마다 OpenAPI 에 400 을 적지 않았다(주 세션 결정). 경계 시험에서 400 이 나온 입력은 `%ZZ`·`%E0%A4`·`%ED%A0%80` 셋이고 통합 검색·게시판 목록 모두 정확히 400 이다(`SearchApiTest` 「q_의_경계_입력은_500_이_아니다」).
+2. **`'`·`\`·`(` 단독은 422** — 계획 Task 2 의 「`'`·`\`·`(` 가 200」은 같은 계획 해석 5 「낱말이 없으면 422」와 어긋난다. 해석 5 쪽으로 정리했다 — 단독이면 422(500 아님), 낱말을 붙인 `'x`·`x\`·`(x` 는 200 이다(`SearchApiTest` 「P2F_3_연산자_따옴표_백슬래시_괄호는_…」).
+3. **게시판 삭제와 이동 경쟁 — (나) 구현** — `BoardsController` 삭제 트랜잭션의 첫 문장이 `SELECT p.id FROM posts p WHERE p.board_id = ? ORDER BY p.id FOR UPDATE` 이고, 그 뒤 첨부 경로를 모은다. A-307 과 같은 id 순이다. 시험: `PostsModApiTest` 「게시판_삭제와_겹친_이동은_옮긴_글의_첨부_파일을_지우지_않는다」(원시 연결이 A-307 처럼 잠그고 옮김 → A-305 비동기 → 잠금 대기 1 → COMMIT)·「이동과_대상_게시판_삭제가_겹쳐도_교착이_아니다」(원시 연결이 고친 삭제처럼 대상 게시판의 글을 쥠 → 이동 비동기 → `DELETE`·COMMIT → 이동 404, `40P01` 아님). 남는 창: 잠근 뒤 그 게시판으로 새로 들어온 글(작성·이동)의 첨부 파일은 CASCADE 로 행만 지워지고 파일이 남는다(R2-16 과 같은 방향의 고아 파일, `ponytail:`).
+4. **기존 시험 본문 빼기** — `BoardReadMatrixTest` 「옮긴_글의_옛_슬러그는_모든_칸_404이고_새_슬러그는_판정_함수와_같다」의 본문을 `assertMoved` 로 빼 A-307 이동 칸(「A307_로_옮긴_글의_옛_슬러그는_…」)과 함께 쓴다. 단언은 그대로다.
+5. **거절 기록은 범위 밖 사실을 전부 남긴다** — 어느 거절(글 404·대상 404·글 403·대상 403)이 이기든, 글 ⓑ·ⓒ 마다 `post.denied` `<동작> scope`, 대상 게시판이 있고 범위 밖이면 요청의 있는 글마다 `post.denied` `move target_scope` 다(대상 게시판 id 는 남기지 않는다 — 계획 해석 10).
+6. **묶음 A 변이 보정** — Task 1 변이 ③(q 문장의 `bd` 를 술어 없는 `boards` 로)은 연산자 우선순위로 `COUNT_Q` 가 아니라 쪽 문장(`Sort.searched`)에만 걸렸고, `PER_PAGE` 질의가 먼저 404 라 비밀 칸에서 Red 였다. 변이 ④ 「LIMIT 10001 빼기」는 `capped = n > CAP` 판정이라 결과가 같아 Green 이었다(비용만 바뀜) — 경계 변이 `LIMIT 10000` 으로 대신해 Red. 처음부터 Green 이던 「읽을_수_없는_게시판의_q_는_q_없을_때와_같은_404」는 「`q` 가 있으면 `PER_PAGE` 404 를 건너뛴다」 변이로 `SearchApiTest`(404 자리 200)·`BoardReadMatrixTest` 게시판 안 `q` 열 둘 다 Red 를 봤다.
+
+### 계획 「스펙 해석」 1~19 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| 1 | 표의 시험만 고쳤다(아래 「바뀐 기존 시험」). 표 밖은 둘이다 — 묶음 A Ruling 4 의 `assertMoved`(단언 그대로), 그리고 `Comments.test` 가 `usePosts("free", null, null)` 세 인자로 불러 타입 검사가 깨지는 것을 시험 대신 `usePosts` 의 `q` 에 기본값 `null` 을 두어 피했다(계획 자체 검토 「`usePosts` 는 `BoardListPage` 만 부른다」와 다름 — 시험 파일의 탐침). `AdminLayout.test` 「post_moderate_만_있으면_첨부_관리만_보인다」는 배열만 고쳐 이름이 내용(「글 관리」·「첨부 관리」)과 어긋난다 — 이름은 그대로 두었다 |
+| 2 | 그대로 — A-307 동작 `{POST_MODERATE, POST_READ_SECRET, POST_READ}`, 목록·검색·게시판 목록은 스펙 값. 스펙 7.2 결과 |
+| 3 | **Ruling 후보** NFC 정규화(`SearchTerms`, 저장 글은 정규화하지 않음 — `ponytail:`). 「추정」이던 어휘소 없는 낱말을 PostgreSQL 18 에서 직접 봤다(임시 시험, 커밋하지 않음): `²` 하나뿐이면 빈 tsquery 와 NOTICE 「text-search query contains only stop words or doesn't contain lexemes, ignored」(pgjdbc `SQLWarning`), 결과 0건. 다른 낱말과 함께면 그 항만 NOTICE 없이 버린다(`w & ²:*` → `'w'`). `²½Ⅻ①` 한 묶음은 `'ⅻ':*` 만 남는다. 어느 쪽도 500 이 아니다 |
+| 4 | 그대로 — `q` 가 없는 문장은 글자 그대로, `q` 문장 둘(쪽·`COUNT_Q … LIMIT 10001`), 질의 셋 |
+| 5 | **Ruling 후보** 쪽 크기 20·검색 요청 한도 없음(`ponytail:`). 낱말 없음 422 `errors.q`. 묶음 A Ruling 2(`'`·`\`·`(` 단독 422) |
+| 6 | 그대로 — 건수·쪽 문장이 같은 `bd`·`postVisible`·`MATCH`. 못 읽는 게시판의 `q` 는 `PER_PAGE` 질의가 먼저라 `q` 없을 때와 같은 404(처음부터 Green — 묶음 A Ruling 6) |
+| 7 | **주 세션 Ruling** — 실행 계획 시험을 두지 않는다. 구조 시험 「검색_술어는_생성_열_search_vector_를_쓴다」만(문장 여섯 — `COUNT`·`PAGE`·`COUNT_Q`·`Sort` 셋의 `searched`) |
+| 8 | 그대로 — 첫 줄 `anyBoard` 403(기록 없음), `mb` 이름 순 `boards`, 101행 커서 |
+| 9 | 그대로 — 봉투가 대상을 찾기 전(422), 판정 순서 글 404 → 대상 404 → 글 403 → 대상 403. **Ruling 후보** 조정 동작은 가리킨 칸만(`updated_at` 그대로), 이미 그 상태여도 204 + 기록, `move` 가 아닌 동작의 `target_board_id` 는 읽지 않는다. 봉투 오류는 한 맵에 모은다(`ids`·`action` 이 둘 다 틀리면 둘 다) |
+| 10 | **Ruling 후보** — `move target_scope` 행 모양(묶음 A Ruling 5), 그사이 지워진 대상 게시판 `23503` → 404, 비밀글은 옮겨도 비밀, 댓글·첨부는 받지 않는 게시판으로 옮겨도 남음, 같은 게시판 이동 204 + `post.move`(`from` = `to`). 커스텀 필드 값은 남고 대상 정의의 키만 보이며 타입이 달라도 보기 200 |
+| 11 | 그대로 — `LOCK`(id 순) → 경로 → `DELETE` → 커밋 → 글마다 `post.delete` → `AttachmentFiles.remove`. 진행 중 올리기의 파일도 지운다(「A307_삭제는_진행_중인_올리기의_첨부_파일도_지운다」) |
+| 12 | 주 세션이 (나)를 골랐다(묶음 A Ruling 3). 「새 고리가 없다」는 게시판 삭제·이동 짝에서만 시험으로 봤다 — 「이동과_대상_게시판_삭제가_겹쳐도_교착이_아니다」, 그리고 이동이 대상 게시판을 글보다 먼저 `FOR KEY SHARE` 로 잡는 변이에서 그 시험이 `deadlock detected` 500 으로 Red(차례를 시험이 고정한다). A-307 `delete` CASCADE 의 댓글 잠금 창(R2-27)은 시험이 없고 받아들였다(`ponytail:`). 「잦아지면 댓글을 id 순으로 먼저 잠근다 — 새 고리 없음」은 여전히 **추정**이다 |
+| 13 | 그대로 — `OperationLog.Action` 일곱, 요약은 「2-F 에서 정한 것」 표. 스펙 7.3 결과 |
+| 14 | 그대로 — 고정 데이터를 바꾸지 않았다. 네 열과 이동 대상 열, 「다른 슬러그」 move 칸(스펙 1.6 결과) |
+| 15 | 그대로 — 게시판 안 `q`·통합 검색은 익명·로그인, A-307 은 로그인만(스펙 1.2 결과) |
+| 16 | 그대로 — `POST /api/admin/posts/action` 은 `NOT_TARGETS`(요청 표 `pin`, 기준점 `rt-c`) |
+| 17 | **Ruling 후보** — 공개 검색 화면(부록 B P-203·P-212). 계획과 달리한 곳: `/search` 의 검색 칸은 머리글의 `SiteSearch` 를 다시 쓴다(form `aria-label` 「다시 검색」, 주소의 `q` 가 바뀌면 새로 그려 처음 값이 따라온다 — 머리글 「사이트 검색」과 이름이 겹치지 않게). 그 밖의 실패(500 등)는 고정 「검색하지 못했습니다」(`role="alert"`). 「전체 10,000건 이상」은 글자 고정이다(`capped` 면 서버 `total` 이 `CAP`). 게시판 안 검색은 빈 값이면 `q` 를 빼고, 입력 칸은 `Input`(`min-w-0`)이다 |
+| 18 | **Ruling 후보** — A-307 화면(부록 B A-307). 계획과 달리한 곳: 「옮기기」 단추는 「옮길 게시판」을 고른 뒤에만 보인다(고르기 칸은 고른 글이 있을 때 다른 단추와 함께 보인다). 옮길 게시판도 보낼 때 지금 응답의 `boards` 에 있는 것만이다 — 다시 읽은 `boards` 에서 빠지면 고르지 않은 것으로 돌아간다. 성공하면 고름과 옮길 게시판을 비우고 h2 로 초점을 옮긴 뒤 다시 읽는다. 동작 단추마다 `useSave` 하나(재인증 대화상자는 A-307 이 재인증 대상이 아니라 열리지 않는다) |
+| 19 | 그대로 — `e2e/search.spec.ts` 하나 |
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff main...HEAD --numstat` 에서 삭제 줄이 있는 시험 파일은 아래가 전부다(Task 6 커밋 뒤 확인). 모두 계획 해석 1 의 표이거나 위 묶음 A Ruling 4 다. `Expect`(`moveTarget` 하나)·`BoardListPage.test`·`OplogPage.test` 는 더하기만 했다.
+
+| 시험 | 바꿈 | 근거 |
+|---|---|---|
+| `OpenApiFileTest` | 경로 셋(`/api/search`·`/api/admin/posts`·`/api/admin/posts/action`, 정렬 자리), `PostList` 에 `capped`, 새 스키마 | 해석 1 |
+| `ReauthTargetsTest` | `NOT_TARGETS` 에 `POST /api/admin/posts/action`, 요청 표 `pin`, `Ids` 끝에 `post`(`rt-c` 기준점) | 해석 1·16 |
+| `BoardReadMatrixTest` | `PATHS` 셋, 클래스 목록 둘(`SearchController`·`PostsModController`), 새 열 시험, 「옮긴_글의_옛_슬러그는_…」 본문을 `assertMoved` 로 뺌(단언 그대로) | 해석 1·14, 묶음 A Ruling 4 |
+| `PostsApiTest:212` | `names(l)` 에 `capped`(`total` 뒤) | 해석 1 |
+| `PublicShell.test` | import 줄에 `userEvent`·`LocationProbe`(기존 단언 그대로, 시험 둘 더함) | 해석 1(새 prop 은 선택) |
+| `AdminLayout.test` :146·:152 | `["글 관리", "첨부 관리"]`, `["글 관리", "댓글 관리", "첨부 관리"]` | 해석 1 |
+| E2E `admin.spec:8`·`users.spec:108` | 관리자 메뉴 배열의 「게시판」 뒤에 「글 관리」 | 해석 1 |
+
+### 변이 결과
+
+| Task | 변이 | 결과 |
+|---|---|---|
+| 1 | 6 — 계획 넷(벗기기 없음, `COUNT_Q` 의 `postVisible` 빼기, `q` 문장 `bd` → `boards`, `LIMIT 10001` 빼기) + 경계 `LIMIT 10000` + 처음부터 Green 이던 시험의 「`q` 가 있으면 404 건너뛰기」 | 5 Red, 1 Red 없음(`LIMIT 10001` 빼기 — 결과가 같아 비용만 바뀜, 경계 변이로 대신함) |
+| 2 | 5 — HEAD 읽기 술어 빼기, `postVisible` 을 발행만으로, `COUNT` 만 `bd` 제한 빼기, `MATCH` → `to_tsvector` 재계산, 원문 `q` 바인드 | 모두 Red(넷째는 구조 시험만 Red — 결과는 같다) |
+| 3 | 13 — 계획 Task 3 Step 4 의 목록(첫 줄 `anyBoard` 빼기, ⓒ → 403, ⓑ → 404, `post.denied` 빼기, 글마다 따로 적용, `LOCK` ⓐ 를 `postVisibleOn` 으로, `ITEMS` 의 `secretOk` 빼기, `boards` 를 모든 게시판으로, 커서 행 조건 빼기, `ORDER BY p.id DESC`, 경로 모으기를 `LOCK` 앞으로, `remove` 빼기, `ids` 상한 빼기) | 모두 Red(`LOCK` ⓐ 를 `postVisibleOn` 으로는 계획의 「공개 칸 통과」가 아니라 C 가 못 읽는 비공개 글이 ⓒ 404 가 되는 갈래로 Red) |
+| 4 | 8 — 계획 여섯(대상 판정 빼기, 대상을 `canOn(POST_READ)` 로, 대상 ⓒ → 403, 순서 섞기, `23503` 처리 빼기, `target_scope` 기록 빼기) + (나) 게시판 삭제 잠금 빼기 + 이동이 대상 게시판을 먼저 `FOR KEY SHARE` | 모두 Red(잠금 빼기 시험은 고치기 전 2-E2 코드에서도 같은 이유로 Red, 순서 변이는 교착 시험이 `deadlock detected` 500) |
+| 5 | 3 — 요약 `dangerouslySetInnerHTML`(html-sinks 도 Red), 제목 링크의 `validSlug`·`validId` 빼기, 검색 쿼리 키 `["search", …]` | 모두 Red |
+| 6 | 3 — 보낼 때 `picked` 대신 `selected`, 제목 `dangerouslySetInnerHTML`(html-sinks 도 Red), E2E `PublicShell` 의 검색 칸 빼기(빌드가 `noUnusedLocals` 를 거치므로 `search={false && <SiteSearch />}` 꼴) | 모두 Red(E2E 는 머리글 searchbox 를 기다리다 시한 초과) |
+
+합계 38 변이 — 37 Red, 1 Red 없음(시험이 지킬 수 없는 비용 변이). 변이는 원복 뒤 `git status`·`diff`(또는 원본 사본과 `cmp`)로 보았다.
+
+처음부터 Green 이던 것과 대신한 변이(확인): `SearchApiTest` 「읽을_수_없는_게시판의_q_는_q_없을_때와_같은_404」(묶음 A Ruling 6), `e2e/search.spec.ts`(구현이 Task 5 에 있어 처음부터 Green — 검색 칸 빼기로 Red).
+
+### 시험 숫자(실행 직후 출력)
+
+| 묶음 | 명령 | 결과 |
+|---|---|---|
+| 셸 | `nice -n 19 mise run test` 의 셸 단계 | check-public 17·html-sinks 58·measure 226·pre-commit 4·summarize 17 — **322**, 실패 0 |
+| 백엔드 | 같은 명령의 `./mvnw -q -B test`(Task 6 에서 한 번) | **1117 실행**, 실패·오류·건너뜀 0(surefire 보고서 합계) — 2-E2 기준 1074 + 새 43(`SearchTermsTest` 3·`SearchApiTest` 11·`PostsModApiTest` 22·`BoardReadMatrixTest` +7). 묶음 B 는 백엔드를 바꾸지 않았다(`git diff --stat b719901 -- src/back` 빈 값). 묶음 A 끝 실행의 `InstallApiTest` 불안정 1건(「HTTP/1.1 header parser received no bytes」)은 이번에는 나오지 않았다 |
+| 프런트 | 같은 명령의 `npm test && npm run typecheck` | **835 통과**(63 파일), typecheck 오류 0 — 2-E2 812 + 새 23(`SearchPage.test` 8, `PostsModPage.test` 10, `PublicShell.test`·`BoardListPage.test` 둘씩, `OplogPage.test` 하나) |
+| E2E | `nice -n 19 mise run e2e`(jar 를 이 브랜치에서 다시 빌드) | **83 실행, 83 통과**(11.8분) — 2-E2 82 + 새 `search.spec`. 불안정으로 적어 둔 `gallery.spec`·`layout.spec:134` 도 이번에는 통과했다. 앞서 Task 6 Step 4 의 다섯 묶음(`search`·`admin`·`users`·`layout`·`themes`) 19/19 통과, `layout.spec`·`themes.spec` 의 머리글 배치 단언은 검색 칸이 더해져도 그대로 지났다. E2E 컨테이너 잔여 0, dangling 볼륨 8 → 8 |
+
+### 묶음 크기 표
+
+`cd src/front && nice -n 19 npm run build`, 「larger than 500 kB」 0줄. 2-E2 와 견준다.
+
+| 묶음 | 2-E2 | 2-F | 차이 |
+|---|---|---|---|
+| `index`(공개) | 316.49 kB | 319.64 kB | +3.15 kB(머리글 검색 칸·`/search` 화면·게시판 목록 검색 칸 — 풀이는 **추정**) |
+| `lib` | 37.62 kB | 37.62 kB | 0 |
+| `AdminGate` | 84.99 kB | 89.45 kB | +4.46 kB(A-307 화면·메뉴·라벨 일곱) |
+| `confirm` | 42.16 kB | 42.13 kB | −0.03 kB |
+| `RichEditor` | 418.73 kB | 418.70 kB | −0.03 kB |
+| `PostEditPage` | 10.76 kB | 10.73 kB | −0.03 kB |
+
+공개 `index` 의 증분은 기준(+15 kB) 안이라 sourcemap 으로 나누지 않았다. `grep -l 'api/admin/posts' dist/assets/index-*.js` 는 빈 값이다(확인 — A-307 경로는 `AdminGate` 에만).
+
+### P2F-9 대조표(원문 `80-roadmap.md` Phase 2 완료 기준 — 원문 W2-26)
+
+| 원문 기준 | 시험 | Step 7 전체 실행 |
+|---|---|---|
+| ① 게시판 + 필드 → 코드 수정 없이 폼·목록 | `e2e/fields.spec.ts` 「관리자가 A-306 에서 필수 고르기 필드를 더하면 코드 수정 없이 쓰기 폼·목록·보기에 나오고, 320px 에서 가로 스크롤이 없다」(P2C-1) | 통과(E2E 전체 83/83) |
+| ② 첨부 4중 검증 | `AttachmentsApiTest` 「P2E_10_네_겹_검증은_각각_422_이고_문구가_같다」(확장자 위조 + 다른 매직바이트 갈래 포함), `AttachmentTypesTest` 「대조표_판별_칸은_실제_Tika_가_이름_없이_낸_값이다」 | 통과(백엔드 전체 1117/1117) |
+| ③ 목록 1쪽 질의 수 상수 | `PostsApiTest` 「P2B_1_목록_한_쪽의_질의_수는_글_1개와_30개에서_같다_익명과_로그인_둘_다」·「P2C_8_목록_열_둘을_더해도_질의_수가_같고_board_fields_문장은_하나다_익명과_로그인_둘_다」·「P2D_8_댓글_수_열을_더해도_목록_질의_수가_같고_댓글_목록은_댓글_수와_무관하게_한_문장이다_익명과_로그인_둘_다」·「P2E_6_표지_열을_더해도_목록_질의_수가_같다_익명과_로그인_둘_다」·「P2E_19_첨부_유무_열을_더해도_목록_질의_수가_같다_익명과_로그인_둘_다」, 2-F `SearchApiTest` 「게시판_안_q_한_쪽의_질의_수는_결과_수와_무관하다_익명과_로그인_둘_다」 | 통과(백엔드 전체 1117/1117) |
+| ④ `sitemap.xml` | Phase 4(FR-510·511, 사용자 답 Q2) | — |
+
+### D86 대조 — 2-F 에 닿는 행(원문 86 점검표)
+
+| 행 | 원문 | 2-F |
+|---|---|---|
+| 2.1 | 처리기 권한 | ✓ 통합 검색 `@PublicApi @BoardScope(…)` + 「읽을 수 있는 게시판」 CTE, A-307 은 `ADMIN_ACCESS` + 첫 줄 `anyBoard` + 조정 술어(원래·대상 양쪽). 시험 표(1.6) 통합 검색·게시판 안 `q`·A-307 목록·동작·이동 대상 열 |
+| 4.1 | 바인딩 | ✓ tsquery 는 `to_tsquery('simple', ?)` 바인드 + 벗기기, id·`target_board_id` 는 UUID 바인드 |
+| 4.2 | 검색어 | ✓ 연산자 글자를 구분자로 벗기고 낱말 10개·50 코드 포인트, 건수 10,000 상한, 경계 입력 500 없음(깨진 인코딩 400 — 묶음 A Ruling 1) |
+| 4.11 | XSS | ✓ 검색 결과의 게시판 이름·제목·요약과 A-307 의 제목·이름은 글자로만(`dangerouslySetInnerHTML` 변이 Red, html-sinks 예외 표 그대로). 검색 결과 제목 링크는 `validSlug`·`validId` 를 지난 값만 `<Link to>` |
+| 7.3 | 목록 질의 상수 | ✓ 게시판 안 `q`·통합 검색은 결과 1개·30개에서 증분 같음(익명·로그인), A-307 목록은 쪽마다 같음 |
+| 7.10 | 정렬 허용 목록 | ✓ 게시판 안 `q` 는 2-B 허용 목록 그대로, 통합 검색은 최신순 하나(고르기 없음) |
+
+### 완료 기준 P2F-1~10 대조(스펙 7.5)
+
+시험 이름은 스펙 7.5 의 「결과(2-F)」 줄이 정본이다.
+
+| 기준 | 시험 |
+|---|---|
+| P2F-1 | `BoardReadMatrixTest` 「게시판_안_q_는_…」·「통합_검색은_…」·「A307_목록은_…」·「A307_동작의_거절_칸은_…」·「A307_이동_대상의_거절_칸은_…」 |
+| P2F-2 | `SearchApiTest` 「P2F_2_…」 |
+| P2F-3 | `SearchApiTest` 「P2F_3_게시판_안_q_는_…」·「P2F_3_연산자_…」·「q_의_경계_입력은_500_이_아니다」, `SearchTermsTest` 셋 |
+| P2F-4 | `SearchApiTest` 「P2F_4_…」 |
+| P2F-5 | `PostsModApiTest` 「P2F_5_…」 다섯, `BoardReadMatrixTest` 「A307_로_옮긴_글의_옛_슬러그는_…」 |
+| P2F-6 | `PostsModApiTest` 「P2F_6_…」 셋 |
+| P2F-7 | `PostsModApiTest` 「P2F_7_…」·「P2F_5_양쪽_범위가_…」 |
+| P2F-8 | `PostsModApiTest` 「P2F_8_…」, `SearchApiTest` 「P2F_8_…」·「게시판_안_q_한_쪽의_…」 |
+| P2F-9 | 위 「P2F-9 대조표」 |
+| P2F-10 | `e2e/search.spec.ts` 「방문자가 머리글 검색 칸에서 키보드로 찾고 결과에서 글로 가며, 320px 에서 가로 스크롤이 없다」(검색 칸 빼기 변이로 Red) |
+
+### 계획 Review Focus 여덟의 시험
+
+1. `BoardReadMatrixTest` 「통합_검색은_요청자_열_모두에서_판정_함수와_같고_보이지_않는_글은_응답_어디에도_없다」·「게시판_안_q_는_요청자_열_모두에서_판정_함수와_같다」, `SearchApiTest` 「읽을_수_없는_게시판의_q_는_q_없을_때와_같은_404」
+2. `SearchTermsTest` 셋, `SearchApiTest` 「q_의_경계_입력은_500_이_아니다」·「P2F_3_…」 둘
+3. `SearchApiTest` 「검색_술어는_생성_열_search_vector_를_쓴다」
+4. `PostsModApiTest` 「P2F_5_이동_대상이_…」, `BoardReadMatrixTest` 「A307_이동_대상의_거절_칸은_…」·「판정_함수가_손으로_쓴_이동_대상_표와_같다」
+5. `PostsModApiTest` 「이동_중_대상_게시판이_지워지면_404_이고_아무것도_바뀌지_않는다」·「옮긴_글의_커스텀_필드_값은_남고_대상_정의의_키만_보이며_타입이_달라도_보기는_200_이고_보내지_않은_수정은_204」·「비밀글을_비밀글을_받지_않는_게시판으로_옮겨도_비밀이고_댓글과_첨부가_따라간다」
+6. `PostsModApiTest` 「P2F_6_숨기면_공개_목록_건수_검색_게시판_안_q_단건_댓글_첨부에서_빠지고_A307_에는_남으며_보이면_돌아온다」·「P2F_6_고정하면_…」
+7. `PostsModApiTest` 「A307_은_대상_글을_id_순으로_잠근다」·「A307_삭제는_진행_중인_올리기의_첨부_파일도_지운다」, 그리고 (나)의 둘(묶음 A Ruling 3)
+8. `PostsModApiTest` 「봉투가_틀리면_422_이고_대상을_찾기_전이다」·「조정할_수_없는_글을_before_로_주면_빈_목록이다」, `PostsModPage.test` 「다시_읽은_목록에서_빠진_글은_동작에_실리지_않는다」·「옮기기는_옮길_게시판을_고른_뒤에만_보내고_target_board_id_는_응답의_boards_에서만」
+
+### 최종 검토에 넘길 것
+
+- 해석 12 — A-307 `delete` 의 CASCADE 댓글 잠금 창(R2-27 부류, 일괄 삭제가 넓힌다 — 시험 없음, 받아들임). 게시판 삭제·이동 경쟁은 (나)로 고쳤고 남는 창은 잠근 뒤 새로 들어온 글의 고아 파일이다(묶음 A Ruling 3).
+- 해석 5 — 검색 요청 한도가 없다(Phase 4 IP 단위 한도). 흔한 낱말의 비용(R2-20)은 Phase 끝 측정 전까지 모른다.
+- 해석 3 — 분해형으로 저장된 글은 조합형 검색어로 찾히지 않는다(저장 때 정규화하지 않음).
+- 묶음 A Ruling 1 — `ApiErrors` 의 `InvalidParameterException` 400 은 모든 `@RequestParam` 경로에 걸린다(계획 파일 밖 공통 변경). OpenAPI 에는 적지 않았다.
+- 320px 는 클래스 단언과 로컬(macOS) E2E 뿐이다(Linux 글꼴은 CI 몫). 머리글에 검색 칸이 더해졌다 — `layout.spec`·`themes.spec` 머리글 배치 단언은 로컬에서 그대로 통과했다.
+- `AdminLayout.test` 「post_moderate_만_있으면_첨부_관리만_보인다」의 이름이 내용과 어긋난다(해석 1 결과).
+
+### 2-G 에 넘기는 것
+
+- 시험 표 경로 열: 2-F 뒤 `PATHS` 14개(새 셋 `GET /api/search`·`GET /api/admin/posts`·`POST /api/admin/posts/action`), `WRITE_PATHS` 9쌍(`Map.of` 그대로).
+- 기준 숫자는 위 「시험 숫자」, 공개 `index` 기준값은 위 「묶음 크기 표」의 2-F 값이다.
+- 게시판 목록 질의의 `usePosts` 는 `q` 를 넷째 인자로 받는다(기본값 `null`).
+
+### 사용자 확인 목록
+
+- **해석 3** — 검색어를 NFC 로 정규화한다(저장 글은 정규화하지 않음).
+- **해석 5** — 통합 검색 쪽 크기 20(요청에서 받지 않음), 검색 요청 한도 없음(Phase 4).
+- **해석 7** — 실행 계획 시험이 없다(비용은 Phase 끝 측정).
+- **해석 9·10** — 조정 동작은 가리킨 칸만 바꾸고 이미 그 상태여도 기록, `move` 아닌 동작의 `target_board_id` 무시, 비밀글은 옮겨도 비밀, 같은 게시판 이동 204, 그사이 지워진 대상 404, `move target_scope` 행 모양(글마다, 대상 id 없음).
+- **해석 12** — 게시판 삭제와 이동 경쟁은 (나)(주 세션 선택), 남는 고아 파일 창.
+- **해석 17·18** — 화면 자리와 문구(위 표 — 「다시 검색」·「검색하지 못했습니다」·「옮기기」는 고른 뒤에만 등).
+- 「Phase 2 결정」의 「사용자 확인 전」 항목과 「Phase 2 스펙 해석」 — 그대로.

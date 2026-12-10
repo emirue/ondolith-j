@@ -143,13 +143,13 @@ describe("관리자 셸 메뉴", () => {
     renderLayout({ "post.moderate": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     expect(await within(nav).findByRole("link", { name: "첨부 관리" })).toHaveAttribute("href", "/admin/attachments");
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["첨부 관리"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["글 관리", "첨부 관리"]);
     cleanup();
     vi.unstubAllGlobals();
     renderLayout({ "comment.moderate": true, "post.moderate": true });
     const both = screen.getByRole("navigation", { name: "관리자 메뉴" });
     await within(both).findByRole("link", { name: "첨부 관리" });
-    expect(within(both).getAllByRole("link").map((a) => a.textContent)).toEqual(["댓글 관리", "첨부 관리"]);
+    expect(within(both).getAllByRole("link").map((a) => a.textContent)).toEqual(["글 관리", "댓글 관리", "첨부 관리"]);
   });
 
   it("권한이 모두 true 면 메뉴는 아홉", async () => {

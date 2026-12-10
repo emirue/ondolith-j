@@ -48,6 +48,13 @@ const ACTIONS: Record<string, string> = {
   "comment.denied": "댓글 조정 거절",
   "attachment.delete": "첨부 삭제",
   "attachment.denied": "첨부 조정 거절",
+  "post.hide": "글 숨김",
+  "post.show": "글 보이기",
+  "post.pin": "글 고정",
+  "post.unpin": "글 고정 풀기",
+  "post.delete": "글 삭제",
+  "post.move": "글 이동",
+  "post.denied": "글 조정 거절",
 };
 
 function actor(item: OplogItem) {
