@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # 시나리오 하나를 한 번 측정하고 판정한다.
-#   ./measure.sh <S1..S7|M7> [회차=1]   측정. 판정 실패 exit 1, 하네스 실패 exit 2
+#   ./measure.sh <S1..S7|M7|A5> [회차=1]  측정. 판정 실패 exit 1, 하네스 실패 exit 2
 #                                     M7 은 TARGET=core 사진 측정(1-C3 스펙 11절), M7_DIAG=1 이면 진단 회차
+#                                     A5 는 TARGET=core 첨부 Tika 첫 사용·썸네일(Phase 2 끝 측정, 자원은 S5)
 #   ./measure.sh env                 측정 머신의 os/arch·이미지 참조·java·DB 판 기록
 #   ./measure.sh clean               bench-* 컨테이너·네트워크·gradle 볼륨 삭제
 #   LOAD_PROFILE=public-s|m|l        코어의 부하 경로를 공개 API 로(스펙 1-C 끝 측정 1.2)
+#   LOAD_PROFILE=board|board-q|search-wide  코어의 부하 경로를 게시판 목록·글 보기·검색으로(Phase 2 끝 측정)
 # 위쪽 함수는 tests/measure.test.sh 가 source 해서 검증한다(Docker 불필요).
 
 AB_N=5000  # ab 요청 수. 판정 기준이기도 하다
@@ -82,7 +84,7 @@ scenario() {
 		S2) echo "384m 128MB 128m J2 512" ;;
 		S3) echo "256m 64MB 256m J1 512" ;;
 		S4) echo "256m 64MB 256m J2 512" ;;
-		S5) echo "512m 256MB 512m J1 1024" ;;
+		S5 | A5) echo "512m 256MB 512m J1 1024" ;;
 		S6) echo "384m 128MB 180m J1 512" ;;
 		S7 | M7) echo "384m 128MB 180m J2 512" ;;
 		*) return 1 ;;
@@ -152,6 +154,10 @@ target_paths() {
 			case ${LOAD_PROFILE:-} in
 				'') echo "/api/site /api/site /api/health" ;;
 				public-[sml]) echo "/api/site /api/menus /api/pages/measure-${LOAD_PROFILE#public-}" ;;
+				# Phase 2 끝 측정: 시드(scripts/measure-board-seed.sql)의 공개 게시판. q=게시(퍼센트 인코딩), 글 1000 은 비밀·공지 아님
+				board) echo "/api/site /api/boards/measure-board/posts /api/boards/measure-board/posts/00000000-0000-4000-8000-000000001000" ;;
+				board-q) echo "/api/site /api/boards/measure-board/posts?q=%EA%B2%8C%EC%8B%9C /api/search?q=a" ;;
+				search-wide) echo "/api/site /api/search?q=a%20b%20c%20d%20e%20f%20g%20h%20i%20j /api/search?q=2026-1" ;;
 				*) return 1 ;;
 			esac ;;
 		*) return 1 ;;
@@ -174,6 +180,20 @@ seed_floors() {
 	case $mt in '' | *[!0-9]*) return 1 ;; esac
 	case $want in '' | *[!0-9]*) return 1 ;; esac
 	echo "$mt $want"
+}
+
+# board_floors <시드 출력> <프로필>: 게시판 프로필의 부하 앞 점검 하한 "<목록 하한> <단건 하한>". 시드의 board 줄 여덟째 칸(쪽 하한)과
+# 아홉째 칸(보기 하한) — board 의 단건 칸(글 보기)만 보기 하한이고 다른 칸(목록·검색 쪽)은 쪽 하한이다. 줄이 없거나 숫자가 아니면 실패.
+board_floors() {
+	local pg view
+	read -r pg view <<<"$(printf '%s\n' "$1" | awk -F'|' '$1 == "board" { print $8, $9; exit }')"
+	case $pg in '' | *[!0-9]*) return 1 ;; esac
+	case $view in '' | *[!0-9]*) return 1 ;; esac
+	case $2 in
+		board) echo "$pg $view" ;;
+		board-q | search-wide) echo "$pg $pg" ;;
+		*) return 1 ;;
+	esac
 }
 
 # core_config <DB 호스트> <seal.key> <installed.at>: 코어를 운영 모드로 띄울 설정 파일.
@@ -269,6 +289,21 @@ photo_judge() {
 	if [ -z "$r" ]; then echo PASS; else echo "FAIL:${r#,}"; return 1; fi
 }
 
+# --- A5: 코어 jar 첨부 Tika 첫 사용·썸네일(Phase 2 끝 측정). 자원은 S5, 대상은 코어만
+# 기대 상태: 데우기(첨부를 끈 게시판 409 — Tika 를 만드는 AttachmentTypes 에 닿기 전에 끝난다), 첨부 txt·pdf·jpg 두 바퀴 201, 사진 201
+ATTACH_WANT="warm=409 txt1=201 pdf1=201 jpg1=201 txt2=201 pdf2=201 jpg2=201 photo=201"
+attach_ok() { [ "$1" = "$ATTACH_WANT" ] || { echo "첨부·사진 상태 [$1] ≠ [$ATTACH_WANT]" >&2; return 1; }; }
+
+# perf_mib <jcmd PerfCounter.print 출력>: "<힙 세대 used 합 MiB> <메타스페이스 used MiB> <적재 클래스 수>". 셋 중 하나라도 없거나 숫자가 아니면 실패.
+perf_mib() {
+	printf '%s\n' "$1" | awk -F= '
+		$2 !~ /^[0-9]+$/ { next }
+		$1 ~ /^sun\.gc\.generation\.[0-9]+\.space\.[0-9]+\.used$/ { h += $2; nh++ }
+		$1 == "sun.gc.metaspace.used" { m = $2 }
+		$1 == "java.cls.loadedClasses" { c = $2 }
+		END { if (!nh || m == "" || c == "") exit 1; printf "%.1f %.1f %d\n", h / 1048576, m / 1048576, c }'
+}
+
 # 공개 저장소에 남는 로그에서 Spring Security 가 찍는 생성 비밀번호를 지운다.
 redact() { sed -E 's/(Using generated security passwor[d]: ).*/\1[제거됨]/'; }
 
@@ -303,6 +338,8 @@ check_platform() {
 			|| hf "$i 가 $PLATFORM 이 아니다"
 	done
 }
+# 앱 swap 의 기동 때부터의 최고(커널 기록, MiB). swap 을 못 쓰는 S5·A5 는 0 이다
+swap_peak() { bytes_to_mib "$(docker exec "$APP" cat /sys/fs/cgroup/memory.swap.peak 2>&1)" || echo "읽지 못함"; }
 state() { docker inspect -f '{{.State.Running}} {{.State.OOMKilled}}' "$1" 2>/dev/null; }
 
 # wait_for <초> <명령...>: 1초 간격으로 성공할 때까지.
@@ -387,22 +424,20 @@ photo_one() {
 }
 
 # photo_run <회차> <기동s> <유휴 상태> <앱유휴> <DB유휴>: M7 의 7·8단계(스펙 11.1 의 2~5). summary.txt 를 쓰고 PASS 가 아니면 1.
-photo_run() {
-	local hash free x st sess n r w h args="" after oom health cg_raw cg peak verdict diag=아니오
-	# 관리자 한 명. 비밀번호는 누가 봐도 가짜인 상수, DB 는 일회용
+# admin_client <보낼 파일 폴더>: 관리자 한 명을 넣고 보내는 쪽 bench-client(폴더를 /photos 로)를 띄워 로그인한다. 부르는 쪽의 sess·x 를
+# 채운다(bash 의 local 은 동적 범위). 인증을 마친 계정이다 — 인증 필수 기본값(켬)에서 미인증 계정은 로그인부터 403 이다(1-E3).
+# 비밀번호는 누가 봐도 가짜인 상수, DB 는 일회용
+admin_client() {
+	local hash st
 	hash=$(docker run --rm --platform "$PLATFORM" "$HTTPD" htpasswd -nbBC 10 x measure-only-0000) || hf "BCrypt 해시"
 	hash=${hash#x:}
 	case $hash in '$2y$10$'*) ;; *) hf "BCrypt 해시 꼴이 다르다" ;; esac
 	docker exec "$DB" psql -h 127.0.0.1 -U m -d m -v ON_ERROR_STOP=1 -q \
-		-c "INSERT INTO users (email, password_hash) VALUES ('measure@ondolith.test', '$hash')" \
+		-c "INSERT INTO users (email, password_hash, email_verified_at) VALUES ('measure@ondolith.test', '$hash', now())" \
 		-c "INSERT INTO user_roles (user_id, role_id) SELECT u.id, r.id FROM users u, roles r WHERE u.email = 'measure@ondolith.test' AND r.key = 'admin'" \
 		|| hf "관리자 넣기"
-	docker run -d --platform "$PLATFORM" --name "$CLIENT" --network "$NET" -v "$CORE_DIR/photos":/photos:ro "$HTTPD" sleep 3600 >/dev/null \
+	docker run -d --platform "$PLATFORM" --name "$CLIENT" --network "$NET" -v "$1":/photos:ro "$HTTPD" sleep 3600 >/dev/null \
 		|| hf "보내는 쪽 컨테이너 시작"
-	# 남은 디스크가 min-free(1 GiB) 밑이면 사진이 모두 503 이다 — 7.2 가 아니라 환경 결함이라 여기서 멈춘다
-	free=$(docker exec "$APP" df -Pk /tmp 2>/dev/null | awk 'NR == 2 { print $4 }')
-	case $free in '' | *[!0-9]*) hf "앱 컨테이너 /tmp 여유를 읽지 못했다" ;; esac
-	[ "$free" -ge 1048576 ] || hf "앱 컨테이너 /tmp 여유 ${free}KiB 가 1 GiB 미만 — 사진이 503 이 된다"
 	# 로그인: 토큰 → 로그인(204 + SESSION) → 로그인하면 토큰이 바뀌므로 한 번 더
 	x=$(client_token "")
 	[ -n "$x" ] || hf "XSRF-TOKEN 을 받지 못했다"
@@ -410,6 +445,15 @@ photo_run() {
 	{ [ "$st" = 204 ] && [ -n "$sess" ]; } || hf "로그인 실패(상태 ${st:-없음})"
 	x=$(client_token "$sess")
 	[ -n "$x" ] || hf "로그인 뒤 XSRF-TOKEN 을 받지 못했다"
+}
+
+photo_run() {
+	local free x st sess n r w h args="" after oom health cg_raw cg peak verdict diag=아니오
+	admin_client "$CORE_DIR/photos"
+	# 남은 디스크가 min-free(1 GiB) 밑이면 사진이 모두 503 이다 — 7.2 가 아니라 환경 결함이라 여기서 멈춘다
+	free=$(docker exec "$APP" df -Pk /tmp 2>/dev/null | awk 'NR == 2 { print $4 }')
+	case $free in '' | *[!0-9]*) hf "앱 컨테이너 /tmp 여유를 읽지 못했다" ;; esac
+	[ "$free" -ge 1048576 ] || hf "앱 컨테이너 /tmp 여유 ${free}KiB 가 1 GiB 미만 — 사진이 503 이 된다"
 	log "앱 /tmp 여유 $((free / 1024)) MiB, 로그인 204"
 
 	: >"$OUT/samples-photos.txt"
@@ -456,17 +500,108 @@ photo_run() {
 	case $verdict in PASS) return 0 ;; *) return 1 ;; esac
 }
 
+# --- A5 실행부(Phase 2 끝 측정). 첨부 받을 글은 관리자가 쓴 글 …0a1(올리기는 글쓴이만), 게시판은 시드의 measure-board
+ATTACH_URL=http://bench-app:8080/api/boards/measure-board/posts/00000000-0000-4000-8000-0000000000a1/attachments
+
+# attach_one <파일> <선언 MIME> <SESSION> <XSRF>: 첨부 하나를 보내고 "<상태> <초>" 를 낸다. photo_one 과 같은 ab -v 4·/proc/uptime 이다
+attach_one() {
+	docker exec -e F="$1" -e T="$2" -e S="$3" -e X="$4" -e U="$ATTACH_URL" "$CLIENT" sh -c '
+		read a _ </proc/uptime
+		ab -n 1 -c 1 -s 120 -v 4 -p "/photos/$F" -T "$T" -H "X-File-Name: $F" -H "Cookie: SESSION=$S; XSRF-TOKEN=$X" \
+			-H "X-XSRF-TOKEN: $X" "$U" >/tmp/out 2>&1
+		read b _ </proc/uptime
+		st=$(sed -n "s/^HTTP\/1\.[01] \([0-9][0-9][0-9]\).*/\1/p" /tmp/out | head -n 1)
+		rm -f /tmp/out
+		echo "${st:--} $(awk -v a="$a" -v b="$b" "BEGIN { printf \"%.2f\", b - a }")"' 2>/dev/null || echo "- -"
+}
+
+# jvm_snap <이름>: Full GC(jcmd GC.run) 뒤 앱 cgroup memory.current·docker stats·힙(세대 used 합)·메타스페이스·적재 클래스를 run.log 에 한 줄로.
+# memory.peak 이 아니라 memory.current 다 — peak 은 기동 때 값까지 담아 앞뒤 차이를 가린다. jcmd 는 JDK 이미지에서 앱의 PID 이름공간으로 붙는다
+jvm_snap() {
+	local jc cur st h m c
+	jc="docker run --rm --platform $PLATFORM --pid=container:$APP $JDK_IMAGE jcmd 1"
+	$jc GC.run >/dev/null 2>&1 || log "jcmd GC.run 실패"
+	cur=$(bytes_to_mib "$(docker exec "$APP" cat /sys/fs/cgroup/memory.current 2>&1)") || cur="읽지못함"
+	st=$(parse_mib "$(docker stats --no-stream --format '{{.MemUsage}}' "$APP" 2>&1)") || st="읽지못함"
+	read -r h m c <<<"$(perf_mib "$($jc PerfCounter.print 2>&1)" || echo 읽지못함 읽지못함 읽지못함)"
+	log "스냅 $1: cgroup현재(MiB)=$cur stats(MiB)=$st 힙used(MiB)=$h 메타used(MiB)=$m 클래스=$c"
+}
+
+# attach_run <회차> <기동s> <유휴 상태> <앱유휴> <DB유휴>: A5 의 본 단계. 첨부 Tika 첫 사용(앞뒤 스냅·파일마다 지연) → 사진 한 장 → 갤러리 목록·썸네일 ab.
+# summary.txt 는 finish 그대로(목록 칸 = 갤러리 목록, 단건 칸 = 썸네일). PASS 가 아니면 1
+attach_run() {
+	local f x sess sts r e t n id after oom cg_raw cg ab_list ab_one app_peak db_peak verdict
+	local psql="docker exec $DB psql -h 127.0.0.1 -U m -d m -v ON_ERROR_STOP=1 -q"
+	# 보낼 첨부(가짜, 몇 KB): Tika 는 이름 없이 앞 바이트로 판별한다 — jpg 는 JFIF 머리만, pdf 는 빈 문서
+	f=$CORE_DIR/photos
+	for n in $(seq 1 200); do echo "측정용 첨부 텍스트 줄 $n"; done >"$f/a.txt"
+	printf '%%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%%%EOF\n' >"$f/a.pdf"
+	printf '\377\330\377\340\000\020JFIF\000\001\001\000\000\001\000\001\000\000\377\331' >"$f/a.jpg"
+	admin_client "$f"
+	$psql -c "INSERT INTO posts (id, board_id, author_id, title, body, body_html) SELECT '00000000-0000-4000-8000-0000000000a1', b.id, u.id, '측정 첨부 글', '첨부', '<p>첨부</p>' FROM boards b, users u WHERE b.slug = 'measure-board' AND u.email = 'measure@ondolith.test'" \
+		|| hf "첨부 글 넣기"
+	log "로그인 204, 첨부 파일 바이트: txt $(wc -c <"$f/a.txt" | tr -d ' ') pdf $(wc -c <"$f/a.pdf" | tr -d ' ') jpg $(wc -c <"$f/a.jpg" | tr -d ' ')"
+	# 데우기: 첨부를 끈 게시판(시드 기본)이라 409 — 컨트롤러·보안·질의 경로만 데우고 AttachmentTypes(Tika)에는 닿지 않는다
+	r=$(attach_one a.txt text/plain "$sess" "$x"); sts="warm=${r%% *}"; log "첨부 warm(첨부 끔) $r"
+	$psql -c "UPDATE boards SET allow_attachments = true WHERE slug = 'measure-board'" || hf "첨부 켜기"
+	# jcmd 의 첫 접속은 Attach Listener 스레드를 만든다 — 기준값 앞에 한 번 버린다
+	docker run --rm --platform "$PLATFORM" --pid=container:"$APP" "$JDK_IMAGE" jcmd 1 VM.version >/dev/null 2>&1 || hf "jcmd 로 앱에 붙지 못했다"
+	jvm_snap "첨부 앞"
+	for n in 1 2; do
+		for e in txt pdf jpg; do
+			case $e in txt) t=text/plain ;; pdf) t=application/pdf ;; jpg) t=image/jpeg ;; esac
+			r=$(attach_one "a.$e" "$t" "$sess" "$x"); sts="$sts $e$n=${r%% *}"; log "첨부 $e$n $r"
+			[ "$e$n" = txt1 ] && jvm_snap "첫 첨부 뒤"
+		done
+	done
+	jvm_snap "첨부 두 바퀴 뒤"
+
+	# 썸네일·갤러리: M7 입력 p5m 한 장을 관리자 올리기로(photo_one) → 그 사진을 모든 글의 표지로, 게시판을 갤러리로
+	: >"$OUT/samples-photos.txt"
+	r=$(photo_one p5m "$sess" "$x"); log "사진 $r"; read -r _ e _ <<<"$r"; sts="$sts photo=$e"
+	id=$($psql -At -c "SELECT id FROM media ORDER BY created_at DESC LIMIT 1")
+	$psql -c "UPDATE boards SET list_style = 'gallery' WHERE slug = 'measure-board'" \
+		-c "UPDATE posts SET cover_media_id = '$id' WHERE board_id = (SELECT id FROM boards WHERE slug = 'measure-board')" || hf "표지 넣기"
+	# 썸네일 응답 머리(Cache-Control 확인용). 익명 요청에 심기는 일회용 XSRF 쿠키 줄은 남기지 않는다
+	docker exec -e U="http://bench-app:8080/api/media/$id/thumb" "$CLIENT" sh -c 'wget -S -O /dev/null "$U" 2>&1' | grep -v 'Set-Cookie' >"$OUT/thumb-headers.txt"
+	run_ab list "http://$APP:8080/api/boards/measure-board/posts"
+	run_ab one "http://$APP:8080/api/media/$id/thumb"
+	ab_list=$(cat "$OUT/ab-list.txt"); ab_one=$(cat "$OUT/ab-one.txt")
+	app_peak=$(peak_of "$APP" "$OUT"/samples-list.txt "$OUT"/samples-one.txt)
+	db_peak=$(peak_of "$DB" "$OUT"/samples-list.txt "$OUT"/samples-one.txt)
+
+	after=$(state "$APP")
+	oom=$(docker logs "$APP" 2>&1 | grep -c OutOfMemoryError); oom=${oom:-0}
+	cg_raw=$(docker exec "$APP" cat /sys/fs/cgroup/memory.peak 2>&1)
+	cg=$(bytes_to_mib "$cg_raw") || cg="읽지 못함"
+	SWAP_PEAK=$(swap_peak)
+	log "부하 뒤 상태: $after | OOM ${oom}건 | cgroup 최고 [$cg] | 상태 $sts"
+	docker logs "$APP" 2>&1 | redact | tail -n 40 >"$OUT/app-log-tail.txt"
+
+	verdict=$(judge "$3" "$after" "$oom" "$ab_list" "$ab_one")
+	r=$(attach_ok "$sts" 2>&1) || case $verdict in PASS) verdict="FAIL: $r" ;; *) verdict="$verdict, $r" ;; esac
+	if [ "$4" = "재지 못함" ] || [ "$5" = "재지 못함" ]; then
+		case $verdict in PASS) verdict="FAIL: 유휴 메모리 재지 못함" ;; *) verdict="$verdict, 유휴 메모리 재지 못함" ;; esac
+	fi
+	finish A5 "$1" "$verdict" "$2" "$4" "$5" 1024 "$app_peak" "$cg" "$db_peak" \
+		"$(ab_rps "$ab_list" || echo -) / $(ab_rps "$ab_one" || echo -)" \
+		"목록 $(ab_brief "$ab_list") 단건 $(ab_brief "$ab_one")"
+}
+
 measure() {
 	local id=$1 run=${2:-1} cfg DB_MEM SB APP_MEM J TIER JOPTS jar paths BOOT_PATH LOAD_LIST LOAD_ONE
-	local SWAP_MIB SWAP_NOTE DB_MF APP_MF VM_SWAP_FREE meminfo swp_raw SWAP_PEAK PUBLIC_SEED floors
+	local SWAP_MIB SWAP_NOTE DB_MF APP_MF VM_SWAP_FREE meminfo SWAP_PEAK PUBLIC_SEED BOARD_SEED floors
 	if [ "$id" = M7 ]; then
 		m7_target_ok || hf "M7 은 TARGET=core 만"
 		# 진단 회차(계획 「다르게 정한 것」 6): gc 로그를 앱 stdout 으로
 		[ "${M7_DIAG:-}" = 1 ] && EXTRA_JOPTS="-Xlog:gc:stdout${EXTRA_JOPTS:+ $EXTRA_JOPTS}"
 	fi
-	paths=$(target_paths) || hf "TARGET·LOAD_PROFILE 조합이 틀리다 (TARGET=bench|core, LOAD_PROFILE 은 core 에서 public-s|public-m|public-l)"
+	if [ "$id" = A5 ]; then
+		{ [ "${TARGET:-bench}" = core ] && [ -z "${LOAD_PROFILE:-}" ]; } || hf "A5 는 TARGET=core·LOAD_PROFILE 없이"
+	fi
+	paths=$(target_paths) || hf "TARGET·LOAD_PROFILE 조합이 틀리다 (TARGET=bench|core, LOAD_PROFILE 은 core 에서 public-s|public-m|public-l|board|board-q|search-wide)"
 	read -r BOOT_PATH LOAD_LIST LOAD_ONE <<<"$paths"
-	cfg=$(scenario "$id") || hf "알 수 없는 시나리오: $id (S1~S7·M7)"
+	cfg=$(scenario "$id") || hf "알 수 없는 시나리오: $id (S1~S7·M7·A5)"
 	read -r DB_MEM SB APP_MEM J TIER <<<"$cfg"
 	JOPTS=$(jvm_opts "$J")
 	SWAP_MIB=$(tier_swap_mib "$TIER" 2>&1) || hf "$SWAP_MIB"
@@ -484,8 +619,8 @@ measure() {
 	VM_SWAP_FREE=$(swap_free_ok "$meminfo" "$SWAP_MIB" 2>&1) || hf "$VM_SWAP_FREE — 숨은 swap 에 기대지 않는다"
 	rm -rf "$OUT"; mkdir -p "$OUT"
 	[ "${TARGET:-bench}" != core ] || CORE_DIR=$(mktemp -d) || hf "임시 폴더"
-	# M7 입력 사진: DB·앱보다 먼저 만든다(CPU 가 겹치지 않게). 고정 씨앗이라 회차마다 같은 바이트, 커밋하지 않는다
-	if [ "$id" = M7 ]; then
+	# M7·A5 입력 사진: DB·앱보다 먼저 만든다(CPU 가 겹치지 않게). 고정 씨앗이라 회차마다 같은 바이트, 커밋하지 않는다
+	if [ "$id" = M7 ] || [ "$id" = A5 ]; then
 		mkdir "$CORE_DIR/photos" || hf "사진 폴더"
 		docker run --rm --platform "$PLATFORM" --cpus=2 --user "$(id -u):$(id -g)" \
 			-v "$ROOT/scripts":/s:ro -v "$CORE_DIR/photos":/out "$JDK_IMAGE" java /s/measure-photos.java /out >"$OUT/photos.txt" \
@@ -541,12 +676,19 @@ measure() {
 		docker exec "$DB" psql -h 127.0.0.1 -U m -d m -v ON_ERROR_STOP=1 -q \
 			-c "INSERT INTO settings (key, value) VALUES ('site.name', '측정 사이트'), ('site.type', 'cms')" \
 			|| hf "사이트 설정 넣기"
-		if [ -n "${LOAD_PROFILE:-}" ]; then
-			PUBLIC_SEED=$(docker exec -i "$DB" psql -h 127.0.0.1 -U m -d m -v ON_ERROR_STOP=1 -q -At <"$ROOT/scripts/measure-public-seed.sql") \
-				|| hf "공개 시드 적용"
-			log "공개 시드 $LOAD_PROFILE (slug|글자수|본문바이트, menus|전체|뿌리|제목바이트합): $(printf '%s' "$PUBLIC_SEED" | tr '\n' ' ')"
-			floors=$(seed_floors "$PUBLIC_SEED" "$LOAD_PROFILE") || hf "공개 시드 출력에서 점검 하한을 읽지 못했다: $(printf '%s' "$PUBLIC_SEED" | tr '\n' ' ')"
-		fi
+		case ${LOAD_PROFILE:-}:$id in
+			public-*)
+				PUBLIC_SEED=$(docker exec -i "$DB" psql -h 127.0.0.1 -U m -d m -v ON_ERROR_STOP=1 -q -At <"$ROOT/scripts/measure-public-seed.sql") \
+					|| hf "공개 시드 적용"
+				log "공개 시드 $LOAD_PROFILE (slug|글자수|본문바이트, menus|전체|뿌리|제목바이트합): $(printf '%s' "$PUBLIC_SEED" | tr '\n' ' ')"
+				floors=$(seed_floors "$PUBLIC_SEED" "$LOAD_PROFILE") || hf "공개 시드 출력에서 점검 하한을 읽지 못했다: $(printf '%s' "$PUBLIC_SEED" | tr '\n' ' ')" ;;
+			board:* | board-q:* | search-wide:* | :A5)
+				BOARD_SEED=$(docker exec -i "$DB" psql -h 127.0.0.1 -U m -d m -v ON_ERROR_STOP=1 -q -At <"$ROOT/scripts/measure-board-seed.sql") \
+					|| hf "게시판 시드 적용"
+				log "게시판 시드 (board|글|비밀|공지|댓글|본문최소|본문최대바이트|쪽하한|보기하한, search|q=게시|a|a~j|2026-1): $(printf '%s' "$BOARD_SEED" | tr '\n' ' ')"
+				[ "$id" = A5 ] || floors=$(board_floors "$BOARD_SEED" "$LOAD_PROFILE") \
+					|| hf "게시판 시드 출력에서 점검 하한을 읽지 못했다: $(printf '%s' "$BOARD_SEED" | tr '\n' ' ')" ;;
+		esac
 		docker run --rm --platform "$PLATFORM" --network "$NET" -e A="$LOAD_LIST" -e B="$LOAD_ONE" "$HTTPD" sh -c \
 			'for i in 1 2 3 4 5 6 7 8 9 10; do wget -q -O /dev/null "http://bench-app:8080$A"; wget -q -O /dev/null "http://bench-app:8080$B"; done' \
 			|| log "데우기 중 오류"
@@ -572,6 +714,7 @@ measure() {
 	db_idle=$(parse_mib "$db_raw") || db_idle="재지 못함"
 
 	if [ "$id" = M7 ]; then photo_run "$run" "$startup" "$idle_state" "$app_idle" "$db_idle"; return; fi
+	if [ "$id" = A5 ]; then attach_run "$run" "$startup" "$idle_state" "$app_idle" "$db_idle"; return; fi
 
 	# 7. 부하: 목록·단건 차례로
 	run_ab list "http://$APP:8080$LOAD_LIST"
@@ -587,11 +730,15 @@ measure() {
 	oom=$(docker logs "$APP" 2>&1 | grep -c OutOfMemoryError); oom=${oom:-0}
 	cg_raw=$(docker exec "$APP" cat /sys/fs/cgroup/memory.peak 2>&1)
 	cg=$(bytes_to_mib "$cg_raw") || cg="읽지 못함"
-	# 기동 때부터의 최고(커널 기록). swap 을 못 쓰는 S5 는 0 이다
-	swp_raw=$(docker exec "$APP" cat /sys/fs/cgroup/memory.swap.peak 2>&1)
-	SWAP_PEAK=$(bytes_to_mib "$swp_raw") || SWAP_PEAK="읽지 못함"
+	SWAP_PEAK=$(swap_peak)
 	log "부하 뒤 상태: $after_state | OOM ${oom}건 | cgroup 최고 [$cg]"
 	docker logs "$APP" 2>&1 | redact | tail -n 40 >"$OUT/app-log-tail.txt"
+	# 게시판 프로필: 앱이 보낸 문장 그대로의 실행 계획(판정에 쓰지 않는다 — 검색 비용 R2-20 의 근거)
+	case ${LOAD_PROFILE:-} in
+		board | board-q | search-wide)
+			docker exec -i "$DB" psql -h 127.0.0.1 -U m -d m -v ON_ERROR_STOP=1 -q <"$ROOT/scripts/measure-board-explain.sql" >"$OUT/explain.txt" 2>&1 \
+				|| log "EXPLAIN 실패(explain.txt)" ;;
+	esac
 
 	local verdict
 	verdict=$(judge "$idle_state" "$after_state" "$oom" "$ab_list" "$ab_one")
@@ -641,8 +788,8 @@ main() {
 				docker run --rm --platform "$PLATFORM" "$DB_IMAGE" postgres --version 2>&1
 			} | tee "$ROOT/results/env.txt" ;;
 		clean) cleanup; docker volume rm bench-gradle >/dev/null 2>&1; echo "정리 완료" ;;
-		S[0-9]* | M7) measure "$@" ;;
-		*) echo "사용: $0 <S1..S7|M7> [회차] | env | clean" >&2; exit 2 ;;
+		S[0-9]* | M7 | A5) measure "$@" ;;
+		*) echo "사용: $0 <S1..S7|M7|A5> [회차] | env | clean" >&2; exit 2 ;;
 	esac
 }
 
