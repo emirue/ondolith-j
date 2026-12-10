@@ -123,7 +123,7 @@ public final class Launcher {
 	}
 
 	/** 시험용: 마지막으로 띄운 컨텍스트. */
-	static ConfigurableApplicationContext current() {
+	public static ConfigurableApplicationContext current() {
 		return current;
 	}
 

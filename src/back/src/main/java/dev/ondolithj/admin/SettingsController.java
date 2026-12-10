@@ -5,6 +5,7 @@ import dev.ondolithj.auth.AdminPermission;
 import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.Reauth;
 import dev.ondolithj.shared.AuthSettings;
+import dev.ondolithj.shared.Business;
 import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.OperationLog;
@@ -32,8 +33,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * A-201 사이트 설정 저장(1-B1 스펙 5절, 1-E 스펙 7.6·7.8). 기록기를 부르므로 @Transactional 을 달지 않는다 — 쓰기만
  * TransactionTemplate 으로 감싸고 기록은 커밋 뒤에 한다(기록 실패가 저장을 되돌리지 않게).
- * ponytail: A-201 이 공개 칸(site.name)만 가져 조회 API 를 따로 두지 않는다(폼은 GET /api/site 를 읽는다) —
- * 비공개 칸(사업자·Turnstile)이 생기면 GET /api/admin/settings(settings.update, D19)를 더한다.
+ * ponytail: A-201 의 칸은 모두 공개라 조회 API 를 따로 두지 않는다(폼은 GET /api/site 를 읽는다). 사업자 정보도 공개라
+ * /api/site 가 낸다(3-A1 스펙 A1-9). 비공개 칸(Turnstile 등)이 생기면 그때 GET /api/admin/settings(settings.update, D19)를 더한다.
  */
 @RestController
 class SettingsController {
@@ -44,8 +45,8 @@ class SettingsController {
 
 	static final String BAD_METHOD = "고를 수 있는 값이 아닙니다";
 
-	// 값이 실제로 바뀌었을 때만 행을 돌려준다 — 문장 하나라 동시 저장에도 기록 수가 맞다
-	private static final String UPSERT = """
+	// 값이 실제로 바뀌었을 때만 행을 돌려준다 — 문장 하나라 동시 저장에도 기록 수가 맞다. 유형 전환(SiteTypeController)도 쓴다
+	static final String UPSERT = """
 			INSERT INTO settings (key, value) VALUES (?, ?)
 			ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
 			WHERE settings.value IS DISTINCT FROM EXCLUDED.value
@@ -56,8 +57,12 @@ class SettingsController {
 	private static final String CUT_UNVERIFIED = "UPDATE users SET sessions_valid_from = "
 			+ "GREATEST(now(), sessions_valid_from + interval '1 microsecond') WHERE email_verified_at IS NULL";
 
-	/** 고정 레코드 — 다른 칸(type·mail.* 등)은 읽지 않는다(D86 2.5). 새 칸 셋은 빠지거나 null 이면 그대로다(N-21). */
-	record SettingsRequest(String name, Boolean emailVerificationRequired, String signupMethod, Boolean signupClosed) {
+	/**
+	 * 고정 레코드 — 다른 칸(type·mail.* 등)은 읽지 않는다(D86 2.5). 새 칸 셋은 빠지거나 null 이면 그대로다(N-21).
+	 * business 도 빠지거나 칸이 null 이면 그 키를 건드리지 않는다(3-A1 스펙 3절).
+	 */
+	record SettingsRequest(String name, Boolean emailVerificationRequired, String signupMethod, Boolean signupClosed,
+			Business business) {
 	}
 
 	private final JdbcClient jdbc;
@@ -87,7 +92,7 @@ class SettingsController {
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음·CSRF 토큰 없음·이메일 인증을 끄는데 재인증 필요(type urn:ondolithj:problem:reauth-required)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "409", description = "이메일 인증을 켜는데 요청자 본인의 이메일 확인이 끝나지 않음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.name·errors.signup_method", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> save(@RequestBody SettingsRequest req, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
@@ -96,6 +101,12 @@ class SettingsController {
 		if (req.signupMethod() != null && !List.of("link", "password").contains(req.signupMethod())) {
 			errors.put("signup_method", BAD_METHOD);
 		}
+		Map<String, String> business = req.business() == null ? Map.of() : req.business().byKey();
+		business.forEach((k, v) -> {
+			if (v != null) {
+				SiteName.optionalError(v, 200).ifPresent(m -> errors.put("business." + k, m));
+			}
+		});
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
 		}
@@ -120,6 +131,13 @@ class SettingsController {
 		if (req.signupClosed() != null) {
 			values.put("auth.signup_closed", req.signupClosed().toString());
 		}
+		// 그다음 사업자 키(Business.KEYS 차례). 보내지 않은 칸(null)은 건너뛴다 — optional(null) 은 "" 라 넣으면 지워진다.
+		// 요약은 키 이름뿐이다 — 대표자명·전화는 개인정보다(값을 어떤 로그에도 남기지 않는다)
+		business.forEach((k, v) -> {
+			if (v != null) {
+				values.put("business." + k, SiteName.optional(v));
+			}
+		});
 		List<String> changed = tx.execute(s -> {
 			List<String> keys = new ArrayList<>();
 			values.forEach((k, v) -> jdbc.sql(UPSERT).params(k, v).query(String.class).optional().ifPresent(keys::add));

@@ -214,6 +214,41 @@
         },
         "type" : "object"
       },
+      "Business" : {
+        "properties" : {
+          "address" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "fax" : {
+            "type" : "string"
+          },
+          "hours" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "owner" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "privacy_on" : {
+            "type" : "string"
+          },
+          "reg_no" : {
+            "type" : "string"
+          },
+          "sales_no" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "CategoryInput" : {
         "properties" : {
           "name" : {
@@ -1716,6 +1751,9 @@
       },
       "SettingsRequest" : {
         "properties" : {
+          "business" : {
+            "$ref" : "#/components/schemas/Business"
+          },
           "email_verification_required" : {
             "type" : "boolean"
           },
@@ -1751,6 +1789,9 @@
       },
       "Site" : {
         "properties" : {
+          "business" : {
+            "$ref" : "#/components/schemas/Business"
+          },
           "email_verification_required" : {
             "type" : "boolean"
           },
@@ -1803,6 +1844,14 @@
             "$ref" : "#/components/schemas/Layout"
           },
           "radius" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SiteTypeInput" : {
+        "properties" : {
+          "type" : {
             "type" : "string"
           }
         },
@@ -5302,7 +5351,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.name·errors.signup_method"
+            "description" : "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)"
           },
           "429" : {
             "content" : {
@@ -5610,6 +5659,80 @@
           }
         },
         "tags" : [ "categories-controller" ]
+      }
+    },
+    "/api/admin/site-type" : {
+      "post" : {
+        "operationId" : "change",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SiteTypeInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "202" : {
+            "description" : "재기동 시작. 본문 없음 — 새 컨텍스트가 뜨면 GET /api/site 의 type 이 바뀐다"
+          },
+          "204" : {
+            "description" : "이미 그 유형(재기동 없음)"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "settings.update 권한 없음·CSRF 토큰 없음·재인증 필요(type urn:ondolithj:problem:reauth-required)·최고 관리자 아님"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "errors.type(cms 또는 shop)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "site-type-controller" ]
       }
     },
     "/api/admin/system" : {

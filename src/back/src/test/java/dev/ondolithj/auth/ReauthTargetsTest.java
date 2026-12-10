@@ -39,7 +39,8 @@ class ReauthTargetsTest {
 	static final Set<String> TARGETS = Set.of("POST /api/admin/users/{id}/deactivate", "POST /api/admin/users/{id}/activate",
 			"POST /api/admin/roles/{id}/permissions", "POST /api/admin/roles/{id}/permissions/revoke",
 			"POST /api/admin/users/{id}/roles", "POST /api/admin/users/{id}/roles/revoke", "POST /api/admin/themes",
-			"POST /api/admin/mail", "POST /api/admin/users/{id}/reset-password", "POST /api/admin/boards/{id}/delete");
+			"POST /api/admin/mail", "POST /api/admin/users/{id}/reset-password", "POST /api/admin/boards/{id}/delete",
+			"POST /api/admin/site-type");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -184,6 +185,8 @@ class ReauthTargetsTest {
 			// A-205 저장은 대상이다(1-E 스펙 3.7, R7)
 			case "POST /api/admin/mail" -> new Call("/api/admin/mail",
 					"{\"host\":\"127.0.0.1\",\"port\":2525,\"tls\":\"none\",\"username\":\"\",\"password\":\"\",\"from\":\"rt@ondolith.test\",\"from_name\":\"\"}");
+			// 유형 전환은 대상이다(3-A1 스펙 A1-8, R-4). fixture 는 shop 이라 다른 유형을 보낸다 — 재인증 줄이 빠지면 상태가 바뀐다
+			case "POST /api/admin/site-type" -> new Call("/api/admin/site-type", "{\"type\": \"cms\"}");
 			// 시험 발송은 대상 아님(1-E 스펙 5.3)
 			case "POST /api/admin/mail/test" -> new Call("/api/admin/mail/test", "{\"subject\": \"\", \"body\": \"\"}");
 			// 게시판 만들기는 대상 아님(Phase 2 스펙 1.9). 슬러그는 매번 새로

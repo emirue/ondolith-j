@@ -628,6 +628,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/site-type": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/system": {
         parameters: {
             query?: never;
@@ -1387,6 +1403,18 @@ export interface components {
             name?: string;
             slug?: string;
         };
+        Business: {
+            address?: string;
+            email?: string;
+            fax?: string;
+            hours?: string;
+            name?: string;
+            owner?: string;
+            phone?: string;
+            privacy_on?: string;
+            reg_no?: string;
+            sales_no?: string;
+        };
         CategoryInput: {
             name?: string;
             /** Format: uuid */
@@ -1939,6 +1967,7 @@ export interface components {
             total?: number;
         };
         SettingsRequest: {
+            business?: components["schemas"]["Business"];
             email_verification_required?: boolean;
             name?: string;
             signup_closed?: boolean;
@@ -1953,6 +1982,7 @@ export interface components {
             password?: string;
         };
         Site: {
+            business?: components["schemas"]["Business"];
             email_verification_required?: boolean;
             mail_available?: boolean;
             name?: string;
@@ -1970,6 +2000,9 @@ export interface components {
             key?: string;
             layout?: components["schemas"]["Layout"];
             radius?: string;
+        };
+        SiteTypeInput: {
+            type?: string;
         };
         SystemInfo: {
             database?: components["schemas"]["Database"];
@@ -4913,7 +4946,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.name·errors.signup_method */
+            /** @description 입력 오류. errors.name·errors.signup_method·errors["business.<키>"](200자 초과·제어 문자) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5183,6 +5216,80 @@ export interface operations {
             };
             /** @description 하위 카테고리(3-A2 부터 상품 연결도)가 있음 */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteTypeInput"];
+            };
+        };
+        responses: {
+            /** @description 재기동 시작. 본문 없음 — 새 컨텍스트가 뜨면 GET /api/site 의 type 이 바뀐다 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 이미 그 유형(재기동 없음) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description settings.update 권한 없음·CSRF 토큰 없음·재인증 필요(type urn:ondolithj:problem:reauth-required)·최고 관리자 아님 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description errors.type(cms 또는 shop) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
