@@ -28,7 +28,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 회원 프로필 항목(Phase 2 스펙 8절, FR-215): A-406 정의 API, 공개 정의, 내 정보 항목(/api/me/fields). user_fields 는 전역 표라 시험마다 지우고 회원 값도 되돌린다
+ * 회원 프로필 항목(Phase 2 스펙 8절, FR-215): A-406 정의 API, 공개 정의, A-402 상세의 값, 내 정보 항목(/api/me/fields). user_fields 는 전역 표라 시험마다 지우고 회원 값도 되돌린다
  * (계획 Global Constraints). 작업 로그는 지울 수 없어 요청자를 시험마다 새로 만든다.
  */
 class UserFieldsApiTest {
@@ -358,6 +358,53 @@ class UserFieldsApiTest {
 		HttpResponse<String> signedIn = member.http().get("/api/user-fields");
 		assertThat(signedIn.statusCode()).isEqualTo(200);
 		assertThat(signedIn.body()).isEqualTo(r.body());
+	}
+
+	// --- A-402 상세의 값(읽기 전용) ---
+
+	static JsonNode detail(TestHttp admin, UUID user) throws Exception {
+		HttpResponse<String> r = admin.get("/api/admin/users/" + user);
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+		return json.readTree(r.body());
+	}
+
+	/** 지운 정의(c)·정의 없는 키(x)의 값은 없고, 값 없는 정의(d)는 칸이 없다. JSON 형(수·배열)이 그대로다. */
+	@Test
+	void P2G_9_A402_상세는_지금_정의된_항목의_값만_정의_순으로_싣고_지운_정의의_값은_없다() throws Exception {
+		field(f, "a", "number", false, 2);
+		field(f, "b", "multiselect", false, 1, "x", "y");
+		field(f, "c", "text", false, 3);
+		field(f, "d", "checkbox", false, 4);
+		f.sql("DELETE FROM user_fields WHERE key = 'c'");
+		Login m = login();
+		values(f, m.id(), "{\"a\":3,\"b\":[\"x\"],\"c\":\"gone\",\"x\":\"stray\"}");
+		JsonNode got = detail(login("admin").http(), m.id()).get("custom_fields");
+		assertThat(got).isEqualTo(json.readTree("[{\"key\":\"b\",\"label\":\"항목 b\",\"type\":\"multiselect\",\"value\":[\"x\"]},"
+				+ "{\"key\":\"a\",\"label\":\"항목 a\",\"type\":\"number\",\"value\":3}]"));
+	}
+
+	@Test
+	void 값이_없는_회원의_상세는_custom_fields_가_빈_배열() throws Exception {
+		field(f, "a", "text", false, 1);
+		Login m = login();
+		assertThat(detail(login("admin").http(), m.id()).get("custom_fields").toString()).isEqualTo("[]");
+	}
+
+	@Test
+	void P2G_9_A402_상세는_user_update_가_없으면_403_이고_A401_목록에는_값이_없다() throws Exception {
+		field(f, "region", "text", false, 1);
+		Login m = login();
+		values(f, m.id(), "{\"region\":\"p2g-mark\"}");
+		String email = strings("SELECT email FROM users WHERE id = ?", m.id()).getFirst();
+		TestHttp admin = login("admin").http();
+		assertThat(detail(admin, m.id()).get("custom_fields").toString()).contains("p2g-mark");
+		assertThat(login("operator").http().get("/api/admin/users/" + m.id()).statusCode()).isEqualTo(403);
+		HttpResponse<String> list = admin.get("/api/admin/users?q=" + email);
+		assertThat(list.statusCode()).as(list.body()).isEqualTo(200);
+		assertThat(list.body()).doesNotContain("p2g-mark");
+		JsonNode items = json.readTree(list.body()).get("items");
+		assertThat(items).hasSize(1);
+		assertThat(names(items.get(0))).containsExactlyInAnyOrder("id", "email", "display_name", "is_active", "roles", "created_at");
 	}
 
 	// --- 내 정보 항목(P-108) ---

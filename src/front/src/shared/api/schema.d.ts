@@ -1937,6 +1937,7 @@ export interface components {
             can_reset_password?: boolean;
             /** Format: date-time */
             created_at?: string;
+            custom_fields?: components["schemas"]["UserFieldValue"][];
             display_name?: string;
             email?: string;
             /** Format: date-time */
@@ -1972,6 +1973,12 @@ export interface components {
         };
         UserFieldList: {
             items?: components["schemas"]["UserFieldItem"][];
+        };
+        UserFieldValue: {
+            key?: string;
+            label?: string;
+            type?: string;
+            value?: unknown;
         };
         UserItem: {
             /** Format: date-time */
@@ -5657,7 +5664,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 사용자와 가진 역할, 줄 수 있는 역할, 인증 시각(email_verified_at, 없으면 null), 비밀번호를 정했는지(password_set), 요청자가 강제 재설정할 수 있는지(can_reset_password) */
+            /** @description 사용자와 가진 역할, 줄 수 있는 역할, 인증 시각(email_verified_at, 없으면 null), 비밀번호를 정했는지(password_set), 요청자가 강제 재설정할 수 있는지(can_reset_password), 회원 항목 값(custom_fields — 지금 정의된 항목 중 값이 있는 것, 정의 순, 읽기 전용) */
             200: {
                 headers: {
                     [name: string]: unknown;

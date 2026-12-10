@@ -1866,6 +1866,12 @@
             "format" : "date-time",
             "type" : "string"
           },
+          "custom_fields" : {
+            "items" : {
+              "$ref" : "#/components/schemas/UserFieldValue"
+            },
+            "type" : "array"
+          },
           "display_name" : {
             "type" : "string"
           },
@@ -1969,6 +1975,21 @@
             },
             "type" : "array"
           }
+        },
+        "type" : "object"
+      },
+      "UserFieldValue" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
+          },
+          "value" : { }
         },
         "type" : "object"
       },
@@ -6124,7 +6145,7 @@
                 }
               }
             },
-            "description" : "사용자와 가진 역할, 줄 수 있는 역할, 인증 시각(email_verified_at, 없으면 null), 비밀번호를 정했는지(password_set), 요청자가 강제 재설정할 수 있는지(can_reset_password)"
+            "description" : "사용자와 가진 역할, 줄 수 있는 역할, 인증 시각(email_verified_at, 없으면 null), 비밀번호를 정했는지(password_set), 요청자가 강제 재설정할 수 있는지(can_reset_password), 회원 항목 값(custom_fields — 지금 정의된 항목 중 값이 있는 것, 정의 순, 읽기 전용)"
           },
           "401" : {
             "content" : {

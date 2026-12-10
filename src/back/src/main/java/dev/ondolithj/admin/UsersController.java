@@ -38,6 +38,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * A-401 사용자 목록, A-402 생성·상세·비활성·활성(1-B2 스펙 4절). 기록기를 부르므로 @Transactional 을 달지 않는다.
@@ -113,14 +114,21 @@ class UsersController {
 	record RoleRef(UUID id, String key, String name, boolean isSuperuser) {
 	}
 
-	/** {@code emailVerifiedAt} 은 NULL 이면 「확인하지 않았다」만 뜻한다 — 값이 있어도 「확인됨」이 아니다(1-E 스펙 7.0). */
+	/** 회원 항목 값(Phase 2 스펙 8.4, 읽기 전용). value 는 저장된 JSON 그대로다(글자·수·참거짓·배열). */
+	record UserFieldValue(String key, String label, String type, Object value) {
+	}
+
+	/**
+	 * {@code emailVerifiedAt} 은 NULL 이면 「확인하지 않았다」만 뜻한다 — 값이 있어도 「확인됨」이 아니다(1-E 스펙 7.0). customFields 는 지금
+	 * 정의된 회원 항목 중 값이 있는 것만, 정의 순이다(2-G 해석 11).
+	 */
 	record UserDetail(UUID id, String email, String displayName, boolean isActive, Instant createdAt, List<RoleRef> roles,
 			List<RoleRef> assignableRoles, @Schema(nullable = true) Instant emailVerifiedAt, boolean passwordSet,
-			boolean canResetPassword) {
+			boolean canResetPassword, List<UserFieldValue> customFields) {
 	}
 
 	record UserRow(UUID id, String email, String displayName, boolean isActive, Instant createdAt, Instant emailVerifiedAt,
-			boolean passwordSet, boolean holder) {
+			boolean passwordSet, boolean holder, String customFields) {
 	}
 
 	private final JdbcClient jdbc;
@@ -141,8 +149,10 @@ class UsersController {
 
 	private final PasswordReset reset;
 
+	private final JsonMapper json;
+
 	UsersController(JdbcClient jdbc, OperationLog operationLog, Reauth reauth, LastAdmin lastAdmin, ActorQuery actorQuery,
-			EmailCheck emailCheck, MailSettings mailSettings, MailQueue queue, PasswordReset reset) {
+			EmailCheck emailCheck, MailSettings mailSettings, MailQueue queue, PasswordReset reset, JsonMapper json) {
 		this.jdbc = jdbc;
 		this.operationLog = operationLog;
 		this.reauth = reauth;
@@ -152,6 +162,7 @@ class UsersController {
 		this.mailSettings = mailSettings;
 		this.queue = queue;
 		this.reset = reset;
+		this.json = json;
 	}
 
 	@AdminPermission(Permission.USER_VIEW)
@@ -224,16 +235,20 @@ class UsersController {
 
 	@AdminPermission(Permission.USER_UPDATE)
 	@GetMapping("/api/admin/users/{id}")
-	@ApiResponse(responseCode = "200", description = "사용자와 가진 역할, 줄 수 있는 역할, 인증 시각(email_verified_at, 없으면 null), 비밀번호를 정했는지(password_set), 요청자가 강제 재설정할 수 있는지(can_reset_password)")
+	@ApiResponse(responseCode = "200", description = "사용자와 가진 역할, 줄 수 있는 역할, 인증 시각(email_verified_at, 없으면 null), 비밀번호를 정했는지(password_set), 요청자가 강제 재설정할 수 있는지(can_reset_password), 회원 항목 값(custom_fields — 지금 정의된 항목 중 값이 있는 것, 정의 순, 읽기 전용)")
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "user.update 권한 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "없는 사용자·UUID 가 아닌 경로", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	UserDetail detail(@PathVariable UUID id, @AuthenticationPrincipal Actor actor) {
-		// 비밀번호 설정 여부와 superuser 보유는 같은 행 질의의 칸이다 — 상세 질의 수가 그대로다(1-E2 계획 해석 16)
+		// 비밀번호 설정 여부·superuser 보유·회원 항목 값은 같은 행 질의의 칸이다 — 상세 질의 수가 그대로다(1-E2 계획 해석 16, 2-G 해석 11).
+		// 값은 지금 정의된 항목만 잇는다 — 지운 정의의 옛 값은 싣지 않는다(S-26)
 		UserRow u = jdbc.sql("SELECT u.id, u.email, u.display_name, u.is_active, u.created_at, u.email_verified_at, "
 				+ "u.password_hash <> '' AS password_set, "
-				+ ActorQuery.HOLDS_SUPERUSER + " AS holder FROM users u WHERE u.id = ?").param(id)
+				+ ActorQuery.HOLDS_SUPERUSER + " AS holder, "
+				+ "COALESCE((SELECT jsonb_agg(jsonb_build_object('key', f.key, 'label', f.label, 'type', f.field_type, "
+				+ "'value', u.custom_fields -> f.key) ORDER BY f.sort_order, f.key) FROM user_fields f "
+				+ "WHERE u.custom_fields -> f.key IS NOT NULL), '[]')::text AS custom_fields FROM users u WHERE u.id = ?").param(id)
 			.query(UserRow.class).optional().orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
 		List<RoleRef> roles = jdbc.sql("SELECT " + ROLE_COLUMNS
 				+ " FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ? ORDER BY r.key")
@@ -245,7 +260,7 @@ class UsersController {
 		boolean canReset = actor.permissions().contains(Permission.USER_RESET_PASSWORD)
 				&& refusal(actor, id, u.holder()).isEmpty();
 		return new UserDetail(u.id(), u.email(), u.displayName(), u.isActive(), u.createdAt(), roles, assignable,
-				u.emailVerifiedAt(), u.passwordSet(), canReset);
+				u.emailVerifiedAt(), u.passwordSet(), canReset, List.of(json.readValue(u.customFields(), UserFieldValue[].class)));
 	}
 
 	@AdminPermission(Permission.USER_UPDATE)

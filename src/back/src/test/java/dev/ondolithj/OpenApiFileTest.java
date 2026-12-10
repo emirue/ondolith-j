@@ -143,7 +143,12 @@ class OpenApiFileTest {
 			.isEqualTo("#/components/schemas/ProblemDetail");
 		assertThat(fieldNames(written.at("/components/schemas/UserDetail/properties"))).containsExactlyInAnyOrder("id",
 				"email", "display_name", "is_active", "created_at", "roles", "assignable_roles", "email_verified_at",
-				"password_set", "can_reset_password");
+				"password_set", "can_reset_password", "custom_fields");
+		// A-402 상세의 회원 항목 값(Phase 2 스펙 8.3, 읽기 전용)
+		assertThat(written.at("/components/schemas/UserDetail/properties/custom_fields/items/$ref").asString())
+			.isEqualTo("#/components/schemas/UserFieldValue");
+		assertThat(fieldNames(written.at("/components/schemas/UserFieldValue/properties"))).containsExactlyInAnyOrder("key",
+				"label", "type", "value");
 		assertThat(fieldNames(written.at("/components/schemas/RoleRef/properties"))).containsExactlyInAnyOrder("id",
 				"key", "name", "is_superuser");
 		// A-401 목록·A-402 생성(1-B2 스펙 7절). 생성 본문은 고정 레코드 — 역할·활성 상태·기준 시각 칸이 없다
