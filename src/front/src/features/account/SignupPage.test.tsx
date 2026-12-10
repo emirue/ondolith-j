@@ -34,11 +34,13 @@ function Grab() {
 }
 
 type Reply = () => Response | Promise<Response>;
-function renderSignup(site: Site | "fail", signup: Reply = NO_CONTENT) {
+/** fields 가 없으면 /api/user-fields 도 404 — 정의 읽기 실패면 항목 없이 그린다(2-G 해석 14) */
+function renderSignup(site: Site | "fail", signup: Reply = NO_CONTENT, fields?: unknown[]) {
   const f = mockApi((req) => {
     const path = new URL(req.url).pathname;
     if (path === "/api/site") return site === "fail" ? json(500, { status: 500 }) : json(200, site);
     if (path === "/api/account/signup") return signup();
+    if (path === "/api/user-fields" && fields) return json(200, { items: fields });
     return json(404, {});
   });
   renderWithQuery(
@@ -246,5 +248,59 @@ describe("/signup 오류", () => {
     await waitFor(() => expect(alert).toHaveFocus());
     expect(screen.getByLabelText("이메일")).toHaveValue(ADDRESS);
     expect(screen.queryByRole("heading", { name: "메일을 확인하세요" })).toBeNull();
+  });
+});
+
+describe("/signup 회원 항목(2-G)", () => {
+  const REGION = { key: "region", label: "지역", type: "select", required: true, options: ["서울", "부산"] };
+  const region = () => screen.findByRole("combobox", { name: "지역 (필수)" });
+
+  it("정의가_있으면_필수_고르기_칸을_그리고_고른_값을_custom_fields_로_보낸다", async () => {
+    const f = renderSignup(LINK, NO_CONTENT, [REGION]);
+    const select = await region();
+    expect(select).toHaveAttribute("id", "cf-0");
+    await fill({ withPassword: false });
+    const u = userEvent.setup();
+    await u.selectOptions(select, "서울");
+    await u.click(submit());
+    await screen.findByRole("heading", { level: 1, name: "메일을 확인하세요" });
+    expect(await posts(f)[0]![0].json()).toEqual({ email: ADDRESS, display_name: NAME, custom_fields: { region: "서울" } });
+  });
+
+  it("항목_필수를_비우면_요청_0_이고_입력해_주세요", async () => {
+    const f = renderSignup(PASSWORD_SITE, NO_CONTENT, [REGION]);
+    const select = await region();
+    await fill();
+    await userEvent.setup().click(submit());
+    await waitFor(() => expect(select).toHaveAccessibleDescription("입력해 주세요"));
+    await settle();
+    expect(posts(f)).toHaveLength(0);
+  });
+
+  it("서버_422_custom_fields_점_키는_그_칸_옆이고_초점이_간다_짝_없는_키는_회원_항목이_바뀌었습니다", async () => {
+    let errors: Record<string, string> = { "custom_fields.region": "올바른 값이 아닙니다" };
+    renderSignup(LINK, () => problem(422, { status: 422, detail: "입력이 올바르지 않습니다", errors }), [REGION]);
+    const select = await region();
+    await fill({ withPassword: false });
+    const u = userEvent.setup();
+    await u.selectOptions(select, "서울");
+    await u.click(submit());
+    await waitFor(() => expect(select).toHaveAccessibleDescription("올바른 값이 아닙니다"));
+    await waitFor(() => expect(select).toHaveFocus());
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    errors = { "custom_fields.gone": "알 수 없는 항목입니다" };
+    await u.click(submit());
+    const head = await screen.findByText("회원 항목이 바뀌었습니다. 새로 고침하세요");
+    expect(head).toHaveAttribute("id", "cf-error");
+    await waitFor(() => expect(head).toHaveFocus());
+  });
+
+  it("정의가_0개면_custom_fields_를_보내지_않는다", async () => {
+    const f = renderSignup(LINK, NO_CONTENT, []);
+    await fill({ withPassword: false });
+    await userEvent.setup().click(submit());
+    await screen.findByRole("heading", { level: 1, name: "메일을 확인하세요" });
+    expect(Object.keys(await posts(f)[0]![0].json())).toEqual(["email", "display_name"]);
   });
 });

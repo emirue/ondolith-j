@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useForm, type UseFormReturn } from "react-hook-form";
@@ -11,9 +12,9 @@ type Values = { cf: Record<string, FieldValue> };
 const def = (key: string, type: string, over: Partial<FieldDef> = {}): FieldDef => ({ key, label: key, type, required: false, show_in_list: false, options: [], ...over });
 
 let form: UseFormReturn<Values>;
-function Harness({ defs, errors = {} }: { defs: FieldDef[]; errors?: Record<string, string> }) {
+function Harness({ defs, errors = {}, changed }: { defs: FieldDef[]; errors?: Record<string, string>; changed?: string }) {
   form = useForm<Values>({ defaultValues: { cf: initialValues(defs) } });
-  return <CustomFieldsForm defs={defs} form={form} errors={errors} />;
+  return <CustomFieldsForm defs={defs} form={form} errors={errors} changed={changed} />;
 }
 
 describe("동적 폼", () => {
@@ -84,5 +85,30 @@ describe("동적 폼", () => {
     expect(group.querySelector("legend")).toHaveClass("[overflow-wrap:anywhere]");
     expect(within(group).getByRole("checkbox", { name: "가" }).parentElement!.parentElement).toHaveClass("flex", "flex-wrap");
     expect(within(group).getByRole("checkbox", { name: "가" }).parentElement).toHaveClass("[overflow-wrap:anywhere]");
+  });
+
+  it("머리_줄_문구는_changed_로_바꿀_수_있고_없으면_게시판_문구", () => {
+    const { rerender } = render(<Harness defs={[]} errors={{ "custom_fields.gone": "알 수 없는 항목입니다" }} changed="회원 항목이 바뀌었습니다. 새로 고침하세요" />);
+    expect(document.getElementById("cf-error")).toHaveTextContent(/^회원 항목이 바뀌었습니다\. 새로 고침하세요$/);
+    rerender(<Harness defs={[]} errors={{ "custom_fields.gone": "알 수 없는 항목입니다" }} />);
+    expect(document.getElementById("cf-error")).toHaveTextContent(/^게시판 항목이 바뀌었습니다\. 새로 고침하세요$/);
+    // 칸 하나를 가리키지 않는 서버 문구는 changed 와 상관없이 그대로다
+    rerender(<Harness defs={[]} errors={{ custom_fields: "16,384바이트 이하" }} changed="회원 항목이 바뀌었습니다. 새로 고침하세요" />);
+    expect(document.getElementById("cf-error")).toHaveTextContent(/^16,384바이트 이하$/);
+  });
+
+  it("P2G_8_가입과_내_정보는_같은_부품을_쓰고_타입_분기를_새로_만들지_않는다", () => {
+    // 2-G 스펙 P2G-8 — 동적 폼은 2-C 부품 하나다. 값 표시도 2-C 부품이고 HTML 로 넣지 않는다
+    for (const f of ["src/features/account/SignupPage.tsx", "src/features/auth/MePage.tsx"]) {
+      const src = readFileSync(f, "utf-8");
+      expect(src, f).toMatch(/from\s+["']@\/shared\/ui\/CustomFieldsForm["']/);
+      expect(src, f).toMatch(/from\s+["']@\/shared\/lib\/customFields["']/);
+      expect(src, f).not.toMatch(/case\s+["']multiselect["']/);
+      expect(src, f).not.toMatch(/case\s+["']checkbox["']/);
+      expect(src, f).not.toMatch(/type=["']checkbox["']/);
+    }
+    const detail = readFileSync("src/features/admin/UserDetailPage.tsx", "utf-8");
+    expect(detail).toMatch(/from\s+["']@\/shared\/ui\/CustomFieldValue["']/);
+    expect(detail).not.toMatch(/dangerouslySetInnerHTML/);
   });
 });

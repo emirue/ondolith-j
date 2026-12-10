@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useParams } from "react-router";
 import { z } from "zod";
@@ -14,6 +14,7 @@ import { DISPLAY_NAME_MAX, nameSchema } from "@/shared/lib/siteName";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { Button } from "@/shared/ui/button";
 import { ConfirmButton } from "@/shared/ui/confirm";
+import { CustomFieldValue } from "@/shared/ui/CustomFieldValue";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 
@@ -90,6 +91,20 @@ export function UserDetailPage() {
             <dt>만든 날</dt>
             <dd>{u.created_at && new Date(u.created_at).toLocaleDateString()}</dd>
           </dl>
+          {/* 회원 항목(2-G 해석 16) — 지금 정의된 항목의 값만, 읽기 전용. 값은 글자로만, url 은 linkHref 를 지난 것만 링크 */}
+          {(u.custom_fields ?? []).length > 0 && (
+            <>
+              <h3 className="mt-6 mb-2 font-semibold">회원 항목</h3>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                {(u.custom_fields ?? []).map((f) => (
+                  <Fragment key={f.key}>
+                    <dt className="[overflow-wrap:anywhere]">{f.label}</dt>
+                    <dd className="min-w-0 [overflow-wrap:anywhere]"><CustomFieldValue type={f.type} value={f.value} /></dd>
+                  </Fragment>
+                ))}
+              </dl>
+            </>
+          )}
           {can?.["user.update"] === true && <DisplayNameForm id={id} value={u.display_name ?? ""} done={done} />}
           {/* key — 상태가 바뀌면 새 단추와 새 useSave(앞 동작의 done·failure 를 넘기지 않는다) */}
           {can?.["user.update"] === true && <StatusButton key={String(u.is_active)} id={id} active={u.is_active === true} done={done} />}

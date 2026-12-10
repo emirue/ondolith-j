@@ -11,11 +11,12 @@ const WRAP = "min-w-0 [overflow-wrap:anywhere]";
 /**
  * 커스텀 필드 칸(스펙 4.4 동적 폼). 타입별 분기는 여기 하나다. 이름·id 는 정의 순번(cf.f<i>·cf-<i>, 해석 10).
  * 오류는 클라이언트(zod) 또는 서버 errors["custom_fields.<key>"]. 칸 하나를 가리키지 않거나 폼에 없는 키의 서버 오류는 머리 줄(#cf-error, 해석 16)이다.
+ * changed 는 짝 없는 키의 머리 줄 문구다 — 없으면 게시판 문구(회원 항목 화면은 자기 문구를 넘긴다, 2-G 해석 14).
  */
 // form 은 any — 부르는 화면마다 폼 값 형이 다르고 이 부품은 cf 아래만 쓴다
-export function CustomFieldsForm({ defs, form, errors }: { defs: FieldDef[]; form: UseFormReturn<any>; errors: Record<string, string> }) {
+export function CustomFieldsForm({ defs, form, errors, changed = CHANGED }: { defs: FieldDef[]; form: UseFormReturn<any>; errors: Record<string, string>; changed?: string }) {
   const orphan = Object.keys(errors).some((k) => k.startsWith("custom_fields.") && errorSlot(defs, k) === null);
-  const head = errors["custom_fields"] ?? (orphan ? CHANGED : undefined);
+  const head = errors["custom_fields"] ?? (orphan ? changed : undefined);
   const mine = form.formState.errors.cf as Record<string, { message?: string } | undefined> | undefined;
   return (
     <>

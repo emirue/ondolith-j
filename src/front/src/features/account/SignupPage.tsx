@@ -1,28 +1,29 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { useForm, type FieldPath } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { Link } from "react-router";
 import { z } from "zod";
 import { useSite } from "@/features/home/useSite";
 import { api } from "@/shared/api/client";
+import { customFieldsSchema, errorSlot, initialValues, slot, toPayload, type FieldDef, type FieldValue } from "@/shared/lib/customFields";
 import { emailSchema } from "@/shared/lib/email";
 import { passwordSchema } from "@/shared/lib/password";
 import { DISPLAY_NAME_MAX, nameSchema } from "@/shared/lib/siteName";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { Button } from "@/shared/ui/button";
+import { CustomFieldsForm } from "@/shared/ui/CustomFieldsForm";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 
 const linkSchema = z.object({ email: emailSchema, display_name: nameSchema(DISPLAY_NAME_MAX) });
-// 확인 칸은 프런트만 본다 — 요청 본문에 싣지 않는다
-const passwordFormSchema = linkSchema
-  .extend({ password: passwordSchema, password_confirm: z.string() })
-  .refine((v) => v.password === v.password_confirm, { path: ["password_confirm"], message: "비밀번호 확인이 다릅니다" });
-type Values = { email: string; display_name: string; password?: string; password_confirm?: string };
+type Values = { email: string; display_name: string; password?: string; password_confirm?: string; cf: Record<string, FieldValue> };
+type Name = Exclude<keyof Values, "cf">;
 
 const GENERIC = "요청을 처리하지 못했습니다. 새로 고침한 뒤 다시 시도하세요";
 const CLOSED = "지금은 회원가입을 받지 않습니다. 계정이 필요하면 사이트 관리자에게 문의하세요.";
 const RACE = "사이트 설정이 바뀌었습니다. 새로 고침한 뒤 다시 가입하세요.";
+const FIELDS_CHANGED = "회원 항목이 바뀌었습니다. 새로 고침하세요";
 const NOTES = {
   link: "가입하면 넣은 주소로 메일을 보냅니다. 메일의 링크를 열어 비밀번호를 정하면 가입이 끝납니다.",
   password: "가입하면 넣은 주소로 확인 메일을 보냅니다. 메일의 링크를 열고 이 비밀번호를 넣어야 로그인할 수 있습니다.",
@@ -83,6 +84,29 @@ function Sent({ address, required, method, mail }: { address: string; required?:
 
 function Ask({ settled, open, required, method, onSent }: { settled: boolean; open?: boolean; required?: boolean; method?: string; onSent: (address: string) => void }) {
   const heading = useFocusOnMount<HTMLHeadingElement>();
+  // 회원 항목 정의(공개, 요청자와 무관 — ["me"] 밖). 읽기에 실패하면 항목 없이 그린다 — 서버가 막는다
+  const fields = useQuery({
+    queryKey: ["user-fields"],
+    queryFn: async () => {
+      const { data, response } = await api.GET("/api/user-fields");
+      if (!response.ok || !data) throw new Error(`user-fields ${response.status}`);
+      return data;
+    },
+  });
+  return (
+    <>
+      <h1 ref={heading} tabIndex={-1} className="mb-4 text-2xl font-semibold outline-none">회원가입</h1>
+      {!settled || fields.isPending ? null : open === false ? (
+        <p>{CLOSED}</p> // 정확히 false 일 때만 막는다 — 없거나 읽기에 실패하면 폼을 그리고 서버가 막는다
+      ) : (
+        <SignupForm defs={fields.data?.items ?? []} required={required} method={method} onSent={onSent} />
+      )}
+    </>
+  );
+}
+
+/** 사이트 설정과 회원 항목 정의가 모두 온 뒤 마운트한다 — 정의는 폼을 연 때의 사본이다(순번 이름과 값이 어긋나지 않게, 2-C 해석 10). */
+function SignupForm({ defs, required, method, onSent }: { defs: FieldDef[]; required?: boolean; method?: string; onSent: (address: string) => void }) {
   const alertRef = useRef<HTMLParagraphElement>(null);
   const lock = useRef(false);
   const [pending, setPending] = useState(false);
@@ -92,7 +116,15 @@ function Ask({ settled, open, required, method, onSent }: { settled: boolean; op
   // 링크 모양만 비밀번호 칸이 없다. 값을 모르면(방식 칸만 없을 때 포함) 칸을 그린다 — 서버가 링크 갈래면 읽지 않는다
   const linkShape = required === true && method === "link";
   const note = required === true && (method === "link" || method === "password") ? NOTES[method] : null;
-  const form = useForm<Values>({ resolver: zodResolver(linkShape ? linkSchema : passwordFormSchema), defaultValues: { email: "", display_name: "", password: "", password_confirm: "" } });
+  const [cf] = useState(() => {
+    // refine 뒤에는 extend 할 수 없어 회원 항목(cf)을 먼저 붙인다. 확인 칸은 프런트만 본다 — 요청 본문에 싣지 않는다
+    const withFields = linkSchema.extend({ cf: customFieldsSchema(defs) });
+    const schema = linkShape ? withFields : withFields
+      .extend({ password: passwordSchema, password_confirm: z.string() })
+      .refine((v) => v.password === v.password_confirm, { path: ["password_confirm"], message: "비밀번호 확인이 다릅니다" });
+    return { defs, initial: initialValues(defs), schema };
+  });
+  const form = useForm<Values>({ resolver: zodResolver(cf.schema), defaultValues: { email: "", display_name: "", password: "", password_confirm: "", cf: cf.initial } });
 
   useEffect(() => {
     if (alert) alertRef.current?.focus();
@@ -100,7 +132,13 @@ function Ask({ settled, open, required, method, onSent }: { settled: boolean; op
   // 그린 뒤에 옮긴다 — 칸에 aria-describedby 가 붙은 다음이라야 오류를 읽는다
   useEffect(() => {
     const first = (["email", "display_name", "password"] as const).find((name) => serverErrors[name]);
-    if (first) form.setFocus(first);
+    if (first) return form.setFocus(first);
+    // 회원 항목 오류는 그 칸으로, 칸 하나를 가리키지 않거나 짝이 없으면 머리 줄로
+    const field = Object.keys(serverErrors).find((k) => k === "custom_fields" || k.startsWith("custom_fields."));
+    if (field === undefined) return;
+    const i = errorSlot(cf.defs, field);
+    if (i === null) document.getElementById("cf-error")?.focus();
+    else form.setFocus(`cf.${slot(i)}`);
   }, [serverErrors, form]);
 
   const fail = (text: string) => {
@@ -109,14 +147,17 @@ function Ask({ settled, open, required, method, onSent }: { settled: boolean; op
     setPending(false);
   };
 
-  const submit = form.handleSubmit(({ email, display_name, password }) => {
+  const submit = form.handleSubmit(({ email, display_name, password, cf: values }) => {
     if (lock.current) return;
     lock.current = true;
     setPending(true);
     setAlert(null);
     setServerErrors({});
+    // 고른 항목이 없으면 칸 자체를 보내지 않는다(2-C 해석 1 — 정의가 없을 때의 본문이 그대로다)
+    const fields = toPayload(cf.defs, values, cf.initial);
+    const custom = Object.keys(fields).length ? { custom_fields: fields } : {};
     api
-      .POST("/api/account/signup", { body: linkShape ? { email, display_name } : { email, display_name, password } })
+      .POST("/api/account/signup", { body: linkShape ? { email, display_name, ...custom } : { email, display_name, password, ...custom } })
       .then(({ response, error }) => {
         const status = response.status;
         const problem = error as { detail?: unknown; errors?: Record<string, string> } | undefined;
@@ -135,7 +176,7 @@ function Ask({ settled, open, required, method, onSent }: { settled: boolean; op
       .catch(() => fail("서버에 연결하지 못했습니다"));
   });
 
-  const field = (name: FieldPath<Values>, label: string, props: { type?: string; autoComplete: string; hint?: string }) => {
+  const field = (name: Name, label: string, props: { type?: string; autoComplete: string; hint?: string }) => {
     const error = form.formState.errors[name]?.message ?? serverErrors[name];
     const described = [props.hint && `${name}-hint`, error && `${name}-error`].filter(Boolean).join(" ") || undefined;
     return (
@@ -150,29 +191,23 @@ function Ask({ settled, open, required, method, onSent }: { settled: boolean; op
 
   return (
     <>
-      <h1 ref={heading} tabIndex={-1} className="mb-4 text-2xl font-semibold outline-none">회원가입</h1>
-      {!settled ? null : open === false ? (
-        <p>{CLOSED}</p> // 정확히 false 일 때만 막는다 — 없거나 읽기에 실패하면 폼을 그리고 서버가 막는다
-      ) : (
-        <>
-          {alert && (
-            <p ref={alertRef} tabIndex={-1} role="alert" className="mb-4 rounded-md border border-destructive p-3 text-sm text-destructive outline-none">
-              {alert.text}
-            </p>
-          )}
-          <form onSubmit={submit} noValidate className="space-y-4">
-            {note && <p>{note}</p>}
-            {field("email", "이메일", { type: "email", autoComplete: "username" })}
-            {field("display_name", "표시 이름", { autoComplete: "nickname", hint: `${DISPLAY_NAME_MAX}자 이하` })}
-            {!linkShape && field("password", "비밀번호", { type: "password", autoComplete: "new-password", hint: "10자 이상, 72바이트 이하(한글은 약 24자)" })}
-            {!linkShape && field("password_confirm", "비밀번호 확인", { type: "password", autoComplete: "new-password" })}
-            <Button type="submit" aria-disabled={pending || undefined} className="aria-disabled:opacity-50">
-              {pending ? "처리 중…" : "가입"}
-            </Button>
-          </form>
-          <p className="mt-4 text-sm">이미 계정이 있나요? <Link to="/login" className="underline">로그인</Link></p>
-        </>
+      {alert && (
+        <p ref={alertRef} tabIndex={-1} role="alert" className="mb-4 rounded-md border border-destructive p-3 text-sm text-destructive outline-none">
+          {alert.text}
+        </p>
       )}
+      <form onSubmit={submit} noValidate className="space-y-4">
+        {note && <p>{note}</p>}
+        {field("email", "이메일", { type: "email", autoComplete: "username" })}
+        {field("display_name", "표시 이름", { autoComplete: "nickname", hint: `${DISPLAY_NAME_MAX}자 이하` })}
+        {!linkShape && field("password", "비밀번호", { type: "password", autoComplete: "new-password", hint: "10자 이상, 72바이트 이하(한글은 약 24자)" })}
+        {!linkShape && field("password_confirm", "비밀번호 확인", { type: "password", autoComplete: "new-password" })}
+        <CustomFieldsForm defs={cf.defs} form={form} errors={serverErrors} changed={FIELDS_CHANGED} />
+        <Button type="submit" aria-disabled={pending || undefined} className="aria-disabled:opacity-50">
+          {pending ? "처리 중…" : "가입"}
+        </Button>
+      </form>
+      <p className="mt-4 text-sm">이미 계정이 있나요? <Link to="/login" className="underline">로그인</Link></p>
     </>
   );
 }
