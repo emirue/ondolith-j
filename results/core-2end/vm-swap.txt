@@ -1,0 +1,13 @@
+# Phase 2 끝 측정 세션의 Docker VM swap·호스트 load·다른 컨테이너·익명 볼륨 기록(세션 스크립트 출력에서 옮김)
+13:09:15 uptime 시작: 13:09  up 30 days,  3:05, 31 users, load averages: 10.15 13.72 12.48
+13:09:16 VM swap 시작: SwapTotal: 1048572 kB SwapFree: 741700 kB 
+13:09:18 다른 컨테이너 8개 CPU 합 7.8%
+13:09:18 dangling 볼륨 시작: 8
+13:13:59 uptime (a) 끝: 13:13  up 30 days,  3:10, 31 users, load averages: 16.30 13.62 12.64
+13:34:01 uptime (b) 끝: 13:34  up 30 days,  3:30, 31 users, load averages: 12.77 14.02 13.63
+13:34:02 VM swap (b) 끝: SwapTotal: 1048572 kB SwapFree: 691628 kB 
+13:59:24 uptime (c) 끝: 13:59  up 30 days,  3:55, 31 users, load averages: 11.18 10.07 10.19
+14:04:44 uptime 끝: 14:04  up 30 days,  4:01, 31 users, load averages: 169.58 59.29 29.12
+14:04:46 VM swap 끝: SwapTotal: 1048572 kB SwapFree: 693436 kB 
+14:04:48 다른 컨테이너 8개 CPU 합 114.1%
+14:04:48 dangling 볼륨 끝: 8

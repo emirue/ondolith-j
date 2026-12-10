@@ -1,0 +1,6 @@
+== S5 회차 2 [core-2end-p2-q] 대상 core: DB 512m/sb=256MB, 앱 512m(swap 0 MiB, VM SwapFree 675 MiB), JVM J1, 티어 1024MB, jar ondolith-j-0.0.1-SNAPSHOT.jar
+게시판 시드 (board|글|비밀|공지|댓글|본문최소|본문최대바이트|쪽하한|보기하한, search|q=게시|a|a~j|2026-1): board|2000|40|5|6000|1038|1965|720|1595 search|1883|1957|1937|486
+점검 /api/boards/measure-board/posts?q=%EA%B2%8C%EC%8B%9C: 5249바이트 (하한 720 초과)
+점검 /api/search?q=a: 8690바이트 (하한 720 초과)
+유휴 상태: true false | 앱 [218.8MiB / 512MiB] DB [71.71MiB / 512MiB]
+부하 뒤 상태: true false | OOM 0건 | cgroup 최고 [264.9]

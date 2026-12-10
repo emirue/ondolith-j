@@ -1,0 +1,1114 @@
+== 목록 1쪽: 건수, 쪽
+                                                                              QUERY PLAN                                                                               
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=303.43..303.44 rows=1 width=8) (actual time=6.903..6.914 rows=1.00 loops=1)
+   Buffers: shared hit=209
+   CTE actor
+     ->  Result  (cost=0.00..0.01 rows=1 width=17) (actual time=0.001..0.002 rows=1.00 loops=1)
+   CTE bd
+     ->  Nested Loop  (cost=0.15..68.74 rows=1 width=88) (actual time=0.146..0.157 rows=1.00 loops=1)
+           Join Filter: (a_1.su OR EXISTS(SubPlan 5))
+           Buffers: shared hit=164
+           ->  Index Scan using boards_slug_key on boards b  (cost=0.15..8.17 rows=1 width=87) (actual time=0.016..0.018 rows=1.00 loops=1)
+                 Index Cond: (slug = 'measure-board'::text)
+                 Index Searches: 1
+                 Buffers: shared hit=2
+           ->  CTE Scan on actor a_1  (cost=0.00..0.02 rows=1 width=17) (actual time=0.002..0.002 rows=1.00 loops=1)
+                 Storage: Memory  Maximum Storage: 17kB
+           SubPlan 3
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.032..0.036 rows=0.00 loops=1)
+                   Join Filter: ((r.key <> ALL ('{anonymous,member}'::text[])) OR (pm.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=83
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.021..0.029 rows=2.00 loops=1)
+                         Join Filter: (pm.id = rp.permission_id)
+                         Rows Removed by Join Filter: 37
+                         Buffers: shared hit=79
+                         ->  Seq Scan on role_permissions rp  (cost=0.00..1.25 rows=1 width=32) (actual time=0.003..0.005 rows=39.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm  (cost=0.15..8.17 rows=1 width=48) (actual time=0.000..0.000 rows=1.00 loops=39)
+                               Index Cond: (key = 'post.read_secret'::text)
+                               Index Searches: 39
+                               Buffers: shared hit=78
+                   ->  Index Scan using roles_pkey on roles r  (cost=12.80..20.82 rows=1 width=48) (actual time=0.002..0.002 rows=0.00 loops=2)
+                         Index Cond: (id = rp.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 2).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 2
+                         Buffers: shared hit=4
+                         SubPlan 2
+                           ->  Bitmap Heap Scan on user_roles ur  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+           SubPlan 5
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.093..0.096 rows=1.00 loops=1)
+                   Join Filter: ((r_1.key <> ALL ('{anonymous,member}'::text[])) OR (pm_1.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=79
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.055..0.068 rows=3.00 loops=1)
+                         Join Filter: (pm_1.id = rp_1.permission_id)
+                         Rows Removed by Join Filter: 33
+                         Buffers: shared hit=73
+                         ->  Seq Scan on role_permissions rp_1  (cost=0.00..1.25 rows=1 width=32) (actual time=0.014..0.017 rows=36.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm_1  (cost=0.15..8.17 rows=1 width=48) (actual time=0.001..0.001 rows=1.00 loops=36)
+                               Index Cond: (key = 'post.read'::text)
+                               Index Searches: 36
+                               Buffers: shared hit=72
+                   ->  Index Scan using roles_pkey on roles r_1  (cost=12.80..20.82 rows=1 width=48) (actual time=0.008..0.008 rows=0.33 loops=3)
+                         Index Cond: (id = rp_1.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 4).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 3
+                         Buffers: shared hit=6
+                         SubPlan 4
+                           ->  Bitmap Heap Scan on user_roles ur_1  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+   ->  Nested Loop  (cost=0.28..229.68 rows=2004 width=0) (actual time=0.338..6.802 rows=1960.00 loops=1)
+         Join Filter: (((NOT p.is_secret) OR (p.author_id = a.uid) OR bd.read_secret) AND (bd.id = p.board_id))
+         Rows Removed by Join Filter: 40
+         Buffers: shared hit=209
+         ->  Nested Loop  (cost=0.00..0.05 rows=1 width=33) (actual time=0.151..0.160 rows=1.00 loops=1)
+               Buffers: shared hit=164
+               ->  CTE Scan on bd  (cost=0.00..0.02 rows=1 width=17) (actual time=0.150..0.154 rows=1.00 loops=1)
+                     Storage: Memory  Maximum Storage: 17kB
+                     Buffers: shared hit=164
+               ->  CTE Scan on actor a  (cost=0.00..0.02 rows=1 width=16) (actual time=0.000..0.004 rows=1.00 loops=1)
+                     Storage: Memory  Maximum Storage: 17kB
+         ->  Index Only Scan using posts_board_pub_views_idx on posts p  (cost=0.28..199.57 rows=2004 width=33) (actual time=0.173..6.404 rows=2000.00 loops=1)
+               Heap Fetches: 21
+               Index Searches: 1
+               Buffers: shared hit=45
+ Planning:
+   Buffers: shared hit=592
+ Planning Time: 6.456 ms
+ Execution Time: 7.175 ms
+(87 rows)
+
+                                                                                            QUERY PLAN                                                                                            
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=1049.92..1049.97 rows=20 width=141) (actual time=6.019..6.028 rows=20.00 loops=1)
+   Sort Key: p.is_pinned DESC, p.created_at DESC, p.id DESC
+   Sort Method: quicksort  Memory: 27kB
+   Buffers: shared hit=386
+   CTE actor
+     ->  Result  (cost=0.00..0.01 rows=1 width=17) (actual time=0.001..0.001 rows=1.00 loops=1)
+   CTE bd
+     ->  Nested Loop  (cost=0.15..68.74 rows=1 width=88) (actual time=0.103..0.111 rows=1.00 loops=1)
+           Join Filter: (a_1.su OR EXISTS(SubPlan 5))
+           Buffers: shared hit=164
+           ->  Index Scan using boards_slug_key on boards b  (cost=0.15..8.17 rows=1 width=87) (actual time=0.011..0.015 rows=1.00 loops=1)
+                 Index Cond: (slug = 'measure-board'::text)
+                 Index Searches: 1
+                 Buffers: shared hit=2
+           ->  CTE Scan on actor a_1  (cost=0.00..0.02 rows=1 width=17) (actual time=0.001..0.002 rows=1.00 loops=1)
+                 Storage: Memory  Maximum Storage: 17kB
+           SubPlan 3
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.037..0.039 rows=0.00 loops=1)
+                   Join Filter: ((r.key <> ALL ('{anonymous,member}'::text[])) OR (pm.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=83
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.027..0.032 rows=2.00 loops=1)
+                         Join Filter: (pm.id = rp.permission_id)
+                         Rows Removed by Join Filter: 37
+                         Buffers: shared hit=79
+                         ->  Seq Scan on role_permissions rp  (cost=0.00..1.25 rows=1 width=32) (actual time=0.004..0.006 rows=39.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm  (cost=0.15..8.17 rows=1 width=48) (actual time=0.000..0.001 rows=1.00 loops=39)
+                               Index Cond: (key = 'post.read_secret'::text)
+                               Index Searches: 39
+                               Buffers: shared hit=78
+                   ->  Index Scan using roles_pkey on roles r  (cost=12.80..20.82 rows=1 width=48) (actual time=0.002..0.003 rows=0.00 loops=2)
+                         Index Cond: (id = rp.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 2).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 2
+                         Buffers: shared hit=4
+                         SubPlan 2
+                           ->  Bitmap Heap Scan on user_roles ur  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+           SubPlan 5
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.050..0.051 rows=1.00 loops=1)
+                   Join Filter: ((r_1.key <> ALL ('{anonymous,member}'::text[])) OR (pm_1.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=79
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.033..0.039 rows=3.00 loops=1)
+                         Join Filter: (pm_1.id = rp_1.permission_id)
+                         Rows Removed by Join Filter: 33
+                         Buffers: shared hit=73
+                         ->  Seq Scan on role_permissions rp_1  (cost=0.00..1.25 rows=1 width=32) (actual time=0.010..0.012 rows=36.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm_1  (cost=0.15..8.17 rows=1 width=48) (actual time=0.001..0.001 rows=1.00 loops=36)
+                               Index Cond: (key = 'post.read'::text)
+                               Index Searches: 36
+                               Buffers: shared hit=72
+                   ->  Index Scan using roles_pkey on roles r_1  (cost=12.80..20.82 rows=1 width=48) (actual time=0.002..0.003 rows=0.33 loops=3)
+                         Index Cond: (id = rp_1.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 4).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 3
+                         Buffers: shared hit=6
+                         SubPlan 4
+                           ->  Bitmap Heap Scan on user_roles ur_1  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+   ->  Nested Loop Left Join  (cost=299.59..980.74 rows=20 width=141) (actual time=3.493..5.944 rows=20.00 loops=1)
+         Buffers: shared hit=375
+         ->  Nested Loop Left Join  (cost=299.44..426.02 rows=20 width=121) (actual time=3.157..4.543 rows=20.00 loops=1)
+               Buffers: shared hit=276
+               ->  Nested Loop  (cost=299.28..425.16 rows=20 width=105) (actual time=3.111..4.475 rows=20.00 loops=1)
+                     Buffers: shared hit=274
+                     ->  Limit  (cost=299.00..299.05 rows=20 width=25) (actual time=3.066..3.075 rows=20.00 loops=1)
+                           Buffers: shared hit=214
+                           ->  Sort  (cost=299.00..304.01 rows=2004 width=25) (actual time=3.065..3.069 rows=20.00 loops=1)
+                                 Sort Key: p_1.is_pinned DESC, p_1.created_at DESC, p_1.id DESC
+                                 Sort Method: top-N heapsort  Memory: 26kB
+                                 Buffers: shared hit=214
+                                 ->  Nested Loop  (cost=0.28..245.68 rows=2004 width=25) (actual time=0.298..2.899 rows=1960.00 loops=1)
+                                       Join Filter: (((NOT p_1.is_secret) OR (p_1.author_id = a.uid) OR bd.read_secret) AND (bd.id = p_1.board_id))
+                                       Rows Removed by Join Filter: 40
+                                       Buffers: shared hit=214
+                                       ->  Nested Loop  (cost=0.00..0.05 rows=1 width=33) (actual time=0.105..0.112 rows=1.00 loops=1)
+                                             Buffers: shared hit=164
+                                             ->  CTE Scan on bd  (cost=0.00..0.02 rows=1 width=17) (actual time=0.104..0.109 rows=1.00 loops=1)
+                                                   Storage: Memory  Maximum Storage: 17kB
+                                                   Buffers: shared hit=164
+                                             ->  CTE Scan on actor a  (cost=0.00..0.02 rows=1 width=16) (actual time=0.000..0.002 rows=1.00 loops=1)
+                                                   Storage: Memory  Maximum Storage: 17kB
+                                       ->  Index Only Scan using posts_board_pub_created_idx on posts p_1  (cost=0.28..215.57 rows=2004 width=58) (actual time=0.191..2.515 rows=2000.00 loops=1)
+                                             Heap Fetches: 21
+                                             Index Searches: 1
+                                             Buffers: shared hit=50
+                     ->  Index Scan using posts_pkey on posts p  (cost=0.28..6.29 rows=1 width=105) (actual time=0.069..0.069 rows=1.00 loops=20)
+                           Index Cond: (id = p_1.id)
+                           Index Searches: 20
+                           Buffers: shared hit=60
+               ->  Memoize  (cost=0.16..0.20 rows=1 width=48) (actual time=0.003..0.003 rows=1.00 loops=20)
+                     Cache Key: p.author_id
+                     Cache Mode: logical
+                     Hits: 19  Misses: 1  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+                     Buffers: shared hit=2
+                     ->  Index Scan using users_pkey on users u  (cost=0.15..0.19 rows=1 width=48) (actual time=0.022..0.022 rows=1.00 loops=1)
+                           Index Cond: (id = p.author_id)
+                           Index Searches: 1
+                           Buffers: shared hit=2
+         ->  Index Scan using media_pkey on media m  (cost=0.15..0.19 rows=1 width=48) (actual time=0.001..0.001 rows=0.00 loops=20)
+               Index Cond: (id = p.cover_media_id)
+               Index Searches: 0
+         SubPlan 7
+           ->  Aggregate  (cost=9.52..9.53 rows=1 width=32) (actual time=0.004..0.004 rows=1.00 loops=20)
+                 Buffers: shared hit=40
+                 ->  Bitmap Heap Scan on board_fields f  (cost=4.16..9.51 rows=1 width=32) (actual time=0.002..0.002 rows=0.00 loops=20)
+                       Recheck Cond: (board_id = p.board_id)
+                       Filter: (show_in_list AND ((p.custom_fields -> key) IS NOT NULL))
+                       Buffers: shared hit=40
+                       ->  Bitmap Index Scan on board_fields_key_uniq  (cost=0.00..4.16 rows=2 width=0) (actual time=0.001..0.001 rows=0.00 loops=20)
+                             Index Cond: (board_id = p.board_id)
+                             Index Searches: 20
+                             Buffers: shared hit=40
+         SubPlan 8
+           ->  Aggregate  (cost=11.84..11.85 rows=1 width=8) (actual time=0.062..0.062 rows=1.00 loops=20)
+                 Buffers: shared hit=59
+                 ->  Index Scan using comments_post_id_idx on comments c  (cost=0.28..11.84 rows=3 width=0) (actual time=0.061..0.061 rows=3.05 loops=20)
+                       Index Cond: (post_id = p.id)
+                       Filter: (deleted_at IS NULL)
+                       Index Searches: 20
+                       Buffers: shared hit=59
+         SubPlan 10
+           ->  Seq Scan on attachments t  (cost=0.00..14.70 rows=470 width=16) (actual time=0.004..0.005 rows=0.00 loops=1)
+ Planning:
+   Buffers: shared hit=399
+ Planning Time: 4.549 ms
+ Execution Time: 6.643 ms
+(138 rows)
+
+== 게시판 안 q=게시: 건수, 쪽
+                                                                              QUERY PLAN                                                                               
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=218.13..218.14 rows=1 width=8) (actual time=14.915..14.944 rows=1.00 loops=1)
+   Buffers: shared hit=626
+   CTE actor
+     ->  Result  (cost=0.00..0.01 rows=1 width=17) (actual time=0.000..0.002 rows=1.00 loops=1)
+   CTE bd
+     ->  Nested Loop  (cost=0.15..68.74 rows=1 width=88) (actual time=0.129..0.145 rows=1.00 loops=1)
+           Join Filter: (a_1.su OR EXISTS(SubPlan 5))
+           Buffers: shared hit=164
+           ->  Index Scan using boards_slug_key on boards b  (cost=0.15..8.17 rows=1 width=87) (actual time=0.014..0.020 rows=1.00 loops=1)
+                 Index Cond: (slug = 'measure-board'::text)
+                 Index Searches: 1
+                 Buffers: shared hit=2
+           ->  CTE Scan on actor a_1  (cost=0.00..0.02 rows=1 width=17) (actual time=0.001..0.003 rows=1.00 loops=1)
+                 Storage: Memory  Maximum Storage: 17kB
+           SubPlan 3
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.043..0.046 rows=0.00 loops=1)
+                   Join Filter: ((r.key <> ALL ('{anonymous,member}'::text[])) OR (pm.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=83
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.030..0.038 rows=2.00 loops=1)
+                         Join Filter: (pm.id = rp.permission_id)
+                         Rows Removed by Join Filter: 37
+                         Buffers: shared hit=79
+                         ->  Seq Scan on role_permissions rp  (cost=0.00..1.25 rows=1 width=32) (actual time=0.003..0.006 rows=39.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm  (cost=0.15..8.17 rows=1 width=48) (actual time=0.001..0.001 rows=1.00 loops=39)
+                               Index Cond: (key = 'post.read_secret'::text)
+                               Index Searches: 39
+                               Buffers: shared hit=78
+                   ->  Index Scan using roles_pkey on roles r  (cost=12.80..20.82 rows=1 width=48) (actual time=0.003..0.003 rows=0.00 loops=2)
+                         Index Cond: (id = rp.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 2).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 2
+                         Buffers: shared hit=4
+                         SubPlan 2
+                           ->  Bitmap Heap Scan on user_roles ur  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+           SubPlan 5
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.068..0.071 rows=1.00 loops=1)
+                   Join Filter: ((r_1.key <> ALL ('{anonymous,member}'::text[])) OR (pm_1.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=79
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.037..0.058 rows=3.00 loops=1)
+                         Join Filter: (pm_1.id = rp_1.permission_id)
+                         Rows Removed by Join Filter: 33
+                         Buffers: shared hit=73
+                         ->  Seq Scan on role_permissions rp_1  (cost=0.00..1.25 rows=1 width=32) (actual time=0.009..0.012 rows=36.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm_1  (cost=0.15..8.17 rows=1 width=48) (actual time=0.001..0.001 rows=1.00 loops=36)
+                               Index Cond: (key = 'post.read'::text)
+                               Index Searches: 36
+                               Buffers: shared hit=72
+                   ->  Index Scan using roles_pkey on roles r_1  (cost=12.80..20.82 rows=1 width=48) (actual time=0.003..0.003 rows=0.33 loops=3)
+                         Index Cond: (id = rp_1.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 4).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 3
+                         Buffers: shared hit=6
+                         SubPlan 4
+                           ->  Bitmap Heap Scan on user_roles ur_1  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+   ->  Limit  (cost=25.77..148.88 rows=40 width=4) (actual time=0.968..14.727 rows=1883.00 loops=1)
+         Buffers: shared hit=626
+         ->  Nested Loop  (cost=25.77..148.88 rows=40 width=4) (actual time=0.967..14.281 rows=1883.00 loops=1)
+               Join Filter: (((NOT p.is_secret) OR (p.author_id = a.uid) OR bd.read_secret) AND (bd.id = p.board_id))
+               Rows Removed by Join Filter: 37
+               Buffers: shared hit=626
+               ->  Nested Loop  (cost=0.00..0.05 rows=1 width=33) (actual time=0.132..0.148 rows=1.00 loops=1)
+                     Buffers: shared hit=164
+                     ->  CTE Scan on bd  (cost=0.00..0.02 rows=1 width=17) (actual time=0.130..0.140 rows=1.00 loops=1)
+                           Storage: Memory  Maximum Storage: 17kB
+                           Buffers: shared hit=164
+                     ->  CTE Scan on actor a  (cost=0.00..0.02 rows=1 width=16) (actual time=0.001..0.006 rows=1.00 loops=1)
+                           Storage: Memory  Maximum Storage: 17kB
+               ->  Bitmap Heap Scan on posts p  (cost=25.77..148.23 rows=40 width=33) (actual time=0.833..13.576 rows=1920.00 loops=1)
+                     Recheck Cond: (search_vector @@ '''게시'':*'::tsquery)
+                     Filter: (status = 'published'::text)
+                     Heap Blocks: exact=458
+                     Buffers: shared hit=462
+                     ->  Bitmap Index Scan on posts_search_idx  (cost=0.00..25.76 rows=40 width=0) (actual time=0.787..0.787 rows=1921.00 loops=1)
+                           Index Cond: (search_vector @@ '''게시'':*'::tsquery)
+                           Index Searches: 1
+                           Buffers: shared hit=4
+ Planning:
+   Buffers: shared hit=33
+ Planning Time: 3.711 ms
+ Execution Time: 15.137 ms
+(94 rows)
+
+                                                                                QUERY PLAN                                                                                 
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=900.86..900.91 rows=20 width=141) (actual time=2.079..2.088 rows=20.00 loops=1)
+   Sort Key: p.is_pinned DESC, p.created_at DESC, p.id DESC
+   Sort Method: quicksort  Memory: 27kB
+   Buffers: shared hit=787
+   CTE actor
+     ->  Result  (cost=0.00..0.01 rows=1 width=17) (actual time=0.000..0.001 rows=1.00 loops=1)
+   CTE bd
+     ->  Nested Loop  (cost=0.15..68.74 rows=1 width=88) (actual time=0.126..0.132 rows=1.00 loops=1)
+           Join Filter: (a_1.su OR EXISTS(SubPlan 5))
+           Buffers: shared hit=164
+           ->  Index Scan using boards_slug_key on boards b  (cost=0.15..8.17 rows=1 width=87) (actual time=0.010..0.011 rows=1.00 loops=1)
+                 Index Cond: (slug = 'measure-board'::text)
+                 Index Searches: 1
+                 Buffers: shared hit=2
+           ->  CTE Scan on actor a_1  (cost=0.00..0.02 rows=1 width=17) (actual time=0.001..0.002 rows=1.00 loops=1)
+                 Storage: Memory  Maximum Storage: 17kB
+           SubPlan 3
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.057..0.059 rows=0.00 loops=1)
+                   Join Filter: ((r.key <> ALL ('{anonymous,member}'::text[])) OR (pm.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=83
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.042..0.052 rows=2.00 loops=1)
+                         Join Filter: (pm.id = rp.permission_id)
+                         Rows Removed by Join Filter: 37
+                         Buffers: shared hit=79
+                         ->  Seq Scan on role_permissions rp  (cost=0.00..1.25 rows=1 width=32) (actual time=0.004..0.008 rows=39.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm  (cost=0.15..8.17 rows=1 width=48) (actual time=0.001..0.001 rows=1.00 loops=39)
+                               Index Cond: (key = 'post.read_secret'::text)
+                               Index Searches: 39
+                               Buffers: shared hit=78
+                   ->  Index Scan using roles_pkey on roles r  (cost=12.80..20.82 rows=1 width=48) (actual time=0.003..0.003 rows=0.00 loops=2)
+                         Index Cond: (id = rp.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 2).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 2
+                         Buffers: shared hit=4
+                         SubPlan 2
+                           ->  Bitmap Heap Scan on user_roles ur  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+           SubPlan 5
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.055..0.056 rows=1.00 loops=1)
+                   Join Filter: ((r_1.key <> ALL ('{anonymous,member}'::text[])) OR (pm_1.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=79
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.032..0.039 rows=3.00 loops=1)
+                         Join Filter: (pm_1.id = rp_1.permission_id)
+                         Rows Removed by Join Filter: 33
+                         Buffers: shared hit=73
+                         ->  Seq Scan on role_permissions rp_1  (cost=0.00..1.25 rows=1 width=32) (actual time=0.007..0.009 rows=36.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm_1  (cost=0.15..8.17 rows=1 width=48) (actual time=0.001..0.001 rows=1.00 loops=36)
+                               Index Cond: (key = 'post.read'::text)
+                               Index Searches: 36
+                               Buffers: shared hit=72
+                   ->  Index Scan using roles_pkey on roles r_1  (cost=12.80..20.82 rows=1 width=48) (actual time=0.005..0.005 rows=0.33 loops=3)
+                         Index Cond: (id = rp_1.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 4).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 3
+                         Buffers: shared hit=6
+                         SubPlan 4
+                           ->  Bitmap Heap Scan on user_roles ur_1  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+   ->  Nested Loop Left Join  (cost=150.53..831.68 rows=20 width=141) (actual time=1.922..2.061 rows=20.00 loops=1)
+         Buffers: shared hit=787
+         ->  Nested Loop Left Join  (cost=150.38..276.97 rows=20 width=121) (actual time=1.860..1.912 rows=20.00 loops=1)
+               Buffers: shared hit=688
+               ->  Nested Loop  (cost=150.22..276.10 rows=20 width=105) (actual time=1.850..1.886 rows=20.00 loops=1)
+                     Buffers: shared hit=686
+                     ->  Limit  (cost=149.95..150.00 rows=20 width=25) (actual time=1.835..1.840 rows=20.00 loops=1)
+                           Buffers: shared hit=626
+                           ->  Sort  (cost=149.95..150.05 rows=40 width=25) (actual time=1.834..1.837 rows=20.00 loops=1)
+                                 Sort Key: p_1.is_pinned DESC, p_1.created_at DESC, p_1.id DESC
+                                 Sort Method: top-N heapsort  Memory: 27kB
+                                 Buffers: shared hit=626
+                                 ->  Nested Loop  (cost=25.77..148.88 rows=40 width=25) (actual time=0.357..1.503 rows=1883.00 loops=1)
+                                       Join Filter: (((NOT p_1.is_secret) OR (p_1.author_id = a.uid) OR bd.read_secret) AND (bd.id = p_1.board_id))
+                                       Rows Removed by Join Filter: 37
+                                       Buffers: shared hit=626
+                                       ->  Nested Loop  (cost=0.00..0.05 rows=1 width=33) (actual time=0.129..0.132 rows=1.00 loops=1)
+                                             Buffers: shared hit=164
+                                             ->  CTE Scan on bd  (cost=0.00..0.02 rows=1 width=17) (actual time=0.128..0.129 rows=1.00 loops=1)
+                                                   Storage: Memory  Maximum Storage: 17kB
+                                                   Buffers: shared hit=164
+                                             ->  CTE Scan on actor a  (cost=0.00..0.02 rows=1 width=16) (actual time=0.001..0.001 rows=1.00 loops=1)
+                                                   Storage: Memory  Maximum Storage: 17kB
+                                       ->  Bitmap Heap Scan on posts p_1  (cost=25.77..148.23 rows=40 width=58) (actual time=0.226..1.204 rows=1920.00 loops=1)
+                                             Recheck Cond: (search_vector @@ '''게시'':*'::tsquery)
+                                             Filter: (status = 'published'::text)
+                                             Heap Blocks: exact=458
+                                             Buffers: shared hit=462
+                                             ->  Bitmap Index Scan on posts_search_idx  (cost=0.00..25.76 rows=40 width=0) (actual time=0.197..0.197 rows=1921.00 loops=1)
+                                                   Index Cond: (search_vector @@ '''게시'':*'::tsquery)
+                                                   Index Searches: 1
+                                                   Buffers: shared hit=4
+                     ->  Index Scan using posts_pkey on posts p  (cost=0.28..6.29 rows=1 width=105) (actual time=0.002..0.002 rows=1.00 loops=20)
+                           Index Cond: (id = p_1.id)
+                           Index Searches: 20
+                           Buffers: shared hit=60
+               ->  Memoize  (cost=0.16..0.20 rows=1 width=48) (actual time=0.001..0.001 rows=1.00 loops=20)
+                     Cache Key: p.author_id
+                     Cache Mode: logical
+                     Hits: 19  Misses: 1  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+                     Buffers: shared hit=2
+                     ->  Index Scan using users_pkey on users u  (cost=0.15..0.19 rows=1 width=48) (actual time=0.007..0.007 rows=1.00 loops=1)
+                           Index Cond: (id = p.author_id)
+                           Index Searches: 1
+                           Buffers: shared hit=2
+         ->  Index Scan using media_pkey on media m  (cost=0.15..0.19 rows=1 width=48) (actual time=0.001..0.001 rows=0.00 loops=20)
+               Index Cond: (id = p.cover_media_id)
+               Index Searches: 0
+         SubPlan 7
+           ->  Aggregate  (cost=9.52..9.53 rows=1 width=32) (actual time=0.002..0.002 rows=1.00 loops=20)
+                 Buffers: shared hit=40
+                 ->  Bitmap Heap Scan on board_fields f  (cost=4.16..9.51 rows=1 width=32) (actual time=0.001..0.001 rows=0.00 loops=20)
+                       Recheck Cond: (board_id = p.board_id)
+                       Filter: (show_in_list AND ((p.custom_fields -> key) IS NOT NULL))
+                       Buffers: shared hit=40
+                       ->  Bitmap Index Scan on board_fields_key_uniq  (cost=0.00..4.16 rows=2 width=0) (actual time=0.001..0.001 rows=0.00 loops=20)
+                             Index Cond: (board_id = p.board_id)
+                             Index Searches: 20
+                             Buffers: shared hit=40
+         SubPlan 8
+           ->  Aggregate  (cost=11.84..11.85 rows=1 width=8) (actual time=0.003..0.003 rows=1.00 loops=20)
+                 Buffers: shared hit=59
+                 ->  Index Scan using comments_post_id_idx on comments c  (cost=0.28..11.84 rows=3 width=0) (actual time=0.002..0.002 rows=2.95 loops=20)
+                       Index Cond: (post_id = p.id)
+                       Filter: (deleted_at IS NULL)
+                       Index Searches: 20
+                       Buffers: shared hit=59
+         SubPlan 10
+           ->  Seq Scan on attachments t  (cost=0.00..14.70 rows=470 width=16) (actual time=0.003..0.003 rows=0.00 loops=1)
+ Planning:
+   Buffers: shared hit=32
+ Planning Time: 1.458 ms
+ Execution Time: 2.377 ms
+(143 rows)
+
+== 통합 검색 q=a: 건수, 쪽
+                                                                              QUERY PLAN                                                                               
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=21914.15..21914.16 rows=1 width=8) (actual time=2.874..2.884 rows=1.00 loops=1)
+   Buffers: shared hit=626
+   CTE actor
+     ->  Result  (cost=0.00..0.01 rows=1 width=17) (actual time=0.000..0.001 rows=1.00 loops=1)
+   CTE bd
+     ->  Nested Loop  (cost=0.00..21752.28 rows=308 width=88) (actual time=0.113..0.121 rows=1.00 loops=1)
+           Join Filter: (a_1.su OR EXISTS(SubPlan 5))
+           Buffers: shared hit=163
+           ->  CTE Scan on actor a_1  (cost=0.00..0.02 rows=1 width=17) (actual time=0.001..0.002 rows=1.00 loops=1)
+                 Storage: Memory  Maximum Storage: 17kB
+           ->  Seq Scan on boards b  (cost=0.00..14.10 rows=410 width=87) (actual time=0.008..0.008 rows=1.00 loops=1)
+                 Buffers: shared hit=1
+           SubPlan 3
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.041..0.044 rows=0.00 loops=1)
+                   Join Filter: ((r.key <> ALL ('{anonymous,member}'::text[])) OR (pm.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=83
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.024..0.031 rows=2.00 loops=1)
+                         Join Filter: (pm.id = rp.permission_id)
+                         Rows Removed by Join Filter: 37
+                         Buffers: shared hit=79
+                         ->  Seq Scan on role_permissions rp  (cost=0.00..1.25 rows=1 width=32) (actual time=0.003..0.005 rows=39.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm  (cost=0.15..8.17 rows=1 width=48) (actual time=0.000..0.001 rows=1.00 loops=39)
+                               Index Cond: (key = 'post.read_secret'::text)
+                               Index Searches: 39
+                               Buffers: shared hit=78
+                   ->  Index Scan using roles_pkey on roles r  (cost=12.80..20.82 rows=1 width=48) (actual time=0.005..0.006 rows=0.00 loops=2)
+                         Index Cond: (id = rp.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 2).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 2
+                         Buffers: shared hit=4
+                         SubPlan 2
+                           ->  Bitmap Heap Scan on user_roles ur  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+           SubPlan 5
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.060..0.063 rows=1.00 loops=1)
+                   Join Filter: ((r_1.key <> ALL ('{anonymous,member}'::text[])) OR (pm_1.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=79
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.035..0.047 rows=3.00 loops=1)
+                         Join Filter: (pm_1.id = rp_1.permission_id)
+                         Rows Removed by Join Filter: 33
+                         Buffers: shared hit=73
+                         ->  Seq Scan on role_permissions rp_1  (cost=0.00..1.25 rows=1 width=32) (actual time=0.005..0.008 rows=36.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm_1  (cost=0.15..8.17 rows=1 width=48) (actual time=0.001..0.001 rows=1.00 loops=36)
+                               Index Cond: (key = 'post.read'::text)
+                               Index Searches: 36
+                               Buffers: shared hit=72
+                   ->  Index Scan using roles_pkey on roles r_1  (cost=12.80..20.82 rows=1 width=48) (actual time=0.003..0.003 rows=0.33 loops=3)
+                         Index Cond: (id = rp_1.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 4).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 3
+                         Buffers: shared hit=6
+                         SubPlan 4
+                           ->  Bitmap Heap Scan on user_roles ur_1  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+   ->  Limit  (cost=35.78..161.09 rows=62 width=4) (actual time=0.637..2.761 rows=1957.00 loops=1)
+         Buffers: shared hit=626
+         ->  Hash Join  (cost=35.78..161.09 rows=62 width=4) (actual time=0.636..2.650 rows=1957.00 loops=1)
+               Hash Cond: (p.board_id = bd.id)
+               Join Filter: ((NOT p.is_secret) OR (p.author_id = a.uid) OR bd.read_secret)
+               Rows Removed by Join Filter: 40
+               Buffers: shared hit=626
+               ->  Nested Loop  (cost=25.77..148.65 rows=40 width=49) (actual time=0.500..2.232 rows=1997.00 loops=1)
+                     Buffers: shared hit=463
+                     ->  CTE Scan on actor a  (cost=0.00..0.02 rows=1 width=16) (actual time=0.000..0.001 rows=1.00 loops=1)
+                           Storage: Memory  Maximum Storage: 17kB
+                     ->  Bitmap Heap Scan on posts p  (cost=25.77..148.23 rows=40 width=33) (actual time=0.499..2.067 rows=1997.00 loops=1)
+                           Recheck Cond: (search_vector @@ '''a'':*'::tsquery)
+                           Filter: (status = 'published'::text)
+                           Heap Blocks: exact=458
+                           Buffers: shared hit=463
+                           ->  Bitmap Index Scan on posts_search_idx  (cost=0.00..25.76 rows=40 width=0) (actual time=0.460..0.460 rows=1998.00 loops=1)
+                                 Index Cond: (search_vector @@ '''a'':*'::tsquery)
+                                 Index Searches: 1
+                                 Buffers: shared hit=5
+               ->  Hash  (cost=6.16..6.16 rows=308 width=17) (actual time=0.120..0.121 rows=1.00 loops=1)
+                     Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                     Buffers: shared hit=163
+                     ->  CTE Scan on bd  (cost=0.00..6.16 rows=308 width=17) (actual time=0.114..0.115 rows=1.00 loops=1)
+                           Storage: Memory  Maximum Storage: 17kB
+                           Buffers: shared hit=163
+ Planning:
+   Buffers: shared hit=8
+ Planning Time: 0.494 ms
+ Execution Time: 3.086 ms
+(96 rows)
+
+                                                                              QUERY PLAN                                                                               
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=21919.03..21919.08 rows=20 width=174) (actual time=4.995..5.006 rows=20.00 loops=1)
+   Buffers: shared hit=628
+   CTE actor
+     ->  Result  (cost=0.00..0.01 rows=1 width=17) (actual time=0.001..0.001 rows=1.00 loops=1)
+   CTE bd
+     ->  Nested Loop  (cost=0.00..21752.28 rows=308 width=88) (actual time=0.109..0.117 rows=1.00 loops=1)
+           Join Filter: (a_1.su OR EXISTS(SubPlan 5))
+           Buffers: shared hit=163
+           ->  CTE Scan on actor a_1  (cost=0.00..0.02 rows=1 width=17) (actual time=0.002..0.002 rows=1.00 loops=1)
+                 Storage: Memory  Maximum Storage: 17kB
+           ->  Seq Scan on boards b  (cost=0.00..14.10 rows=410 width=87) (actual time=0.006..0.007 rows=1.00 loops=1)
+                 Buffers: shared hit=1
+           SubPlan 3
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.040..0.043 rows=0.00 loops=1)
+                   Join Filter: ((r.key <> ALL ('{anonymous,member}'::text[])) OR (pm.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=83
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.026..0.032 rows=2.00 loops=1)
+                         Join Filter: (pm.id = rp.permission_id)
+                         Rows Removed by Join Filter: 37
+                         Buffers: shared hit=79
+                         ->  Seq Scan on role_permissions rp  (cost=0.00..1.25 rows=1 width=32) (actual time=0.007..0.009 rows=39.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm  (cost=0.15..8.17 rows=1 width=48) (actual time=0.000..0.000 rows=1.00 loops=39)
+                               Index Cond: (key = 'post.read_secret'::text)
+                               Index Searches: 39
+                               Buffers: shared hit=78
+                   ->  Index Scan using roles_pkey on roles r  (cost=12.80..20.82 rows=1 width=48) (actual time=0.004..0.005 rows=0.00 loops=2)
+                         Index Cond: (id = rp.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 2).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 2
+                         Buffers: shared hit=4
+                         SubPlan 2
+                           ->  Bitmap Heap Scan on user_roles ur  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+           SubPlan 5
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.059..0.061 rows=1.00 loops=1)
+                   Join Filter: ((r_1.key <> ALL ('{anonymous,member}'::text[])) OR (pm_1.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=79
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.027..0.042 rows=3.00 loops=1)
+                         Join Filter: (pm_1.id = rp_1.permission_id)
+                         Rows Removed by Join Filter: 33
+                         Buffers: shared hit=73
+                         ->  Seq Scan on role_permissions rp_1  (cost=0.00..1.25 rows=1 width=32) (actual time=0.004..0.006 rows=36.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm_1  (cost=0.15..8.17 rows=1 width=48) (actual time=0.001..0.001 rows=1.00 loops=36)
+                               Index Cond: (key = 'post.read'::text)
+                               Index Searches: 36
+                               Buffers: shared hit=72
+                   ->  Index Scan using roles_pkey on roles r_1  (cost=12.80..20.82 rows=1 width=48) (actual time=0.005..0.005 rows=0.33 loops=3)
+                         Index Cond: (id = rp_1.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 4).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 3
+                         Buffers: shared hit=6
+                         SubPlan 4
+                           ->  Bitmap Heap Scan on user_roles ur_1  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+   ->  Sort  (cost=166.74..166.89 rows=62 width=174) (actual time=4.993..4.996 rows=20.00 loops=1)
+         Sort Key: p.created_at DESC, p.id DESC
+         Sort Method: top-N heapsort  Memory: 45kB
+         Buffers: shared hit=628
+         ->  Hash Join  (cost=35.94..165.09 rows=62 width=174) (actual time=0.437..4.649 rows=1957.00 loops=1)
+               Hash Cond: (p.board_id = bd.id)
+               Join Filter: ((NOT p.is_secret) OR (p.author_id = a.uid) OR bd.read_secret)
+               Rows Removed by Join Filter: 40
+               Buffers: shared hit=628
+               ->  Nested Loop Left Join  (cost=25.93..152.34 rows=40 width=882) (actual time=0.297..1.705 rows=1997.00 loops=1)
+                     Buffers: shared hit=465
+                     ->  Nested Loop  (cost=25.77..148.65 rows=40 width=850) (actual time=0.280..1.273 rows=1997.00 loops=1)
+                           Buffers: shared hit=463
+                           ->  CTE Scan on actor a  (cost=0.00..0.02 rows=1 width=16) (actual time=0.000..0.001 rows=1.00 loops=1)
+                                 Storage: Memory  Maximum Storage: 17kB
+                           ->  Bitmap Heap Scan on posts p  (cost=25.77..148.23 rows=40 width=834) (actual time=0.279..1.154 rows=1997.00 loops=1)
+                                 Recheck Cond: (search_vector @@ '''a'':*'::tsquery)
+                                 Filter: (status = 'published'::text)
+                                 Heap Blocks: exact=458
+                                 Buffers: shared hit=463
+                                 ->  Bitmap Index Scan on posts_search_idx  (cost=0.00..25.76 rows=40 width=0) (actual time=0.248..0.248 rows=1998.00 loops=1)
+                                       Index Cond: (search_vector @@ '''a'':*'::tsquery)
+                                       Index Searches: 1
+                                       Buffers: shared hit=5
+                     ->  Memoize  (cost=0.16..1.38 rows=1 width=48) (actual time=0.000..0.000 rows=1.00 loops=1997)
+                           Cache Key: p.author_id
+                           Cache Mode: logical
+                           Hits: 1996  Misses: 1  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+                           Buffers: shared hit=2
+                           ->  Index Scan using users_pkey on users u  (cost=0.15..1.36 rows=1 width=48) (actual time=0.014..0.014 rows=1.00 loops=1)
+                                 Index Cond: (id = p.author_id)
+                                 Index Searches: 1
+                                 Buffers: shared hit=2
+               ->  Hash  (cost=6.16..6.16 rows=308 width=81) (actual time=0.116..0.116 rows=1.00 loops=1)
+                     Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                     Buffers: shared hit=163
+                     ->  CTE Scan on bd  (cost=0.00..6.16 rows=308 width=81) (actual time=0.111..0.111 rows=1.00 loops=1)
+                           Storage: Memory  Maximum Storage: 17kB
+                           Buffers: shared hit=163
+ Planning:
+   Buffers: shared hit=11
+ Planning Time: 0.733 ms
+ Execution Time: 5.243 ms
+(109 rows)
+
+== 통합 검색 q=a b c d e f g h i j: 건수, 쪽
+                                                                                    QUERY PLAN                                                                                     
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=21943.98..21943.99 rows=1 width=8) (actual time=3.044..3.050 rows=1.00 loops=1)
+   Buffers: shared hit=651
+   CTE actor
+     ->  Result  (cost=0.00..0.01 rows=1 width=17) (actual time=0.001..0.001 rows=1.00 loops=1)
+   CTE bd
+     ->  Nested Loop  (cost=0.00..21752.28 rows=308 width=88) (actual time=0.327..0.333 rows=1.00 loops=1)
+           Join Filter: (a_1.su OR EXISTS(SubPlan 5))
+           Buffers: shared hit=163
+           ->  CTE Scan on actor a_1  (cost=0.00..0.02 rows=1 width=17) (actual time=0.000..0.001 rows=1.00 loops=1)
+                 Storage: Memory  Maximum Storage: 17kB
+           ->  Seq Scan on boards b  (cost=0.00..14.10 rows=410 width=87) (actual time=0.006..0.007 rows=1.00 loops=1)
+                 Buffers: shared hit=1
+           SubPlan 3
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.045..0.047 rows=0.00 loops=1)
+                   Join Filter: ((r.key <> ALL ('{anonymous,member}'::text[])) OR (pm.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=83
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.033..0.039 rows=2.00 loops=1)
+                         Join Filter: (pm.id = rp.permission_id)
+                         Rows Removed by Join Filter: 37
+                         Buffers: shared hit=79
+                         ->  Seq Scan on role_permissions rp  (cost=0.00..1.25 rows=1 width=32) (actual time=0.002..0.004 rows=39.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm  (cost=0.15..8.17 rows=1 width=48) (actual time=0.001..0.001 rows=1.00 loops=39)
+                               Index Cond: (key = 'post.read_secret'::text)
+                               Index Searches: 39
+                               Buffers: shared hit=78
+                   ->  Index Scan using roles_pkey on roles r  (cost=12.80..20.82 rows=1 width=48) (actual time=0.003..0.004 rows=0.00 loops=2)
+                         Index Cond: (id = rp.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 2).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 2
+                         Buffers: shared hit=4
+                         SubPlan 2
+                           ->  Bitmap Heap Scan on user_roles ur  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+           SubPlan 5
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.272..0.274 rows=1.00 loops=1)
+                   Join Filter: ((r_1.key <> ALL ('{anonymous,member}'::text[])) OR (pm_1.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=79
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.033..0.040 rows=3.00 loops=1)
+                         Join Filter: (pm_1.id = rp_1.permission_id)
+                         Rows Removed by Join Filter: 33
+                         Buffers: shared hit=73
+                         ->  Seq Scan on role_permissions rp_1  (cost=0.00..1.25 rows=1 width=32) (actual time=0.003..0.005 rows=36.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm_1  (cost=0.15..8.17 rows=1 width=48) (actual time=0.001..0.001 rows=1.00 loops=36)
+                               Index Cond: (key = 'post.read'::text)
+                               Index Searches: 36
+                               Buffers: shared hit=72
+                   ->  Index Scan using roles_pkey on roles r_1  (cost=12.80..20.82 rows=1 width=48) (actual time=0.077..0.077 rows=0.33 loops=3)
+                         Index Cond: (id = rp_1.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 4).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 3
+                         Buffers: shared hit=6
+                         SubPlan 4
+                           ->  Bitmap Heap Scan on user_roles ur_1  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+   ->  Limit  (cost=184.28..191.66 rows=2 width=4) (actual time=2.731..2.992 rows=1937.00 loops=1)
+         Buffers: shared hit=651
+         ->  Nested Loop  (cost=184.28..191.66 rows=2 width=4) (actual time=2.730..2.918 rows=1937.00 loops=1)
+               Join Filter: ((NOT p.is_secret) OR (p.author_id = a.uid) OR bd.read_secret)
+               Rows Removed by Join Filter: 40
+               Buffers: shared hit=651
+               ->  CTE Scan on actor a  (cost=0.00..0.02 rows=1 width=16) (actual time=0.002..0.002 rows=1.00 loops=1)
+                     Storage: Memory  Maximum Storage: 17kB
+               ->  Hash Join  (cost=184.28..191.61 rows=2 width=18) (actual time=2.727..2.816 rows=1977.00 loops=1)
+                     Hash Cond: (bd.id = p.board_id)
+                     Buffers: shared hit=651
+                     ->  CTE Scan on bd  (cost=0.00..6.16 rows=308 width=17) (actual time=0.328..0.330 rows=1.00 loops=1)
+                           Storage: Memory  Maximum Storage: 17kB
+                           Buffers: shared hit=163
+                     ->  Hash  (cost=184.27..184.27 rows=1 width=33) (actual time=2.392..2.393 rows=1977.00 loops=1)
+                           Buckets: 2048 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 142kB
+                           Buffers: shared hit=488
+                           ->  Bitmap Heap Scan on posts p  (cost=180.25..184.27 rows=1 width=33) (actual time=1.335..2.156 rows=1977.00 loops=1)
+                                 Recheck Cond: (search_vector @@ '''a'':* & ''b'':* & ''c'':* & ''d'':* & ''e'':* & ''f'':* & ''g'':* & ''h'':* & ''i'':* & ''j'':*'::tsquery)
+                                 Filter: (status = 'published'::text)
+                                 Heap Blocks: exact=458
+                                 Buffers: shared hit=488
+                                 ->  Bitmap Index Scan on posts_search_idx  (cost=0.00..180.25 rows=1 width=0) (actual time=1.308..1.308 rows=1978.00 loops=1)
+                                       Index Cond: (search_vector @@ '''a'':* & ''b'':* & ''c'':* & ''d'':* & ''e'':* & ''f'':* & ''g'':* & ''h'':* & ''i'':* & ''j'':*'::tsquery)
+                                       Index Searches: 1
+                                       Buffers: shared hit=30
+ Planning:
+   Buffers: shared hit=8
+ Planning Time: 0.547 ms
+ Execution Time: 3.283 ms
+(96 rows)
+
+                                                                                       QUERY PLAN                                                                                        
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=21952.18..21952.18 rows=2 width=174) (actual time=8.124..8.135 rows=20.00 loops=1)
+   Buffers: shared hit=4605
+   CTE actor
+     ->  Result  (cost=0.00..0.01 rows=1 width=17) (actual time=0.000..0.001 rows=1.00 loops=1)
+   CTE bd
+     ->  Nested Loop  (cost=0.00..21752.28 rows=308 width=88) (actual time=0.110..0.120 rows=1.00 loops=1)
+           Join Filter: (a_1.su OR EXISTS(SubPlan 5))
+           Buffers: shared hit=163
+           ->  CTE Scan on actor a_1  (cost=0.00..0.02 rows=1 width=17) (actual time=0.000..0.001 rows=1.00 loops=1)
+                 Storage: Memory  Maximum Storage: 17kB
+           ->  Seq Scan on boards b  (cost=0.00..14.10 rows=410 width=87) (actual time=0.004..0.006 rows=1.00 loops=1)
+                 Buffers: shared hit=1
+           SubPlan 3
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.045..0.047 rows=0.00 loops=1)
+                   Join Filter: ((r.key <> ALL ('{anonymous,member}'::text[])) OR (pm.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=83
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.027..0.033 rows=2.00 loops=1)
+                         Join Filter: (pm.id = rp.permission_id)
+                         Rows Removed by Join Filter: 37
+                         Buffers: shared hit=79
+                         ->  Seq Scan on role_permissions rp  (cost=0.00..1.25 rows=1 width=32) (actual time=0.003..0.005 rows=39.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm  (cost=0.15..8.17 rows=1 width=48) (actual time=0.001..0.001 rows=1.00 loops=39)
+                               Index Cond: (key = 'post.read_secret'::text)
+                               Index Searches: 39
+                               Buffers: shared hit=78
+                   ->  Index Scan using roles_pkey on roles r  (cost=12.80..20.82 rows=1 width=48) (actual time=0.006..0.007 rows=0.00 loops=2)
+                         Index Cond: (id = rp.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 2).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 2
+                         Buffers: shared hit=4
+                         SubPlan 2
+                           ->  Bitmap Heap Scan on user_roles ur  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+           SubPlan 5
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.059..0.061 rows=1.00 loops=1)
+                   Join Filter: ((r_1.key <> ALL ('{anonymous,member}'::text[])) OR (pm_1.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=79
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.037..0.045 rows=3.00 loops=1)
+                         Join Filter: (pm_1.id = rp_1.permission_id)
+                         Rows Removed by Join Filter: 33
+                         Buffers: shared hit=73
+                         ->  Seq Scan on role_permissions rp_1  (cost=0.00..1.25 rows=1 width=32) (actual time=0.012..0.014 rows=36.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm_1  (cost=0.15..8.17 rows=1 width=48) (actual time=0.001..0.001 rows=1.00 loops=36)
+                               Index Cond: (key = 'post.read'::text)
+                               Index Searches: 36
+                               Buffers: shared hit=72
+                   ->  Index Scan using roles_pkey on roles r_1  (cost=12.80..20.82 rows=1 width=48) (actual time=0.004..0.005 rows=0.33 loops=3)
+                         Index Cond: (id = rp_1.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 4).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 3
+                         Buffers: shared hit=6
+                         SubPlan 4
+                           ->  Bitmap Heap Scan on user_roles ur_1  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+   ->  Sort  (cost=199.88..199.89 rows=2 width=174) (actual time=8.123..8.127 rows=20.00 loops=1)
+         Sort Key: p.created_at DESC, p.id DESC
+         Sort Method: top-N heapsort  Memory: 38kB
+         Buffers: shared hit=4605
+         ->  Nested Loop  (cost=192.48..199.87 rows=2 width=174) (actual time=4.623..7.766 rows=1937.00 loops=1)
+               Join Filter: ((NOT p.is_secret) OR (p.author_id = a.uid) OR bd.read_secret)
+               Rows Removed by Join Filter: 40
+               Buffers: shared hit=4605
+               ->  CTE Scan on actor a  (cost=0.00..0.02 rows=1 width=16) (actual time=0.001..0.002 rows=1.00 loops=1)
+                     Storage: Memory  Maximum Storage: 17kB
+               ->  Hash Join  (cost=192.48..199.82 rows=2 width=915) (actual time=4.616..4.860 rows=1977.00 loops=1)
+                     Hash Cond: (bd.id = p.board_id)
+                     Buffers: shared hit=4605
+                     ->  CTE Scan on bd  (cost=0.00..6.16 rows=308 width=81) (actual time=0.111..0.116 rows=1.00 loops=1)
+                           Storage: Memory  Maximum Storage: 17kB
+                           Buffers: shared hit=163
+                     ->  Hash  (cost=192.47..192.47 rows=1 width=866) (actual time=4.495..4.497 rows=1977.00 loops=1)
+                           Buckets: 2048 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 1735kB
+                           Buffers: shared hit=4442
+                           ->  Nested Loop Left Join  (cost=180.40..192.47 rows=1 width=866) (actual time=1.154..2.941 rows=1977.00 loops=1)
+                                 Buffers: shared hit=4442
+                                 ->  Bitmap Heap Scan on posts p  (cost=180.25..184.27 rows=1 width=834) (actual time=1.145..2.030 rows=1977.00 loops=1)
+                                       Recheck Cond: (search_vector @@ '''a'':* & ''b'':* & ''c'':* & ''d'':* & ''e'':* & ''f'':* & ''g'':* & ''h'':* & ''i'':* & ''j'':*'::tsquery)
+                                       Filter: (status = 'published'::text)
+                                       Heap Blocks: exact=458
+                                       Buffers: shared hit=488
+                                       ->  Bitmap Index Scan on posts_search_idx  (cost=0.00..180.25 rows=1 width=0) (actual time=1.121..1.122 rows=1978.00 loops=1)
+                                             Index Cond: (search_vector @@ '''a'':* & ''b'':* & ''c'':* & ''d'':* & ''e'':* & ''f'':* & ''g'':* & ''h'':* & ''i'':* & ''j'':*'::tsquery)
+                                             Index Searches: 1
+                                             Buffers: shared hit=30
+                                 ->  Index Scan using users_pkey on users u  (cost=0.15..8.17 rows=1 width=48) (actual time=0.000..0.000 rows=1.00 loops=1977)
+                                       Index Cond: (id = p.author_id)
+                                       Index Searches: 1977
+                                       Buffers: shared hit=3954
+ Planning:
+   Buffers: shared hit=8
+ Planning Time: 0.468 ms
+ Execution Time: 8.539 ms
+(104 rows)
+
+== 통합 검색 q=2026-1(구절 2026 <-> -1:*): 건수, 쪽
+                                                                              QUERY PLAN                                                                               
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=21806.48..21806.49 rows=1 width=8) (actual time=20.584..20.592 rows=1.00 loops=1)
+   Buffers: shared hit=3607
+   CTE actor
+     ->  Result  (cost=0.00..0.01 rows=1 width=17) (actual time=0.000..0.001 rows=1.00 loops=1)
+   CTE bd
+     ->  Nested Loop  (cost=0.00..21752.28 rows=308 width=88) (actual time=0.093..0.101 rows=1.00 loops=1)
+           Join Filter: (a_1.su OR EXISTS(SubPlan 5))
+           Buffers: shared hit=163
+           ->  CTE Scan on actor a_1  (cost=0.00..0.02 rows=1 width=17) (actual time=0.000..0.001 rows=1.00 loops=1)
+                 Storage: Memory  Maximum Storage: 17kB
+           ->  Seq Scan on boards b  (cost=0.00..14.10 rows=410 width=87) (actual time=0.008..0.009 rows=1.00 loops=1)
+                 Buffers: shared hit=1
+           SubPlan 3
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.032..0.034 rows=0.00 loops=1)
+                   Join Filter: ((r.key <> ALL ('{anonymous,member}'::text[])) OR (pm.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=83
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.018..0.024 rows=2.00 loops=1)
+                         Join Filter: (pm.id = rp.permission_id)
+                         Rows Removed by Join Filter: 37
+                         Buffers: shared hit=79
+                         ->  Seq Scan on role_permissions rp  (cost=0.00..1.25 rows=1 width=32) (actual time=0.001..0.003 rows=39.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm  (cost=0.15..8.17 rows=1 width=48) (actual time=0.000..0.000 rows=1.00 loops=39)
+                               Index Cond: (key = 'post.read_secret'::text)
+                               Index Searches: 39
+                               Buffers: shared hit=78
+                   ->  Index Scan using roles_pkey on roles r  (cost=12.80..20.82 rows=1 width=48) (actual time=0.004..0.005 rows=0.00 loops=2)
+                         Index Cond: (id = rp.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 2).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 2
+                         Buffers: shared hit=4
+                         SubPlan 2
+                           ->  Bitmap Heap Scan on user_roles ur  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+           SubPlan 5
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.041..0.043 rows=1.00 loops=1)
+                   Join Filter: ((r_1.key <> ALL ('{anonymous,member}'::text[])) OR (pm_1.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=79
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.026..0.032 rows=3.00 loops=1)
+                         Join Filter: (pm_1.id = rp_1.permission_id)
+                         Rows Removed by Join Filter: 33
+                         Buffers: shared hit=73
+                         ->  Seq Scan on role_permissions rp_1  (cost=0.00..1.25 rows=1 width=32) (actual time=0.005..0.006 rows=36.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm_1  (cost=0.15..8.17 rows=1 width=48) (actual time=0.001..0.001 rows=1.00 loops=36)
+                               Index Cond: (key = 'post.read'::text)
+                               Index Searches: 36
+                               Buffers: shared hit=72
+                   ->  Index Scan using roles_pkey on roles r_1  (cost=12.80..20.82 rows=1 width=48) (actual time=0.003..0.003 rows=0.33 loops=3)
+                         Index Cond: (id = rp_1.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 4).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 3
+                         Buffers: shared hit=6
+                         SubPlan 4
+                           ->  Bitmap Heap Scan on user_roles ur_1  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+   ->  Limit  (cost=46.78..54.16 rows=2 width=4) (actual time=20.492..20.563 rows=486.00 loops=1)
+         Buffers: shared hit=3607
+         ->  Nested Loop  (cost=46.78..54.16 rows=2 width=4) (actual time=20.487..20.540 rows=486.00 loops=1)
+               Join Filter: ((NOT p.is_secret) OR (p.author_id = a.uid) OR bd.read_secret)
+               Rows Removed by Join Filter: 12
+               Buffers: shared hit=3607
+               ->  CTE Scan on actor a  (cost=0.00..0.02 rows=1 width=16) (actual time=0.002..0.002 rows=1.00 loops=1)
+                     Storage: Memory  Maximum Storage: 17kB
+               ->  Hash Join  (cost=46.78..54.12 rows=2 width=18) (actual time=20.484..20.511 rows=498.00 loops=1)
+                     Hash Cond: (bd.id = p.board_id)
+                     Buffers: shared hit=3607
+                     ->  CTE Scan on bd  (cost=0.00..6.16 rows=308 width=17) (actual time=0.093..0.097 rows=1.00 loops=1)
+                           Storage: Memory  Maximum Storage: 17kB
+                           Buffers: shared hit=163
+                     ->  Hash  (cost=46.77..46.77 rows=1 width=33) (actual time=20.379..20.380 rows=498.00 loops=1)
+                           Buckets: 1024  Batches: 1  Memory Usage: 40kB
+                           Buffers: shared hit=3444
+                           ->  Bitmap Heap Scan on posts p  (cost=42.75..46.77 rows=1 width=33) (actual time=0.517..20.221 rows=498.00 loops=1)
+                                 Recheck Cond: (search_vector @@ '''2026'':* <-> ''-1'':*'::tsquery)
+                                 Rows Removed by Index Recheck: 525
+                                 Filter: (status = 'published'::text)
+                                 Heap Blocks: exact=344
+                                 Buffers: shared hit=3444
+                                 ->  Bitmap Index Scan on posts_search_idx  (cost=0.00..42.75 rows=1 width=0) (actual time=0.328..0.328 rows=1023.00 loops=1)
+                                       Index Cond: (search_vector @@ '''2026'':* <-> ''-1'':*'::tsquery)
+                                       Index Searches: 1
+                                       Buffers: shared hit=8
+ Planning:
+   Buffers: shared hit=8
+ Planning Time: 0.988 ms
+ Execution Time: 21.130 ms
+(97 rows)
+
+                                                                              QUERY PLAN                                                                               
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=21814.68..21814.69 rows=2 width=174) (actual time=19.741..19.750 rows=20.00 loops=1)
+   Buffers: shared hit=4580
+   CTE actor
+     ->  Result  (cost=0.00..0.01 rows=1 width=17) (actual time=0.001..0.001 rows=1.00 loops=1)
+   CTE bd
+     ->  Nested Loop  (cost=0.00..21752.28 rows=308 width=88) (actual time=0.105..0.113 rows=1.00 loops=1)
+           Join Filter: (a_1.su OR EXISTS(SubPlan 5))
+           Buffers: shared hit=163
+           ->  CTE Scan on actor a_1  (cost=0.00..0.02 rows=1 width=17) (actual time=0.000..0.001 rows=1.00 loops=1)
+                 Storage: Memory  Maximum Storage: 17kB
+           ->  Seq Scan on boards b  (cost=0.00..14.10 rows=410 width=87) (actual time=0.008..0.010 rows=1.00 loops=1)
+                 Buffers: shared hit=1
+           SubPlan 3
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.033..0.035 rows=0.00 loops=1)
+                   Join Filter: ((r.key <> ALL ('{anonymous,member}'::text[])) OR (pm.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=83
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.024..0.029 rows=2.00 loops=1)
+                         Join Filter: (pm.id = rp.permission_id)
+                         Rows Removed by Join Filter: 37
+                         Buffers: shared hit=79
+                         ->  Seq Scan on role_permissions rp  (cost=0.00..1.25 rows=1 width=32) (actual time=0.005..0.007 rows=39.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm  (cost=0.15..8.17 rows=1 width=48) (actual time=0.000..0.000 rows=1.00 loops=39)
+                               Index Cond: (key = 'post.read_secret'::text)
+                               Index Searches: 39
+                               Buffers: shared hit=78
+                   ->  Index Scan using roles_pkey on roles r  (cost=12.80..20.82 rows=1 width=48) (actual time=0.002..0.003 rows=0.00 loops=2)
+                         Index Cond: (id = rp.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 2).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 2
+                         Buffers: shared hit=4
+                         SubPlan 2
+                           ->  Bitmap Heap Scan on user_roles ur  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+           SubPlan 5
+             ->  Nested Loop  (cost=12.95..30.27 rows=1 width=0) (actual time=0.060..0.063 rows=1.00 loops=1)
+                   Join Filter: ((r_1.key <> ALL ('{anonymous,member}'::text[])) OR (pm_1.key = ANY ('{post.read,post.write,comment.write}'::text[])))
+                   Buffers: shared hit=79
+                   ->  Nested Loop  (cost=0.15..9.43 rows=1 width=48) (actual time=0.034..0.049 rows=3.00 loops=1)
+                         Join Filter: (pm_1.id = rp_1.permission_id)
+                         Rows Removed by Join Filter: 33
+                         Buffers: shared hit=73
+                         ->  Seq Scan on role_permissions rp_1  (cost=0.00..1.25 rows=1 width=32) (actual time=0.004..0.006 rows=36.00 loops=1)
+                               Filter: ((board_id IS NULL) OR (board_id = b.id))
+                               Buffers: shared hit=1
+                         ->  Index Scan using permissions_key_key on permissions pm_1  (cost=0.15..8.17 rows=1 width=48) (actual time=0.001..0.001 rows=1.00 loops=36)
+                               Index Cond: (key = 'post.read'::text)
+                               Index Searches: 36
+                               Buffers: shared hit=72
+                   ->  Index Scan using roles_pkey on roles r_1  (cost=12.80..20.82 rows=1 width=48) (actual time=0.003..0.003 rows=0.33 loops=3)
+                         Index Cond: (id = rp_1.role_id)
+                         Filter: ((key = 'anonymous'::text) OR ((a_1.uid IS NOT NULL) AND ((key = 'member'::text) OR (ANY (id = (hashed SubPlan 4).col1)))))
+                         Rows Removed by Filter: 1
+                         Index Searches: 3
+                         Buffers: shared hit=6
+                         SubPlan 4
+                           ->  Bitmap Heap Scan on user_roles ur_1  (cost=4.18..12.64 rows=4 width=16) (never executed)
+                                 Recheck Cond: (user_id = a_1.uid)
+                                 ->  Bitmap Index Scan on user_roles_uniq  (cost=0.00..4.18 rows=4 width=0) (never executed)
+                                       Index Cond: (user_id = a_1.uid)
+                                       Index Searches: 0
+   ->  Sort  (cost=62.39..62.39 rows=2 width=174) (actual time=19.739..19.741 rows=20.00 loops=1)
+         Sort Key: p.created_at DESC, p.id DESC
+         Sort Method: top-N heapsort  Memory: 35kB
+         Buffers: shared hit=4580
+         ->  Nested Loop  (cost=54.99..62.38 rows=2 width=174) (actual time=18.883..19.652 rows=486.00 loops=1)
+               Join Filter: ((NOT p.is_secret) OR (p.author_id = a.uid) OR bd.read_secret)
+               Rows Removed by Join Filter: 12
+               Buffers: shared hit=4580
+               ->  CTE Scan on actor a  (cost=0.00..0.02 rows=1 width=16) (actual time=0.003..0.003 rows=1.00 loops=1)
+                     Storage: Memory  Maximum Storage: 17kB
+               ->  Hash Join  (cost=54.99..62.32 rows=2 width=915) (actual time=18.874..18.934 rows=498.00 loops=1)
+                     Hash Cond: (bd.id = p.board_id)
+                     Buffers: shared hit=4580
+                     ->  CTE Scan on bd  (cost=0.00..6.16 rows=308 width=81) (actual time=0.107..0.110 rows=1.00 loops=1)
+                           Storage: Memory  Maximum Storage: 17kB
+                           Buffers: shared hit=163
+                     ->  Hash  (cost=54.98..54.98 rows=1 width=866) (actual time=18.759..18.760 rows=498.00 loops=1)
+                           Buckets: 1024  Batches: 1  Memory Usage: 442kB
+                           Buffers: shared hit=4417
+                           ->  Nested Loop Left Join  (cost=42.90..54.98 rows=1 width=866) (actual time=0.335..18.189 rows=498.00 loops=1)
+                                 Buffers: shared hit=4417
+                                 ->  Bitmap Heap Scan on posts p  (cost=42.75..46.77 rows=1 width=834) (actual time=0.321..17.503 rows=498.00 loops=1)
+                                       Recheck Cond: (search_vector @@ '''2026'':* <-> ''-1'':*'::tsquery)
+                                       Rows Removed by Index Recheck: 525
+                                       Filter: (status = 'published'::text)
+                                       Heap Blocks: exact=344
+                                       Buffers: shared hit=3421
+                                       ->  Bitmap Index Scan on posts_search_idx  (cost=0.00..42.75 rows=1 width=0) (actual time=0.280..0.280 rows=1023.00 loops=1)
+                                             Index Cond: (search_vector @@ '''2026'':* <-> ''-1'':*'::tsquery)
+                                             Index Searches: 1
+                                             Buffers: shared hit=8
+                                 ->  Index Scan using users_pkey on users u  (cost=0.15..8.17 rows=1 width=48) (actual time=0.001..0.001 rows=1.00 loops=498)
+                                       Index Cond: (id = p.author_id)
+                                       Index Searches: 498
+                                       Buffers: shared hit=996
+ Planning:
+   Buffers: shared hit=8
+ Planning Time: 1.261 ms
+ Execution Time: 20.077 ms
+(105 rows)
+

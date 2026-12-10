@@ -1,0 +1,4 @@
+== S5 회차 2 [bench-2end] 대상 bench: DB 512m/sb=256MB, 앱 512m(swap 0 MiB, VM SwapFree ./measure.sh: line 122: printf: write error: Broken pipe
+724 MiB), JVM J1, 티어 1024MB, jar bench-0.0.1-SNAPSHOT.jar
+유휴 상태: true false | 앱 [196.6MiB / 512MiB] DB [52.96MiB / 512MiB]
+부하 뒤 상태: true false | OOM 0건 | cgroup 최고 [235.4]
