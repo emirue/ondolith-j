@@ -262,7 +262,7 @@
     - 「자기_자신과_자손을_상위로_하면_CYCLE」
     - 「뿌리부터_10단계는_null_이고_11단계는_DEPTH」 — 추가(`id == null`)와 옮김 둘 다
     - 「높이_3_서브트리를_깊이_8_아래로_옮기면_DEPTH」
-    - Review Focus 3 「DB_에_이미_있는_고리에서_멈추고_무관한_항목은_문제없다」 — `parentOf` 에 `A→B→A`, 무관한 `C` 를 맨 위로 → null, `C` 를 `A` 아래로 → 끝난다(`DEPTH` 또는 null, 무한 반복 없음 — `@Timeout(5)`)
+    - Review Focus 3 「DB_에_이미_있는_고리에서_멈추고_무관한_항목은_문제없다」 — `parentOf` 에 `A→B→A`, 무관한 `C` 를 맨 위로 → null, `C` 를 `A` 아래로 → `DEPTH`(사슬 A → B → A 에서 방문 집합이 끊는다 — `MenusController:141-145` 와 같은 몸, `@Timeout(5)`)
   - `CategoriesApiTest`(`startShop`. 로그인: admin(superuser), operator(시드), editor, 익명)
     - 「P3A1_13_칸_검사는_422_이고_행이_없다」 — 이름 `""`·`"   "`·101자 → `errors.name`, 슬러그 `Abc`·`-a`·101자·`admin`·`shop` → `errors.slug`, `sort_order` `1.5`·`2147483648` → `errors.sort_order`, 없는 상위 UUID → `errors.parent_id` 「없는 상위 카테고리입니다」. 매번 행 증분 0
     - 「P3A1_13_수정_본문의_slug_는_읽지_않는다」 — `{"name":"새 이름","slug":"other"}` → 204, DB 슬러그 그대로
@@ -296,7 +296,7 @@
   - 시험: `admin/SiteTypeApiTest.java`
 - Modify
   - `ops/SiteController.java` — `Site` 의 `type` 을 `siteMode.key()` 로(:63), `IN` 목록에 키 열(:55-57), 끝 칸 `Business business`
-  - `admin/SettingsController.java` — `SettingsRequest` 끝 칸 `Business business`, 칸 검사(:94-101)에 `business.<키>`, `values`(:112-122)에 KEYS 순서로 `business.<키>` → `SiteName.optional`, `ponytail:`(:35-36)를 「사업자 정보는 공개라 `/api/site` 가 낸다. 비공개 칸(Turnstile 등)이 생기면 그때 관리 GET」으로
+  - `admin/SettingsController.java` — `SettingsRequest` 끝 칸 `Business business`, 칸 검사(:94-101)에 `business.<키>`, `values`(:112-122)에 KEYS 순서로 `business.<키>` → `SiteName.optional` — **`byKey()` 의 값이 `null` 인 칸은 건너뛴다**(`SiteName.optional(null)` 은 `""` 라 넣으면 보내지 않은 칸이 지워진다 — `SiteName.java:24-25`), `ponytail:`(:35-36)를 「사업자 정보는 공개라 `/api/site` 가 낸다. 비공개 칸(Turnstile 등)이 생기면 그때 관리 GET」으로
   - `shared/SiteName.java` — `optional`·`optionalError`
   - 시험: `admin/SettingsApiTest`, `shared/SiteNameTest`, `ops/SiteThemeApiTest`(:116), `auth/ReauthTargetsTest`(TARGETS), `SwitchTest`, `OpenApiFileTest`
 - 생성 파일: `openapi.json`·`schema.d.ts`
@@ -418,7 +418,7 @@
     - 「쿼리_키는_admin_shop_categories」 — `removeQueries({ queryKey: ["admin"] })` 뒤 캐시에 없다
   - `OplogPage.test` 「카테고리_동작_셋의_이름표」 — 「카테고리 추가」·「카테고리 수정」·「카테고리 삭제」
 - [ ] **Step 2: Red** — `npx vitest run src/features/auth/AdminGate.test.tsx src/features/admin/AdminLayout.test.tsx src/features/admin/shop/CategoriesPage.test.tsx src/features/admin/OplogPage.test.tsx`. Expected: 모듈 없음·메뉴 없음·이름표 없음.
-- [ ] **Step 3: 구현 → Green** — 같은 명령 + `src/app/App.test.tsx`(`LoadFailed` 이동), `npm run typecheck`, `bash tests/html-sinks.test.sh`. Expected: 실패 0. 변이는 없다(화면 게이트 — 막는 것은 서버).
+- [ ] **Step 3: 구현 → Green** — 같은 명령 + `src/app/App.test.tsx`·`src/features/admin/PageEditPageLoadFailed.test.tsx`(`LoadFailed` 이동), `npm run typecheck`, `bash tests/html-sinks.test.sh`. Expected: 실패 0. 변이는 없다(화면 게이트 — 막는 것은 서버).
 - [ ] **Step 4: 빌드 출력(P3A1-19)과 E2E(P3A1-20)**
   - `cd src/front && nice -n 19 npm run build` → `grep -l 'api/admin/shop/categories' dist/assets/*.js` 가 파일 하나이고, 그 파일은 `dist/index.html` 이 싣는 진입 파일도 `AdminGate-*` 도 아니다. `index`·`AdminGate`·새 chunk 크기를 적는다. 「larger than 500 kB」 0줄
   - `e2e/shop-gating.spec.ts` 하나: 「cms 사이트에는 카테고리 메뉴가 없고, 상호를 넣으면 바닥글에 보이며, 쇼핑몰로 바꾸면 카테고리를 만들 수 있고, 다시 일반으로 바꾸면 메뉴가 사라지며, 320px 에서 가로 스크롤이 없다」
