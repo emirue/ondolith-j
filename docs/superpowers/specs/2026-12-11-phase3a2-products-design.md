@@ -1,6 +1,6 @@
 # Phase 3-A2 설계 — 상품·옵션 조합·재고·상품 사진 관리(관리자)
 
-작성 2026-12-11, 스펙 담당(역할 에이전트). **사용자 확인 전.** 브랜치 `feat/phase3a2-products`(main `402fea8`). 원문 ondolith(`~/projects/emirue/ondolith`, `1e16a43`)는 읽기만 했다.
+작성 2026-12-11, 스펙 담당(역할 에이전트). **사용자 확인 전.** 같은 날 독립 검토를 반영했다(14절). 브랜치 `feat/phase3a2-products`(main `402fea8`). 원문 ondolith(`~/projects/emirue/ondolith`, `1e16a43`)는 읽기만 했다.
 
 - **결정의 정본**: `docs/decisions.md` 끝의 「Phase 3 커머스 — 기획 결정 (2026-12-10)」이다. 채택한 추천안을 뒤집지 않는다. 이 단계에 닿는 것은 다음이다.
   - CQ6(금액 `integer` 정수 원, 계산 `long`·넘침 검사)
@@ -72,19 +72,20 @@
 
 | # | 결정 | 근거 |
 |---|---|---|
-| **A2-1** | **금액.** 금액은 DB `integer` 정수 원이다. API 는 JSON 숫자를 `BigDecimal` 로 받는다. 저장 전에 `intValueExact()` 를 지나야 한다 — 소수부가 있거나 int 밖이면 422 다. 범위는 셋이다. ① `base_price` 는 0 이상 `MAX_AMOUNT = 2,000,000,000` 이하다. 0원은 받는다(사은품). ② `price_delta` 는 `±MAX_AMOUNT` 다. 음수가 할인 조합이다. ③ **판매 중(`is_visible`) 조합의 단가 `base_price + price_delta` 는 0 이상 `MAX_AMOUNT` 이하다.** ③은 상품 저장과 조합 저장 **둘 다** 상품 행 잠금 아래에서 본다(A2-8). 셈은 `long` 이다. 순수 함수 `commerce/Money`(`MAX_AMOUNT`, `priceError`, `unitPriceError`)에 둔다. DB 는 ①②를 CHECK 로 한 번 더 막는다. ③은 표 둘에 걸쳐 CHECK 로 막지 못한다 — 애플리케이션 불변식이고 3-C 가 주문 때 다시 본다 | CQ6 (가), 원문 50 「금액」, 원문 30 「DB가 막지 못해 애플리케이션 불변식으로 남는 것」의 `base_price + price_delta >= 0`(`30-data-model.md:1469`, 확인), 원문 `amount.go` 의 `MaxAmount = 2_000_000_000`(「금액 컬럼(integer, 약 21.4억)에 들어가는 가장 큰 둥근 수」, 18~23행 확인). `Integer` 로 받으면 Jackson 이 `1.5` 를 1 로 자른다 — 그래서 카테고리 순서 칸이 `BigDecimal` 이다(`CategoriesController.java:67-70`, 확인). 원문은 ③을 주문 때만 본다(`amount.go:47-51`, 확인). 저장 때 막아야 팔 수 없는 조합이 공개되지 않는다(R-2) |
-| **A2-2** | **옵션·조합 모델.** 옵션 그룹은 `product_options`(이름 1~50자, 값 1~50개, 값 1~50자, 상품 안에서 이름 유일)다. **그룹은 상품당 3개까지다**(R-3). 조합은 `product_variants` 이고, `option_values` 는 그룹명을 키로 한 JSON 객체다(`{"색상":"빨강","사이즈":"L"}`). 조합은 **서버가 값의 곱으로 만든다** — 클라이언트는 조합을 만들거나 id 를 지정하지 못한다. 곱이 500 을 넘으면 아무것도 쓰지 않고 422 다. 옵션 저장은 그룹 목록 **통째 교체**다. 다음 넷이 따른다. ① 곱에 새로 든 조합은 재고 0·차액 0·판매 중으로 생긴다. ② 곱에서 빠진 판매 중 조합은 **판매 중지**로 바뀐다. 행·재고는 남는다. ③ 곱에 다시 들어와도 되살리지 않는다. ④ 그룹 이름이나 값을 바꾸면 「빼고 더하기」다. 옛 조합은 판매 중지되고(재고는 거기 남는다), 새 조합이 재고 0 으로 생긴다(R-4). **옵션 없는 상품은 조합 `{}` 하나다.** 상품을 만들 때 같은 트랜잭션에서 만든다(R-7). 첫 그룹을 넣으면 `{}` 는 곱에 없어 판매 중지가 된다. 그룹이 있는 상품을 빈 목록으로 저장하면 422 다. 판정 함수(정규화·곱·상한·라벨)는 순수 함수 `commerce/catalog/Options` 다 | 원문 30 「`option_values`의 키는 그룹명 문자열이다」(931행, 확인), 원문 19 A-503 「조합은 옵션 값의 곱으로 서버가 만든다」·「모두 비우면 `{}` 하나」·「이미 그룹이 있는 상품은 비울 수 없다(422)」(확인). 원문 `SetOptions` 는 곱 상한 `maxVariants = 500` 을 먼저 세고, 이미 있는 조합은 건드리지 않으며, 빠진 조합은 판매 중지만 하고, 다시 든 조합은 되살리지 않는다(`product_admin.go` 「SetOptions」·「maxVariants」, 확인). 원문에는 그룹 수 상한이 없다 — 값 50개·곱 500·4,096바이트만 있다(R-3). 원문 30 은 「그룹명 변경 시 같은 트랜잭션에서 조합 키를 함께 갱신」이라 쓰지만 원문 코드는 그렇게 하지 않는다. 통째 교체 API 는 이름 바꾸기와 빼고 더하기를 가를 수 없다(R-4) |
-| **A2-3** | **재고는 증감(delta)으로만 움직인다.** 조합 저장의 `stock_delta` 는 정수이고, 쓰기는 `UPDATE … SET stock = stock + ?` 한 문장이다. 읽고-더하고-쓰는 경로가 코드에 없다. **절대값 칸 `stock` 이 실리면 422 다.** 무시하지 않는다(R-6). 판정에 쓰는 현재 재고는 잠금(A2-8) 아래에서 읽는다. 그 값으로는 「재고가 부족합니다. 현재 재고: N」 문구와 `0 ≤ 현재 + delta ≤ Integer.MAX_VALUE` 판정만 한다. 쓰기는 늘 증감 문장이다. `CHECK (stock >= 0)` 이 마지막 둑이다 — 제약 이름 `product_variants_stock_check` 위반을 같은 422 로 받는다. **원문의 재고 버전(낙관적 잠금) 칸은 두지 않는다**(R-6). 품절과 판매 중지는 다르다. 품절은 판매 중이면서 재고가 0 인 조합이다. 판매 중지는 `is_visible = false` 다. 상품이 「품절」인 것은 판매 중 조합의 재고 합이 0 일 때다. 백오더는 없다 | 원문 30 「재고는 delta 갱신만 하고 절대값 UPDATE 경로를 만들지 않는다 — delta 두 건은 순서와 무관하게 둘 다 맞다」(935행, 확인). 원문 19 A-503 「재고 절대값 — 필드 자체를 두지 않는다. 실려 오면 거부 — 무시는 조용해서 오조작을 놓친다」(확인). 이 저장소에도 같은 꼴이 있다: 실리면 422 로 거절하려는 숨긴 칸(`PagesController.java:66` 의 `@Schema(hidden = true) Object status`, 확인). 개요 3-A2 완료 기준 ② 「재고 수기 변경 동시 두 건이 합산된다」. 원문 `EditVariants` 의 `Version` 은 화면이 읽은 재고와 지금이 다르면 409 다(`product_admin.go`, 확인). 그러면 동시 두 증감 중 하나가 거부되어 ②와 맞설 수 없다. 원문 50 「백오더 없음. 품절 처리」(39행, 확인) |
-| **A2-4** | **SKU·바코드.** 둘 다 선택 칸이다. 앞뒤 공백을 떼고, 빈 값은 NULL 로 둔다. 64자 이하이고 제어 문자가 있으면 422 다(`SiteName.optionalError(raw, 64)` — 3-A1 이 만든 선택 칸 규칙). 형식은 보지 않는다. **전역 유일**이다. NULL 은 여럿이어도 된다. 제약에 이름을 단다(`product_variants_sku_key`·`product_variants_barcode_key`). 23505 를 그 이름으로 갈라 409 「이미 쓰이는 SKU 입니다」·「이미 쓰이는 바코드입니다」로 낸다. 칸 키는 `variants.<조합 id>.sku`·`.barcode` 다 | 원문 19 A-503 「형식은 검사하지 않는다」·「64자 상한 + UNIQUE … WHERE … IS NOT NULL」·「빈 칸은 NULL」(확인). 원문 코드도 두 위반을 제약 이름으로 가른다 — 「한 오류로 접으면 바코드가 겹쳤는데 『이미 쓰이는 SKU』라고 답한다」(`product_admin.go`, 확인). 제약 이름으로 가르는 꼴이 이미 있다(`CustomFields.java:194-197`·`CommentsController.java:156-159`, 확인). PostgreSQL 의 보통 UNIQUE 는 NULL 끼리 겹치지 않으므로 부분 인덱스가 필요 없다(추정 — P3A2-1 이 「NULL 둘」을 넣어 고정한다) |
-| **A2-5** | **상품 CRUD.** 이름은 `SiteName.error(raw, 200)` 이다. 주소(슬러그)는 `Slug.error` 이고 **바꿀 수 있다**(R-9). 중복은 409 「이미 사용 중인 주소입니다」다. 설명은 **평문**이다. 빈 값이어도 된다. 상한은 20,000자(코드 포인트)다. 탭·줄바꿈 밖의 제어 문자와 짝 잃은 대리 문자가 있으면 422 다 — 댓글 본문과 같은 정규식이다(R-18). 정화기를 쓰지 않는다. **만들기 본문에는 `is_visible` 이 없다.** 새 상품은 늘 숨김이다(R-8). 카테고리는 `category_ids` 이고 **보낸 집합이 저장되는 집합**이다. 칸은 필수다 — 빠지면 422 「필수입니다」이고, 빈 배열이 미분류다(빠진 칸이 집합을 조용히 비우지 않게, R-19). 상품 칸 쓰기와 같은 트랜잭션에서 지우고 넣는다. 없는 카테고리가 있으면 FK 위반이고, 422 `errors.category_ids` 「없는 카테고리입니다」다. 상품 칸도 그대로 남는다. **지우기는 물리 삭제다.** 아직 상품을 가리키는 주문이 없다. 옵션·조합·카테고리 연결·사진 행은 CASCADE 로 간다. 사진 파일은 커밋 뒤 지운다. 3-C 가 `order_items` → `products`·`product_variants` 를 RESTRICT 로 걸면 주문된 상품의 지우기가 DB 에서 막힌다. 그 409 갈래는 그 위반을 Red 로 만들 수 있는 3-C 가 더한다(R-15) | 원문 19 A-502 입력 표(이름 200자, 설명 20,000자, 「보낸 집합이 저장되는 집합 — 한 트랜잭션」, 「존재하지 않는 카테고리 … 상품의 다른 필드도 저장되지 않는다」, 「주문된 상품의 삭제 409 — 물리 삭제 경로가 아예 없다」, 확인). 원문 30 3-1 FK 표: `product_*` → `products` CASCADE, `product_categories.category_id` RESTRICT, `order_items.*` RESTRICT(77~88행, 확인). 원문 상품 화면은 설명을 `nl2br` 로 그린다 — 평문이다(`product.html:18`, 확인). `SiteName.error` 는 `\n` 을 제어 문자로 막아 설명에 쓸 수 없다(`SiteName.java:15-16`, 확인). 댓글 본문 규칙 `[\p{Cc}&&[^\t\n\r]]|\p{Cs}`(`CommentsController.java:59`, 확인). 원문 `UpdateProduct` 는 슬러그를 고친다(`queries/product_admin.sql` 7~10행, 확인) |
-| **A2-6** | **상품 사진.** 처리는 1-C3 의 처리 자리 `PhotoStore` 를 **그대로 함께 쓴다.** 자리 하나·재인코딩 jpg·png·EXIF 제거·긴 변 1920·480 썸네일·10 MiB·4천만 화소·본문 읽기 시한이 모두 같다. 표는 `product_images` 로 따로 둔다. 폴더도 `products/YYYY/MM` 으로 따로 둔다. 지금 `PhotoStore.store` 는 `media` 행을 넣고 `/api/media/{id}` 를 돌려준다. 그 주소는 세션을 보지 않고 아무 uuid 나 내준다. 그래서 그대로 쓰면 숨긴 상품 사진이 공개된다. 이렇게 나눈다. ① `PhotoStore.store(type, body, root, insert)` 가 자리·본문 읽기·`Photo.process`·원자 이동까지 하고, 행 넣기는 부르는 쪽의 콜백 `insert` 에 맡긴다. 콜백이 던지면 파일 둘을 지운다(지금의 「고아 파일이 고아 행보다 낫다」 갈래 그대로). ② 기존 `store(type, body, uploaderId)` 는 `root = "media"` 와 `media` INSERT 콜백으로 같은 동작을 한다. ③ 서빙 함수 `serve` 를 `MediaController` 에서 `PhotoStore` 로 옮겨 둘이 쓴다. ④ 파일 지우기 `remove(paths)` 를 더한다(본 파일과 `-thumb`, 실패는 WARN 한 줄). **A-310·P-214 의 기존 시험이 무수정 통과하는 것이 나누기가 동작을 바꾸지 않았다는 증거다.** 상품당 **10장**이다. 판정은 둘이다. 본문을 읽기 전에 한 질의로 존재 404·개수 409 를 먼저 본다. 넣기 콜백 안에서는 상품 행 잠금 아래에서 다시 센다(GAP-41). 콜백은 자리를 쥔 채 돌므로 상품 사진의 세기·넣기는 이미 자리 하나로 줄을 선다(`PhotoStore.java:111-113`·`:179-191`). 상품 행 잠금의 몫은 둘이다: 상품 지우기와의 차례(2.5), 그리고 자리가 넓어져도 개수가 맞는 것. 순서는 올린 순서(`created_at, id`)이고 **첫 장이 대표**다. 순서 바꾸기는 없다. 원본 이름은 받지 않는다(본문이 파일 바이트 그대로다). 서빙은 셋이다. 공개 `GET /api/shop/images/{id}` 와 `…/thumb` 은 **부모 상품이 공개일 때만** 200 이고, 숨김·없음·UUID 아님은 같은 404 다. 관리 `GET /api/admin/shop/images/{id}/thumb` 은 숨긴 상품의 미리보기다(`product.view`). 헤더는 `/api/media` 와 같다 — inline, CORP same-origin, `no-store` | CQ11 (가), 원문 30 `product_images`(「서빙 규칙이 부모에 달려 있어 별도 표」, 「mime_type 을 값 집합으로」, 확인), 원문 12 P-306(「상품의 노출 여부를 여기서 다시 본다 — 숨긴 상품의 이미지는 404」, 확인), 원문 13 A-502(10장·올린 순서·첫 장 대표·순서 바꾸기 없음, 확인). 확인한 코드: `PhotoStore.java:77-78`(공정한 자리 하나), `:99-192`(차례), `:160-163`(`media` INSERT), `:177`(`/api/media/` 주소), `MediaController.java:26-29`(세션·권한을 읽지 않음), `:82-97`(서빙). 개수 잠금의 꼴은 첨부의 「글 행 잠금 안의 count」다(`AttachmentsController.java:94`·`:244-252`, 확인). 첨부의 파일 지우기 `AttachmentFiles` 는 `board` 의 package-private 라 커머스가 쓸 수 없다(`AttachmentFiles.java:26`, 확인). 캐시: 원문 P-306 의 `private, max-age=86400` 대신 Q22 「공개 API 캐시 없음」(개요 4.1)을 따른다. 원문은 P-306 이 `product.manage` 로그인 사용자에게 숨긴 사진을 내준다. 이 스펙은 관리 경로를 따로 둔다 — 공개 경로가 세션을 읽지 않게(R-13) |
+| **A2-1** | **금액.** 금액은 DB `integer` 정수 원이다. API 는 JSON 숫자를 `BigDecimal` 로 받는다. 저장 전에 `intValueExact()` 를 지나야 한다 — 소수부가 있거나 int 밖이면 422 다. 범위는 셋이다. ① `base_price` 는 0 이상 `MAX_AMOUNT = 2,000,000,000` 이하다. 0원은 받는다(사은품). ② `price_delta` 는 `±MAX_AMOUNT` 다. 음수가 할인 조합이다. ③ **판매 중(`is_visible`) 조합의 단가 `base_price + price_delta` 는 0 이상 `MAX_AMOUNT` 이하다.** ③은 상품 저장과 조합 저장 **둘 다** 상품 행 잠금 아래에서 본다(A2-8). 상품 고치기는 잠금을 잡은 **뒤에** 판매 중 조합의 차액을 읽는다. 잠금 없이 읽으면 동시 조합 저장과 서로 옛 값을 보고 둘 다 통과한다(P3A2-13·V11). 셈은 `long` 이다. 순수 함수 `commerce/Money`(`MAX_AMOUNT`, `priceError`, `unitPriceError`)에 둔다. DB 는 ①②를 CHECK 로 한 번 더 막는다. ③은 표 둘에 걸쳐 CHECK 로 막지 못한다 — 애플리케이션 불변식이고 3-C 가 주문 때 다시 본다 | CQ6 (가), 원문 50 「금액」, 원문 30 「DB가 막지 못해 애플리케이션 불변식으로 남는 것」의 `base_price + price_delta >= 0`(`30-data-model.md:1469`, 확인), 원문 `amount.go` 의 `MaxAmount = 2_000_000_000`(「금액 컬럼(integer, 약 21.4억)에 들어가는 가장 큰 둥근 수」, 18~23행 확인). `Integer` 로 받으면 Jackson 이 `1.5` 를 1 로 자른다 — 그래서 카테고리 순서 칸이 `BigDecimal` 이다(`CategoriesController.java:67-70`, 확인). 원문은 ③을 주문 때만 본다(`amount.go:47-51`, 확인). 저장 때 막아야 팔 수 없는 조합이 공개되지 않는다(R-2) |
+| **A2-2** | **옵션·조합 모델.** 옵션 그룹은 `product_options`(이름 1~50자, 값 1~50개, 값 1~50자, 상품 안에서 이름 유일)다. **그룹은 상품당 3개까지다**(R-3). 조합은 `product_variants` 이고, `option_values` 는 그룹명을 키로 한 JSON 객체다(`{"색상":"빨강","사이즈":"L"}`). 조합은 **서버가 값의 곱으로 만든다** — 클라이언트는 조합을 만들거나 id 를 지정하지 못한다. 곱이 500 을 넘으면 아무것도 쓰지 않고 422 다. **상품당 조합 행 총수는 2,000 이 상한이다**(R-21). 조합은 지우지 않고 판매 중지만 하므로, 그룹 이름을 바꿀 때마다 최대 500행이 쌓인다. 옵션 저장이 넣은 뒤 행 수가 2,000 을 넘으면 422 이고 전부 되돌린다. 이름·값은 앞뒤 공백을 뗀 뒤 NFC 로 맞춘다 — 맥의 NFD 한글 입력이 다른 키·다른 값이 되지 않게. 글자와 섞인 영폭 문자(`\p{Cf}`)는 받아들인다(3-A1 R-18 과 같은 처분). 옵션 저장은 그룹 목록 **통째 교체**다. 다음 넷이 따른다. ① 곱에 새로 든 조합은 재고 0·차액 0·판매 중으로 생긴다. ② 곱에서 빠진 판매 중 조합은 **판매 중지**로 바뀐다. 행·재고는 남는다. ③ 곱에 다시 들어와도 되살리지 않는다. ④ 그룹 이름이나 값을 바꾸면 「빼고 더하기」다. 옛 조합은 판매 중지되고(재고는 거기 남는다), 새 조합이 재고 0 으로 생긴다(R-4). **옵션 없는 상품은 조합 `{}` 하나다.** 상품을 만들 때 같은 트랜잭션에서 만든다(R-7). 첫 그룹을 넣으면 `{}` 는 곱에 없어 판매 중지가 된다. 그룹이 있는 상품을 빈 목록으로 저장하면 422 다. 판정 함수(정규화·곱·상한·라벨)는 순수 함수 `commerce/catalog/Options` 다. 라벨은 곱 안 조합이면 옵션 순서대로 값을 잇는다. 곱 밖 조합은 지금 옵션에 그 키의 순서가 없으므로 키의 UTF-16 코드 단위 순(Java `String.compareTo`·JS 기본 `sort()`)으로 값을 잇는다. 화면과 작업 로그가 같은 규칙을 쓴다. `ponytail:` 조합을 지우는 경로가 없어 2,000 에 닿은 상품은 새 조합을 만드는 옵션 저장을 못 한다 — 3-C 가 「주문이 가리키지 않는 판매 중지 조합 지우기」를 더할 때 올린다 | 원문 30 「`option_values`의 키는 그룹명 문자열이다」(931행, 확인), 원문 19 A-503 「조합은 옵션 값의 곱으로 서버가 만든다」·「모두 비우면 `{}` 하나」·「이미 그룹이 있는 상품은 비울 수 없다(422)」(확인). 원문 `SetOptions` 는 곱 상한 `maxVariants = 500` 을 먼저 세고, 이미 있는 조합은 건드리지 않으며, 빠진 조합은 판매 중지만 하고, 다시 든 조합은 되살리지 않는다(`product_admin.go` 「SetOptions」·「maxVariants」, 확인). 원문에는 그룹 수 상한이 없다 — 값 50개·곱 500·4,096바이트만 있다(R-3). 원문 30 은 「그룹명 변경 시 같은 트랜잭션에서 조합 키를 함께 갱신」이라 쓰지만 원문 코드는 그렇게 하지 않는다. 통째 교체 API 는 이름 바꾸기와 빼고 더하기를 가를 수 없다(R-4) |
+| **A2-3** | **재고는 증감(delta)으로만 움직인다.** 조합 저장의 `stock_delta` 는 금액 칸처럼 `BigDecimal` 로 받아 `intValueExact()` 를 지나야 한다. `1.5`·`1e400` 은 422 이고, `null`·빠짐은 0 이다. 쓰기는 `UPDATE … SET stock = stock + ?` 한 문장이다. 읽고-더하고-쓰는 경로가 코드에 없다. **절대값 칸 `stock` 이 실리면 422 다.** 무시하지 않는다(R-6). 값이 `null` 이어도 실린 것이다. 그래서 숨긴 칸을 `JsonNode` 로 받아 명시 `null`(`NullNode`)과 빠짐(Java `null`)을 가른다. `PagesController` 의 `Object status` 꼴은 둘을 가르지 못한다(추정 — P3A2-10 이 고정). 판정에 쓰는 현재 재고는 잠금(A2-8) 아래에서 읽는다. 그 값으로는 「재고가 부족합니다. 현재 재고: N」 문구와 `0 ≤ 현재 + delta ≤ Integer.MAX_VALUE` 판정만 한다. 쓰기는 늘 증감 문장이다. `CHECK (stock >= 0)` 이 마지막 둑이다 — 제약 이름 `product_variants_stock_check` 위반을 같은 422 로 받는다. **원문의 재고 버전(낙관적 잠금) 칸은 두지 않는다**(R-6 — 사용자 확인 전 Ruling. 대가 둘과 대안은 R-6). 화면은 연결 실패·5xx 뒤에 상세를 다시 읽고 조정 칸을 비운다(5.4). 품절과 판매 중지는 다르다. 품절은 판매 중이면서 재고가 0 인 조합이다. 판매 중지는 `is_visible = false` 다. 상품이 「품절」인 것은 판매 중 조합의 재고 합이 0 일 때다. 백오더는 없다 | 원문 30 「재고는 delta 갱신만 하고 절대값 UPDATE 경로를 만들지 않는다 — delta 두 건은 순서와 무관하게 둘 다 맞다」(935행, 확인). 원문 19 A-503 「재고 절대값 — 필드 자체를 두지 않는다. 실려 오면 거부 — 무시는 조용해서 오조작을 놓친다」(확인). 이 저장소에도 같은 꼴이 있다: 실리면 422 로 거절하려는 숨긴 칸(`PagesController.java:66` 의 `@Schema(hidden = true) Object status`, 확인). 개요 3-A2 완료 기준 ② 「재고 수기 변경 동시 두 건이 합산된다」. 원문 `EditVariants` 의 `Version` 은 선택 칸이다 — 보내면(0 이상) 화면이 읽은 재고와 지금이 다를 때 409 다(`product_admin.go:190-194`, 확인). 화면이 늘 보내면 동시 두 증감 중 하나가 409 라 ②와 맞선다. 보내지 않는 요청끼리는 합산된다(R-6 의 대안이 이 꼴이다). 원문 50 「백오더 없음. 품절 처리」(39행, 확인) |
+| **A2-4** | **SKU·바코드.** 둘 다 선택 칸이다. 앞뒤 공백을 떼고, 빈 값은 NULL 로 둔다. 64자 이하이고 제어 문자가 있으면 422 다(`SiteName.optionalError(raw, 64)` — 3-A1 이 만든 선택 칸 규칙). 형식은 보지 않는다. **전역 유일**이다. NULL 은 여럿이어도 된다. 제약에 이름을 단다(`product_variants_sku_key`·`product_variants_barcode_key`). 23505 를 그 이름으로 갈라 409 「이미 쓰이는 SKU 입니다」·「이미 쓰이는 바코드입니다」로 낸다. 칸 키는 `variants.<조합 id>.sku`·`.barcode` 다. **한 요청에서 두 조합의 SKU(또는 바코드)를 맞바꾸면 409 다.** 행마다 id 순으로 UPDATE 하고 UNIQUE 는 즉시 검사라, 첫 행이 둘째 행의 옛 값과 부딪힌다. 요청 전체가 되돌아간다. 화면 문구는 서버 409 그대로이고, 한쪽을 비워 저장한 뒤 다시 넣으면 된다 | 원문 19 A-503 「형식은 검사하지 않는다」·「64자 상한 + UNIQUE … WHERE … IS NOT NULL」·「빈 칸은 NULL」(확인). 원문 코드도 두 위반을 제약 이름으로 가른다 — 「한 오류로 접으면 바코드가 겹쳤는데 『이미 쓰이는 SKU』라고 답한다」(`product_admin.go`, 확인). 제약 이름으로 가르는 꼴이 이미 있다(`CustomFields.java:194-197`·`CommentsController.java:156-159`, 확인). PostgreSQL 의 보통 UNIQUE 는 NULL 끼리 겹치지 않으므로 부분 인덱스가 필요 없다(추정 — P3A2-1 이 「NULL 둘」을 넣어 고정한다) |
+| **A2-5** | **상품 CRUD.** 이름은 `SiteName.error(raw, 200)` 이다. 주소(슬러그)는 `Slug.error` 이고 **바꿀 수 있다**(R-9). 중복은 409 「이미 사용 중인 주소입니다」다. 설명은 **평문**이다. 빈 값이어도 된다. 상한은 20,000자(코드 포인트)다. 탭·줄바꿈 밖의 제어 문자와 짝 잃은 대리 문자가 있으면 422 다 — 댓글 본문과 같은 정규식이다(R-18). 정화기를 쓰지 않는다. **만들기 본문에는 `is_visible` 이 없다.** 새 상품은 늘 숨김이다(R-8). 카테고리는 `category_ids` 이고 **보낸 집합이 저장되는 집합**이다. 칸은 필수다 — 빠지면 422 「필수입니다」이고, 빈 배열이 미분류다(빠진 칸이 집합을 조용히 비우지 않게, R-19). 상품 칸 쓰기와 같은 트랜잭션에서 **빠진 것만 지우고 새 것만 넣는다** — `DELETE FROM product_categories WHERE product_id = ? AND category_id <> ALL(?)` 뒤 `INSERT … SELECT ?, unnest(?::uuid[]) ON CONFLICT DO NOTHING` 이다. 그대로인 연결 행은 건드리지 않는다. 전부 지우고 넣으면 교착할 수 있다: 상품 저장은 연결 행을 쥔 채 카테고리 FK 검사를 기다리고, A-509 지우기는 카테고리 행을 쥔 채 그 연결 행의 RESTRICT 검사를 기다린다(`CategoriesController.java:225-231`, 추정 — P3A2-4 의 경쟁 시험이 「그대로인 연결은 잠금을 기다리지 않는다」를 고정한다). 없는 카테고리가 있으면 FK 위반이고, 422 `errors.category_ids` 「없는 카테고리입니다」다. 상품 칸도 그대로 남는다. **지우기는 물리 삭제다.** 아직 상품을 가리키는 주문이 없다. 옵션·조합·카테고리 연결·사진 행은 CASCADE 로 간다. 사진 파일은 커밋 뒤 지운다. 3-C 가 `order_items` → `products`·`product_variants` 를 RESTRICT 로 걸면 주문된 상품의 지우기가 DB 에서 막힌다. 그 409 갈래는 그 위반을 Red 로 만들 수 있는 3-C 가 더한다(R-15) | 원문 19 A-502 입력 표(이름 200자, 설명 20,000자, 「보낸 집합이 저장되는 집합 — 한 트랜잭션」, 「존재하지 않는 카테고리 … 상품의 다른 필드도 저장되지 않는다」, 「주문된 상품의 삭제 409 — 물리 삭제 경로가 아예 없다」, 확인). 원문 30 3-1 FK 표: `product_*` → `products` CASCADE, `product_categories.category_id` RESTRICT, `order_items.*` RESTRICT(77~88행, 확인). 원문 상품 화면은 설명을 `nl2br` 로 그린다 — 평문이다(`product.html:18`, 확인). `SiteName.error` 는 `\n` 을 제어 문자로 막아 설명에 쓸 수 없다(`SiteName.java:15-16`, 확인). 댓글 본문 규칙 `[\p{Cc}&&[^\t\n\r]]|\p{Cs}`(`CommentsController.java:59`, 확인). 원문 `UpdateProduct` 는 슬러그를 고친다(`queries/product_admin.sql` 7~10행, 확인) |
+| **A2-6** | **상품 사진.** 처리는 1-C3 의 처리 자리 `PhotoStore` 를 **그대로 함께 쓴다.** 자리 하나·재인코딩 jpg·png·EXIF 제거·긴 변 1920·480 썸네일·10 MiB·4천만 화소·본문 읽기 시한이 모두 같다. 표는 `product_images` 로 따로 둔다. 폴더도 `products/YYYY/MM` 으로 따로 둔다. 지금 `PhotoStore.store` 는 `media` 행을 넣고 `/api/media/{id}` 를 돌려준다. 그 주소는 세션을 보지 않고 아무 uuid 나 내준다. 그래서 그대로 쓰면 숨긴 상품 사진이 공개된다. 이렇게 나눈다. ① `public Stored store(String type, InputStream body, String root, Consumer<Stored> insert)` 가 자리·본문 읽기·`Photo.process`·원자 이동까지 하고, 행 넣기는 부르는 쪽의 콜백 `insert` 에 맡긴다. `Stored(UUID id, String storedPath, String mime, int width, int height, long bytes)` 는 새 레코드다. 콜백이 던지면 파일 둘을 지우고 그 예외를 그대로 던진다(지금의 「고아 파일이 고아 행보다 낫다」 갈래 그대로). ② 기존 `MediaCreated store(String type, InputStream body, UUID uploaderId)` 는 시그니처·반환형이 그대로이고, `root = "media"` 와 `media` INSERT 콜백으로 같은 동작을 한다. 자리 칸 이름 `slot` 도 그대로다(`MediaApiTest:352-353`·`BoardMediaApiTest:186-188` 이 이름으로 읽는다). ③ 서빙 함수 `serve` 를 `MediaController` 에서 `PhotoStore` 로 옮겨 둘이 쓴다. 「폴더 밖이면 404」 판정은 정규화한 업로드 폴더로 본다. 지금은 `MediaController` 만 `normalize()` 하고(`MediaController.java:47`) `PhotoStore` 는 하지 않는다(`PhotoStore.java:85`). 그래서 `PhotoStore` 생성자가 한 번 정규화한다 — 저장 쪽 경로는 같은 폴더를 가리킨다. ④ 파일 지우기 `remove(paths)` 를 더한다(본 파일과 `-thumb`, 실패는 WARN 한 줄). **A-310·P-214 의 기존 시험이 무수정 통과하는 것이 나누기가 동작을 바꾸지 않았다는 증거다.** 상품당 **10장**이다. 판정은 둘이다. 본문을 읽기 전에 한 질의로 존재 404·개수 409 를 먼저 본다. 넣기 콜백 안에서는 상품 행 잠금 아래에서 다시 센다(GAP-41). 콜백은 자리를 쥔 채 돌므로 상품 사진의 세기·넣기는 이미 자리 하나로 줄을 선다(`PhotoStore.java:111-113`·`:179-191`). 상품 행 잠금의 몫은 둘이다: 상품 지우기와의 차례(2.5), 그리고 자리가 넓어져도 개수가 맞는 것. 순서는 올린 순서(`created_at, id`)이고 **첫 장이 대표**다. 순서 바꾸기는 없다. 원본 이름은 받지 않는다(본문이 파일 바이트 그대로다). 서빙은 셋이다. 공개 `GET /api/shop/images/{id}` 와 `…/thumb` 은 **부모 상품이 공개일 때만** 200 이고, 숨김·없음·UUID 아님은 같은 404 다. 본 사진과 썸네일의 **두 질의 모두** `AND p.is_visible` 을 갖는다(V2 가 둘을 따로 본다). 관리 `GET /api/admin/shop/images/{id}/thumb` 은 숨긴 상품의 미리보기다(`product.view`, V12). 헤더는 `/api/media` 와 같다 — inline, CORP same-origin, `no-store`(Q22). 3-B 의 공개 목록·상세는 상품 사진을 매번 다시 받게 되어 대역폭 영향이 있다. 3-A2 는 Q22 를 그대로 따르고, **3-B 스펙 전에 사용자에게 다시 묻는다**(R-22, 최종 보고 항목) | CQ11 (가), 원문 30 `product_images`(「서빙 규칙이 부모에 달려 있어 별도 표」, 「mime_type 을 값 집합으로」, 확인), 원문 12 P-306(「상품의 노출 여부를 여기서 다시 본다 — 숨긴 상품의 이미지는 404」, 확인), 원문 13 A-502(10장·올린 순서·첫 장 대표·순서 바꾸기 없음, 확인). 확인한 코드: `PhotoStore.java:77-78`(공정한 자리 하나), `:99-192`(차례), `:160-163`(`media` INSERT), `:177`(`/api/media/` 주소), `MediaController.java:26-29`(세션·권한을 읽지 않음), `:82-97`(서빙). 개수 잠금의 꼴은 첨부의 「글 행 잠금 안의 count」다(`AttachmentsController.java:94`·`:244-252`, 확인). 첨부의 파일 지우기 `AttachmentFiles` 는 `board` 의 package-private 라 커머스가 쓸 수 없다(`AttachmentFiles.java:26`, 확인). 캐시: 원문 P-306 의 `private, max-age=86400` 대신 Q22 「공개 API 캐시 없음」(개요 4.1)을 따른다. 원문은 P-306 이 `product.manage` 로그인 사용자에게 숨긴 사진을 내준다. 이 스펙은 관리 경로를 따로 둔다 — 공개 경로가 세션을 읽지 않게(R-13) |
 | **A2-7** | **요청 크기 예외는 코어 `RequestSizeLimit` 에 정확 일치 패턴 하나로 둔다.** `PRODUCT_IMAGES = "/api/admin/shop/products/<소문자 uuid>/images"` 다. POST 이고 원본 `getRequestURI()` 가 전체 일치할 때만 10 MiB(`MEDIA_MAX`)다. 끝 `/`·대문자 UUID·인코딩 변형은 1 MiB 다(fail-closed). 경로 글자가 코어에 있지만 import 가 아니므로 A1-4 ② 「코어 → 커머스 import 는 `Launcher` 하나」는 그대로다. cms 에서는 그 경로에 처리기가 없다. 필터를 10 MiB 로 지나도 MVC 가 본문을 읽지 않고 404 를 낸다 | 개요 2.0 제약 9 「요청 크기 필터가 권한 검사보다 앞이다 — 상품 이미지는 큰 쪽 예외」. 필터는 서블릿 맨 앞이고, 예외는 경로 정확 일치뿐이다(`RequestSizeLimit.java:24-35`·`:44-50`·`:101-110`, 확인). 첨부 패턴과 같은 꼴이다(`BOARD_ATTACHMENTS`). multipart 해석기가 꺼져 있어 한 요청에 사진 한 장이다(`application.properties:17`, 확인) |
 | **A2-8** | **잠금 순서.** 상품 범위의 쓰기 트랜잭션은 **첫 잠금으로 그 상품 행**을 잡는다. 옵션 저장·조합 저장·상품 고치기·사진 넣기 콜백은 `SELECT … FROM products WHERE id = ? FOR NO KEY UPDATE` 를 쓰고, 지우기는 `FOR UPDATE` 를 쓴다. 조합을 잡는 경로는 그다음 `… WHERE product_id = ? AND id = ANY(?) ORDER BY id FOR NO KEY UPDATE` 한 문장으로 id 오름차순으로 잡는다. 그래서 순서는 `orders → products(한 행) → product_variants(id 순) → order_items → payments` 다 — 원문 순서의 `orders` 와 `product_variants` 사이에 `products` 가 든다. 같은 상품의 관리 쓰기는 상품 행에서 줄을 선다. 그래서 옵션 저장과 조합 저장이 조합 행을 엇갈려 잡지 않는다. 사진 넣기와 지우기도 겹치지 않는다(2.5) | 원문 30 「잠금 순서」(1475~1487행, 「재고 잠금은 `FOR NO KEY UPDATE` — 갱신이 키를 바꾸지 않으므로 그 조합을 담는 INSERT 의 FK 검사를 막을 이유가 없다」, 확인). 상품 행도 같은 이유로 `NO KEY` 다 — 3-C 의 `order_items` INSERT 가 `products` 에 거는 FK 검사(KEY SHARE)를 막지 않는다. 원문 `EditVariants` 는 조합을 id 순으로 잡는다(「순서를 요청자가 정하면 역순 요청 두 건이 교착한다」, 확인). 원문 `SetOptions` 는 상품 행을 잠그지 않는다. 동시 옵션 저장 둘이 `product_options` 를 지우고 넣으면 23505 로 깨질 수 있다(추정) — 상품 행 잠금이 그 길을 닫는다 |
 | **A2-9** | **작업 로그 — 가격·재고 칸을 싣는 요청은 같은 트랜잭션에서 남긴다.** 대상은 셋이다: 상품 만들기·상품 고치기(둘 다 `base_price`)와 조합 저장(`price_delta`·`stock_delta`). `OperationLog` 에 `recordInTx(actor, action, targetId, summary, ip)` 를 더한다. 이 함수는 예외를 삼키지 않는다. `DataAccessException` 을 받으면 동작 이름과 SQLState 만 담은 ERROR 한 줄을 남기고, 원인 없는 `IllegalStateException("작업 로그를 남기지 못해 저장을 되돌립니다")` 를 던진다 — 트랜잭션이 되돌아가고 500 이다. 원인을 떼는 이유가 있다. CHECK 위반 메시지 「Failing row contains (…)」 에는 `actor_email` 이 든다. `ApiErrors` 는 500 예외를 스택째 로그에 쓴다. 나머지(지우기·옵션 저장·사진 넣기·지우기)는 지금처럼 커밋 뒤 `record` 로 남긴다. **요약에는 가격·재고 숫자를 싣는다.** 설명 글·SKU·바코드 값은 싣지 않고 칸 이름만 싣는다(R-10). 조합 저장은 **바뀐 조합마다 한 행**이다 — 500행을 한 요약에 담으면 `summary` CHECK(2,000자)를 넘어 저장 전체가 되돌아간다. 바뀐 것이 없는 저장은 행을 남기지 않는다. 형식은 6절 | CQ13 (가). 지금의 `record` 는 「본 작업이 끝난 뒤 문장 하나로 남기고, 실패해도 요청을 실패시키지 않는다」이고, 예외를 삼킨다(`OperationLog.java:12-16`·`:93-101`, 확인). 그 `ponytail:` 이 「돈 작업(Phase 3) 전에 같은 트랜잭션 기록으로 올릴지 다시 본다」다 — 이 단계가 그 답을 적용한다(주석을 고친다). 확인한 것: `summary` CHECK(`V3__admin_shell.sql:18`), 500 로그(`ApiErrors.java:116`). 원문 15 7절 「상품 가격 변경 — 『그때 얼마였나』의 근거」·「재고 수기 변경 — 재고 차감이 곧 주문 예약」(확인). 숫자를 남기는 것이 기록의 목적이다. 3-A1 R-10 도 공개·감사용 값(`site.type=<새 값>`)은 싣고 개인정보는 싣지 않았다 |
-| **A2-10** | **권한.** `product.view`(목록·상세·관리 썸네일)를 V21 에서 심는다. 시드는 operator 전역이다. `Permission.PRODUCT_VIEW("product.view", false, false, true)` 는 enum 끝에 더한다(쇼핑몰 전용). 쓰기 일곱은 모두 `product.manage` **하나**다. 가격·재고·사진에 따로 키를 두지 않는다. **재인증하지 않는다**(NOT_TARGETS). enum·V21 시드·그 키를 쓰는 처리기는 **같은 Task** 에 넣는다 — 갈라 넣으면 `checkDb`·shop 기동 WARN 이 깨진다 | 원문 15 2.2: `product.view` 는 A-501·A-513·A-517, `product.manage` 는 A-502·A-503·A-509·A-514·A-515(126~127행, 확인). 2.5 operator ●(262~263행, 확인). 원문 19 A-502 「편집·생성·삭제 — 단일 `product.manage`」(확인). 원문 15 5.3-1 「재인증하지 않는 것 — 그 밖의 저장·삭제(…상품·카테고리…) 일상 편집」(확인). 원문은 A-502 의 GET 도 `product.manage` 다. 이 스펙은 읽기를 `product.view` 로 둔다(R-11). 3-A1 I-2 의 교훈 — `checkDb` 는 코드에만 있는 키로 기동을 멈춘다 |
-| **A2-11** | **관리자 목록(A-501).** `GET /api/admin/shop/products?page&q&visible` 이다. 쪽은 50행이다. `LIMIT 51` 로 `has_next` 를 안다. 정렬은 `created_at DESC, id` 다 — 저장해도 쪽이 흔들리지 않는다. `q` 는 이름·주소의 부분 일치다(`ILIKE`, `\ % _` 이스케이프, 200자, NUL 422). 사용자 목록과 같은 꼴이다. `visible` 은 `true`·`false`·없음이다. 카테고리 필터는 없다(R-14). 행은 **SQL 한 문장**으로 얻는다. 칸은 id·이름·주소·기본가·공개, 대표 사진 id(첫 장, 없으면 null), 판매 중 조합 수, 판매 중 조합의 재고 합(`bigint`)이다. 공개 검색은 3-B 다. 다만 `search_vector`(V14 와 같은 이름·식) 생성 열과 GIN 은 V21 에서 표와 함께 만든다 | 원문 13 A-501(행 링크·쪽 링크, 확인), 원문 86 7.3(목록 N+1 없음, 확인), 개요 1.3 「생성 열은 표를 만들 때 함께(Phase 2 BQ28 의 교훈)」. 쪽·이스케이프 꼴(`PagesController.java:51-55`·`UsersController.java:188`, 확인). 생성 열의 식(`V14__posts.sql:15-16`·`:26`, 확인). 원문 쪽 크기는 20 이다. 이 저장소의 관리 목록은 50 이다(R-14) |
-| **A2-12** | **상세(A-502·A-503 한 응답).** `GET /api/admin/shop/products/{id}` 하나가 편집 화면 전부를 낸다: 상품 칸, `category_ids`, `options`, `variants`, `images`. 질의 수는 **다섯으로 고정**이다(상품·카테고리 연결·옵션·조합·사진). 조합은 `in_options` 를 함께 낸다 — 지금 그룹의 곱에 드는지이고 `Options` 가 계산한다. 「옵션에서 빠진 조합」은 판매를 다시 열 수 없다. `in_options = false` 조합을 `hidden: false` 로 저장하면 422 다(R-5). 재고·SKU 는 고칠 수 있다 | 원문 13 A-502 상세에서 A-503 으로 간다. 화면 하나가 편집 전부를 그리면 왕복이 하나다. 원문 `SetOptions` 주석 「화면은 정의가 아니라 조합에서 선택지를 만든다」(확인). 곱 밖 조합을 다시 팔면 공개 상품 화면(3-B)에 옵션 정의에 없는 선택지가 생긴다 |
+| **A2-10** | **권한.** `product.view`(목록·상세·관리 썸네일)를 V21 에서 심는다. 시드는 operator 전역이다. `Permission.PRODUCT_VIEW("product.view", false, false, true)` 는 enum 끝에 더한다(쇼핑몰 전용). 쓰기 일곱은 모두 `product.manage` **하나**다. 가격·재고·사진에 따로 키를 두지 않는다. **재인증하지 않는다**(NOT_TARGETS). enum·V21 시드·그 키를 쓰는 처리기는 **같은 Task** 에 넣는다 — 갈라 넣으면 `checkDb`·shop 기동 WARN 이 깨진다(`GuardCheck.java:86-90`). 그래서 A-1 이 V21·enum 과 함께 읽기 처리기 둘(목록·상세, `PRODUCT_VIEW`)을 넣는다(9절) | 원문 15 2.2: `product.view` 는 A-501·A-513·A-517, `product.manage` 는 A-502·A-503·A-509·A-514·A-515(126~127행, 확인). 2.5 operator ●(262~263행, 확인). 원문 19 A-502 「편집·생성·삭제 — 단일 `product.manage`」(확인). 원문 15 5.3-1 「재인증하지 않는 것 — 그 밖의 저장·삭제(…상품·카테고리…) 일상 편집」(확인). 원문은 A-502 의 GET 도 `product.manage` 다. 이 스펙은 읽기를 `product.view` 로 둔다(R-11). 3-A1 I-2 의 교훈 — `checkDb` 는 코드에만 있는 키로 기동을 멈춘다 |
+| **A2-11** | **관리자 목록(A-501).** `GET /api/admin/shop/products?page&q&visible` 이다. 쪽은 50행이다. `LIMIT 51` 로 `has_next` 를 안다. 정렬은 `created_at DESC, id` 다 — 저장해도 쪽이 흔들리지 않는다. `q` 는 이름·주소의 부분 일치다(`ILIKE`, `\ % _` 이스케이프, 200자, NUL 422). 사용자 목록과 같은 꼴이다. `visible` 은 `true`·`false`·없음이다. 카테고리 필터는 없다(R-14). 행은 **SQL 한 문장**으로 얻는다. 칸은 id·이름·주소·기본가·공개, 대표 사진 id(첫 장, 없으면 null), 판매 중 조합 수, 판매 중 조합의 재고 합(`bigint`)이다. 쪽 크기 50 은 그대로다. 화면은 행마다 대표 썸네일을 관리 썸네일 경로로 받아 한 쪽이 최대 51요청이다. 그래서 그 GET 한 경로만 관리자 IP 한도 셈에서 뺀다(A2-14). 공개 검색은 3-B 다. 다만 `search_vector`(V14 와 같은 이름·식) 생성 열과 GIN 은 V21 에서 표와 함께 만든다 | 원문 13 A-501(행 링크·쪽 링크, 확인), 원문 86 7.3(목록 N+1 없음, 확인), 개요 1.3 「생성 열은 표를 만들 때 함께(Phase 2 BQ28 의 교훈)」. 쪽·이스케이프 꼴(`PagesController.java:51-55`·`UsersController.java:188`, 확인). 생성 열의 식(`V14__posts.sql:15-16`·`:26`, 확인). 원문 쪽 크기는 20 이다. 이 저장소의 관리 목록은 50 이다(R-14) |
+| **A2-12** | **상세(A-502·A-503 한 응답).** `GET /api/admin/shop/products/{id}` 하나가 편집 화면 전부를 낸다: 상품 칸, `category_ids`, `categories`, `options`, `variants`, `images`. 질의 수는 **여섯으로 고정**이다(상품·카테고리 연결·옵션·조합·사진·카테고리 전체). `categories` 는 체크박스를 그릴 전체 카테고리다. 칸과 차례는 A-509 목록과 같다 — 같은 레코드 `CategoryItem` 이고 `ORDER BY sort_order, created_at, id` 다(화면의 `tree` 가 서버 차례에 기댄다). 카테고리 GET 은 `product.manage` 라(`CategoriesController.java:135-136`) `product.view` 만 가진 역할의 편집 화면은 그것을 부를 수 없다. 그 GET 의 권한은 내리지 않는다. 새 상품 화면(`product.manage` 전용)은 기존 카테고리 GET 을 쓴다. 조합은 `in_options` 를 함께 낸다 — 지금 그룹의 곱에 드는지이고 `Options` 가 계산한다. 「옵션에서 빠진 조합」은 판매를 다시 열 수 없다. `in_options = false` 조합을 `hidden: false` 로 저장하면 422 다(R-5). 재고·SKU 는 고칠 수 있다 | 원문 13 A-502 상세에서 A-503 으로 간다. 화면 하나가 편집 전부를 그리면 왕복이 하나다. 원문 `SetOptions` 주석 「화면은 정의가 아니라 조합에서 선택지를 만든다」(확인). 곱 밖 조합을 다시 팔면 공개 상품 화면(3-B)에 옵션 정의에 없는 선택지가 생긴다 |
 | **A2-13** | **관리자 화면.** 3-A1 의 `shop` chunk 표(`features/admin/shop/index.tsx` 의 `SCREENS`)에 화면 셋을 더한다: 목록·새 상품·상품 편집. `ADMIN_SCREENS` 에 세 행(`shop: true`)을 더한다. 편집 화면은 칸 넷(기본 정보·사진·옵션·조합)을 각각 다른 폼으로 둔다. 묶음 예산: `shop` chunk 35 kB 이하, `index`·`AdminGate` 에 커머스 표지 0, `AdminGate` 증가 +1 kB 이하. 넘으면 멈추고 보고한다(5.5) | CQ12 (가), 3-A1 A1-14(「화면이 늘면 그 모듈의 표에 더한다」). 확인: `AdminLayout.tsx:29`(lazy 하나), `:36-40`(`path`·`perm` 리터럴·`shop` 칸), `:57`(카테고리 행), `shop/index.tsx:4-9`(표). 예산 셈은 5.5 |
+| **A2-14** | **관리 썸네일 GET 하나만 관리자 IP 한도에서 뺀다**(R-20). `AdminRateLimitFilter.shouldNotFilter` 가 「메서드가 GET 이고 원본 `getRequestURI()` 가 `/api/admin/shop/images/<소문자 uuid>/thumb` 에 전체 일치」일 때 세지 않는다. `RequestSizeLimit` 의 예외와 같은 꼴이다 — 끝 `/`·대문자 UUID·`;x`·퍼센트 인코딩·뒤에 붙은 조각·GET 밖의 메서드는 일치하지 않아 **센다**(fail-closed). 같은 접두의 형제 경로(`GET …/images/<uuid>`, `POST …/thumb`)도 센다(V13). 인증과 `@AdminPermission(PRODUCT_VIEW)` 은 그대로다(V12). 셈만 빠지고, 그 요청은 다른 관리 요청의 셈을 쓰지 않는다 | 목록 한 쪽 = 목록 GET 1 + 썸네일 ≤ 50 이다. 관리자 경로 한도는 IP 당 분당 60 이고(`RateLimitProperties.java:9`, 확인), 필터는 `/api/admin` 과 `/api/admin/**` 를 모두 센다(`AdminRateLimitFilter.java:34-49`, 확인). 썸네일은 `no-store` 라 브라우저가 매번 다시 받는다. 그래서 목록을 두 번 열면 그 IP 의 관리 화면 전체가 1분 동안 429 다. 기존 매처는 디코딩한 경로 조각으로 센다(`:33-35`) — 예외는 그 반대쪽, 즉 날 URI 정확 일치여야 변형이 예외를 얻지 못한다. 대안(목록에서 썸네일 빼기, 쪽 20 + 캐시)은 화면 기능이나 Q22 를 바꾼다. 원문 D15 4.3-2 와 다르다(11절) |
 
 ---
 
@@ -96,25 +97,26 @@
 
 1. 칸 검사: 이름·주소·설명·`base_price`(필수·`Money.priceError(v, 0, MAX)`)·`category_ids`(필수 UUID 배열, 빈 배열이 미분류, 중복은 하나로 친다). 고치기는 `is_visible`(빠지면 `false` — 숨김 쪽으로 닫힌다)도 받는다.
 2. 만들기: `INSERT products … RETURNING id`. 같은 트랜잭션에서 `{}` 조합 하나와 카테고리 연결을 넣고, `recordInTx(product.create)`.
-3. 고치기: `SELECT name, slug, description, base_price, is_visible FROM products WHERE id = ? FOR NO KEY UPDATE`(없으면 404). 판매 중 조합의 `min(price_delta)`·`max(price_delta)` 로 단가 불변식을 본다. 어기면 422 `errors.base_price` 「판매 중인 조합의 가격(기본가 + 차액)이 0원 아래이거나 상한을 넘습니다」다. 그다음 `UPDATE products …`, `DELETE FROM product_categories WHERE product_id = ?`, `INSERT … SELECT unnest(?::uuid[])` 차례다. 바뀐 칸이 있으면 `recordInTx(product.update)` 를 부른다.
+3. 고치기: `SELECT name, slug, description, base_price, is_visible FROM products WHERE id = ? FOR NO KEY UPDATE`(없으면 404). **그 잠금 뒤에** 판매 중 조합의 `min(price_delta)`·`max(price_delta)` 를 읽어 단가 불변식을 본다(조합 저장도 같은 행을 먼저 잡으므로 둘은 줄을 선다 — A2-1). 어기면 422 `errors.base_price` 「판매 중인 조합의 가격(기본가 + 차액)이 0원 아래이거나 상한을 넘습니다」다. 그다음 `UPDATE products …`, `DELETE FROM product_categories WHERE product_id = ? AND category_id <> ALL(?)`, `INSERT INTO product_categories (product_id, category_id) SELECT ?, unnest(?::uuid[]) ON CONFLICT DO NOTHING` 차례다(A2-5). 바뀐 칸이 있으면 `recordInTx(product.update)` 를 부른다.
 4. 23505 `products_slug_key` → 409. 23503 `product_categories_category_fkey` → 422 `errors.category_ids`. 다른 무결성 오류는 500 그대로다.
 
 ### 2.2 옵션 저장(A-503 앞 절반)
 
-1. 칸 검사(`Options.normalize`): 그룹 0~3개, 이름 `SiteName.error(raw, 50)`, 값은 앞뒤 공백을 떼고 1~50자(같은 규칙)·1~50개, 그룹 안 값 중복·그룹 이름 중복 422, 곱 > 500 이면 422. 오류 키는 `options` 하나다(첫 문제 문구).
+1. 칸 검사(`Options.normalize`): 그룹 0~3개, 이름 `SiteName.error(raw, 50)`, 값은 앞뒤 공백을 떼고 1~50자(같은 규칙)·1~50개, 이름·값은 NFC 로 맞춘 뒤 그룹 안 값 중복·그룹 이름 중복 422, 곱 > 500 이면 422. 오류 키는 `options` 하나다(첫 문제 문구).
 2. 잠금: 상품 행 `FOR NO KEY UPDATE`.
 3. 새 목록이 비었는데 기존 그룹이 있으면 422 「옵션 그룹이 있는 상품은 옵션을 비울 수 없습니다」.
 4. `DELETE FROM product_options WHERE product_id = ?` 뒤에 새 그룹을 넣는다(`sort_order` = 목록 순).
 5. 조합 전체를 `ORDER BY id FOR NO KEY UPDATE` 로 잡는다. 곱에 없는 판매 중 조합을 `is_visible = false` 로 바꾼다.
 6. 곱 전체를 JSON 배열 하나로 넘긴다. `INSERT … SELECT … FROM jsonb_array_elements(?::jsonb) ON CONFLICT (product_id, option_values) DO NOTHING` 한 문장이다.
-7. 커밋 뒤 `record(product.options)` 를 남긴다. 판정·쓰기에 가격·재고 입력이 없어 같은 트랜잭션 대상이 아니다.
+7. `SELECT count(*) FROM product_variants WHERE product_id = ?` 가 2,000 을 넘으면 422 `errors.options` 「조합이 상품마다 2,000개를 넘습니다. 옵션을 줄이거나 새 상품으로 만드세요」를 던진다. 트랜잭션이 그룹·판매 중지·새 조합을 모두 되돌린다(A2-2, R-21).
+8. 커밋 뒤 `record(product.options)` 를 남긴다. 판정·쓰기에 가격·재고 입력이 없어 같은 트랜잭션 대상이 아니다.
 
 ### 2.3 조합 저장(A-503 뒤 절반)
 
 1. 칸 검사: 행 1~500개, 조합 id 중복 422. 행마다 다음을 본다.
    - `price_delta` 필수, `±MAX`.
-   - `stock_delta` 는 정수다. 빠지면 0 이다.
-   - `stock` 칸이 실리면 422 다(A2-3).
+   - `stock_delta` 는 `BigDecimal` → `intValueExact()` 다. `1.5`·`1e400` 은 422 이고, `null`·빠짐은 0 이다.
+   - `stock` 칸이 실리면 값이 `null` 이어도 422 다(A2-3).
    - SKU·바코드는 A2-4 규칙이다.
    - `hidden` 은 **필수** 불리언이다. 빠지면 422 「필수입니다」다. 원문은 빠지면 판매 중으로 읽는다(옛 폼이 조합을 몰래 내리지 않게). 이 API 는 `price_delta` 도 필수라 늘 행 전체를 보낸다. 빠진 `hidden` 은 고장 난 클라이언트뿐이고, 그것을 판매 중으로 읽으면 판매 중지한 조합이 조용히 다시 열린다(R-19).
    - 오류 키는 `variants.<id>.<칸>` 이다.
@@ -124,7 +126,7 @@
    - 판매 중으로 남을 행은 곱 안이어야 한다(422, R-5).
    - 판매 중으로 남을 행은 `Money.unitPriceError(base, delta)` 를 지나야 한다(422).
    - `0 ≤ stock + stock_delta ≤ Integer.MAX_VALUE` 여야 한다. 아래로 넘으면 422 「재고가 부족합니다. 현재 재고: N」, 위로 넘으면 422 「재고가 너무 큽니다」.
-5. 행마다 `UPDATE product_variants SET stock = stock + ?, price_delta = ?, sku = ?, barcode = ?, is_visible = ?, updated_at = now() WHERE id = ? AND product_id = ?` 를 낸다. 23505(SKU·바코드)는 그 행 칸의 409 이고, 23514 `product_variants_stock_check` 는 422 다. 바뀐 것이 있는 행이면 `recordInTx(product.variant_update)` 를 부른다.
+5. 행마다(id 순) `UPDATE product_variants SET stock = stock + ?, price_delta = ?, sku = ?, barcode = ?, is_visible = ?, updated_at = now() WHERE id = ? AND product_id = ?` 를 낸다. 23505(SKU·바코드)는 그 행 칸의 409 이고(맞바꾸기도 여기서 409 — A2-4), 23514 `product_variants_stock_check` 는 422 다. 바뀐 것이 있는 행이면 `recordInTx(product.variant_update)` 를 부른다.
 6. 커밋. 응답은 204 다.
 
 ### 2.4 사진 올리기·지우기·서빙
@@ -140,8 +142,8 @@
 | 6 | 201 `{id}`(`CategoriesController.Created` — 같은 패키지), 커밋 뒤 `record(product.image_add)` | — |
 
 - 지우기 `POST /api/admin/shop/images/{id}/delete` 는 `DELETE FROM product_images i USING products p WHERE i.id = ? AND p.id = i.product_id RETURNING i.stored_path, p.id, p.slug` 한 문장이다(자동 커밋). 0행이면 404 다. 그 뒤 `PhotoStore.remove` 를 부르고 `record(product.image_delete)` 를 남긴다. 상품 행을 잠그지 않는다 — 개수를 줄이는 쪽은 상한과 다투지 않는다.
-- 공개 서빙: `SELECT i.stored_path, i.mime_type FROM product_images i JOIN products p ON p.id = i.product_id WHERE i.id = ? AND p.is_visible` 다. 썸네일 파일은 `stored_path + "-thumb"` 이고 형식은 본 사진과 같다(`PhotoStore` 가 늘 같은 형식으로 쓴다 — `PhotoStore.java:155-159`, 확인). 그래서 `thumb_mime` 칸이 없다.
-- 관리 썸네일: 같은 질의에서 `AND p.is_visible` 만 없다.
+- 공개 서빙: `SELECT i.stored_path, i.mime_type FROM product_images i JOIN products p ON p.id = i.product_id WHERE i.id = ? AND p.is_visible` 다. 본 사진과 썸네일이 이 질의를 따로 낸다 — 둘 다 `AND p.is_visible` 을 갖는다(V2). 썸네일 파일은 `stored_path + "-thumb"` 이고 형식은 본 사진과 같다(`PhotoStore` 가 늘 같은 형식으로 쓴다 — `PhotoStore.java:155-159`, 확인). 그래서 `thumb_mime` 칸이 없다.
+- 관리 썸네일: 같은 질의에서 `AND p.is_visible` 만 없다. 관리자 IP 한도에서 빠진다(A2-14).
 
 ### 2.5 상품 지우기와 사진 넣기가 겹칠 때
 
@@ -156,7 +158,7 @@
 | 메서드·경로 | 표시 | 요청 | 응답 | 오류 |
 |---|---|---|---|---|
 | `GET /api/admin/shop/products` | `@AdminPermission(PRODUCT_VIEW)` | `page`(1~), `q`, `visible` | 200 `{items:[{id, name, slug, base_price, is_visible, image_id, variant_count, stock_total}], page, page_size, has_next}` | 400·401·403·422(`page`·`q`)·429 |
-| `GET /api/admin/shop/products/{id}` | `PRODUCT_VIEW` | — | 200 `{id, name, slug, description, base_price, is_visible, category_ids, options:[{name, values}], variants:[{id, option_values, sku, barcode, price_delta, stock, is_visible, in_options}], images:[{id, width, height}]}` | 401·403·404·429 |
+| `GET /api/admin/shop/products/{id}` | `PRODUCT_VIEW` | — | 200 `{id, name, slug, description, base_price, is_visible, category_ids, categories:[CategoryItem], options:[{name, values}], variants:[{id, option_values, sku, barcode, price_delta, stock, is_visible, in_options}], images:[{id, width, height}]}` | 401·403·404·429 |
 | `POST /api/admin/shop/products` | `PRODUCT_MANAGE` | `{name, slug, description?, base_price, category_ids}` — `is_visible` 없음 | 201 `{id}` | 400·409(주소)·422 |
 | `POST /api/admin/shop/products/{id}` | `PRODUCT_MANAGE` | `{name, slug, description?, base_price, is_visible, category_ids}` | 204 | 400·404·409·422 |
 | `POST /api/admin/shop/products/{id}/delete` | `PRODUCT_MANAGE` | — | 204 | 404 |
@@ -164,7 +166,7 @@
 | `POST /api/admin/shop/products/{id}/variants` | `PRODUCT_MANAGE` | `{variants:[{id, sku?, barcode?, price_delta, stock_delta?, hidden}]}` — `stock` 이 실리면 422 | 204 | 400·404·409(SKU·바코드)·422 |
 | `POST /api/admin/shop/products/{id}/images` | `PRODUCT_MANAGE` | 본문 = 사진 바이트, `Content-Type` `image/jpeg`·`image/png` | 201 `{id}` | 401·403·404·408·409(10장)·413·415·422·429·503 |
 | `POST /api/admin/shop/images/{id}/delete` | `PRODUCT_MANAGE` | — | 204 | 404 |
-| `GET /api/admin/shop/images/{id}/thumb` | `PRODUCT_VIEW` | — | 200 썸네일(숨긴 상품 포함) | 401·403·404 |
+| `GET /api/admin/shop/images/{id}/thumb` | `PRODUCT_VIEW` | — | 200 썸네일(숨긴 상품 포함). 관리자 IP 한도에서 빠진다(A2-14) | 401·403·404 |
 | `GET /api/shop/images/{id}` | `@PublicApi` | — | 200 사진(공개 상품만) | 404(없음·숨김·UUID 아님 — 같은 몸) |
 | `GET /api/shop/images/{id}/thumb` | `@PublicApi` | — | 200 썸네일(공개 상품만) | 404 |
 
@@ -294,9 +296,10 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 ### 5.3 A-502 상품 편집(`ProductEditPage.tsx`)
 
 - `new` 와 `:id` 를 한 부품이 그린다.
-- 새 상품 화면에는 기본 정보만 있다. 201 을 받으면 `/admin/shop/products/<id>` 로 간다. 사진·옵션은 상품 id 에 붙으므로 저장한 뒤에 나온다(원문 19 A-502).
+- 새 상품 화면에는 기본 정보만 있다. 201 을 받으면 `/admin/shop/products/<id>` 로 간다. 사진·옵션은 상품 id 에 붙으므로 저장한 뒤에 나온다(원문 19 A-502). 카테고리는 기존 카테고리 GET 으로 읽는다(이 화면은 `product.manage` 전용 — A2-12).
+- **`product.manage` 만 있고 `product.view` 가 없는 역할**(R-11): 편집 화면의 perm 은 `product.view` 그대로다. 새 상품 화면과 카테고리 화면에 안내 한 줄을 둔다: 「상품 목록과 편집 화면을 열려면 「상품 보기」(product.view) 권한도 있어야 합니다」. 그 역할이 새 상품을 만들면 편집 주소로 가지 않는다 — 성공 알림만 보이고 폼을 비운다(편집 화면에서 403 을 보지 않게).
 - **기본 정보 폼**: 이름·주소·설명(`textarea`)·기본가(정수, 0~2,000,000,000)·공개(체크 — 편집에서만)·카테고리다.
-  - 카테고리는 체크박스 목록이다. `CategoriesPage` 의 `tree`(`CategoriesPage.tsx:38`, 확인)를 export 해 들여쓴 순서로 그린다. `fieldset`·`legend` 「카테고리」로 묶는다.
+  - 카테고리는 체크박스 목록이다. 편집 화면은 상세의 `categories`, 새 상품 화면은 카테고리 GET 을 쓴다. 둘 다 `CategoryItem` 이다. `CategoriesPage` 의 `tree`(`CategoriesPage.tsx:38`, 확인)를 export 해 들여쓴 순서로 그린다. `fieldset`·`legend` 「카테고리」로 묶는다.
   - 공개 칸 옆에 안내 한 줄: 「판매 중인 조합이 있어야 공개 화면에서 살 수 있습니다」.
   - 서버 422 `errors.base_price`(단가 불변식)는 그 칸 옆에 보인다.
 - `can["product.manage"]` 가 거짓이면 네 폼 모두 `<fieldset disabled>` 로 그리고 저장·지우기 단추를 두지 않는다(R-11). 사진 올리기 칸도 없다.
@@ -311,13 +314,14 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
   - 서버 `errors.options` 는 칸 위에 보인다.
 - **조합 표**(`ProductVariants.tsx`)
   - 열은 조합·SKU·바코드·가격 차액·단가·재고·재고 조정·판매 중지다.
-  - 조합 라벨은 옵션 순서대로 `빨강 / L` 꼴이다. `{}` 는 「옵션 없음」이다.
+  - 조합 라벨은 옵션 순서대로 `빨강 / L` 꼴이다. `{}` 는 「옵션 없음」이다. 곱 밖 조합은 키의 UTF-16 코드 단위 순으로 값을 잇는다(A2-2 — 서버 `Options.label` 과 같은 규칙).
   - 단가는 `base_price + price_delta` 를 화면이 계산해 글자로 보인다(참고값).
   - 재고가 0 이고 판매 중이면 「품절」 글자가 붙는다.
   - 재고 조정 칸은 빈 값이면 0 이다. 음수를 받는다.
   - 저장은 **바뀐 행만** 보낸다. 재고는 `stock_delta` 로만 보낸다 — 본문에 `stock` 키가 없다(컴포넌트 시험이 본문을 단언한다).
   - 성공하면 상세를 다시 읽고 조정 칸을 비운다.
-  - `errors["variants.<id>.<칸>"]` 는 그 행의 그 칸 옆에 보인다. 409 는 알림이다.
+  - **연결 실패(응답 없음)와 5xx 도 상세를 다시 읽고 조정 칸을 비운다**(R-6). 저장됐는지 알 수 없기 때문이다 — 프록시의 502·504 는 커밋 뒤에도 난다. 알림은 「저장했는지 확인하지 못했습니다. 다시 읽은 재고를 확인한 뒤 조정하세요」다. 같은 조정을 그대로 다시 보내 두 번 반영되는 길을 줄인다. 4xx 는 서버가 거절했다는 뜻이라 칸을 남긴다. `useSave` 는 고치지 않는다 — 화면의 `send` 가 던지거나 5xx 를 받으면 다시 읽기·비우기를 한 뒤 던지고, 문구는 `useSave` 의 `offline` 이다.
+  - `errors["variants.<id>.<칸>"]` 는 그 행의 그 칸 옆에 보인다. 409 는 알림이다(SKU 맞바꾸기 포함 — A2-4).
   - `in_options = false` 행은 표 아래 `<details>` 「옵션에서 빠진 조합(판매 중지)」에 같은 열로 둔다. 판매 중지 칸은 꺼져 있고, 재고 조정·SKU·바코드는 고칠 수 있다.
 - **사진 칸**(`ProductImages.tsx`)
   - 썸네일 격자, `alt="<상품 이름> 사진 n"`. 첫 장에는 「대표」 글자가 붙는다.
@@ -378,7 +382,7 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 | 2.5 | 대량 할당 — 고정 레코드 | 만들기에 `is_visible` 없음, 조합 저장에 `stock` 은 거절 칸, 조합 생성 칸 없음, `id`·시각 없음 |
 | 2.6 | 소유권은 SQL 술어 | 조합 저장의 `product_id = ? AND id = ANY(?)` — 다른 상품의 조합 id 는 404(V10). 사진 지우기·서빙은 부모 상품과 조인 |
 | 2.7 | `{id}` 는 UUID, 형식 불량 404 | `@PathVariable UUID`(기존 `ApiErrors`) |
-| 2.8 | 관리자 경로 IP 한도 | 새 관리 경로 모두 `/api/admin/**`. 공개 사진 둘은 `/api/media` 와 같이 한도 밖 |
+| 2.8 | 관리자 경로 IP 한도 | 새 관리 경로 모두 `/api/admin/**` 이고 한도 안이다. **관리 썸네일 GET 하나만 뺀다**(A2-14) — 날 URI 정확 일치·GET 만, 인증·권한은 그대로(V12·V13, P3A2-26). 공개 사진 둘은 `/api/media` 와 같이 한도 밖 |
 | 3.4·3.5 | 출력 인코딩 | 이름·설명·옵션 값·SKU 는 텍스트 노드만. 설명은 평문이고 정화기를 지나지 않는다(HTML 로 그리지 않는다) |
 | 3.10 | 오류가 내부를 말하지 않는다 | 23505·23503·23514 는 제약 이름으로 갈라 고정 문구, 같은 트랜잭션 기록 실패는 원인을 뗀 예외(A2-9) |
 | 4.1 | SQL 바인딩 | 모두 바인딩. 곱은 `jsonb` 인자 하나, id 목록은 `uuid[]` 인자 |
@@ -388,7 +392,7 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 | 5.7 | 재고: 정렬 잠금 + `CHECK (stock >= 0)` | id 순 `FOR NO KEY UPDATE` + 증감 한 문장 + CHECK(A2-3·A2-8) |
 | 5.10 | 시크릿·개인정보가 로그에 없다 | 같은 트랜잭션 기록 실패의 로그에 이메일이 없다(P3A2-12) |
 | 5.11 | 작업 로그 append-only | 새 길도 INSERT 만 한다 |
-| 7.1 | 요청당 고정 질의 | 상세 다섯 |
+| 7.1 | 요청당 고정 질의 | 상세 여섯 |
 | 7.3 | 목록 N+1 없음 | 상품 목록 한 문장(P3A2-5) |
 | SC-7 1항 | 업로드 4중 검증 | 이 저장소의 사진 처리 그대로: 선언 `Content-Type` 허용목록(415) + 디코더 판별과 선언 대조(`Photo` MISMATCH 422) + 업로드 폴더(웹 루트 밖)·서버 uuid 이름 + 0600. 확장자는 받지 않는다(이름 칸이 없다) |
 | SC-7 2항 | 내려받기가 부모 권한을 다시 본다 | 공개 사진은 부모 `is_visible` 을 같은 질의에서 본다(V2) |
@@ -407,6 +411,9 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 | 상품 사진이 처리 자리를 쥐면 페이지·게시판 사진이 기다린다(10초 뒤 503) | 받아들인다 — 자리 하나가 512MB 전제의 결정이다(1-C3). 넣기 콜백의 잠금 대기도 자리를 쥔 채다. 상품 행을 오래 쥐는 경로가 없다(모두 짧은 트랜잭션) |
 | 같은 트랜잭션 기록이 실패하면 가격·재고 저장이 500 | 의도다(CQ13 — 감사 없는 돈 작업보다 실패한 저장이 낫다). 로그에 이메일이 없다 |
 | 그룹 이름을 바꾸면 재고가 판매 중지된 옛 조합에 남는다 | 확인 대화가 미리 말한다. 옛 조합의 재고를 새 조합으로 옮기는 동작은 두지 않는다(R-4, 최종 보고 항목) |
+| 썸네일 경로의 한도 예외로 관리자 한도를 비켜 간다 | 예외는 날 URI 정확 일치·GET 하나다. 변형·형제 경로·다른 메서드는 센다(V13). 그 경로는 인증·`product.view` 뒤에 파일 하나를 내줄 뿐이다(V12) |
+| 동시 두 관리자의 조합 저장 — 옛 화면이 다른 관리자의 가격·판매 중지·SKU 를 되돌린다, 응답 유실 뒤 재저장이 재고를 두 번 더한다 | 낙관적 잠금을 두지 않는다(R-6 — 사용자 확인 전). 화면은 연결 실패·5xx 뒤에 다시 읽고 조정 칸을 비운다(5.4). 되돌림은 막지 않는다 |
+| 상품 저장과 카테고리 지우기의 교착 | 그대로인 연결 행은 건드리지 않는다(A2-5, P3A2-4) |
 | 상품 지우기와 3-C 주문 생성의 교착 | 지우기는 `products` → 조합(CASCADE)이고, 주문 생성은 조합 → `products`(FK KEY SHARE)일 수 있다(추정). 3-C 스펙이 순서를 정한다(10절) |
 
 ---
@@ -429,31 +436,33 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
   - `product_categories`: 없는 카테고리 → 23503. 상품이 연결된 카테고리 DELETE → 실측 SQLState 를 고정한다(3-A1 은 `23001` 을 봤다). 상품 DELETE 는 연결·옵션·조합·사진 행을 함께 지운다.
   - `product_images`: `media/…`·`../` 경로, `image/gif` → 23514.
   - 권한: `product.view` 는 operator 만 갖는다.
-- **P3A2-7** (권한, `ProductsApiTest`) 익명은 401, `product.*` 없는 editor 는 모든 경로 403 이다. `product.view` 만 준 역할은 GET 셋이 200 이고 POST 일곱이 403 이다. **이 기준은 Task 마다 자란다** — A-1 은 상품 경로(GET 둘·POST 셋), A-2 는 옵션·조합(POST 둘), A-3 은 사진(POST 둘·관리 썸네일 GET)을 같은 표에 더한다. 시드 operator 와 superuser 는 된다. 성공마다 6절의 행이 남고, 거절은 행이 없다.
+- **P3A2-7** (권한, `ProductsApiTest`) 익명은 401, `product.*` 없는 editor 는 모든 경로 403 이다. `product.view` 만 준 역할은 GET 셋이 200 이고 POST 일곱이 403 이다. **이 기준은 Task 마다 자란다** — A-1 은 읽기(GET 둘), A-2 는 상품 쓰기(POST 셋), A-3 은 옵션·조합(POST 둘), A-4 는 사진(POST 둘·관리 썸네일 GET)을 같은 표에 더한다(9절). 시드 operator 와 superuser 는 된다. 성공마다 6절의 행이 남고, 거절은 행이 없다.
 
 **상품**
 
 - **P3A2-2** 칸 검사 422: 이름 빈·201자, 주소 규칙(대문자·`-a`·예약어), 설명 20,001자·NUL·`\u0001`. 설명의 `\n`·`\t` 는 저장된다. 같은 주소는 409 이고, 동시에 만들면 하나만 201 이다. 만들기 본문의 `is_visible: true`·`id` 는 무시된다 — 새 상품은 숨김이고 조합 `{}` 하나(재고 0·차액 0·판매 중)가 있다.
 - **P3A2-3** (금액) `base_price` 0·2,000,000,000 은 된다. −1·`1.5` 는 422 다. **만들기**의 2,000,000,001 은 422 다 — 만들기에는 단가 불변식 판정이 없어 이 칸이 V8 을 잡는다(고치기에서는 `{}` 조합의 단가 판정이 먼저 422 를 낸다). `1000.0`·`1e3`·`"1000"` 의 실제 동작은 시험이 고정한다(R-1, 13절). 단가 불변식: 판매 중 조합의 차액이 −500 일 때 기본가를 400 으로 바꾸면 422 `errors.base_price` 이고 DB 가 그대로다. 같은 조합이 판매 중지면 된다. 차액 +1,000 이고 기본가가 1,999,999,001 이면 422 다(상한).
-- **P3A2-4** (카테고리) 저장이 집합을 통째로 바꾼다. 없는 카테고리가 섞이면 422 `errors.category_ids` 이고 이름·가격도 그대로다. 상품이 연결된 카테고리를 A-509 로 지우면 409 이고 두 행이 그대로다(기존 `CategoriesController` 의 23503·23001 갈래).
+- **P3A2-4** (카테고리) 저장이 집합을 통째로 바꾼다. 없는 카테고리가 섞이면 422 `errors.category_ids` 이고 이름·가격도 그대로다. 상품이 연결된 카테고리를 A-509 로 지우면 409 이고 두 행이 그대로다(기존 `CategoriesController` 의 23503·23001 갈래). **경쟁**(A2-5): 원시 연결이 연결 행 `(P, C)` 를 `FOR UPDATE` 로 쥔다. 그동안 상품 저장(`category_ids` = C 유지 + D 추가)은 기다리지 않고 5초 안에 204 다. 그다음 C 를 A-509 로 지우면 기다린다(`awaitLockWaiters(1)`). 원시 연결을 놓으면 지우기는 409 이고 `(P, C)`·`(P, D)` 가 남는다. 전부 지우고 넣는 꼴이면 상품 저장이 그 잠금에 막혀 시한에 걸린다.
 - **P3A2-5** (목록·상세)
   - `q` 는 이름·주소의 부분 일치다. `%`·`_` 는 글자로 찾는다.
   - `visible` 거르기, 51번째 상품의 `has_next`·2쪽을 본다. 정렬은 `created_at DESC, id` 다.
   - 대표 사진 id 는 첫 장이다. 판매 중 조합 수·재고 합은 판매 중지 조합을 빼고 센다.
   - 목록 한 번의 GET 은 질의 하나이고, 상품·조합·사진 수와 무관하다(`CategoriesApiTest.java:56-60`·`:187-188` 의 `pg_stat_statements` 꼴, 확인).
-  - 상세는 질의 다섯이다.
+  - 상세는 질의 여섯이다. `categories` 는 카테고리 목록 GET 과 같은 칸·같은 차례다. `product.view` 만 가진 역할이 상세로 카테고리 이름을 받는다.
 - **P3A2-6** (지우기) 옵션·조합·카테고리 연결·사진이 있는 상품을 지우면 204 이고, 행이 모두 사라지며 사진 파일(본·썸네일)도 사라진다. 없는 id 는 404 다.
 
 **옵션·조합·재고**
 
-- **P3A2-8** (옵션 칸 검사 422, 아무것도 쓰지 않음) 그룹 4개, 값 0개·51개, 그룹 안 같은 값, 같은 그룹 이름, 이름 51자·제어 문자, 곱의 경계(50 × 10 = 500 은 된다, 12 × 42 = 504 는 422 — 그룹당 값이 50개까지라 정확히 501 은 만들 수 없다), 그룹이 있는 상품을 빈 목록으로 저장. `Options` 순수 함수의 표 시험이 같은 값을 돈다.
+- **P3A2-8** (옵션 칸 검사 422, 아무것도 쓰지 않음) 그룹 4개, 값 0개·51개, 그룹 안 같은 값, 같은 그룹 이름, 이름 51자·제어 문자, 곱의 경계(50 × 10 = 500 은 된다, 12 × 42 = 504 는 422 — 그룹당 값이 50개까지라 정확히 501 은 만들 수 없다), 그룹이 있는 상품을 빈 목록으로 저장, NFC·NFD 로만 다른 두 값(「빨강」)은 같은 값이라 422. `Options` 순수 함수의 표 시험이 같은 값을 돈다.
 - **P3A2-9** (옵션 결과)
   - 2 × 2 를 넣으면 판매 중 조합 넷이 생기고 `{}` 는 판매 중지다.
   - 같은 저장을 다시 해도 조합 id·재고가 같다.
   - 값 하나를 빼면 그 조합 둘이 판매 중지되고 행·재고가 남는다. 다시 넣어도 판매 중지 그대로다.
   - 그룹 이름을 바꾸면 옛 조합 넷이 판매 중지되고 새 조합 넷이 재고 0 으로 생긴다.
+  - 조합 행 총수(R-21, `{}` 를 포함한 총수): 총 1,500행인 상품에 새 조합 500개를 만드는 옵션 저장은 204 다(2,000). 총 1,501행이면 422 `errors.options` 이고 옵션·조합·판매 중지가 모두 그대로다.
 - **P3A2-10** (조합 저장)
-  - 재고: `stock_delta` +5 → 5, 이어서 −6 → 422 「재고가 부족합니다. 현재 재고: 5」이고 같은 요청의 다른 행도 그대로다. 본문에 `stock` 키 → 422.
+  - 재고: `stock_delta` +5 → 5, 이어서 −6 → 422 「재고가 부족합니다. 현재 재고: 5」이고 같은 요청의 다른 행도 그대로다. 본문에 `stock` 키 → 422 이고, `"stock": null` 도 422 다. `stock_delta` 의 `1.5`·`1e400` 은 422 `errors["variants.<id>.stock_delta"]` 이고 재고가 그대로다. `"stock_delta": null` 은 빠진 것과 같다(0).
+  - SKU 맞바꾸기(A2-4): 두 조합의 SKU 를 한 요청에서 맞바꾸면 409 「이미 쓰이는 SKU 입니다」이고 두 행이 그대로다.
   - SKU·바코드: 앞뒤 공백이 떨어지고 빈 값은 NULL 이다. 65자·제어 문자는 422 다. 다른 상품이 쓰는 바코드는 409 「이미 쓰이는 바코드입니다」, SKU 는 409 「이미 쓰이는 SKU 입니다」다.
   - 다른 상품의 조합 id 는 404 다.
   - 단가가 0 아래가 되는 차액(판매 중)은 422 다.
@@ -465,7 +474,8 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
   - 시험 전용 트리거가 `product.variant_update` INSERT 에서 `NEW.actor_email` 을 담은 예외를 던진다. 그러면 조합 저장은 500 이고 재고·차액이 그대로다. 출력에 그 이메일이 없다. 트리거는 시험 끝에 지운다.
   - 같은 꼴로 `product.update` 가 실패하면 기본가가 그대로다.
   - 같은 트리거를 `product.options` 에 걸면 옵션 저장은 204 이고 조합이 바뀐다 — 커밋 뒤 기록이다.
-- **P3A2-13** (잠금 순서) 원시 연결이 상품 행을 쥔 동안 옵션 저장·조합 저장·사진 넣기를 보낸다. 셋이 모두 `products` 행에서 기다리는 것을 `pg_locks` 로 본다. 놓으면 셋이 모두 2xx 로 끝난다.
+- **P3A2-13** (잠금 순서) 원시 연결이 상품 행을 쥔 동안 상품 고치기·옵션 저장·조합 저장·사진 넣기를 보낸다. 넷이 모두 `products` 행에서 기다리는 것을 `pg_locks` 로 본다. 놓으면 넷이 모두 2xx 로 끝난다.
+  - **고치기와 조합 저장의 경쟁**(A2-1 ③, V11): 기본가 1,000, 판매 중 조합 하나(차액 0). 원시 연결이 상품 행을 `FOR UPDATE` 로 쥔다. 조합 저장(차액 −500 — 기본가 1,000 이면 된다)을 먼저 보내 기다리게 하고(`awaitLockWaiters(1)`), 고치기(기본가 400 — 차액 0 이면 된다)를 둘째로 보낸다(`awaitLockWaiters(2)`). 놓으면 조합 저장은 204, 고치기는 422 `errors.base_price` 이고, DB 는 기본가 1,000·차액 −500 이다. 고치기가 잠금 앞에서 차액을 읽으면 둘 다 2xx 이고 단가가 −100 이 된다.
 
 **사진**
 
@@ -478,11 +488,14 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 - **P3A2-15** (동시 개수 — 동작 시험, 변이 없음) 9장인 상품에 올리기 둘을 동시에 보낸다. 하나는 201, 하나는 409 다. 행은 10, 파일은 20(본·썸네일)이다. 처리 자리가 하나라(`PhotoStore.java:77-78`) 둘은 자리에서 줄을 선다. 그래서 상품 행 잠금을 빼도 이 시험은 Green 이다 — 잠금의 몫은 P3A2-14 의 지우기 경쟁이 본다(V4).
 - **P3A2-16** (서빙)
   - 공개 상품: 공개 GET 은 200 이다. `Content-Type` 은 행의 값, `inline`, CORP `same-origin`, `no-store` 다. 썸네일도 같다.
-  - 숨긴 상품: 공개 GET 은 404 이고, 몸이 없는 id 의 404 와 같은 바이트다. 관리 썸네일은 200 이다(`product.view`). 관리 썸네일에 익명은 401, editor 는 403 이다.
+  - 숨긴 상품: 공개 GET 은 본 사진·썸네일 **둘 다** 404 이고, 몸이 없는 id 의 404 와 같은 바이트다. 관리 썸네일은 200 이다(`product.view`). 관리 썸네일에 익명은 401, editor 는 403 이다(V12).
   - 상품 사진 id 로 `/api/media/{id}` 는 404 다.
 - **P3A2-17** (지우기) 사진 지우기는 204 이고 파일 둘이 사라진다. 다시 지우면 404 다. 남은 사진의 첫 장이 대표가 된다(목록의 `image_id`).
 - **P3A2-18** (요청 크기, `RequestSizeLimitTest` 에 행 더하기) 정확한 경로의 POST 는 10 MiB 다. 끝 `/`, 대문자 UUID, `products/x/images`, GET, `/api/admin/shop/products/<uuid>/images/1` 은 1 MiB 다(2 MiB 본문 413).
 - **P3A2-19** (cms, `GatingTest`) cms 에서 다음 둘은 404 이고, 몸이 지어낸 경로의 404 와 경로 치환 뒤 같은 바이트다(P3A1-2 꼴): 익명 GET `/api/admin/shop/products`, 익명 GET `/api/shop/images/<uuid>`. shop 에서는 같은 요청이 401 / 404(처리기의 「사진을 찾을 수 없습니다」)다.
+- **P3A2-26** (관리자 한도 예외, `RateLimitTest` — A2-14) shop 사이트를 기본 한도(관리자 분당 60)로 띄운다.
+  - 사진 한 장씩 있는 상품 50개(SQL·파일로 심는다)의 목록을 두 번 연다: 목록 GET 200 과 썸네일 GET 50개 200, 이것을 두 번. 429 가 없다. 이어서 목록 GET 58번이 200 이고 59번째가 429 다 — 썸네일 100번은 세지 않았고 목록은 센다.
+  - 한도에서 빠지는 것은 하나뿐이다: `GET …/images/<uuid>`·`GET …/thumb/`·`GET …/<대문자 UUID>/thumb`·`GET …/thumb/x`·`POST …/thumb`·`GET /api/admin/shop/products` 를 돌려 가며 60번 보내면 429 가 없고, 61번째가 429 다. 그 뒤에도 `GET …/<uuid>/thumb` 은 200 이다.
 
 **프런트(컴포넌트)·묶음·E2E**
 
@@ -492,12 +505,15 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
   - 카테고리 체크박스가 트리 순서로 들여 그려진다.
   - 기본가 −1·1.5 는 칸 오류다. 서버 422 `base_price` 는 칸 옆에 보인다.
   - `product.manage` 가 없으면 입력이 꺼지고 저장 단추가 없다.
+  - `product.manage` 만 있고 `product.view` 가 없으면 새 상품 화면과 카테고리 화면에 안내 한 줄이 있고, 새 상품 201 뒤 편집 주소로 가지 않는다(5.3).
+  - 편집 화면은 카테고리 GET 을 부르지 않고 상세의 `categories` 로 그린다.
   - 이름 `<b>x</b>` 는 글자다.
 - **P3A2-22** (`ProductOptions.test`·`ProductVariants.test`)
   - 옵션: 그룹 셋이면 「그룹 더하기」가 꺼지고 이유 글자가 있다. 값은 줄 단위로 보낸다.
   - 조합: 바뀐 행만 보낸다. 재고 조정 3 은 본문에 `stock_delta: 3` 이고 `stock` 키가 없다.
   - 오류: `errors["variants.<id>.barcode"]` 가 그 행 칸 옆에 보인다.
-  - 빠진 조합: `in_options: false` 행은 「옵션에서 빠진 조합」 안에 있고 판매 중지 칸이 꺼져 있다.
+  - 빠진 조합: `in_options: false` 행은 「옵션에서 빠진 조합」 안에 있고 판매 중지 칸이 꺼져 있다. 라벨은 키 정렬 순이다.
+  - 응답 유실(R-6): 연결 실패와 503 뒤에는 상세를 다시 읽고 조정 칸이 비며 「저장했는지 확인하지 못했습니다」 알림이 있다. 409·422 뒤에는 조정 칸이 남는다.
 - **P3A2-23** (`ProductImages.test`) 세 장을 고르면 요청 셋을 차례로 보낸다(둘째는 첫째 응답 뒤). 둘째가 415 면 알림에 그 파일 이름이 있고 셋째를 보낸다. 첫 장에 「대표」가 있다. 10장이면 입력이 꺼진다.
 - **P3A2-24** (빌드 출력) 다음을 확인하고, 묶음 크기 표(`index`·`AdminGate`·`shop`)를 결과에 적는다.
   - `npm run build` 에서 커머스 표지 셋(5.5)은 `shop-*.js` 에만 있다.
@@ -513,12 +529,12 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 
 ### 8.2 변이 시험 — 보안·금액 논리만
 
-다음 열 가지는 고친 뒤 해당 시험이 Red 인지 실제로 돌려 본다. 원복 뒤 원본과 `cmp` 로 같음을 본다. 그 밖(옵션 칸 검사·목록 거르기·화면)은 일반 시험만 두고 변이를 돌리지 않는다.
+다음 열세 가지는 고친 뒤 해당 시험이 Red 인지 실제로 돌려 본다. 원복 뒤 원본과 `cmp` 로 같음을 본다. 그 밖(옵션 칸 검사·목록 거르기·화면)은 일반 시험만 두고 변이를 돌리지 않는다.
 
 | # | 변이 | Red 가 나야 할 시험 |
 |---|---|---|
 | V1 | 상품 쓰기 처리기 하나의 `@AdminPermission(PRODUCT_MANAGE)` 를 `PRODUCT_VIEW` 로 | P3A2-7(view 만 가진 역할의 POST 403 자리 2xx) |
-| V2 | 공개 사진 질의에서 `AND p.is_visible` 을 뺀다 | P3A2-16(숨긴 상품 404 자리 200) |
+| V2 | 공개 사진 질의 둘(본 사진·썸네일) 가운데 하나에서 `AND p.is_visible` 을 뺀다 — 둘 각각 돌린다 | P3A2-16(숨긴 상품 404 자리 200) |
 | V3 | `RequestSizeLimit` 의 상품 사진 판정 `matches()` 를 `find()` 로 | P3A2-18(`…/images/1` 1 MiB 자리 10 MiB) |
 | V4 | 사진 넣기 콜백의 상품 행 잠금을 뺀다(count 만) | P3A2-14 의 지우기 경쟁(404 자리 500). P3A2-15 는 처리 자리가 줄을 세워 Red 가 나지 않는다 |
 | V5 | 재고를 잠금 없이 읽은 값 + delta 의 절대값 `SET stock = ?` 로 쓴다 | P3A2-11(판매분 −3 이 사라진다) |
@@ -527,6 +543,9 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 | V8 | `base_price` 상한의 앱 검사를 뺀다 | P3A2-3(422 자리 500 — DB CHECK 가 잡는다) |
 | V9 | 절대값 `stock` 칸의 거절을 뺀다 | P3A2-10(422 자리 204) |
 | V10 | 조합 잠금·갱신 문장의 `product_id = ?` 술어를 뺀다 | P3A2-10(다른 상품 조합 404 자리 204) |
+| V11 | 상품 고치기의 `FOR NO KEY UPDATE` 를 뺀다(잠금 없이 읽고 단가를 본다) | P3A2-13 의 고치기·조합 저장 경쟁(422 자리 204, 단가 −100) |
+| V12 | 관리 썸네일의 `@AdminPermission(PRODUCT_VIEW)` 를 `@RequiresPermission(ADMIN_ACCESS)` 로 | P3A2-16(editor 403 자리 200) |
+| V13 | 한도 예외의 `matches()` 를 `find()` 로, 또 따로 GET 조건을 뺀다 | P3A2-26 「하나뿐이다」(`…/thumb/x`·`POST …/thumb` 이 세지 않아 61번째 429 자리 2xx·4xx) |
 
 ### 8.3 바뀌는 기존 시험(스펙 변경 — 단언 완화가 아니다)
 
@@ -542,29 +561,32 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 - `auth/ReauthTargetsTest`: NOT_TARGETS 일곱과 `call()`(6절).
 - `OpenApiFileTest`: 경로 열 개(동작 열둘)·새 스키마. 커밋된 `src/front/openapi.json` 과 `schema.d.ts` 를 다시 만든다.
 - `RequestSizeLimitTest`: 행을 더한다(P3A2-18). 기존 행은 그대로다.
+- `auth/RateLimitTest`: 시험 둘을 더한다(P3A2-26). 기존 시험 넷(`/api/admin` 60번 등)은 그대로다.
+- `CategoriesPage.test`: 「product.view 가 없으면 안내 한 줄」 시험을 더한다(5.3). 기존 시험은 그대로다.
 - **바뀌지 않는다 — `PhotoStore` 나누기의 증거**: `admin/MediaApiTest`, `board/BoardMediaApiTest`, `Photo` 시험, `BoardReadMatrixTest`. `MediaController` 가 `serve` 를 위임해도 헤더·404 가 같다.
 - **바뀌지 않는다**: `CategoriesApiTest`(3-A1), `GatingTest` 의 기존 단언(처리기 ≥ 4 는 더 많아질 뿐 — `GatingTest.java:88-90`, 확인), `MenusApiTest`, `AdminLayout.test`(shop 거짓이면 메뉴 그대로), `SettingsApiTest`.
 - `OplogPage.test`: 이름표 일곱(더하기만).
 
 ---
 
-## 9. Task 나누기 — 구현 묶음 둘, Task 다섯
+## 9. Task 나누기 — 구현 묶음 둘, Task 여섯
 
-PR 하나(`feat/phase3a2-products`, V21)다. 묶음 A 가 끝나면 백엔드 시험이 서고, 묶음 B 가 화면을 붙인다. Task 마다 TDD 로 돈다. 그 Task 의 변이를 그 Task 에서 돌린다.
+PR 하나(`feat/phase3a2-products`, V21)다. 묶음 A 가 끝나면 백엔드 시험이 서고, 묶음 B 가 화면을 붙인다. Task 마다 TDD 로 돈다. 그 Task 의 변이를 그 Task 에서 돌린다. **경로를 더하는 백엔드 Task 는 넷 모두 그 커밋 안에서 `OpenApiFileTest`·`openapi.json`·`schema.d.ts` 를 맞춘다**(3-A1 Global Constraints). 독립 검토 M-15 로 옛 A-1 을 「V21·권한·읽기」와 「상품 쓰기」로 갈랐다 — `product.view` 를 쓰는 처리기가 V21 과 같은 Task 에 있어야 shop 기동 WARN 이 없다(A2-10).
 
 **묶음 A — 백엔드**
 
 | Task | 내용 | 먼저 실패시킬 시험 |
 |---|---|---|
-| A-1 | V21 전체, `Permission.PRODUCT_VIEW`, `commerce/Money`·`catalog/Options`(순수), `OperationLog.recordInTx`·동작 일곱·`ponytail:` 정정, `ProductsController`(목록·상세·만들기·고치기·지우기 — 파일 지우기는 A-3), 8.3 의 권한·판 시험 갱신, NOT_TARGETS 의 상품 셋 | P3A2-1~7, 12(상품 부분). 변이 V1·V7(상품 쪽)·V8 |
-| A-2 | `VariantsController`(옵션 저장·조합 저장), 잠금 순서, 같은 트랜잭션 기록(조합), NOT_TARGETS 둘 | P3A2-8~13(사진 넣기 칸은 A-3). 변이 V5·V6·V7(조합 쪽)·V9·V10 |
-| A-3 | `PhotoStore` 나누기(`store` 콜백·`root`, `serve`, `remove`)·`MediaController` 위임, `RequestSizeLimit` 패턴, `ProductImagesController`(올리기·지우기·관리 썸네일·공개 둘), 상품 지우기의 파일 정리, NOT_TARGETS 둘, `OpenApiFileTest`·`openapi.json` 다시 생성, `./mvnw -q -B test` 전체 | P3A2-6(파일)·13(사진 칸)·14~19, 「바뀌지 않는다」 목록 무수정 통과. 변이 V2·V3·V4 |
+| A-1 | V21 전체, `Permission.PRODUCT_VIEW`, 8.3 의 권한·판 시험 갱신, `catalog/Options`(순수), `ProductsController` 의 읽기 둘(목록·상세 — 데이터는 시험이 SQL 로 심는다) | P3A2-1·5·7(GET 둘)·8(`Options` 표 시험) |
+| A-2 | `commerce/Money`(순수), `OperationLog.recordInTx`·동작 일곱·`ponytail:` 정정, `ProductsController` 의 쓰기 셋(만들기·고치기·지우기 — 파일 지우기는 A-4), 카테고리 연결 교체(A2-5), NOT_TARGETS 셋 | P3A2-2·3·4·6(행)·7(POST 셋)·12(상품 부분). 변이 V1·V7(상품 쪽)·V8 |
+| A-3 | `VariantsController`(옵션 저장·조합 저장), 잠금 순서, 같은 트랜잭션 기록(조합), 조합 행 상한, NOT_TARGETS 둘 | P3A2-7(POST 둘)·8~13(사진 넣기 칸은 A-4). 변이 V5·V6·V7(조합 쪽)·V9·V10·V11 |
+| A-4 | `PhotoStore` 나누기(`store` 콜백·`root`, `serve`, `remove`)·`MediaController` 위임, `RequestSizeLimit` 패턴, `AdminRateLimitFilter` 의 썸네일 예외, `ProductImagesController`(올리기·지우기·관리 썸네일·공개 둘), 상품 지우기의 파일 정리, NOT_TARGETS 둘, `./mvnw -q -B test` 전체 | P3A2-6(파일)·7(사진)·13(사진 칸)·14~19·26, 「바뀌지 않는다」 목록 무수정 통과. 변이 V2·V3·V4·V12·V13 |
 
 **묶음 B — 프런트·E2E·문서**
 
 | Task | 내용 | 먼저 실패시킬 시험 |
 |---|---|---|
-| B-1 | `ADMIN_SCREENS` 세 행, `shop/index.tsx` 표, `ProductsPage`, `ProductEditPage`(기본 정보·카테고리·지우기·읽기 전용), `CategoriesPage` 의 `tree` export, `OplogPage` 이름표 | P3A2-20·21, `OplogPage.test`, `AdminGate.test` 에 「shop 이면 상품 화면이 뜬다」 |
+| B-1 | `ADMIN_SCREENS` 세 행, `shop/index.tsx` 표, `ProductsPage`, `ProductEditPage`(기본 정보·카테고리·지우기·읽기 전용·`product.view` 없는 역할 안내), `CategoriesPage` 의 `tree` export·안내 한 줄, `OplogPage` 이름표 | P3A2-20·21, `OplogPage.test`, `AdminGate.test` 에 「shop 이면 상품 화면이 뜬다」 |
 | B-2 | `ProductOptions`·`ProductVariants`·`ProductImages`, E2E `shop-products.spec.ts`, 빌드 출력(P3A2-24), `mise run test` 전체, 문서(`docs/decisions.md` 「Phase 3-A2 구현 결과」, 부록 A FR-601·602·615·627·706 행, 부록 B A-501~503·P-306 행) | P3A2-22~25 |
 
 ---
@@ -577,7 +599,7 @@ PR 하나(`feat/phase3a2-products`, V21)다. 묶음 A 가 끝나면 백엔드 �
 | 금액 | `commerce/Money`(`MAX_AMOUNT`, 가격·단가 판정) | 3-C: 품목·합계·할인 배분을 같은 클래스에 `long`·`Math.*Exact` 로. 주문 때 단가 불변식을 다시 본다(저장 때 막았어도 — 앱 불변식) |
 | 재고 | 증감 한 문장·`CHECK (stock >= 0)`·id 순 `FOR NO KEY UPDATE` | 3-C: 주문 생성의 차감(`orders → (products) → product_variants`). **주문 생성이 상품 행을 잠근다면 조합보다 앞이어야 한다** — 상품 지우기(`products` FOR UPDATE → 조합 CASCADE)와의 교착을 그 스펙이 본다. 3-I: 입고는 같은 증감, 실사는 `WHERE stock = 장부` |
 | 품절·판매 | 「판매 중 조합 ∧ 재고 0 = 품절」, 「`is_visible` 거짓 = 판매 중지」, 상품 숨김 | 3-B: 담기·상세가 같은 판정(상품 공개 ∧ 조합 판매 중 ∧ 재고 > 0) |
-| 사진 | `PhotoStore` 의 콜백·`products/` 폴더·공개 서빙 둘 | 3-B: 목록 썸네일·상세 사진이 공개 경로를 쓴다. 대표 = 첫 장 |
+| 사진 | `PhotoStore` 의 콜백·`products/` 폴더·공개 서빙 둘 | 3-B: 목록 썸네일·상세 사진이 공개 경로를 쓴다. 대표 = 첫 장. **3-B 스펙 전에 공개 사진의 `no-store`(Q22)를 사용자에게 다시 묻는다**(R-22) |
 | 작업 로그 | `recordInTx` — 같은 트랜잭션 기록 | 3-C 이후 전이·취소·환불·반품·대사·결제 설정이 같은 함수를 쓴다(CQ13) |
 | 권한 | `product.view`·`product.manage` | 3-I 의 A-513·A-517(`product.view`)·A-514·A-515(`product.manage`) 그대로 |
 
@@ -588,11 +610,13 @@ PR 하나(`feat/phase3a2-products`, V21)다. 묶음 A 가 끝나면 백엔드 �
 | 원문·개요 | 이 스펙 | 근거 |
 |---|---|---|
 | 원문 상품 이미지: 원본 그대로(gif·webp), 64 MiB, 썸네일 없음, `original_name` | 1-C3 처리(jpg·png 재인코딩, 10 MiB, 480 썸네일), 이름 칸 없음, `width`·`height` | CQ11 (가), 요청서 3.5 |
-| 원문 P-306: `product.manage` 로그인 사용자에게 숨긴 사진도, 보이는 상품은 `private, max-age=86400` | 관리 썸네일 경로를 따로(`product.view`), 공개 경로는 세션을 읽지 않음, 모두 `no-store` | Q22 「공개 API 캐시 없음」, `MediaController` 의 「세션·권한을 읽지 않는다」(R-13) |
+| 원문 P-306: `product.manage` 로그인 사용자에게 숨긴 사진도, 보이는 상품은 `private, max-age=86400` | 관리 썸네일 경로를 따로(`product.view`), 공개 경로는 세션을 읽지 않음, 모두 `no-store` | Q22 「공개 API 캐시 없음」, `MediaController` 의 「세션·권한을 읽지 않는다」(R-13). 공개 사진의 `no-store` 는 3-B 스펙 전에 다시 묻는다(R-22) |
+| 원문 D15 4.3-2: `/api/admin/**` 전부 IP 한도 | 관리 썸네일 GET 하나는 세지 않는다(날 URI 정확 일치·GET) | 목록 한 쪽이 51요청이라 두 번 열면 429(A2-14, R-20) |
+| 원문 A-503 조합 수 상한: 곱 500 만 | 곱 500 + 상품당 조합 행 2,000 | 조합을 지우지 않아 이름 바꾸기마다 쌓인다(R-21) |
 | 원문 A-502 GET 은 `product.manage` | 읽기 셋은 `product.view` | R-11 |
 | 원문 30 「그룹명 변경 시 같은 트랜잭션에서 조합 키를 함께 갱신」 | 빼고 더하기 — 옛 조합 판매 중지, 새 조합 재고 0(원문 코드 `SetOptions` 와 같다) | 통째 교체 API 는 이름 바꾸기를 가를 수 없다(R-4) |
 | 원문 그룹 수 상한 없음 | 3개 | R-3 |
-| 원문 A-503 재고 버전(낙관적 잠금, 화면 재고 ≠ 현재면 409) | 없음 — 동시 증감은 합산 | 개요 3-A2 완료 기준 ②(R-6) |
+| 원문 A-503 재고 버전(선택 칸 낙관적 잠금 — 보내면 화면 재고 ≠ 현재일 때 409, `product_admin.go:190-194`·`19-screen-io.md:3374`·`:3415`) | 없음 — 동시 증감은 합산. 화면은 연결 실패·5xx 뒤 다시 읽고 조정 칸을 비운다 | 개요 3-A2 완료 기준 ②. 사용자 확인 전 Ruling(R-6) |
 | 원문 `base_price + price_delta >= 0` 은 주문 때만 | 상품·조합 저장 때도(판매 중 조합만), 상한도 | R-2 |
 | 원문 옵션 없는 `{}` 조합은 옵션 저장 때 | 상품 만들 때 | R-7 — 원문은 「조합이 없어 아무것도 팔 수 없었다」(`SetOptions` 주석, 확인) |
 | 원문 `EditVariants` 는 곱 밖 조합의 판매 재개를 막지 않는다 | 422 | R-5 |
@@ -614,12 +638,12 @@ PR 하나(`feat/phase3a2-products`, V21)다. 묶음 A 가 끝나면 백엔드 �
 | R-3 | 옵션 그룹은 상품당 3개까지 | 조합 표 열이 그룹 수만큼 는다. 국내 오픈마켓의 조합형 옵션이 흔히 3개다(추정). 원문에는 없다 | 상수 하나·시험 값 하나 |
 | R-4 | 옵션 저장은 통째 교체이고, 그룹 이름·값 바꾸기는 빼고 더하기다. 옛 조합의 재고는 거기 남고 새 조합은 0 이다 | 원문 코드와 같다. 이름 바꾸기를 가르려면 그룹 id 를 주고받아야 한다 | 그룹 id·이름 바꾸기 경로 하나와 같은 트랜잭션의 키 갱신 |
 | R-5 | 곱 밖 조합은 판매를 다시 열 수 없다(422). 재고·SKU 는 고칠 수 있다 | 옵션 정의에 없는 선택지가 공개 화면에 생기지 않게 | 빼면 원문과 같다 |
-| R-6 | 재고는 증감만이다. 절대값 칸은 422 이고, 원문의 재고 버전(낙관적 잠금)은 두지 않는다 | 동시 두 증감 합산(개요 ②). 화면은 저장 뒤 새로 읽어 실제 재고를 보인다 | 버전을 두면 동시 증감 하나가 409 |
+| R-6 | **사용자 확인 전 Ruling.** 재고는 증감만이다. 절대값 칸은 422 이고(값이 `null` 이어도), 낙관적 잠금은 두지 않는다 — 원문 A-503 의 「(또는) 재고 버전」 선택 칸(`19-screen-io.md:3374`, `product_admin.go:190-194`)과 다르다. 대가 둘: ① 응답이 유실된 뒤 같은 조정을 다시 저장하면 두 번 반영된다(+5 → +10). 화면이 연결 실패·5xx 뒤 상세를 다시 읽고 조정 칸을 비워 이 길을 줄인다(5.4, P3A2-22). ② 두 관리자가 같은 상품을 열어 두면, 늦게 저장한 옛 화면의 행이 `price_delta`·`hidden`·SKU·바코드를 통째로 보내 다른 관리자의 가격·판매 중지를 되돌린다. **②는 막지 않는다** | 동시 두 증감 합산(개요 ②). 화면은 저장 뒤 새로 읽어 실제 재고를 보인다 | 대안: 행마다 선택 칸 `expected_stock`(또는 조합 `updated_at`)을 받아 다르면 409 「다른 변경이 먼저 반영됐습니다. 새로고침 후 다시 시도하세요」(원문 문구, `:3415`). 칸을 보내지 않는 요청끼리는 합산된다. 화면이 늘 보내면 ①②가 막히고 동시 증감 하나가 409 다 |
 | R-7 | `{}` 조합을 상품 만들 때 같은 트랜잭션에서 만든다 | 상품은 늘 조합이 하나 이상이다. 단일 상품은 옵션 칸을 거치지 않는다 | 원문처럼 옵션 저장 때 |
 | R-8 | 상품 만들기 본문에 `is_visible` 이 없다 — 새 상품은 늘 숨김 | 원문 30 fail-closed. 공개는 고치기에서 | 칸 하나 |
 | R-9 | 상품 주소는 `Slug.error`(예약어 포함·100자)이고 바꿀 수 있다. 카테고리(못 바꿈)와 다르다 | 원문 코드가 바꾼다. 아직 공개 상품 화면이 없다 | 못 바꾸게 하려면 고치기 레코드에서 칸을 뺀다 |
 | R-10 | 같은 트랜잭션 기록은 가격·재고 칸을 싣는 셋(만들기·고치기·조합 저장)이다. 요약에 가격·재고 숫자는 싣고, 설명·SKU·바코드 값은 싣지 않는다. 조합마다 한 행이다 | CQ13 (가)의 「가격·재고 수기」, 원문 15 7절 「그때 얼마였나」, `summary` 2,000자 | 모두 같은 트랜잭션으로 하면 「나머지는 지금처럼」(CQ13)을 넓힌다 |
-| R-11 | 읽기 셋(목록·상세·관리 썸네일)은 `product.view`, 쓰기 일곱은 `product.manage` 하나다. `product.view` 없이 `product.manage` 만 준 역할은 메뉴가 없다 | 원문 15 2.2 의 `product.view`(A-501). 원문 A-502 GET 은 manage 였다 | 상세를 manage 로 두면 view 역할은 목록만 본다 |
+| R-11 | 읽기 셋(목록·상세·관리 썸네일)은 `product.view`, 쓰기 일곱은 `product.manage` 하나다. `product.view` 없이 `product.manage` 만 준 역할은 상품 메뉴가 없고, 새 상품·카테고리 화면에 안내 한 줄이 있다(5.3) | 원문 15 2.2 의 `product.view`(A-501). 원문 A-502 GET 은 manage 였다 | 상세를 manage 로 두면 view 역할은 목록만 본다 |
 | R-12 | 사진은 순서 바꾸기·대표 지정이 없다(첫 장이 대표). 원본 이름을 받지 않는다 | 원문 13 A-502 그대로. 본문이 파일 바이트다 | `sort_order` 칸과 경로 하나 |
 | R-13 | 숨긴 상품 미리보기는 관리 썸네일 경로(`product.view`)다. 공개 경로는 세션을 읽지 않는다. 모두 `no-store` | 공개 처리기 안의 권한 갈래를 없앤다. Q22 | 원문처럼 공개 경로가 세션을 읽는다 |
 | R-14 | 관리 목록은 50행, `created_at DESC`, 카테고리 필터 없음, 이름·주소 부분 일치 검색 | 이 저장소 관리 목록 관례. 원문 A-501 에 필터·검색이 없다 | 필터 칸 하나 |
@@ -629,7 +653,11 @@ PR 하나(`feat/phase3a2-products`, V21)다. 묶음 A 가 끝나면 백엔드 �
 | R-18 | 설명은 평문이고, 탭·줄바꿈만 제어 문자로 허용한다(댓글 본문 규칙) | 원문 `nl2br`. 정화기·편집기를 들이지 않는다 | 서식이 필요하면 1-C2 편집기 + `RichText` |
 | R-19 | 조합 저장의 `hidden` 과 상품 저장의 `category_ids` 는 필수다(빠지면 422). 원문은 빠진 `hidden` 을 판매 중으로 읽는다. 상품 고치기의 `is_visible` 은 빠지면 숨김이다(닫히는 쪽) | 빠진 칸이 판매 중지한 조합을 다시 열거나 카테고리 집합을 비우지 않게 — 모두 닫히는 쪽 | 원문처럼 하면 `hidden` 기본값 한 줄 |
 
-**최종 보고 항목**(주 세션이 사용자에게 올린다): R-3(그룹 3개), R-4(이름을 바꾸면 재고가 옛 조합에 남는다), R-6(낙관적 잠금 없음 — 원문과 다르다), R-10(작업 로그에 가격·재고 숫자), R-13(숨긴 상품 미리보기 경로).
+| R-20 | 관리 썸네일 GET 하나를 관리자 IP 한도 셈에서 뺀다. 날 URI 정확 일치·GET 만이고, 인증·`product.view` 는 그대로다 | 목록 한 쪽 51요청 + `no-store` → 두 번 열면 관리 화면 전체 429(A2-14) | 목록에서 썸네일을 빼거나, 쪽 20 + 썸네일 캐시(Q22 를 바꾼다) |
+| R-21 | 상품당 조합 행 총수 2,000(넘으면 옵션 저장 422, 전부 되돌림) | 조합을 지우지 않아 그룹 이름을 바꿀 때마다 최대 500행이 쌓인다 | 상수 하나. 3-C 에서 「주문이 가리키지 않는 판매 중지 조합 지우기」를 더하면 올린다 |
+| R-22 | 공개 상품 사진도 `no-store` 다(Q22). 3-B 스펙 전에 사용자에게 다시 묻는다 | 3-A2 에는 공개 상품 화면이 없어 영향이 없다. 3-B 의 공개 목록은 썸네일을 매번 다시 받는다 | 공개 상품 사진만 `public, max-age=…` — 숨김으로 바꾼 뒤에도 캐시가 그 시간만큼 내준다 |
+
+**최종 보고 항목**(주 세션이 사용자에게 올린다): R-3(그룹 3개), R-4(이름을 바꾸면 재고가 옛 조합에 남는다), R-6(낙관적 잠금 없음 — 원문 선택 칸과 다르다. 대가 ①②, 대안 `expected_stock`), R-10(작업 로그에 가격·재고 숫자), R-13(숨긴 상품 미리보기 경로), R-22(공개 상품 사진 `no-store` — 3-B 스펙 전에 다시 묻는다, 독립 검토 I-8).
 
 ---
 
@@ -644,3 +672,31 @@ PR 하나(`feat/phase3a2-products`, V21)다. 묶음 A 가 끝나면 백엔드 �
 - **react-hook-form 의 배열 칸(`useFieldArray`)**: 이 저장소에서 쓰는 곳을 찾지 못했다. 쓸지는 구현 때 판과 API 를 context7 로 확인하고 정한다. 쓰지 않으면 행 상태를 `useState` 로 둔다.
 - **묶음 크기**: 5.5 의 +25 kB 는 줄 수에 기댄 추정이다. P3A2-24 가 잰다.
 - 원문 `options_integration_test.go` 등 원문 시험은 읽지 않았다. 원문 동작은 `product_admin.go`·`image.go`·`amount.go`·`stock.go`·`queries/product_admin.sql` 의 코드와 주석으로만 봤다.
+- **`JsonNode` 숨긴 칸의 `null`**: Jackson 3 이 `JsonNode` 칸의 JSON `null` 을 `NullNode` 로, 빠진 칸을 Java `null` 로 주는지는 추정이다(A2-3). P3A2-10 의 `"stock": null` 이 고정한다. 둘이 같게 오면 조합 행을 `JsonNode` 로 받아 `has("stock")` 을 본다. 구현 때 context7 로 확인한다.
+- **`ON CONFLICT DO NOTHING` 이 다른 트랜잭션의 행 잠금(`FOR UPDATE`)을 기다리지 않는다**: 추정이다(A2-5). P3A2-4 의 경쟁 시험이 고정한다.
+- **카테고리 연결 교체의 교착**: 옛 꼴(전부 지우고 넣기)이 A-509 지우기와 교착한다는 것은 추정이다(독립 검토 I-7). 새 꼴이 그대로인 연결의 잠금을 기다리지 않는다는 것만 시험한다.
+
+---
+
+## 14. 독립 검토 반영(2026-12-11)
+
+검토의 각 항목을 `파일:줄` 로 확인한 뒤 처분했다. 판정은 주 세션이 내렸다.
+
+| 항목 | 확인 | 처분 |
+|---|---|---|
+| C-1 관리 썸네일 51요청이 관리자 IP 한도(분당 60)에 걸린다 | `RateLimitProperties.java:9`(60), `AdminRateLimitFilter.java:34-49`(`/api/admin/**` 전부 셈) | 그 GET 한 경로만 날 URI 정확 일치로 셈에서 뺀다. 쪽 50 유지(A2-14, R-20, P3A2-26, V12·V13, 7절 2.8·위협 행, 11절 행) |
+| I-2 `product.view` 편집 화면이 카테고리 GET(`product.manage`)에 막힌다 | `CategoriesController.java:135-136` | 상세에 전체 카테고리(`CategoryItem`)를 싣는다. 카테고리 GET 권한은 그대로. 질의 여섯(A2-12, 3절, P3A2-5·21, 7.1) |
+| I-3 단가 불변식 ③ — 고치기가 잠금 없이 읽으면 깨진다 | 2.1 3(잠금은 있었으나 시험·변이가 없었다) | 「잠금 뒤에 읽는다」를 A2-1·2.1 에 못 박고, P3A2-13 에 고치기와 두 저장 경쟁 시험, V11 |
+| I-4 `stock_delta` 의 형이 없다 | 2.3 1 | `BigDecimal` → `intValueExact`, `1.5`·`1e400`·`"stock": null`·`"stock_delta": null` 시험(A2-3, 2.3, P3A2-10) |
+| I-5 낙관적 잠금을 뺀 손실 둘 | `product_admin.go:190-194`(선택 칸), `19-screen-io.md:3374`·`:3415` | 잠금은 넣지 않는다. 연결 실패·5xx 뒤 다시 읽고 조정 칸 비우기(5.4, P3A2-22). R-6 을 대가 ①②·대안과 함께 사용자 확인 전 Ruling 으로(12절, 11절 행). **5xx 를 넣은 것은 주 세션 판정(「연결 실패 뒤」) 밖이다 — 확인 필요**(프록시 502·504 는 커밋 뒤에도 난다. 계획 해석 9 Ruling 후보 1) |
+| I-2 의 칸 | — | 판정은 「id·이름·parent_id」였다. 같은 패키지의 `CategoryItem` 을 다시 써서 `slug`·`sort_order` 가 따라온다(공개 값, 화면 `tree` 의 형과 같다) — 확인 필요 |
+| I-6 조합 삭제 길이 없어 행이 쌓인다 | A2-2 ②~④ | 상품당 2,000 상한, 넘으면 422·전부 되돌림, `ponytail:`(A2-2, 2.2 7, R-21, P3A2-9) |
+| I-7 카테고리 연결 전부 지우고 넣기가 A-509 지우기와 교착할 수 있다 | `CategoriesController.java:225-231` | 빠진 것만 DELETE(`<> ALL(?)`)·새 것만 `ON CONFLICT DO NOTHING`, 경쟁 시험 하나(A2-5, 2.1 3, P3A2-4) |
+| I-8 공개 상품 사진 `no-store` 의 3-B 대역폭 | 개요 4.1 Q22 | 3-A2 는 Q22 그대로. 3-B 스펙 전에 사용자에게 다시 묻는다(A2-6, R-22, 10·11절, 최종 보고 항목) |
+| M-9 `product.manage` 만 가진 역할 | R-11 | 편집 화면 perm 은 `product.view` 유지. 새 상품·카테고리 화면 안내 한 줄, 201 뒤 편집으로 가지 않음(5.3, P3A2-21) |
+| M-10 SKU 맞바꾸기 | 2.3 5(행마다 UPDATE) | 409 이고 요청 전체가 되돌아간다고 명시, 시험(A2-4, P3A2-10) |
+| M-11 곱 밖 조합 라벨 | 5.4 | 키의 UTF-16 코드 단위 순(A2-2, 5.4, P3A2-22) |
+| M-12 숨긴 상품 404 의 범위·관리 썸네일 권한 변이 | 2.4 | 본 사진·썸네일 두 질의 모두, V2 를 둘 각각, V12 추가(A2-6, 2.4, P3A2-16) |
+| M-13 `serve` 이동·`store` 반환형 | `MediaController.java:47`(정규화), `PhotoStore.java:85`(정규화 없음) | 생성자에서 한 번 정규화, `Stored`·`Consumer<Stored>` 시그니처, 칸 이름 `slot` 유지(A2-6) |
+| M-14 옵션 이름·값 정규화 | `SiteName.java:13-16`(`\p{Cf}` 는 막지 않음) | NFC 한 줄, 섞인 영폭 문자는 받아들인다(A2-2, 2.2 1, P3A2-8) |
+| M-15 A-1 Task 가 크다 | 9절 | 「V21·권한·읽기」와 「상품 쓰기」로 갈라 Task 여섯. 경로를 더하는 Task 마다 OpenAPI 를 맞춘다(9절, A2-10, P3A2-7) |
