@@ -56,7 +56,8 @@ class ReauthTargetsTest {
 			"POST /api/admin/boards/{id}/fields/{fieldId}/delete", "POST /api/admin/comments/delete",
 			"POST /api/admin/comments/{id}", "POST /api/admin/attachments/{id}/delete", "POST /api/admin/posts/action",
 			"POST /api/admin/user-fields", "POST /api/admin/user-fields/{id}", "POST /api/admin/user-fields/{id}/delete",
-			"POST /api/admin/shop/categories", "POST /api/admin/shop/categories/{id}", "POST /api/admin/shop/categories/{id}/delete");
+			"POST /api/admin/shop/categories", "POST /api/admin/shop/categories/{id}", "POST /api/admin/shop/categories/{id}/delete",
+			"POST /api/admin/shop/products", "POST /api/admin/shop/products/{id}", "POST /api/admin/shop/products/{id}/delete");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -66,10 +67,11 @@ class ReauthTargetsTest {
 	 * 삭제는 204 이고 deleteIfExists 라 WARN 도 없다). post 는 comment 의 글이다 — A-308 수정이 본문을 rt-c 그대로 다시 쓰고 A-308 삭제는
 	 * doomedComment 만 지우므로 어느 차례로 돌아도 그대로다. userField·doomedUserField 는 @BeforeAll 이 만든 회원
 	 * 항목(doomedUserField 는 삭제만 쓴다). category·doomedCategory 는 @BeforeAll 이 만든 카테고리(doomedCategory 는 삭제만 쓴다).
+	 * product·doomedProduct 는 @BeforeAll 이 만든 상품(product 는 조합 {} 하나, doomedProduct 는 삭제만 쓴다).
 	 */
 	record Ids(UUID user, UUID role, UUID operator, UUID page, UUID doomed, UUID menu, UUID doomedMenu, UUID board,
 			UUID doomedBoard, UUID field, UUID doomedField, UUID comment, UUID doomedComment, UUID doomedAttachment, UUID post,
-			UUID userField, UUID doomedUserField, UUID category, UUID doomedCategory) {
+			UUID userField, UUID doomedUserField, UUID category, UUID doomedCategory, UUID product, UUID doomedProduct) {
 	}
 
 	record Call(String path, String body) {
@@ -101,6 +103,8 @@ class ReauthTargetsTest {
 		// 회원 항목 키는 밑줄이다(하이픈은 키 꼴 위반)
 		f.sql("INSERT INTO user_fields (key, label, field_type) VALUES ('rt_uf', '시험', 'text'), ('rt_doomed_uf', '시험', 'text')");
 		f.sql("INSERT INTO categories (name, slug) VALUES ('시험', 'rt-cat'), ('시험', 'rt-doomed-cat')");
+		f.sql("INSERT INTO products (slug, name, base_price) VALUES ('rt-prod', '시험', 0), ('rt-doomed-prod', '시험', 0)");
+		f.sql("INSERT INTO product_variants (product_id, option_values) SELECT id, '{}' FROM products WHERE slug = 'rt-prod'");
 		// 시험 발송은 닫힌 포트로 가 곧바로 refused 200 이다(1-E 스펙 13.3)
 		int closed;
 		try (ServerSocket s = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
@@ -225,6 +229,13 @@ class ReauthTargetsTest {
 					"{\"name\":\"시험\"}");
 			case "POST /api/admin/shop/categories/{id}/delete" -> new Call(
 					"/api/admin/shop/categories/" + ids.doomedCategory() + "/delete", "");
+			// 상품 쓰기는 대상 아님(3-A2 스펙 6절 — 원문 15 5.3-1 「일상 편집」). 만들기는 슬러그를 매번 새로, 고치기는 같은 값으로, 삭제는 doomedProduct
+			case "POST /api/admin/shop/products" -> new Call("/api/admin/shop/products", "{\"name\":\"시험\",\"slug\":\"rt-prod-"
+					+ SEQ.incrementAndGet() + "\",\"base_price\":0,\"category_ids\":[]}");
+			case "POST /api/admin/shop/products/{id}" -> new Call("/api/admin/shop/products/" + ids.product(),
+					"{\"name\":\"시험\",\"slug\":\"rt-prod\",\"base_price\":0,\"is_visible\":false,\"category_ids\":[]}");
+			case "POST /api/admin/shop/products/{id}/delete" -> new Call(
+					"/api/admin/shop/products/" + ids.doomedProduct() + "/delete", "");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
@@ -275,14 +286,16 @@ class ReauthTargetsTest {
 								+ "(SELECT id FROM attachments WHERE original_name = 'rt-doomed-a.txt'), "
 								+ "(SELECT post_id FROM comments WHERE body = 'rt-c'), "
 								+ "(SELECT id FROM user_fields WHERE key = 'rt_uf'), (SELECT id FROM user_fields WHERE key = 'rt_doomed_uf'), "
-								+ "(SELECT id FROM categories WHERE slug = 'rt-cat'), (SELECT id FROM categories WHERE slug = 'rt-doomed-cat')");
+								+ "(SELECT id FROM categories WHERE slug = 'rt-cat'), (SELECT id FROM categories WHERE slug = 'rt-doomed-cat'), "
+								+ "(SELECT id FROM products WHERE slug = 'rt-prod'), (SELECT id FROM products WHERE slug = 'rt-doomed-prod')");
 				ResultSet r = s.executeQuery()) {
 			r.next();
 			return new Ids(user, r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getObject(3, UUID.class),
 					r.getObject(4, UUID.class), r.getObject(5, UUID.class), r.getObject(6, UUID.class), r.getObject(7, UUID.class),
 					r.getObject(8, UUID.class), r.getObject(9, UUID.class), r.getObject(10, UUID.class), r.getObject(11, UUID.class),
 					r.getObject(12, UUID.class), r.getObject(13, UUID.class), r.getObject(14, UUID.class), r.getObject(15, UUID.class),
-					r.getObject(16, UUID.class), r.getObject(17, UUID.class), r.getObject(18, UUID.class));
+					r.getObject(16, UUID.class), r.getObject(17, UUID.class), r.getObject(18, UUID.class), r.getObject(19, UUID.class),
+					r.getObject(20, UUID.class));
 		}
 	}
 

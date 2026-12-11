@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
+import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -11,16 +12,24 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -33,6 +42,8 @@ class ProductsApiTest {
 	static final String LIST = "/api/admin/shop/products";
 
 	static final String NOT_FOUND = "상품을 찾을 수 없습니다";
+
+	static final String UNIT = "판매 중인 조합의 가격(기본가 + 차액)이 0원 아래이거나 상한을 넘습니다";
 
 	static final AtomicInteger SEQ = new AtomicInteger();
 
@@ -58,7 +69,33 @@ class ProductsApiTest {
 	}
 
 	static final List<Route> ROUTES = List.of(new Route("목록", true, (f, http) -> http.get(LIST)),
-			new Route("상세", true, (f, http) -> http.get(LIST + "/" + product(f, "p3a2-r" + SEQ.incrementAndGet(), 0, false))));
+			new Route("상세", true, (f, http) -> http.get(LIST + "/" + product(f, "p3a2-r" + SEQ.incrementAndGet(), 0, false))),
+			new Route("만들기", false, (f, http) -> http.post(LIST, input("p3a2-r" + SEQ.incrementAndGet()))),
+			new Route("고치기", false, (f, http) -> {
+				String slug = "p3a2-r" + SEQ.incrementAndGet();
+				return http.post(LIST + "/" + product(f, slug, 0, false), input(slug));
+			}),
+			new Route("지우기", false,
+					(f, http) -> http.post(LIST + "/" + product(f, "p3a2-r" + SEQ.incrementAndGet(), 0, false) + "/delete", "")));
+
+	/** 이름·값 짝. null 값은 JSON null 로 싣는다. */
+	static String body(Object... kv) {
+		Map<String, Object> m = new LinkedHashMap<>();
+		for (int i = 0; i < kv.length; i += 2) {
+			m.put((String) kv[i], kv[i + 1]);
+		}
+		return json.writeValueAsString(m);
+	}
+
+	/** 만들기·고치기 둘 다 받는 본문(숨김, 미분류). */
+	static String input(String slug, Object... more) {
+		Map<String, Object> m = new LinkedHashMap<>(Map.of("name", "시험 상품", "slug", slug, "base_price", 0,
+				"is_visible", false, "category_ids", List.of()));
+		for (int i = 0; i < more.length; i += 2) {
+			m.put((String) more[i], more[i + 1]);
+		}
+		return json.writeValueAsString(m);
+	}
 
 	@BeforeAll
 	static void start() throws Exception {
@@ -347,5 +384,329 @@ class ProductsApiTest {
 	void P3A2_5_없는_id_와_UUID_가_아닌_경로는_404() throws Exception {
 		refused(admin.get(LIST + "/" + UUID.randomUUID()), 404, NOT_FOUND);
 		assertThat(admin.get(LIST + "/abc").statusCode()).isEqualTo(404);
+	}
+
+	static UUID created(HttpResponse<String> r) {
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(201);
+		return UUID.fromString(json.readTree(r.body()).get("id").asString());
+	}
+
+	static void noContent(HttpResponse<String> r) {
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(204);
+	}
+
+	static void fieldError(HttpResponse<String> r, String field, String message) {
+		fieldError(r, field);
+		assertThat(json.readTree(r.body()).at("/errors/" + field).asString()).isEqualTo(message);
+	}
+
+	static HttpResponse<String> update(TestHttp http, UUID id, String body) throws Exception {
+		return http.post(LIST + "/" + id, body);
+	}
+
+	static long count(String sql, Object... params) throws SQLException {
+		return Long.parseLong(one(sql, params));
+	}
+
+	static UUID category(String slug) throws SQLException {
+		return UUID.fromString(one("INSERT INTO categories (name, slug) VALUES ('시험', ?) RETURNING id", slug));
+	}
+
+	static List<String> links(UUID product) throws SQLException {
+		List<String> out = new ArrayList<>();
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement("SELECT category_id FROM product_categories WHERE product_id = ? "
+						+ "ORDER BY category_id")) {
+			s.setObject(1, product);
+			try (ResultSet r = s.executeQuery()) {
+				while (r.next()) {
+					out.add(r.getString(1));
+				}
+			}
+		}
+		return out;
+	}
+
+	static List<String> sorted(UUID... ids) {
+		return java.util.Arrays.stream(ids).map(UUID::toString).sorted().toList();
+	}
+
+	/** 그 대상의 작업 로그 `action|target_type|summary`, 남긴 순서. */
+	static List<String> logs(UUID target) throws SQLException {
+		List<String> out = new ArrayList<>();
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement("SELECT action || '|' || target_type || '|' || summary "
+						+ "FROM operation_logs WHERE target_id = ? ORDER BY created_at, id")) {
+			s.setString(1, target.toString());
+			try (ResultSet r = s.executeQuery()) {
+				while (r.next()) {
+					out.add(r.getString(1));
+				}
+			}
+		}
+		return out;
+	}
+
+	static long productLogs() throws SQLException {
+		return count("SELECT count(*) FROM operation_logs WHERE action LIKE 'product.%'");
+	}
+
+	@Test
+	void P3A2_2_칸_검사는_422_이고_행이_없다() throws Exception {
+		UUID target = product(f, "p3a2-target", 0, false);
+		long before = count("SELECT count(*) FROM products");
+		for (String name : List.of("", "가".repeat(201))) {
+			fieldError(admin.post(LIST, input("p3a2-ok", "name", name)), "name");
+			fieldError(update(admin, target, input("p3a2-target", "name", name)), "name");
+		}
+		for (String slug : List.of("Abc", "-a", "admin")) {
+			fieldError(admin.post(LIST, input(slug)), "slug");
+			fieldError(update(admin, target, input(slug)), "slug");
+		}
+		for (String d : List.of("a".repeat(20_001), "a\u0000", "a\u0001")) {
+			fieldError(admin.post(LIST, input("p3a2-ok", "description", d)), "description");
+			fieldError(update(admin, target, input("p3a2-target", "description", d)), "description");
+		}
+		// 짝 잃은 대리 문자는 JSON 이스케이프로만 실어 보낼 수 있다(UTF-8 로 바꾸면 ? 가 된다)
+		fieldError(admin.post(LIST, input("p3a2-ok", "description", "aLONE").replace("LONE", "\\ud800")), "description");
+		assertThat(count("SELECT count(*) FROM products")).isEqualTo(before);
+		assertThat(one("SELECT name || '|' || description FROM products WHERE id = ?", target)).isEqualTo("시험 상품|");
+		noContent(update(admin, target, input("p3a2-target", "description", "가".repeat(20_000))));
+	}
+
+	@Test
+	void P3A2_2_설명의_줄바꿈과_탭은_저장된다() throws Exception {
+		UUID id = created(admin.post(LIST, input("p3a2-nl", "description", "첫 줄\n\t둘째 줄\r\n")));
+		assertThat(one("SELECT description FROM products WHERE id = ?", id)).isEqualTo("첫 줄\n\t둘째 줄\r\n");
+	}
+
+	@Test
+	void P3A2_2_같은_주소는_409_이고_동시에_만들면_하나만_201() throws Exception {
+		product(f, "p3a2-dup", 0, false);
+		UUID other = product(f, "p3a2-other", 0, false);
+		refused(admin.post(LIST, input("p3a2-dup")), 409, "이미 사용 중인 주소입니다");
+		refused(update(admin, other, input("p3a2-dup")), 409, "이미 사용 중인 주소입니다");
+		String race = input("p3a2-race");
+		List<CompletableFuture<HttpResponse<String>>> sent = List.of(admin.postAsync(LIST, race, Duration.ofSeconds(60)),
+				admin.postAsync(LIST, race, Duration.ofSeconds(60)));
+		List<Integer> codes = new ArrayList<>();
+		for (CompletableFuture<HttpResponse<String>> r : sent) {
+			codes.add(r.get(60, TimeUnit.SECONDS).statusCode());
+		}
+		codes.sort(null);
+		assertThat(codes).containsExactly(201, 409);
+		assertThat(count("SELECT count(*) FROM products WHERE slug = 'p3a2-race'")).isEqualTo(1);
+	}
+
+	@Test
+	void P3A2_2_만들기_본문의_is_visible_과_id_는_무시되고_새_상품은_숨김이며_빈_조합_하나() throws Exception {
+		UUID sent = UUID.randomUUID();
+		UUID id = created(admin.post(LIST, input("p3a2-new", "is_visible", true, "id", sent, "base_price", 1200)));
+		assertThat(id).isNotEqualTo(sent);
+		assertThat(one("SELECT is_visible || '|' || base_price FROM products WHERE id = ?", id)).isEqualTo("false|1200");
+		assertThat(one("SELECT string_agg(option_values::text || '|' || stock || '|' || price_delta || '|' || is_visible, ',') "
+				+ "FROM product_variants WHERE product_id = ?", id)).isEqualTo("{}|0|0|true");
+	}
+
+	@Test
+	void P3A2_3_기본가_경계와_정수() throws Exception {
+		UUID zero = created(admin.post(LIST, input("p3a2-zero", "base_price", 0)));
+		UUID top = created(admin.post(LIST, input("p3a2-top", "base_price", 2_000_000_000)));
+		assertThat(one("SELECT base_price FROM products WHERE id = ?", top)).isEqualTo("2000000000");
+		for (Object bad : List.of(-1, new BigDecimal("1.5"), 2_000_000_001, new BigDecimal("1E+400"))) {
+			fieldError(admin.post(LIST, input("p3a2-bad", "base_price", bad)), "base_price");
+		}
+		fieldError(admin.post(LIST, input("p3a2-bad", "base_price", null)), "base_price", "필수입니다");
+		for (Object bad : List.of(-1, new BigDecimal("1.5"))) {
+			fieldError(update(admin, zero, input("p3a2-zero", "base_price", bad)), "base_price");
+		}
+		assertThat(count("SELECT count(*) FROM products WHERE slug = 'p3a2-bad'")).isZero();
+		assertThat(one("SELECT base_price FROM products WHERE id = ?", zero)).isEqualTo("0");
+		// R-1: 값이 정수인 숫자 꼴과 JSON 문자열의 실제 동작(Jackson 3 기본값)
+		String raw = "{\"name\":\"시험 상품\",\"slug\":\"%s\",\"base_price\":%s,\"category_ids\":[]}";
+		UUID dotZero = created(admin.post(LIST, raw.formatted("p3a2-r1a", "1000.0")));
+		UUID exp = created(admin.post(LIST, raw.formatted("p3a2-r1b", "1e3")));
+		HttpResponse<String> text = admin.post(LIST, raw.formatted("p3a2-r1c", "\"1000\""));
+		assertThat(one("SELECT base_price FROM products WHERE id = ?", dotZero)).isEqualTo("1000");
+		assertThat(one("SELECT base_price FROM products WHERE id = ?", exp)).isEqualTo("1000");
+		assertThat(text.statusCode()).as(text.body()).isEqualTo(201);
+	}
+
+	@Test
+	void P3A2_3_단가_불변식은_판매_중_조합만_보고_DB_가_그대로다() throws Exception {
+		UUID p = product(f, "p3a2-unit", 1000, false);
+		f.sql("UPDATE product_variants SET price_delta = -500 WHERE product_id = ?", p);
+		fieldError(update(admin, p, input("p3a2-unit", "base_price", 400)), "base_price", UNIT);
+		assertThat(one("SELECT base_price FROM products WHERE id = ?", p)).isEqualTo("1000");
+		noContent(update(admin, p, input("p3a2-unit", "base_price", 500)));
+		f.sql("UPDATE product_variants SET is_visible = false WHERE product_id = ?", p);
+		noContent(update(admin, p, input("p3a2-unit", "base_price", 400)));
+		assertThat(one("SELECT base_price FROM products WHERE id = ?", p)).isEqualTo("400");
+
+		UUID q = product(f, "p3a2-cap", 1000, false);
+		f.sql("UPDATE product_variants SET price_delta = 1000 WHERE product_id = ?", q);
+		fieldError(update(admin, q, input("p3a2-cap", "base_price", 1_999_999_001)), "base_price", UNIT);
+		assertThat(one("SELECT base_price FROM products WHERE id = ?", q)).isEqualTo("1000");
+		noContent(update(admin, q, input("p3a2-cap", "base_price", 1_999_999_000)));
+	}
+
+	@Test
+	void P3A2_4_카테고리_집합을_통째로_바꾸고_없는_카테고리면_422_이고_다른_칸도_그대로() throws Exception {
+		UUID a = category("p3a2-ca");
+		UUID b = category("p3a2-cb");
+		UUID c = category("p3a2-cc");
+		UUID p = created(admin.post(LIST, input("p3a2-set", "category_ids", List.of(a, b))));
+		assertThat(links(p)).isEqualTo(sorted(a, b));
+		noContent(update(admin, p, input("p3a2-set", "category_ids", List.of(b, c))));
+		assertThat(links(p)).isEqualTo(sorted(b, c));
+		noContent(update(admin, p, input("p3a2-set", "category_ids", List.of())));
+		assertThat(links(p)).isEmpty();
+		noContent(update(admin, p, input("p3a2-set", "category_ids", List.of(a))));
+		fieldError(update(admin, p, input("p3a2-set", "name", "바뀜", "base_price", 5000, "category_ids", List.of(b, UUID.randomUUID()))),
+				"category_ids", "없는 카테고리입니다");
+		assertThat(one("SELECT name || '|' || base_price FROM products WHERE id = ?", p)).isEqualTo("시험 상품|0");
+		assertThat(links(p)).isEqualTo(sorted(a));
+		long before = count("SELECT count(*) FROM products");
+		fieldError(admin.post(LIST, input("p3a2-ghost", "category_ids", List.of(UUID.randomUUID()))), "category_ids",
+				"없는 카테고리입니다");
+		assertThat(count("SELECT count(*) FROM products")).isEqualTo(before);
+	}
+
+	@Test
+	void P3A2_4_category_ids_가_빠지면_422_필수() throws Exception {
+		UUID p = product(f, "p3a2-req", 0, false);
+		String missing = "{\"name\":\"시험 상품\",\"slug\":\"%s\",\"base_price\":0}";
+		fieldError(admin.post(LIST, missing.formatted("p3a2-req2")), "category_ids", "필수입니다");
+		fieldError(update(admin, p, missing.formatted("p3a2-req")), "category_ids", "필수입니다");
+	}
+
+	@Test
+	void 같은_카테고리_id_가_두_번이면_한_행이다() throws Exception {
+		UUID a = category("p3a2-twice-a");
+		UUID b = category("p3a2-twice-b");
+		UUID p = created(admin.post(LIST, input("p3a2-twice", "category_ids", List.of(a, a))));
+		assertThat(links(p)).isEqualTo(sorted(a));
+		noContent(update(admin, p, input("p3a2-twice", "category_ids", List.of(a, b, a))));
+		assertThat(links(p)).isEqualTo(sorted(a, b));
+	}
+
+	@Test
+	void P3A2_4_연결된_카테고리를_지우면_409_이고_두_행이_그대로() throws Exception {
+		UUID c = category("p3a2-held");
+		UUID p = created(admin.post(LIST, input("p3a2-held", "category_ids", List.of(c))));
+		refused(admin.post("/api/admin/shop/categories/" + c + "/delete", ""), 409,
+				"상품이나 하위 카테고리가 있는 카테고리는 삭제할 수 없습니다");
+		assertThat(count("SELECT count(*) FROM categories WHERE id = ?", c)).isEqualTo(1);
+		assertThat(links(p)).isEqualTo(sorted(c));
+	}
+
+	/**
+	 * 그대로인 연결 행은 건드리지 않는다(A2-5): 원시 연결이 (P, C) 를 FOR UPDATE 로 쥔 동안에도 상품 저장은 기다리지 않는다
+	 * (ON CONFLICT DO NOTHING 이 잠긴 행을 기다리지 않는다 — 스펙 13절을 여기서 고정한다). 카테고리 지우기는 그 행의 RESTRICT 검사에서 기다린다.
+	 */
+	@Test
+	@Timeout(60)
+	void P3A2_4_그대로인_연결은_잠금을_기다리지_않고_카테고리_지우기는_놓은_뒤_409() throws Exception {
+		UUID c = category("p3a2-race-c");
+		UUID d = category("p3a2-race-d");
+		UUID p = created(admin.post(LIST, input("p3a2-race-p", "category_ids", List.of(c))));
+		CompletableFuture<HttpResponse<String>> deleting;
+		try (Connection raw = f.db()) {
+			raw.setAutoCommit(false);
+			try (PreparedStatement s = raw.prepareStatement(
+					"SELECT 1 FROM product_categories WHERE product_id = ? AND category_id = ? FOR UPDATE")) {
+				s.setObject(1, p);
+				s.setObject(2, c);
+				s.executeQuery().close();
+			}
+			HttpResponse<String> saved = admin
+				.postAsync(LIST + "/" + p, input("p3a2-race-p", "category_ids", List.of(c, d)), Duration.ofSeconds(5))
+				.get(10, TimeUnit.SECONDS);
+			noContent(saved);
+			deleting = admin.postAsync("/api/admin/shop/categories/" + c + "/delete", "", Duration.ofSeconds(30));
+			f.awaitLockWaiters(1);
+			raw.commit();
+		}
+		refused(deleting.get(30, TimeUnit.SECONDS), 409, "상품이나 하위 카테고리가 있는 카테고리는 삭제할 수 없습니다");
+		assertThat(links(p)).isEqualTo(sorted(c, d));
+	}
+
+	@Test
+	void P3A2_6_지우면_옵션_조합_연결_사진_행이_사라지고_없는_id_는_404() throws Exception {
+		UUID c = category("p3a2-del-c");
+		UUID p = product(f, "p3a2-del", 0, false);
+		f.sql("INSERT INTO product_options (product_id, name, values) VALUES (?, '색상', '[\"빨강\"]')", p);
+		variant(f, p, "{\"색상\": \"빨강\"}", 3, 0, true);
+		f.sql("INSERT INTO product_categories (product_id, category_id) VALUES (?, ?)", p, c);
+		imageRow(f, p);
+		UUID kept = product(f, "p3a2-kept", 0, false);
+		noContent(admin.post(LIST + "/" + p + "/delete", ""));
+		assertThat(count("SELECT (SELECT count(*) FROM products WHERE id = ?) + (SELECT count(*) FROM product_options WHERE product_id = ?) "
+				+ "+ (SELECT count(*) FROM product_variants WHERE product_id = ?) + (SELECT count(*) FROM product_categories WHERE product_id = ?) "
+				+ "+ (SELECT count(*) FROM product_images WHERE product_id = ?)", p, p, p, p, p)).isZero();
+		assertThat(count("SELECT count(*) FROM categories WHERE id = ?", c)).isEqualTo(1);
+		assertThat(count("SELECT count(*) FROM product_variants WHERE product_id = ?", kept)).isEqualTo(1);
+		refused(admin.post(LIST + "/" + p + "/delete", ""), 404, NOT_FOUND);
+		refused(update(admin, UUID.randomUUID(), input("p3a2-none")), 404, NOT_FOUND);
+		assertThat(admin.post(LIST + "/abc/delete", "").statusCode()).isEqualTo(404);
+		assertThat(admin.post(LIST + "/abc", input("p3a2-none")).statusCode()).isEqualTo(404);
+	}
+
+	@Test
+	void P3A2_7_성공마다_6절의_행이_남고_거절은_행이_없다() throws Exception {
+		UUID id = created(operator.post(LIST, input("p3a2-log", "base_price", 3000)));
+		noContent(update(operator, id, input("p3a2-log", "name", "새 이름", "base_price", 3000)));
+		long before = productLogs();
+		fieldError(operator.post(LIST, input("p3a2-log2", "name", "")), "name");
+		refused(operator.post(LIST, input("p3a2-log")), 409, "이미 사용 중인 주소입니다");
+		refused(update(operator, UUID.randomUUID(), input("p3a2-none")), 404, NOT_FOUND);
+		refused(operator.post(LIST + "/" + UUID.randomUUID() + "/delete", ""), 404, NOT_FOUND);
+		fieldError(update(operator, id, input("p3a2-log", "category_ids", List.of(UUID.randomUUID()))), "category_ids");
+		assertThat(productLogs()).isEqualTo(before);
+		noContent(operator.post(LIST + "/" + id + "/delete", ""));
+		assertThat(logs(id)).containsExactly("product.create|product|p3a2-log base_price=3000",
+				"product.update|product|p3a2-log name", "product.delete|product|p3a2-log");
+	}
+
+	@Test
+	void P3A2_12_기본가를_바꾸면_요약에_옛값과_새값이_있고_설명_글은_없다() throws Exception {
+		UUID c = category("p3a2-sum-c");
+		UUID id = created(admin.post(LIST, input("p3a2-sum", "base_price", 1000, "description", "숨길 설명 글자")));
+		String changed = input("p3a2-sum", "base_price", 1200, "description", "다른 설명 글자");
+		noContent(update(admin, id, changed));
+		long before = productLogs();
+		noContent(update(admin, id, changed));
+		assertThat(productLogs()).isEqualTo(before);
+		noContent(update(admin, id, input("p3a2-sum2", "name", "새 이름", "base_price", 1200, "description", "다른 설명 글자",
+				"is_visible", true, "category_ids", List.of(c))));
+		assertThat(logs(id)).containsExactly("product.create|product|p3a2-sum base_price=1000",
+				"product.update|product|p3a2-sum description,base_price=1000→1200",
+				"product.update|product|p3a2-sum2 name,slug,is_visible,categories");
+		assertThat(count("SELECT count(*) FROM operation_logs WHERE summary LIKE '%설명 글자%' OR target_id LIKE '%설명%'")).isZero();
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void P3A2_12_product_update_기록이_실패하면_500_이고_기본가가_그대로이며_출력에_이메일이_없다(CapturedOutput out) throws Exception {
+		String email = "p3a2-trigger@ondolith.test";
+		f.user(email, "operator");
+		TestHttp http = f.loginAs(email);
+		UUID id = created(http.post(LIST, input("p3a2-fail", "base_price", 1000)));
+		f.sql("CREATE FUNCTION p3a2_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION '%', NEW.actor_email; END $$");
+		try {
+			f.sql("CREATE TRIGGER p3a2_fail BEFORE INSERT ON operation_logs FOR EACH ROW WHEN (NEW.action = 'product.update') "
+					+ "EXECUTE FUNCTION p3a2_fail()");
+			HttpResponse<String> r = update(http, id, input("p3a2-fail", "base_price", 1200));
+			assertThat(r.statusCode()).as(r.body()).isEqualTo(500);
+			assertThat(r.body()).doesNotContain(email);
+		}
+		finally {
+			f.sql("DROP TRIGGER IF EXISTS p3a2_fail ON operation_logs");
+			f.sql("DROP FUNCTION IF EXISTS p3a2_fail()");
+		}
+		assertThat(one("SELECT base_price FROM products WHERE id = ?", id)).isEqualTo("1000");
+		assertThat(out.getAll()).contains("작업 로그를 남기지 못했습니다: 동작=product.update SQLState=P0001");
+		assertThat(out.getAll()).doesNotContain(email);
+		noContent(update(http, id, input("p3a2-fail", "base_price", 1200)));
 	}
 }
