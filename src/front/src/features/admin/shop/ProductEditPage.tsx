@@ -16,6 +16,9 @@ import { ConfirmButton } from "@/shared/ui/confirm";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { tree, VIEW_HINT, type Node } from "./CategoriesPage";
+import { ProductImages } from "./ProductImages";
+import { ProductOptions } from "./ProductOptions";
+import { ProductVariants } from "./ProductVariants";
 
 type ProductDetail = components["schemas"]["ProductDetail"];
 type Category = components["schemas"]["CategoryItem"];
@@ -124,6 +127,14 @@ function ProductEdit({ id }: { id?: string }) {
         <h3 id="basic-heading" className="mb-2 text-lg font-semibold">기본 정보</h3>
         <BasicForm key={fresh} id={id} product={product} categories={items} manage={manage} view={view} cleared={() => setFresh((n) => n + 1)} />
       </section>
+      {/* 칸 넷은 각각 다른 폼이다(A2-13). 사진·옵션은 상품 id 에 붙어 편집에서만 */}
+      {product && (
+        <>
+          <ProductImages product={product} />
+          <ProductOptions product={product} />
+          <ProductVariants product={product} />
+        </>
+      )}
       {/* 확인 단추는 폼 밖 — 대화상자의 submit 이 React 트리를 따라 폼까지 올라가지 않게 */}
       {id !== undefined && manage && <DeleteButton id={id} />}
     </>

@@ -5492,3 +5492,192 @@ Important 둘과 FR-710 보강 하나를 커밋 하나(「3-A1 독립 최종 검
 - M-8 사업자 칸 하나만 고쳐도 열 칸을 모두 보낸다. 두 관리자가 동시에 고치면 나중 저장이 덮는다(위 Ruling 후보 6).
 - M-9 카테고리 슬러그 검사(`Slug.error`)가 페이지 예약어를 그대로 적용한다.
 - 시험 숫자(실행 직후 출력): `SiteTypeApiTest` 9/9·`GuardCheckTest` 23/23(변이 원복 뒤 다시 돌림), 백엔드 전체 1194/1194(89 클래스, 실패·오류·건너뜀 0).
+
+## Phase 3-A2 구현 결과 (2026-12-11)
+
+스펙 `docs/superpowers/specs/2026-12-11-phase3a2-products-design.md`, 계획 `docs/superpowers/plans/2026-12-11-phase3a2-products.md`(Task 여섯, 묶음 둘). 브랜치 `feat/phase3a2-products` 의 커밋은 다음과 같다.
+
+- Task A-1 `73a8747`: V21 표 다섯·`product.view`(operator), 순수 함수 `Options`, A-501 목록·A-502 상세 GET
+- Task A-2 `feebbb8`: `Money`, 같은 트랜잭션 기록 `recordInTx`, 상품 만들기·고치기·지우기, 카테고리 연결 교체
+- Task A-3 `ab9582f`: 옵션 저장·조합 저장(증감, id 순 잠금, SKU·바코드 409)
+- Task A-4 `eb66d9e`: `PhotoStore` 나누기, 상품 사진 올리기·지우기·서빙, 요청 크기 예외 한 행, 관리 썸네일 GET 의 관리자 한도 예외, 상품 지우기의 파일 정리
+- Task B-1 `60113a5`: 관리자 셸의 상품 화면 셋, A-501 목록, A-502 기본 정보 폼, 작업 로그 이름표 일곱
+- Task B-2: 옵션 칸·조합 표·사진 칸, E2E `shop-products.spec`, 이 절과 스펙 결과 줄·부록 A·B
+
+「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이고 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 메모리 측정은 하지 않았다(Phase 3 끝에 한 번).
+
+- **마이그레이션은 `V21__products.sql` 하나다** — `ls src/back/src/main/resources/db/migration | sort -V | tail -1` 이 `V21__products.sql` 이다(확인).
+- **새 의존성이 없다** — `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 가 빈 값이다(확인).
+
+### 사용자 확인 전 — 최종 보고 항목(스펙 12절)
+
+R-3(그룹 3개), R-4(그룹 이름을 바꾸면 재고가 옛 조합에 남는다), R-6(낙관적 잠금 없음 — 대가 ①②, 대안 `expected_stock`), R-10(작업 로그에 가격·재고 숫자), R-13(숨긴 상품 미리보기 경로), R-22(공개 상품 사진 `no-store` — 3-B 스펙 전에 다시 묻는다). 내용·근거·바꾸면은 스펙 12절 표 그대로이고, 구현은 그 해석대로다. 그 밖의 R-n 과 아래 Ruling 후보도 확인 전이다.
+
+### Ruling 후보 — 구현이 정한 것
+
+백엔드(묶음 A)
+1. **`product.view` 만 가진 시험 역할은 `admin.access` 도 받는다**(A-1). `@AdminPermission` 이 관리자 문(`admin.access`)과 표시 권한을 둘 다 요구한다 — 권한 표 시험의 viewer 역할이 그 꼴이다.
+2. **`CategoriesApiTest` 의 `TRUNCATE categories` 두 곳을 `CASCADE` 로**(A-1). V21 의 `product_categories` FK 가 그 표를 가리켜 `TRUNCATE` 가 거부된다. 해석 1 표 밖이고, 바뀐 것은 시험 정리 문장뿐이다(단언 그대로).
+3. **금액 칸은 JSON 문자열 `"1000"` 도 받는다**(A-2, R-1 의 실측). Jackson 3 의 기본 스칼라 강제 변환이다. 범위·정수·단가 검사는 숫자와 같다. 엄격하게 하려면 원시 토큰을 보는 역직렬화기 하나다(R-1 「바꾸면」).
+4. **상품 고치기 요약의 칸 차례**(A-2)는 `name`·`slug`·`description`·`base_price`·`is_visible`·`categories` 다 — 계획 시험 예시(「`base_price=1000→1200,description`」)와 반대로 `description,base_price=1000→1200` 이다.
+5. **`category_ids` 안의 `null`** 은 422 「없는 카테고리입니다」(A-2). 스펙이 말하지 않았고, 그대로 두면 NOT NULL 위반(23502)으로 500 이다.
+6. **409 SKU·바코드의 칸 키**(A-3)는 `Refused` 가 실을 수 없어 `ErrorResponseException`(Problem 에 `errors` 속성)으로 낸다. `ApiErrors` 가 `ResponseEntityExceptionHandler` 라 코어를 고치지 않았다.
+7. **조합 저장의 `null` 행·id 없는 행**(A-3)은 422 `errors.variants` 「조합 id 가 없는 행이 있습니다」(새 문구). 스펙이 말하지 않았고, 그대로 두면 NPE 500 이다.
+8. **조합 요약의 칸 차례**는 `VariantEdit` 순(`sku`·`barcode`·`price_delta`·`stock`·`hidden`)이다(Ruling 4 와 같은 규칙). **옵션 요약**은 「`<slug> <그룹 이름을 쉼표로>`」, 그룹이 없으면 slug 만이다(A-3).
+9. 시험 도우미(A-3·A-4): `ProductsApiTest` 의 `product`·`variant` 도우미가 받은 fixture 를 쓰게 했다(다른 시험 클래스가 재사용). `RateLimitTest`(auth 패키지)는 commerce 시험 도우미를 못 써 SQL·썸네일 파일을 직접 심는다.
+10. **`ReauthTargetsTest` 의 `Ids` 칸 `image` 는 두지 않았다**(A-4, 해석 10) — 쓰는 곳이 없다. 사진 올리기는 `product` 에 행을 더하고, 지우기는 `doomedImage` 다.
+11. 사진 올리기 기록의 slug 는 넣기 콜백의 상품 행 잠금 아래에서 읽은 값이다(A-4). `PhotoStore.remove` 의 WARN 은 예외 이름만 남긴다 — `IOException` 메시지에 경로가 든다.
+
+화면(묶음 B)
+12. **`CategoriesPage.test` 의 GET 셈 도우미를 목록 경로로 좁혔다**(B-1). 안내 한 줄(`product.view` 없음)을 위해 화면이 `/api/me` 를 읽어 「만들기는_…_다시_읽는다」가 3 ≠ 2 로 깨졌다. 해석 1 표 밖이다. 단언은 그대로이고, 다시 읽기를 뺀 변이로 1 ≠ 2 Red 를 본 뒤 되돌렸다.
+13. `AdminGate.test` 의 `renderTree` 에 `can` 선택 인자를 더했다(기본값은 그대로, B-1).
+14. **기본 정보 폼의 기본값은 마운트 때의 상세다**(B-1). 다른 칸(사진·옵션·조합)의 저장이 상세를 다시 읽어도 고치던 기본 정보를 덮지 않는다. 조합 표는 반대로, 조합이 바뀌면(옵션 저장) 다시 채운다 — 사진·기본 정보 저장은 조합이 그대로라 고치던 조정 칸이 남는다.
+15. 카테고리 체크박스는 트리를 중첩 목록으로 그린다(깊이 한도가 없다). 목록 표·조합 표·빠진 조합 표는 `tabIndex=0`·`role="region"` 상자 안에서만 옆으로 민다. 조합 칸의 `fieldset` 에 `min-w-0` 을 줬다 — 기본 `min-width` 가 표 너비라 320px 에서 쪽이 271px 넘쳤다(E2E 첫 실행).
+16. **사진 올리기는 `useSave` 를 쓰지 않는다**(B-2). 계획은 「각 칸은 `useSave` 하나」인데, 올리기는 한 번에 여러 요청이고 실패가 장마다다. 고른 파일을 차례로 보내는 고리 하나와 「사진 n/m 올리는 중」 상태, 실패 목록 알림이다. 413 은 화면 문구(편집기 사진과 같다), 그 밖은 서버 `detail` 이다. 지우기는 사진마다 확인 단추와 `useSave` 하나이고, 단추 이름은 「사진 n 지우기」다(스펙 「지우기」 — 단추가 여럿이라 번호를 붙였다).
+17. **옵션 저장의 422 는 확인 대화 안에도 보인다**(B-2). `ConfirmButton` 의 묻는 대화는 422 에 닫히지 않는다(공용 부품 무수정). 그래서 대화 안에 `role="alert"` 로, 닫으면 칸 위(`options-error`)에 같은 문구가 있다.
+18. 옵션 칸의 줄마다 「그룹 n 빼기」 단추가 있다(스펙 침묵 — 그룹을 줄이는 길).
+19. **바뀐 조합이 없어도 조합 저장은 보낸다**(B-2) — 서버 422 「조합은 한 번에 1~500개입니다」가 표 위에 보인다. 화면만의 새 문구를 두지 않았다.
+20. 조합 표의 단가는 저장된 차액으로 계산한다(입력 중 값이 아니다). 곱 밖 조합도 가격 차액을 고칠 수 있다(스펙은 재고 조정·SKU·바코드만 적었다. 서버는 판매 중지 행의 단가를 보지 않는다).
+21. **조합 표의 행 차례는 서버 정렬(`created_at, id`)이다**(B-2 발견). 한 옵션 저장이 한 문장으로 만든 조합은 `created_at` 이 같고 id 가 `gen_random_uuid()` 라, 「빨강 / S, 빨강 / M …」이 아니라 무작위 차례로 보인다. E2E 는 집합으로 본다. 곱 차례로 보이려면 화면 정렬 몇 줄이나 서버의 `ORDER BY` 하나다 — 고치지 않았다(확인 필요).
+
+### 계획 「스펙 해석」 1~12 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| 1 | 표의 시험만 고쳤고, 표 밖은 `CategoriesApiTest`(Ruling 2)·`CategoriesPage.test`(Ruling 12)다. 「그대로 지나야 하는 것」: `MediaApiTest`·`BoardMediaApiTest`·`PhotoTest`·`BoardReadMatrixTest` 는 `git diff --exit-code` 0 으로 통과(A-4), `MenusApiTest`·`SettingsApiTest`·`GuardCheckTest` 는 백엔드 전체에서 무수정 통과, `AdminLayout.test` 무수정 통과(B-1) |
+| 2 | 그대로 — `OptionsTest` 표 |
+| 3 | 그대로 — 명시 `null` 은 `NullNode`(「P3A2_10_stock_칸이_실리면_null_이어도_422」). 대안 꼴은 쓰지 않았다 |
+| 4 | 그대로 — `MoneyTest` |
+| 5 | 그대로 — 같은 연결이다(P3A2-12 의 되돌림) |
+| 6 | 그대로 — 연결 교체 함수 하나. `null` id 는 Ruling 5 |
+| 7 | 그대로 — `MediaApiTest`·`BoardMediaApiTest`(칸 `slot` 리플렉션)·`PhotoTest` 무수정 통과 |
+| 8 | 그대로 — V13a·V13b Red |
+| 9 | **Ruling 후보 1** 그대로 구현 — `ProductVariants` 의 `send` 가 던지거나 5xx 면 상세를 다시 읽고 조정 칸을 비운 뒤 던진다. 문구는 `useSave` 의 `offline`(「P3A2_22_연결_실패와_503_뒤에는_…」). 5xx 를 넣은 대가(500 기록 실패 되돌림 뒤에도 칸이 빈다)는 스펙 14절 I-5 그대로다 |
+| 10 | `image` 칸만 빼고 그대로(Ruling 10) |
+| 11 | 그대로 — `adminPost` 202 뒤 `/api/site` 를 `expect.poll`(재기동 중 연결 거부는 `null` 로 받아 다시 묻는다). 로그인 직후라 재인증을 묻지 않았다 |
+| 12 | **Ruling 후보 2** 그대로 구현 — `wholeText(min, max)` 하나(`ProductEditPage`)를 기본가·가격 차액·재고 조정이 쓴다. 쉼표·앞뒤 공백을 떼고 `^[+-]?\d+$`, 범위 문구는 서버 `%,d` 꼴 |
+
+### 스펙 승인 전 해석 R-1~R-22 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| R-1 | 그대로 — `1000.0`·`1e3`·`"1000"` 201, `1e400` 422(Ruling 3) |
+| R-2 | 그대로 — 「P3A2_3_단가_불변식은_…」, 「P3A2_10_판매_중_단가가_0_아래면_422」, 고치기·조합 저장 경쟁(P3A2-13, V11) |
+| R-3·R-4·R-6·R-10·R-13·R-22 | 위 「사용자 확인 전」 — 스펙 12절 |
+| R-5 | 그대로 — 「P3A2_10_옵션에서_빠진_조합을_판매_중으로_되돌리면_422_재고와_SKU_는_고칠_수_있다」, 화면은 판매 중지 칸을 끈다 |
+| R-7·R-8 | 그대로 — 「P3A2_2_만들기_본문의_is_visible_과_id_는_무시되고_…」, 화면의 만들기 본문에 `is_visible` 키가 없다(「P3A2_21_새_상품_201_이면_편집_주소로_간다」) |
+| R-9 | 그대로 — 주소는 고치기 본문에 있다 |
+| R-11 | 그대로 — 권한 표(P3A2-7), 안내 한 줄과 201 뒤 옮기지 않음(「P3A2_21_view_없이_manage_만이면_…」) |
+| R-12·R-14·R-15·R-16·R-17·R-18 | 그대로 |
+| R-19 | 그대로 — `hidden`·`category_ids` 필수, `is_visible` 빠지면 숨김 |
+| R-20 | 그대로 — `RateLimitTest` 둘(P3A2-26), V12·V13 Red |
+| R-21 | 그대로 — 「P3A2_9_조합_행이_2000_을_넘는_…」 |
+
+### 사실로 적을 것(스펙 13절 미확인의 결과)
+
+스펙 13절 각 항목 아래의 「결과(3-A2)」 줄에 적었다. 요약하면 Jackson 3 은 금액 칸의 JSON 문자열을 받고 `JsonNode` 칸의 명시 `null` 을 `NullNode` 로 준다. `ORDER BY id FOR NO KEY UPDATE` 는 정렬한 차례로 잠근다. `product_categories` RESTRICT 위반은 `23001` 이다. `ON CONFLICT DO NOTHING` 은 다른 연결의 `FOR UPDATE` 행을 기다리지 않는다. 같은 트랜잭션 기록은 같은 연결이다. 재지 않은 것은 처리 자리를 쥔 채 상품 행을 기다리는 시간과 iOS 자판이다.
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff main --numstat` 에서 삭제 줄이 있는 시험 파일은 아래 표의 `LauncherTest`·`MigrationTest`·`OpenApiFileTest`·`RolesApiTest`·`SystemApiTest`·`MeTest`·`ReauthTargetsTest`·`CategoriesApiTest`·`CategoriesPage.test`·`AdminGate.test` 가 전부다(B-2 커밋 전 작업 트리로 확인). `GatingTest`·`RequestSizeLimitTest`·`RateLimitTest`·`OplogPage.test` 는 더하기만 했다.
+
+| 시험 | 바꿈 | 근거 |
+|---|---|---|
+| `MigrationTest` | 판 목록·마지막 판 `"21"`, 권한 수 `"30"`, 새 시험 「V21_…」 | 해석 1 |
+| `admin/SystemApiTest` | 판 목록에 `"21"` | 해석 1 |
+| `auth/MeTest` | `hasSize(30)`, 키 목록에 `product.view` | 해석 1 |
+| `admin/RolesApiTest` | operator 권한 목록에 `product.view` | 해석 1 |
+| `LauncherTest` | `"product.manage, product.view"`(시험 이름 그대로) | 해석 1 |
+| `OpenApiFileTest` | 경로 열둘·새 스키마(Task 마다) | 해석 1 |
+| `auth/ReauthTargetsTest` | NOT_TARGETS 에 POST 일곱, `Ids`·`@BeforeAll`·`call` | 해석 1·10 |
+| `commerce/catalog/CategoriesApiTest` | `TRUNCATE categories` 두 곳 → `TRUNCATE categories CASCADE`(V21 의 `product_categories` FK) | **표 밖** — Ruling 2 |
+| `ProductsApiTest`(새 클래스)의 viewer 역할 | `product.view` 에 `admin.access` 를 함께 준다 | 기존 시험이 아니다 — `@AdminPermission` 의 요구(Ruling 1) |
+| `shop/CategoriesPage.test` | `gets` 도우미가 목록 경로 GET 만 센다, 새 시험 「product_view_가_없으면_안내_한_줄」 | **표 밖** — Ruling 12 |
+| `auth/AdminGate.test` | `renderTree` 에 `can` 선택 인자, 새 시험 「P3A2_shop_이면_상품_목록이_뜨고_메뉴의_상품은_카테고리_앞이다」 | 해석 1(새 시험)·Ruling 13 |
+| `OplogPage.test` | 새 시험 「상품_동작_일곱의_이름표」 | 해석 1 |
+| `shared/RequestSizeLimitTest`·`auth/RateLimitTest`·`commerce/GatingTest` | 새 시험(P3A2-18·26·19) | 해석 1 |
+
+### 변이 결과
+
+| Task | 변이 | 결과 |
+|---|---|---|
+| A-1 | 없음(계획대로) | 0/0 |
+| A-2 | V1(상품 쓰기 처리기를 `PRODUCT_VIEW` 로), V7(상품 쪽 단가 판정 빼기), V8(기본가 상한의 앱 검사 빼기) | 3/3 Red(viewer 만들기 403 자리 201, 422 자리 204, 422 자리 500) |
+| A-3 | V5(잠금 없이 읽은 값으로 재고 절대값 쓰기), V6(조합 기록을 커밋 뒤 `record` 로), V7(조합 쪽 단가 판정 빼기), V9(`stock` 칸 거절 빼기), V10(`product_id` 술어 빼기), V11(고치기의 `FOR NO KEY UPDATE` 빼기) | 6/6 Red(재고 17 자리 20, 500 자리 204, 422 자리 204, 422 자리 204, 404 자리 204, 422 자리 204) |
+| A-4 | V2a·V2b(공개 질의의 `is_visible`), V3(정확 일치 → `find`), V4(넣기 콜백의 잠금), V12(관리 썸네일을 `ADMIN_ACCESS` 로), V13a·V13b(한도 예외의 정확 일치·GET) | 7/7 Red |
+| B-1·B-2 | 없음(화면 게이트·금액 칸 — 막는 것은 서버). 시험 도우미를 바꾼 `CategoriesPage.test` 만 다시 읽기 빼기 변이로 Red 를 봤다 | — |
+
+- 모든 변이는 원본 사본과 `cmp` 로 되돌림을 확인했다(`git checkout` 을 쓰지 않았다).
+- 처음부터 Green 인 보안 시험으로 Task 기록에 남은 것은 없다. P3A2-15 는 스펙대로 변이 없는 동작 시험이다(처리 자리가 하나라 잠금을 빼도 Green).
+
+### 시험 숫자(실행 직후 출력)
+
+| 묶음 | 명령 | 결과 |
+|---|---|---|
+| 셸 | `for t in tests/*.test.sh; do bash "$t" || exit 1; done`(B-2) | check-public 17·html-sinks 58·measure 259·pre-commit 4·summarize 17 — **355**, 실패 0. 3-A1 과 같다(`git diff main -- tests` 빈 값) |
+| 백엔드 | `./mvnw -q -B test`(A-4 Step 6, 묶음 A 끝 한 번) | **94 클래스 1277 통과, 실패 0**(3-A1 의 1194 에 +83). Testcontainers 잔여 0. 묶음 B 는 백엔드를 바꾸지 않아(`git diff --stat eb66d9e -- src/back` 빈 값, 확인) 다시 돌리지 않았다 |
+| 프런트 | `npm test && npm run typecheck`(B-2) | **937 통과**(71 파일), typecheck 오류 0. 3-A1 의 887(66 파일)에 새 50 — B-1 24(`ProductsPage.test` 8·`ProductEditPage.test` 13·`CategoriesPage.test` 1·`OplogPage.test` 1·`AdminGate.test` 1), B-2 26(`ProductOptions.test` 7·`ProductVariants.test` 12·`ProductImages.test` 7) |
+| E2E | jar 를 이 브랜치에서 빌드(`./mvnw -q -B -DskipTests package`, B-2) 뒤 `nice -n 19 npx playwright test`(`mise run e2e` 와 같은 두 줄) | **86 실행, 86 통과**(12.4분, 재시도·불안정 0) — 3-A1 의 85 + 새 `shop-products.spec`. 앞서 `shop-products.spec` 하나만 따로 통과(첫 실행은 320px 편집 화면 271px 넘침 → Ruling 15 로 고침). E2E 컨테이너 잔여 0, dangling 볼륨 8 → 8 |
+
+### 묶음 크기 표
+
+`cd src/front && nice -n 19 npm run build`(B-2, 마지막 코드), 「larger than 500 kB」 0줄. 3-A1 과 견준다.
+
+| 묶음 | 3-A1 | 3-A2 | 차이 |
+|---|---|---|---|
+| `index`(공개) | 317.93 kB | 317.93 kB | 0 |
+| `useSave`(공용 chunk) | 2.85 kB | 2.85 kB | 0 |
+| `AdminGate` | 97.00 kB | 97.64 kB | +0.64 kB — `ADMIN_SCREENS` 세 행·이름표 일곱(예산 +1 kB 안) |
+| `shop`(커머스 chunk) | 5.55 kB | 25.48 kB(gzip 7.69 kB) | +19.93 kB — 화면 다섯(예산 35 kB 안, 스펙 추정 +25 kB 보다 작다) |
+
+P3A2-24(확인): 커머스 표지 셋(`api/admin/shop/products`·「조합 표」·「옵션 그룹은 3개까지입니다」)은 `grep -l` 하면 `shop-*.js` 하나에만 있다. `index`·`AdminGate` 에는 없다. `AdminGate` 에는 표의 경로 글자 `shop/products`·`screen:"products"` 꼴만 있다.
+
+### 완료 기준 P3A2-1~26 대조(스펙 8.1)
+
+시험 이름 전체는 스펙 8.1 의 「결과(3-A2)」 줄에 있다.
+
+| 기준 | 시험 |
+|---|---|
+| P3A2-1 | `MigrationTest` 「V21_…」 |
+| P3A2-2~6 | `MoneyTest`, `ProductsApiTest`(P3A2_2 넷·P3A2_3 둘·P3A2_4 넷·P3A2_5 여덟·P3A2_6), `ProductImagesApiTest`(P3A2_6) |
+| P3A2-7 | `ProductsApiTest` 권한 표·기록, `VariantsApiTest`·`ProductImagesApiTest` 기록 |
+| P3A2-8~13 | `OptionsTest`, `VariantsApiTest`(P3A2_8·9 다섯·10 아홉·11·12 셋·13 둘), `ProductsApiTest`(P3A2_12 둘), `ProductImagesApiTest`(P3A2_13) |
+| P3A2-14~17 | `ProductImagesApiTest`(P3A2_14 다섯·15·16 넷·17) |
+| P3A2-18·19·26 | `RequestSizeLimitTest`, `GatingTest`, `RateLimitTest` 둘 |
+| P3A2-20·21 | `ProductsPage.test`, `ProductEditPage.test`, `CategoriesPage.test` |
+| P3A2-22·23 | `ProductOptions.test`, `ProductVariants.test`, `ProductImages.test` |
+| P3A2-24 | 위 「묶음 크기 표」의 확인 |
+| P3A2-25 | `e2e/shop-products.spec.ts` |
+
+화면이 재고를 증감 칸으로만 보내는 것(본문에 `stock` 키 없음)과 금액 칸의 정수 처리는 `ProductVariants.test` 「P3A2_22_바뀐_행만_보내고_재고_조정_3_은_stock_delta_3_이며_stock_키가_없다」·「재고_조정의_더하기_부호와_앞뒤_공백을_받는다」, `ProductEditPage.test` 「기본가의_쉼표는_떼고_보내고_지수와_소수는_칸_오류」·「P3A2_21_기본가_음수와_소수는_…」가 고정한다.
+
+### 계획 Review Focus 다섯의 시험
+
+1. 기본가 「12,000」·「1e3」·「1.5」: `ProductEditPage.test` 「기본가의_쉼표는_떼고_보내고_지수와_소수는_칸_오류」
+2. 같은 카테고리 두 번: `ProductsApiTest` 「같은_카테고리_id_가_두_번이면_한_행이다」
+3. 옵션 값의 빈 줄·앞뒤 공백: `ProductOptions.test` 「빈_줄과_앞뒤_공백은_값으로_보내지_않는다」
+4. 9장에서 세 장: `ProductImages.test` 「9장에서_세_장을_고르면_첫_장만_올라가고_나머지_둘은_10장_문구」
+5. 재고 조정 「+5」·「 5 」·「5개」: `ProductVariants.test` 「재고_조정의_더하기_부호와_앞뒤_공백을_받는다」
+
+### D86 대조 — 3-A2 에 닿는 행(스펙 7절)
+
+| 행 | 3-A2 |
+|---|---|
+| 1.13 재인증 | ✓ 상품 쓰기 일곱은 NOT_TARGETS(`ReauthTargetsTest`) |
+| 2.1 처리기 권한 | ✓ 관리 처리기 열 개 `@AdminPermission(PRODUCT_VIEW·PRODUCT_MANAGE)`(V1·V12 Red), 공개 둘 `@PublicApi`, 기동 점검 그대로 |
+| 2.5 대량 할당 | ✓ 만들기에 `is_visible` 없음(P3A2-2), `stock` 은 거절 칸(V5), 화면 본문에도 `stock` 키 없음(P3A2-22) |
+| 2.6 소유권은 SQL 술어 | ✓ 다른 상품의 조합 id 404(V10) |
+| 2.7 `{id}` | ✓ UUID 아닌 경로 404(P3A2-5) |
+| 2.8 관리자 경로 한도 | ✓ 예외는 관리 썸네일 GET 하나(V13a·V13b Red, P3A2-26) |
+| 3.4·3.5 출력 인코딩 | ✓ 이름·설명·옵션 값·SKU 는 글자로만. html-sinks 예외 표 그대로(58/0), 화면 시험의 `<b>x</b>` 가 글자 |
+| 3.10 오류가 내부를 말하지 않음 | ✓ 제약 이름으로 가른 고정 문구, 같은 트랜잭션 기록 실패는 원인 없는 예외(P3A2-12) |
+| 4.1 바인딩 | ✓ 곱은 `jsonb` 인자, id 목록은 `uuid[]` 인자 |
+| 4.8 본문 상한 | ✓ 상품 사진 경로 정확 일치만 10 MiB(V3 Red, P3A2-18) |
+| 4.14 업로드 권한 | ✓ 0600(P3A2-14) |
+| 5.1 금액 | ✓ 정수·범위·단가 불변식(V7·V8·V11 Red) |
+| 5.7 재고 | ✓ id 순 `FOR NO KEY UPDATE` + 증감 한 문장 + CHECK(V5 Red, P3A2-11) |
+| 5.10 로그에 개인정보 없음 | ✓ 기록 실패 출력에 이메일 0회(P3A2-12) |
+| 5.11 작업 로그 append-only | ✓ INSERT 만 |
+| 7.1·7.3 질의 수 | ✓ 상세 여섯·목록 하나(P3A2-5) |
+| SC-7 1·2·4항 | ✓ 사진 처리 그대로(415·422·0600), 공개 사진은 부모 `is_visible` 을 같은 질의에서(V2a·V2b Red), SVG 없음 |
+| FR-710 | ✓ cms 에서 상품 목록·공개 사진 404 몸 비교(P3A2-19) |

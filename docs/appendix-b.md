@@ -41,7 +41,7 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | P-303 | 상품 상세 | 그대로 |  |
 | P-304 | 옵션 조합 조회 (htmx) | 재설계 | htmx 조각 → API 로 흡수 |
 | P-305 | 상품 검색 | 그대로 |  |
-| P-306 | 상품 이미지 | 그대로 | 파일은 API 가 권한 검사 후 내려줌 |
+| P-306 | 상품 이미지 | 그대로 | 파일은 API 가 권한 검사 후 내려줌. 3-A2 구현(API 만 — 공개 상품 화면은 3-B): `GET /api/shop/images/{id}`·`/thumb` 은 세션을 읽지 않고 부모 상품의 `is_visible` 을 같은 질의에서 본다 — 숨긴 상품·없는 id·UUID 아님은 같은 404 몸. `no-store`(R-22 — 3-B 스펙 전에 다시 묻는다). 시험: `ProductImagesApiTest` 「P3A2_16_…」, `GatingTest` 「P3A2_19_…」 |
 | P-401 | 장바구니 담기 | 그대로 |  |
 | P-402 | 장바구니 보기 | 그대로 |  |
 | P-403 | 장바구니 수량 변경 | 그대로 |  |
@@ -103,9 +103,9 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | A-404 | 역할 권한 편집 | 그대로 | 2-A1: 범위 가능 권한을 고르면 게시판 고르기(기본 「모든 게시판」 = 전역)가 보이고, 빼기는 그 줄의 `board_id` 만 보낸다. 고르기에서 빠지는 것은 전역으로 가진 키뿐이다. 없는 게시판·범위 불가 키는 422 `errors.board_id`. 시험 `RolesApiTest` 「P2A_3_…」·「P2A_6_…」, `RolesPage.test` 새 일곱 |
 | A-405 | 사용자 역할 부여 | 그대로 |  |
 | A-406 | 회원 프로필 항목 정의 | 그대로 | 2-G 구현 `/admin/user-fields`(`UserFieldsPage` — A-306 과 같은 본문 `FieldDefsPage`, 메뉴 「회원 항목」은 「사용자」 바로 뒤, `user.update`): 목록(순서·키 순)과 추가·고치기·지우기. 칸은 키·라벨·타입(이름표 여덟)·필수·선택지(선택형일 때만)·순서 — 「목록에 보임」은 없다(S-20). 고치기에서 키나 타입을 바꾸면 회원 값 안내로 묻고, 지우기는 「회원이 넣은 값은 남고 화면에만 보이지 않습니다」를 묻는다. 쪽 나누기·개수 상한 없음. 시험: `UserFieldsApiTest`, `UserFieldsPage.test`, E2E `user-fields.spec` |
-| A-501 | 상품 목록 | 그대로 |  |
-| A-502 | 상품 편집 | 그대로 |  |
-| A-503 | 옵션·재고 편집기 | 그대로 |  |
+| A-501 | 상품 목록 | 그대로 | 3-A2 구현 `/admin/shop/products`(`ProductsPage`, 메뉴 「상품」은 「카테고리」 앞, `product.view`, 쇼핑몰일 때만): 검색·공개 거르기·쪽이 주소의 `?q=&visible=&page=`. 열은 사진(관리 썸네일, `alt=""`)·이름(편집 링크)·주소·기본가(`12,000원`)·공개·판매 중 조합·재고(판매 중 합 0 이면 「품절」, 판매 중 조합이 없으면 「판매할 조합 없음」). 관리 썸네일 GET 은 관리자 IP 한도에서 빠진다(R-20). 시험: `ProductsPage.test`, `ProductsApiTest` 「P3A2_5_…」, `RateLimitTest`, E2E `shop-products.spec` |
+| A-502 | 상품 편집 | 그대로 | 3-A2 구현 `/admin/shop/products/new`(`product.manage`)·`/admin/shop/products/:id`(`product.view`) — 한 부품 `ProductEditPage`. 기본 정보 폼(이름·주소·설명·기본가 — 쉼표를 떼고 정수만·공개는 편집에서만·카테고리 트리 체크박스)과 「상품 지우기」(확인). 새 상품 201 이면 편집 주소로 간다 — `product.view` 가 없는 역할은 옮기지 않고 폼을 비우며, 새 상품·카테고리 화면에 안내 한 줄이 있다(R-11). 사진 칸: 썸네일 격자(첫 장 「대표」), 고른 파일을 차례로 한 장씩 올리고 거절은 파일 이름과 서버 문구, 10장이면 입력이 꺼진다. 시험: `ProductEditPage.test`, `ProductImages.test`, `CategoriesPage.test`, E2E `shop-products.spec` |
+| A-503 | 옵션·재고 편집기 | 그대로 | 3-A2 구현(편집 화면의 칸 둘): 옵션 칸(그룹 셋까지·값은 줄 단위·확인 대화의 R-4 문장·`errors.options` 는 칸 위)과 조합 표(조합·SKU·바코드·가격 차액·단가·재고·재고 조정·판매 중지, `role="region"` 상자 「조합 표」). 바뀐 행만 보내고 재고는 `stock_delta` 로만. 원문의 「(또는) 재고 버전」 선택 칸은 없다(R-6 — 사용자 확인 전). 곱 밖 조합은 `<details>` 안에서 판매 중지 칸이 꺼진다. 시험: `ProductOptions.test`, `ProductVariants.test`, `VariantsApiTest`, E2E `shop-products.spec` |
 | A-504 | 주문 목록 | 그대로 |  |
 | A-505 | 주문 상세 | 그대로 |  |
 | A-506 | 주문 상태 변경 | 그대로 |  |
