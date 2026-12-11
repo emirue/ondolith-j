@@ -11,7 +11,7 @@ import { WaitingScreen } from "@/features/install/WaitingScreen";
 import { PageView } from "@/features/page/PageView";
 import { PublicErrorBoundary } from "@/features/site/PublicErrorBoundary";
 import { PublicShell } from "@/features/site/PublicShell";
-import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
+import { LoadFailed } from "@/shared/ui/LoadFailed";
 import { NoticeProvider } from "@/shared/ui/notice";
 import { NotFound } from "@/shared/ui/NotFound";
 
@@ -55,15 +55,6 @@ const SignupPage = lazy(() =>
 const PostEditPage = lazy(() =>
   import("@/features/boards/PostEditPage").then((m) => ({ default: m.PostEditPage })).catch(() => ({ default: () => <LoadFailed name="글쓰기" /> })),
 );
-
-function LoadFailed({ name }: { name: string }) {
-  const heading = useFocusOnMount<HTMLHeadingElement>();
-  return (
-    <main className="mx-auto max-w-lg p-6">
-      <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold outline-none">{name} 화면을 불러오지 못했습니다. 새로 고침하세요</h1>
-    </main>
-  );
-}
 
 /**
  * 첫 진입에서 health 로 화면을 고른다: install → 설치, running → 홈, 응답 없음(전환 중) → 대기.

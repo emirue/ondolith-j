@@ -39,7 +39,8 @@ class ReauthTargetsTest {
 	static final Set<String> TARGETS = Set.of("POST /api/admin/users/{id}/deactivate", "POST /api/admin/users/{id}/activate",
 			"POST /api/admin/roles/{id}/permissions", "POST /api/admin/roles/{id}/permissions/revoke",
 			"POST /api/admin/users/{id}/roles", "POST /api/admin/users/{id}/roles/revoke", "POST /api/admin/themes",
-			"POST /api/admin/mail", "POST /api/admin/users/{id}/reset-password", "POST /api/admin/boards/{id}/delete");
+			"POST /api/admin/mail", "POST /api/admin/users/{id}/reset-password", "POST /api/admin/boards/{id}/delete",
+			"POST /api/admin/site-type");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -54,7 +55,8 @@ class ReauthTargetsTest {
 			"POST /api/admin/boards/{id}", "POST /api/admin/boards/{id}/fields", "POST /api/admin/boards/{id}/fields/{fieldId}",
 			"POST /api/admin/boards/{id}/fields/{fieldId}/delete", "POST /api/admin/comments/delete",
 			"POST /api/admin/comments/{id}", "POST /api/admin/attachments/{id}/delete", "POST /api/admin/posts/action",
-			"POST /api/admin/user-fields", "POST /api/admin/user-fields/{id}", "POST /api/admin/user-fields/{id}/delete");
+			"POST /api/admin/user-fields", "POST /api/admin/user-fields/{id}", "POST /api/admin/user-fields/{id}/delete",
+			"POST /api/admin/shop/categories", "POST /api/admin/shop/categories/{id}", "POST /api/admin/shop/categories/{id}/delete");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -63,11 +65,11 @@ class ReauthTargetsTest {
 	 * @BeforeAll 이 board 의 글에 만든 댓글(doomedComment 는 A-308 삭제만 쓴다). doomedAttachment 는 같은 글의 첨부 행(파일 없음 — A-309
 	 * 삭제는 204 이고 deleteIfExists 라 WARN 도 없다). post 는 comment 의 글이다 — A-308 수정이 본문을 rt-c 그대로 다시 쓰고 A-308 삭제는
 	 * doomedComment 만 지우므로 어느 차례로 돌아도 그대로다. userField·doomedUserField 는 @BeforeAll 이 만든 회원
-	 * 항목(doomedUserField 는 삭제만 쓴다).
+	 * 항목(doomedUserField 는 삭제만 쓴다). category·doomedCategory 는 @BeforeAll 이 만든 카테고리(doomedCategory 는 삭제만 쓴다).
 	 */
 	record Ids(UUID user, UUID role, UUID operator, UUID page, UUID doomed, UUID menu, UUID doomedMenu, UUID board,
 			UUID doomedBoard, UUID field, UUID doomedField, UUID comment, UUID doomedComment, UUID doomedAttachment, UUID post,
-			UUID userField, UUID doomedUserField) {
+			UUID userField, UUID doomedUserField, UUID category, UUID doomedCategory) {
 	}
 
 	record Call(String path, String body) {
@@ -81,7 +83,8 @@ class ReauthTargetsTest {
 
 	@BeforeAll
 	static void start() throws Exception {
-		f = new AuthFixture().start(false);
+		// 카테고리 경로가 열거되게 shop 으로 띄운다(3-A1 스펙 6절) — cms 면 분류가 조용히 빠진다
+		f = new AuthFixture().startShop(false);
 		f.sql("INSERT INTO pages (slug, title, body_html) VALUES ('rt-page', '시험', '<p>a</p>'), "
 				+ "('rt-doomed', '시험', '<p>a</p>')");
 		f.sql("INSERT INTO menus (title, url) VALUES ('rt-menu', '/rt'), ('rt-doomed-menu', '/rt')");
@@ -97,6 +100,7 @@ class ReauthTargetsTest {
 				+ "WHERE b.slug = 'rt-board'");
 		// 회원 항목 키는 밑줄이다(하이픈은 키 꼴 위반)
 		f.sql("INSERT INTO user_fields (key, label, field_type) VALUES ('rt_uf', '시험', 'text'), ('rt_doomed_uf', '시험', 'text')");
+		f.sql("INSERT INTO categories (name, slug) VALUES ('시험', 'rt-cat'), ('시험', 'rt-doomed-cat')");
 		// 시험 발송은 닫힌 포트로 가 곧바로 refused 200 이다(1-E 스펙 13.3)
 		int closed;
 		try (ServerSocket s = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
@@ -181,6 +185,8 @@ class ReauthTargetsTest {
 			// A-205 저장은 대상이다(1-E 스펙 3.7, R7)
 			case "POST /api/admin/mail" -> new Call("/api/admin/mail",
 					"{\"host\":\"127.0.0.1\",\"port\":2525,\"tls\":\"none\",\"username\":\"\",\"password\":\"\",\"from\":\"rt@ondolith.test\",\"from_name\":\"\"}");
+			// 유형 전환은 대상이다(3-A1 스펙 A1-8, R-4). fixture 는 shop 이라 다른 유형을 보낸다 — 재인증 줄이 빠지면 상태가 바뀐다
+			case "POST /api/admin/site-type" -> new Call("/api/admin/site-type", "{\"type\": \"cms\"}");
 			// 시험 발송은 대상 아님(1-E 스펙 5.3)
 			case "POST /api/admin/mail/test" -> new Call("/api/admin/mail/test", "{\"subject\": \"\", \"body\": \"\"}");
 			// 게시판 만들기는 대상 아님(Phase 2 스펙 1.9). 슬러그는 매번 새로
@@ -212,6 +218,13 @@ class ReauthTargetsTest {
 			case "POST /api/admin/user-fields/{id}" -> new Call("/api/admin/user-fields/" + ids.userField(),
 					"{\"key\":\"rt_uf\",\"label\":\"시험\",\"type\":\"text\",\"required\":false,\"options\":[],\"sort_order\":0}");
 			case "POST /api/admin/user-fields/{id}/delete" -> new Call("/api/admin/user-fields/" + ids.doomedUserField() + "/delete", "");
+			// A-509 셋은 대상 아님(3-A1 스펙 6절 — 원문 15 5.3-1 표에 없다). 슬러그는 매번 새로, 수정은 같은 값으로, 삭제는 doomedCategory
+			case "POST /api/admin/shop/categories" -> new Call("/api/admin/shop/categories", "{\"name\":\"시험\",\"slug\":\"rt-cat-"
+					+ SEQ.incrementAndGet() + "\"}");
+			case "POST /api/admin/shop/categories/{id}" -> new Call("/api/admin/shop/categories/" + ids.category(),
+					"{\"name\":\"시험\"}");
+			case "POST /api/admin/shop/categories/{id}/delete" -> new Call(
+					"/api/admin/shop/categories/" + ids.doomedCategory() + "/delete", "");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
@@ -261,14 +274,15 @@ class ReauthTargetsTest {
 								+ "(SELECT id FROM comments WHERE body = 'rt-c'), (SELECT id FROM comments WHERE body = 'rt-doomed-c'), "
 								+ "(SELECT id FROM attachments WHERE original_name = 'rt-doomed-a.txt'), "
 								+ "(SELECT post_id FROM comments WHERE body = 'rt-c'), "
-								+ "(SELECT id FROM user_fields WHERE key = 'rt_uf'), (SELECT id FROM user_fields WHERE key = 'rt_doomed_uf')");
+								+ "(SELECT id FROM user_fields WHERE key = 'rt_uf'), (SELECT id FROM user_fields WHERE key = 'rt_doomed_uf'), "
+								+ "(SELECT id FROM categories WHERE slug = 'rt-cat'), (SELECT id FROM categories WHERE slug = 'rt-doomed-cat')");
 				ResultSet r = s.executeQuery()) {
 			r.next();
 			return new Ids(user, r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getObject(3, UUID.class),
 					r.getObject(4, UUID.class), r.getObject(5, UUID.class), r.getObject(6, UUID.class), r.getObject(7, UUID.class),
 					r.getObject(8, UUID.class), r.getObject(9, UUID.class), r.getObject(10, UUID.class), r.getObject(11, UUID.class),
 					r.getObject(12, UUID.class), r.getObject(13, UUID.class), r.getObject(14, UUID.class), r.getObject(15, UUID.class),
-					r.getObject(16, UUID.class));
+					r.getObject(16, UUID.class), r.getObject(17, UUID.class), r.getObject(18, UUID.class));
 		}
 	}
 

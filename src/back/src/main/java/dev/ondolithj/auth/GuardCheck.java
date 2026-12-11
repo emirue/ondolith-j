@@ -1,5 +1,6 @@
 package dev.ondolithj.auth;
 
+import dev.ondolithj.shared.SiteMode;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.sql.Connection;
@@ -54,10 +55,14 @@ public class GuardCheck implements SmartInitializingSingleton {
 
 	private final ObjectProvider<Allowed> allowed;
 
-	GuardCheck(ListableBeanFactory beans, ObjectProvider<DataSource> dataSource, ObjectProvider<Allowed> allowed) {
+	private final ObjectProvider<SiteMode> siteMode;
+
+	GuardCheck(ListableBeanFactory beans, ObjectProvider<DataSource> dataSource, ObjectProvider<Allowed> allowed,
+			ObjectProvider<SiteMode> siteMode) {
 		this.beans = beans;
 		this.dataSource = dataSource;
 		this.allowed = allowed;
+		this.siteMode = siteMode;
 	}
 
 	@Override
@@ -70,13 +75,20 @@ public class GuardCheck implements SmartInitializingSingleton {
 		List<String> problems = new ArrayList<>(check(handlers, prefixes));
 		problems.addAll(checkAdminPaths(mappings));
 		problems.addAll(checkApiRoot(mappings));
+		problems.addAll(checkCommerce(mappings, siteMode.getIfAvailable() == SiteMode.CMS));
 		Set<Permission> used = used(handlers);
 		DataSource ds = dataSource.getIfAvailable();
 		if (ds != null) {
 			problems.addAll(checkDb(ds));
 			EnumSet<Permission> unused = EnumSet.allOf(Permission.class);
 			unused.removeAll(used);
-			unused.forEach(p -> log.warn("어느 API 도 쓰지 않는 권한: {}", p.key()));
+			// cms 에 없는 쇼핑몰 전용 키는 경고가 아니라 INFO 한 줄이다(3-A1 스펙 A1-5). 운영 컨텍스트에는 siteMode 빈이 늘 있다
+			boolean cms = siteMode.getIfAvailable() == SiteMode.CMS;
+			List<String> folded = unused.stream().filter(p -> cms && p.shop()).map(Permission::key).toList();
+			unused.stream().filter(p -> !(cms && p.shop())).forEach(p -> log.warn("어느 API 도 쓰지 않는 권한: {}", p.key()));
+			if (!folded.isEmpty()) {
+				log.info("사이트 유형 cms — 쇼핑몰이 아니라 등록하지 않은 API·권한: {}", String.join(", ", folded));
+			}
 		}
 		if (!problems.isEmpty()) {
 			throw new IllegalStateException("권한 표시 점검 실패:\n- " + String.join("\n- ", problems));
@@ -171,6 +183,34 @@ public class GuardCheck implements SmartInitializingSingleton {
 			}
 		});
 		return problems;
+	}
+
+	/**
+	 * 커머스 경로 ⇔ commerce 패키지(3-A1 스펙 A1-3). commerce 패키지는 shop 일 때만 뜬다(A1-1). 커머스 경로의 처리기가 패키지 밖에 있으면
+	 * cms 에도 열리고, 패키지 안의 비커머스 경로는 cms 에서 사라질 코어 API 다. 첫 마디 변수 금지(checkApiRoot)로 /api/{x}/… 도 비켜 갈 수 없다.
+	 * cms 로 떴는데 commerce 처리기가 있으면(누가 소스·스캔으로 모듈을 더함) 그것도 문제다(FR-710). 설치 컨텍스트는 모드가 없어 cms 가 거짓이다.
+	 */
+	static List<String> checkCommerce(Map<RequestMappingInfo, HandlerMethod> mappings, boolean cms) {
+		List<String> problems = new ArrayList<>();
+		mappings.forEach((info, h) -> {
+			String pkg = h.getBeanType().getPackageName();
+			boolean inCommerce = pkg.equals("dev.ondolithj.commerce") || pkg.startsWith("dev.ondolithj.commerce.");
+			String name = h.getBeanType().getName() + "#" + h.getMethod().getName();
+			if (!inCommerce && info.getPatternValues().stream().anyMatch(GuardCheck::commercePath)) {
+				problems.add(name + ": 커머스 경로는 dev.ondolithj.commerce 안에만 둔다");
+			}
+			if (inCommerce && !info.getPatternValues().stream().allMatch(GuardCheck::commercePath)) {
+				problems.add(name + ": commerce 패키지의 처리기는 /api/shop·/api/admin/shop 아래에만 둔다");
+			}
+			if (cms && inCommerce) {
+				problems.add(name + ": cms 사이트에는 commerce 처리기를 두지 않는다(CommerceModule 은 shop 일 때만 더한다)");
+			}
+		});
+		return problems;
+	}
+
+	private static boolean commercePath(String p) {
+		return Stream.of("/api/shop", "/api/admin/shop").anyMatch(x -> p.equals(x) || p.startsWith(x + "/"));
 	}
 
 	static Set<Permission> used(Collection<HandlerMethod> handlers) {

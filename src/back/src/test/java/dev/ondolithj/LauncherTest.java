@@ -1,12 +1,15 @@
 package dev.ondolithj;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.config.ConfigFile;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -55,18 +58,36 @@ class LauncherTest {
 
 	/**
 	 * 기동 점검의 미사용 권한 WARN 은 PR 마다 정해진 집합이다(Phase 2 스펙 1.5·BQ17 — 2-E2 뒤 0). 1-E 까지는 「WARN 이 없다」였다(E2-12).
-	 * 2-A2 뒤 다섯: post.read 는 공개 정의 API(@BoardScope), board.* 둘은 A-304·A-305 가 쓴다.
+	 * 3-A1(스펙 A1-5, P3A1-9): cms 는 쇼핑몰 전용 키를 WARN 대신 INFO 한 줄로 접고, shop 은 모든 키를 센다.
 	 */
+	static Set<String> unusedWarnings(CapturedOutput out) {
+		return Pattern.compile("어느 API 도 쓰지 않는 권한: ([a-z._]+)").matcher(out.getAll()).results().map(m -> m.group(1))
+			.collect(Collectors.toSet());
+	}
+
+	static final String SHOP_INFO = "사이트 유형 cms — 쇼핑몰이 아니라 등록하지 않은 API·권한: ";
+
 	@Test
 	@ExtendWith(OutputCaptureExtension.class)
-	void 미사용_권한_WARN_은_정해진_집합이다(CapturedOutput out) throws Exception {
+	void P3A1_9_cms_기동은_미사용_권한_WARN_이_없고_INFO_한_줄에_product_manage(CapturedOutput out) throws Exception {
 		try (AuthFixture f = new AuthFixture().start(false)) {
 			assertThat(f.ctx.isRunning()).isTrue();
 		}
 		assertThat(out.getAll()).contains("Started");
-		Set<String> unused = Pattern.compile("어느 API 도 쓰지 않는 권한: ([a-z._]+)").matcher(out.getAll()).results()
-			.map(m -> m.group(1)).collect(Collectors.toSet());
-		assertThat(unused).isEmpty();
+		assertThat(unusedWarnings(out)).isEmpty();
+		assertThat(out.getAll().lines().filter(l -> l.contains(SHOP_INFO))).singleElement().asString()
+			.endsWith(SHOP_INFO + "product.manage").contains("INFO");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void P3A1_9_shop_기동은_WARN_도_INFO_줄도_없다(CapturedOutput out) throws Exception {
+		try (AuthFixture f = new AuthFixture().startShop(false)) {
+			assertThat(f.ctx.isRunning()).isTrue();
+		}
+		assertThat(out.getAll()).contains("Started");
+		assertThat(unusedWarnings(out)).isEmpty();
+		assertThat(out.getAll()).doesNotContain(SHOP_INFO);
 	}
 
 	@Test
@@ -130,5 +151,22 @@ class LauncherTest {
 			assertThat(f.ctx.getEnvironment().getProperty("ondolithj.site-url")).isEqualTo("http://site.ondolith.test");
 			assertThat(f.ctx.getEnvironment().getProperty("ondolithj.seal-key")).isEqualTo(f.config.sealKey());
 		}
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void P3A1_5_모드_읽기의_연결이_실패하면_운영_컨텍스트를_띄우지_않고_출력에_DB_비밀번호와_JDBC_주소가_없다(CapturedOutput out)
+			throws Exception {
+		String url = "jdbc:postgresql://127.0.0.1:" + SwitchTest.freePort() + "/p3a1";
+		ConfigFile config = new ConfigFile(url, "app", "p3a1-secret-pw", URI.create("http://site.ondolith.test"), false,
+				ConfigFile.newSealKey(), dir.resolve("u"), dir.resolve("b"), Instant.now());
+		var before = Launcher.current();
+		Throwable thrown = catchThrowable(() -> Launcher.startRunning(config, "--server.port=0", "--server.address=127.0.0.1",
+				"--spring.datasource.hikari.initialization-fail-timeout=1"));
+		assertThat(thrown).hasMessageContaining("사이트 유형을 읽지 못했습니다");
+		assertThat(Launcher.current()).isSameAs(before);
+		StringWriter stack = new StringWriter();
+		thrown.printStackTrace(new PrintWriter(stack));
+		assertThat(out.getAll() + stack).doesNotContain("p3a1-secret-pw").doesNotContain(url);
 	}
 }

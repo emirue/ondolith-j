@@ -82,7 +82,7 @@ ondolith `docs/10-requirements.md` 의 FR·NFR 행을 기계적으로 뽑았다.
 | FR-612 | 주문서·영수증 | 선택 | 3 | 그대로 |  |
 | FR-613 | 배송비 정책 | 선택 | 3 | 그대로 |  |
 | FR-614 | 상품 검색 | 필수 | 3 | 그대로 |  |
-| FR-615 | 상품 카테고리 | 필수 | 3 | 그대로 |  |
+| FR-615 | 상품 카테고리 | 필수 | 3 | 그대로 | 3-A1 구현(일부, `V20__categories.sql`): A-509 카테고리 API 넷 `/api/admin/shop/categories…`(`product.manage` — operator 시드, 재인증 대상 아님) — 계층(상위 `parent_id` RESTRICT), 순환·깊이 10(뿌리 1단계, 만들기에도, 판정은 메뉴와 같은 `shared/Tree`, advisory 잠금 아래), 하위가 있으면 삭제 409(RESTRICT 위반 실측 `23001`), 슬러그는 페이지 규칙·중복 409·만든 뒤 바꾸지 않음, 목록은 질의 하나의 평면(`sort_order, created_at, id`). 작업 로그 `category.*` 셋(요약은 슬러그). 상품과의 연결·자손 포함 목록은 3-A2·3-B. 시험: `CategoriesApiTest`, `TreeTest`, `CategoriesPage.test` |
 | FR-616 | 배송 정보·송장 관리 | 필수 | 3 | 그대로 |  |
 | FR-617 | 반품 | 필수 | 3 | 그대로 |  |
 | FR-618 | 교환 | 필수 | 3 | 그대로 |  |
@@ -104,8 +104,8 @@ ondolith `docs/10-requirements.md` 의 FR·NFR 행을 기계적으로 뽑았다.
 | FR-707 | 작업 로그 (operation log) | 선택 | 1-B1 | 그대로 | 원문 Phase 2 를 앞당겼다(첫 관리 작업이 1-B). 기록은 `auth.login`·`settings.update`, append-only 트리거, A-601 목록(쪽당 100). 기간 조회(FR-712)는 Phase 3 |
 | FR-708 | 메일 발송 설정 | 필수 | 1 | 그대로 | 1-E1: A-205 `/admin/mail`(SMTP 저장 — superuser + 재인증, 비밀번호는 `seal.key` 봉인·응답에 없음, 목적지를 바꾸면 비밀번호 다시), 시험 발송(요청자 본인 주소, 시간당 5), 전송 규칙(STARTTLS 필수·이름 검증·169.254 차단·교환 마감). 시험: `MailApiTest` 「GET_은_값과_상태와_기준_주소를_주고_비밀번호는_password_set_뿐」·「호스트_포트_tls_사용자_중_하나만_바꾸고_비밀번호를_비우면_422_이고_아무_키도_바뀌지_않는다」·「시험_발송은_요청자_본인_주소_하나로만_간다」·「시험_발송_여섯째는_429_이고_다른_관리자는_보낼_수_있다」, `SmtpTransportTest` 「STARTTLS_를_광고하지_않으면_중단하고_AUTH_MAIL_DATA_를_보내지_않는다」·「인증서_이름이_맞으면_성공_틀리면_tls_실패_tls_와_starttls_각각」·「주소_169_254_는_세_모드_모두_blocked_이고_접속하지_않는다」·「DATA_뒤_한_바이트씩_흘리면_교환_마감에서_끊고_timeout」, `SealTest`, `MailPage.test`, E2E `mail.spec`. 발송 큐·재시도·`mail.failed` 는 1-E2 |
 | FR-709 | 소셜 로그인 프로바이더 설정 | 선택 | 1 | 그대로 |  |
-| FR-710 | **사이트 유형 설정 (일반 사이트 / 쇼핑몰)** | 필수 | 1 | 그대로 |  |
-| FR-711 | 사업자 정보 설정 | 필수 | 3 | 그대로 |  |
+| FR-710 | **사이트 유형 설정 (일반 사이트 / 쇼핑몰)** | 필수 | 1 | 그대로 | 3-A1 구현(CQ5 (가) — 장치는 R-15): 운영 컨텍스트를 띄우기 전에 `site.type` 을 읽어(`SiteMode`, 표·행 없음·모르는 값은 cms) shop 일 때만 `commerce` 패키지째(`CommerceModule`)를 소스로 더한다 — cms 에는 커머스 처리기·빈이 존재하지 않고 경로는 404 다. 기동 점검이 「`/api/shop/**`·`/api/admin/shop/**` ⇔ `commerce` 패키지」를 강제하고, cms 기동은 쓰지 않는 쇼핑몰 권한을 INFO 한 줄로 접는다. 전환 `POST /api/admin/site-type` 은 최고 관리자만·늘 재인증(R-4·R-16), 202 뒤 같은 포트에서 운영 컨텍스트를 다시 띄운다(몇 초 끊김, 메일 큐·제한기 셈 초기화, 원문 「재시작 없음」과 다름 — 실패는 종료 1·SQL 복구, R-3). `/api/site.type` 은 뜬 모드. 「cms + 주문 있음」 모드는 3-C·3-F. 시험: `GatingTest`, `SiteModeTest`, `RestartTest`, `LauncherTest`, `SwitchTest`, `SiteTypeApiTest`, `GuardCheckTest`, `AdminGate.test`, `SettingsPage.test`, E2E `shop-gating.spec` |
+| FR-711 | 사업자 정보 설정 | 필수 | 3 | 그대로 | 3-A1 구현: `settings` 의 `business.*` 열 칸(원문 `terms.go` 키·순서), 저장은 `POST /api/admin/settings` 의 `business`(칸 `null`·빠짐은 그대로, 200자·글자 사이 제어 문자 422, 보이지 않는 문자만이면 지움, 작업 로그는 키 이름만), 읽기는 `/api/site` 의 `business`(공개 값, 관리 GET 없음). 공개 바닥글은 값이 있는 칸만 글자로, 유형과 무관. shop 이면 A-201 이 의무 8칸의 빈 칸을 경고(화면 계산, 저장은 막지 않음). 대시보드 경고는 3-J. 시험: `SettingsApiTest`, `SiteNameTest`, `SiteFooter.test`·`PublicShell.test`·`SettingsPage.test` |
 | FR-712 | 관리자 목록 기간 조회 | 필수 | 3 | 그대로 |  |
 | FR-713 | 백업 내려받기 | 필수 | 6 | 그대로 |  |
 | FR-714 | 방문 통계 연동 | 선택 | 6 | 그대로 |  |

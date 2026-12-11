@@ -140,6 +140,20 @@ describe("PublicShell", () => {
     expect(footer.querySelectorAll("p")).toHaveLength(0);
   });
 
+  it("P3A1_11_유형이_cms_여도_사업자_줄을_그리고_site_실패면_그리지_않는다", async () => {
+    mockApi((req) => (new URL(req.url).pathname === "/api/site" ? json(200, { name: "내 사이트", type: "cms", business: { name: "시험 상호", owner: "" } }) : ok(req)));
+    const { unmount } = renderShell("/login");
+    const footer = await screen.findByRole("contentinfo");
+    await waitFor(() => expect(footer.querySelector("dl")?.textContent).toBe("상호시험 상호"));
+    unmount();
+    const f = mockApi((req) => (new URL(req.url).pathname === "/api/site" ? json(500, { status: 500 }) : ok(req)));
+    renderShell("/login");
+    const failed = await screen.findByRole("contentinfo");
+    await waitFor(() => expect(f.mock.calls.some(([r]) => new URL(r.url).pathname === "/api/site")).toBe(true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(failed.querySelector("dl")).toBeNull();
+  });
+
   it("사이트_정보를_기다리는_동안에도_바닥글에_p_가_없다", async () => {
     mockApi((req) => (new URL(req.url).pathname === "/api/site" ? new Promise<Response>(() => {}) : ok(req)));
     renderShell("/login");

@@ -1,18 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { AdminLayout, adminRoutes } from "@/features/admin/AdminLayout";
+import { useSite } from "@/features/home/useSite";
 import { api } from "@/shared/api/client";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { NotFound } from "@/shared/ui/NotFound";
 
 /**
  * `/admin/*` 아래 전부. App 이 lazy 로 가져와 관리 화면·편집기가 공개 묶음에 들지 않는다(1-C2 스펙 8절).
- * 없는 하위 주소는 분할 전처럼 문을 거치지 않고 「찾을 수 없습니다」.
+ * 없는 하위 주소는 분할 전처럼 문을 거치지 않고 「찾을 수 없습니다」. 쇼핑몰 화면의 라우트는 사이트 유형을 읽은 뒤 shop 일 때만 만든다 — 읽는 동안은 그리지 않고, 실패는 shop 이 아니다(3-A1 스펙 5.3).
  */
 export default function AdminTree() {
+  const site = useSite();
+  if (site.isPending) return null;
   return (
     <Routes>
-      <Route element={<AdminGate />}>{adminRoutes}</Route>
+      <Route element={<AdminGate />}>{adminRoutes(site.data?.type === "shop")}</Route>
       <Route path="*" element={<NotFound />} />
     </Routes>
   );

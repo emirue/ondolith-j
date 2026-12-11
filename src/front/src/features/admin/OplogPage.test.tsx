@@ -105,6 +105,14 @@ describe("작업 로그", () => {
     expect(cells).toEqual(Object.values(labels));
   });
 
+  it("카테고리_동작_셋의_이름표", async () => {
+    const labels = { "category.create": "카테고리 추가", "category.update": "카테고리 수정", "category.delete": "카테고리 삭제" };
+    renderOplog(() => json(200, { items: Object.keys(labels).map((action) => row({ action, target_type: "category" })), page: 1, page_size: 100, total: 3 }));
+    const table = await screen.findByRole("table", { name: "작업 로그" });
+    const cells = within(table).getAllByRole("row").slice(1).map((tr) => within(tr).getAllByRole("cell")[2]!.textContent);
+    expect(cells).toEqual(Object.values(labels));
+  });
+
   it("게시판 동작 넷의 이름표(Phase 2 스펙 1.8)", async () => {
     const labels = { "board.create": "게시판 만들기", "board.update": "게시판 수정", "board.delete": "게시판 삭제", "board.denied": "게시판 작업 거절" };
     renderOplog(() => json(200, { items: Object.keys(labels).map((action) => row({ action, target_type: "board" })), page: 1, page_size: 100, total: 4 }));

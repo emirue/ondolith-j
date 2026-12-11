@@ -90,7 +90,10 @@ public enum Permission {
 	COMMENT_WRITE("comment.write", true, true),
 
 	/** 남의 댓글 수정·삭제(A-308). */
-	COMMENT_MODERATE("comment.moderate", false, true);
+	COMMENT_MODERATE("comment.moderate", false, true),
+
+	/** 상품·옵션·재고·카테고리 관리(A-509, 3-A1 스펙 A1-13). 쇼핑몰 전용. */
+	PRODUCT_MANAGE("product.manage", false, false, true);
 
 	private final String key;
 
@@ -98,10 +101,17 @@ public enum Permission {
 
 	private final boolean scoped;
 
+	private final boolean shop;
+
 	Permission(String key, boolean visitor, boolean scoped) {
+		this(key, visitor, scoped, false);
+	}
+
+	Permission(String key, boolean visitor, boolean scoped, boolean shop) {
 		this.key = key;
 		this.visitor = visitor;
 		this.scoped = scoped;
+		this.shop = shop;
 	}
 
 	/**
@@ -115,6 +125,11 @@ public enum Permission {
 	/** 게시판 범위로 줄 수 있는 권한(원문 D15 2.2 「스코프」 여섯). 범위 부여·읽기 술어(BoardAccess.canOn)·@BoardScope 는 이것만 받는다. */
 	public boolean scoped() {
 		return scoped;
+	}
+
+	/** 쇼핑몰 전용 권한(3-A1 스펙 A1-5). cms 에서는 쓰는 API 가 없어 기동 점검이 WARN 대신 INFO 한 줄로 접는다. */
+	public boolean shop() {
+		return shop;
 	}
 
 	public String key() {

@@ -5252,3 +5252,243 @@ Critical 없음. Important 2, Minor 6. I-1·I-2 는 PR 본문 「사용자 확�
   - 프런트: 값은 글자로만, `url` 은 `linkHref` 를 지난 것만 링크, 같은 `CustomFieldsForm`, 쿼리 키 `["me","fields"]` 가 로그아웃에서 지워진다, `FieldDefsPage` 게시판 갈래 그대로.
   - 삭제 줄이 있는 기존 시험 10개는 판 번호·인자 추가·메뉴 배열뿐이다.
   - 미확인: 320px·묶음 크기·시험 숫자는 구현자 보고만 봤다.
+
+## Phase 3 커머스 — 기획 결정 (2026-12-10)
+
+근거: `docs/superpowers/specs/2026-12-10-phase3-commerce-overview.md`(하위 단계 3-A1~3-J, 결정 필요 CQ1~CQ23). 사용자는 「쭉 알아서 진행」을 지시했고 사용자 몫(GitHub 설정·force push·승인된 결정 뒤집기)만 묻기로 했다. 아래는 개요의 추천안을 채택한 것이며, **사용자 확인 전** 표시는 최종 보고에 올린다.
+
+- **하위 단계**: 3-A1 게이팅·카테고리 → 3-A2 상품 관리 → 3-B 공개 상품·장바구니 → 3-C 주문·상태머신 → 3-D 결제 승인 → 3-E 웹훅·대사(3-D 와 연달아, 사이에 배포 없음) → 3-F 주문 조회·배송 → 3-G 환불 → 3-H 반품·교환 → 3-I 재고 작업 → 3-J 탈퇴·대시보드. 마이그레이션 V20~V29.
+- **CQ1 결제 키 보관 (사용자 확인 전)**: 요청서 4.2 대로 DB 에 봉인 저장, 저장·교체는 최고 관리자 + 비밀번호 재확인. 환경 변수 방식은 쓰지 않는다. 3-D 전에 사용자가 뒤집을 수 있다.
+- **CQ2 실제 토스 계약·테스트 키**: 자동 시험은 가짜 PG 만 쓴다. 테스트 키 수동 실측은 사용자가 원할 때만(필수 아님).
+- **CQ3 비회원 상태 (사용자 확인 전)**: 상태를 만드는 POST(담기·주문 생성·비회원 조회)에서만 세션을 만든다. 1-A 의 「익명 요청은 세션을 만들지 않는다」를 좁히는 것이며, 요청서의 「비회원은 세션 기반」과 맞춘 것이다. 사용자 정보가 없는 세션을 무효화하는 현재 코드를 고친다.
+- **CQ4 웹훅 (사용자 확인 전)**: 토스 웹훅에는 서명이 없어 요청서 문구 「서명 검증」을 그대로 지킬 수 없다. 웹훅 경로 하나만 CSRF 에서 빼고 상태는 토스 조회 API 로 확인한다(수신 본문은 신뢰하지 않음). 요청 크기 64 KiB 예외.
+- **CQ5~CQ23(역할 몫)**: 개요 4.2 의 추천을 그대로 채택한다(사이트 유형 전환 시 운영 컨텍스트 재기동, 금액 DB `integer` 정수 원·계산 `long` 넘침 검사, 승인은 선점 커밋→토스 호출→기록, 웹훅은 즉시 200 + 비동기 처리, 10분 만료는 주문 생성 시각 기준·같은 프로세스 스케줄러, 가짜 PG 두 층(인터페이스 가짜·JDK HTTP 서버), 상품 이미지는 기존 사진 처리 재사용+별도 표·숨긴 상품 이미지 404, 쇼핑몰 화면 지연 적재, 돈 작업 로그는 같은 트랜잭션, 상태 값 영문 코드, 권한은 처음 쓰는 단계에서, 카테고리 계층·상위 목록에 자손 상품, 할인액 0, 약관 주소 `/shop` 아래, 배송비 칸은 주문 표, 교환 차액 결제는 새로 설계, QR 라이브러리는 3-I 첫 Task 에서 확인, 기간 하루 경계는 서버 시간대, FR-720 은 Phase 6). 잠금 순서는 원문 그대로 `orders → product_variants(id 순) → order_items(id 순) → payments`.
+
+## Phase 3-A1 구현 결과 (2026-12-11)
+
+스펙 `docs/superpowers/specs/2026-12-10-phase3a1-shop-gating-design.md`, 계획 `docs/superpowers/plans/2026-12-10-phase3a1-shop-gating.md`(Task 1~5). 브랜치 `feat/phase3a1-shop-gating` 의 커밋은 다음과 같다.
+
+- Task 1 `341456d`: 모드 읽기 `SiteMode`, `commerce` 패키지째 등록(`CommerceModule`), `Restart`, 기동 점검 `checkCommerce`, 소스 검사 둘, 시험의 shop 기동 길
+- Task 2 `2e1068d`: V20·`product.manage`, INFO 접기, `shared/Tree`, A-509 API 넷, `category.*`, 재인증 분류·OpenAPI 를 shop 기동으로
+- Task 3 `d8748da`: 유형 전환, `/api/site` 의 뜬 모드·`business`, A-201 사업자 저장
+- 주 세션 `d1977b5`: `RolesApiTest` 의 operator 권한 목록에 `product.manage`
+- Task 4 `ac80f81`: 사업자 표·바닥글·A-201 사업자 절·경고·「사이트 유형」 카드
+- Task 5: 이 절과 관리자 셸의 shop 게이트, 커머스 chunk·A-509 화면, 작업 로그 이름표, E2E `shop-gating.spec`, 스펙 결과 줄·부록 A·B·개요
+
+「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이고 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 시험 이름은 코드에서 grep 으로 가져왔다. 메모리 측정은 하지 않았다(Phase 3 끝에 한 번 — 개요 6절).
+
+- **마이그레이션은 `V20__categories.sql` 하나다** — `ls src/back/src/main/resources/db/migration | sort -V | tail -1` 이 `V20__categories.sql` 이다(확인).
+- **새 의존성이 없다** — `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 가 빈 값이다(확인).
+
+### 사용자 확인 전 — 최종 보고 항목(스펙 12절)
+
+- **R-3**: 새 모드로 뜨지 못하면 종료 1 이다. 관리 화면이 없어 복구는 DB 에서 SQL 로만 한다(`site.type` 되돌림 → 재시작).
+- **R-15**: CQ5 (가)의 장치를 바꿨다. 모드 속성 + 조건 애너테이션이 아니라 패키지째 소스 추가다.
+- **R-16**: 유형 전환은 최고 관리자만 한다. 화면은 안내 한 줄 + 서버 403 문구이고 단추를 막지 않는다.
+- **R-17**: cms 에서도 `product.manage` 가 `/api/me` 의 `can`·A-403 목록에 보이고 A-404 로 줄 수 있다. 그 귀결로 `RolesApiTest` 의 operator 권한 목록에 `product.manage` 가 들어갔다(아래 Ruling 후보 4).
+- **웹훅 경로를 3-E 로 넘긴다**(스펙 10절): 경로 ⇔ 패키지 규칙과 「cms + 주문 있음」의 웹훅 수신이 맞선다.
+- 그 밖의 R-1·R-2·R-4~R-14·R-18, 계획 해석 7(아래).
+
+### Ruling 후보 — 구현이 정한 것
+
+1. **`Launcher.current()` 를 public 으로 했다**(Task 3). `admin.SiteTypeApiTest` 가 「재기동이 없다」를 지금 컨텍스트가 그대로인지로 단언한다(계획 해석 10).
+2. **유형 전환의 쓰기는 UPSERT 한 문장이다**(Task 3). `TransactionTemplate` 없이 자동 커밋으로 둔다 — 스펙 2.4 의 5 「트랜잭션」을 문장 하나로 읽었다. 작업 로그는 그 뒤에 쓴다.
+3. **`/api/site` 의 `type` 은 `settings` 행이 없을 때 `cms` 다** — 값이 DB 가 아니라 뜬 모드(`SiteMode`)이고, 모드 읽기는 행 없음을 cms 로 본다(P3A1-4). `SiteController` 의 IN 목록에서 `site.type` 을 뺐다(Task 3).
+4. **`RolesApiTest` 「admin_은_permissions_가_비고_is_superuser_true」(:633)의 operator 권한 목록에 `product.manage`** — V20 시드(A1-13·R-17)의 귀결이다. 해석 1 표 밖이라 Task 3 Step 6 이 멈췄고, 주 세션이 `d1977b5` 로 고쳤다.
+5. 시험 도우미의 공개 범위(Task 1·3): `TestShop`·`mark`·`startShop`·`PlainProbe` 와 `Business`·`KEYS` 는 다른 패키지에서 불러 public 이다. `SettingsApiTest` 에 `business.%` 를 지우는 `@AfterEach` 하나를 더했다. `OpenApiFileTest` 의 `Site` 칸 단언은 정렬 순서라 `business` 가 맨 앞이다.
+6. **A-201 사업자 칸 저장**(Task 4): 폼 값이 저장된 `site.business` 와 한 칸이라도 다를 때만 `business` 열 칸을 싣는다. 같으면 키를 뺀다 — 서버는 빠진 `business` 를 「그대로」로 본다. 기존 `SettingsPage.test` 두 시험이 저장 본문을 칸 넷으로 `toEqual` 하고 그 파일이 해석 1 표 밖이라, 단언을 그대로 두는 쪽을 골랐다.
+7. **「사이트 유형」 카드**(Task 4)
+   - `SiteTypeCard` 를 export 하고 `intervalMs`·`timeoutMs` 를 시험용 prop 으로 둔다(`WaitingScreen` 꼴).
+   - 같은 값이면 `ConfirmButton` 대신 꺼진 `Button` 을 그린다(`ConfirmButton` 무수정).
+   - 확인 대화의 문장은 `description` 한 줄로 잇는다.
+   - 대기 폴링의 쿼리 키는 `["site-type", "poll"]` 이다(`["site"]` 밖 — 무효화·재시도와 섞이지 않게).
+   - 대기로 바뀌면 초점이 카드 제목으로 간다.
+8. **관리자 셸**(Task 5)
+   - `AdminLayout` 의 `<Outlet />` 을 `<Suspense fallback={null}>` 로 감쌌다. 커머스 chunk 를 받는 동안 메뉴·제목이 남는다 — 없으면 가장 가까운 경계가 App 의 관리자 트리 바깥이라 셸 전체가 사라진다.
+   - `AdminTree` 는 `/api/site` 를 읽는 동안 아무것도 그리지 않는다(스펙 5.3).
+9. **A-509 화면**(Task 5)
+   - 트리 함수는 `CategoriesPage` 안에 따로 둔다(`MenusPage` 는 Task 5 파일 목록 밖이라 무수정).
+   - 상위 선택지에서 자기·자손을 빼지 않는다 — 고르면 서버 422 가 그 칸 옆에 보인다.
+   - 그사이 지워진 줄(404)은 서버 `detail` 알림으로만 보인다(메뉴 화면의 다시 읽기·폼 되돌리기는 두지 않았다).
+
+### 계획 「스펙 해석」 1~14 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| 1 | 표의 시험만 고쳤다(아래 「바뀐 기존 시험」). 표 밖은 `RolesApiTest` 한 줄(Ruling 후보 4)이다. 「그대로 지나야 하는 것」은 모두 무수정 통과했다(확인): `MenusApiTest`, `SettingsApiTest` 「본문의_다른_칸은_읽지_않는다」, `AdminLayout.test` 메뉴 시험들, `AdminGate.test` 기존 시험, `SwitchTest` 기존 둘, `GuardCheckTest`, `BoardReadMatrixTest` |
+| 2 | 그대로 — `TestShop.mark`·`AuthFixture.startShop`(public, Ruling 후보 5) |
+| 3 | 그대로 — `startRunning` 의 모드 읽기·소스 선택·단일 빈 `siteMode`·`restart`, `restartRunning`. `current()` 는 public(Ruling 후보 1) |
+| 4 | 그대로 — 표 없음(`42P01`)·행 없음·모르는 값은 CMS, 다른 `SQLException` 은 던진다(`SiteModeTest` 「표_없음이_아닌_SQL_오류는_던진다」) |
+| 5 | 그대로 — `components/schemas/Created` 는 `id` 하나다(Task 2 확인) |
+| 6 | 그대로 — `Business.KEYS`·`of`·`byKey`, `SiteName.optional`·`optionalError`(public, Ruling 후보 5) |
+| 7 | **Ruling 후보** 그대로 구현 — 성공 알림 「사이트 유형 바꾸기를 요청했습니다」 하나, 202 → 대기, 204 → `["site"]` 다시 읽기. 스펙 5.1 에 결과 줄 |
+| 8 | 그대로 — shop fixture, NOT_TARGETS 카테고리 셋, TARGETS 의 전환 본문 `{"type":"cms"}`(V5 가 Red) |
+| 9 | 그대로 — `OpenApiFileTest` 는 Task 2 부터 shop 기동 |
+| 10 | 그대로 — 202 는 `SwitchTest`, 403·204·422 는 `SiteTypeApiTest`. V10 은 operator 시험의 Red 만 봤다 |
+| 11 | 그대로 — cms 의 쇼핑몰 전용 키는 INFO 한 줄, 나머지는 WARN |
+| 12 | 그대로 — `MenusController.MAX_DEPTH` 를 지웠다. `MenusApiTest` 무수정 통과 |
+| 13 | 그대로 — `shared/ui/LoadFailed.tsx`. `App.test`·`PageEditPageLoadFailed.test` 무수정 통과 |
+| 14 | 확인 — `LoginController` 가 로그인 때 재인증 시각을 찍는다(`reauth.stamp`). E2E 전환은 비밀번호를 묻지 않았다. 재인증 대화 흐름은 `SettingsPage.test` 「재인증_403_이면_비밀번호를_묻고_다시_보낸다」 |
+
+### 스펙 승인 전 해석 R-1~R-18 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| R-1 | 그대로 — 공개 `/shop/**` 트리를 만들지 않았다(`App.tsx` 에 `/shop` 라우트 없음) |
+| R-2 | 그대로 — `SiteMode { CMS, SHOP }` 둘 |
+| R-3 | 그대로 — `Launcher.restartRunning` 이 실패하면 고정 문구 로그 뒤 `exitHandler.accept(1)`(코드 확인). 전용 시험은 없다. Task 3 의 V5 실행 중 시험 컨테이너가 멈춘 뒤 재기동 실패의 종료 1 이 fork 를 끝낸 것이 관찰됐다(ledger). 사용자 확인 전 |
+| R-4 | 그대로 — 같은 값도 재인증(TARGETS), 재인증 뒤 204(`SiteTypeApiTest` 「P3A1_6_같은_유형은_204_이고_작업_로그와_재기동이_없다」) |
+| R-5 | 그대로 — `SiteTypeApiTest` 「P3A1_7_…」. 행이 없으면 `cms`(Ruling 후보 3) |
+| R-6 | 그대로 — `/api/site` 의 `business`(`SettingsApiTest` 「P3A1_10_사업자_칸을_저장하고_지우고_빠지면_그대로이며_api_site_에_나온다」), 관리 GET 없음(`OpenApiFileTest` 경로 목록) |
+| R-7 | 그대로 — `CategoriesApiTest` 「P3A1_15_십_단계_사슬은_201_열한_번째는_422」(만들기에도) |
+| R-8 | 그대로 — 예약어·형식 422, 같은 슬러그 409, 수정 본문의 `slug` 무시(`CategoriesApiTest` P3A1_13 넷) |
+| R-9 | 그대로 — 개수 상한 없음, `CategoriesController` 의 `ponytail:` 주석 |
+| R-10 | 그대로 — 전환 요약 `site.type=<새 값>`(`SwitchTest` 가 `site.type=cms` 행을 센다), 사업자 칸은 키 이름만(P3A1_10) |
+| R-11 | 그대로 — 경고는 화면이 저장된 값으로 계산(`SettingsPage.test` P3A1_12 셋·「저장된_상호가_빈_문자열이면_경고에_상호가_있다」) |
+| R-12 | 그대로 — `SettingsApiTest` 「P3A1_10_보이지_않는_문자만이면_지움이고_섞인_영폭_문자는_그대로다」 |
+| R-13 | 그대로 — `shared/Tree`, `TreeTest` 넷, `MenusApiTest` 무수정 통과 |
+| R-14 | 그대로 — 고치기는 `POST /api/admin/shop/categories/{id}` 하나, 화면도 폼 하나(`CategoriesPage.test` 「고치기_본문에_slug_가_없고_주소는_글자로만_보인다」) |
+| R-15·R-16·R-17 | 위 「사용자 확인 전」 절 |
+| R-18 | 그대로 — 섞인 영폭 문자는 그대로 저장(R-12 와 같은 시험) |
+
+### 사실로 적을 것(스펙 13절 미확인의 결과)
+
+- **Spring 추정 ①②**: 사실이다. ① cms 컨텍스트의 커머스 처리기·빈은 0·0 이고, shop 컨텍스트에는 `CommerceModule` 빈이 있다(Task 1). ② shop 의 커머스 처리기는 4 이상이다(Task 2).
+- **RESTRICT 위반 SQLState**: **`23001`**(PostgreSQL 18). `CategoriesApiTest` 가 원시 DELETE 로 고정한다. 코드는 `23503`·`23001` 을 모두 409 로 받는다. 스펙 A1-11 근거 문장과 7절 3.10 행을 고쳤다.
+- **cms 404 몸**
+  - `detail` 은 「No static resource api/admin/shop/categories.」다(앞 `/` 없음). `instance` 는 「/api/admin/shop/categories」다.
+  - 경로 꼬리를 치환하면 지어낸 경로의 몸과 같은 바이트다. POST 도 404 다.
+- **`Created` 스키마**: `id` 하나다.
+- **`CATEGORY_LOCK`**: `6734812590143`. `grep -rn` 으로 메뉴 `TREE_LOCK`·테마 `THEME_LOCK`·Flyway 키와 겹침 0 이다(Task 2).
+- **본문 없는 202 의 openapi-fetch 처리**
+  - 0.17.0 은 204 이거나 `Content-Length: 0`(서버가 202 에 둔다)이면 `{ data: undefined, response }` 를 돌려준다. 길이 헤더가 없어도 빈 `text()` 라 `undefined` 다(`node_modules/openapi-fetch/dist/index.mjs:179-190`).
+  - 어느 쪽이든 `useSave` 의 `response.ok` 갈래다.
+- **Fragment 를 `Routes` 가 받는지**: 받는다. `adminRoutes` 는 전에도 Fragment 상수였고, 지금은 같은 Fragment 를 돌려주는 함수다. `AdminGate.test`·`AdminLayout.test` 와 E2E 가 통과했다.
+- **E2E 고정 포트 재기동**: `e2e/shop-gating.spec.ts` 가 8080 의 같은 jar 를 두 번 재기동하며(cms → shop → cms) 통과했다. 재기동 동안 미리보기 프록시의 연결 거부는 대기 화면이 「아직」으로 받는다. 세션은 JDBC 라 재기동 뒤에도 로그인이 남는다.
+- **jsdom 31 의 `location.assign`**: `vi.spyOn` 은 「Cannot redefine property」로 막힌다. 그래서 시험은 `vi.stubGlobal("location", …)` 로 바꿔 끼운다.
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff main --numstat` 에서 삭제 줄이 있는 시험 파일은 아래가 전부다(Task 5 커밋 전 작업 트리로 확인).
+
+- `SettingsPage.test`·`AdminGate.test` 의 삭제 줄은 import 줄뿐이다.
+- `PublicShell.test`·`SiteFooter.test`·`OplogPage.test`·`SettingsApiTest`·`GuardCheckTest`·`SwitchTest` 는 더하기만 했다.
+
+| 시험 | 바꿈 | 근거 |
+|---|---|---|
+| `LauncherTest` :62 | 「미사용_권한_WARN_은_정해진_집합이다」를 cms·shop 둘(P3A1-9)로 | 해석 1 |
+| `MigrationTest` | 판 목록·마지막 판 `"20"`, 권한 수 `"29"`(editor 13 그대로) | 해석 1 |
+| `admin/SystemApiTest` :61 | 판 목록에 `"20"` | 해석 1 |
+| `auth/MeTest` | `hasSize(29)`, 키 목록에 `product.manage` | 해석 1 |
+| `auth/ReauthTargetsTest` | shop 기동, NOT_TARGETS 카테고리 셋, `Ids`·`@BeforeAll`·`call`, TARGETS 에 전환 | 해석 1·8 |
+| `OpenApiFileTest` | shop 기동, 경로 넷, 새 스키마 | 해석 1·9 |
+| `ops/SiteThemeApiTest` :116 | 칸 목록에 `"business"` | 해석 1 |
+| `admin/RolesApiTest` :633 | operator 권한 목록에 `product.manage` | **표 밖** — Ruling 후보 4(주 세션 `d1977b5`) |
+| `AdminLayout.test` :20 | `{adminRoutes}` → `{adminRoutes(false)}` | 해석 1 |
+| `OplogPage.test` | 새 시험 「카테고리_동작_셋의_이름표」(더하기만) | 해석 1 |
+
+### 변이 결과
+
+| Task | 변이 | 결과 |
+|---|---|---|
+| 1 | V1·V2·V3·V4·V7·V8·V9, 소스 검사(`commerce` 소스에 `SiteMode` 글자) | 8/8 Red |
+| 2 | V6(카테고리 처리기를 `ADMIN_ACCESS` 로) | 1/1 Red(editor 403 자리 200) |
+| 3 | V5(전환의 `reauth.require` 빼기), V10(superuser 판정 빼기) | V5 는 Red 2(`ReauthTargetsTest` 대상 창 닫힘, `SiteTypeApiTest` 재인증 403 자리 202), V10 은 Red 1(operator 403 자리 202) |
+| 4 | 바닥글 `dd` → `dangerouslySetInnerHTML` | 1/1 Red(P3A1-11 과 html-sinks 1건) |
+
+- 보안 변이는 계획이 정한 V1~V10 과 바닥글 XSS 다. 모두 Red 였고, 원복 뒤 원본 사본과 `cmp` 로 같음을 봤다.
+- Task 5 는 계획대로 보안 변이가 없다(화면 게이트 — 판정은 서버).
+- 처음부터 Green 이던 것(확인)
+  - Task 1 의 음성 시험 셋: 표 없음 CMS(V3 로 Red), `commerce` 소스 유형 검사(글자 넣기로 Red), 접두만 닮은 경로(문제가 아님을 보는 시험 — 따로 Red 를 내지 않았다).
+  - Task 2 의 `GatingTest` 「P3A1_2_cms_…」: V1 로 Red(404 자리 401).
+  - Task 5 의 `AdminGate.test` 「P3A1_18_cms_…」·「site_읽기에_실패해도_…」: 처음부터 Green 이었다. `adminRoutes` 의 라우트 거르기를 빼면 둘 다 Red 이고, 메뉴 거르기를 빼면 둘째와 `AdminLayout.test` 새 시험이 Red 다.
+  - E2E: 계획 Step 4 대로 메뉴 거르기 `(!s.shop || shop)` 를 `(!s.shop || shop || true)` 로 바꾸면 첫 단언(메뉴에 「카테고리」 0개 — 실제 1)이 Red 다. 그냥 빼면 빌드의 `noUnusedLocals` 가 webServer 를 멈춘다.
+
+### 시험 숫자(실행 직후 출력)
+
+| 묶음 | 명령 | 결과 |
+|---|---|---|
+| 셸 | `for t in tests/*.test.sh; do bash "$t" || exit 1; done`(Task 5) | check-public 17·html-sinks 58·measure 259·pre-commit 4·summarize 17 — **355**, 실패 0. Task 3 Step 6 과 같다. 2-G 의 322 와의 차이(measure 226 → 259)는 main 의 Phase 2 끝 측정 PR 이다. 이 PR 은 `tests/` 를 바꾸지 않았다(`git diff main -- tests` 빈 값, 확인) |
+| 백엔드 | `./mvnw -q -B test`(Task 3 Step 6, 묶음 A 끝 한 번) | **1189 실행 중 실패 1** — `RolesApiTest` :633(Ruling 후보 4). 주 세션이 `d1977b5` 로 단언을 고쳤다. 그 뒤의 백엔드 전체 숫자는 이 기록에 없다. 묶음 B 는 백엔드를 바꾸지 않아(`git diff --stat d1977b5 -- src/back` 빈 값, 확인) Task 5 에서 다시 돌리지 않았다 |
+| 프런트 | `npm test && npm run typecheck`(Task 5) | **887 통과**(66 파일), typecheck 오류 0. main 의 860(64 파일 — 2-G 기록 858 + 2-G 최종 검토의 `it.each` 둘)에 새 27 이다. Task 4 는 15(`business.test` 2·`SiteFooter.test` 1·`PublicShell.test` 1·`SettingsPage.test` 11), Task 5 는 12(`CategoriesPage.test` 7·`AdminGate.test` 3·`AdminLayout.test` 1·`OplogPage.test` 1) |
+| E2E | jar 를 이 브랜치에서 빌드(`./mvnw -q -B -DskipTests package`, Task 5) 뒤 `nice -n 19 npx playwright test` | **85 실행, 85 통과**(12.5분) — 2-G 84 + 새 `shop-gating.spec`. 앞서 `shop-gating.spec` 하나만 따로 통과(19.1초). 계획 Step 4 의 네 묶음 부분 실행은 전체 실행이 덮어 따로 하지 않았다. E2E 컨테이너 잔여 0, dangling 볼륨 8 → 8 |
+
+### 묶음 크기 표
+
+`cd src/front && nice -n 19 npm run build`(Task 5), 「larger than 500 kB」 0줄. 2-G 와 견준다.
+
+| 묶음 | 2-G | 3-A1 | 차이 |
+|---|---|---|---|
+| `index`(공개) | 319.70 kB | 317.93 kB | −1.77 kB — **줄어든 것이 아니라 나뉜 것이다**. `useSave` 가 `index` 에서 떨어져 새 공용 chunk `useSave-*.js`(2.85 kB)가 됐고, `index` 가 그것을 정적으로 불러온다(`dist/index.html` 의 modulepreload). 공개 첫 적재는 317.93 + 2.85 = **320.78 kB(+1.08 kB)** 다(확인 — main 을 임시 worktree 에서 같은 `vite build` 로 빌드해 chunk 목록을 견줬다. main 에는 `useSave` chunk 가 없고 재인증 Problem type 글자가 `index` 안에 있다). Phase 3 끝 측정은 `index` 와 `useSave` 를 함께 견준다 |
+| `useSave`(새 공용 chunk) | — | 2.85 kB | 커머스 chunk 가 함께 쓰게 되며 떨어졌다(떨어진 까닭의 풀이는 **추정**) |
+| `AdminGate` | 91.95 kB | 97.00 kB | +5.05 kB(A-201 사업자 절·유형 카드·대기 훅, 셸의 shop 게이트 — 풀이는 **추정**) |
+| `shop`(새 커머스 chunk) | — | 5.55 kB(gzip 2.46 kB) | A-509 화면 하나 |
+
+P3A1-19(확인): 커머스 표지 셋(`api/admin/shop/categories`·「카테고리 목록」·「카테고리를 지울까요」)은 `shop-*.js` 에만 있다. `dist/index.html` 이 싣는 `index-*.js` 와 `AdminGate-*.js` 에는 없다(grep 0). `AdminGate` 에는 표의 경로 글자 `shop/categories`·`screen:"categories"` 만 있다.
+
+### 완료 기준 P3A1-1~20 대조(스펙 8.1)
+
+시험 이름 전체는 스펙 8.1 의 「결과(3-A1)」 줄에 있다.
+
+| 기준 | 시험 |
+|---|---|
+| P3A1-1·2·3 | `GatingTest`(P3A1_1·P3A1_2 둘·P3A1_3 둘), `GuardCheckTest`(`checkCommerce` 단위 셋·기동 하나) |
+| P3A1-4·5 | `SiteModeTest`(P3A1_4 둘 + SQL 오류), `SwitchTest`(P3A1_4), `LauncherTest`(P3A1_5) |
+| P3A1-6·7·8 | `SwitchTest`(P3A1_6), `SiteTypeApiTest`(P3A1_6 넷·P3A1_7), `ReauthTargetsTest`, `RestartTest`(P3A1_8) |
+| P3A1-9 | `LauncherTest`(P3A1_9 둘) |
+| P3A1-10 | `SettingsApiTest`(P3A1_10 넷), `SiteNameTest` |
+| P3A1-11·12 | `SiteFooter.test`·`PublicShell.test`(P3A1_11), `SettingsPage.test`(P3A1_12 셋) |
+| P3A1-13~17 | `CategoriesApiTest`(P3A1_13 넷·P3A1_14 둘·P3A1_15 넷·P3A1_16·P3A1_17), `TreeTest` 넷 |
+| P3A1-18 | `AdminGate.test`(P3A1_18 둘), `AdminLayout.test` 「shop_이고_product_manage_면_카테고리_메뉴가_테마_뒤에_있다」 |
+| P3A1-19 | 위 「묶음 크기 표」의 확인 |
+| P3A1-20 | `e2e/shop-gating.spec.ts`(메뉴 거르기를 빼면 Red) |
+
+### 계획 Review Focus 다섯의 시험
+
+1. 보이지 않는 글자로 경고 비켜 가기: `SettingsApiTest` 「P3A1_10_보이지_않는_문자만이면_지움이고_섞인_영폭_문자는_그대로다」, `SettingsPage.test` 「저장된_상호가_빈_문자열이면_경고에_상호가_있다」
+2. 최고 관리자가 아닌 운영자의 유형 카드: `SettingsPage.test` 「최고_관리자가_아니면_서버_403_문구가_알림이고_대기하지_않는다」, `SiteTypeApiTest` 「P3A1_6_operator_는_…」
+3. DB 에 이미 있는 고리: `TreeTest` 「DB_에_이미_있는_고리에서_멈추고_무관한_항목은_문제없다」, `CategoriesPage.test` 「DB_에_고리가_있어도_목록이_멈추지_않고_그린다」
+4. 재기동 대기 중의 연결 거부·5xx·시한: `SettingsPage.test` 「대기_중_연결_실패와_5xx_는_아직이고_시한이_지나면_다른_관리자_안내와_다시_시도」
+5. `/api/site` 읽기 실패: `AdminGate.test` 「site_읽기에_실패해도_관리_화면은_그대로이고_카테고리만_없다」
+
+### D86 대조 — 3-A1 에 닿는 행(스펙 7절)
+
+| 행 | 3-A1 |
+|---|---|
+| 1.13 재인증 | ✓ 전환이 TARGETS(V5 Red 둘). 창은 기존 15분. 창 안의 반복 전환은 최고 관리자만 |
+| 2.1 처리기 권한 | ✓ 카테고리 넷 `@AdminPermission(PRODUCT_MANAGE)`(V6 Red), 전환 `SETTINGS_UPDATE` + superuser(V10 Red), `checkCommerce`(V4·V8·V9 Red) |
+| 2.5 대량 할당 | ✓ `SettingsRequest` 에 `type` 없음(「본문의_다른_칸은_읽지_않는다」 무수정 통과), `Business` 열 칸, 카테고리 수정 레코드에 `slug` 없음(P3A1_13) |
+| 2.7 `{id}` | ✓ UUID 아닌 경로 404(P3A1_13) |
+| 2.8 관리자 경로 한도 | ✓ 새 경로 둘 다 `/api/admin/**`(`AdminRateLimitFilter` 의 범위 — 전용 시험은 없다) |
+| 3.4·3.5 출력 인코딩 | ✓ 바닥글·A-201·A-509 는 글자로만. 바닥글 XSS 변이 Red, html-sinks 예외 표 그대로, `CategoriesPage.test` 이름 `<b>x</b>` 가 글자 |
+| 3.10 오류가 내부를 말하지 않음 | ✓ RESTRICT 위반(실측 `23001`)·`23503` → 409 고정 문구, 모드 읽기 실패는 SQLState 만(V7 Red) |
+| 4.1 바인딩 | ✓ 카테고리·전환 처리기의 SQL 은 바인딩이다. 이어 붙이는 글자는 작업 로그 요약 `site.type=` 하나뿐이다(grep 확인) |
+| 4.8 본문 상한 | ✓ 1 MiB 그대로, 새 예외 없음 |
+| 4.15 A-201 저장 | ✓ 사업자 칸 200자·제어 문자 422, 작업 로그는 바뀐 키 이름만(P3A1_10) |
+| 6.6 로그에 DSN·비밀번호 없음 | ✓ P3A1_5(V7 Red) |
+| 7.1 요청당 고정 질의 | ✓ `/api/site` 질의 수 단언(`SiteThemeApiTest` — 내장 1·사용자 정의 2) 무수정 통과 |
+| 7.3 목록 N+1 없음 | ✓ P3A1_17(질의 하나) |
+| **새 행 FR-710 — 커머스 경로는 cms 에 없다** | ✓ 패키지째 등록(P3A1-1, V1·V2 Red), HTTP 404 몸 비교(P3A1-2), 누설 점검 두 방향과 소스 검사 둘(P3A1-3) |
+
+### Phase 3-A1 독립 최종 검토 (2026-12-11)
+
+Important 둘과 FR-710 보강 하나를 커밋 하나(「3-A1 독립 최종 검토 수정 — …」)로 고쳤다. Minor 는 기록만 한다(검토 원문 요약).
+
+- **I-1 (고침)** 전환 응답을 보내다 실패하면 재기동을 요청하지 않았다(`admin/SiteTypeController.java`). DB 쓰기·작업 로그 뒤 202 를 보내는 `flushBuffer()` 가 `IOException` 을 던지면(상대가 먼저 끊음) `restart.request()` 에 닿지 않는다. 그러면 DB 는 shop, 뜬 모드는 cms 로 어긋난 채 다음 재시작까지 간다.
+  - 수정: flush 를 try/finally 로 감싸 재기동 요청이 늘 불린다. 예외는 그대로 위로 간다.
+  - 시험: `SiteTypeApiTest` 「P3A1_6_응답을_보내다_연결이_끊겨도_재기동을_요청한다」. 같은 패키지에서 컨트롤러를 직접 만든다(fixture 의 `JdbcClient`·`OperationLog`·`Reauth`, 래치를 내리는 가짜 `Restart` — `RestartTest` 꼴). `flushBuffer` 가 `IOException` 을 던지는 응답 래퍼를 넘긴다. Red(DB 는 shop 인데 5초 안에 재기동 요청 없음) → Green. HTTP 로 실제로 끊는 방식은 타이밍이 결정적이지 않아 쓰지 않았다.
+- **I-2 (고침)** 전환 API 의 거절 갈래 시험이 모자랐다. `SiteTypeApiTest` 에 셋을 더했다.
+  - 익명 401. DB·컨텍스트 그대로.
+  - `settings.update` 없는 editor 403. 문구가 「권한이 없습니다」(메서드 보안 — 본문의 최고 관리자 판정 전)이고, 작업 로그 0, DB 그대로, 1초 뒤 컨텍스트 그대로(재기동 0).
+  - CSRF 토큰 없는 관리자 403. 같은 유형 `cms` 를 보낸다 — CSRF 를 빼는 변이에서 실제 재기동이 걸리면 실패한 재기동의 종료 1 이 fork 를 끝낼 수 있다.
+  - 셋 다 처음부터 Green 이다(기존 동작의 시험). Red 는 변이로 봤다. `@AdminPermission(SETTINGS_UPDATE)` 를 글자 그대로 지우면 기동 점검(「권한 표시가 없다」)이 `@BeforeAll` 기동을 멈춰 클래스 전체가 오류다. 기동이 지나는 가장 약한 표시 `@AdminPermission(ADMIN_ACCESS)` 로 바꾸면 editor 시험이 Red(「권한이 없습니다」 자리에 최고 관리자 문구) — 본문의 최고 관리자 판정이 403 을 받아 주므로 상태 코드만으로는 못 잡는다. CSRF 에서 이 경로를 빼면(`ignoringRequestMatchers`) CSRF 시험이 Red(403 자리 204). 원복은 편집으로 하고 `git diff` 로 확인했다.
+- **I-3 (고침, FR-710 보강)** cms 로 뜬 컨텍스트에 commerce 처리기가 있어도 기동 점검이 멈추지 않았다. 패키지째 등록(A1-1)은 `Launcher` 의 소스 선택만 지킨다. `--spring.main.sources` 나 스캔으로 `CommerceModule` 을 더하면 cms 에 커머스 API 가 열린다.
+  - 수정: `GuardCheck.checkCommerce(mappings, cms)` 에 「cms 인데 commerce 처리기」 한 줄. `cms` 는 `siteMode` 빈이 CMS 일 때만 참이다(설치 컨텍스트는 빈이 없어 거짓). 기존 static 시험 셋은 인자 `false` 만 더했다(단언 그대로).
+  - 시험: `GuardCheckTest` 「cms_에_CommerceModule_을_소스로_더하면_운영_기동이_멈춘다」 Red(예외 없이 뜸) → Green. 변이(새 줄 빼기) Red.
+- M-3 재기동 직후 연속으로 전환하면 닫히는 컨텍스트에서 예외가 날 수 있다. 검토의 추정이며 재현하지 않았다. 고치지 않고 한계로 둔다(ponytail).
+- M-4 재인증 검사가 최고 관리자 판정보다 앞이다. R-4·R-16 의 의도대로라 그대로 둔다.
+- M-6 `useMe` 가 창 초점에서 다시 읽으므로, 재기동을 기다리는 동안 대기 카드에 잠시 오류가 보일 수 있다.
+- M-7 전환 성공 처리(`onSuccess`)가 응답이 아니라 고른 값 `choice` 를 쓴다.
+- M-8 사업자 칸 하나만 고쳐도 열 칸을 모두 보낸다. 두 관리자가 동시에 고치면 나중 저장이 덮는다(위 Ruling 후보 6).
+- M-9 카테고리 슬러그 검사(`Slug.error`)가 페이지 예약어를 그대로 적용한다.
+- 시험 숫자(실행 직후 출력): `SiteTypeApiTest` 9/9·`GuardCheckTest` 23/23(변이 원복 뒤 다시 돌림), 백엔드 전체 1194/1194(89 클래스, 실패·오류·건너뜀 0).

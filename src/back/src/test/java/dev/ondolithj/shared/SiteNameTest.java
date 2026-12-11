@@ -42,4 +42,22 @@ class SiteNameTest {
 			assertThat(SiteName.error(v, 100)).as("[%s]", v).contains("쓸 수 없는 문자가 있습니다");
 		}
 	}
+
+	/** 사업자 칸 같은 선택 칸(3-A1 스펙 3절 차례 2~6). 보이지 않는 문자만이면 지움이고 오류가 아니다(R-12). 글자와 섞인 \p{Cf} 는 그대로(R-18). */
+	@Test
+	void 선택_칸은_보이지_않는_문자만이면_빈_값이고_섞인_제어_문자와_200자_초과는_오류() {
+		assertThat(SiteName.optional("  a  ")).isEqualTo("a");
+		for (String v : new String[] { "\u200B", "\u0000", "   ", " \u00A0 ", null }) {
+			assertThat(SiteName.optional(v)).as("[%s]", v).isEmpty();
+			assertThat(SiteName.optionalError(v, 200)).as("[%s]", v).isEmpty();
+		}
+		assertThat(SiteName.optional("a\u200Bb")).isEqualTo("a\u200Bb");
+		assertThat(SiteName.optionalError("a\u200Bb", 200)).isEmpty();
+		for (String v : new String[] { "a\u0000b", "a\nb" }) {
+			assertThat(SiteName.optionalError(v, 200)).as("[%s]", v).contains("쓸 수 없는 문자가 있습니다");
+		}
+		assertThat(SiteName.optionalError("가".repeat(201), 200)).contains("200자 이하");
+		assertThat(SiteName.optionalError(" " + "가".repeat(200) + " ", 200)).isEmpty();
+		assertThat(SiteName.optionalError("", 200)).isEmpty();
+	}
 }

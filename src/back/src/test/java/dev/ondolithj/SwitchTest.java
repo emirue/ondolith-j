@@ -3,7 +3,10 @@ package dev.ondolithj;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.commerce.CommerceModule;
 import dev.ondolithj.config.ConfigFile;
+import dev.ondolithj.shared.SiteMode;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -20,6 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -100,6 +104,29 @@ class SwitchTest {
 		return false;
 	}
 
+	/** 1초 간격으로 /api/site 의 type 이 그 값이 될 때까지. 연결 실패·5xx 는 재기동 중이라 다시 본다. */
+	static boolean waitType(TestHttp http, String type, int seconds) throws InterruptedException {
+		for (int i = 0; i < seconds; i++) {
+			try {
+				HttpResponse<String> r = http.get("/api/site");
+				if (r.statusCode() == 200 && r.body().contains("\"type\":\"" + type + "\"")) {
+					return true;
+				}
+			} catch (IOException e) {
+				// 재기동 중
+			}
+			Thread.sleep(1000);
+		}
+		return false;
+	}
+
+	long count(String db, String sql) throws SQLException {
+		try (Connection c = DriverManager.getConnection(jdbc(db), "app", DB_PASS); ResultSet r = c.createStatement().executeQuery(sql)) {
+			r.next();
+			return r.getLong(1);
+		}
+	}
+
 	Path install(int port, String db) throws Exception {
 		Path config = dir.resolve("ondolith-j.properties");
 		Launcher.startInstall(config, "--server.port=" + port, "--server.address=127.0.0.1");
@@ -159,5 +186,52 @@ class SwitchTest {
 			r.next();
 			assertThat(r.getString(1)).isNull();
 		}
+	}
+
+	@Test
+	void P3A1_4_설치에서_shop_을_고르면_첫_운영_컨텍스트가_shop_이다() throws Exception {
+		install(freePort(), newDb());
+		var ctx = Launcher.current();
+		assertThat(ctx.getBean(SiteMode.class)).isEqualTo(SiteMode.SHOP);
+		assertThat(ctx.getBeanNamesForType(CommerceModule.class)).isNotEmpty();
+	}
+
+	/**
+	 * 3-A1 스펙 2.4·P3A1-6: 설치 사이트(shop)를 cms 로, 다시 shop 으로 바꾼다. 같은 포트에 새 컨텍스트가 뜨고, 세션(DB)과 CSRF(쿠키)가 남아
+	 * 같은 클라이언트로 이어서 부른다. 로그인 직후라 재인증 창이 열려 있다.
+	 */
+	@Test
+	@Timeout(180)
+	void P3A1_6_유형을_바꾸면_같은_포트에_새_컨텍스트가_뜨고_세션과_카테고리가_남는다() throws Exception {
+		AtomicInteger code = new AtomicInteger(-1);
+		Launcher.exitHandler = code::set;
+		int port = freePort();
+		String db = newDb();
+		install(port, db);
+		TestHttp http = new TestHttp("http://127.0.0.1:" + port);
+		assertThat(http.post("/api/auth/login", AuthFixture.loginBody("admin@ondolith.test", "admin-pass-switch")).statusCode())
+			.isEqualTo(204);
+		try (Connection c = DriverManager.getConnection(jdbc(db), "app", DB_PASS)) {
+			c.createStatement().execute("INSERT INTO categories (name, slug) VALUES ('시험', 'switch-cat')");
+		}
+		var first = Launcher.current();
+		assertThat(http.post("/api/admin/site-type", "{\"type\":\"cms\"}").statusCode()).isEqualTo(202);
+		assertThat(waitType(http, "cms", 60)).isTrue();
+		assertThat(http.get("/api/admin/shop/categories").statusCode()).isEqualTo(404);
+		assertThat(count(db, "SELECT count(*) FROM categories")).isEqualTo(1);
+		assertThat(count(db, "SELECT count(*) FROM operation_logs WHERE action = 'settings.update' AND summary = 'site.type=cms'"))
+			.isEqualTo(1);
+		assertThat(first.isActive()).isFalse();
+		// run() 이 돌아와야 current 가 바뀐다 — 웹 서버는 그보다 먼저 받는다
+		for (int i = 0; i < 100 && Launcher.current() == first; i++) {
+			Thread.sleep(100);
+		}
+		assertThat(Launcher.current()).isNotSameAs(first);
+		assertThat(http.post("/api/admin/site-type", "{\"type\":\"shop\"}").statusCode()).isEqualTo(202);
+		assertThat(waitType(http, "shop", 60)).isTrue();
+		HttpResponse<String> list = http.get("/api/admin/shop/categories");
+		assertThat(list.statusCode()).as(list.body()).isEqualTo(200);
+		assertThat(list.body()).contains("\"slug\":\"switch-cat\"");
+		assertThat(code.get()).isEqualTo(-1);
 	}
 }

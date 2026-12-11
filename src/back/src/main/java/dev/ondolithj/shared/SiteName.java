@@ -35,4 +35,19 @@ public final class SiteName {
 		}
 		return v.length() > max ? Optional.of(max + "자 이하") : Optional.empty();
 	}
+
+	/** 선택 칸의 저장 값(3-A1 스펙 3절 2·3): 앞뒤를 떼고, 보이지 않는 문자만 남으면 빈 값(지움)이다 — 미입력 경고를 비켜 갈 수 없게. */
+	public static String optional(String raw) {
+		String v = strip(raw);
+		return INVISIBLE.matcher(v).matches() ? "" : v;
+	}
+
+	/** 선택 칸의 판정(3-A1 스펙 3절 4·6). 보이지 않는 문자만이면 오류가 아니라 지움이다(R-12). 글자와 섞인 \p{Cf} 는 막지 않는다(R-18). */
+	public static Optional<String> optionalError(String raw, int max) {
+		String v = optional(raw);
+		if (CONTROL.matcher(v).find()) {
+			return Optional.of("쓸 수 없는 문자가 있습니다");
+		}
+		return v.length() > max ? Optional.of(max + "자 이하") : Optional.empty();
+	}
 }

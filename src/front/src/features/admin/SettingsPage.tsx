@@ -1,5 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { useMe } from "@/features/auth/useMe";
@@ -7,8 +8,10 @@ import { useSite } from "@/features/home/useSite";
 import { api } from "@/shared/api/client";
 import type { components } from "@/shared/api/schema";
 import { useSave } from "@/shared/api/useSave";
+import { BUSINESS, missingRequired, type BusinessKey } from "@/shared/lib/business";
 import { siteNameSchema } from "@/shared/lib/siteName";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
+import { Button } from "@/shared/ui/button";
 import { ConfirmButton } from "@/shared/ui/confirm";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
@@ -20,6 +23,8 @@ const settingsSchema = z.object({
   email_verification_required: z.boolean(),
   signup_method: z.enum(["link", "password"]),
   signup_closed: z.boolean(),
+  // 사업자 칸은 서버가 검사한다(200자·제어 문자). 422 의 errors["business.<키>"] 가 칸 이름과 같아 그 칸 옆에 보인다
+  business: z.object(Object.fromEntries(BUSINESS.map((f) => [f.key, z.string()])) as Record<BusinessKey, z.ZodString>),
 });
 
 type SettingsValues = z.infer<typeof settingsSchema>;
@@ -44,7 +49,10 @@ export function SettingsPage() {
         <p>권한이 없습니다</p>
       ) : site.data ? (
         // 처음 값이 온 뒤에 폼을 그린다(defaultValues 는 첫 그리기 값만 쓴다). 저장 뒤 다시 읽기가 실패해도 폼은 남는다
-        <SettingsForm site={site.data} />
+        <>
+          <SettingsForm site={site.data} />
+          <SiteTypeCard type={site.data.type === "shop" ? "shop" : "cms"} />
+        </>
       ) : (
         site.isError && <p role="alert">사이트 설정을 불러오지 못했습니다</p>
       )}
@@ -66,12 +74,15 @@ function SettingsForm({ site }: { site: Site }) {
       email_verification_required: saved,
       signup_method: site.signup_method === "password" ? "password" : "link",
       signup_closed: site.signup_closed === true,
+      business: Object.fromEntries(BUSINESS.map((f) => [f.key, site.business?.[f.key] ?? ""])) as Record<BusinessKey, string>,
     },
   });
   const required = form.watch("email_verification_required");
   const method = form.watch("signup_method");
   const save = useSave({
-    send: (body: SettingsValues) => api.POST("/api/admin/settings", { body }),
+    // business 가 빠지면 서버는 사업자 칸을 그대로 둔다 — 저장된 값과 한 칸이라도 다를 때만 열 칸을 싣는다
+    send: ({ business, ...rest }: SettingsValues) =>
+      api.POST("/api/admin/settings", { body: BUSINESS.some((f) => business[f.key] !== (site.business?.[f.key] ?? "")) ? { ...rest, business } : rest }),
     success: "사이트 설정을 저장했습니다",
     onSuccess: () => queries.invalidateQueries({ queryKey: ["site"] }),
   });
@@ -86,6 +97,8 @@ function SettingsForm({ site }: { site: Site }) {
     // 경고일 뿐 저장은 막지 않는다(정확히 false 일 때만)
     required && site.mail_available === false && "메일 설정이 없어 지금은 회원가입을 받지 않습니다. 이메일을 확인하지 않은 계정은 메일을 설정할 때까지 로그인할 수 없습니다. 관리자 메뉴 「메일 설정」에서 설정하거나 이 칸을 끄세요.",
   ].filter(Boolean);
+  // 경고는 저장된 값으로 계산한다(R-11). 저장은 막지 않는다
+  const missing = site.type === "shop" ? missingRequired(site.business) : [];
   return (
     <form onSubmit={form.handleSubmit(save.save)} noValidate className="max-w-lg space-y-4">
       <div className="space-y-1">
@@ -121,7 +134,154 @@ function SettingsForm({ site }: { site: Site }) {
         </div>
         <p id="closed-note" className="text-sm text-muted-foreground">켜면 가입 화면과 머리글·로그인 화면의 「회원가입」 링크가 사라집니다. 계정은 관리자가 「새 사용자」로 만듭니다.</p>
       </div>
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium">사업자 정보</legend>
+        {missing.length > 0 && <p className="text-sm font-medium">{`사업자 정보가 비어 있습니다: ${missing.join(", ")} — 전자상거래법 표시 의무 항목입니다`}</p>}
+        <p className="text-sm text-muted-foreground">입력한 항목만 공개 화면 바닥글에 나옵니다</p>
+        {BUSINESS.map((f) => {
+          const id = `business-${f.key}`;
+          const error = save.fieldErrors[`business.${f.key}`];
+          return (
+            <div key={f.key} className="space-y-1">
+              <Label htmlFor={id}>{f.label}</Label>
+              <Input id={id} autoComplete="off" aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} {...form.register(`business.${f.key}`)} />
+              {error && <p id={`${id}-error`} className="text-sm text-destructive">{error}</p>}
+            </div>
+          );
+        })}
+      </fieldset>
       <ConfirmButton submit label="저장" title="사이트 설정을 저장할까요?" description="이메일 인증을 끄려면 비밀번호를 다시 확인합니다" save={save} />
     </form>
   );
+}
+
+type SiteType = "cms" | "shop";
+
+const TYPES: readonly { value: SiteType; label: string }[] = [
+  { value: "cms", label: "일반 사이트" },
+  { value: "shop", label: "쇼핑몰" },
+];
+
+const WAIT = "사이트를 다시 띄우고 있습니다";
+
+/**
+ * 「사이트 유형」 카드(3-A1 스펙 5.1). 설정 폼과 다른 폼이고, 재인증은 서버가 물을 때 같은 대화상자에서 한다.
+ * SPA 는 요청자가 최고 관리자인지 모른다 — 단추를 막지 않고 안내 한 줄과 서버 403 문구로 알린다(R-16).
+ * 202 면 재기동을 기다려 새로 읽고, 204 는 낡은 화면이라 site 를 다시 읽는다(계획 해석 7). intervalMs·timeoutMs 는 시험용이다.
+ */
+export function SiteTypeCard({ type, intervalMs, timeoutMs }: { type: SiteType; intervalMs?: number; timeoutMs?: number }) {
+  const queries = useQueryClient();
+  const titleId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [choice, setChoice] = useState<SiteType>(type);
+  const [target, setTarget] = useState<SiteType | null>(null);
+  const poll = useTypePoll(target, { intervalMs, timeoutMs });
+  const save = useSave<SiteType, number>({
+    // 성공 문구는 하나이고 onSuccess 는 data 만 받는다 — 상태 코드를 data 로 싣는다
+    send: async (value) => {
+      const r = await api.POST("/api/admin/site-type", { body: { type: value } });
+      return { ...r, data: r.response.status };
+    },
+    success: "사이트 유형 바꾸기를 요청했습니다",
+    onSuccess: (status) => (status === 202 ? setTarget(choice) : void queries.invalidateQueries({ queryKey: ["site"] })),
+  });
+  // 대기로 바뀌면 단추가 사라진다 — 초점을 제목으로(WaitingScreen 과 같다)
+  useEffect(() => {
+    if (target) heading.current?.focus();
+  }, [target]);
+  const label = TYPES.find((t) => t.value === type)?.label;
+  const description = [
+    "사이트를 다시 띄웁니다. 몇 초 동안 사이트가 응답하지 않습니다.",
+    "보내려고 넣어 둔 메일이 사라지고 로그인·가입 횟수 제한이 초기화됩니다.",
+    type === "shop" && choice === "cms" && "쇼핑몰 화면과 메뉴가 사라집니다. 카테고리 등 데이터는 지우지 않습니다.",
+  ].filter(Boolean).join(" ");
+  return (
+    <section aria-labelledby={titleId} className="mt-8 max-w-lg space-y-2">
+      <h3 id={titleId} ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">사이트 유형</h3>
+      {target ? (
+        <>
+          <p role="status">{poll.timedOut ? "오래 걸립니다. 그사이 다른 관리자가 유형을 바꿨을 수 있으니 새로 고쳐 지금 유형을 확인하세요. 계속 응답이 없으면 서버 로그를 확인하세요" : WAIT}</p>
+          {poll.timedOut && (
+            <Button
+              type="button"
+              onClick={() => {
+                poll.retry();
+                heading.current?.focus();
+              }}
+            >
+              다시 시도
+            </Button>
+          )}
+        </>
+      ) : (
+        <>
+          <p>지금 유형: {label}</p>
+          <p className="text-sm text-muted-foreground">사이트 유형은 「관리자」 역할만 바꿀 수 있습니다</p>
+          <fieldset className="space-y-1">
+            <legend className="sr-only">바꿀 유형</legend>
+            {TYPES.map((t) => (
+              <div key={t.value} className="flex items-center gap-2">
+                <input
+                  id={`site-type-${t.value}`}
+                  type="radio"
+                  name="site_type"
+                  value={t.value}
+                  checked={choice === t.value}
+                  onChange={() => {
+                    setChoice(t.value);
+                    save.reset();
+                  }}
+                />
+                <Label htmlFor={`site-type-${t.value}`}>{t.label}</Label>
+              </div>
+            ))}
+          </fieldset>
+          {choice === type ? (
+            <Button type="button" disabled>유형 바꾸기</Button>
+          ) : (
+            <ConfirmButton ask label="유형 바꾸기" title="사이트 유형을 바꿀까요?" description={description} save={save} values={choice} />
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+/**
+ * 유형 전환 뒤 재기동을 기다린다(3-A1 스펙 5.1). /api/site 의 type 이 target 이 되면 /admin/settings 를 새로 읽는다 — 관리자 chunk·쿼리 캐시를 버린다.
+ * 연결 실패·5xx 는 「아직」이다. 시한이 지나도 계속 본다(useHealthPoll 과 같다). retry() 는 시간을 다시 재고 곧바로 한 번 읽는다.
+ * 키는 ["site"] 아래가 아니다 — site 무효화·재시도와 섞이지 않게.
+ */
+export function useTypePoll(target: SiteType | null, { intervalMs = 1000, timeoutMs = 60_000 }: { intervalMs?: number; timeoutMs?: number } = {}) {
+  const [round, setRound] = useState(0);
+  const [timedOutRound, setTimedOutRound] = useState(-1);
+  useEffect(() => {
+    if (!target) return;
+    const t = setTimeout(() => setTimedOutRound(round), timeoutMs);
+    return () => clearTimeout(t);
+  }, [target, round, timeoutMs]);
+  const q = useQuery({
+    queryKey: ["site-type", "poll"],
+    enabled: target !== null,
+    retry: false,
+    gcTime: 0,
+    refetchInterval: intervalMs,
+    refetchIntervalInBackground: true,
+    queryFn: async () => {
+      const { data, response } = await api.GET("/api/site");
+      if (!response.ok) throw new Error(`site ${response.status}`);
+      return data?.type ?? null;
+    },
+  });
+  const arrived = target !== null && q.data === target;
+  useEffect(() => {
+    if (arrived) window.location.assign("/admin/settings");
+  }, [arrived]);
+  return {
+    timedOut: timedOutRound === round,
+    retry: () => {
+      setRound((r) => r + 1);
+      void q.refetch();
+    },
+  };
 }

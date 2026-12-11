@@ -44,7 +44,7 @@ export function PublicShell() {
         user={<UserMenu signup={site.data?.signup_open === true} />}
       />
       <Outlet />
-      <SiteFooter name={name} layout={theme?.layout?.header} />
+      <SiteFooter name={name} layout={theme?.layout?.header} business={site.data?.business} />
     </>
   );
 }

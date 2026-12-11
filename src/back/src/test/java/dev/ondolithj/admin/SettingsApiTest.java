@@ -489,4 +489,93 @@ class SettingsApiTest {
 			.statusCode()).isEqualTo(204);
 		assertThat(f.http().post("/api/auth/login", AuthFixture.loginBody(m, MEMBER_PASS)).statusCode()).isEqualTo(204);
 	}
+
+	/** 사업자 칸(3-A1 스펙 3절, P3A1-10). 행은 시험마다 지운다. 값은 누가 봐도 시험 값이다. */
+	@AfterEach
+	void business() throws SQLException {
+		f.sql("DELETE FROM settings WHERE key LIKE 'business.%'");
+	}
+
+	static Map<String, String> businessAll() {
+		Map<String, String> m = new LinkedHashMap<>();
+		m.put("name", "시험 상호");
+		m.put("owner", "시험 대표");
+		m.put("reg_no", "000-00-00000");
+		m.put("sales_no", "제0000-시험-0000호");
+		m.put("address", "시험시 시험로 1");
+		m.put("phone", "000-0000-0000");
+		m.put("email", "shop@ondolith.test");
+		m.put("privacy_on", "시험 책임자");
+		m.put("fax", "000-0000-0001");
+		m.put("hours", "평일 9-18시");
+		return m;
+	}
+
+	@Test
+	void P3A1_10_사업자_칸을_저장하고_지우고_빠지면_그대로이며_api_site_에_나온다() throws Exception {
+		TestHttp http = as(email(), "operator");
+		String name = name();
+		assertThat(save(http, name, "business", businessAll()).statusCode()).isEqualTo(204);
+		assertThat(site().get("business")).isEqualTo(json.valueToTree(businessAll()));
+		assertThat(save(http, name, "business", Map.of("phone", "")).statusCode()).isEqualTo(204);
+		Map<String, String> phoneless = businessAll();
+		phoneless.put("phone", "");
+		assertThat(site().get("business")).isEqualTo(json.valueToTree(phoneless));
+		assertThat(save(http, name).statusCode()).isEqualTo(204);
+		assertThat(site().get("business")).isEqualTo(json.valueToTree(phoneless));
+		f.sql("DELETE FROM settings WHERE key = 'business.fax'");
+		assertThat(site().get("business").get("fax").asString()).isEmpty();
+	}
+
+	@Test
+	void P3A1_10_201자와_글자_사이_제어_문자는_422_이고_아무_키도_저장되지_않는다() throws Exception {
+		TestHttp http = as(email(), "operator");
+		String before = value("site.name");
+		HttpResponse<String> r = save(http, name(), "business", Map.of("reg_no", "가".repeat(201), "owner", "시험 대표"));
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(422);
+		assertThat(json.readTree(r.body()).at("/errors/business.reg_no").asString()).isEqualTo("200자 이하");
+		for (String v : List.of("a\u0000b", "a\nb")) {
+			r = save(http, name(), "business", Map.of("name", v, "owner", "시험 대표"));
+			assertThat(r.statusCode()).as(r.body()).isEqualTo(422);
+			assertThat(json.readTree(r.body()).at("/errors/business.name").asString()).isEqualTo("쓸 수 없는 문자가 있습니다");
+		}
+		assertThat(value("business.owner")).isNull();
+		assertThat(value("site.name")).isEqualTo(before);
+		assertThat(save(http, name(), "business", Map.of("reg_no", "가".repeat(200))).statusCode()).isEqualTo(204);
+		assertThat(value("business.reg_no")).isEqualTo("가".repeat(200));
+	}
+
+	/** Review Focus 1: 보이지 않는 글자로 미입력 경고를 비켜 갈 수 없다(R-12). 글자와 섞인 영폭 문자는 그대로(R-18). */
+	@Test
+	void P3A1_10_보이지_않는_문자만이면_지움이고_섞인_영폭_문자는_그대로다() throws Exception {
+		TestHttp http = as(email(), "operator");
+		for (String v : List.of("\u200B", "\u0000", "   ", " \u00A0 ")) {
+			auth("business.name", "시험 상호");
+			assertThat(save(http, name(), "business", Map.of("name", v)).statusCode()).as("[%s]", v).isEqualTo(204);
+			assertThat(value("business.name")).as("[%s]", v).isEmpty();
+		}
+		assertThat(save(http, name(), "business", Map.of("name", "\u00A0a\u200Bb ")).statusCode()).isEqualTo(204);
+		assertThat(value("business.name")).isEqualTo("a\u200Bb");
+	}
+
+	@Test
+	void P3A1_10_작업_로그_요약은_바뀐_키_이름뿐이고_값이_없으며_같은_값은_행이_없다(CapturedOutput out) throws Exception {
+		String email = email();
+		UUID id = f.user(email, "operator");
+		TestHttp http = f.loginAs(email);
+		String name = site().get("name").asString();
+		Map<String, String> body = Map.of("phone", "000-1111-2222", "name", "시험 상호 기록");
+		assertThat(save(http, name, "business", body).statusCode()).isEqualTo(204);
+		assertThat(summaries(id)).containsExactly("business.name,business.phone");
+		assertThat(save(http, name, "business", body).statusCode()).isEqualTo(204);
+		assertThat(summaries(id)).hasSize(1);
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement("SELECT coalesce(string_agg(o::text, ','), '') FROM operation_logs o")) {
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				assertThat(r.getString(1)).doesNotContain("000-1111-2222").doesNotContain("시험 상호 기록");
+			}
+		}
+		assertThat(out.getAll()).doesNotContain("000-1111-2222").doesNotContain("시험 상호 기록");
+	}
 }
