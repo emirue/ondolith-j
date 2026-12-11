@@ -1,5 +1,5 @@
 import type { Editor } from "@tiptap/react";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,13 @@ import { json, LocationProbe, mockApi, renderWithQuery } from "@/test-api";
 import AdminTree, { AdminGate } from "./AdminGate";
 
 afterEach(() => vi.unstubAllGlobals());
+
+// 커머스 화면 chunk 를 불러온 횟수. 팩토리는 파일에서 처음 import 될 때 한 번만 돈다 — cms 시험을 shop 시험보다 앞에 둔다
+const shopLoads = vi.hoisted(() => ({ n: 0 }));
+vi.mock("@/features/admin/shop", () => {
+  shopLoads.n += 1;
+  return { default: ({ screen }: { screen: string }) => <h2>쇼핑몰 화면 {screen}</h2> };
+});
 
 function renderAdmin() {
   return renderWithQuery(
@@ -98,5 +105,48 @@ describe("관문 다시 확인 (1-C2 최종 검토 I-1)", () => {
     expect(written).toContain("쓰던 글");
     expect(screen.getByLabelText("제목")).toHaveValue("소개 고침");
     expect(api.mock.calls.filter(([r]) => new URL(r.url).pathname === "/api/admin")).toHaveLength(1);
+  });
+});
+
+describe("3-A1 관리자 셸의 shop 게이트", () => {
+  /** 관문 200, /api/site 는 site() 가 답한다. product.manage 를 가진 운영자 */
+  function renderTree(route: string, site: () => Response) {
+    mockApi((req) => {
+      const path = new URL(req.url).pathname;
+      if (path === "/api/site") return site();
+      if (path === "/api/me") return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can: { "settings.update": true, "product.manage": true } });
+      return json(200, {});
+    });
+    renderWithQuery(
+      <Routes>
+        <Route path="/admin/*" element={<AdminTree />} />
+      </Routes>,
+      route,
+      { notice: true },
+    );
+  }
+
+  it("P3A1_18_cms_면_카테고리_라우트가_없고_shop_모듈을_불러오지_않는다", async () => {
+    renderTree("/admin/shop/categories", () => json(200, { name: "내 사이트", type: "cms" }));
+    expect(await screen.findByRole("heading", { name: "찾을 수 없습니다" })).toBeInTheDocument();
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(shopLoads.n).toBe(0);
+  });
+
+  it("site_읽기에_실패해도_관리_화면은_그대로이고_카테고리만_없다", async () => {
+    renderTree("/admin/settings", () => json(500, { status: 500 }));
+    expect(await screen.findByRole("heading", { name: "사이트 설정", level: 2 })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    expect(await within(nav).findByRole("link", { name: "사이트 설정" })).toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "카테고리" })).toBeNull();
+    expect(shopLoads.n).toBe(0);
+  });
+
+  it("P3A1_18_shop_이면_카테고리_화면이_뜬다", async () => {
+    renderTree("/admin/shop/categories", () => json(200, { name: "내 사이트", type: "shop" }));
+    expect(await screen.findByRole("heading", { name: "쇼핑몰 화면 categories" })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    expect(await within(nav).findByRole("link", { name: "카테고리" })).toHaveAttribute("href", "/admin/shop/categories");
+    expect(shopLoads.n).toBe(1);
   });
 });

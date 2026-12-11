@@ -17,7 +17,7 @@ function renderLayout(can: Record<string, boolean>, route = "/admin") {
   });
   return renderWithQuery(
     <Routes>
-      <Route path="/admin" element={<AdminLayout />}>{adminRoutes}</Route>
+      <Route path="/admin" element={<AdminLayout />}>{adminRoutes(false)}</Route>
     </Routes>,
     route,
     // 새 사용자 화면이 useSave(알림)를 쓴다
@@ -186,6 +186,25 @@ describe("관리자 셸 메뉴", () => {
     renderLayout({ "user.create": true }, "/admin/users/new");
     expect(await screen.findByRole("heading", { name: "새 사용자" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "사용자 상세" })).toBeNull();
+  });
+
+  it("shop_이고_product_manage_면_카테고리_메뉴가_테마_뒤에_있다", async () => {
+    const can = { "menu.manage": true, "theme.view": true, "product.manage": true };
+    const render = (type: string) => {
+      mockApi((req) => (new URL(req.url).pathname === "/api/site" ? json(200, { name: "내 사이트", type }) : json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can })));
+      renderWithQuery(<Routes><Route path="/admin" element={<AdminLayout />}>{adminRoutes(type === "shop")}</Route></Routes>, "/admin", { notice: true });
+      return screen.getByRole("navigation", { name: "관리자 메뉴" });
+    };
+    const nav = render("shop");
+    expect(await within(nav).findByRole("link", { name: "카테고리" })).toHaveAttribute("href", "/admin/shop/categories");
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["메뉴", "테마", "카테고리"]);
+    cleanup();
+    vi.unstubAllGlobals();
+    // cms 면 product.manage 가 있어도(시드 operator) 메뉴가 없다(A1-14)
+    const after = render("cms");
+    await within(after).findByRole("link", { name: "테마" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(within(after).getAllByRole("link").map((a) => a.textContent)).toEqual(["메뉴", "테마"]);
   });
 
   it("/admin 은 경고 없이 빈 대시보드(M-4)", async () => {

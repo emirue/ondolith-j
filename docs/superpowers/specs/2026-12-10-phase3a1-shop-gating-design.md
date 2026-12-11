@@ -70,7 +70,7 @@
 | **A1-8** | **전환 API 는 별도 경로 `POST /api/admin/site-type` 이고 늘 재인증하며, 최고 관리자(superuser)만 한다**(R-16). 차례는 A-205 메일 저장과 같다(`MailController.java:172-179`, 확인): `@AdminPermission(SETTINGS_UPDATE)` → 첫 줄 `reauth.require`(`ReauthTargetsTest` TARGETS) → `actor.superuser()` 가 거짓이면 작업 로그 `settings.denied`(target_id 없음, 요약 `site.type superuser_only`)를 남기고 403 고정 문구 「사이트 유형은 「관리자」 역할만 바꿀 수 있습니다.」. 요청 유형이 뜬 모드와 같으면 204 이고 재기동하지 않는다. 다르면 202 이고 재기동한다. 작업 로그는 DB 값이 실제로 바뀌었을 때만 `settings.update`, 요약 `site.type=<새 값>` 으로 남긴다 | 원문 15 5.3-1 「A-201 사이트 유형 전환(유형을 바꿀 때만)」, 원문 15 「사이트 유형 전환은 일반 저장과 폼을 나눠 일반 저장에 칸이 뜨지 않게 한다」, 원문 19 A-201 「유형은 일반 설정과 폼이 따로」. 경로가 따로라 이 경로를 부르는 것 자체가 「바꾸려는」 요청이다. 조건부로 재인증하지 않는다(R-4). `SettingsRequest` 는 지금도 `type` 을 읽지 않는다(`SettingsController.java:59-61`, `SettingsApiTest` 「본문의_다른_칸은_읽지_않는다」 — 확인). 그 성질은 그대로다. **최고 관리자만인 이유**: operator 도 `settings.update` 를 갖는다(`V3__admin_shell.sql:59-61`, 확인). 재인증 창은 15분이다(`Reauth.java:18`, 확인). 그 안에서 operator 가 전환을 거듭 보내면 사이트가 거듭 몇 초씩 끊긴다. 전환은 사이트 전체를 내리는 동작이라 메일 설정 저장(R7)과 같은 등급에 둔다(독립 검토 I-3) |
 | **A1-9** | **사업자 정보는 공개 값이다.** `settings` 키 열 개(원문 `terms.go` 와 같은 이름: `business.name`·`owner`·`reg_no`·`sales_no`·`address`·`phone`·`email`·`privacy_on`·`fax`·`hours`)에 둔다. 저장은 기존 `POST /api/admin/settings` 의 `business` 칸으로 한다. 읽기는 `/api/site` 의 `business` 객체로 하고 관리 GET 은 두지 않는다. 표시 의무 8칸 판정은 화면이 한다 | 원문 13 A-201 「값 자체는 공개 정보이므로 열람 제한은 없다」, 원문 50 「8개 고정」. `SettingsController.java:35-36` 의 `ponytail:` 는 「사업자」를 비공개 칸으로 예상했다(확인). 이 결정으로 그 주석을 고친다(사업자 정보는 공개라 `/api/site` 가 낸다. 비공개 칸이 생기면 그때 관리 GET). 마이그레이션이 필요 없다(행은 저장 때 생긴다) |
 | **A1-10** | **카테고리 트리는 1-C4 메뉴 장치를 재사용한다.** `MenusController.parentError`(`:136-170`, package-private — 확인)를 `shared/Tree.parentError(Map<UUID,UUID>, UUID id, UUID parentId)` 로 옮긴다. 돌려주는 값은 `Tree.Problem`(`CYCLE`·`DEPTH`) 또는 null 이다. 문구는 부르는 쪽이 정한다. 깊이 상한 `Tree.MAX_DEPTH = 10` 이고 뿌리가 1단계다. 잠금은 트랜잭션 첫 문장 `pg_advisory_xact_lock(CATEGORY_LOCK)` 이다. 키는 메뉴의 `TREE_LOCK`(`:61`)과도 Flyway 키와도 다른 새 상수다 | 개요 3.1 「트리 — 1-C4 메뉴 장치 → A-509」, 원문 30 「자기 참조 트리 — advisory 잠금으로 직렬화, 깊이 상한 10」. 쓰는 곳이 둘이 되어 shared 로 옮긴다(2-G 의 `CustomFields.defErrors` 이동과 같은 꼴). 메뉴의 시험은 고치지 않고 지난다 |
-| **A1-11** | **카테고리 규칙.** 슬러그는 `Slug.error`(형식·100자·예약어 — `Slug.java:46-57`, 확인)를 그대로 쓰고 **만든 뒤에는 바꾸지 않는다**(수정 요청 레코드에 칸이 없다). 중복은 DB UNIQUE 위반 → 409 「이미 사용 중인 주소입니다」. 이름은 `SiteName.error(raw, 100)`. 순서는 메뉴와 같은 `BigDecimal.intValueExact` 꼴이다(`MenusController.java:98-105`). 삭제는 `parent_id ... ON DELETE RESTRICT` 위반(`23503`·`23001` — 원문 `store.go` `DeleteCategory` 도 둘 다 받는다, 확인) → 409 「상품이나 하위 카테고리가 있는 카테고리는 삭제할 수 없습니다」. 목록 정렬은 `sort_order, created_at, id` 의 평면 목록이고, 트리는 화면이 그린다. 개수 상한은 없다(R-9) | 원문 19 A-509(이름 100자, 슬러그 「주소는 공개 URL 이라 고치지 않는다」, 순환 422, 삭제 409, 원문 코드 「게시판·페이지와 **같은 함수**로 검사」 — `handlers_order.go` 확인), 원문 13 A-509 「슬러그 전역 UNIQUE, 경로형 아님」. 중복 409 는 이 저장소 관례(게시판 P2A-17)다(원문은 422 — R-8). 23503 하나로 받으면 3-A2 의 `product_categories ... RESTRICT` 도 같은 길로 409 가 된다 |
+| **A1-11** | **카테고리 규칙.** 슬러그는 `Slug.error`(형식·100자·예약어 — `Slug.java:46-57`, 확인)를 그대로 쓰고 **만든 뒤에는 바꾸지 않는다**(수정 요청 레코드에 칸이 없다). 중복은 DB UNIQUE 위반 → 409 「이미 사용 중인 주소입니다」. 이름은 `SiteName.error(raw, 100)`. 순서는 메뉴와 같은 `BigDecimal.intValueExact` 꼴이다(`MenusController.java:98-105`). 삭제는 `parent_id ... ON DELETE RESTRICT` 위반(`23503`·`23001` — 원문 `store.go` `DeleteCategory` 도 둘 다 받는다, 확인) → 409 「상품이나 하위 카테고리가 있는 카테고리는 삭제할 수 없습니다」. 목록 정렬은 `sort_order, created_at, id` 의 평면 목록이고, 트리는 화면이 그린다. 개수 상한은 없다(R-9) | 원문 19 A-509(이름 100자, 슬러그 「주소는 공개 URL 이라 고치지 않는다」, 순환 422, 삭제 409, 원문 코드 「게시판·페이지와 **같은 함수**로 검사」 — `handlers_order.go` 확인), 원문 13 A-509 「슬러그 전역 UNIQUE, 경로형 아님」. 중복 409 는 이 저장소 관례(게시판 P2A-17)다(원문은 422 — R-8). 결과(3-A1): RESTRICT 위반의 실측 SQLState 는 `23503` 이 아니라 `23001` 이다(PostgreSQL 18 — `CategoriesApiTest` 「P3A1_16_…」 곁의 단언이 고정). 코드는 `23503`·`23001` 을 모두 409 로 받으므로 3-A2 의 `product_categories ... RESTRICT` 위반도 같은 길로 409 가 된다(그 표의 SQLState 도 `23001` 일 것이라는 것은 추정 — 3-A2 시험이 드러낸다) |
 | **A1-12** | **작업 로그는 커밋 뒤 따로 남긴다**(지금 관례). 카테고리 `category.create`·`category.update`·`category.delete`(target_type `category`, target_id 는 id, 요약은 DB 의 슬러그)를 더한다. 설정·유형은 기존 `settings.update` 로 남긴다 | CQ13 (가)는 돈·재고 동작만 같은 트랜잭션으로 옮긴다. 카테고리·설정은 그 목록에 없다. 원문 15 7절 「카테고리 정의 변경(A-509)」·「사이트 설정·사업자 정보 변경」은 반드시 기록할 대상이다. `operation_logs.action` 은 형식만 CHECK 한다(`V3__admin_shell.sql:14`, 확인) — 마이그레이션이 필요 없다 |
 | **A1-13** | **권한은 `product.manage` 하나를 V20 에서 심고 시드는 operator 전역이다.** 카테고리 API 넷 모두 `@AdminPermission(PRODUCT_MANAGE)` 다 | CQ15 (가), 원문 15 2.2(`product.manage` — A-509)·2.5(operator ●), 원문 19 A-509 「조회·생성·수정·삭제 단일 `product.manage`」 |
 | **A1-14** | **관리자 메뉴·라우트 게이트와 chunk 경계.** `ADMIN_SCREENS` 에 선택 칸 `shop: true` 를 더한다. `site.type` 이 `shop` 일 때만 그 항목의 라우트와 메뉴를 만든다. 관리자 커머스 화면은 `features/admin/shop/` 에 두고 **lazy import 하나**(`ShopScreen`)로 받는다. 화면이 늘면 그 모듈의 표에 더한다 | 요청서 5절 「사이트 유형이 일반이면 커머스 화면과 메뉴가 없다」, CQ12 (가) 「둘째 lazy chunk」. `can` 만으로 거르면(`AdminLayout.tsx:79`, 확인) operator 가 cms 사이트에서도 「카테고리」 메뉴를 본다 — operator 는 `product.manage` 를 갖는다(A1-13) |
@@ -143,7 +143,7 @@ Launcher.startRunning(config, args)
 | `POST /api/admin/settings` | `@AdminPermission(SETTINGS_UPDATE)` 그대로 | 기존 + `business`(선택) | 204 그대로 | + 422 `errors["business.<키>"]` |
 | `POST /api/admin/site-type` | `@AdminPermission(SETTINGS_UPDATE)`, 재인증(TARGETS) | `{type}` | 202(재기동 시작 — 본문 없음)·204(이미 그 유형) | 401·403(권한·CSRF·재인증 `type`·superuser 아님)·422 `errors.type`·429 |
 | `GET /api/admin/shop/categories` | `@AdminPermission(PRODUCT_MANAGE)` | — | 200 `{items:[{id, name, slug, parent_id, sort_order}]}` 평면, `sort_order, created_at, id` 순 | 401·403·429 |
-| `POST /api/admin/shop/categories` | 〃 | `{name, slug, parent_id?, sort_order?}` | 201 `{id}`(`UsersController.Created`) | 400(JSON 아님)·409(슬러그)·422(`name`·`slug`·`sort_order`·`parent_id`) |
+| `POST /api/admin/shop/categories` | 〃 | `{name, slug, parent_id?, sort_order?}` | 201 `{id}`(`UsersController.Created`) — 결과(3-A1): `UsersController` 는 `admin` 의 package-private 라 `CategoriesController.Created` 를 따로 두었고, 이름·칸이 같아 springdoc 이 스키마 `Created`(`id` 하나) 하나로 합친다(계획 해석 5) | 400(JSON 아님)·409(슬러그)·422(`name`·`slug`·`sort_order`·`parent_id`) |
 | `POST /api/admin/shop/categories/{id}` | 〃 | `{name, parent_id?, sort_order?}` — **`slug` 칸 없음** | 204 | 400·404(없음·UUID 아님)·422(`name`·`sort_order`·`parent_id`) |
 | `POST /api/admin/shop/categories/{id}/delete` | 〃 | — | 204 | 404·409(하위 — 3-A2 부터 상품 연결도) |
 
@@ -208,6 +208,7 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
   재인증은 기존 `useSave` 흐름(403 `urn:ondolithj:problem:reauth-required` → 비밀번호 → 재시도)을 쓴다.
   - **최고 관리자만**(R-16): 카드에 늘 안내 한 줄 「사이트 유형은 「관리자」 역할만 바꿀 수 있습니다」를 보인다. SPA 는 요청자가 최고 관리자인지 모른다 — `/api/me` 는 `can` 만 낸다(`MeController.java:111-112`, 확인). A-205 처럼 자기 GET 의 `can_manage` 로 가를 수도 없다 — 이 단계는 관리 GET 을 두지 않는다(A1-9). `can["theme.upload"]` 로 대신 가르지 않는다 — A-404 로 다른 역할에 줄 수 있다. 그래서 단추는 막지 않고, 최고 관리자가 아니면 서버의 403 고정 문구가 기존 `useSave` 알림(403 은 서버 `detail` — `useSave.tsx:29`, 확인)으로 보인다. 비활성으로 올리려면 서버가 표시 하나(예: 관리 GET 의 `can_change_type`)를 내야 한다.
 - **대기**: 202 를 받으면 `role="status"` 「사이트를 다시 띄우고 있습니다」를 보인다. `/api/site` 를 1초마다 읽는다. 연결 실패·5xx 는 「아직」이다. `type` 이 요청한 값이 되면 `window.location.assign("/admin/settings")` 로 새로 읽는다 — 관리자 chunk·쿼리 캐시를 버리기 위해서다. 60초가 지나면 「오래 걸립니다. 그사이 다른 관리자가 유형을 바꿨을 수 있으니 새로 고쳐 지금 유형을 확인하세요. 계속 응답이 없으면 서버 로그를 확인하세요」와 「다시 시도」를 보인다(2.4 「겹친 전환」, `WaitingScreen` 의 시한·문구와 같다, `useHealthPoll.ts` 기본 60,000ms — 확인). 204 는 알림 「이미 그 유형입니다」다.
+  - 결과(3-A1, 계획 해석 7 — Ruling 후보): `useSave` 의 성공 문구는 고정이고 `onSuccess` 는 `data` 만 받는다. 그래서 성공 알림은 「사이트 유형 바꾸기를 요청했습니다」 하나이고, 카드가 상태 코드를 `data` 로 실어 202 면 대기, 204 면 `["site"]` 를 다시 읽는다. 단추는 고른 값이 지금 유형과 같으면 꺼져 있어 204 는 낡은 화면에서만 난다. 시험 `SettingsPage.test` 「204_면_site_를_다시_읽는다」
 
 ### 5.2 공개 바닥글(`SiteFooter.tsx`)
 
@@ -251,7 +252,7 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 | 2.7 | `{id}` 는 UUID, 형식 불량 404 | `@PathVariable UUID` + 기존 `ApiErrors`(`:54-76`, 확인) |
 | 2.8 | 관리자 트리 IP 한도 | 새 경로 둘 다 `/api/admin/**`(`AdminRateLimitFilter.java:34-35`, 확인) |
 | 3.4·3.5(React 판) | 출력 인코딩 | 바닥글·A-201·A-509 는 텍스트 노드만, `dangerouslySetInnerHTML` 0(P3A1-11) |
-| 3.10 | 오류가 내부를 말하지 않는다 | `23503` → 409 고정 문구, 모드 읽기 실패는 SQLState 만 |
+| 3.10 | 오류가 내부를 말하지 않는다 | RESTRICT 위반(실측 `23001`)·`23503` → 409 고정 문구, 모드 읽기 실패는 SQLState 만 |
 | 4.1 | SQL 바인딩 | 모두 바인딩. 잠금 키·권한 키는 상수 |
 | 4.8 | 본문 상한 | 1 MiB 그대로, 새 예외 없음(0.3) |
 | 4.15 | A-201 저장이 작업 로그에 남고 칸을 검사 | 사업자 칸 200자·제어 문자, 바뀐 키 이름 |
@@ -279,17 +280,26 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 **게이팅·전환**
 
 - **P3A1-1** (구조, 2.2 ①) cms 컨텍스트에는 `dev.ondolithj.commerce` 의 `HandlerMethod`·빈 정의가 0 이고, shop 컨텍스트에는 `CommerceModule` 빈과 카테고리 처리기 넷이 있다.
+  - 결과(3-A1): `GatingTest` 「P3A1_1_cms_에는_커머스_처리기와_빈이_없고_shop_에는_CommerceModule_이_있다」(shop 처리기 ≥ 4 는 Task 2)
 - **P3A1-2** (HTTP, 2.2 ②) cms 에서 익명 GET `/api/admin/shop/categories` 는 404 이고 몸이 지어낸 경로의 404 와 경로 치환 뒤 같다(2.2). superuser 의 GET 과 토큰을 실은 POST 도 404 다. shop 에서는 같은 요청이 401 / 200 / 201 이다.
+  - 결과(3-A1): `GatingTest` 「P3A1_2_cms_에서는_익명_관리자_GET_과_토큰을_실은_POST_모두_404_이고_몸은_경로_치환_뒤_지어낸_경로와_같다」·「P3A1_2_shop_에서는_익명_401_superuser_GET_200_POST_201」
 - **P3A1-3** (누설, 2.2 ③④)
   - 소스: `commerce` 소스에 `site.type`·`SiteMode` 가 없다. `commerce` 밖 main 소스에서 `import dev.ondolithj.commerce` 가 있는 파일은 `Launcher.java` 하나다.
   - 기동: 운영 기동에 `--spring.main.sources=fixture.guard.ShopOutsideConfig`(패키지 밖 `/api/shop/probe` 처리기 + 허용 빈)를 더하면 기동이 멈추고, 스택에 커머스 경로 문구와 `ShopOutside#probe` 가 있다.
   - 단위: `GuardCheck.checkCommerce` 는 「패키지 밖의 `/api/shop/x`·`/api/admin/shop/x`」와 「패키지 안의 `/api/x`」를 각각 문제로 낸다. 접두만 닮은 `/api/shopping` 은 문제가 아니다.
+  - 결과(3-A1): `GatingTest` 「P3A1_3_commerce_소스에는_유형_검사가_없다」·「P3A1_3_코어에서_commerce_를_import_하는_파일은_Launcher_하나다」, `GuardCheckTest` 「패키지_밖의_커머스_경로_처리기를_더하면_운영_기동이_멈춘다」·「checkCommerce_는_패키지_밖의_커머스_경로를_문제로_낸다」·「checkCommerce_는_패키지_안의_비커머스_경로를_문제로_낸다」·「checkCommerce_는_접두만_닮은_경로를_문제로_보지_않는다」
 - **P3A1-4** (모드 읽기) `SiteMode.read` 의 결과: 표 없음 → CMS, 행 없음 → CMS, `'SHOP'`·`'shop '`·`''` → CMS, `'shop'` → SHOP. 설치에서 shop 을 고르면 첫 운영 컨텍스트가 shop 이다(`SwitchTest` 「설치_뒤_…」 꼴).
+  - 결과(3-A1): `SiteModeTest` 「P3A1_4_표가_없으면_CMS_이고_행이_없어도_CMS」·「P3A1_4_shop_만_SHOP_이고_대소문자_공백_빈_값은_CMS」, `SwitchTest` 「P3A1_4_설치에서_shop_을_고르면_첫_운영_컨텍스트가_shop_이다」
 - **P3A1-5** (기동 실패) 모드 읽기의 연결이 실패하면 운영 컨텍스트를 띄우지 않는다. 출력에 설정 파일의 DB 비밀번호·JDBC 주소 문자열이 없다.
+  - 결과(3-A1): `LauncherTest` 「P3A1_5_모드_읽기의_연결이_실패하면_운영_컨텍스트를_띄우지_않고_출력에_DB_비밀번호와_JDBC_주소가_없다」
 - **P3A1-6** (전환, `SwitchTest`, 루프백 고정 포트) cms 에서 superuser 가 재인증한 뒤 `POST /api/admin/site-type {type:"shop"}` → 202 다. 같은 포트에 새 컨텍스트가 뜨고, 같은 세션 쿠키로 보낸 다음 GET `/api/admin/shop/categories` 가 200 이다. `/api/site.type` 은 `shop` 이다. 거꾸로 cms 로 바꾸면 404 이고 카테고리 행은 남는다. 같은 유형 요청은 204 이고 재기동·작업 로그가 없다. 재인증 창 밖은 403(재인증 `type`)이고 DB·컨텍스트가 그대로다. **operator(`settings.update` 보유)는 재인증 창이 열려 있어도 403 고정 문구이고, `settings.denied` 한 행(요약 `site.type superuser_only`)이 남으며 `site.type`·컨텍스트가 그대로이고 재기동이 없다**(R-16). `type:"x"` 는 422 다. 작업 로그에 `settings.update` `site.type=shop` 한 행이 남는다.
+  - 결과(3-A1): `SwitchTest` 「P3A1_6_유형을_바꾸면_같은_포트에_새_컨텍스트가_뜨고_세션과_카테고리가_남는다」, `SiteTypeApiTest` 「P3A1_6_재인증_창_밖은_403_이고_DB_와_컨텍스트가_그대로다」·「P3A1_6_operator_는_창이_열려도_403_이고_settings_denied_한_행이며_재기동이_없다」·「P3A1_6_같은_유형은_204_이고_작업_로그와_재기동이_없다」·「P3A1_6_type_이_cms_shop_밖이면_422」, `ReauthTargetsTest` 「대상은_창이_닫히면_재인증_403_이고_DB_가_그대로다」(TARGETS 에 `POST /api/admin/site-type`)
 - **P3A1-7** `/api/site.type` 은 뜬 모드다. SQL 로 `site.type` 만 바꾸고 재기동하지 않으면 그대로다.
+  - 결과(3-A1): `SiteTypeApiTest` 「P3A1_7_api_site_type_은_뜬_모드이고_SQL_로_바꿔도_그대로다」
 - **P3A1-8** (한 번만) `Restart` 를 두 번 부르면 둘째는 거짓이고 닫기·띄우기는 한 번이다. 시험은 전환 동작을 가짜로 넘겨 센다(단위 시험).
+  - 결과(3-A1): `RestartTest` 「P3A1_8_두_번_불러도_동작은_한_번이고_둘째는_거짓이며_비데몬_스레드다」
 - **P3A1-9** (INFO 한 줄, `LauncherTest` — V20·`PRODUCT_MANAGE` 와 같은 9절 A-2 에서 Green, A1-5) cms 기동: 「어느 API 도 쓰지 않는 권한」 WARN 이 0 이고, INFO 한 줄에 `product.manage` 가 있다. shop 기동: WARN 0, 그 INFO 줄 없음.
+  - 결과(3-A1): `LauncherTest` 「P3A1_9_cms_기동은_미사용_권한_WARN_이_없고_INFO_한_줄에_product_manage」·「P3A1_9_shop_기동은_WARN_도_INFO_줄도_없다」
 
 **사업자 정보**
 
@@ -299,36 +309,47 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
   - 정규화(3절 차례): 앞뒤 NBSP·공백은 뗀다. 영폭 문자·제어 문자만(`\u200B`·`\u0000`·`" \u00A0 "`)이면 `""` 로 저장된다. 글자와 섞인 영폭 문자(`a\u200Bb`)는 그대로 저장된다(R-18).
   - 작업 로그 요약은 바뀐 키 이름뿐이고, 행 어디에도 값이 없다.
   - 같은 값을 다시 보내면 행이 없다.
+  - 결과(3-A1): `SettingsApiTest` 「P3A1_10_사업자_칸을_저장하고_지우고_빠지면_그대로이며_api_site_에_나온다」·「P3A1_10_201자와_글자_사이_제어_문자는_422_이고_아무_키도_저장되지_않는다」·「P3A1_10_보이지_않는_문자만이면_지움이고_섞인_영폭_문자는_그대로다」·「P3A1_10_작업_로그_요약은_바뀐_키_이름뿐이고_값이_없으며_같은_값은_행이_없다」, `SiteNameTest` 「선택_칸은_보이지_않는_문자만이면_빈_값이고_섞인_제어_문자와_200자_초과는_오류」
 - **P3A1-11** (컴포넌트) 바닥글은 값이 있는 칸만 원문 순서로 그린다. 값 `<img src=x onerror=alert(1)>` 는 글자다. 모두 비면 `<dl>` 이 없다. 유형이 cms 여도 그린다.
+  - 결과(3-A1): `SiteFooter.test` 「P3A1_11_값이_있는_칸만_원문_순서로_글자로_그리고_모두_비면_dl_이_없다」, `PublicShell.test` 「P3A1_11_유형이_cms_여도_사업자_줄을_그리고_site_실패면_그리지_않는다」(`dd` 를 `dangerouslySetInnerHTML` 로 바꾸는 변이에 첫 시험과 html-sinks 가 Red)
 - **P3A1-12** (컴포넌트) A-201 경고를 본다.
   - shop 이고 상호·대표자명이 비면 경고 글자에 그 둘의 라벨이 있다.
   - 팩스·업무시간만 비면 경고가 없다.
   - cms 면 경고가 없다.
+  - 결과(3-A1): `SettingsPage.test` 「P3A1_12_shop_이고_상호_대표자명이_비면_두_라벨이_든_경고」·「P3A1_12_팩스_업무시간만_비면_경고가_없다」·「P3A1_12_cms_면_경고가_없다」
 
 **카테고리**
 
 - **P3A1-13** 칸 검사: 이름 빈 값·101자 422, 슬러그 대문자·`-a`·101자·예약어(`admin`·`shop`) 422, 순서 `1.5`·int 밖 422, 없는 상위 422, 수정 본문의 `slug` 는 무시(DB 그대로), 없는 id·UUID 아닌 경로 404, 같은 슬러그는 409. 동시 생성 둘은 하나만 201 이고 나머지는 409 이며 남는 행이 없다.
+  - 결과(3-A1): `CategoriesApiTest` 「P3A1_13_칸_검사는_422_이고_행이_없다」·「P3A1_13_수정_본문의_slug_는_읽지_않는다」·「P3A1_13_같은_슬러그는_409_이고_동시에_만들면_하나만_201」·「P3A1_13_없는_id_와_UUID_가_아닌_경로는_404」
 - **P3A1-14** (권한) 익명 401, `product.manage` 없는 editor 403, 시드 operator 200·201, superuser 200. 성공마다 `category.*` 한 행(요약은 슬러그)이 남고 거절은 행이 없다.
+  - 결과(3-A1): `CategoriesApiTest` 「P3A1_14_익명_401_editor_403_operator_와_superuser_는_된다」·「P3A1_14_성공마다_category_한_행이고_요약은_슬러그_거절은_행이_없다」
 - **P3A1-15** (트리) 다음을 422 로 거부한다.
   - 자기 자신·자손을 상위로(순환)
   - 뿌리부터 10단계 사슬은 만들어지고 11번째는 422
   - 높이 3 인 서브트리를 깊이 8 아래로 옮김
   
   동시 `A→B`·`B→A` 는 하나만 204 이고 순환이 생기지 않는다. `MenusApiTest` 「동시에_A_를_B_아래로_B_를_A_아래로_보내면_하나만_204_이고_순환이_없다」(754행, 확인)의 꼴을 따른다 — 원시 연결이 잠금을 쥔 동안 HTTP 둘을 보내고, `pg_locks` 로 둘이 기다리는 것을 본 뒤 놓는다. `Tree.parentError` 의 표 시험(순환·깊이·DB 에 이미 있는 고리에서 멈춤)이 메뉴 문구와 무관하게 돈다.
+  - 결과(3-A1): `CategoriesApiTest` 「P3A1_15_자기_자신과_자손을_상위로_하면_422」·「P3A1_15_십_단계_사슬은_201_열한_번째는_422」·「P3A1_15_높이_3_서브트리를_깊이_8_아래로_옮기면_422」·「P3A1_15_동시에_A_를_B_아래로_B_를_A_아래로_보내면_하나만_204_이고_순환이_없다」, `TreeTest` 「자기_자신과_자손을_상위로_하면_CYCLE」·「뿌리부터_10단계는_null_이고_11단계는_DEPTH」·「높이_3_서브트리를_깊이_8_아래로_옮기면_DEPTH」·「DB_에_이미_있는_고리에서_멈추고_무관한_항목은_문제없다」, `MenusApiTest` 무수정 통과
 - **P3A1-16** (삭제) 하위가 있으면 409 이고 두 행이 그대로다. 잎은 204 다. 없는 id 는 404 다.
+  - 결과(3-A1): `CategoriesApiTest` 「P3A1_16_하위가_있으면_409_이고_두_행이_그대로_잎은_204_없는_id_는_404」(RESTRICT 위반 SQLState 실측 `23001`)
 - **P3A1-17** (목록) 한 번의 GET 이 질의 하나이고 행 수와 무관하다. 정렬은 `sort_order, created_at, id` 다.
+  - 결과(3-A1): `CategoriesApiTest` 「P3A1_17_목록은_질의_하나이고_sort_order_created_at_id_순이며_평면이다」
 
 **관리자 셸·묶음**
 
 - **P3A1-18** (컴포넌트) `product.manage` 를 가진 사용자의 메뉴를 본다.
   - `type: "cms"` 이면 「카테고리」 메뉴가 없고 `/admin/shop/categories` 가 「찾을 수 없습니다」다. `ShopScreen` 모듈을 import 하지 않는다(가짜 모듈로 호출 수 0).
   - `type: "shop"` 이면 메뉴가 있고 화면이 뜬다.
+  - 결과(3-A1): `AdminGate.test` 「P3A1_18_cms_면_카테고리_라우트가_없고_shop_모듈을_불러오지_않는다」·「P3A1_18_shop_이면_카테고리_화면이_뜬다」, `AdminLayout.test` 「shop_이고_product_manage_면_카테고리_메뉴가_테마_뒤에_있다」(cms 면 같은 권한에도 메뉴가 없음까지). cms 두 시험은 처음부터 Green 이라 라우트 거르기를 빼 Red 를 봤다
 - **P3A1-19** (빌드 출력 확인) `npm run build` 에 관리자 커머스 chunk 가 따로 있고 `AdminGate` chunk 에 `CategoriesPage` 표지 문자열이 없다. 묶음 크기 표(`index`·`AdminGate`·새 chunk)를 결과에 적는다.
+  - 결과(3-A1): `npm run build` — 커머스 표지(`api/admin/shop/categories`·「카테고리 목록」·「카테고리를 지울까요」)는 `shop-*.js`(5.55 kB, gzip 2.46 kB) 하나에만 있고 진입 `index-*.js`(317.93 kB)·`AdminGate-*.js`(97.00 kB)에는 없다(grep 0). 「larger than 500 kB」 0줄. `index` 가 2-G 보다 작은 것은 `useSave` 가 새 공용 chunk(2.85 kB)로 떨어졌기 때문이다 — 공개 첫 적재는 +1.08 kB(결정 문서 「Phase 3-A1 구현 결과」 묶음 크기 표)
 - **P3A1-20** (E2E 하나, `e2e/shop-gating.spec.ts`) 다음 흐름을 실제 jar 로 돈다. 320px 에서 가로 스크롤이 없다.
   1. 설치한 cms 사이트에서 관리자가 A-201 에 상호를 넣으면 공개 바닥글에 보인다.
   2. 유형을 쇼핑몰로 바꾼다(재인증 비밀번호 → 대기 → 새로 읽음).
   3. 「카테고리」 메뉴가 생긴다. 부모·자식 카테고리를 만든다. 사업자 경고가 보인다.
   4. 다시 일반으로 바꾸면 메뉴가 사라진다.
+  - 결과(3-A1): `e2e/shop-gating.spec.ts` 「cms 사이트에는 카테고리 메뉴가 없고, 상호를 넣으면 바닥글에 보이며, 쇼핑몰로 바꾸면 카테고리를 만들 수 있고, 다시 일반으로 바꾸면 메뉴가 사라지며, 320px 에서 가로 스크롤이 없다」. 2 의 「재인증 비밀번호」는 계획 해석 14 로 읽었다 — 로그인이 재인증 시각을 찍어(`LoginController` 의 `reauth.stamp`, 확인) 전환이 비밀번호를 묻지 않는다. 재인증 대화 흐름은 `SettingsPage.test` 「재인증_403_이면_비밀번호를_묻고_다시_보낸다」가 본다. 대기 뒤 새로 읽음은 앞 문서의 `window` 값이 사라진 것으로 본다. 메뉴 거르기 `(!s.shop || shop)` 를 빼면(`|| true`) 첫 단언(메뉴에 「카테고리」 0개)이 Red
 
 ### 8.2 변이 시험 — 보안 논리만
 
@@ -450,10 +471,14 @@ PR 하나(`feat/phase3a1-shop-gating`, V20)다. 묶음마다 TDD 로 돌고, 묶
 ## 13. 확인 못 한 것·구현 때 확인
 
 - **Spring 동작(추정 — 시험이 증명한다)**: ① `@ComponentScan` 의 제외 필터는 `SpringApplicationBuilder` 에 소스로 넘긴 클래스에 걸리지 않는다. ② 그 클래스의 `@ComponentScan("dev.ondolithj.commerce")` 는 바깥 스캔의 필터와 무관하게 돈다. P3A1-1 이 두 모드에서 이것을 단언한다. 판·API 는 구현 때 context7 로 확인한다(CLAUDE.md).
+  - 결과(3-A1): ①② 모두 사실이다 — cms 컨텍스트의 커머스 처리기·빈 0·0, shop 컨텍스트에 `CommerceModule` 빈(Task 1), shop 의 커머스 처리기 ≥ 4(Task 2). `GatingTest` 「P3A1_1_…」
 - **graceful 종료가 진행 중 요청과 둘째 전환의 커밋을 기다리는지**: 기본값(`graceful`·30초)은 jar 메타데이터로 확인했다. 실제 순서는 P3A1-6 이 보지만, 두 전환이 겹치는 경우의 시험은 결정적으로 만들기 어렵다. P3A1-8(한 번만)과 「새 컨텍스트가 DB 를 다시 읽는다」로 나눠 본다.
 - **RESTRICT 위반의 SQLState**: PostgreSQL 18 이 `ON DELETE RESTRICT` 위반에 `23503`·`23001` 가운데 무엇을 내는지 미확인이다. 둘 다 409 로 받고, P3A1-16 이 실제 값을 드러낸다.
+  - 결과(3-A1): `23001`(restrict_violation)이다. `CategoriesApiTest` 가 원시 DELETE 의 SQLState 를 `23001` 로 고정한다. 코드는 둘 다 409 그대로다
 - **404 몸 비교**: Boot 의 없는 경로 Problem Details 가 `detail` 에 경로를 싣는지, 싣는다면 앞 `/` 가 있는지는 미확인이다(`instance` 는 경로를 싣는다고 추정). 두 꼴을 모두 덮도록 경로 꼬리를 치환한 뒤 견준다(2.2). 치환 뒤에도 다르면 단언을 줄이지 않고 보고한다(P3A1-2).
+  - 결과(3-A1): `detail` 은 「No static resource api/admin/shop/categories.」(앞 `/` 없음), `instance` 는 「/api/admin/shop/categories」다. 경로 꼬리를 치환하면 지어낸 경로의 몸과 같은 바이트다(POST 도 404)
 - **프런트**: `useSave` 는 `response.ok` 로 성공을 가른다(`useSave.tsx:90`, 확인). 그래서 202 도 성공 갈래다. 본문 없는 202 를 `data` 로 읽을 때의 동작은 미확인이다. 「사이트 유형」 카드는 성공 뒤 `response.status` 로 202·204 를 가른다. E2E 하네스가 고정 포트 8080 에서 같은 jar 의 재기동을 견디는지도 미확인이다(설치 전환 E2E `install.spec.ts` 가 같은 길을 이미 지난다고 추정).
+  - 결과(3-A1): openapi-fetch 0.17.0 은 204 이거나 `Content-Length: 0`(서버가 202 에 둔다)이면 `{ data: undefined, response }` 를 돌려주고, 길이 헤더가 없어도 빈 `text()` 라 `undefined` 다(`dist/index.mjs:179-190`, 확인). 어느 쪽이든 `useSave` 의 `response.ok` 갈래다. 고정 포트 8080 의 재기동은 `e2e/shop-gating.spec.ts` 가 두 번(cms → shop → cms) 지나며 통과했다 — 재기동 동안 미리보기 프록시의 연결 거부는 대기 화면이 「아직」으로 받는다
 - **재기동 시간·옛 컨텍스트 메모리 회수**: 재지 않았다. Phase 3 끝 측정 후보(개요 6절)다.
 - 원문 86 에 FR-710 행이 없다는 것은 이 작업에서 낱말 검색으로만 확인했다(`FR-710`·`사이트 유형`·`게이팅` 0건).
 
