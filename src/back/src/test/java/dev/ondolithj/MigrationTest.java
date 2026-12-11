@@ -74,7 +74,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22");
 	}
 
 	@Test
@@ -271,7 +271,7 @@ class MigrationTest {
 		exec("INSERT INTO themes (key, definition) VALUES ('dark', '{}'::jsonb)");
 		flyway("classpath:db/migration").migrate();
 		assertThat(rows("SELECT key FROM themes")).containsExactly("dark");
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("21");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("22");
 		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('default', '{}'::jsonb)"))
 			.isInstanceOf(SQLException.class);
 	}
@@ -776,5 +776,54 @@ class MigrationTest {
 		assertThat(rows("SELECT (SELECT count(*) FROM product_options) + (SELECT count(*) FROM product_variants) "
 				+ "+ (SELECT count(*) FROM product_categories) + (SELECT count(*) FROM product_images)")).containsExactly("0");
 		assertThat(rows("SELECT count(*) FROM categories")).containsExactly("1");
+	}
+
+	/** 3-B 스펙 4절(V22), P3B-1: 주인은 정확히 하나, 보통 UNIQUE 둘, 키 16~128자, 같은 조합 한 행, 수량 1~999, CASCADE 셋, 가격 칼럼 없음. */
+	@Test
+	void V22_가_장바구니_표의_제약을_건다() throws SQLException {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		assertThat(rows("SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = 'public' "
+				+ "AND table_name IN ('carts', 'cart_items')")).containsExactlyInAnyOrder("carts.id", "carts.user_id",
+						"carts.guest_key", "carts.created_at", "carts.updated_at", "cart_items.id", "cart_items.cart_id",
+						"cart_items.variant_id", "cart_items.quantity", "cart_items.created_at", "cart_items.updated_at");
+
+		UUID user = UUID.fromString(rows("INSERT INTO users (email, password_hash) VALUES ('cart@ondolith.test', 'x') RETURNING id").get(0));
+		String cart = "INSERT INTO carts (user_id, guest_key) VALUES (?, ?)";
+		violates("23514", "carts_owner_check", cart, null, null);
+		violates("23514", "carts_owner_check", cart, user, "k".repeat(43));
+		violates("23514", null, cart, null, "k".repeat(15));
+		violates("23514", null, cart, null, "k".repeat(129));
+		exec(cart, user, null);
+		violates("23505", "carts_user_id_key", cart, user, null);
+		exec(cart, null, "g".repeat(16));
+		exec(cart, null, "h".repeat(128));
+		violates("23505", "carts_guest_key_key", cart, null, "g".repeat(16));
+		UUID member = UUID.fromString(rows("SELECT id FROM carts WHERE user_id = '" + user + "'").get(0));
+		UUID guest = UUID.fromString(rows("SELECT id FROM carts WHERE guest_key = '" + "g".repeat(16) + "'").get(0));
+
+		UUID p = UUID.fromString(rows("INSERT INTO products (slug, name, base_price) VALUES ('mig-cart', '시험', 0) RETURNING id").get(0));
+		String variant = "INSERT INTO product_variants (product_id, option_values) VALUES ('" + p + "', ?::jsonb) RETURNING id";
+		UUID v1 = UUID.fromString(rows(variant.replace("?", "'{\"k\": \"1\"}'")).get(0));
+		UUID v2 = UUID.fromString(rows(variant.replace("?", "'{\"k\": \"2\"}'")).get(0));
+		String item = "INSERT INTO cart_items (cart_id, variant_id, quantity) VALUES (?, ?, ?)";
+		violates("23514", "cart_items_quantity_check", item, member, v1, 0);
+		violates("23514", "cart_items_quantity_check", item, member, v1, 1000);
+		violates("23503", "cart_items_variant_fkey", item, member, UUID.randomUUID(), 1);
+		exec(item, member, v1, 999);
+		violates("23505", "cart_items_variant_key", item, member, v1, 1);
+		exec(item, member, v2, 1);
+		exec(item, guest, v1, 1);
+
+		// 조합을 지우면 그 줄이, 장바구니를 지우면 그 줄이, 사용자를 지우면 장바구니와 줄이 간다
+		exec("DELETE FROM product_variants WHERE id = ?", v2);
+		assertThat(rows("SELECT count(*) FROM cart_items")).containsExactly("2");
+		exec("DELETE FROM carts WHERE id = ?", guest);
+		assertThat(rows("SELECT count(*) FROM cart_items")).containsExactly("1");
+		exec("DELETE FROM users WHERE id = ?", user);
+		assertThat(rows("SELECT count(*) FROM carts WHERE user_id IS NOT NULL")).containsExactly("0");
+		assertThat(rows("SELECT count(*) FROM cart_items")).containsExactly("0");
+		assertThat(rows("SELECT count(*) FROM carts")).containsExactly("1");
 	}
 }

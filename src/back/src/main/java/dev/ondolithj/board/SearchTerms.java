@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
  * <p>
  * ponytail: 검색어만 NFC 로 모은다 — 저장된 글은 정규화하지 않으므로 분해형으로 저장된 글은 조합형 검색어로 찾히지 않는다. 잦으면 저장 때 정규화한다.
  */
-final class SearchTerms {
+public final class SearchTerms {
 
 	/** 건수 상한(스펙 7.3): 맞는 글이 이보다 많으면 total 은 이 값이고 capped 가 참이다. */
 	static final int CAP = 10_000;
@@ -37,7 +37,7 @@ final class SearchTerms {
 	}
 
 	/** 낱말이 없으면(null·빈 값·공백·연산자만) 비어 있다. */
-	static Optional<String> tsquery(String raw) {
+	public static Optional<String> tsquery(String raw) {
 		if (raw == null) {
 			return Optional.empty();
 		}

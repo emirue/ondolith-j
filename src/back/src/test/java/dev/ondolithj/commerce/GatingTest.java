@@ -141,6 +141,34 @@ class GatingTest {
 		assertThat(gone.body()).contains("\"detail\":\"사진을 찾을 수 없습니다\"");
 	}
 
+	/** 3-B P3B-18: 공개 쇼핑몰 경로 여덟 가운데 표본 다섯(GET 셋·CSRF 를 실은 POST 둘). cms 에는 처리기가 없어 처음부터 Green — 회귀 방지. */
+	@Test
+	void P3B_18_cms_에서_공개_쇼핑몰_경로_다섯은_404_이고_몸은_경로_치환_뒤_지어낸_경로와_같다() throws Exception {
+		TestHttp anon = cms.http();
+		for (String path : List.of("/api/shop/products", "/api/shop/products/x", "/api/shop/cart")) {
+			HttpResponse<String> real = anon.get(path);
+			HttpResponse<String> made = anon.get("/api/shop/nope-3b");
+			assertThat(real.statusCode()).as(path).isEqualTo(404);
+			assertThat(made.statusCode()).isEqualTo(404);
+			assertThat(real.body().replace(path.substring(5), "{p}")).as(path)
+				.isEqualTo(made.body().replace("shop/nope-3b", "{p}"));
+		}
+		for (String path : List.of("/api/shop/cart/items", "/api/shop/cart/clear")) {
+			HttpResponse<String> real = anon.post(path, "{}");
+			HttpResponse<String> made = anon.post("/api/shop/nope-3b", "{}");
+			assertThat(real.statusCode()).as(path).isEqualTo(404);
+			assertThat(made.statusCode()).isEqualTo(404);
+			assertThat(real.body().replace(path.substring(5), "{p}")).as(path)
+				.isEqualTo(made.body().replace("shop/nope-3b", "{p}"));
+		}
+	}
+
+	@Test
+	void P3B_18_shop_에서는_공개_목록이_200() throws Exception {
+		HttpResponse<String> r = shop.http().get("/api/shop/products");
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+	}
+
 	@Test
 	void P3A1_3_commerce_소스에는_유형_검사가_없다() throws IOException {
 		List<String> hits = javaFiles(Path.of("src/main/java/dev/ondolithj/commerce")).stream()
