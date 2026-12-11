@@ -361,7 +361,7 @@ class GuardCheckTest {
 	void checkCommerce_는_패키지_밖의_커머스_경로를_문제로_낸다() throws Exception {
 		HandlerMethod h = new HandlerMethod(new ClassLevel(), ClassLevel.class.getMethod("m"));
 		for (String p : List.of("/api/shop", "/api/shop/x", "/api/admin/shop/x")) {
-			assertThat(GuardCheck.checkCommerce(Map.of(RequestMappingInfo.paths(p).build(), h))).as(p).singleElement()
+			assertThat(GuardCheck.checkCommerce(Map.of(RequestMappingInfo.paths(p).build(), h), false)).as(p).singleElement()
 				.asString().contains("커머스 경로는 dev.ondolithj.commerce 안에만 둔다");
 		}
 	}
@@ -370,11 +370,11 @@ class GuardCheckTest {
 	void checkCommerce_는_패키지_안의_비커머스_경로를_문제로_낸다() throws Exception {
 		HandlerMethod h = new HandlerMethod(new PlainProbe(), PlainProbe.class.getMethod("m"));
 		for (String p : List.of("/api/x", "/api/shopping")) {
-			assertThat(GuardCheck.checkCommerce(Map.of(RequestMappingInfo.paths(p).build(), h))).as(p).singleElement()
+			assertThat(GuardCheck.checkCommerce(Map.of(RequestMappingInfo.paths(p).build(), h), false)).as(p).singleElement()
 				.asString().contains("commerce 패키지의 처리기는 /api/shop·/api/admin/shop 아래에만 둔다");
 		}
 		for (String p : List.of("/api/shop/x", "/api/admin/shop/y")) {
-			assertThat(GuardCheck.checkCommerce(Map.of(RequestMappingInfo.paths(p).build(), h))).as(p).isEmpty();
+			assertThat(GuardCheck.checkCommerce(Map.of(RequestMappingInfo.paths(p).build(), h), false)).as(p).isEmpty();
 		}
 	}
 
@@ -382,7 +382,7 @@ class GuardCheckTest {
 	void checkCommerce_는_접두만_닮은_경로를_문제로_보지_않는다() throws Exception {
 		HandlerMethod h = new HandlerMethod(new ClassLevel(), ClassLevel.class.getMethod("m"));
 		for (String p : List.of("/api/shopping", "/api/admin/shopping")) {
-			assertThat(GuardCheck.checkCommerce(Map.of(RequestMappingInfo.paths(p).build(), h))).as(p).isEmpty();
+			assertThat(GuardCheck.checkCommerce(Map.of(RequestMappingInfo.paths(p).build(), h), false)).as(p).isEmpty();
 		}
 	}
 
@@ -393,6 +393,20 @@ class GuardCheckTest {
 			assertThatThrownBy(() -> other.start(false, "--spring.main.sources=fixture.guard.ShopOutsideConfig"))
 				.hasStackTraceContaining("커머스 경로는 dev.ondolithj.commerce 안에만 둔다")
 				.hasStackTraceContaining("ShopOutside#probe");
+		}
+		finally {
+			other.close();
+		}
+	}
+
+	@Test
+	void cms_에_CommerceModule_을_소스로_더하면_운영_기동이_멈춘다() {
+		// site.type 행이 없는 새 DB 라 cms 다. Launcher 밖의 길로 커머스 패키지가 들어와도 열리지 않는다(FR-710)
+		AuthFixture other = new AuthFixture();
+		try {
+			assertThatThrownBy(() -> other.start(false, "--spring.main.sources=dev.ondolithj.commerce.CommerceModule"))
+				.hasStackTraceContaining("cms 사이트에는 commerce 처리기를 두지 않는다")
+				.hasStackTraceContaining("CategoriesController#");
 		}
 		finally {
 			other.close();

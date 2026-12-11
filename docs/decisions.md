@@ -5469,3 +5469,26 @@ P3A1-19(확인): 커머스 표지 셋(`api/admin/shop/categories`·「카테고�
 | 7.1 요청당 고정 질의 | ✓ `/api/site` 질의 수 단언(`SiteThemeApiTest` — 내장 1·사용자 정의 2) 무수정 통과 |
 | 7.3 목록 N+1 없음 | ✓ P3A1_17(질의 하나) |
 | **새 행 FR-710 — 커머스 경로는 cms 에 없다** | ✓ 패키지째 등록(P3A1-1, V1·V2 Red), HTTP 404 몸 비교(P3A1-2), 누설 점검 두 방향과 소스 검사 둘(P3A1-3) |
+
+### Phase 3-A1 독립 최종 검토 (2026-12-11)
+
+Important 둘과 FR-710 보강 하나를 커밋 하나(「3-A1 독립 최종 검토 수정 — …」)로 고쳤다. Minor 는 기록만 한다(검토 원문 요약).
+
+- **I-1 (고침)** 전환 응답을 보내다 실패하면 재기동을 요청하지 않았다(`admin/SiteTypeController.java`). DB 쓰기·작업 로그 뒤 202 를 보내는 `flushBuffer()` 가 `IOException` 을 던지면(상대가 먼저 끊음) `restart.request()` 에 닿지 않는다. 그러면 DB 는 shop, 뜬 모드는 cms 로 어긋난 채 다음 재시작까지 간다.
+  - 수정: flush 를 try/finally 로 감싸 재기동 요청이 늘 불린다. 예외는 그대로 위로 간다.
+  - 시험: `SiteTypeApiTest` 「P3A1_6_응답을_보내다_연결이_끊겨도_재기동을_요청한다」. 같은 패키지에서 컨트롤러를 직접 만든다(fixture 의 `JdbcClient`·`OperationLog`·`Reauth`, 래치를 내리는 가짜 `Restart` — `RestartTest` 꼴). `flushBuffer` 가 `IOException` 을 던지는 응답 래퍼를 넘긴다. Red(DB 는 shop 인데 5초 안에 재기동 요청 없음) → Green. HTTP 로 실제로 끊는 방식은 타이밍이 결정적이지 않아 쓰지 않았다.
+- **I-2 (고침)** 전환 API 의 거절 갈래 시험이 모자랐다. `SiteTypeApiTest` 에 셋을 더했다.
+  - 익명 401. DB·컨텍스트 그대로.
+  - `settings.update` 없는 editor 403. 문구가 「권한이 없습니다」(메서드 보안 — 본문의 최고 관리자 판정 전)이고, 작업 로그 0, DB 그대로, 1초 뒤 컨텍스트 그대로(재기동 0).
+  - CSRF 토큰 없는 관리자 403. 같은 유형 `cms` 를 보낸다 — CSRF 를 빼는 변이에서 실제 재기동이 걸리면 실패한 재기동의 종료 1 이 fork 를 끝낼 수 있다.
+  - 셋 다 처음부터 Green 이다(기존 동작의 시험). Red 는 변이로 봤다. `@AdminPermission(SETTINGS_UPDATE)` 를 글자 그대로 지우면 기동 점검(「권한 표시가 없다」)이 `@BeforeAll` 기동을 멈춰 클래스 전체가 오류다. 기동이 지나는 가장 약한 표시 `@AdminPermission(ADMIN_ACCESS)` 로 바꾸면 editor 시험이 Red(「권한이 없습니다」 자리에 최고 관리자 문구) — 본문의 최고 관리자 판정이 403 을 받아 주므로 상태 코드만으로는 못 잡는다. CSRF 에서 이 경로를 빼면(`ignoringRequestMatchers`) CSRF 시험이 Red(403 자리 204). 원복은 편집으로 하고 `git diff` 로 확인했다.
+- **I-3 (고침, FR-710 보강)** cms 로 뜬 컨텍스트에 commerce 처리기가 있어도 기동 점검이 멈추지 않았다. 패키지째 등록(A1-1)은 `Launcher` 의 소스 선택만 지킨다. `--spring.main.sources` 나 스캔으로 `CommerceModule` 을 더하면 cms 에 커머스 API 가 열린다.
+  - 수정: `GuardCheck.checkCommerce(mappings, cms)` 에 「cms 인데 commerce 처리기」 한 줄. `cms` 는 `siteMode` 빈이 CMS 일 때만 참이다(설치 컨텍스트는 빈이 없어 거짓). 기존 static 시험 셋은 인자 `false` 만 더했다(단언 그대로).
+  - 시험: `GuardCheckTest` 「cms_에_CommerceModule_을_소스로_더하면_운영_기동이_멈춘다」 Red(예외 없이 뜸) → Green. 변이(새 줄 빼기) Red.
+- M-3 재기동 직후 연속으로 전환하면 닫히는 컨텍스트에서 예외가 날 수 있다. 검토의 추정이며 재현하지 않았다. 고치지 않고 한계로 둔다(ponytail).
+- M-4 재인증 검사가 최고 관리자 판정보다 앞이다. R-4·R-16 의 의도대로라 그대로 둔다.
+- M-6 `useMe` 가 창 초점에서 다시 읽으므로, 재기동을 기다리는 동안 대기 카드에 잠시 오류가 보일 수 있다.
+- M-7 전환 성공 처리(`onSuccess`)가 응답이 아니라 고른 값 `choice` 를 쓴다.
+- M-8 사업자 칸 하나만 고쳐도 열 칸을 모두 보낸다. 두 관리자가 동시에 고치면 나중 저장이 덮는다(위 Ruling 후보 6).
+- M-9 카테고리 슬러그 검사(`Slug.error`)가 페이지 예약어를 그대로 적용한다.
+- 시험 숫자(실행 직후 출력): `SiteTypeApiTest` 9/9·`GuardCheckTest` 23/23(변이 원복 뒤 다시 돌림), 백엔드 전체 1194/1194(89 클래스, 실패·오류·건너뜀 0).

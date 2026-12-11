@@ -92,8 +92,13 @@ class SiteTypeController {
 		response.setStatus(HttpStatus.ACCEPTED.value());
 		response.setContentLength(0);
 		response.setHeader(HttpHeaders.CONNECTION, "close");
-		response.flushBuffer();
-		restart.request();
+		// 상대가 먼저 끊어 flush 가 던져도 재기동한다 — DB 는 이미 바뀌었다(뜬 모드와 어긋나지 않게)
+		try {
+			response.flushBuffer();
+		}
+		finally {
+			restart.request();
+		}
 		return null;
 	}
 }

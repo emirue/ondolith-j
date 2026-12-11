@@ -75,7 +75,7 @@ public class GuardCheck implements SmartInitializingSingleton {
 		List<String> problems = new ArrayList<>(check(handlers, prefixes));
 		problems.addAll(checkAdminPaths(mappings));
 		problems.addAll(checkApiRoot(mappings));
-		problems.addAll(checkCommerce(mappings));
+		problems.addAll(checkCommerce(mappings, siteMode.getIfAvailable() == SiteMode.CMS));
 		Set<Permission> used = used(handlers);
 		DataSource ds = dataSource.getIfAvailable();
 		if (ds != null) {
@@ -188,8 +188,9 @@ public class GuardCheck implements SmartInitializingSingleton {
 	/**
 	 * 커머스 경로 ⇔ commerce 패키지(3-A1 스펙 A1-3). commerce 패키지는 shop 일 때만 뜬다(A1-1). 커머스 경로의 처리기가 패키지 밖에 있으면
 	 * cms 에도 열리고, 패키지 안의 비커머스 경로는 cms 에서 사라질 코어 API 다. 첫 마디 변수 금지(checkApiRoot)로 /api/{x}/… 도 비켜 갈 수 없다.
+	 * cms 로 떴는데 commerce 처리기가 있으면(누가 소스·스캔으로 모듈을 더함) 그것도 문제다(FR-710). 설치 컨텍스트는 모드가 없어 cms 가 거짓이다.
 	 */
-	static List<String> checkCommerce(Map<RequestMappingInfo, HandlerMethod> mappings) {
+	static List<String> checkCommerce(Map<RequestMappingInfo, HandlerMethod> mappings, boolean cms) {
 		List<String> problems = new ArrayList<>();
 		mappings.forEach((info, h) -> {
 			String pkg = h.getBeanType().getPackageName();
@@ -200,6 +201,9 @@ public class GuardCheck implements SmartInitializingSingleton {
 			}
 			if (inCommerce && !info.getPatternValues().stream().allMatch(GuardCheck::commercePath)) {
 				problems.add(name + ": commerce 패키지의 처리기는 /api/shop·/api/admin/shop 아래에만 둔다");
+			}
+			if (cms && inCommerce) {
+				problems.add(name + ": cms 사이트에는 commerce 처리기를 두지 않는다(CommerceModule 은 shop 일 때만 더한다)");
 			}
 		});
 		return problems;

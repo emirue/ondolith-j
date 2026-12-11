@@ -1,22 +1,37 @@
 package dev.ondolithj.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.ondolithj.Launcher;
 import dev.ondolithj.TestHttp;
+import dev.ondolithj.auth.Actor;
 import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.auth.Reauth;
+import dev.ondolithj.shared.OperationLog;
+import dev.ondolithj.shared.Restart;
+import dev.ondolithj.shared.SiteMode;
+import jakarta.servlet.http.HttpServletResponseWrapper;
+import java.io.IOException;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -107,6 +122,65 @@ class SiteTypeApiTest {
 		assertThat(siteType()).isEqualTo("cms");
 		Thread.sleep(1000);
 		stillRunning();
+	}
+
+	@Test
+	void P3A1_6_익명은_401_이고_DB_와_컨텍스트가_그대로다() throws Exception {
+		HttpResponse<String> r = change(f.http(), "{\"type\":\"shop\"}");
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(401);
+		assertThat(siteType()).isEqualTo("cms");
+		stillRunning();
+	}
+
+	@Test
+	void P3A1_6_settings_update_없는_editor_는_본문_전에_403_이고_DB_와_컨텍스트가_그대로다() throws Exception {
+		Login ed = login("editor");
+		HttpResponse<String> r = change(ed.http(), "{\"type\":\"shop\"}");
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(403);
+		// 메서드 보안의 거부다 — 본문의 최고 관리자 판정(SUPERUSER_ONLY·settings.denied)까지 가지 않는다
+		assertThat(json.readTree(r.body()).get("detail").asString()).isEqualTo("권한이 없습니다");
+		assertThat(logs(ed.id())).isEmpty();
+		assertThat(siteType()).isEqualTo("cms");
+		Thread.sleep(1000);
+		stillRunning();
+	}
+
+	@Test
+	void P3A1_6_CSRF_토큰이_없으면_관리자도_403() throws Exception {
+		Login admin = login("admin");
+		// 같은 유형을 보낸다 — CSRF 를 빼는 변이에서도 실제 재기동이 걸리지 않고 204 로 Red 가 된다
+		HttpResponse<String> r = admin.http().postRaw("/api/admin/site-type", "{\"type\":\"cms\"}");
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(403);
+		assertThat(logs(admin.id())).isEmpty();
+		stillRunning();
+	}
+
+	/** 202 를 다 보내기 전에 상대가 끊으면 Tomcat 의 flushBuffer 가 IOException 을 던진다. DB 는 이미 바뀌었으니 재기동은 늘 요청한다. */
+	@Test
+	void P3A1_6_응답을_보내다_연결이_끊겨도_재기동을_요청한다() throws Exception {
+		String email = "sitetype" + SEQ.incrementAndGet() + "@ondolith.test";
+		UUID id = f.user(email, "admin");
+		Actor actor = new Actor(id, email, "관리자", Instant.now(), true, Set.of(), Set.of());
+		CountDownLatch restarted = new CountDownLatch(1);
+		SiteTypeController c = new SiteTypeController(f.ctx.getBean(JdbcClient.class), f.ctx.getBean(OperationLog.class),
+				f.ctx.getBean(Reauth.class), SiteMode.CMS, new Restart(restarted::countDown));
+		MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/admin/site-type");
+		req.getSession(true).setAttribute(Reauth.AT, Instant.now());
+		HttpServletResponseWrapper res = new HttpServletResponseWrapper(new MockHttpServletResponse()) {
+			@Override
+			public void flushBuffer() throws IOException {
+				throw new IOException("상대가 연결을 끊었다");
+			}
+		};
+		try {
+			assertThatThrownBy(() -> c.change(new SiteTypeController.SiteTypeInput("shop"), actor, req, res))
+				.isInstanceOf(IOException.class);
+			assertThat(siteType()).isEqualTo("shop");
+			assertThat(restarted.await(5, TimeUnit.SECONDS)).as("재기동 요청").isTrue();
+		}
+		finally {
+			f.sql("UPDATE settings SET value = 'cms' WHERE key = 'site.type'");
+		}
 	}
 
 	@Test
