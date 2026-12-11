@@ -676,6 +676,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/shop/products/{id}/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["options"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/shop/products/{id}/variants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["variants"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/site-type": {
         parameters: {
             query?: never;
@@ -1779,6 +1811,9 @@ export interface components {
             name?: string;
             values?: string[];
         };
+        OptionsInput: {
+            options?: components["schemas"]["OptionGroup"][];
+        };
         PageDetail: {
             body_html?: string;
             /** Format: date-time */
@@ -2222,6 +2257,17 @@ export interface components {
             /** Format: int32 */
             page_size?: number;
         };
+        VariantEdit: {
+            barcode?: string;
+            hidden?: boolean;
+            /** Format: uuid */
+            id?: string;
+            /** Format: int32 */
+            price_delta?: number;
+            sku?: string;
+            /** Format: int32 */
+            stock_delta?: number;
+        };
         VariantItem: {
             barcode?: string;
             /** Format: uuid */
@@ -2236,6 +2282,9 @@ export interface components {
             sku?: string;
             /** Format: int32 */
             stock?: number;
+        };
+        VariantsInput: {
+            variants?: components["schemas"]["VariantEdit"][];
         };
         VerifyInput: {
             password?: string;
@@ -5694,6 +5743,171 @@ export interface operations {
             };
             /** @description 없는 상품·UUID 가 아닌 경로 */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    options: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OptionsInput"];
+            };
+        };
+        responses: {
+            /** @description 저장(그룹 목록 통째 교체). 곱에 새로 든 조합은 재고 0·차액 0·판매 중으로 생기고, 곱에서 빠진 조합은 판매 중지된다(행·재고는 남고, 다시 들어와도 되살리지 않는다) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description product.manage 권한 없음·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 상품·UUID 가 아닌 경로 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.options(그룹 3개·값 1~50개·이름과 값 50자·중복·곱 500·그룹 있는 상품을 비움·상품당 조합 2,000) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    variants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VariantsInput"];
+            };
+        };
+        responses: {
+            /** @description 저장. 재고는 stock_delta 만큼 더한다(동시 증감은 모두 반영된다) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description product.manage 권한 없음·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 상품·이 상품의 조합이 아닌 id·UUID 가 아닌 경로 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 이미 쓰이는 SKU·바코드(한 요청 안의 맞바꾸기 포함). errors["variants.<id>.sku"]·["variants.<id>.barcode"] */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.variants(행 1~500개·같은 조합 두 번), errors["variants.<id>.<칸>"](price_delta 필수·정수·단가, stock_delta 정수·재고 부족·넘침, stock 이 실림, sku·barcode 64자·제어 문자, hidden 필수·옵션에서 빠진 조합의 판매 재개) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

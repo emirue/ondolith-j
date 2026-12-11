@@ -76,7 +76,15 @@ class ProductsApiTest {
 				return http.post(LIST + "/" + product(f, slug, 0, false), input(slug));
 			}),
 			new Route("지우기", false,
-					(f, http) -> http.post(LIST + "/" + product(f, "p3a2-r" + SEQ.incrementAndGet(), 0, false) + "/delete", "")));
+					(f, http) -> http.post(LIST + "/" + product(f, "p3a2-r" + SEQ.incrementAndGet(), 0, false) + "/delete", "")),
+			new Route("옵션", false, (f, http) -> http
+				.post(LIST + "/" + product(f, "p3a2-r" + SEQ.incrementAndGet(), 0, false) + "/options", "{\"options\":[]}")),
+			new Route("조합", false, (f, http) -> {
+				UUID p = product(f, "p3a2-r" + SEQ.incrementAndGet(), 0, false);
+				String v = one(f, "SELECT id FROM product_variants WHERE product_id = ?", p);
+				return http.post(LIST + "/" + p + "/variants",
+						"{\"variants\":[{\"id\":\"" + v + "\",\"price_delta\":0,\"hidden\":false}]}");
+			}));
 
 	/** 이름·값 짝. null 값은 JSON null 로 싣는다. */
 	static String body(Object... kv) {
@@ -133,6 +141,11 @@ class ProductsApiTest {
 	}
 
 	static String one(String sql, Object... params) throws SQLException {
+		return one(f, sql, params);
+	}
+
+	/** 그 fixture 의 DB 에서 첫 행 첫 칸. 같은 패키지의 다른 시험 클래스가 자기 fixture 로 도우미를 쓴다. */
+	static String one(AuthFixture f, String sql, Object... params) throws SQLException {
 		try (Connection c = f.db(); PreparedStatement s = c.prepareStatement(sql)) {
 			for (int i = 0; i < params.length; i++) {
 				s.setObject(i + 1, params[i]);
@@ -146,7 +159,7 @@ class ProductsApiTest {
 
 	/** SQL 로 상품과 {} 조합(재고 0·차액 0·판매 중)을 넣는다. created_at 은 넣는 순서대로 는다. */
 	static UUID product(AuthFixture f, String slug, int basePrice, boolean visible) throws SQLException {
-		UUID id = UUID.fromString(one("INSERT INTO products (slug, name, base_price, is_visible, created_at) "
+		UUID id = UUID.fromString(one(f, "INSERT INTO products (slug, name, base_price, is_visible, created_at) "
 				+ "VALUES (?, '시험 상품', ?, ?, clock_timestamp()) RETURNING id", slug, basePrice, visible));
 		f.sql("INSERT INTO product_variants (product_id, option_values, created_at) VALUES (?, '{}', clock_timestamp())", id);
 		return id;
@@ -154,7 +167,7 @@ class ProductsApiTest {
 
 	static UUID variant(AuthFixture f, UUID product, String optionValuesJson, int stock, int priceDelta, boolean visible)
 			throws SQLException {
-		return UUID.fromString(one("INSERT INTO product_variants (product_id, option_values, stock, price_delta, is_visible, "
+		return UUID.fromString(one(f, "INSERT INTO product_variants (product_id, option_values, stock, price_delta, is_visible, "
 				+ "created_at) VALUES (?, ?::jsonb, ?, ?, ?, clock_timestamp()) RETURNING id", product, optionValuesJson, stock,
 				priceDelta, visible));
 	}

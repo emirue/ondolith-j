@@ -1114,6 +1114,17 @@
         },
         "type" : "object"
       },
+      "OptionsInput" : {
+        "properties" : {
+          "options" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OptionGroup"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "PageDetail" : {
         "properties" : {
           "body_html" : {
@@ -2357,6 +2368,32 @@
         },
         "type" : "object"
       },
+      "VariantEdit" : {
+        "properties" : {
+          "barcode" : {
+            "type" : "string"
+          },
+          "hidden" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "price_delta" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "sku" : {
+            "type" : "string"
+          },
+          "stock_delta" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "VariantItem" : {
         "properties" : {
           "barcode" : {
@@ -2388,6 +2425,17 @@
           "stock" : {
             "format" : "int32",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "VariantsInput" : {
+        "properties" : {
+          "variants" : {
+            "items" : {
+              "$ref" : "#/components/schemas/VariantEdit"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -6293,6 +6341,196 @@
           }
         },
         "tags" : [ "products-controller" ]
+      }
+    },
+    "/api/admin/shop/products/{id}/options" : {
+      "post" : {
+        "operationId" : "options",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OptionsInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "저장(그룹 목록 통째 교체). 곱에 새로 든 조합은 재고 0·차액 0·판매 중으로 생기고, 곱에서 빠진 조합은 판매 중지된다(행·재고는 남고, 다시 들어와도 되살리지 않는다)"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "product.manage 권한 없음·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 상품·UUID 가 아닌 경로"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.options(그룹 3개·값 1~50개·이름과 값 50자·중복·곱 500·그룹 있는 상품을 비움·상품당 조합 2,000)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "variants-controller" ]
+      }
+    },
+    "/api/admin/shop/products/{id}/variants" : {
+      "post" : {
+        "operationId" : "variants",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/VariantsInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "저장. 재고는 stock_delta 만큼 더한다(동시 증감은 모두 반영된다)"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "product.manage 권한 없음·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 상품·이 상품의 조합이 아닌 id·UUID 가 아닌 경로"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "이미 쓰이는 SKU·바코드(한 요청 안의 맞바꾸기 포함). errors[\"variants.<id>.sku\"]·[\"variants.<id>.barcode\"]"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.variants(행 1~500개·같은 조합 두 번), errors[\"variants.<id>.<칸>\"](price_delta 필수·정수·단가, stock_delta 정수·재고 부족·넘침, stock 이 실림, sku·barcode 64자·제어 문자, hidden 필수·옵션에서 빠진 조합의 판매 재개)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "variants-controller" ]
       }
     },
     "/api/admin/site-type" : {

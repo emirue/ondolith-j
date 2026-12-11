@@ -57,7 +57,8 @@ class ReauthTargetsTest {
 			"POST /api/admin/comments/{id}", "POST /api/admin/attachments/{id}/delete", "POST /api/admin/posts/action",
 			"POST /api/admin/user-fields", "POST /api/admin/user-fields/{id}", "POST /api/admin/user-fields/{id}/delete",
 			"POST /api/admin/shop/categories", "POST /api/admin/shop/categories/{id}", "POST /api/admin/shop/categories/{id}/delete",
-			"POST /api/admin/shop/products", "POST /api/admin/shop/products/{id}", "POST /api/admin/shop/products/{id}/delete");
+			"POST /api/admin/shop/products", "POST /api/admin/shop/products/{id}", "POST /api/admin/shop/products/{id}/delete",
+			"POST /api/admin/shop/products/{id}/options", "POST /api/admin/shop/products/{id}/variants");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -67,11 +68,13 @@ class ReauthTargetsTest {
 	 * 삭제는 204 이고 deleteIfExists 라 WARN 도 없다). post 는 comment 의 글이다 — A-308 수정이 본문을 rt-c 그대로 다시 쓰고 A-308 삭제는
 	 * doomedComment 만 지우므로 어느 차례로 돌아도 그대로다. userField·doomedUserField 는 @BeforeAll 이 만든 회원
 	 * 항목(doomedUserField 는 삭제만 쓴다). category·doomedCategory 는 @BeforeAll 이 만든 카테고리(doomedCategory 는 삭제만 쓴다).
-	 * product·doomedProduct 는 @BeforeAll 이 만든 상품(product 는 조합 {} 하나, doomedProduct 는 삭제만 쓴다).
+	 * product·doomedProduct 는 @BeforeAll 이 만든 상품(product 는 조합 {} 하나, doomedProduct 는 삭제만 쓴다). productVariant 는 product 의
+	 * 조합 {} 이다.
 	 */
 	record Ids(UUID user, UUID role, UUID operator, UUID page, UUID doomed, UUID menu, UUID doomedMenu, UUID board,
 			UUID doomedBoard, UUID field, UUID doomedField, UUID comment, UUID doomedComment, UUID doomedAttachment, UUID post,
-			UUID userField, UUID doomedUserField, UUID category, UUID doomedCategory, UUID product, UUID doomedProduct) {
+			UUID userField, UUID doomedUserField, UUID category, UUID doomedCategory, UUID product, UUID doomedProduct,
+			UUID productVariant) {
 	}
 
 	record Call(String path, String body) {
@@ -236,6 +239,11 @@ class ReauthTargetsTest {
 					"{\"name\":\"시험\",\"slug\":\"rt-prod\",\"base_price\":0,\"is_visible\":false,\"category_ids\":[]}");
 			case "POST /api/admin/shop/products/{id}/delete" -> new Call(
 					"/api/admin/shop/products/" + ids.doomedProduct() + "/delete", "");
+			// 옵션은 그룹 없는 상품에 빈 목록(204), 조합은 {} 를 같은 값으로
+			case "POST /api/admin/shop/products/{id}/options" -> new Call("/api/admin/shop/products/" + ids.product() + "/options",
+					"{\"options\":[]}");
+			case "POST /api/admin/shop/products/{id}/variants" -> new Call("/api/admin/shop/products/" + ids.product() + "/variants",
+					"{\"variants\":[{\"id\":\"" + ids.productVariant() + "\",\"price_delta\":0,\"hidden\":false}]}");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
@@ -287,7 +295,8 @@ class ReauthTargetsTest {
 								+ "(SELECT post_id FROM comments WHERE body = 'rt-c'), "
 								+ "(SELECT id FROM user_fields WHERE key = 'rt_uf'), (SELECT id FROM user_fields WHERE key = 'rt_doomed_uf'), "
 								+ "(SELECT id FROM categories WHERE slug = 'rt-cat'), (SELECT id FROM categories WHERE slug = 'rt-doomed-cat'), "
-								+ "(SELECT id FROM products WHERE slug = 'rt-prod'), (SELECT id FROM products WHERE slug = 'rt-doomed-prod')");
+								+ "(SELECT id FROM products WHERE slug = 'rt-prod'), (SELECT id FROM products WHERE slug = 'rt-doomed-prod'), "
+								+ "(SELECT v.id FROM product_variants v JOIN products p ON p.id = v.product_id WHERE p.slug = 'rt-prod')");
 				ResultSet r = s.executeQuery()) {
 			r.next();
 			return new Ids(user, r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getObject(3, UUID.class),
@@ -295,7 +304,7 @@ class ReauthTargetsTest {
 					r.getObject(8, UUID.class), r.getObject(9, UUID.class), r.getObject(10, UUID.class), r.getObject(11, UUID.class),
 					r.getObject(12, UUID.class), r.getObject(13, UUID.class), r.getObject(14, UUID.class), r.getObject(15, UUID.class),
 					r.getObject(16, UUID.class), r.getObject(17, UUID.class), r.getObject(18, UUID.class), r.getObject(19, UUID.class),
-					r.getObject(20, UUID.class));
+					r.getObject(20, UUID.class), r.getObject(21, UUID.class));
 		}
 	}
 

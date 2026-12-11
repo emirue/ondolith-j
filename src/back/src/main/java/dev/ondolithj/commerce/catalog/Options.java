@@ -23,6 +23,10 @@ final class Options {
 
 	static final int MAX_COMBOS = 500;
 
+	// ponytail: 조합은 지우지 않아(판매 중지만) 이름 바꾸기마다 최대 500행이 쌓인다 — 2,000 에 닿은 상품은 새 조합을 만드는 옵션 저장을 못 한다.
+	// 3-C 가 주문이 가리키지 않는 판매 중지 조합의 지우기를 더할 때 올린다(R-21)
+	static final int MAX_ROWS = 2_000;
+
 	/** 그룹 이름과 값 하나의 글자 수 상한. */
 	private static final int MAX_TEXT = 50;
 

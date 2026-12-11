@@ -105,7 +105,7 @@ class ProductsController {
 
 	private static final String CATEGORY_IDS = "SELECT category_id FROM product_categories WHERE product_id = ? ORDER BY category_id";
 
-	private static final String OPTIONS = "SELECT name, values FROM product_options WHERE product_id = ? ORDER BY sort_order";
+	static final String OPTIONS = "SELECT name, values FROM product_options WHERE product_id = ? ORDER BY sort_order";
 
 	private static final String VARIANTS = "SELECT id, option_values, sku, barcode, price_delta, stock, is_visible "
 			+ "FROM product_variants WHERE product_id = ? ORDER BY created_at, id";
@@ -114,7 +114,7 @@ class ProductsController {
 
 	private static final String CATEGORIES = "SELECT id, name, slug, parent_id, sort_order FROM categories ORDER BY sort_order, created_at, id";
 
-	private static final TypeReference<Map<String, String>> OPTION_VALUES = new TypeReference<>() {
+	static final TypeReference<Map<String, String>> OPTION_VALUES = new TypeReference<>() {
 	};
 
 	private final JdbcClient jdbc;
@@ -188,7 +188,7 @@ class ProductsController {
 		return e;
 	}
 
-	private static boolean violates(DataIntegrityViolationException e, String state, String constraint) {
+	static boolean violates(DataIntegrityViolationException e, String state, String constraint) {
 		return e.getMostSpecificCause() instanceof PSQLException x && state.equals(x.getSQLState())
 				&& x.getServerErrorMessage() != null && constraint.equals(x.getServerErrorMessage().getConstraint());
 	}
