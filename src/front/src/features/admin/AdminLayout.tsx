@@ -33,9 +33,9 @@ const ShopScreen = lazy(() => import("./shop").catch(() => ({ default: () => <Lo
  * 관리자 쿼리 키는 모두 ["admin", …] 아래 — 로그인·로그아웃이 지운다(adminCache.test). shop 항목은 사이트 유형이 쇼핑몰일 때만 라우트·메뉴가 있다(3-A1 A1-14).
  */
 export const ADMIN_SCREENS: {
-  path: "settings" | "mail" | "oplog" | "system" | "users" | "user-fields" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "posts" | "comments" | "attachments" | "menus" | "themes" | "shop/categories";
+  path: "settings" | "mail" | "oplog" | "system" | "users" | "user-fields" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "posts" | "comments" | "attachments" | "menus" | "themes" | "shop/products" | "shop/categories" | "shop/products/new" | "shop/products/:id";
   name: string;
-  perm: "settings.update" | "log.view" | "settings.view" | "user.view" | "role.view" | "user.create" | "user.update" | "page.view" | "page.create" | "board.view" | "board.manage" | "comment.moderate" | "post.moderate" | "menu.manage" | "theme.view" | "product.manage";
+  perm: "settings.update" | "log.view" | "settings.view" | "user.view" | "role.view" | "user.create" | "user.update" | "page.view" | "page.create" | "board.view" | "board.manage" | "comment.moderate" | "post.moderate" | "menu.manage" | "theme.view" | "product.view" | "product.manage";
   menu: boolean;
   shop?: true;
   element: ReactElement;
@@ -54,6 +54,7 @@ export const ADMIN_SCREENS: {
   { path: "attachments", name: "첨부 관리", perm: "post.moderate", menu: true, element: <AttachmentsModPage /> },
   { path: "menus", name: "메뉴", perm: "menu.manage", menu: true, element: <MenusPage /> },
   { path: "themes", name: "테마", perm: "theme.view", menu: true, element: <ThemesPage /> },
+  { path: "shop/products", name: "상품", perm: "product.view", menu: true, shop: true, element: <ShopScreen screen="products" /> },
   { path: "shop/categories", name: "카테고리", perm: "product.manage", menu: true, shop: true, element: <ShopScreen screen="categories" /> },
   { path: "users/new", name: "새 사용자", perm: "user.create", menu: false, element: <UserNewPage /> },
   { path: "users/:id", name: "사용자 상세", perm: "user.update", menu: false, element: <UserDetailPage /> },
@@ -62,6 +63,8 @@ export const ADMIN_SCREENS: {
   { path: "boards/new", name: "새 게시판", perm: "board.manage", menu: false, element: <BoardEditPage /> },
   { path: "boards/:id", name: "게시판 편집", perm: "board.view", menu: false, element: <BoardEditPage /> },
   { path: "boards/:id/fields", name: "게시판 필드", perm: "board.manage", menu: false, element: <BoardFieldsPage /> },
+  { path: "shop/products/new", name: "새 상품", perm: "product.manage", menu: false, shop: true, element: <ShopScreen screen="productNew" /> },
+  { path: "shop/products/:id", name: "상품 편집", perm: "product.view", menu: false, shop: true, element: <ShopScreen screen="product" /> },
 ];
 
 /**

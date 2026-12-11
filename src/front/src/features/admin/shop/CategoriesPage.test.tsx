@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, mockApi, renderWithQuery } from "@/test-api";
-import { CategoriesPage } from "./CategoriesPage";
+import { CategoriesPage, VIEW_HINT } from "./CategoriesPage";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -45,7 +45,8 @@ function renderCategories({ items = [] as Item[], post = (_s: Sent): Response =>
   return { f, sent };
 }
 
-const gets = (f: ReturnType<typeof mockApi>) => f.mock.calls.filter(([r]) => r.method === "GET").length;
+// 목록 GET 만 센다 — 화면이 권한(/api/me)도 읽는다(3-A2 안내 한 줄)
+const gets = (f: ReturnType<typeof mockApi>) => f.mock.calls.filter(([r]) => r.method === "GET" && new URL(r.url).pathname === "/api/admin/shop/categories").length;
 const list = async () => within(await screen.findByRole("list", { name: "카테고리 목록" }));
 const namesOf = (l: ReturnType<typeof within>) => l.getAllByRole("listitem").map((li: HTMLElement) => li.querySelector(":scope > div > span")?.textContent);
 const rowOf = async (name: string) => within((await list()).getByText(name).closest("li")!);
@@ -133,6 +134,21 @@ describe("CategoriesPage", () => {
     expect(screen.getByLabelText("주소")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByRole("combobox", { name: "상위 카테고리" })).toHaveAccessibleDescription("없는 상위 카테고리입니다");
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("product_view_가_없으면_안내_한_줄", async () => {
+    const answer = (can: Record<string, boolean>) =>
+      mockApi((req) => (new URL(req.url).pathname === "/api/me" ? json(200, { can }) : json(200, { items: [CLOTHES] })));
+    answer({ "product.manage": true });
+    const { unmount } = renderWithQuery(<CategoriesPage />, "/admin/shop/categories", { notice: true });
+    await list();
+    expect(await screen.findByText(VIEW_HINT)).toBeInTheDocument();
+    expect(VIEW_HINT).toBe("상품 목록과 편집 화면을 열려면 「상품 보기」(product.view) 권한도 있어야 합니다");
+    unmount();
+    answer({ "product.manage": true, "product.view": true });
+    renderWithQuery(<CategoriesPage />, "/admin/shop/categories", { notice: true });
+    await list();
+    await waitFor(() => expect(screen.queryByText(VIEW_HINT)).toBeNull());
   });
 
   it("쿼리_키는_admin_shop_categories", async () => {

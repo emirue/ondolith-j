@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useForm, type FieldPath } from "react-hook-form";
 import { z } from "zod";
+import { useMe } from "@/features/auth/useMe";
 import { api } from "@/shared/api/client";
 import { LoadError, LoadFailure } from "@/shared/api/load";
 import type { components } from "@/shared/api/schema";
@@ -29,13 +30,16 @@ const categorySchema = z.object({
 });
 type CategoryValues = z.infer<typeof categorySchema>;
 
-type Node = { item: Category; depth: number; kids: Node[] };
+export type Node = { item: Category; depth: number; kids: Node[] };
+
+/** product.manage 만 있고 product.view 가 없는 역할의 안내(3-A2 스펙 5.3, R-11). 새 상품 화면도 같은 글자다 */
+export const VIEW_HINT = "상품 목록과 편집 화면을 열려면 「상품 보기」(product.view) 권한도 있어야 합니다";
 
 /**
  * 평면 응답(서버 정렬 순)을 뿌리부터 자식으로 편다. 방문 집합을 둬 DB 를 직접 고친 고리에서도 멈춘다 — 뿌리에서 닿지 않은 행은 끝에 뿌리로 붙인다.
  * flat 은 같은 차례에 깊이가 붙은 줄이다(상위 선택지).
  */
-function tree(items: Category[]) {
+export function tree(items: Category[]) {
   const kids = new Map<string | null, Category[]>();
   for (const i of items) kids.set(i.parent_id ?? null, [...(kids.get(i.parent_id ?? null) ?? []), i]);
   const seen = new Set<string | undefined>();
@@ -56,6 +60,7 @@ function tree(items: Category[]) {
 export function CategoriesPage() {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   const queries = useQueryClient();
+  const can = useMe().data?.can;
   const [editing, setEditing] = useState<Category | null>(null);
   // 폼은 key 로 새로 마운트한다 — 추가가 성공할 때마다 칸·오류가 비워진다
   const [fresh, setFresh] = useState(0);
@@ -92,6 +97,7 @@ export function CategoriesPage() {
   return (
     <>
       <h2 ref={heading} tabIndex={-1} className="mb-4 text-xl font-semibold outline-none">카테고리</h2>
+      {can?.["product.view"] !== true && <p className="mb-4 text-sm">{VIEW_HINT}</p>}
       {categories.isError && <LoadFailure error={categories.error} failed="카테고리를 불러오지 못했습니다" />}
       {items && (
         <>
