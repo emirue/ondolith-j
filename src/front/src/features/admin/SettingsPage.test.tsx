@@ -1,10 +1,10 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { REAUTH_TYPE } from "@/shared/api/useSave";
 import { json, mockApi, renderWithQuery } from "@/test-api";
-import { SettingsPage } from "./SettingsPage";
+import { SettingsPage, SiteTypeCard } from "./SettingsPage";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -239,6 +239,192 @@ describe("사이트 설정", () => {
       await userEvent.setup().click(await screen.findByRole("button", { name: "저장" }));
       expect(await screen.findByText("link 또는 password 여야 합니다")).toBeInTheDocument();
       expect(screen.queryByRole("alert")).toBeNull();
+    });
+  });
+
+  describe("3-A1 사업자 정보", () => {
+    const FULL = { name: "시험 상호", owner: "대표", reg_no: "123-45-67890", sales_no: "제2026-시험-0001호", address: "시험시 시험로 1", phone: "010-0000-0000", email: "biz@ondolith.test", privacy_on: "책임자", fax: "", hours: "" };
+    const WARNING = /사업자 정보가 비어 있습니다/;
+    const NO_CONTENT = () => new Response(null, { status: 204 });
+
+    it("P3A1_12_shop_이고_상호_대표자명이_비면_두_라벨이_든_경고", async () => {
+      renderSettings(NO_CONTENT, true, { name: "옛 이름", type: "shop", business: { ...FULL, name: "", owner: "" } });
+      expect(await screen.findByText(WARNING)).toHaveTextContent("사업자 정보가 비어 있습니다: 상호, 대표자명 — 전자상거래법 표시 의무 항목입니다");
+    });
+
+    it("P3A1_12_팩스_업무시간만_비면_경고가_없다", async () => {
+      renderSettings(NO_CONTENT, true, { name: "옛 이름", type: "shop", business: FULL });
+      expect(await screen.findByLabelText("상호")).toHaveValue("시험 상호");
+      expect(screen.queryByText(WARNING)).toBeNull();
+    });
+
+    it("P3A1_12_cms_면_경고가_없다", async () => {
+      renderSettings(NO_CONTENT, true, { name: "옛 이름", type: "cms", business: { ...FULL, name: "", owner: "" } });
+      await screen.findByLabelText("상호");
+      expect(screen.queryByText(WARNING)).toBeNull();
+    });
+
+    it("저장된_상호가_빈_문자열이면_경고에_상호가_있다", async () => {
+      // 경고는 저장된 값으로 계산한다 — 칸에 글자를 넣어도 저장 전에는 그대로다
+      renderSettings(NO_CONTENT, true, { name: "옛 이름", type: "shop", business: { ...FULL, name: "" } });
+      await userEvent.setup().type(await screen.findByLabelText("상호"), "새 상호");
+      expect(screen.getByText(WARNING)).toHaveTextContent("사업자 정보가 비어 있습니다: 상호 — 전자상거래법 표시 의무 항목입니다");
+    });
+
+    it("사업자_칸을_보내고_422_business_점_키는_그_칸_옆이다", async () => {
+      const f = renderSettings(() => json(422, { status: 422, detail: "입력이 올바르지 않습니다", errors: { "business.reg_no": "쓸 수 없는 문자가 있습니다" } }));
+      const u = userEvent.setup();
+      const reg = await screen.findByLabelText("사업자등록번호");
+      expect(screen.getByText("입력한 항목만 공개 화면 바닥글에 나옵니다")).toBeInTheDocument();
+      await u.type(reg, "123");
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(saves(f)).toHaveLength(1));
+      expect((await saves(f)[0]![0].json()).business).toEqual({ name: "", owner: "", reg_no: "123", sales_no: "", address: "", phone: "", email: "", privacy_on: "", fax: "", hours: "" });
+      expect(await screen.findByText("쓸 수 없는 문자가 있습니다")).toBeInTheDocument();
+      expect(reg).toHaveAttribute("aria-invalid", "true");
+      expect(reg).toHaveAccessibleDescription("쓸 수 없는 문자가 있습니다");
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+  });
+
+  describe("3-A1 사이트 유형 카드", () => {
+    const WAIT = "사이트를 다시 띄우고 있습니다";
+    const SLOW = "오래 걸립니다. 그사이 다른 관리자가 유형을 바꿨을 수 있으니 새로 고쳐 지금 유형을 확인하세요. 계속 응답이 없으면 서버 로그를 확인하세요";
+    const S1 = "사이트를 다시 띄웁니다. 몇 초 동안 사이트가 응답하지 않습니다.";
+    const S2 = "보내려고 넣어 둔 메일이 사라지고 로그인·가입 횟수 제한이 초기화됩니다.";
+    const S3 = "쇼핑몰 화면과 메뉴가 사라집니다. 카테고리 등 데이터는 지우지 않습니다.";
+    const ONLY = "사이트 유형은 「관리자」 역할만 바꿀 수 있습니다";
+    const problem = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/problem+json" } });
+    const typeSaves = (f: ReturnType<typeof mockApi>) => f.mock.calls.filter(([req]) => req.url.endsWith("/api/admin/site-type"));
+    const siteCalls = (f: ReturnType<typeof mockApi>) => f.mock.calls.filter(([req]) => req.url.endsWith("/api/site")).length;
+    const stubAssign = () => {
+      const assign = vi.fn();
+      // jsdom 의 location.assign 은 다시 정의할 수 없다 — location 을 통째로 바꾼다(afterEach 의 unstubAllGlobals 가 되돌린다)
+      vi.stubGlobal("location", { ...window.location, assign });
+      return assign;
+    };
+
+    /** /api/site 는 site() 가, 유형 전환 POST 는 post() 가 답한다 */
+    function renderType(site: () => Response | Promise<Response>, post: () => Response) {
+      const f = mockApi((req) => {
+        if (req.url.endsWith("/api/me")) return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can: { "settings.update": true } });
+        if (req.url.endsWith("/api/site")) return site();
+        if (req.url.endsWith("/api/admin/reauth")) return new Response(null, { status: 204 });
+        return post();
+      });
+      renderWithQuery(<Routes><Route path="/admin/settings" element={<SettingsPage />} /></Routes>, "/admin/settings", { notice: true });
+      return f;
+    }
+
+    it("유형_카드는_지금_유형을_글자로_보이고_같은_값이면_단추가_꺼지며_안내_한_줄이_늘_있다", async () => {
+      renderType(() => json(200, { name: "옛 이름", type: "cms" }), () => new Response(null, { status: 204 }));
+      const card = within(await screen.findByRole("region", { name: "사이트 유형" }));
+      expect(card.getByText(/^지금 유형:/)).toHaveTextContent("지금 유형: 일반 사이트");
+      expect(card.getByText(ONLY)).toBeInTheDocument();
+      expect(card.getByLabelText("일반 사이트")).toBeChecked();
+      expect(card.getByRole("button", { name: "유형 바꾸기" })).toBeDisabled();
+      await userEvent.setup().click(card.getByLabelText("쇼핑몰"));
+      expect(card.getByRole("button", { name: "유형 바꾸기" })).toBeEnabled();
+      expect(card.getByText(ONLY)).toBeInTheDocument();
+    });
+
+    it("유형을_바꾸면_확인_대화의_문장_뒤_202_면_대기하고_type_이_바뀌면_새로_읽는다", async () => {
+      const assign = stubAssign();
+      let type = "shop";
+      const f = renderType(() => json(200, { name: "옛 이름", type }), () => {
+        type = "cms";
+        return new Response(null, { status: 202 });
+      });
+      const u = userEvent.setup();
+      const card = within(await screen.findByRole("region", { name: "사이트 유형" }));
+      await u.click(card.getByLabelText("일반 사이트"));
+      await u.click(card.getByRole("button", { name: "유형 바꾸기" }));
+      const dialog = await screen.findByRole("alertdialog", { name: "사이트 유형을 바꿀까요?" });
+      expect(dialog).toHaveAccessibleDescription(`${S1} ${S2} ${S3}`);
+      expect(typeSaves(f)).toHaveLength(0);
+      await u.click(within(dialog).getByRole("button", { name: "확인" }));
+      expect(await screen.findByText(WAIT)).toHaveAttribute("role", "status");
+      expect(await typeSaves(f)[0]![0].json()).toEqual({ type: "cms" });
+      await waitFor(() => expect(assign).toHaveBeenCalledWith("/admin/settings"));
+      expect(assign).toHaveBeenCalledTimes(1);
+    });
+
+    it("대기_중_연결_실패와_5xx_는_아직이고_시한이_지나면_다른_관리자_안내와_다시_시도", async () => {
+      const assign = stubAssign();
+      let polls = 0;
+      const f = mockApi((req) => {
+        if (req.url.endsWith("/api/site")) {
+          polls += 1;
+          if (polls % 2) throw new TypeError("연결 실패");
+          return json(503, {});
+        }
+        return new Response(null, { status: 202 });
+      });
+      renderWithQuery(<SiteTypeCard type="cms" intervalMs={10} timeoutMs={150} />, "/admin/settings", { notice: true });
+      const u = userEvent.setup();
+      await u.click(screen.getByLabelText("쇼핑몰"));
+      await u.click(screen.getByRole("button", { name: "유형 바꾸기" }));
+      const dialog = await screen.findByRole("alertdialog", { name: "사이트 유형을 바꿀까요?" });
+      // cms → shop 은 둘째 문장까지다
+      expect(dialog).toHaveAccessibleDescription(`${S1} ${S2}`);
+      await u.click(within(dialog).getByRole("button", { name: "확인" }));
+      expect(await screen.findByText(WAIT)).toHaveAttribute("role", "status");
+      await waitFor(() => expect(polls).toBeGreaterThanOrEqual(4));
+      expect(assign).not.toHaveBeenCalled();
+      expect(await screen.findByText(SLOW)).toHaveAttribute("role", "status");
+      const before = f.mock.calls.length;
+      await u.click(screen.getByRole("button", { name: "다시 시도" }));
+      expect(screen.getByText(WAIT)).toHaveAttribute("role", "status");
+      expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+      await waitFor(() => expect(f.mock.calls.length).toBeGreaterThan(before));
+      expect(assign).not.toHaveBeenCalled();
+    });
+
+    it("재인증_403_이면_비밀번호를_묻고_다시_보낸다", async () => {
+      stubAssign();
+      let calls = 0;
+      const f = renderType(() => json(200, { name: "옛 이름", type: "cms" }), () =>
+        ++calls === 1 ? problem(403, { type: REAUTH_TYPE, status: 403, detail: "비밀번호를 다시 입력하세요" }) : new Response(null, { status: 202 }));
+      const u = userEvent.setup();
+      const card = within(await screen.findByRole("region", { name: "사이트 유형" }));
+      await u.click(card.getByLabelText("쇼핑몰"));
+      await u.click(card.getByRole("button", { name: "유형 바꾸기" }));
+      await u.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "확인" }));
+      await u.type(await screen.findByLabelText("관리자 비밀번호 재확인"), "reauth-pass-fake-4");
+      await u.click(screen.getByRole("button", { name: "확인" }));
+      await waitFor(() => expect(typeSaves(f)).toHaveLength(2));
+      expect(await typeSaves(f)[1]![0].json()).toEqual({ type: "shop" });
+      expect(await screen.findByText(WAIT)).toBeInTheDocument();
+    });
+
+    it("최고_관리자가_아니면_서버_403_문구가_알림이고_대기하지_않는다", async () => {
+      const assign = stubAssign();
+      const detail = "사이트 유형은 「관리자」 역할만 바꿀 수 있습니다.";
+      const f = renderType(() => json(200, { name: "옛 이름", type: "cms" }), () => problem(403, { status: 403, detail }));
+      const u = userEvent.setup();
+      const card = within(await screen.findByRole("region", { name: "사이트 유형" }));
+      await u.click(card.getByLabelText("쇼핑몰"));
+      await u.click(card.getByRole("button", { name: "유형 바꾸기" }));
+      await u.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "확인" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(detail);
+      expect(typeSaves(f)).toHaveLength(1);
+      expect(screen.queryByText(WAIT)).toBeNull();
+      expect(siteCalls(f)).toBe(1);
+      expect(assign).not.toHaveBeenCalled();
+    });
+
+    it("204_면_site_를_다시_읽는다", async () => {
+      const assign = stubAssign();
+      const f = renderType(() => json(200, { name: "옛 이름", type: "cms" }), () => new Response(null, { status: 204 }));
+      const u = userEvent.setup();
+      const card = within(await screen.findByRole("region", { name: "사이트 유형" }));
+      await u.click(card.getByLabelText("쇼핑몰"));
+      await u.click(card.getByRole("button", { name: "유형 바꾸기" }));
+      await u.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "확인" }));
+      await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("사이트 유형 바꾸기를 요청했습니다"));
+      await waitFor(() => expect(siteCalls(f)).toBe(2));
+      expect(screen.queryByText(WAIT)).toBeNull();
+      expect(assign).not.toHaveBeenCalled();
     });
   });
 });

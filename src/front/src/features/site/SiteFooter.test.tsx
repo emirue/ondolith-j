@@ -26,6 +26,27 @@ describe("SiteFooter", () => {
     }
   });
 
+  it("P3A1_11_값이_있는_칸만_원문_순서로_글자로_그리고_모두_비면_dl_이_없다", () => {
+    const evil = "<img src=x onerror=alert(1)>";
+    render(<SiteFooter name="내 사이트" business={{ hours: "9-18", email: "b@ondolith.test", name: evil, owner: "", phone: "010-0000-0000" }} />);
+    const dl = screen.getByRole("contentinfo").querySelector("dl")!;
+    expect(dl).toHaveClass("site-business");
+    expect([...dl.children].map((e) => [e.tagName, e.textContent])).toEqual([
+      ["DT", "상호"], ["DD", evil],
+      ["DT", "전화번호"], ["DD", "010-0000-0000"],
+      ["DT", "이메일"], ["DD", "b@ondolith.test"],
+      ["DT", "업무시간"], ["DD", "9-18"],
+    ]);
+    expect(document.querySelector("img")).toBeNull();
+    expect(document.querySelector("a")).toBeNull();
+    document.body.replaceChildren();
+    for (const business of [{ name: "", owner: "", email: "" }, {}, undefined]) {
+      render(<SiteFooter name="내 사이트" business={business} />);
+      expect(screen.getByRole("contentinfo").querySelector("dl"), JSON.stringify(business)).toBeNull();
+      document.body.replaceChildren();
+    }
+  });
+
   it("이름이_없으면_p_가_없다", () => {
     expect(footer("bar", undefined).querySelectorAll("p")).toHaveLength(0);
   });
