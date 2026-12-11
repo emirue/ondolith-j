@@ -1,21 +1,14 @@
 package dev.ondolithj.ops;
 
 import dev.ondolithj.auth.PublicApi;
+import dev.ondolithj.shared.PhotoStore;
 import dev.ondolithj.shared.Refused;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
-import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -25,26 +18,22 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 사진 서빙 GET /api/media/{id}(1-C3 스펙 6절). uuid 를 아는 누구에게나다. 세션·권한을 읽지 않는다. 요청 id 는 SQL 인자로만 쓰고,
- * 파일 경로는 행의 stored_path(V6 CHECK)로만 만든다. 파일은 Resource 로 흘려 보낸다(메모리에 올리지 않는다).
+ * 파일 경로는 행의 stored_path(V6 CHECK)로만 만든다. 서빙(헤더·폴더 밖 404·Resource)은 상품 사진과 함께 쓰는 PhotoStore.serve 다(3-A2 A2-6).
  * Cache-Control 은 체인 기본(no-store) 그대로다 — 사용자 답 Q22(스펙 18절 1).
  */
 @RestController
 class MediaController {
-
-	private static final Logger log = LoggerFactory.getLogger(MediaController.class);
-
-	private static final String GONE = "사진을 찾을 수 없습니다";
 
 	record Row(String storedPath, String mimeType) {
 	}
 
 	private final JdbcClient jdbc;
 
-	private final Path uploadDir;
+	private final PhotoStore photos;
 
-	MediaController(JdbcClient jdbc, @Value("${ondolithj.upload-dir}") Path uploadDir) {
+	MediaController(JdbcClient jdbc, PhotoStore photos) {
 		this.jdbc = jdbc;
-		this.uploadDir = uploadDir.normalize();
+		this.photos = photos;
 	}
 
 	@PublicApi
@@ -57,8 +46,8 @@ class MediaController {
 		Row row = jdbc.sql("SELECT stored_path, mime_type FROM media WHERE id = ?").param(id)
 			.query((rs, n) -> new Row(rs.getString("stored_path"), rs.getString("mime_type")))
 			.optional()
-			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, GONE));
-		return serve(id, row.storedPath(), row.mimeType());
+			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, PhotoStore.GONE));
+		return photos.serve(id, row.storedPath(), row.mimeType());
 	}
 
 	/**
@@ -75,24 +64,7 @@ class MediaController {
 		Row row = jdbc.sql("SELECT stored_path, thumb_mime FROM media WHERE id = ? AND thumb_mime IS NOT NULL").param(id)
 			.query((rs, n) -> new Row(rs.getString("stored_path"), rs.getString("thumb_mime")))
 			.optional()
-			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, GONE));
-		return serve(id, row.storedPath() + "-thumb", row.mimeType());
-	}
-
-	private ResponseEntity<Resource> serve(UUID id, String storedPath, String mimeType) {
-		// CHECK 와 겹 둘 — 열 값이 어떻게든 바뀌어도 업로드 폴더 밖은 열지 않는다
-		Path file = uploadDir.resolve(storedPath).normalize();
-		if (!file.startsWith(uploadDir)) {
-			throw new Refused(HttpStatus.NOT_FOUND, GONE);
-		}
-		if (!Files.isRegularFile(file)) {
-			log.warn("사진 파일 없음: id={}", id);
-			throw new Refused(HttpStatus.NOT_FOUND, GONE);
-		}
-		return ResponseEntity.ok()
-			.contentType(MediaType.parseMediaType(mimeType))
-			.header("Content-Disposition", ContentDisposition.inline().build().toString())
-			.header("Cross-Origin-Resource-Policy", "same-origin")
-			.body(new FileSystemResource(file));
+			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, PhotoStore.GONE));
+		return photos.serve(id, row.storedPath() + "-thumb", row.mimeType());
 	}
 }

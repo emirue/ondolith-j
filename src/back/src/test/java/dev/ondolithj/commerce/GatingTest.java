@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -118,6 +119,26 @@ class GatingTest {
 		assertThat(admin.get("/api/admin/shop/categories").statusCode()).isEqualTo(200);
 		HttpResponse<String> r = admin.post("/api/admin/shop/categories", "{\"name\":\"시험\",\"slug\":\"gating-shop\"}");
 		assertThat(r.statusCode()).as(r.body()).isEqualTo(201);
+	}
+
+	/** 3-A2 P3A2-19: 상품 목록(관리)과 공개 사진(첫 공개 /api/shop 처리기)도 cms 에는 없다. shop 에서는 처리기가 답한다. */
+	@Test
+	void P3A2_19_cms_에서_상품_목록과_공개_사진은_404_이고_몸은_경로_치환_뒤_지어낸_경로와_같다() throws Exception {
+		String image = "/api/shop/images/" + UUID.randomUUID();
+		TestHttp anon = cms.http();
+		for (List<String> pair : List.of(List.of("/api/admin/shop/products", "/api/admin/shop/nope-3a2"),
+				List.of(image, "/api/shop/nope-3a2"))) {
+			HttpResponse<String> real = anon.get(pair.get(0));
+			HttpResponse<String> made = anon.get(pair.get(1));
+			assertThat(real.statusCode()).as(pair.get(0)).isEqualTo(404);
+			assertThat(made.statusCode()).isEqualTo(404);
+			assertThat(real.body().replace(pair.get(0).substring(5), "{p}")).as(pair.get(0))
+				.isEqualTo(made.body().replace(pair.get(1).substring(5), "{p}"));
+		}
+		assertThat(shop.http().get("/api/admin/shop/products").statusCode()).isEqualTo(401);
+		HttpResponse<String> gone = shop.http().get(image);
+		assertThat(gone.statusCode()).isEqualTo(404);
+		assertThat(gone.body()).contains("\"detail\":\"사진을 찾을 수 없습니다\"");
 	}
 
 	@Test

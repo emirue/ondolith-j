@@ -74,7 +74,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21");
 	}
 
 	@Test
@@ -143,7 +143,7 @@ class MigrationTest {
 		List<String> pagePerms = List.of("page.view", "page.create", "page.update", "page.delete", "page.publish");
 		assertThat(rows("SELECT key FROM permissions WHERE key LIKE 'page.%'")).containsExactlyInAnyOrderElementsOf(pagePerms);
 		// V7 의 menu.manage, V8 의 theme.view·theme.activate, V10 의 theme.upload, V11 의 user.reset_password, V13 의 게시판 여덟까지 28
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("29");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("30");
 		for (String role : List.of("editor", "operator")) {
 			assertThat(rows(permsOf(role) + " AND p.key LIKE 'page.%'")).as(role).containsExactlyInAnyOrderElementsOf(pagePerms);
 		}
@@ -212,7 +212,7 @@ class MigrationTest {
 
 		assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
 				+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = 'menu.manage'")).containsExactly("operator");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("29");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("30");
 	}
 
 	/** 1-D 스펙 4절: definition 은 객체·4096 B 이하, 키는 소문자 형식. 선언의 의미는 DB 가 아니라 ThemeSpec 이 검사한다. */
@@ -240,7 +240,7 @@ class MigrationTest {
 			assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
 					+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = '" + perm + "'")).as(perm).containsExactly("operator");
 		}
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("29");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("30");
 	}
 
 	/** 1-D 스펙 4절: theme.upload 는 어떤 내장 역할에도 없다(admin 은 superuser 라 행이 없다). 내장 키는 표에 둘 수 없다(M-2). */
@@ -252,7 +252,7 @@ class MigrationTest {
 		assertThat(rows("SELECT key FROM permissions WHERE key = 'theme.upload'")).containsExactly("theme.upload");
 		assertThat(rows("SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
 				+ "WHERE p.key = 'theme.upload'")).containsExactly("0");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("29");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("30");
 		for (String key : List.of("default", "dark")) {
 			assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES (?, '{}'::jsonb)", key)).as(key)
 				.isInstanceOf(SQLException.class);
@@ -271,7 +271,7 @@ class MigrationTest {
 		exec("INSERT INTO themes (key, definition) VALUES ('dark', '{}'::jsonb)");
 		flyway("classpath:db/migration").migrate();
 		assertThat(rows("SELECT key FROM themes")).containsExactly("dark");
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("20");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("21");
 		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('default', '{}'::jsonb)"))
 			.isInstanceOf(SQLException.class);
 	}
@@ -298,7 +298,7 @@ class MigrationTest {
 		assertThat(rows("SELECT key FROM permissions WHERE key = 'user.reset_password'")).containsExactly("user.reset_password");
 		assertThat(rows("SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
 				+ "WHERE p.key = 'user.reset_password'")).containsExactly("0");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("29");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("30");
 	}
 
 	/** 1-E 스펙 7.1: 확인 표는 재설정 표와 모양이 같다. 백필은 인증 시각이 빈 행(비활성 포함)만 채운다 — 업그레이드 로그인이 403 으로 잠기지 않게. */
@@ -330,7 +330,7 @@ class MigrationTest {
 		assertThat(rows("SELECT indexname FROM pg_indexes WHERE indexname IN "
 				+ "('email_verification_tokens_user_id_idx', 'users_created_at_id_idx') ORDER BY indexname"))
 			.containsExactly("email_verification_tokens_user_id_idx", "users_created_at_id_idx");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("29");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("30");
 	}
 
 	/**
@@ -410,7 +410,7 @@ class MigrationTest {
 		assertThat(rows("SELECT indexdef FROM pg_indexes WHERE indexname = 'role_permissions_board_id_idx'")).singleElement()
 			.asString().endsWith("WHERE (board_id IS NOT NULL)");
 
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("29");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("30");
 		assertThat(rows(permsOf("editor"))).containsExactlyInAnyOrder("admin.access", "page.view", "page.create",
 				"page.update", "page.delete", "page.publish", "board.view", "post.read", "post.write", "post.moderate",
 				"post.read_secret", "comment.write", "comment.moderate");
@@ -687,6 +687,94 @@ class MigrationTest {
 				.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23514"));
 		}
 		exec("INSERT INTO categories (name, slug) VALUES ('시험', 'mig-ok')");
+		assertThat(rows("SELECT count(*) FROM categories")).containsExactly("1");
+	}
+
+	/** 위반 문장의 SQLState 와(이름이 있으면) 제약 이름. */
+	void violates(String state, String constraint, String sql, Object... params) {
+		assertThatThrownBy(() -> exec(sql, params)).as("%s %s", sql, Arrays.toString(params))
+			.isInstanceOfSatisfying(PSQLException.class, e -> {
+				assertThat(e.getSQLState()).isEqualTo(state);
+				if (constraint != null) {
+					assertThat(e.getServerErrorMessage().getConstraint()).isEqualTo(constraint);
+				}
+			});
+	}
+
+	/**
+	 * 3-A2 스펙 4절(V21), P3A2-1: 상품 표 다섯의 둑과 product.view(operator 전역). jsonb UNIQUE 는 키 순서와 무관하고, 보통 UNIQUE 는 NULL 을
+	 * 여럿 받으며, CASE 로 감싼 배열 CHECK 는 객체 값에 오류가 아니라 23514 다(스펙 13절 추정 ①②④를 여기서 고정한다).
+	 */
+	@Test
+	void V21_이_상품_표의_제약과_product_view_를_심는다() throws SQLException {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id JOIN permissions p "
+				+ "ON p.id = rp.permission_id WHERE p.key = 'product.view'")).containsExactly("operator");
+
+		String product = "INSERT INTO products (slug, name, description, base_price) VALUES (?, ?, ?, ?)";
+		for (Object[] bad : List.of(new Object[] { "Abc", "시험", "", 0 }, new Object[] { "a".repeat(101), "시험", "", 0 },
+				new Object[] { "mig-x", "", "", 0 }, new Object[] { "mig-x", "가".repeat(201), "", 0 },
+				new Object[] { "mig-x", "시험", "a".repeat(20_001), 0 }, new Object[] { "mig-x", "시험", "", -1 },
+				new Object[] { "mig-x", "시험", "", 2_000_000_001 })) {
+			violates("23514", null, product, bad);
+		}
+		exec(product, "mig-p", "시험", "", 2_000_000_000);
+		violates("23505", "products_slug_key", product, "mig-p", "시험", "", 0);
+		UUID p = UUID.fromString(rows("SELECT id FROM products WHERE slug = 'mig-p'").get(0));
+		assertThat(rows("SELECT is_visible FROM products WHERE id = '" + p + "'")).containsExactly("f");
+
+		String option = "INSERT INTO product_options (product_id, name, values) VALUES (?, ?, ?::jsonb)";
+		String fiftyOne = "[" + String.join(",", java.util.Collections.nCopies(51, "\"v\"")) + "]";
+		for (String bad : List.of("[]", fiftyOne, "{\"a\": 1}")) {
+			violates("23514", "product_options_values_shape", option, p, "색상", bad);
+		}
+		exec(option, p, "색상", "[\"빨강\"]");
+		violates("23505", "product_options_name_key", option, p, "색상", "[\"파랑\"]");
+
+		String variant = "INSERT INTO product_variants (product_id, option_values, sku, barcode, price_delta, stock) "
+				+ "VALUES (?, ?::jsonb, ?, ?, ?, ?)";
+		violates("23514", "product_variants_stock_check", variant, p, "{}", null, null, 0, -1);
+		violates("23514", "product_variants_option_values_shape", variant, p, "[]", null, null, 0, 0);
+		violates("23514", "product_variants_option_values_shape", variant, p, "{\"a\": \"" + "x".repeat(4_088) + "\"}", null,
+				null, 0, 0);
+		exec(variant, p, "{\"a\": \"" + "x".repeat(4_087) + "\"}", null, null, 0, 0); // 4,096바이트는 들어간다
+		for (Object[] bad : List.of(new Object[] { "", null }, new Object[] { "s".repeat(65), null }, new Object[] { null, "" },
+				new Object[] { null, "b".repeat(65) })) {
+			violates("23514", null, variant, p, "{\"k\": \"" + UUID.randomUUID() + "\"}", bad[0], bad[1], 0, 0);
+		}
+		violates("23514", null, variant, p, "{\"k\": \"d1\"}", null, null, -2_000_000_001, 0);
+		violates("23514", null, variant, p, "{\"k\": \"d2\"}", null, null, 2_000_000_001, 0);
+		exec(variant, p, "{\"색상\": \"빨강\", \"사이즈\": \"L\"}", "SKU-T1", "880-T1", -2_000_000_000, 0);
+		violates("23505", "product_variants_option_values_key", variant, p, "{\"사이즈\": \"L\", \"색상\": \"빨강\"}", null, null, 0,
+				0);
+		violates("23505", "product_variants_sku_key", variant, p, "{\"k\": \"s\"}", "SKU-T1", null, 0, 0);
+		violates("23505", "product_variants_barcode_key", variant, p, "{\"k\": \"b\"}", null, "880-T1", 0, 0);
+		exec(variant, p, "{\"k\": \"n1\"}", null, null, 0, 0);
+		exec(variant, p, "{\"k\": \"n2\"}", null, null, 0, 0); // NULL SKU·바코드 둘
+		assertThat(rows("SELECT is_visible || '|' || stock || '|' || price_delta FROM product_variants WHERE option_values = '{\"k\": \"n2\"}'"))
+			.containsExactly("true|0|0");
+
+		UUID category = UUID.fromString(rows("INSERT INTO categories (name, slug) VALUES ('시험', 'mig-c') RETURNING id").get(0));
+		String link = "INSERT INTO product_categories (product_id, category_id) VALUES (?, ?)";
+		violates("23503", "product_categories_category_fkey", link, p, UUID.randomUUID());
+		exec(link, p, category);
+		// 상품이 연결된 카테고리 DELETE 의 실측 SQLState(RESTRICT — 스펙 13절 ③)
+		violates("23001", "product_categories_category_fkey", "DELETE FROM categories WHERE id = ?", category);
+
+		String image = "INSERT INTO product_images (id, product_id, stored_path, mime_type, width, height, byte_size) "
+				+ "VALUES (?, ?, ?, ?, 1, 1, 1)";
+		UUID i = UUID.randomUUID();
+		for (Object[] bad : List.of(new Object[] { "media/2026/12/" + i, "image/jpeg" },
+				new Object[] { "products/../" + i, "image/jpeg" }, new Object[] { "products/2026/12/" + i, "image/gif" })) {
+			violates("23514", null, image, i, p, bad[0], bad[1]);
+		}
+		exec(image, i, p, "products/2026/12/" + i, "image/png");
+
+		exec("DELETE FROM products WHERE id = ?", p);
+		assertThat(rows("SELECT (SELECT count(*) FROM product_options) + (SELECT count(*) FROM product_variants) "
+				+ "+ (SELECT count(*) FROM product_categories) + (SELECT count(*) FROM product_images)")).containsExactly("0");
 		assertThat(rows("SELECT count(*) FROM categories")).containsExactly("1");
 	}
 }

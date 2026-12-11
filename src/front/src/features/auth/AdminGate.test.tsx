@@ -110,11 +110,11 @@ describe("관문 다시 확인 (1-C2 최종 검토 I-1)", () => {
 
 describe("3-A1 관리자 셸의 shop 게이트", () => {
   /** 관문 200, /api/site 는 site() 가 답한다. product.manage 를 가진 운영자 */
-  function renderTree(route: string, site: () => Response) {
+  function renderTree(route: string, site: () => Response, can: Record<string, boolean> = { "settings.update": true, "product.manage": true }) {
     mockApi((req) => {
       const path = new URL(req.url).pathname;
       if (path === "/api/site") return site();
-      if (path === "/api/me") return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can: { "settings.update": true, "product.manage": true } });
+      if (path === "/api/me") return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can });
       return json(200, {});
     });
     renderWithQuery(
@@ -148,5 +148,13 @@ describe("3-A1 관리자 셸의 shop 게이트", () => {
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     expect(await within(nav).findByRole("link", { name: "카테고리" })).toHaveAttribute("href", "/admin/shop/categories");
     expect(shopLoads.n).toBe(1);
+  });
+
+  it("P3A2_shop_이면_상품_목록이_뜨고_메뉴의_상품은_카테고리_앞이다", async () => {
+    renderTree("/admin/shop/products", () => json(200, { name: "내 사이트", type: "shop" }), { "settings.update": true, "product.manage": true, "product.view": true });
+    expect(await screen.findByRole("heading", { name: "쇼핑몰 화면 products" })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    expect(await within(nav).findByRole("link", { name: "상품" })).toHaveAttribute("href", "/admin/shop/products");
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent).slice(-2)).toEqual(["상품", "카테고리"]);
   });
 });

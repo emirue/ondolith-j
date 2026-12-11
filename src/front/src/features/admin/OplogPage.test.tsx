@@ -113,6 +113,22 @@ describe("작업 로그", () => {
     expect(cells).toEqual(Object.values(labels));
   });
 
+  it("상품_동작_일곱의_이름표", async () => {
+    const labels = {
+      "product.create": "상품 추가",
+      "product.update": "상품 수정",
+      "product.variant_update": "조합 수정",
+      "product.delete": "상품 삭제",
+      "product.options": "상품 옵션 저장",
+      "product.image_add": "상품 사진 추가",
+      "product.image_delete": "상품 사진 삭제",
+    };
+    renderOplog(() => json(200, { items: Object.keys(labels).map((action) => row({ action, target_type: "product" })), page: 1, page_size: 100, total: 7 }));
+    const table = await screen.findByRole("table", { name: "작업 로그" });
+    const cells = within(table).getAllByRole("row").slice(1).map((tr) => within(tr).getAllByRole("cell")[2]!.textContent);
+    expect(cells).toEqual(Object.values(labels));
+  });
+
   it("게시판 동작 넷의 이름표(Phase 2 스펙 1.8)", async () => {
     const labels = { "board.create": "게시판 만들기", "board.update": "게시판 수정", "board.delete": "게시판 삭제", "board.denied": "게시판 작업 거절" };
     renderOplog(() => json(200, { items: Object.keys(labels).map((action) => row({ action, target_type: "board" })), page: 1, page_size: 100, total: 4 }));

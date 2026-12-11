@@ -68,7 +68,7 @@ class OpenApiFileTest {
 		Files.writeString(OUT, json.writeValueAsString(sorted(merged)) + "\n");
 
 		JsonNode written = json.readTree(Files.readString(OUT));
-		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/account/password/complete", "/api/account/password/forgot", "/api/account/password/token", "/api/account/signup", "/api/account/verify", "/api/admin", "/api/admin/attachments", "/api/admin/attachments/{id}/delete", "/api/admin/boards", "/api/admin/boards/{id}", "/api/admin/boards/{id}/delete", "/api/admin/boards/{id}/fields", "/api/admin/boards/{id}/fields/{fieldId}", "/api/admin/boards/{id}/fields/{fieldId}/delete", "/api/admin/comments", "/api/admin/comments/delete", "/api/admin/comments/{id}", "/api/admin/mail", "/api/admin/mail/test", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/media", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/posts", "/api/admin/posts/action", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/shop/categories", "/api/admin/shop/categories/{id}", "/api/admin/shop/categories/{id}/delete", "/api/admin/site-type", "/api/admin/system", "/api/admin/themes", "/api/admin/themes/active", "/api/admin/themes/{key}", "/api/admin/themes/{key}/delete", "/api/admin/user-fields", "/api/admin/user-fields/{id}", "/api/admin/user-fields/{id}/delete", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/display-name", "/api/admin/users/{id}/reset-password", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/attachments/{id}", "/api/attachments/{id}/delete", "/api/auth/login", "/api/auth/logout", "/api/boards/{slug}", "/api/boards/{slug}/media", "/api/boards/{slug}/posts", "/api/boards/{slug}/posts/{id}", "/api/boards/{slug}/posts/{id}/attachments", "/api/boards/{slug}/posts/{id}/comments", "/api/boards/{slug}/posts/{id}/delete", "/api/comments/{id}", "/api/comments/{id}/delete", "/api/health", "/api/install", "/api/me", "/api/me/display-name", "/api/me/fields", "/api/me/password", "/api/media/{id}", "/api/media/{id}/thumb", "/api/menus", "/api/pages/{slug}", "/api/search", "/api/site", "/api/user-fields");
+		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/account/password/complete", "/api/account/password/forgot", "/api/account/password/token", "/api/account/signup", "/api/account/verify", "/api/admin", "/api/admin/attachments", "/api/admin/attachments/{id}/delete", "/api/admin/boards", "/api/admin/boards/{id}", "/api/admin/boards/{id}/delete", "/api/admin/boards/{id}/fields", "/api/admin/boards/{id}/fields/{fieldId}", "/api/admin/boards/{id}/fields/{fieldId}/delete", "/api/admin/comments", "/api/admin/comments/delete", "/api/admin/comments/{id}", "/api/admin/mail", "/api/admin/mail/test", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/media", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/posts", "/api/admin/posts/action", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/shop/categories", "/api/admin/shop/categories/{id}", "/api/admin/shop/categories/{id}/delete", "/api/admin/shop/images/{id}/delete", "/api/admin/shop/images/{id}/thumb", "/api/admin/shop/products", "/api/admin/shop/products/{id}", "/api/admin/shop/products/{id}/delete", "/api/admin/shop/products/{id}/images", "/api/admin/shop/products/{id}/options", "/api/admin/shop/products/{id}/variants", "/api/admin/site-type", "/api/admin/system", "/api/admin/themes", "/api/admin/themes/active", "/api/admin/themes/{key}", "/api/admin/themes/{key}/delete", "/api/admin/user-fields", "/api/admin/user-fields/{id}", "/api/admin/user-fields/{id}/delete", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/display-name", "/api/admin/users/{id}/reset-password", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/attachments/{id}", "/api/attachments/{id}/delete", "/api/auth/login", "/api/auth/logout", "/api/boards/{slug}", "/api/boards/{slug}/media", "/api/boards/{slug}/posts", "/api/boards/{slug}/posts/{id}", "/api/boards/{slug}/posts/{id}/attachments", "/api/boards/{slug}/posts/{id}/comments", "/api/boards/{slug}/posts/{id}/delete", "/api/comments/{id}", "/api/comments/{id}/delete", "/api/health", "/api/install", "/api/me", "/api/me/display-name", "/api/me/fields", "/api/me/password", "/api/media/{id}", "/api/media/{id}/thumb", "/api/menus", "/api/pages/{slug}", "/api/search", "/api/shop/images/{id}", "/api/shop/images/{id}/thumb", "/api/site", "/api/user-fields");
 		assertThat(fieldNames(written.at("/components/schemas/InstallRequest/properties"))).contains("db_host",
 				"admin_password_confirm");
 		// 프런트가 응답을 캐스팅하지 않게, 실제로 내는 상태 코드와 Problem Details 본문을 문서에 담는다
@@ -584,6 +584,105 @@ class OpenApiFileTest {
 		assertThat(written.at("/components/schemas/CategoryInput/properties/sort_order/type").asString()).isEqualTo("integer");
 		assertThat(fieldNames(written.at("/components/schemas/CategoryUpdate/properties"))).containsExactlyInAnyOrder("name",
 				"parent_id", "sort_order");
+		// A-501 목록·A-502 상세(3-A2 스펙 3절). 상세는 편집 화면 전부와 체크박스를 그릴 전체 카테고리(CategoryItem)를 싣는다
+		JsonNode listProducts = written.at("/paths/~1api~1admin~1shop~1products/get/responses");
+		assertThat(fieldNames(listProducts)).containsExactlyInAnyOrder("200", "400", "401", "403", "422", "429");
+		JsonNode productDetail = written.at("/paths/~1api~1admin~1shop~1products~1{id}/get/responses");
+		assertThat(fieldNames(productDetail)).containsExactlyInAnyOrder("200", "401", "403", "404", "429");
+		for (JsonNode r : java.util.List.of(listProducts.get("400"), listProducts.get("422"), productDetail.get("403"),
+				productDetail.get("404"))) {
+			assertThat(r.at("/content/application~1problem+json/schema/$ref").asString())
+				.isEqualTo("#/components/schemas/ProblemDetail");
+		}
+		assertThat(fieldNames(written.at("/components/schemas/ProductList/properties"))).containsExactlyInAnyOrder("items",
+				"page", "page_size", "has_next");
+		assertThat(fieldNames(written.at("/components/schemas/ProductRow/properties"))).containsExactlyInAnyOrder("id", "name",
+				"slug", "base_price", "is_visible", "image_id", "variant_count", "stock_total");
+		assertThat(fieldNames(written.at("/components/schemas/ProductDetail/properties"))).containsExactlyInAnyOrder("id",
+				"name", "slug", "description", "base_price", "is_visible", "category_ids", "categories", "options", "variants",
+				"images");
+		assertThat(written.at("/components/schemas/ProductDetail/properties/categories/items/$ref").asString())
+			.isEqualTo("#/components/schemas/CategoryItem");
+		assertThat(fieldNames(written.at("/components/schemas/VariantItem/properties"))).containsExactlyInAnyOrder("id",
+				"option_values", "sku", "barcode", "price_delta", "stock", "is_visible", "in_options");
+		assertThat(fieldNames(written.at("/components/schemas/ImageItem/properties"))).containsExactlyInAnyOrder("id", "width",
+				"height");
+		assertThat(fieldNames(written.at("/components/schemas/OptionGroup/properties"))).containsExactlyInAnyOrder("name",
+				"values");
+		// 상품 만들기·고치기·지우기(3-A2 스펙 3절). 만들기 본문에는 is_visible 이 없다(새 상품은 숨김, R-8). 금액 칸은 정수 꼴
+		JsonNode createProduct = written.at("/paths/~1api~1admin~1shop~1products/post/responses");
+		assertThat(fieldNames(createProduct)).containsExactlyInAnyOrder("201", "400", "401", "403", "409", "422", "429");
+		assertThat(createProduct.at("/201/content/*~1*/schema/$ref").asString()).isEqualTo("#/components/schemas/Created");
+		JsonNode updateProduct = written.at("/paths/~1api~1admin~1shop~1products~1{id}/post/responses");
+		assertThat(fieldNames(updateProduct)).containsExactlyInAnyOrder("204", "400", "401", "403", "404", "409", "422", "429");
+		JsonNode deleteProduct = written.at("/paths/~1api~1admin~1shop~1products~1{id}~1delete/post/responses");
+		assertThat(fieldNames(deleteProduct)).containsExactlyInAnyOrder("204", "401", "403", "404", "429");
+		for (JsonNode r : java.util.List.of(updateProduct, deleteProduct)) {
+			assertThat(r.at("/204/content").isMissingNode()).isTrue();
+		}
+		for (JsonNode r : java.util.List.of(createProduct.get("409"), createProduct.get("422"), updateProduct.get("404"),
+				updateProduct.get("409"), updateProduct.get("422"), deleteProduct.get("404"))) {
+			assertThat(r.at("/content/application~1problem+json/schema/$ref").asString())
+				.isEqualTo("#/components/schemas/ProblemDetail");
+		}
+		assertThat(fieldNames(written.at("/components/schemas/ProductInput/properties"))).containsExactlyInAnyOrder("name",
+				"slug", "description", "base_price", "category_ids");
+		assertThat(written.at("/components/schemas/ProductInput/properties/base_price/type").asString()).isEqualTo("integer");
+		assertThat(fieldNames(written.at("/components/schemas/ProductUpdate/properties"))).containsExactlyInAnyOrder("name",
+				"slug", "description", "base_price", "is_visible", "category_ids");
+		assertThat(written.at("/components/schemas/ProductUpdate/properties/base_price/type").asString()).isEqualTo("integer");
+		// 옵션 저장·조합 저장(3-A2 스펙 3절). 조합 행에는 절대값 stock 칸이 없다 — 실리면 422 로 거절하는 숨긴 칸이다(A2-3)
+		JsonNode saveOptions = written.at("/paths/~1api~1admin~1shop~1products~1{id}~1options/post/responses");
+		assertThat(fieldNames(saveOptions)).containsExactlyInAnyOrder("204", "400", "401", "403", "404", "422", "429");
+		JsonNode saveVariants = written.at("/paths/~1api~1admin~1shop~1products~1{id}~1variants/post/responses");
+		assertThat(fieldNames(saveVariants)).containsExactlyInAnyOrder("204", "400", "401", "403", "404", "409", "422", "429");
+		for (JsonNode r : java.util.List.of(saveOptions, saveVariants)) {
+			assertThat(r.at("/204/content").isMissingNode()).isTrue();
+		}
+		for (JsonNode r : java.util.List.of(saveOptions.get("404"), saveOptions.get("422"), saveVariants.get("404"),
+				saveVariants.get("409"), saveVariants.get("422"))) {
+			assertThat(r.at("/content/application~1problem+json/schema/$ref").asString())
+				.isEqualTo("#/components/schemas/ProblemDetail");
+		}
+		assertThat(fieldNames(written.at("/components/schemas/OptionsInput/properties"))).containsExactly("options");
+		assertThat(written.at("/components/schemas/OptionsInput/properties/options/items/$ref").asString())
+			.isEqualTo("#/components/schemas/OptionGroup");
+		assertThat(fieldNames(written.at("/components/schemas/VariantsInput/properties"))).containsExactly("variants");
+		assertThat(fieldNames(written.at("/components/schemas/VariantEdit/properties"))).containsExactlyInAnyOrder("id", "sku",
+				"barcode", "price_delta", "stock_delta", "hidden");
+		for (String money : java.util.List.of("price_delta", "stock_delta")) {
+			assertThat(written.at("/components/schemas/VariantEdit/properties/" + money + "/type").asString()).as(money)
+				.isEqualTo("integer");
+		}
+		// 상품 사진(3-A2 스펙 3절). 올리기는 A-310 꼴(몸통이 파일 바이트, 두 미디어 형, consumes 없음), 201 은 Created
+		JsonNode productImage = written.at("/paths/~1api~1admin~1shop~1products~1{id}~1images/post");
+		assertThat(fieldNames(productImage.at("/requestBody/content"))).containsExactlyInAnyOrder("image/jpeg", "image/png");
+		assertThat(productImage.at("/requestBody/required").asBoolean()).isTrue();
+		for (String type : java.util.List.of("image~1jpeg", "image~1png")) {
+			assertThat(productImage.at("/requestBody/content/" + type + "/schema/format").asString()).as(type).isEqualTo("binary");
+		}
+		JsonNode productImageResponses = productImage.get("responses");
+		assertThat(fieldNames(productImageResponses)).containsExactlyInAnyOrder("201", "401", "403", "404", "408", "409", "413", "415",
+				"422", "429", "503");
+		assertThat(productImageResponses.at("/201/content/*~1*/schema/$ref").asString()).isEqualTo("#/components/schemas/Created");
+		for (String code : java.util.List.of("401", "403", "404", "408", "409", "413", "415", "422", "429", "503")) {
+			assertThat(productImageResponses.at("/" + code + "/content/application~1problem+json/schema/$ref").asString())
+				.as(code).isEqualTo("#/components/schemas/ProblemDetail");
+		}
+		JsonNode deleteImage = written.at("/paths/~1api~1admin~1shop~1images~1{id}~1delete/post/responses");
+		assertThat(fieldNames(deleteImage)).containsExactlyInAnyOrder("204", "401", "403", "404", "429");
+		assertThat(deleteImage.at("/204/content").isMissingNode()).isTrue();
+		// 관리 썸네일은 관리자 한도에서 빠진다 — 429 가 없다(A2-14). 공개 둘은 /api/media 와 같은 200·404
+		java.util.Map<String, java.util.List<String>> serving = java.util.Map.of("~1api~1admin~1shop~1images~1{id}~1thumb",
+				java.util.List.of("200", "401", "403", "404"), "~1api~1shop~1images~1{id}", java.util.List.of("200", "404"),
+				"~1api~1shop~1images~1{id}~1thumb", java.util.List.of("200", "404"));
+		serving.forEach((path, codes) -> {
+			JsonNode serve = written.at("/paths/" + path + "/get/responses");
+			assertThat(fieldNames(serve)).as(path).containsExactlyInAnyOrderElementsOf(codes);
+			assertThat(fieldNames(serve.at("/200/content"))).as(path).containsExactlyInAnyOrder("image/jpeg", "image/png");
+			assertThat(serve.at("/404/content/application~1problem+json/schema/$ref").asString()).as(path)
+				.isEqualTo("#/components/schemas/ProblemDetail");
+		});
 		// A-310 사진 올리기(1-C3 스펙 3.2). 몸통은 파일 바이트 그대로, 두 미디어 형
 		JsonNode media = written.at("/paths/~1api~1admin~1pages~1media/post");
 		assertThat(fieldNames(media.at("/requestBody/content"))).containsExactlyInAnyOrder("image/jpeg", "image/png");
