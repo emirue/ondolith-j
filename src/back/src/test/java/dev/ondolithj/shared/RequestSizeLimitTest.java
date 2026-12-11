@@ -271,6 +271,25 @@ class RequestSizeLimitTest {
 			.isEqualTo(413);
 	}
 
+	static final String PRODUCT_IMAGES = "/api/admin/shop/products/0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d/images";
+
+	/**
+	 * 3-A2 스펙 A2-7·P3A2-18: POST 이고 경로가 정확히 상품 사진 경로(소문자 UUID)일 때만 10 MiB. 끝 /·;x·대문자 UUID·UUID 아님·뒤에 붙은
+	 * 조각·GET 은 1 MiB 에서 413 이다. 이 컨텍스트는 cms 라 처리기가 없지만 필터는 코어다.
+	 */
+	@Test
+	void P3A2_18_상품_사진_경로의_정확한_꼴만_10MiB_이고_변형은_1MiB() throws Exception {
+		TestHttp anon = f.http();
+		assertThat(anon.headersOnly("POST", PRODUCT_IMAGES, "Content-Type: image/png", LEN_2MIB)).isIn(401, 403);
+		assertThat(anon.headersOnly("POST", PRODUCT_IMAGES, "Content-Type: image/png", "Content-Length: 10485761")).isEqualTo(413);
+		String upper = "/api/admin/shop/products/0B1C2D3E-4F50-4A6B-8C7D-9E0F1A2B3C4D/images";
+		for (String p : List.of(PRODUCT_IMAGES + "/", PRODUCT_IMAGES + ";x", upper, "/api/admin/shop/products/x/images",
+				PRODUCT_IMAGES + "/1")) {
+			assertThat(anon.headersOnly("POST", p, "Content-Type: image/png", LEN_2MIB)).as(p).isEqualTo(413);
+		}
+		assertThat(anon.headersOnly("GET", PRODUCT_IMAGES, "Content-Type: image/png", LEN_2MIB)).isEqualTo(413);
+	}
+
 	@Test
 	void 설치_컨텍스트의_첨부_경로_2MiB_는_404_이고_본문을_읽지_않는다() throws Exception {
 		ConfigurableApplicationContext install = Launcher.startInstall(

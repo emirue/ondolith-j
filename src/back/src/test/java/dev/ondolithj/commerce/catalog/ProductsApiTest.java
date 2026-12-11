@@ -84,7 +84,14 @@ class ProductsApiTest {
 				String v = one(f, "SELECT id FROM product_variants WHERE product_id = ?", p);
 				return http.post(LIST + "/" + p + "/variants",
 						"{\"variants\":[{\"id\":\"" + v + "\",\"price_delta\":0,\"hidden\":false}]}");
-			}));
+			}),
+			new Route("사진 올리기", false, (f, http) -> http.send("POST",
+					LIST + "/" + product(f, "p3a2-r" + SEQ.incrementAndGet(), 0, false) + "/images", "image/png",
+					ProductImagesApiTest.png(), false, true)),
+			new Route("사진 지우기", false, (f, http) -> http.post(
+					"/api/admin/shop/images/" + imageRow(f, product(f, "p3a2-r" + SEQ.incrementAndGet(), 0, false)) + "/delete", "")),
+			new Route("관리 썸네일", true, (f, http) -> http.get("/api/admin/shop/images/"
+					+ ProductImagesApiTest.photo(f, product(f, "p3a2-r" + SEQ.incrementAndGet(), 0, false)) + "/thumb")));
 
 	/** 이름·값 짝. null 값은 JSON null 로 싣는다. */
 	static String body(Object... kv) {

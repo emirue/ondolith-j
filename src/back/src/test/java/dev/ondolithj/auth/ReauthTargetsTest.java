@@ -58,7 +58,8 @@ class ReauthTargetsTest {
 			"POST /api/admin/user-fields", "POST /api/admin/user-fields/{id}", "POST /api/admin/user-fields/{id}/delete",
 			"POST /api/admin/shop/categories", "POST /api/admin/shop/categories/{id}", "POST /api/admin/shop/categories/{id}/delete",
 			"POST /api/admin/shop/products", "POST /api/admin/shop/products/{id}", "POST /api/admin/shop/products/{id}/delete",
-			"POST /api/admin/shop/products/{id}/options", "POST /api/admin/shop/products/{id}/variants");
+			"POST /api/admin/shop/products/{id}/options", "POST /api/admin/shop/products/{id}/variants",
+			"POST /api/admin/shop/products/{id}/images", "POST /api/admin/shop/images/{id}/delete");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -69,18 +70,20 @@ class ReauthTargetsTest {
 	 * doomedComment 만 지우므로 어느 차례로 돌아도 그대로다. userField·doomedUserField 는 @BeforeAll 이 만든 회원
 	 * 항목(doomedUserField 는 삭제만 쓴다). category·doomedCategory 는 @BeforeAll 이 만든 카테고리(doomedCategory 는 삭제만 쓴다).
 	 * product·doomedProduct 는 @BeforeAll 이 만든 상품(product 는 조합 {} 하나, doomedProduct 는 삭제만 쓴다). productVariant 는 product 의
-	 * 조합 {} 이다.
+	 * 조합 {} 이다. doomedImage 는 product 의 사진 행(파일 없음 — 삭제만 쓴다). 사진 올리기가 product 에 행을 더하므로 고정 stored_path 로 고른다.
 	 */
 	record Ids(UUID user, UUID role, UUID operator, UUID page, UUID doomed, UUID menu, UUID doomedMenu, UUID board,
 			UUID doomedBoard, UUID field, UUID doomedField, UUID comment, UUID doomedComment, UUID doomedAttachment, UUID post,
 			UUID userField, UUID doomedUserField, UUID category, UUID doomedCategory, UUID product, UUID doomedProduct,
-			UUID productVariant) {
+			UUID productVariant, UUID doomedImage) {
 	}
 
 	record Call(String path, String body) {
 	}
 
 	static final AtomicInteger SEQ = new AtomicInteger();
+
+	static final String DOOMED_IMAGE = "products/2026/12/00000000-0000-4000-8000-0000000000d0";
 
 	static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -108,6 +111,8 @@ class ReauthTargetsTest {
 		f.sql("INSERT INTO categories (name, slug) VALUES ('시험', 'rt-cat'), ('시험', 'rt-doomed-cat')");
 		f.sql("INSERT INTO products (slug, name, base_price) VALUES ('rt-prod', '시험', 0), ('rt-doomed-prod', '시험', 0)");
 		f.sql("INSERT INTO product_variants (product_id, option_values) SELECT id, '{}' FROM products WHERE slug = 'rt-prod'");
+		f.sql("INSERT INTO product_images (id, product_id, stored_path, mime_type, width, height, byte_size) SELECT gen_random_uuid(), id, "
+				+ "?, 'image/png', 4, 3, 1 FROM products WHERE slug = 'rt-prod'", DOOMED_IMAGE);
 		// 시험 발송은 닫힌 포트로 가 곧바로 refused 200 이다(1-E 스펙 13.3)
 		int closed;
 		try (ServerSocket s = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
@@ -244,6 +249,8 @@ class ReauthTargetsTest {
 					"{\"options\":[]}");
 			case "POST /api/admin/shop/products/{id}/variants" -> new Call("/api/admin/shop/products/" + ids.product() + "/variants",
 					"{\"variants\":[{\"id\":\"" + ids.productVariant() + "\",\"price_delta\":0,\"hidden\":false}]}");
+			// 사진 지우기는 행만 있는 doomedImage(파일이 없어도 행이 지워지면 204)
+			case "POST /api/admin/shop/images/{id}/delete" -> new Call("/api/admin/shop/images/" + ids.doomedImage() + "/delete", "");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
@@ -296,7 +303,8 @@ class ReauthTargetsTest {
 								+ "(SELECT id FROM user_fields WHERE key = 'rt_uf'), (SELECT id FROM user_fields WHERE key = 'rt_doomed_uf'), "
 								+ "(SELECT id FROM categories WHERE slug = 'rt-cat'), (SELECT id FROM categories WHERE slug = 'rt-doomed-cat'), "
 								+ "(SELECT id FROM products WHERE slug = 'rt-prod'), (SELECT id FROM products WHERE slug = 'rt-doomed-prod'), "
-								+ "(SELECT v.id FROM product_variants v JOIN products p ON p.id = v.product_id WHERE p.slug = 'rt-prod')");
+								+ "(SELECT v.id FROM product_variants v JOIN products p ON p.id = v.product_id WHERE p.slug = 'rt-prod'), "
+								+ "(SELECT id FROM product_images WHERE stored_path = '" + DOOMED_IMAGE + "')");
 				ResultSet r = s.executeQuery()) {
 			r.next();
 			return new Ids(user, r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getObject(3, UUID.class),
@@ -304,7 +312,7 @@ class ReauthTargetsTest {
 					r.getObject(8, UUID.class), r.getObject(9, UUID.class), r.getObject(10, UUID.class), r.getObject(11, UUID.class),
 					r.getObject(12, UUID.class), r.getObject(13, UUID.class), r.getObject(14, UUID.class), r.getObject(15, UUID.class),
 					r.getObject(16, UUID.class), r.getObject(17, UUID.class), r.getObject(18, UUID.class), r.getObject(19, UUID.class),
-					r.getObject(20, UUID.class), r.getObject(21, UUID.class));
+					r.getObject(20, UUID.class), r.getObject(21, UUID.class), r.getObject(22, UUID.class));
 		}
 	}
 
@@ -389,6 +397,10 @@ class ReauthTargetsTest {
 			if (key.equals("POST /api/admin/pages/media")) {
 				// 몸통이 JSON 이 아니라 사진 바이트다(1-C3 스펙 3.1)
 				r = http.send("POST", "/api/admin/pages/media", "image/png", png(), false, true);
+			}
+			else if (key.equals("POST /api/admin/shop/products/{id}/images")) {
+				// 상품 사진도 몸통이 사진 바이트다(3-A2 스펙 6절)
+				r = http.send("POST", "/api/admin/shop/products/" + ids().product() + "/images", "image/png", png(), false, true);
 			}
 			else {
 				Call c = call(key, ids(), http);

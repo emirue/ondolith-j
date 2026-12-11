@@ -11,6 +11,7 @@ import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.OperationLog;
 import dev.ondolithj.shared.OperationLog.Action;
+import dev.ondolithj.shared.PhotoStore;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.SiteName;
 import dev.ondolithj.shared.Slug;
@@ -125,11 +126,14 @@ class ProductsController {
 
 	private final OperationLog operationLog;
 
-	ProductsController(JdbcClient jdbc, JsonMapper json, TransactionTemplate tx, OperationLog operationLog) {
+	private final PhotoStore photos;
+
+	ProductsController(JdbcClient jdbc, JsonMapper json, TransactionTemplate tx, OperationLog operationLog, PhotoStore photos) {
 		this.jdbc = jdbc;
 		this.json = json;
 		this.tx = tx;
 		this.operationLog = operationLog;
+		this.photos = photos;
 	}
 
 	/** 만들기·고치기의 칸 검사(스펙 2.1 1). 잠금 전이다. */
@@ -371,7 +375,7 @@ class ProductsController {
 
 	@AdminPermission(Permission.PRODUCT_MANAGE)
 	@PostMapping("/api/admin/shop/products/{id}/delete")
-	@ApiResponse(responseCode = "204", description = "지움(물리 삭제). 옵션·조합·카테고리 연결·사진 행이 함께 간다", content = @Content)
+	@ApiResponse(responseCode = "204", description = "지움(물리 삭제). 옵션·조합·카테고리 연결·사진 행이 함께 가고, 사진 파일은 커밋 뒤 지운다", content = @Content)
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "product.manage 권한 없음·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "없는 상품·UUID 가 아닌 경로", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
@@ -380,7 +384,7 @@ class ProductsController {
 		record Deleted(String slug, List<String> paths) {
 		}
 		// 사진 넣기는 상품 행을 FOR NO KEY UPDATE 로 잡으므로 이 FOR UPDATE 뒤에 줄을 선다. 행이 사라진 뒤에는 어느 파일이 이 상품의 것이었는지
-		// 알 수 없어 경로를 먼저 읽는다(스펙 2.5). 커밋 뒤 파일 지우기는 3-A2 A-4 가 paths 로 한다
+		// 알 수 없어 경로를 먼저 읽는다(스펙 2.5). 파일은 커밋 뒤에 지운다
 		Deleted deleted = tx.execute(status -> {
 			String slug = jdbc.sql("SELECT slug FROM products WHERE id = ? FOR UPDATE")
 				.param(id)
@@ -391,6 +395,7 @@ class ProductsController {
 			jdbc.sql("DELETE FROM products WHERE id = ?").param(id).update();
 			return new Deleted(slug, paths);
 		});
+		photos.remove(deleted.paths());
 		operationLog.record(actor, Action.PRODUCT_DELETE, id.toString(), deleted.slug(), ClientIp.of(request));
 		return ResponseEntity.noContent().build();
 	}

@@ -2878,7 +2878,7 @@
     },
     "/api/admin/attachments/{id}/delete" : {
       "post" : {
-        "operationId" : "delete_10",
+        "operationId" : "delete_11",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -3237,7 +3237,7 @@
     },
     "/api/admin/boards/{id}/delete" : {
       "post" : {
-        "operationId" : "delete_9",
+        "operationId" : "delete_10",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -3577,7 +3577,7 @@
     },
     "/api/admin/boards/{id}/fields/{fieldId}/delete" : {
       "post" : {
-        "operationId" : "delete_8",
+        "operationId" : "delete_9",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -3720,7 +3720,7 @@
     },
     "/api/admin/comments/delete" : {
       "post" : {
-        "operationId" : "delete_7",
+        "operationId" : "delete_8",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -4320,7 +4320,7 @@
     },
     "/api/admin/menus/{id}/delete" : {
       "post" : {
-        "operationId" : "delete_6",
+        "operationId" : "delete_7",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -4622,7 +4622,7 @@
     },
     "/api/admin/pages/media" : {
       "post" : {
-        "operationId" : "upload_1",
+        "operationId" : "upload_2",
         "requestBody" : {
           "content" : {
             "image/jpeg" : {
@@ -4903,7 +4903,7 @@
     },
     "/api/admin/pages/{id}/delete" : {
       "post" : {
-        "operationId" : "delete_5",
+        "operationId" : "delete_6",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -5872,7 +5872,7 @@
     },
     "/api/admin/shop/categories/{id}/delete" : {
       "post" : {
-        "operationId" : "delete_4",
+        "operationId" : "delete_5",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -5938,6 +5938,130 @@
           }
         },
         "tags" : [ "categories-controller" ]
+      }
+    },
+    "/api/admin/shop/images/{id}/delete" : {
+      "post" : {
+        "operationId" : "delete_4",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "지움(행과 파일 둘). 남은 사진의 첫 장이 대표가 된다"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "product.manage 권한 없음·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 사진·UUID 가 아닌 경로"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "product-images-controller" ]
+      }
+    },
+    "/api/admin/shop/images/{id}/thumb" : {
+      "get" : {
+        "operationId" : "adminThumb",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "image/jpeg" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              },
+              "image/png" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "썸네일 바이트 — 숨긴 상품의 것도(관리 미리보기). 관리자 IP 한도에서 빠진다(목록 한 쪽이 50번 부른다). inline, Cross-Origin-Resource-Policy: same-origin"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "product.view 권한 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 사진·UUID 가 아님·파일이 없음"
+          }
+        },
+        "tags" : [ "product-images-controller" ]
       }
     },
     "/api/admin/shop/products" : {
@@ -6297,7 +6421,7 @@
         } ],
         "responses" : {
           "204" : {
-            "description" : "지움(물리 삭제). 옵션·조합·카테고리 연결·사진 행이 함께 간다"
+            "description" : "지움(물리 삭제). 옵션·조합·카테고리 연결·사진 행이 함께 가고, 사진 파일은 커밋 뒤 지운다"
           },
           "401" : {
             "content" : {
@@ -6341,6 +6465,151 @@
           }
         },
         "tags" : [ "products-controller" ]
+      }
+    },
+    "/api/admin/shop/products/{id}/images" : {
+      "post" : {
+        "operationId" : "upload_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "image/jpeg" : {
+              "schema" : {
+                "format" : "binary",
+                "type" : "string"
+              }
+            },
+            "image/png" : {
+              "schema" : {
+                "format" : "binary",
+                "type" : "string"
+              }
+            }
+          },
+          "description" : "파일 바이트 그대로. 이름·크기·화질은 받지 않는다",
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Created"
+                }
+              }
+            },
+            "description" : "긴 변 1920 이하로 다시 인코딩해 저장함(480 썸네일 함께). 올린 순서이고 첫 장이 대표"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "product.manage 권한 없음·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 상품(본문을 읽기 전, 또는 넣는 사이 지워짐)·UUID 가 아닌 경로"
+          },
+          "408" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "사진을 받는 데 시간이 너무 걸림(본문 읽기 시한)"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "상품마다 10장까지"
+          },
+          "413" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 10 MiB 를 넘음"
+          },
+          "415" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Content-Type 이 정확히 image/jpeg·image/png 가 아님"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "형식이 선언과 다름·화소가 너무 많음·메모리가 모자람·읽을 수 없음(detail 만, 칸 오류 없음)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "처리 중인 사진이 있음·서버 저장 공간이 모자람"
+          }
+        },
+        "tags" : [ "product-images-controller" ]
       }
     },
     "/api/admin/shop/products/{id}/options" : {
@@ -9498,7 +9767,7 @@
     },
     "/api/media/{id}/thumb" : {
       "get" : {
-        "operationId" : "thumb",
+        "operationId" : "thumb_1",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -9635,6 +9904,94 @@
           }
         },
         "tags" : [ "search-controller" ]
+      }
+    },
+    "/api/shop/images/{id}" : {
+      "get" : {
+        "operationId" : "image",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "image/jpeg" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              },
+              "image/png" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "다시 인코딩한 사진 바이트 — 공개 상품의 것만. inline, Cross-Origin-Resource-Policy: same-origin"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 id·숨긴 상품·UUID 가 아님·파일이 없음"
+          }
+        },
+        "tags" : [ "product-images-controller" ]
+      }
+    },
+    "/api/shop/images/{id}/thumb" : {
+      "get" : {
+        "operationId" : "thumb",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "image/jpeg" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              },
+              "image/png" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "긴 변 480 이하 썸네일 바이트(형식은 본 사진과 같다) — 공개 상품의 것만. inline, Cross-Origin-Resource-Policy: same-origin"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 id·숨긴 상품·UUID 가 아님·파일이 없음"
+          }
+        },
+        "tags" : [ "product-images-controller" ]
       }
     },
     "/api/site" : {
