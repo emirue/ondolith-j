@@ -149,6 +149,12 @@ export function ProductVariants({ product }: { product: ProductDetail }) {
       </tbody>
     </table>
   );
+  // 곱 차례(그룹 차례, 그룹 안 값 차례)로 놓는다 — 한 옵션 저장이 만든 조합은 created_at 이 같고 id 가 무작위라 서버 차례가 이 차례가 아니다
+  const rank = (v: VariantItem) => groups.map((g) => (g.values ?? []).indexOf(v.option_values?.[g.name ?? ""] ?? ""));
+  const listed = variants.filter((v) => v.in_options).sort((a, b) => {
+    const y = rank(b);
+    return rank(a).map((n, i) => n - y[i]!).find((d) => d !== 0) ?? 0;
+  });
   const dropped = variants.filter((v) => !v.in_options);
   return (
     <section aria-labelledby="variants-heading" className="mb-8">
@@ -160,7 +166,7 @@ export function ProductVariants({ product }: { product: ProductDetail }) {
         <fieldset disabled={!manage} className="min-w-0 space-y-4">
           {/* 좁은 화면에서는 표만 옆으로 민다 — 키보드로도 움직이게 초점을 받는다(스펙 5.5) */}
           <div tabIndex={0} role="region" aria-label="조합 표" className="overflow-x-auto">
-            {table(variants.filter((v) => v.in_options), "조합")}
+            {table(listed, "조합")}
           </div>
           {dropped.length > 0 && (
             <details>

@@ -37,7 +37,7 @@ function Harness() {
 type Edit = Record<string, unknown>;
 
 /** post 가 던지면 연결 실패다. 상세 GET 수는 gets() */
-function renderVariants({ post = (): Response => new Response(null, { status: 204 }), can = { "product.view": true, "product.manage": true } as Record<string, boolean> } = {}) {
+function renderVariants({ post = (): Response => new Response(null, { status: 204 }), can = { "product.view": true, "product.manage": true } as Record<string, boolean>, detail = DETAIL } = {}) {
   const sent: { variants: Edit[] }[] = [];
   let gets = 0;
   mockApi(async (req) => {
@@ -45,7 +45,7 @@ function renderVariants({ post = (): Response => new Response(null, { status: 20
     if (path === "/api/me") return json(200, { can });
     if (req.method === "GET") {
       gets += 1;
-      return json(200, DETAIL);
+      return json(200, detail);
     }
     expect(path).toBe(`/api/admin/shop/products/${ID}/variants`);
     sent.push(JSON.parse(await req.text()));
@@ -123,6 +123,30 @@ describe("ProductVariants(A-503 조합 표)", () => {
     expect(dropped.getByRole("textbox", { name: "S / 초록 재고 조정" })).toBeEnabled();
     expect(dropped.getByRole("textbox", { name: "S / 초록 SKU" })).toBeEnabled();
     expect(main.queryByText("S / 초록")).toBeNull();
+  });
+
+  it("조합_표는_서버가_뒤섞어_준_조합을_옵션_곱_차례로_그리고_빠진_조합은_서버_차례", async () => {
+    // 한 옵션 저장이 만든 조합은 created_at 이 같고 id 가 무작위라 서버 차례는 곱 차례가 아니다
+    const [V5, V6] = [U(205), U(206)];
+    const dropped = { is_visible: false, in_options: false };
+    renderVariants({
+      detail: {
+        ...DETAIL,
+        variants: [
+          variant(V5, { 색상: "파랑", 사이즈: "M" }),
+          variant(V6, { 색상: "초록", 사이즈: "M" }, dropped),
+          variant(V1, { 색상: "빨강", 사이즈: "S" }),
+          variant(V3, { 색상: "파랑", 사이즈: "S" }),
+          variant(V4, { 색상: "초록", 사이즈: "S" }, dropped),
+          variant(V2, { 색상: "빨강", 사이즈: "M" }),
+        ],
+      },
+    });
+    await screen.findByRole("button", { name: "조합 저장" });
+    const firsts = (name: string) => within(screen.getByRole("table", { name })).getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell")[0]!.textContent);
+    // 그룹 차례(색상 먼저), 그룹 안 값 차례(S 가 M 앞) — 라벨 글자 순(M 앞)이 아니다
+    expect(firsts("조합")).toEqual(["빨강 / S", "빨강 / M", "파랑 / S", "파랑 / M"]);
+    expect(firsts("옵션에서 빠진 조합")).toEqual(["M / 초록", "S / 초록"]);
   });
 
   it("조합_표_상자는_키보드로_닿는_region", async () => {
