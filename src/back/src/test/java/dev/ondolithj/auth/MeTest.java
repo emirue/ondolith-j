@@ -85,10 +85,10 @@ class MeTest {
 		}
 		UUID admin = f.user("p2a2-admin@ondolith.test", "admin");
 		JsonNode can = me(as("p2a2-admin@ondolith.test")).get("can");
-		assertThat(can.propertyNames()).hasSize(29);
+		assertThat(can.propertyNames()).hasSize(30);
 		can.propertyNames().forEach(k -> assertThat(can.get(k).asBoolean(false)).as(k).isTrue());
 		assertThat(authorities(admin)).isEqualTo(Arrays.stream(Permission.values()).map(Enum::name).collect(Collectors.toSet()))
-			.hasSize(29);
+			.hasSize(30);
 	}
 
 	/** 스펙 1.3: 공개 프리셋 게시판이 있으면 역할 없는 회원의 JOIN 행은 모두 범위 행이다 — 집계가 NULL 이 되면 그 회원의 모든 요청이 500 이다. */
@@ -158,7 +158,7 @@ class MeTest {
 				"settings.update", "log.view", "user.view", "user.create", "user.update", "role.view", "role.assign",
 				"role.manage", "page.view", "page.create", "page.update", "page.delete", "page.publish", "menu.manage", "theme.view",
 				"theme.activate", "theme.upload", "user.reset_password", "board.view", "board.manage", "post.read", "post.write",
-				"post.moderate", "post.read_secret", "comment.write", "comment.moderate", "product.manage");
+				"post.moderate", "post.read_secret", "comment.write", "comment.moderate", "product.manage", "product.view");
 	}
 
 	@Test

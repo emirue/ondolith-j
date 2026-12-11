@@ -93,7 +93,10 @@ public enum Permission {
 	COMMENT_MODERATE("comment.moderate", false, true),
 
 	/** 상품·옵션·재고·카테고리 관리(A-509, 3-A1 스펙 A1-13). 쇼핑몰 전용. */
-	PRODUCT_MANAGE("product.manage", false, false, true);
+	PRODUCT_MANAGE("product.manage", false, false, true),
+
+	/** 상품 목록·상세·관리 썸네일(A-501·A-502, 3-A2 스펙 A2-10). 쇼핑몰 전용. */
+	PRODUCT_VIEW("product.view", false, false, true);
 
 	private final String key;
 

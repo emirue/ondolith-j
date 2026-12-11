@@ -76,7 +76,7 @@ class LauncherTest {
 		assertThat(out.getAll()).contains("Started");
 		assertThat(unusedWarnings(out)).isEmpty();
 		assertThat(out.getAll().lines().filter(l -> l.contains(SHOP_INFO))).singleElement().asString()
-			.endsWith(SHOP_INFO + "product.manage").contains("INFO");
+			.endsWith(SHOP_INFO + "product.manage, product.view").contains("INFO");
 	}
 
 	@Test

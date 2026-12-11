@@ -65,10 +65,10 @@ class CategoriesApiTest {
 		f.close();
 	}
 
-	/** 자기 참조 RESTRICT 라 한 문장 DELETE 는 행 차례에 따라 23503 이 날 수 있다. 3-A1 에는 categories 를 가리키는 다른 표가 없다. */
+	/** 자기 참조 RESTRICT 라 한 문장 DELETE 는 행 차례에 따라 23503 이 날 수 있다. 3-A2 부터 product_categories 가 가리켜 CASCADE 다. */
 	@AfterEach
 	void clear() throws SQLException {
-		f.sql("TRUNCATE categories");
+		f.sql("TRUNCATE categories CASCADE");
 	}
 
 	record Login(UUID id, TestHttp http) {
@@ -393,7 +393,7 @@ class CategoriesApiTest {
 		assertThat(one).isEqualTo(1);
 		assertThat(thirty).isEqualTo(one);
 
-		f.sql("TRUNCATE categories");
+		f.sql("TRUNCATE categories CASCADE");
 		UUID x = category("x", "p17-x", null);
 		UUID y = category("y", "p17-y", x);
 		UUID z = category("z", "p17-z", null);

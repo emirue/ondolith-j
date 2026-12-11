@@ -635,6 +635,23 @@
         },
         "type" : "object"
       },
+      "ImageItem" : {
+        "properties" : {
+          "height" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "width" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "InstallRequest" : {
         "properties" : {
           "admin_email" : {
@@ -1083,6 +1100,20 @@
         },
         "type" : "object"
       },
+      "OptionGroup" : {
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "values" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "PageDetail" : {
         "properties" : {
           "body_html" : {
@@ -1469,6 +1500,118 @@
           "type" : {
             "format" : "uri",
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ProductDetail" : {
+        "properties" : {
+          "base_price" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "categories" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CategoryItem"
+            },
+            "type" : "array"
+          },
+          "category_ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "images" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ImageItem"
+            },
+            "type" : "array"
+          },
+          "is_visible" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "options" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OptionGroup"
+            },
+            "type" : "array"
+          },
+          "slug" : {
+            "type" : "string"
+          },
+          "variants" : {
+            "items" : {
+              "$ref" : "#/components/schemas/VariantItem"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "ProductList" : {
+        "properties" : {
+          "has_next" : {
+            "type" : "boolean"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ProductRow"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "page_size" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ProductRow" : {
+        "properties" : {
+          "base_price" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "image_id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "is_visible" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "slug" : {
+            "type" : "string"
+          },
+          "stock_total" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "variant_count" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -2161,6 +2304,41 @@
         },
         "type" : "object"
       },
+      "VariantItem" : {
+        "properties" : {
+          "barcode" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "in_options" : {
+            "type" : "boolean"
+          },
+          "is_visible" : {
+            "type" : "boolean"
+          },
+          "option_values" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "price_delta" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "sku" : {
+            "type" : "string"
+          },
+          "stock" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "VerifyInput" : {
         "properties" : {
           "password" : {
@@ -2524,7 +2702,7 @@
     },
     "/api/admin/attachments" : {
       "get" : {
-        "operationId" : "list_14",
+        "operationId" : "list_15",
         "parameters" : [ {
           "in" : "query",
           "name" : "board",
@@ -3366,7 +3544,7 @@
     },
     "/api/admin/comments" : {
       "get" : {
-        "operationId" : "list_13",
+        "operationId" : "list_14",
         "parameters" : [ {
           "in" : "query",
           "name" : "board",
@@ -4101,7 +4279,7 @@
     },
     "/api/admin/oplog" : {
       "get" : {
-        "operationId" : "list_12",
+        "operationId" : "list_13",
         "parameters" : [ {
           "in" : "query",
           "name" : "page",
@@ -4843,7 +5021,7 @@
     },
     "/api/admin/posts" : {
       "get" : {
-        "operationId" : "list_11",
+        "operationId" : "list_12",
         "parameters" : [ {
           "in" : "query",
           "name" : "board",
@@ -5060,7 +5238,7 @@
     },
     "/api/admin/roles" : {
       "get" : {
-        "operationId" : "list_10",
+        "operationId" : "list_11",
         "responses" : {
           "200" : {
             "content" : {
@@ -5659,6 +5837,165 @@
           }
         },
         "tags" : [ "categories-controller" ]
+      }
+    },
+    "/api/admin/shop/products" : {
+      "get" : {
+        "operationId" : "list_10",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "default" : 1,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "q",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "visible",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProductList"
+                }
+              }
+            },
+            "description" : "한 쪽(50행), 만든 시각 내림차순. q 는 이름·주소의 일부, visible 은 공개 여부 거르기. 끝을 넘으면 빈 items"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "page 가 정수가 아님·visible 이 불리언이 아님"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "product.view 권한 없음"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "page 가 1 미만·q 가 200자 초과이거나 NUL 이 있음. errors.page·errors.q"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "products-controller" ]
+      }
+    },
+    "/api/admin/shop/products/{id}" : {
+      "get" : {
+        "operationId" : "detail_3",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProductDetail"
+                }
+              }
+            },
+            "description" : "편집 화면 전부(A-502·A-503): 상품 칸, 연결된 카테고리 id, 전체 카테고리(카테고리 목록과 같은 칸·차례), 옵션, 조합(in_options = 지금 옵션의 곱에 드는가), 사진(올린 순서, 첫 장이 대표)"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "product.view 권한 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 상품·UUID 가 아닌 경로"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "products-controller" ]
       }
     },
     "/api/admin/site-type" : {
