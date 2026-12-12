@@ -410,6 +410,38 @@
         },
         "type" : "object"
       },
+      "CheckoutView" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CartLine"
+            },
+            "type" : "array"
+          },
+          "over_limit" : {
+            "type" : "boolean"
+          },
+          "shipping_fee" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "subtotal_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "terms" : {
+            "items" : {
+              "$ref" : "#/components/schemas/TermsChoice"
+            },
+            "type" : "array"
+          },
+          "total_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "Colors" : {
         "properties" : {
           "background" : {
@@ -2291,6 +2323,24 @@
           "pending_count" : {
             "format" : "int32",
             "type" : "integer"
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TermsChoice" : {
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "is_required" : {
+            "type" : "boolean"
+          },
+          "kind" : {
+            "type" : "string"
           },
           "version" : {
             "type" : "string"
@@ -10495,7 +10545,7 @@
     },
     "/api/shop/cart" : {
       "get" : {
-        "operationId" : "view_4",
+        "operationId" : "view_5",
         "responses" : {
           "200" : {
             "content" : {
@@ -10732,6 +10782,24 @@
           }
         },
         "tags" : [ "storefront-controller" ]
+      }
+    },
+    "/api/shop/checkout" : {
+      "get" : {
+        "operationId" : "view_4",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CheckoutView"
+                }
+              }
+            },
+            "description" : "주문서: 장바구니 줄(보기와 같은 status)·상품 합계·배송비·합계·20억 초과·시행 중 약관(종류마다 하나). 주인이 없으면 빈 응답(세션을 만들지 않는다)"
+          }
+        },
+        "tags" : [ "checkout-controller" ]
       }
     },
     "/api/shop/images/{id}" : {

@@ -5,8 +5,8 @@ import dev.ondolithj.auth.PublicApi;
 import dev.ondolithj.auth.RateLimitProperties;
 import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.commerce.Money;
-import dev.ondolithj.commerce.catalog.Options;
-import dev.ondolithj.commerce.catalog.Options.OptionGroup;
+import dev.ondolithj.commerce.cart.CartLines.CartLine;
+import dev.ondolithj.commerce.cart.CartLines.Owner;
 import dev.ondolithj.shared.ApiErrors;
 import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.FieldErrors;
@@ -15,19 +15,15 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpSession;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.postgresql.util.PSQLException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -41,7 +37,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
-import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -73,23 +68,6 @@ class CartController {
 
 	private static final SecureRandom RANDOM = new SecureRandom();
 
-	private static final TypeReference<Map<String, String>> OPTION_VALUES = new TypeReference<>() {
-	};
-
-	// 판매하지 않는 줄도 읽는다 — 이름·라벨·수량은 보인다. 단가는 bigint 로 더한다(판매 중지 조합은 단가 불변식 밖이라 integer 면 넘친다)
-	private static final String LINES = "SELECT ci.id, ci.variant_id, ci.quantity, v.option_values, v.stock, "
-			+ "v.is_visible AS variant_visible, p.id AS product_id, p.name, p.slug, p.is_visible AS product_visible, "
-			+ "p.base_price::bigint + v.price_delta AS unit_price, "
-			+ "(SELECT i.id FROM product_images i WHERE i.product_id = p.id ORDER BY i.created_at, i.id LIMIT 1) AS image_id "
-			+ "FROM cart_items ci JOIN carts c ON c.id = ci.cart_id JOIN product_variants v ON v.id = ci.variant_id "
-			+ "JOIN products p ON p.id = v.product_id WHERE c.";
-
-	/** 상태는 셋 가운데 하나다. unavailable 줄은 단가·재고·소계·slug·사진이 null, line_amount 는 ok 줄에만 있다. */
-	record CartLine(UUID id, UUID variantId, String productName, String productSlug, UUID imageId, String optionLabel,
-			int quantity, @Schema(allowableValues = { "ok", "short", "unavailable" }) String status, Long unitPrice,
-			Integer stock, Long lineAmount) {
-	}
-
 	/** total 은 ok 줄의 합, over_limit 은 total 이 한 주문의 상한(20억 원)을 넘음. */
 	record CartView(List<CartLine> items, long total, boolean overLimit) {
 	}
@@ -100,10 +78,6 @@ class CartController {
 
 	/** 수량 변경 본문 — 절대값(R-22). 받을 칸만 있다. */
 	record QuantityInput(@Schema(implementation = Integer.class) BigDecimal quantity) {
-	}
-
-	/** column 은 상수 둘 가운데 하나다 — 입력을 SQL 에 잇지 않는다. */
-	private record Owner(String column, Object key) {
 	}
 
 	final RateLimiter limiter = new RateLimiter(Clock.systemUTC(), Duration.ofMinutes(1), 10_000);
@@ -121,19 +95,6 @@ class CartController {
 		this.json = json;
 		this.tx = tx;
 		this.limits = limits;
-	}
-
-	/** 회원이면 user_id, 아니면 세션의 키(16~128자 String). 둘 다 없으면 null — 세션을 만들지 않는다. */
-	private static Owner owner(Actor actor, HttpServletRequest request) {
-		if (actor != null) {
-			return new Owner("user_id", actor.id());
-		}
-		HttpSession session = request.getSession(false);
-		if (session != null && session.getAttribute(CART_KEY) instanceof String key && key.length() >= 16
-				&& key.length() <= 128) {
-			return new Owner("guest_key", key);
-		}
-		return null;
 	}
 
 	/** null·소수부·int 밖·1~999 밖이면 422 errors.quantity. */
@@ -164,51 +125,18 @@ class CartController {
 	@GetMapping("/api/shop/cart")
 	@ApiResponse(responseCode = "200", description = "내 장바구니(담은 차례). 늘 현재 단가로 셈한다. 비회원 키가 없으면 빈 장바구니(세션을 만들지 않는다)")
 	CartView view(@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
-		Owner owner = owner(actor, request);
+		Owner owner = CartLines.owner(actor, request);
 		if (owner == null) {
 			return new CartView(List.of(), 0, false);
 		}
-		record Row(UUID id, UUID variantId, int quantity, Map<String, String> optionValues, int stock, boolean sellable,
-				UUID productId, String name, String slug, long unitPrice, UUID imageId) {
-		}
-		List<Row> rows = jdbc.sql(LINES + owner.column() + " = ? ORDER BY ci.created_at, ci.id").param(owner.key())
-			.query((rs, n) -> new Row(rs.getObject("id", UUID.class), rs.getObject("variant_id", UUID.class),
-					rs.getInt("quantity"), json.readValue(rs.getString("option_values"), OPTION_VALUES), rs.getInt("stock"),
-					rs.getBoolean("product_visible") && rs.getBoolean("variant_visible"),
-					rs.getObject("product_id", UUID.class), rs.getString("name"), rs.getString("slug"), rs.getLong("unit_price"),
-					rs.getObject("image_id", UUID.class)))
-			.list();
-		if (rows.isEmpty()) {
-			return new CartView(List.of(), 0, false);
-		}
-		Map<UUID, List<OptionGroup>> groups = new HashMap<>();
-		UUID[] products = rows.stream().map(Row::productId).collect(Collectors.toCollection(LinkedHashSet::new))
-			.toArray(UUID[]::new);
-		jdbc.sql("SELECT product_id, name, values FROM product_options WHERE product_id = ANY(?::uuid[]) "
-				+ "ORDER BY product_id, sort_order")
-			.param(products)
-			.query(rs -> {
-				groups.computeIfAbsent(rs.getObject("product_id", UUID.class), k -> new ArrayList<>())
-					.add(new OptionGroup(rs.getString("name"), List.of(json.readValue(rs.getString("values"), String[].class))));
-			});
 		long total = 0;
 		List<CartLine> lines = new ArrayList<>();
-		for (Row r : rows) {
-			String label = Options.label(groups.getOrDefault(r.productId(), List.of()), r.optionValues());
-			if (!r.sellable()) {
-				lines.add(new CartLine(r.id(), r.variantId(), r.name(), null, null, label, r.quantity(), "unavailable", null,
-						null, null));
+		for (CartLines.Line l : CartLines.read(jdbc, json, owner.column(), owner.key())) {
+			CartLine line = l.view();
+			if (line.lineAmount() != null) {
+				total = Math.addExact(total, line.lineAmount());
 			}
-			else if (r.stock() < r.quantity()) {
-				lines.add(new CartLine(r.id(), r.variantId(), r.name(), r.slug(), r.imageId(), label, r.quantity(), "short",
-						r.unitPrice(), r.stock(), null));
-			}
-			else {
-				long amount = Math.multiplyExact(r.unitPrice(), r.quantity());
-				total = Math.addExact(total, amount);
-				lines.add(new CartLine(r.id(), r.variantId(), r.name(), r.slug(), r.imageId(), label, r.quantity(), "ok",
-						r.unitPrice(), r.stock(), amount));
-			}
+			lines.add(line);
 		}
 		return new CartView(lines, total, total > Money.MAX_AMOUNT);
 	}
@@ -226,7 +154,7 @@ class CartController {
 			throw new FieldErrors(Map.of("variant_id", "필수입니다"));
 		}
 		int quantity = quantity(in.quantity());
-		Owner owner = owner(actor, request);
+		Owner owner = CartLines.owner(actor, request);
 		// 새 키는 메모리에만 — 세션은 커밋 뒤에 만든다(B-7 ②)
 		String newKey = null;
 		if (owner == null) {
@@ -326,7 +254,7 @@ class CartController {
 	ResponseEntity<Void> quantity(@PathVariable UUID id, @RequestBody QuantityInput in, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
 		int quantity = quantity(in.quantity());
-		Owner owner = owner(actor, request);
+		Owner owner = CartLines.owner(actor, request);
 		if (owner == null) {
 			throw new Refused(HttpStatus.NOT_FOUND, GONE);
 		}
@@ -363,7 +291,7 @@ class CartController {
 	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "내 장바구니의 줄이 아님(남의 줄·없는 줄·UUID 아님 — 같은 몸)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> remove(@PathVariable UUID id, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
-		Owner owner = owner(actor, request);
+		Owner owner = CartLines.owner(actor, request);
 		if (owner == null || jdbc.sql("DELETE FROM cart_items WHERE id = ? AND cart_id = " + mine(owner))
 			.params(id, owner.key())
 			.update() == 0) {
@@ -377,7 +305,7 @@ class CartController {
 	@ApiResponse(responseCode = "204", description = "내 장바구니의 줄을 모두 뺌(빈 장바구니·비회원 키 없음도). 장바구니 행은 남긴다", content = @Content)
 	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> clear(@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
-		Owner owner = owner(actor, request);
+		Owner owner = CartLines.owner(actor, request);
 		if (owner != null) {
 			jdbc.sql("DELETE FROM cart_items WHERE cart_id = " + mine(owner)).param(owner.key()).update();
 		}

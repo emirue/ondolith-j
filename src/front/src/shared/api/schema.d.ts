@@ -1451,7 +1451,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_4"];
+        get: operations["view_5"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1532,6 +1532,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["categories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["view_4"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1817,6 +1833,17 @@ export interface components {
             parent_id?: string;
             /** Format: int32 */
             sort_order?: number;
+        };
+        CheckoutView: {
+            items?: components["schemas"]["CartLine"][];
+            over_limit?: boolean;
+            /** Format: int64 */
+            shipping_fee?: number;
+            /** Format: int64 */
+            subtotal_amount?: number;
+            terms?: components["schemas"]["TermsChoice"][];
+            /** Format: int64 */
+            total_amount?: number;
         };
         Colors: {
             background?: string;
@@ -2499,6 +2526,13 @@ export interface components {
             migrations?: components["schemas"]["MigrationRow"][];
             /** Format: int32 */
             pending_count?: number;
+            version?: string;
+        };
+        TermsChoice: {
+            /** Format: uuid */
+            id?: string;
+            is_required?: boolean;
+            kind?: string;
             version?: string;
         };
         TermsCreated: {
@@ -9516,7 +9550,7 @@ export interface operations {
             };
         };
     };
-    view_4: {
+    view_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -9744,6 +9778,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["CategoryItem"][];
+                };
+            };
+        };
+    };
+    view_4: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 주문서: 장바구니 줄(보기와 같은 status)·상품 합계·배송비·합계·20억 초과·시행 중 약관(종류마다 하나). 주인이 없으면 빈 응답(세션을 만들지 않는다) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CheckoutView"];
                 };
             };
         };
