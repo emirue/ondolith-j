@@ -200,7 +200,7 @@ public class GuardCheck implements SmartInitializingSingleton {
 				problems.add(name + ": 커머스 경로는 dev.ondolithj.commerce 안에만 둔다");
 			}
 			if (inCommerce && !info.getPatternValues().stream().allMatch(GuardCheck::commercePath)) {
-				problems.add(name + ": commerce 패키지의 처리기는 /api/shop·/api/admin/shop 아래에만 둔다");
+				problems.add(name + ": commerce 패키지의 처리기는 /api/shop·/api/admin/shop·/api/webhooks/payment 아래에만 둔다");
 			}
 			if (cms && inCommerce) {
 				problems.add(name + ": cms 사이트에는 commerce 처리기를 두지 않는다(CommerceModule 은 shop 일 때만 더한다)");

@@ -371,7 +371,7 @@ class GuardCheckTest {
 		HandlerMethod h = new HandlerMethod(new PlainProbe(), PlainProbe.class.getMethod("m"));
 		for (String p : List.of("/api/x", "/api/shopping")) {
 			assertThat(GuardCheck.checkCommerce(Map.of(RequestMappingInfo.paths(p).build(), h), false)).as(p).singleElement()
-				.asString().contains("commerce 패키지의 처리기는 /api/shop·/api/admin/shop 아래에만 둔다");
+				.asString().contains("commerce 패키지의 처리기는 /api/shop·/api/admin/shop·/api/webhooks/payment 아래에만 둔다");
 		}
 		for (String p : List.of("/api/shop/x", "/api/admin/shop/y")) {
 			assertThat(GuardCheck.checkCommerce(Map.of(RequestMappingInfo.paths(p).build(), h), false)).as(p).isEmpty();
