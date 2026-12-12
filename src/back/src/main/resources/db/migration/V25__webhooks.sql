@@ -36,3 +36,10 @@ CREATE TRIGGER webhook_events_no_update_cols
 CREATE TRIGGER webhook_events_final
     BEFORE UPDATE OF status, outcome ON webhook_events
     FOR EACH ROW WHEN (OLD.status <> 'received') EXECUTE FUNCTION commerce_refuse_change();
+
+-- 원문 D15 2.5: operator 전역. CQ15 (가) — 처음 쓰는 단계가 심는다(order.update 의 A-506 쪽 뜻은 3-F)
+INSERT INTO permissions (key, description) VALUES
+    ('payment.view', '결제 목록·웹훅 이력을 본다'),
+    ('order.update', '주문 상태를 바꾼다(3-E 는 결제 목록의 PG 결과로 반영)');
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key IN ('payment.view', 'order.update');

@@ -143,7 +143,7 @@ class MigrationTest {
 		List<String> pagePerms = List.of("page.view", "page.create", "page.update", "page.delete", "page.publish");
 		assertThat(rows("SELECT key FROM permissions WHERE key LIKE 'page.%'")).containsExactlyInAnyOrderElementsOf(pagePerms);
 		// V7 의 menu.manage, V8 의 theme.view·theme.activate, V10 의 theme.upload, V11 의 user.reset_password, V13 의 게시판 여덟까지 28
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("30");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("32");
 		for (String role : List.of("editor", "operator")) {
 			assertThat(rows(permsOf(role) + " AND p.key LIKE 'page.%'")).as(role).containsExactlyInAnyOrderElementsOf(pagePerms);
 		}
@@ -212,7 +212,7 @@ class MigrationTest {
 
 		assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
 				+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = 'menu.manage'")).containsExactly("operator");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("30");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("32");
 	}
 
 	/** 1-D 스펙 4절: definition 은 객체·4096 B 이하, 키는 소문자 형식. 선언의 의미는 DB 가 아니라 ThemeSpec 이 검사한다. */
@@ -240,7 +240,7 @@ class MigrationTest {
 			assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
 					+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = '" + perm + "'")).as(perm).containsExactly("operator");
 		}
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("30");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("32");
 	}
 
 	/** 1-D 스펙 4절: theme.upload 는 어떤 내장 역할에도 없다(admin 은 superuser 라 행이 없다). 내장 키는 표에 둘 수 없다(M-2). */
@@ -252,7 +252,7 @@ class MigrationTest {
 		assertThat(rows("SELECT key FROM permissions WHERE key = 'theme.upload'")).containsExactly("theme.upload");
 		assertThat(rows("SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
 				+ "WHERE p.key = 'theme.upload'")).containsExactly("0");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("30");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("32");
 		for (String key : List.of("default", "dark")) {
 			assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES (?, '{}'::jsonb)", key)).as(key)
 				.isInstanceOf(SQLException.class);
@@ -298,7 +298,7 @@ class MigrationTest {
 		assertThat(rows("SELECT key FROM permissions WHERE key = 'user.reset_password'")).containsExactly("user.reset_password");
 		assertThat(rows("SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
 				+ "WHERE p.key = 'user.reset_password'")).containsExactly("0");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("30");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("32");
 	}
 
 	/** 1-E 스펙 7.1: 확인 표는 재설정 표와 모양이 같다. 백필은 인증 시각이 빈 행(비활성 포함)만 채운다 — 업그레이드 로그인이 403 으로 잠기지 않게. */
@@ -330,7 +330,7 @@ class MigrationTest {
 		assertThat(rows("SELECT indexname FROM pg_indexes WHERE indexname IN "
 				+ "('email_verification_tokens_user_id_idx', 'users_created_at_id_idx') ORDER BY indexname"))
 			.containsExactly("email_verification_tokens_user_id_idx", "users_created_at_id_idx");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("30");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("32");
 	}
 
 	/**
@@ -410,7 +410,7 @@ class MigrationTest {
 		assertThat(rows("SELECT indexdef FROM pg_indexes WHERE indexname = 'role_permissions_board_id_idx'")).singleElement()
 			.asString().endsWith("WHERE (board_id IS NOT NULL)");
 
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("30");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("32");
 		assertThat(rows(permsOf("editor"))).containsExactlyInAnyOrder("admin.access", "page.view", "page.create",
 				"page.update", "page.delete", "page.publish", "board.view", "post.read", "post.write", "post.moderate",
 				"post.read_secret", "comment.write", "comment.moderate");
@@ -857,8 +857,11 @@ class MigrationTest {
 		to22.clean();
 		to22.migrate();
 		List<String> permissions = rows("SELECT count(*) FROM permissions");
-		flyway("classpath:db/migration").migrate();
+		// V23 은 권한을 심지 않는다(V25 가 둘을 심으므로 23판에서 견준다)
+		Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword()).locations("classpath:db/migration")
+			.target("23").load().migrate();
 		assertThat(rows("SELECT count(*) FROM permissions")).isEqualTo(permissions);
+		flyway("classpath:db/migration").migrate();
 		assertThat(rows("SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = 'public' "
 				+ "AND table_name IN ('orders', 'order_items', 'terms', 'order_agreements')")).containsExactlyInAnyOrder("orders.id",
 						"orders.order_no", "orders.user_id", "orders.status", "orders.subtotal_amount", "orders.discount_amount",
@@ -1129,7 +1132,7 @@ class MigrationTest {
 	 * 시험 정리 길이다.
 	 */
 	@Test
-	void V25_웹훅_표의_제약과_트리거와_색인이_스펙_그대로다() throws SQLException {
+	void V25_웹훅_표의_제약과_트리거와_색인과_권한이_스펙_그대로다() throws SQLException {
 		Flyway f = flyway("classpath:db/migration");
 		f.clean();
 		f.migrate();
@@ -1200,6 +1203,12 @@ class MigrationTest {
 		}
 		assertThat(rows("SELECT status || '|' || outcome FROM webhook_events WHERE id IN ('" + live + "', '" + failed
 				+ "') ORDER BY status")).containsExactly("done|paid", "failed|error");
+
+		// 권한 둘은 operator 에만(원문 D15 2.5, CQ15 (가))
+		for (String perm : List.of("payment.view", "order.update")) {
+			assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
+					+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = '" + perm + "'")).as(perm).containsExactly("operator");
+		}
 
 		// 시험 정리 길: TRUNCATE orders CASCADE 가 결제와 수신 이력도 비운다(행 트리거를 부르지 않는다)
 		exec("TRUNCATE orders, order_items, order_agreements, terms CASCADE");

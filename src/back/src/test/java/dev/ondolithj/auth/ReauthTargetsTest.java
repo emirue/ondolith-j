@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.account.PasswordReset;
+import dev.ondolithj.commerce.payment.PaymentGateway;
 import fixture.payment.FakeGateway;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -61,7 +62,9 @@ class ReauthTargetsTest {
 			"POST /api/admin/shop/products", "POST /api/admin/shop/products/{id}", "POST /api/admin/shop/products/{id}/delete",
 			"POST /api/admin/shop/products/{id}/options", "POST /api/admin/shop/products/{id}/variants",
 			"POST /api/admin/shop/products/{id}/images", "POST /api/admin/shop/images/{id}/delete", "POST /api/admin/shop/terms",
-			"POST /api/admin/shop/policy", "POST /api/admin/shop/payment/verify");
+			"POST /api/admin/shop/policy", "POST /api/admin/shop/payment/verify",
+			// 3-E R-11: PG 결과로 반영은 결과를 PG 가 정한다(관리자가 고르지 못한다)
+			"POST /api/admin/shop/payments/{paymentId}/resolve");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -265,6 +268,8 @@ class ReauthTargetsTest {
 					+ FakeGateway.CLIENT_KEY + "\",\"secret_key\":\"" + FakeGateway.SECRET_KEY + "\"}");
 			// 연결 확인은 대상 아님(3-D 스펙 PD-10 — 저장된 설정으로 조회만, 본문 없음)
 			case "POST /api/admin/shop/payment/verify" -> new Call("/api/admin/shop/payment/verify", "");
+			// PG 결과로 반영은 대상 아님(3-E R-11 — 결과를 PG 가 정한다). 결과 불명 결제를 매번 새로 심고 그 키에만 조회가 DONE 을 답한다
+			case "POST /api/admin/shop/payments/{paymentId}/resolve" -> new Call("/api/admin/shop/payments/" + unresolved() + "/resolve", "");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
@@ -300,6 +305,34 @@ class ReauthTargetsTest {
 		String email = "targets" + SEQ.incrementAndGet() + "@ondolith.test";
 		f.user(email, "admin");
 		return f.loginAs(email);
+	}
+
+	/** payment_pending 주문과 결과 불명 주문결제(SQL). 그 결제 키의 가짜 조회는 같은 주문번호·금액의 DONE 이다. */
+	static UUID unresolved() throws Exception {
+		StringBuilder no = new StringBuilder("20261212-");
+		long n = SEQ.incrementAndGet();
+		for (int i = 0; i < 10; i++) {
+			no.append("34679ACDEFGHJKMNPQRTUVWXY".charAt((int) (n % 25)));
+			n /= 25;
+		}
+		String key = "tpay-FAKE-rt" + SEQ.incrementAndGet();
+		UUID payment;
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement("WITH o AS (INSERT INTO orders (order_no, status, subtotal_amount, "
+						+ "discount_amount, shipping_fee, total_amount, orderer_email, orderer_phone, receiver_name, receiver_phone, postcode, "
+						+ "address1) VALUES (?, 'payment_pending', 1000, 0, 0, 1000, 'rt-order@ondolith.test', '01000000000', '시험 손님', "
+						+ "'01000000000', '01234', '시험시 시험로 1') RETURNING id) INSERT INTO payments (order_id, kind, status, pg, "
+						+ "payment_key, amount) SELECT id, 'order', 'pending', 'toss', ?, 1000 FROM o RETURNING id")) {
+			s.setString(1, no.toString());
+			s.setString(2, key);
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				payment = r.getObject(1, UUID.class);
+			}
+		}
+		FakeGateway.onLookup = k -> k.equals(key) ? FakeGateway.done(k, no.toString(), 1000, PaymentGateway.PgState.APPROVED)
+				: new PaymentGateway.Outcome.NotFound();
+		return payment;
 	}
 
 	static Ids ids() throws Exception {

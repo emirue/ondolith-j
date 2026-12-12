@@ -207,6 +207,26 @@ class GatingTest {
 		}
 	}
 
+	/** 3-E P3E-12: 결제 대사 경로 셋(GET 둘·CSRF 를 실은 POST 반영). cms 에는 처리기가 없어 처음부터 Green — 회귀 방지. */
+	@Test
+	void P3E_12_cms_에서_대사_경로_셋은_지어낸_경로와_같은_404_몸() throws Exception {
+		TestHttp anon = cms.http();
+		for (String path : List.of("/api/admin/shop/payments", "/api/admin/shop/webhooks")) {
+			HttpResponse<String> real = anon.get(path);
+			HttpResponse<String> made = anon.get("/api/shop/nope-3e");
+			assertThat(real.statusCode()).as(path).isEqualTo(404);
+			assertThat(made.statusCode()).isEqualTo(404);
+			assertThat(real.body().replace(path.substring(5), "{p}")).as(path)
+				.isEqualTo(made.body().replace("shop/nope-3e", "{p}"));
+		}
+		String resolve = "/api/admin/shop/payments/" + java.util.UUID.randomUUID() + "/resolve";
+		HttpResponse<String> real = anon.post(resolve, "{}");
+		HttpResponse<String> made = anon.post("/api/shop/nope-3e", "{}");
+		assertThat(real.statusCode()).isEqualTo(404);
+		assertThat(made.statusCode()).isEqualTo(404);
+		assertThat(real.body().replace(resolve.substring(5), "{p}")).isEqualTo(made.body().replace("shop/nope-3e", "{p}"));
+	}
+
 	@Test
 	void P3B_18_shop_에서는_공개_목록이_200() throws Exception {
 		HttpResponse<String> r = shop.http().get("/api/shop/products");

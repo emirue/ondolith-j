@@ -96,7 +96,13 @@ public enum Permission {
 	PRODUCT_MANAGE("product.manage", false, false, true),
 
 	/** 상품 목록·상세·관리 썸네일(A-501·A-502, 3-A2 스펙 A2-10). 쇼핑몰 전용. */
-	PRODUCT_VIEW("product.view", false, false, true);
+	PRODUCT_VIEW("product.view", false, false, true),
+
+	/** 결제 목록·웹훅 이력(A-508·A-603, 3-E 스펙 PE-17·22). 쇼핑몰 전용. */
+	PAYMENT_VIEW("payment.view", false, false, true),
+
+	/** 주문 상태 바꾸기 — 3-E 는 결제 목록의 PG 결과로 반영(PE-19)만 쓴다(A-506 의 뜻은 3-F). 쇼핑몰 전용. */
+	ORDER_UPDATE("order.update", false, false, true);
 
 	private final String key;
 
