@@ -138,7 +138,7 @@ class PaymentController {
 	private static final String LOCK_STATUS = "SELECT status FROM orders WHERE id = ? FOR NO KEY UPDATE";
 
 	// 2.2 9 — 비교-교환. 원문·secret 은 새 값이 없으면 그대로 둔다(앞서 남긴 원문을 지우지 않는다)
-	private static final String FINISH = "UPDATE payments SET status = ?, raw_response = coalesce(?::jsonb, raw_response), "
+	static final String FINISH = "UPDATE payments SET status = ?, raw_response = coalesce(?::jsonb, raw_response), "
 			+ "secret = coalesce(?, secret), approved_at = CASE WHEN ? = 'approved' THEN now() END, updated_at = now() "
 			+ "WHERE id = ? AND status = 'pending'";
 
