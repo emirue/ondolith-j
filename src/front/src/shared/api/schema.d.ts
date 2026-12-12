@@ -77,7 +77,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["verify"];
+        post: operations["verify_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -283,9 +283,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_2"];
+        get: operations["view_3"];
         put?: never;
-        post: operations["save_3"];
+        post: operations["save_4"];
         delete?: never;
         options?: never;
         head?: never;
@@ -573,7 +573,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["save_2"];
+        post: operations["save_3"];
         delete?: never;
         options?: never;
         head?: never;
@@ -654,6 +654,38 @@ export interface paths {
         get: operations["adminThumb"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/shop/payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["view_2"];
+        put?: never;
+        post: operations["save_2"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/shop/payment/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["verify"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1451,7 +1483,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_5"];
+        get: operations["view_6"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1547,7 +1579,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_4"];
+        get: operations["view_5"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1604,6 +1636,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shop/orders/{orderNo}/payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["start"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/payments/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shop/products": {
         parameters: {
             query?: never;
@@ -1643,7 +1707,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_3"];
+        get: operations["view_4"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1907,6 +1971,17 @@ export interface components {
         };
         CompleteInput: {
             password?: string;
+        };
+        ConfirmInput: {
+            amount?: string | null;
+            order_no?: string;
+            payment_key?: string | null;
+        };
+        ConfirmResult: {
+            order_no?: string;
+            status?: string;
+            /** Format: int64 */
+            total_amount?: number;
         };
         CreateBoard: {
             allow_attachments?: boolean;
@@ -2216,6 +2291,28 @@ export interface components {
         PasswordInput: {
             current_password?: string;
             new_password?: string;
+        };
+        PaymentInput: {
+            client_key?: string;
+            provider?: string;
+            secret_key?: string;
+        };
+        PaymentStart: {
+            /** Format: int64 */
+            amount?: number;
+            client_key?: string;
+            fail_url?: string;
+            order_name?: string;
+            order_no?: string;
+            success_url?: string;
+        };
+        PaymentView: {
+            can_manage?: boolean;
+            client_key?: string;
+            mode?: string | null;
+            provider?: string;
+            secret_key_set?: boolean;
+            state?: string;
         };
         PermissionRequest: {
             /** Format: uuid */
@@ -2750,6 +2847,9 @@ export interface components {
             password?: string;
             token?: string;
         };
+        VerifyResult: {
+            result?: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -2975,7 +3075,7 @@ export interface operations {
             };
         };
     };
-    verify: {
+    verify_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -4037,7 +4137,7 @@ export interface operations {
             };
         };
     };
-    view_2: {
+    view_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -4084,7 +4184,7 @@ export interface operations {
             };
         };
     };
-    save_3: {
+    save_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -5529,7 +5629,7 @@ export interface operations {
             };
         };
     };
-    save_2: {
+    save_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -5970,6 +6070,176 @@ export interface operations {
             };
             /** @description 없는 사진·UUID 가 아님·파일이 없음 */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    view_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 결제사·클라이언트 키·상태. 시크릿은 secret_key_set 뿐. mode 는 클라이언트 키 접두사(test·live, 없으면 null). can_manage 는 저장할 수 있는가(최고 관리자) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PaymentView"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description settings.update 권한 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    save_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentInput"];
+            };
+        };
+        responses: {
+            /** @description 저장됨(값이 같아도). 바뀐 키가 있으면 같은 트랜잭션에서 settings.update 기록(요약은 키 이름뿐) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description settings.update 권한 없음·재인증 필요·최고 관리자 아님·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.provider·errors.client_key·errors.secret_key(키 꼴·위젯 키·테스트와 라이브 섞임·열 수 없는 저장된 시크릿) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    verify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 저장된 설정으로 존재할 수 없는 결제 키를 조회한 결과(실패도 200): accepted(키가 맞다)·rejected(키 거부)·unreachable(그 밖) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["VerifyResult"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description settings.update 권한 없음·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제 설정이 사용 중(configured)이 아님 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 연결 확인이 너무 많음(관리자마다 시간당)·관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9599,7 +9869,7 @@ export interface operations {
             };
         };
     };
-    view_5: {
+    view_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -9831,7 +10101,7 @@ export interface operations {
             };
         };
     };
-    view_4: {
+    view_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -9847,6 +10117,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["CheckoutView"];
+                };
+            };
+            /** @description 결제를 받지 않음(결제 설정이 사용 안 함·키 없음·열 수 없음 — 주인이 있을 때) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
         };
@@ -9964,7 +10243,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 칸 오류(errors.*, 필수 약관 미동의는 errors.agreed_terms), 또는 detail 문구: 살 수 없는 줄(숨김·판매 중지·단가 불변식 밖·재고 부족 — 상품명)·20억 초과·재고 경합 */
+            /** @description 칸 오류(errors.*, 필수 약관 미동의는 errors.agreed_terms), 또는 detail 문구: 살 수 없는 줄(숨김·판매 중지·단가 불변식 밖·재고 부족 — 상품명)·20억 초과·합계 0원·재고 경합 */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -9975,6 +10254,169 @@ export interface operations {
             };
             /** @description 주문이 너무 많음(비회원 IP 당·회원 계정 당 분당 10). Retry-After */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제를 받지 않음(결제 설정이 사용 안 함·키 없음·열 수 없음) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 결제창에 넘길 값. 금액은 주문 합계, 주소는 설정 site-url 로 서버가 만든다. 세션을 만들지 않는다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PaymentStart"];
+                };
+            };
+            /** @description 주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호가 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 이미 처리된 주문·결제를 확인하고 있음(결과를 모르는 결제가 있음)·결제 시간(10분)이 지남 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제를 받지 않음(결제 설정이 사용 안 함·키 없음·열 수 없음) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmInput"];
+            };
+        };
+        responses: {
+            /** @description paid·awaiting_deposit(같은 결과의 두 번째 요청도 쓰지 않고 200) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ConfirmResult"];
+                };
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호가 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 이미 처리된 주문·결제 시간이 지남·다른 결제를 확인하고 있음·확인할 결제가 없음·이미 쓴 결제 정보 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 칸 오류(errors.payment_key·errors.amount — 함께 있거나 함께 없다), 또는 detail 문구: 결제 정보가 주문과 맞지 않음(금액)·결제가 승인되지 않음 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 이 주문의 승인 요청이 너무 많음(주문마다 분당). Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제는 완료되었으나 기록하지 못함(결제는 결과 불명으로 남는다) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제 결과를 확인하지 못함(결제는 결과 불명으로 남고 「다시 확인」으로 다시 조회한다) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제를 받지 않음(결제 설정)·결제 키를 PG 가 거부함 */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10058,7 +10500,7 @@ export interface operations {
             };
         };
     };
-    view_3: {
+    view_4: {
         parameters: {
             query?: never;
             header?: never;

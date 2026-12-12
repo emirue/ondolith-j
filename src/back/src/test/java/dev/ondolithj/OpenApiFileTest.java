@@ -68,7 +68,7 @@ class OpenApiFileTest {
 		Files.writeString(OUT, json.writeValueAsString(sorted(merged)) + "\n");
 
 		JsonNode written = json.readTree(Files.readString(OUT));
-		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/account/password/complete", "/api/account/password/forgot", "/api/account/password/token", "/api/account/signup", "/api/account/verify", "/api/admin", "/api/admin/attachments", "/api/admin/attachments/{id}/delete", "/api/admin/boards", "/api/admin/boards/{id}", "/api/admin/boards/{id}/delete", "/api/admin/boards/{id}/fields", "/api/admin/boards/{id}/fields/{fieldId}", "/api/admin/boards/{id}/fields/{fieldId}/delete", "/api/admin/comments", "/api/admin/comments/delete", "/api/admin/comments/{id}", "/api/admin/mail", "/api/admin/mail/test", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/media", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/posts", "/api/admin/posts/action", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/shop/categories", "/api/admin/shop/categories/{id}", "/api/admin/shop/categories/{id}/delete", "/api/admin/shop/images/{id}/delete", "/api/admin/shop/images/{id}/thumb", "/api/admin/shop/policy", "/api/admin/shop/products", "/api/admin/shop/products/{id}", "/api/admin/shop/products/{id}/delete", "/api/admin/shop/products/{id}/images", "/api/admin/shop/products/{id}/options", "/api/admin/shop/products/{id}/variants", "/api/admin/shop/terms", "/api/admin/site-type", "/api/admin/system", "/api/admin/themes", "/api/admin/themes/active", "/api/admin/themes/{key}", "/api/admin/themes/{key}/delete", "/api/admin/user-fields", "/api/admin/user-fields/{id}", "/api/admin/user-fields/{id}/delete", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/display-name", "/api/admin/users/{id}/reset-password", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/attachments/{id}", "/api/attachments/{id}/delete", "/api/auth/login", "/api/auth/logout", "/api/boards/{slug}", "/api/boards/{slug}/media", "/api/boards/{slug}/posts", "/api/boards/{slug}/posts/{id}", "/api/boards/{slug}/posts/{id}/attachments", "/api/boards/{slug}/posts/{id}/comments", "/api/boards/{slug}/posts/{id}/delete", "/api/comments/{id}", "/api/comments/{id}/delete", "/api/health", "/api/install", "/api/me", "/api/me/display-name", "/api/me/fields", "/api/me/password", "/api/media/{id}", "/api/media/{id}/thumb", "/api/menus", "/api/pages/{slug}", "/api/search", "/api/shop/cart", "/api/shop/cart/clear", "/api/shop/cart/items", "/api/shop/cart/items/{id}", "/api/shop/cart/items/{id}/delete", "/api/shop/categories", "/api/shop/checkout", "/api/shop/images/{id}", "/api/shop/images/{id}/thumb", "/api/shop/orders", "/api/shop/products", "/api/shop/products/{slug}", "/api/shop/terms/{id}", "/api/site", "/api/user-fields");
+		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/account/password/complete", "/api/account/password/forgot", "/api/account/password/token", "/api/account/signup", "/api/account/verify", "/api/admin", "/api/admin/attachments", "/api/admin/attachments/{id}/delete", "/api/admin/boards", "/api/admin/boards/{id}", "/api/admin/boards/{id}/delete", "/api/admin/boards/{id}/fields", "/api/admin/boards/{id}/fields/{fieldId}", "/api/admin/boards/{id}/fields/{fieldId}/delete", "/api/admin/comments", "/api/admin/comments/delete", "/api/admin/comments/{id}", "/api/admin/mail", "/api/admin/mail/test", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/media", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/posts", "/api/admin/posts/action", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/shop/categories", "/api/admin/shop/categories/{id}", "/api/admin/shop/categories/{id}/delete", "/api/admin/shop/images/{id}/delete", "/api/admin/shop/images/{id}/thumb", "/api/admin/shop/payment", "/api/admin/shop/payment/verify", "/api/admin/shop/policy", "/api/admin/shop/products", "/api/admin/shop/products/{id}", "/api/admin/shop/products/{id}/delete", "/api/admin/shop/products/{id}/images", "/api/admin/shop/products/{id}/options", "/api/admin/shop/products/{id}/variants", "/api/admin/shop/terms", "/api/admin/site-type", "/api/admin/system", "/api/admin/themes", "/api/admin/themes/active", "/api/admin/themes/{key}", "/api/admin/themes/{key}/delete", "/api/admin/user-fields", "/api/admin/user-fields/{id}", "/api/admin/user-fields/{id}/delete", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/display-name", "/api/admin/users/{id}/reset-password", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/attachments/{id}", "/api/attachments/{id}/delete", "/api/auth/login", "/api/auth/logout", "/api/boards/{slug}", "/api/boards/{slug}/media", "/api/boards/{slug}/posts", "/api/boards/{slug}/posts/{id}", "/api/boards/{slug}/posts/{id}/attachments", "/api/boards/{slug}/posts/{id}/comments", "/api/boards/{slug}/posts/{id}/delete", "/api/comments/{id}", "/api/comments/{id}/delete", "/api/health", "/api/install", "/api/me", "/api/me/display-name", "/api/me/fields", "/api/me/password", "/api/media/{id}", "/api/media/{id}/thumb", "/api/menus", "/api/pages/{slug}", "/api/search", "/api/shop/cart", "/api/shop/cart/clear", "/api/shop/cart/items", "/api/shop/cart/items/{id}", "/api/shop/cart/items/{id}/delete", "/api/shop/categories", "/api/shop/checkout", "/api/shop/images/{id}", "/api/shop/images/{id}/thumb", "/api/shop/orders", "/api/shop/orders/{orderNo}/payment", "/api/shop/payments/confirm", "/api/shop/products", "/api/shop/products/{slug}", "/api/shop/terms/{id}", "/api/site", "/api/user-fields");
 		assertThat(fieldNames(written.at("/components/schemas/InstallRequest/properties"))).contains("db_host",
 				"admin_password_confirm");
 		// 프런트가 응답을 캐스팅하지 않게, 실제로 내는 상태 코드와 Problem Details 본문을 문서에 담는다
@@ -742,7 +742,9 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/components/schemas/QuantityInput/properties"))).containsExactly("quantity");
 		assertThat(written.at("/components/schemas/QuantityInput/properties/quantity/type").asString()).isEqualTo("integer");
 		// 주문서 P-405(3-C 스펙 3절). 줄은 장바구니와 같은 CartLine, 약관은 시행 중 한 행씩
-		assertThat(fieldNames(written.at("/paths/~1api~1shop~1checkout/get/responses"))).containsExactly("200");
+		assertThat(fieldNames(written.at("/paths/~1api~1shop~1checkout/get/responses"))).containsExactlyInAnyOrder("200", "503");
+		assertThat(written.at("/paths/~1api~1shop~1checkout/get/responses/503/content/application~1problem+json/schema/$ref").asString())
+			.isEqualTo("#/components/schemas/ProblemDetail");
 		assertThat(written.at("/paths/~1api~1shop~1checkout/get/responses/200/content/*~1*/schema/$ref").asString())
 			.isEqualTo("#/components/schemas/CheckoutView");
 		assertThat(fieldNames(written.at("/components/schemas/CheckoutView/properties"))).containsExactlyInAnyOrder("items",
@@ -755,9 +757,11 @@ class OpenApiFileTest {
 				"version", "is_required");
 		// 주문 생성 P-406(3-C 스펙 3절). 받는 칸은 아홉이고 금액 칸이 없다. 응답은 번호와 금액뿐이다(개인정보 없음)
 		JsonNode orders = written.at("/paths/~1api~1shop~1orders/post/responses");
-		assertThat(fieldNames(orders)).containsExactlyInAnyOrder("201", "400", "403", "409", "422", "429");
+		assertThat(fieldNames(orders)).containsExactlyInAnyOrder("201", "400", "403", "409", "422", "429", "503");
 		assertThat(orders.at("/201/content/*~1*/schema/$ref").asString()).isEqualTo("#/components/schemas/OrderCreated");
-		for (String code : java.util.List.of("400", "403", "409", "422", "429")) {
+		// 합계 0원 주문은 422(3-D R-4)
+		assertThat(orders.at("/422/description").asString()).contains("0원");
+		for (String code : java.util.List.of("400", "403", "409", "422", "429", "503")) {
 			assertThat(orders.at("/" + code + "/content/application~1problem+json/schema/$ref").asString()).as(code)
 				.isEqualTo("#/components/schemas/ProblemDetail");
 		}
@@ -783,6 +787,67 @@ class OpenApiFileTest {
 			}
 		});
 		assertThat(written.at("/paths/~1api~1admin~1shop~1policy/post/responses/204/content").isMissingNode()).isTrue();
+		// A-209 결제 설정(3-D 스펙 3절). 시크릿은 secret_key_set 뿐이고, 연결 확인은 본문이 없다. 새 스키마·경로에 example 이 없다(키 모양 값이 문서에 실리지 않게)
+		java.util.Map<String, java.util.List<String>> payment = java.util.Map.of("~1api~1admin~1shop~1payment/get",
+				java.util.List.of("200", "401", "403", "429"), "~1api~1admin~1shop~1payment/post",
+				java.util.List.of("204", "400", "401", "403", "422", "429"), "~1api~1admin~1shop~1payment~1verify/post",
+				java.util.List.of("200", "401", "403", "409", "429"));
+		payment.forEach((path, codes) -> {
+			JsonNode r = written.at("/paths/" + path + "/responses");
+			assertThat(fieldNames(r)).as(path).containsExactlyInAnyOrderElementsOf(codes);
+			for (String code : codes.subList(1, codes.size())) {
+				assertThat(r.at("/" + code + "/content/application~1problem+json/schema/$ref").asString()).as(path + " " + code)
+					.isEqualTo("#/components/schemas/ProblemDetail");
+			}
+			assertThat(written.at("/paths/" + path).toString()).as(path).doesNotContain("\"example");
+		});
+		assertThat(written.at("/paths/~1api~1admin~1shop~1payment/post/responses/204/content").isMissingNode()).isTrue();
+		assertThat(written.at("/paths/~1api~1admin~1shop~1payment/get/responses/200/content/*~1*/schema/$ref").asString())
+			.isEqualTo("#/components/schemas/PaymentView");
+		assertThat(written.at("/paths/~1api~1admin~1shop~1payment/post/requestBody/content/application~1json/schema/$ref").asString())
+			.isEqualTo("#/components/schemas/PaymentInput");
+		assertThat(written.at("/paths/~1api~1admin~1shop~1payment~1verify/post/requestBody").isMissingNode()).isTrue();
+		assertThat(written.at("/paths/~1api~1admin~1shop~1payment~1verify/post/responses/200/content/*~1*/schema/$ref").asString())
+			.isEqualTo("#/components/schemas/VerifyResult");
+		assertThat(fieldNames(written.at("/components/schemas/PaymentView/properties"))).containsExactlyInAnyOrder("provider",
+				"client_key", "secret_key_set", "mode", "state", "can_manage");
+		assertThat(written.at("/components/schemas/PaymentView/properties/mode/type").toString()).contains("null");
+		assertThat(fieldNames(written.at("/components/schemas/PaymentInput/properties"))).containsExactlyInAnyOrder("provider",
+				"client_key", "secret_key");
+		assertThat(fieldNames(written.at("/components/schemas/VerifyResult/properties"))).containsExactly("result");
+		for (String schema : java.util.List.of("PaymentView", "PaymentInput", "VerifyResult")) {
+			assertThat(written.at("/components/schemas/" + schema).toString()).as(schema).doesNotContain("\"example");
+		}
+		// 결제 준비 P-407·승인 P-408(3-D 스펙 3절). 금액은 서버 값이고 승인 응답은 셋뿐이다. 키·금액은 선택 칸(함께 있거나 함께 없다)
+		java.util.Map<String, java.util.List<String>> pay = java.util.Map.of("~1api~1shop~1orders~1{orderNo}~1payment/get",
+				java.util.List.of("200", "404", "409", "503"), "~1api~1shop~1payments~1confirm/post",
+				java.util.List.of("200", "400", "403", "404", "409", "422", "429", "500", "502", "503"));
+		pay.forEach((path, codes) -> {
+			JsonNode r = written.at("/paths/" + path + "/responses");
+			assertThat(fieldNames(r)).as(path).containsExactlyInAnyOrderElementsOf(codes);
+			for (String code : codes.subList(1, codes.size())) {
+				assertThat(r.at("/" + code + "/content/application~1problem+json/schema/$ref").asString()).as(path + " " + code)
+					.isEqualTo("#/components/schemas/ProblemDetail");
+			}
+			assertThat(written.at("/paths/" + path).toString()).as(path).doesNotContain("\"example");
+		});
+		assertThat(written.at("/paths/~1api~1shop~1orders~1{orderNo}~1payment/get/responses/200/content/*~1*/schema/$ref").asString())
+			.isEqualTo("#/components/schemas/PaymentStart");
+		assertThat(written.at("/paths/~1api~1shop~1payments~1confirm/post/requestBody/content/application~1json/schema/$ref").asString())
+			.isEqualTo("#/components/schemas/ConfirmInput");
+		assertThat(written.at("/paths/~1api~1shop~1payments~1confirm/post/responses/200/content/*~1*/schema/$ref").asString())
+			.isEqualTo("#/components/schemas/ConfirmResult");
+		assertThat(fieldNames(written.at("/components/schemas/PaymentStart/properties"))).containsExactlyInAnyOrder("order_no",
+				"order_name", "amount", "client_key", "success_url", "fail_url");
+		assertThat(fieldNames(written.at("/components/schemas/ConfirmInput/properties"))).containsExactlyInAnyOrder("order_no",
+				"payment_key", "amount");
+		assertThat(written.at("/components/schemas/ConfirmInput/properties/payment_key/type").toString()).contains("null");
+		assertThat(written.at("/components/schemas/ConfirmInput/properties/amount/type").toString()).contains("null").contains("string");
+		assertThat(fieldNames(written.at("/components/schemas/ConfirmResult/properties"))).containsExactlyInAnyOrder("order_no",
+				"status", "total_amount");
+		for (String schema : java.util.List.of("PaymentStart", "ConfirmInput", "ConfirmResult")) {
+			assertThat(written.at("/components/schemas/" + schema).toString()).as(schema).doesNotContain("\"example");
+		}
 		assertThat(written.at("/paths/~1api~1admin~1shop~1terms/post/responses/201/content/*~1*/schema/$ref").asString())
 			.isEqualTo("#/components/schemas/TermsCreated");
 		assertThat(written.at("/paths/~1api~1admin~1shop~1terms/get/responses/200/content/*~1*/schema/items/$ref").asString())

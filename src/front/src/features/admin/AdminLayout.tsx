@@ -33,7 +33,7 @@ const ShopScreen = lazy(() => import("./shop").catch(() => ({ default: () => <Lo
  * 관리자 쿼리 키는 모두 ["admin", …] 아래 — 로그인·로그아웃이 지운다(adminCache.test). shop 항목은 사이트 유형이 쇼핑몰일 때만 라우트·메뉴가 있다(3-A1 A1-14).
  */
 export const ADMIN_SCREENS: {
-  path: "settings" | "mail" | "oplog" | "system" | "users" | "user-fields" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "posts" | "comments" | "attachments" | "menus" | "themes" | "shop/products" | "shop/categories" | "shop/products/new" | "shop/products/:id" | "shop/terms" | "shop/policy";
+  path: "settings" | "mail" | "oplog" | "system" | "users" | "user-fields" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "posts" | "comments" | "attachments" | "menus" | "themes" | "shop/products" | "shop/categories" | "shop/products/new" | "shop/products/:id" | "shop/terms" | "shop/policy" | "shop/payment";
   name: string;
   perm: "settings.update" | "log.view" | "settings.view" | "user.view" | "role.view" | "user.create" | "user.update" | "page.view" | "page.create" | "board.view" | "board.manage" | "comment.moderate" | "post.moderate" | "menu.manage" | "theme.view" | "product.view" | "product.manage";
   menu: boolean;
@@ -54,6 +54,7 @@ export const ADMIN_SCREENS: {
   { path: "attachments", name: "첨부 관리", perm: "post.moderate", menu: true, element: <AttachmentsModPage /> },
   { path: "menus", name: "메뉴", perm: "menu.manage", menu: true, element: <MenusPage /> },
   { path: "themes", name: "테마", perm: "theme.view", menu: true, element: <ThemesPage /> },
+  { path: "shop/payment", name: "결제 설정", perm: "settings.update", menu: true, shop: true, element: <ShopScreen screen="payment" /> },
   { path: "shop/terms", name: "약관", perm: "settings.update", menu: true, shop: true, element: <ShopScreen screen="terms" /> },
   { path: "shop/policy", name: "커머스 정책", perm: "settings.update", menu: true, shop: true, element: <ShopScreen screen="policy" /> },
   { path: "shop/products", name: "상품", perm: "product.view", menu: true, shop: true, element: <ShopScreen screen="products" /> },

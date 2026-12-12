@@ -137,7 +137,7 @@ describe("주문서(P-405)", () => {
     });
   });
 
-  it("P3C_21_201_이면_접수_패널에_주문번호와_금액이고_결제_단추가_없다", async () => {
+  it("P3C_21_201_이면_접수_패널에_주문번호와_금액과_결제하기_단추", async () => {
     renderCheckout([view(), EMPTY_VIEW]);
     const u = userEvent.setup();
     await fill(u);
@@ -150,7 +150,46 @@ describe("주문서(P-405)", () => {
     expect(panel).toHaveTextContent("배송비 3,000원");
     expect(panel).toHaveTextContent("결제 금액 32,000원");
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.queryAllByRole("button").filter((b) => b.textContent?.includes("결제"))).toHaveLength(0);
+    expect(screen.queryAllByRole("button").filter((b) => b.textContent?.includes("결제")).map((b) => b.textContent)).toEqual(["결제하기"]);
+  });
+
+  it("P3D_21_결제하기는_location_assign_으로_pay_html_주문번호", async () => {
+    renderCheckout([view(), EMPTY_VIEW]);
+    const u = userEvent.setup();
+    await fill(u);
+    await agree(u);
+    await order(u);
+    const panel = await screen.findByRole("status", { name: "주문을 접수했습니다" });
+    // 결제 문서는 SPA 밖이라 전체 이동이다. jsdom 의 location.assign 은 다시 정의할 수 없다 — location 을 통째로 바꾼다
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    await u.click(within(panel).getByRole("button", { name: "결제하기" }));
+    expect(assign).toHaveBeenCalledExactlyOnceWith("/pay.html?order=20261212-ACDEFGHJKM");
+  });
+
+  it("P3D_21_접수_패널에_10분_안내", async () => {
+    renderCheckout([view(), EMPTY_VIEW]);
+    const u = userEvent.setup();
+    await fill(u);
+    await agree(u);
+    await order(u);
+    const panel = await screen.findByRole("status", { name: "주문을 접수했습니다" });
+    expect(panel).toHaveTextContent("10분 안에 결제하지 않으면 주문이 취소되고 상품은 다시 판매됩니다");
+  });
+
+  it("P3D_21_주문서_503_이면_지금은_주문을_받지_않습니다_이고_폼이_없다", async () => {
+    mockApi((req) => {
+      const { pathname } = new URL(req.url);
+      if (pathname === "/api/me") return json(200, { user: null, can: {} });
+      if (pathname === "/api/shop/checkout") return json(503, { status: 503, detail: "지금은 결제를 받지 않습니다" });
+      return json(404, { status: 404 });
+    });
+    renderWithQuery(<CheckoutPage />, "/checkout", { notice: true });
+    expect(await screen.findByRole("alert")).toHaveTextContent("지금은 주문을 받지 않습니다");
+    expect(screen.queryByText("주문서를 불러오지 못했습니다")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "주문하기" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "주문 상품" })).toBeNull();
   });
 
   it("P3C_21_409_면_문구와_다시_읽기이고_폼_값이_남는다", async () => {

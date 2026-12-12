@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { adminPost } from "./mailbox";
-import { expect, installSite, loginAdmin, test, watch } from "./stack";
+import { ADMIN_PASSWORD, expect, installSite, loginAdmin, test, watch } from "./stack";
 
 /**
  * 3-C P3C-23. 실제 jar 위에서 손님(익명 문맥)이 담은 상품을 주문서에서 받는 분·필수 약관을 채워 주문하면 접수 패널에 주문번호가 보인다.
@@ -22,6 +22,9 @@ test("쇼핑몰 손님이 담은 상품을 주문서에서 받는 분·필수 �
   await installSite(page, stack);
   await loginAdmin(page);
   await toShop(page);
+  // 3-D: 결제 사용 안 함이면 주문서·주문 생성이 503 이다(PD-9) — 누가 봐도 가짜인 키로 결제 설정을 저장한다(저장은 바깥 호출이 없다)
+  await adminPost(page, "/api/admin/reauth", 204, { password: ADMIN_PASSWORD });
+  await adminPost(page, "/api/admin/shop/payment", 204, { provider: "toss", client_key: "test_ck_FAKE00000000000000", secret_key: "test_sk_FAKE00000000000000" });
 
   // 옵션 없는 상품(조합 {} 하나)에 재고 10, 12,000원, 공개. 약관 필수 하나·선택 하나(시행 지금), 배송비 3,000·기준 50,000
   const product = { name: "E2E 머그", slug: "e2e-mug", description: "도자기 머그", base_price: 12000, category_ids: [] };
@@ -86,7 +89,8 @@ test("쇼핑몰 손님이 담은 상품을 주문서에서 받는 분·필수 �
   await expect(panel).toContainText("결제 금액 27,000원");
   const orderNo = (await panel.textContent())?.match(/주문번호 (\d{8}-[34679ACDEFGHJKMNPQRTUVWXY]{10})/)?.[1];
   expect(orderNo, "주문번호").toBeTruthy();
-  await expect(guest.getByRole("button", { name: /결제/ })).toHaveCount(0);
+  // 3-D PD-24 가 3-C R-19 를 바꿨다 — 접수 패널에 「결제하기」 하나
+  await expect(guest.getByRole("button", { name: /결제/ })).toHaveText(["결제하기"]);
 
   expect(stack.sql(`SELECT status, subtotal_amount, shipping_fee, total_amount, orderer_email, orderer_phone, postcode, user_id IS NULL FROM orders WHERE order_no = '${orderNo}'`))
     .toBe("payment_pending|24000|3000|27000|guest-buyer@ondolith.test|01000000000|01234|t");

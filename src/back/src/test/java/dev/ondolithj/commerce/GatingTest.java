@@ -185,6 +185,28 @@ class GatingTest {
 		}
 	}
 
+	/** 3-D P3D-20: 결제 경로 다섯(GET 둘·CSRF 를 실은 POST 셋). cms 에는 처리기가 없어 처음부터 Green — 회귀 방지. */
+	@Test
+	void P3D_20_cms_에서_결제_경로_다섯은_지어낸_경로와_같은_404_몸() throws Exception {
+		TestHttp anon = cms.http();
+		for (String path : List.of("/api/shop/orders/20261212-3467934679/payment", "/api/admin/shop/payment")) {
+			HttpResponse<String> real = anon.get(path);
+			HttpResponse<String> made = anon.get("/api/shop/nope-3d");
+			assertThat(real.statusCode()).as(path).isEqualTo(404);
+			assertThat(made.statusCode()).isEqualTo(404);
+			assertThat(real.body().replace(path.substring(5), "{p}")).as(path)
+				.isEqualTo(made.body().replace("shop/nope-3d", "{p}"));
+		}
+		for (String path : List.of("/api/shop/payments/confirm", "/api/admin/shop/payment", "/api/admin/shop/payment/verify")) {
+			HttpResponse<String> real = anon.post(path, "{}");
+			HttpResponse<String> made = anon.post("/api/shop/nope-3d", "{}");
+			assertThat(real.statusCode()).as(path).isEqualTo(404);
+			assertThat(made.statusCode()).isEqualTo(404);
+			assertThat(real.body().replace(path.substring(5), "{p}")).as(path)
+				.isEqualTo(made.body().replace("shop/nope-3d", "{p}"));
+		}
+	}
+
 	@Test
 	void P3B_18_shop_에서는_공개_목록이_200() throws Exception {
 		HttpResponse<String> r = shop.http().get("/api/shop/products");
@@ -221,6 +243,29 @@ class GatingTest {
 		assertThat(read(Path.of("src/main/java/dev/ondolithj/commerce/order/CheckoutController.java")))
 			.contains("\"SELECT value FROM settings WHERE key = 'site.type' FOR SHARE\"");
 		assertThat(modes).isZero();
+	}
+
+	/**
+	 * 가짜 PG 격리(3-D 스펙 PD-26, P3D-24). 본 소스의 PaymentGateway 구현은 토스 하나이고, 공장 빈을 정의하는 파일이 없다 — 본 코드는 공장 빈이 없으면
+	 * 토스 공장(상수 주소)을 쓴다. 가짜는 시험 소스의 fixture.payment 에만 있다.
+	 */
+	@Test
+	void P3D_24_본_소스의_PaymentGateway_구현은_TossGateway_하나이고_공장_빈이_없다() throws IOException {
+		Path main = Path.of("src/main");
+		Pattern implementsGateway = Pattern.compile("implements\\s[^{]*\\bPaymentGateway\\b");
+		List<String> impls = javaFiles(main.resolve("java")).stream().filter(p -> implementsGateway.matcher(read(p)).find())
+			.map(p -> p.getFileName().toString()).toList();
+		assertThat(impls).containsExactly("TossGateway.java");
+		List<String> beanFactories = javaFiles(main.resolve("java")).stream()
+			.filter(p -> read(p).contains("@Bean") && read(p).contains("PaymentGateway.Factory"))
+			.map(p -> p.getFileName().toString()).toList();
+		assertThat(beanFactories).isEmpty();
+		try (Stream<Path> all = Files.walk(main)) {
+			List<Path> files = all.toList();
+			assertThat(files.stream().filter(p -> p.getFileName().toString().equals("fixture"))).isEmpty();
+			assertThat(files.stream().filter(Files::isRegularFile).filter(p -> read(p).contains("fixture.payment"))).isEmpty();
+		}
+		assertThat(Files.exists(Path.of("src/test/java/fixture/payment/FakeGatewayConfig.java"))).isTrue();
 	}
 
 	@Test

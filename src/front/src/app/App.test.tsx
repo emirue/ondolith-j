@@ -126,6 +126,26 @@ describe("첫 진입 분기", () => {
     expect(f.mock.calls.some(([r]) => new URL(r.url).pathname.startsWith("/api/pages"))).toBe(false);
   });
 
+  it("P3D_21_checkout_success_와_fail_은_쇼핑몰_화면", async () => {
+    // 3-D 6.3: 두 마디짜리 정적 주소가 쇼핑몰 문(ShopRoute) 아래에 있다
+    const f = mockApi((req) => {
+      const { pathname } = new URL(req.url);
+      if (pathname === "/api/me") return json(200, { user: null, can: {} });
+      if (pathname === "/api/site") return json(200, { name: "내 가게", type: "shop" });
+      if (pathname === "/api/shop/categories") return json(200, []);
+      if (pathname === "/api/shop/cart") return json(200, { items: [], total: 0, over_limit: false });
+      if (pathname === "/api/shop/payments/confirm") return json(200, { order_no: "20261212-ACDEFGHJKM", status: "paid", total_amount: 32000 });
+      return json(200, { state: "running", version: "t" });
+    });
+    const { unmount } = renderWithQuery(<App />, "/checkout/success?order=20261212-ACDEFGHJKM");
+    expect(await screen.findByRole("heading", { level: 1, name: "결제 결과" })).toBeInTheDocument();
+    expect(await screen.findByText("결제를 마쳤습니다")).toBeInTheDocument();
+    unmount();
+    renderWithQuery(<App />, "/checkout/fail?code=PAY_PROCESS_CANCELED");
+    expect(await screen.findByRole("heading", { level: 1, name: "결제 실패" })).toBeInTheDocument();
+    expect(f.mock.calls.some(([r]) => new URL(r.url).pathname.startsWith("/api/pages"))).toBe(false);
+  });
+
   it("관리자_머리글에는_회원가입_링크가_없다", async () => {
     mockApi((req) => {
       if (req.url.endsWith("/api/admin")) return json(403, { status: 403, detail: "권한이 없습니다" });

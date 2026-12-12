@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.commerce.catalog.ProductsApiTest;
+import fixture.payment.FakeGateway;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -86,6 +87,7 @@ public class OrderApiTest {
 		f.pg.withCommand("postgres", "-c", "fsync=off", "-c", "shared_preload_libraries=pg_stat_statements");
 		f.startShop(false, "--spring.datasource.hikari.connection-init-sql=SET lock_timeout = '20s'");
 		f.sql("CREATE EXTENSION pg_stat_statements");
+		FakeGateway.configure(f);
 	}
 
 	@AfterAll
@@ -391,7 +393,8 @@ public class OrderApiTest {
 	@Test
 	void P3C_4_질의_수는_줄_1개와_20개에서_같다() throws Exception {
 		UUID optional = terms("시험 마케팅", "v1", false, "now()");
-		List<Long> once = Collections.nCopies(ORDER_QUERIES.size(), 1L);
+		// 3-D PD-9: 결제 설정 판정의 읽기가 배송 설정 읽기와 한 항목으로 접혀 그 칸만 둘이다(PG 18 pg_stat_statements — 3-D 9절 12)
+		List<Long> once = ORDER_QUERIES.stream().map(q -> q.equals("%FROM settings WHERE key IN%") ? 2L : 1L).toList();
 		assertThat(orderReads(guest(sellable("시험 상품", 1000, 5), 1), optional)).isEqualTo(once);
 		TestHttp anon = guest(sellable("시험 상품", 1000, 5), 1);
 		UUID p = product(f, slug(), 100, true);

@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.commerce.catalog.ProductsApiTest;
+import fixture.payment.FakeGateway;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -44,6 +45,7 @@ public class CheckoutApiTest {
 		f.pg.withCommand("postgres", "-c", "fsync=off", "-c", "shared_preload_libraries=pg_stat_statements");
 		f.startShop(false, "--spring.datasource.hikari.connection-init-sql=SET lock_timeout = '20s'");
 		f.sql("CREATE EXTENSION pg_stat_statements");
+		FakeGateway.configure(f);
 	}
 
 	@AfterAll
@@ -239,11 +241,12 @@ public class CheckoutApiTest {
 		return delta;
 	}
 
+	/** 3-D PD-9: 결제 설정 읽기가 하나 는다. PG 18 의 pg_stat_statements 는 IN 목록을 접어 배송·결제 설정 읽기를 한 항목으로 센다(3-D 9절 12). */
 	@Test
-	void P3C_20_질의는_넷이고_줄_수와_무관하다() throws Exception {
+	void P3C_20_질의는_다섯이고_줄_수와_무관하다() throws Exception {
 		TestHttp anon = f.http();
 		add(anon, sellable(1000, 5), 1);
-		assertThat(checkoutReads(anon)).containsExactly(1L, 1L, 1L, 1L);
+		assertThat(checkoutReads(anon)).containsExactly(1L, 1L, 2L, 1L);
 		UUID p = product(f, slug(), 100, true);
 		f.sql("INSERT INTO product_options (product_id, name, values) VALUES (?, 'n', to_jsonb(ARRAY(SELECT g::text FROM generate_series(1, 19) g)))", p);
 		f.sql("INSERT INTO product_variants (product_id, option_values, stock) SELECT ?, jsonb_build_object('n', g::text), 10 "
@@ -251,6 +254,6 @@ public class CheckoutApiTest {
 		f.sql("INSERT INTO cart_items (cart_id, variant_id, quantity) SELECT c.id, v.id, 1 FROM carts c, product_variants v "
 				+ "WHERE v.product_id = ? AND v.option_values <> '{}'", p);
 		assertThat(get(anon, CHECKOUT).get("items")).hasSize(20);
-		assertThat(checkoutReads(anon)).containsExactly(1L, 1L, 1L, 1L);
+		assertThat(checkoutReads(anon)).containsExactly(1L, 1L, 2L, 1L);
 	}
 }

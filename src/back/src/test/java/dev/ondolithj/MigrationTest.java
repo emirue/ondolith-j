@@ -74,7 +74,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24");
 	}
 
 	@Test
@@ -271,7 +271,7 @@ class MigrationTest {
 		exec("INSERT INTO themes (key, definition) VALUES ('dark', '{}'::jsonb)");
 		flyway("classpath:db/migration").migrate();
 		assertThat(rows("SELECT key FROM themes")).containsExactly("dark");
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("23");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("24");
 		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('default', '{}'::jsonb)"))
 			.isInstanceOf(SQLException.class);
 	}
@@ -999,5 +999,115 @@ class MigrationTest {
 				+ "|| (SELECT count(*) FROM order_agreements) || '|' || (SELECT count(*) FROM terms)")).containsExactly("0|4|1|2");
 		exec("TRUNCATE orders, order_items, order_agreements, terms CASCADE");
 		assertThat(rows("SELECT (SELECT count(*) FROM orders) + (SELECT count(*) FROM terms)")).containsExactly("0");
+	}
+
+	static final String PAY = "INSERT INTO payments (order_id, kind, status, pg, payment_key, amount, secret, approved_at) "
+			+ "VALUES (?, ?, ?, ?, ?, ?, ?, ?::timestamptz)";
+
+	/** 칸 여덟을 채운 살아 있는 주문결제(pending, 5,500). */
+	static Object[] pay(UUID orderId, String key) {
+		return new Object[] { orderId, "order", "pending", "toss", key, 5500, null, null };
+	}
+
+	UUID orderId(String orderNo) throws SQLException {
+		exec(ORDER, order(orderNo));
+		return UUID.fromString(rows("SELECT id FROM orders WHERE order_no = '" + orderNo + "'").get(0));
+	}
+
+	/**
+	 * 3-D 스펙 4절(V24), P3D-1: 칸 집합(카드 칸 없음), CHECK 일곱, 살아 있는 주문결제 하나·결제 키 하나(실패 행도 센다), 결제 있는 주문 지우기는
+	 * V23 트리거가 먼저 막는다. 결제 지우기·정해진 칸 일곱(같은 값도)·끝난 결제의 상태·원문·secret·승인 시각 고치기는 거부, pending 의 고치기와
+	 * 끝난 결제의 updated_at 은 지난다. 색인 넷과 부분 유니크 술어. TRUNCATE CASCADE 가 시험 정리 길이다.
+	 */
+	@Test
+	void V24_결제_표의_제약과_트리거와_색인이_스펙_그대로다() throws SQLException {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		assertThat(rows("SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = 'public' "
+				+ "AND table_name = 'payments'")).containsExactlyInAnyOrder("payments.id", "payments.order_id", "payments.kind",
+						"payments.status", "payments.pg", "payments.payment_key", "payments.amount", "payments.secret",
+						"payments.raw_response", "payments.approved_at", "payments.created_at", "payments.updated_at");
+		assertThat(rows("SELECT indexdef FROM pg_indexes WHERE indexname IN ('payments_order_live_key', 'payments_pg_key_key', "
+				+ "'payments_order_idx', 'order_items_order_idx', 'orders_status_created_idx', 'orders_user_idx')"))
+			.containsExactlyInAnyOrder(
+					"CREATE UNIQUE INDEX payments_order_live_key ON public.payments USING btree (order_id) "
+							+ "WHERE ((kind = 'order'::text) AND (status <> 'failed'::text))",
+					"CREATE UNIQUE INDEX payments_pg_key_key ON public.payments USING btree (pg, payment_key)",
+					"CREATE INDEX payments_order_idx ON public.payments USING btree (order_id)",
+					"CREATE INDEX order_items_order_idx ON public.order_items USING btree (order_id)",
+					"CREATE INDEX orders_status_created_idx ON public.orders USING btree (status, created_at)",
+					"CREATE INDEX orders_user_idx ON public.orders USING btree (user_id)");
+
+		UUID o1 = orderId("MIG-PAY1");
+		// CHECK 일곱(칸마다 제약 이름까지)과 FK
+		violates("23514", "payments_kind_check", PAY, with(pay(o1, "k-kind"), 1, "refund"));
+		violates("23514", "payments_status_check", PAY, with(pay(o1, "k-status"), 2, "done"));
+		for (String pg : List.of("Toss", "", "1toss", "t".repeat(33), "to-ss")) {
+			violates("23514", "payments_pg_check", PAY, with(pay(o1, "k-pg"), 3, pg));
+		}
+		violates("23514", "payments_payment_key_check", PAY, with(pay(o1, ""), 4, ""));
+		violates("23514", "payments_payment_key_check", PAY, with(pay(o1, "k"), 4, "k".repeat(201)));
+		violates("23514", "payments_amount_check", PAY, with(pay(o1, "k-a0"), 5, 0));
+		violates("23514", "payments_amount_check", PAY, with(pay(o1, "k-a1"), 5, 2_000_000_001));
+		violates("23514", "payments_secret_check", PAY, with(pay(o1, "k-s"), 6, "s".repeat(201)));
+		violates("23514", "payments_approved_at_check", PAY, with(pay(o1, "k-ap1"), 2, "approved"));
+		violates("23514", "payments_approved_at_check", PAY, with(pay(o1, "k-ap2"), 7, "2026-12-12 00:00:00+00"));
+		violates("23514", "payments_approved_at_check", PAY, with(pay(o1, "k-ap3"), 2, "failed", 7, "2026-12-12 00:00:00+00"));
+		violates("23503", "payments_order_fkey", PAY, pay(UUID.randomUUID(), "k-fk"));
+		exec(PAY, with(pay(o1, "k-ok"), 4, "k".repeat(200), 5, 2_000_000_000, 6, "s".repeat(200)));
+		exec(PAY, with(pay(orderId("MIG-PAY1B"), "k-min"), 5, 1));
+
+		// 살아 있는 주문결제 하나: pending+pending·pending+approved 는 23505, failed 둘·failed+pending 은 지난다. 같은 (pg, 결제 키)는 실패 행도 센다
+		violates("23505", "payments_order_live_key", PAY, pay(o1, "k-second"));
+		UUID o2 = orderId("MIG-PAY2");
+		exec(PAY, with(pay(o2, "k-o2a"), 2, "approved", 7, "2026-12-12 00:00:00+00"));
+		violates("23505", "payments_order_live_key", PAY, pay(o2, "k-o2b"));
+		UUID o3 = orderId("MIG-PAY3");
+		exec(PAY, with(pay(o3, "k-o3a"), 2, "failed"));
+		exec(PAY, with(pay(o3, "k-o3b"), 2, "failed"));
+		exec(PAY, pay(o3, "k-o3c"));
+		violates("23505", "payments_pg_key_key", PAY, with(pay(orderId("MIG-PAY4"), "k-o3a"), 2, "failed"));
+		violates("23505", "payments_pg_key_key", PAY, pay(orderId("MIG-PAY5"), "k-o3a"));
+		exec(PAY, with(pay(orderId("MIG-PAY6"), "k-o3a"), 3, "other_pg"));
+		// 교환차액은 주문결제 부분 유니크 밖이다(짝 CHECK·자기 부분 유니크는 3-H)
+		exec(PAY, with(pay(o1, "k-diff"), 1, "exchange_diff"));
+
+		// 결제 있는 주문 지우기는 V23 트리거가 먼저(P0001 — RESTRICT 23001 이 아니다)
+		violates("P0001", null, "DELETE FROM orders WHERE id = ?", o1);
+
+		// 트리거: 결제 지우기, 정해진 칸 일곱을 같은 값으로 SET(pending 행이어도)
+		UUID live = UUID.fromString(rows("SELECT id FROM payments WHERE payment_key = 'k-o3c'").get(0));
+		violates("P0001", null, "DELETE FROM payments WHERE id = ?", live);
+		assertThatThrownBy(() -> exec("DELETE FROM payments WHERE id = ?", live))
+			.hasMessageContaining("payments 행은 DELETE 할 수 없습니다");
+		for (String col : List.of("id", "order_id", "kind", "pg", "payment_key", "amount", "created_at")) {
+			violates("P0001", null, "UPDATE payments SET " + col + " = " + col + " WHERE id = ?", live);
+		}
+		// 지나는 것: pending 의 원문·secret, pending → approved(+승인 시각), pending → failed
+		exec("UPDATE payments SET raw_response = '{\"status\":\"IN_PROGRESS\"}'::jsonb, secret = 's-1', updated_at = now() WHERE id = ?",
+				live);
+		exec("UPDATE payments SET status = 'approved', approved_at = now(), raw_response = '{\"status\":\"DONE\"}'::jsonb, "
+				+ "updated_at = now() WHERE id = ?", live);
+		UUID toFail = UUID.fromString(rows("SELECT id FROM payments WHERE order_id = '" + o1 + "' AND kind = 'order'").get(0));
+		exec("UPDATE payments SET status = 'failed', raw_response = '{\"code\":\"REJECT_CARD_PAYMENT\"}'::jsonb WHERE id = ?", toFail);
+		// 끝난 결제(approved·failed)의 상태·원문·secret·승인 시각은 같은 값이어도 거부, updated_at 만은 지난다
+		violates("P0001", null, "UPDATE payments SET status = 'failed', approved_at = NULL WHERE id = ?", live);
+		violates("P0001", null, "UPDATE payments SET status = 'pending' WHERE id = ?", toFail);
+		violates("P0001", null, "UPDATE payments SET status = 'approved', approved_at = now() WHERE id = ?", toFail);
+		for (UUID done : List.of(live, toFail)) {
+			for (String col : List.of("status", "raw_response", "secret", "approved_at")) {
+				violates("P0001", null, "UPDATE payments SET " + col + " = " + col + " WHERE id = ?", done);
+			}
+			exec("UPDATE payments SET updated_at = now() WHERE id = ?", done);
+		}
+		assertThat(rows("SELECT payment_key || '|' || status || '|' || (approved_at IS NOT NULL) || '|' || coalesce(secret, '') || '|' "
+				+ "|| (raw_response->>'status') FROM payments WHERE id = '" + live + "'")).containsExactly("k-o3c|approved|true|s-1|DONE");
+		assertThat(rows("SELECT status || '|' || (raw_response->>'code') FROM payments WHERE id = '" + toFail + "'"))
+			.containsExactly("failed|REJECT_CARD_PAYMENT");
+
+		// 시험 정리 길: TRUNCATE orders CASCADE 가 결제도 비운다(행 트리거를 부르지 않는다)
+		exec("TRUNCATE orders, order_items, order_agreements, terms CASCADE");
+		assertThat(rows("SELECT count(*) FROM payments")).containsExactly("0");
 	}
 }

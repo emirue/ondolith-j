@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>결제</title>
+  </head>
+  <body>
+    <!-- 결제 문서(3-D PD-3). 토스 스크립트는 정적 태그로 두지 않는다 — src/pay/main.ts 가 준비 GET 200 뒤에만 붙인다 -->
+    <main class="mx-auto max-w-lg space-y-4 p-6">
+      <h1 id="pay-title" tabindex="-1" class="text-2xl font-semibold outline-none">결제</h1>
+      <dl class="space-y-1">
+        <div class="flex flex-wrap gap-x-2"><dt>상품</dt><dd id="order-name" class="[overflow-wrap:anywhere]"></dd></div>
+        <div class="flex flex-wrap gap-x-2"><dt>결제 금액</dt><dd id="amount" class="font-semibold"></dd></div>
+      </dl>
+      <p id="alert" role="alert" class="text-destructive"></p>
+      <button id="pay" type="button" disabled class="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50">결제하기</button>
+      <p><a href="/cart" class="underline">장바구니로</a></p>
+    </main>
+    <script type="module" src="/src/pay/main.ts"></script>
+  </body>
+</html>
