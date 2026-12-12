@@ -27,11 +27,6 @@ type Category = components["schemas"]["CategoryItem"];
 const MAX_AMOUNT = 2_000_000_000;
 const KO = new Intl.NumberFormat("ko-KR");
 
-/** 「12,000원」 꼴(스펙 5.2). */
-export function won(n: number): string {
-  return `${KO.format(n)}원`;
-}
-
 /**
  * 정수 칸(해석 12 — Ruling 후보 2). 쉼표와 앞뒤 공백을 떼고 부호 있는 십진 정수만 받는다 — 서버는 숫자만 받는다(화면만의 편의).
  * 출력은 뗀 글자다. 지수·소수는 「정수로 입력하세요」, 범위 밖은 서버 Money.priceError 와 같은 꼴(%,d)이다.

@@ -15,6 +15,7 @@ import java.util.Locale;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -57,6 +58,8 @@ class LoginController {
 
 	private final EmailVerification verification;
 
+	private final ApplicationEventPublisher events;
+
 	static final String UNVERIFIED = "이메일 확인이 끝나지 않았습니다. 받은 메일의 링크를 열고 비밀번호를 넣어 확인하세요. "
 			+ "확인 메일은 로그인을 시도할 때 다시 보냅니다(한 시간에 세 번까지). 메일이 오지 않으면 비밀번호 찾기를 쓰거나 사이트 관리자에게 문의하세요.";
 
@@ -64,7 +67,7 @@ class LoginController {
 
 	LoginController(AuthenticationManager authentication, SessionAuthenticationStrategy sessionStrategy,
 			SecurityContextRepository contexts, ActorQuery actors, RateLimiter limiter, RateLimitProperties limits,
-			OperationLog operationLog, Reauth reauth, EmailVerification verification) {
+			OperationLog operationLog, Reauth reauth, EmailVerification verification, ApplicationEventPublisher events) {
 		this.authentication = authentication;
 		this.sessionStrategy = sessionStrategy;
 		this.contexts = contexts;
@@ -74,6 +77,7 @@ class LoginController {
 		this.operationLog = operationLog;
 		this.reauth = reauth;
 		this.verification = verification;
+		this.events = events;
 	}
 
 	/** 응답 코드는 OpenApiFileTest 가 문서를 확인한다. 애너테이션은 실행 jar 에 없어도 무시된다. */
@@ -129,6 +133,7 @@ class LoginController {
 		contexts.saveContext(context, request, response);
 		// 재인증 창을 연다(1-B2 스펙 3.1)
 		reauth.stamp(request);
+		events.publishEvent(new LoginSucceeded(user.id(), request.getSession(false)));
 		// 새 CSRF 토큰을 이 응답의 쿠키로 바로 낸다(다음 요청이 옛 토큰을 쓰지 않게)
 		if (request.getAttribute(CsrfToken.class.getName()) instanceof CsrfToken csrf) {
 			csrf.getToken();

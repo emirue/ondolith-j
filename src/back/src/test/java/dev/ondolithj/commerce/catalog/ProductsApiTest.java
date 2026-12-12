@@ -37,7 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
  * A-501 목록·A-502 상세와 상품 쓰기(3-A2 스펙 2.1·3절, P3A2-2~7·12). shop 으로 띄운다.
  * 이 패키지의 시험 클래스에는 스프링 애너테이션을 달지 않는다 — shop 컨텍스트의 CommerceModule 이 시험 클래스패스까지 스캔한다.
  */
-class ProductsApiTest {
+public class ProductsApiTest {
 
 	static final String LIST = "/api/admin/shop/products";
 
@@ -152,7 +152,7 @@ class ProductsApiTest {
 	}
 
 	/** 그 fixture 의 DB 에서 첫 행 첫 칸. 같은 패키지의 다른 시험 클래스가 자기 fixture 로 도우미를 쓴다. */
-	static String one(AuthFixture f, String sql, Object... params) throws SQLException {
+	public static String one(AuthFixture f, String sql, Object... params) throws SQLException {
 		try (Connection c = f.db(); PreparedStatement s = c.prepareStatement(sql)) {
 			for (int i = 0; i < params.length; i++) {
 				s.setObject(i + 1, params[i]);
@@ -165,14 +165,14 @@ class ProductsApiTest {
 	}
 
 	/** SQL 로 상품과 {} 조합(재고 0·차액 0·판매 중)을 넣는다. created_at 은 넣는 순서대로 는다. */
-	static UUID product(AuthFixture f, String slug, int basePrice, boolean visible) throws SQLException {
+	public static UUID product(AuthFixture f, String slug, int basePrice, boolean visible) throws SQLException {
 		UUID id = UUID.fromString(one(f, "INSERT INTO products (slug, name, base_price, is_visible, created_at) "
 				+ "VALUES (?, '시험 상품', ?, ?, clock_timestamp()) RETURNING id", slug, basePrice, visible));
 		f.sql("INSERT INTO product_variants (product_id, option_values, created_at) VALUES (?, '{}', clock_timestamp())", id);
 		return id;
 	}
 
-	static UUID variant(AuthFixture f, UUID product, String optionValuesJson, int stock, int priceDelta, boolean visible)
+	public static UUID variant(AuthFixture f, UUID product, String optionValuesJson, int stock, int priceDelta, boolean visible)
 			throws SQLException {
 		return UUID.fromString(one(f, "INSERT INTO product_variants (product_id, option_values, stock, price_delta, is_visible, "
 				+ "created_at) VALUES (?, ?::jsonb, ?, ?, ?, clock_timestamp()) RETURNING id", product, optionValuesJson, stock,
@@ -180,7 +180,7 @@ class ProductsApiTest {
 	}
 
 	/** 행만 넣는다(파일 없음). */
-	static UUID imageRow(AuthFixture f, UUID product) throws SQLException {
+	public static UUID imageRow(AuthFixture f, UUID product) throws SQLException {
 		UUID id = UUID.randomUUID();
 		f.sql("INSERT INTO product_images (id, product_id, stored_path, mime_type, width, height, byte_size, created_at) "
 				+ "VALUES (?, ?, ?, 'image/png', 4, 3, 1, clock_timestamp())", id, product, "products/2026/12/" + id);

@@ -125,6 +125,32 @@ describe("로그인 화면", () => {
     expect(client.getQueryData(["boards", "x", "posts", "", ""])).toBeUndefined();
   });
 
+  it("로그인하면_shop_쿼리를_지운다", async () => {
+    // 3-B 5.1·P3B-21: 장바구니는 요청자마다 다르다 — 로그인 뒤 병합된 장바구니를 다시 읽는다
+    let client!: QueryClient;
+    function Probe() {
+      client = useQueryClient();
+      return null;
+    }
+    mockApi((req) => (req.url.endsWith("/api/auth/login") ? new Response(null, { status: 204 }) : json(200, { user: null, can: {} })));
+    renderWithQuery(
+      <>
+        <Probe />
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="*" element={<LocationProbe />} />
+        </Routes>
+      </>,
+      "/login?next=/cart",
+    );
+    client.setQueryData(["shop", "cart"], { items: [{ id: "x" }], total: 0, over_limit: false });
+    client.setQueryData(["shop", "categories"], []);
+    await submit();
+    expect(await screen.findByTestId("location")).toHaveTextContent("/cart");
+    expect(client.getQueryData(["shop", "cart"])).toBeUndefined();
+    expect(client.getQueryData(["shop", "categories"])).toBeUndefined();
+  });
+
   it("next 가 바깥 주소면 홈으로 간다", async () => {
     mockApi((req) => (req.url.endsWith("/api/auth/login") ? new Response(null, { status: 204 }) : json(200, { user: null, can: {} })));
     renderLogin("/login?next=//evil.test");

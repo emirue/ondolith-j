@@ -5703,3 +5703,241 @@ P3A2-24(확인): 커머스 표지 셋(`api/admin/shop/products`·「조합 표�
 - 확인한 것(검토 원문 요약): 돈은 `intValueExact` 를 지난다. 단가 불변식은 상품 고치기·조합 저장 두 경로 모두 상품 행 잠금 아래에서 본다. 재고 쓰기는 증감 한 문장뿐이다. 잠금 순서는 상품 행 → 조합 id 순이다(`orders` 표는 아직 없어 그 앞자리는 문서상 약속이다). `recordInTx` 실패는 같은 트랜잭션을 되돌린다. 권한 매핑(`product.view`·`product.manage`)이 맞다. 사진 경로(공개는 부모 `is_visible`, 관리 썸네일은 따로)가 맞다. 예외 경로 둘(요청 크기·관리자 한도)은 정확 일치다. 패키지 경계가 지켜진다. 기존 시험의 변경은 단언을 약화하지 않는다.
 - 시험 공백 셋: ① P3A2-24 는 시험이 아니라 빌드 출력의 수동 `grep` 이다. ② 화면의 429·403 은 상품 화면마다 시험이 없고 공용 `useSave` 의 시험에 기댄다. ③ `orders` 를 낀 잠금 순서는 표가 없어 시험할 수 없다(3-C 에서).
 - 시험 숫자(실행 직후 출력): `ProductVariants.test` 13/13. 프런트 전체 `npx vitest run` **938 통과**(71 파일, 3-A2 구현 결과의 937 에 +1). `tsc --noEmit` 오류 0. `npm run build` 의 「larger than 500 kB」 0줄이다. `shop` chunk 는 25.48 kB → 25.63 kB(gzip 7.69 → 7.75 kB)이고 `index`·`useSave`·`AdminGate` 는 그대로다. 백엔드 미실행 — `git diff --stat HEAD -- src/back` 이 빈 값이다. E2E 미실행 — 행을 집합으로 비교하고, 바뀐 것은 화면의 행 차례뿐이다.
+
+## Phase 3-B 구현 결과 (2026-12-12)
+
+스펙 `docs/superpowers/specs/2026-12-12-phase3b-storefront-cart-design.md`, 계획 `docs/superpowers/plans/2026-12-12-phase3b-storefront-cart.md`(Task 다섯, 묶음 둘). 브랜치 `feat/phase3b-storefront` 의 커밋은 다음과 같다.
+
+- Task 1 `d33e213`: V22 장바구니 표, 스펙 8절 실측(임시 시험 — 결과를 적은 뒤 지움), 공개 상품 목록·상세·카테고리, `SearchTerms` 공개
+- Task 2 `d29addb`: 세션 판정(사용자 속성 없는 세션은 익명으로 둔다), 익명 담기 IP 한도 둘, `Options` 공개, 장바구니 보기·담기
+- Task 3 `11253d1`: 수량·빼기·비우기, 로그인 이벤트와 병합, 비회원 장바구니 정리, 백엔드 전체
+- Task 4 `875fb54`: 공개 쇼핑몰 문·목록·상세·띠, 로그인·로그아웃의 `["shop"]` 지우기, `won` 을 공용으로
+- Task 5: 장바구니 화면, E2E `shop-storefront.spec`, 이 절과 스펙 결과 줄·14절 정정·부록 A·B
+
+「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이고 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 메모리 측정은 하지 않았다(Phase 3 끝에 한 번).
+
+- **마이그레이션은 `V22__carts.sql` 하나다** — `ls src/back/src/main/resources/db/migration | sort -V | tail -1` 이 `V22__carts.sql` 이다(확인).
+- **새 의존성이 없다** — `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 가 빈 값이다(확인).
+- **1-A 문장이 좁아진다**: 「익명 요청은 세션을 만들지 않는다」 → 「익명 요청은 성공한 담기 전까지 세션을 만들지 않는다」(CQ3 (가), 스펙 B-7 ④ — 사용자 확인 전).
+- **주 세션이 승인한 것**(2026-12-12): 병합 `lock_timeout` 3초, 설정 이름 `ondolithj.rate-limit.cart-anon-ip`, 계획 Ruling 후보 1~4.
+- **스펙 정정 둘**(주 세션 결정, 스펙 14절): ① 세션 수명은 「세션을 읽는 요청마다」가 아니라 「`SESSION` 쿠키가 실린 요청마다」 미끄러진다(실측 2) — B-7 ⑤·R-3 문장. ② 수량 칸의 숫자 아닌 글자(`"x"`)는 422 가 아니라 400 이다(`BigDecimal` 칸, `variant_id` 와 같은 길) — 2.1 1·P3B-7 문장.
+
+### 사용자 확인 전 — 최종 보고 항목(스펙 12절)
+
+- **R-1** 재고 수를 공개한다 — 상세 `stock`, 담기 422 「남은 수량 N개」, 장바구니 `stock`·수량 칸 `max`.
+- **R-2** 병합은 로그인 이벤트에서 한다. 실패(잠금 3초 초과·교착·질의 오류)는 삼키고 로그인은 204 이며 비회원 줄을 잃는다.
+- **R-3** 비회원 장바구니는 마지막 담기 7일 뒤 지운다. **실측 2 로 근거가 바뀌었다.** 세션은 `SESSION` 쿠키가 실린 요청이면 무엇이든(세션을 읽지 않는 `/api/health`·`/api/site` 도) 12시간 늘어난다. 정리 기준 `carts.updated_at` 은 담기·병합만 올린다(확인 — `CartController`·`CartMerge`). 그래서 12시간을 넘기지 않고 계속 사이트를 여는 손님은 세션이 살아 있는 채로 마지막 담기 7일 뒤 장바구니를 잃는다. 스펙의 추정(「세션이 살아 있는데 7일 동안 담기가 없는 장바구니는 드물다」)보다 그 경우가 조금 늘어난다. 원인(공개 GET 이 왜 세션을 늘리는가)은 미확인이다.
+- **R-4** 익명 담기 IP 한도 둘(새 세션 분당 10·익명 전체 분당 60). **Phase 4 전에는 프록시 뒤에서 사이트 전체가 한 버킷이다** — 가짜 요청 10번이면 1분 동안 새 손님의 첫 담기가 429 다.
+- **R-16** 공개 상품 사진 `no-store` 유지.
+- **CQ3 의 B-7 ④** — 위 1-A 문장 좁히기.
+
+내용·근거·바꾸면은 스펙 12절 표 그대로이고 구현은 그 해석대로다. 그 밖의 R-n 과 아래 Ruling 후보도 확인 전이다.
+
+### Ruling 후보 — 구현이 정한 것
+
+백엔드(묶음 A)
+1. **정렬 조각은 안쪽 SELECT 의 출력 이름 꼴이다**(Task 1) — 계획의 `p.created_at DESC, p.id` 대신 `created_at DESC, id`. 안쪽·바깥 `ORDER BY` 가 같은 상수를 쓴다(값·차례 같음).
+2. **목록의 `category` 가 주소 꼴(`Slug.FORMAT`)이 아니면 질의 없이 404**(Task 1) — NUL 글자가 바인드에서 500 이 되는 길을 막는다(스펙 침묵).
+3. `page` 정규식은 계획 그대로라 `01`·`1.0` 도 422 다(Task 1, 시험에 넣음).
+4. **수량 칸의 JSON 문자열 `"x"` 는 400**(Task 2) — 스펙 정정 ② 로 본문을 맞췄다. 0·1000·1.5·`1E+400`·빠짐은 422 다.
+5. **표 밖 기존 시험 `RateLimiterTest:104`** 의 `new RateLimitProperties(…)` 에 인자 둘(10, 60)을 더했다(Task 2) — 레코드 칸이 늘어 컴파일만 고쳤고 단언은 그대로다.
+6. 주인은 `Owner(String column, Object key)` 다(Task 2) — 계획의 술어 글자 대신 칸 이름 상수 둘(`user_id`·`guest_key`)을 들고, 술어와 UPSERT 의 `ON CONFLICT` 칸을 같은 상수로 짓는다. 입력을 SQL 에 잇지 않는다.
+7. 담기 칸 검사는 `variant_id` 빠짐을 먼저 본다(Task 2) — 둘 다 틀리면 `variant_id` 하나만.
+8. `P3B_17_USER_ID_만_있고_AUTH_AT_이_없는_세션은_지워진다` 는 처음부터 Green 이다(Task 2) — 지금 동작을 고정하는 회귀 방지(실측 13 과 같다).
+9. 수량 변경의 읽기 SELECT 에서 스펙 2.2 3 의 `ci.quantity` 칸을 뺐다(Task 3, 쓰지 않음).
+10. 처리기 이름 `quantity` 가 `static quantity(BigDecimal)` 와 겹쳐 오버로드다(Task 3, 계획 그대로).
+11. **병합 실패 WARN 의 예외 이름은 `UncategorizedSQLException`** 이다(Task 3, 기록만) — 계획 추정 `CannotAcquireLockException` 과 다르다. 잠금 시한의 SQLState 는 55P03 으로 추정한다(WARN 이 이름만 남겨 보지 않았다). 시험 트리거 실패(P0001)도 같은 이름이다. 삼키는 범위가 `RuntimeException` 이라 동작은 같다.
+
+화면(묶음 B)
+12. **주소의 `sort` 가 허용 넷 밖이면 보내지 않고 신상품순이다**(Task 4) — `page` 의 계획 Ruling 2 와 같은 까닭(손으로 고친 주소가 422 화면이 되지 않게). 시험 「주소의_sort_가_허용_밖이면_보내지_않고_신상품순」.
+13. **422 `errors.q` 는 띠의 검색 칸 뒤, 목록 자리의 `role="alert"` 다**(Task 4) — 칸(`ShopBar`)과 문구(`ProductList`)가 다른 부품이라 `SearchPage` 의 `{ invalid }` 꼴로 그렸다. 문서 순서상 칸 아래다(시험이 `compareDocumentPosition` 으로 본다).
+14. 카드의 「품절」은 가격이 있을 때만이다(Task 4) — `price` 가 `null` 이면 「판매 준비 중」 하나.
+15. 상세의 수량 칸은 고른 조합에 재고가 있을 때만 보인다(Task 4). 정수 검사는 칸의 `min`·`max` 뿐이고, 그 밖은 서버 422 를 칸 아래에 보인다(스펙 5.3 「막는 것은 서버」).
+16. 띠의 장바구니 링크는 읽기 전·실패면 수 없이 「장바구니」다(Task 4).
+17. **띠의 카테고리 트리는 띠 안에서 `parent_id` 로 묶는다**(Task 4) — 관리 `CategoriesPage.tree` 를 import 하면 관리 모듈이 공유 chunk 로 갈라져 `shop`·`AdminGate` 크기가 바뀐다.
+18. **장바구니 「변경」 단추의 이름은 「<이름> <라벨> 수량 변경」(`aria-label`)이다**(Task 5) — 줄이 여럿이라 스펙 5.5 「단추 이름에 상품 이름」을 따랐다. 보이는 글자는 「변경」이고 이름이 그 글자를 품는다.
+19. **「<이름> 빼기」 단추는 글자를 줄바꿈한다**(Task 5) — 공용 `ConfirmButton` 을 고치지 않고 감싼 상자의 `[&>button]:whitespace-normal` 로 긴 상품 이름이 320px 에서 쪽을 밀지 않게 했다.
+20. 수량 변경의 422 문구는 줄 아래에 남는다(Task 5) — 다시 읽어 그 줄이 「판매하지 않는 상품」이 되어 수량 칸이 사라져도 보인다(Review Focus 4). `short` 줄도 단가·수량 칸을 보인다(줄여 맞출 수 있게). 줄의 소계는 보이지 않는다(스펙 5.4 가 적지 않았다 — 단가·수량·합계만).
+21. **표 밖 기존 E2E 도우미 `e2e/stack.ts` 의 `scripts()` 가 2xx 응답만 모은다**(Task 5) — 같은 문맥의 다음 이동은 캐시 확인 304 로 오고 Playwright 는 3xx 의 몸을 주지 않는다(「Response body is unavailable for redirect responses」). P3B-23 첫 실행이 거기서 멈췄다. 304 의 본문은 앞의 200 에서 이미 모였다. `route` 를 건 문맥(기존 `boards.spec`·`editor.spec`)은 캐시가 꺼져 304 가 없어 영향이 없다(E2E 전체 통과).
+
+계획 Ruling 후보 1~4(주 세션 승인 — 그대로 구현)
+- 1 999 문구의 M: 「한 상품은 999개까지 담을 수 있습니다. (장바구니에 이미 M개)」 — `CartApiTest` 「P3B_8_합이_999_를_넘으면_422_이고_행이_그대로이며_이미_담긴_수를_싣는다」
+- 2 목록 주소의 `page`: `parsePage` 로 0·글자는 1, 그다음 `Math.min(…, 100)` — `ProductList.test` 「주소의_page_가_정수가_아니면_1쪽_100을_넘으면_100쪽을_읽는다」
+- 3 품절 조합이면 담기 단추를 끈다 — `ProductDetail.test` 「품절_조합을_고르면_품절이고_담기_단추가_꺼진다」
+- 4 장바구니 수량 칸은 1~999 정수가 아니면 보내지 않고 「1~999 사이의 정수로 입력하세요」 — `CartPage.test` 「수량_칸이_빈_값_0_1_5_면_보내지_않고_칸_오류」
+
+### 계획 「스펙 해석」 1~14 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| 1 | 표의 시험만 고쳤고, 표 밖은 `RateLimiterTest:104`(Ruling 5)·`e2e/stack.ts` 의 `scripts()`(Ruling 21)다. 「그대로 지나야 하는 것」(`LoginTest`·`ReauthTargetsTest`·`MeTest`·`RolesApiTest`·`LauncherTest`·`GuardCheckTest`·`CategoriesApiTest`·`SearchApiTest`·`SearchTermsTest`)은 `git diff main` 에 없고 백엔드 전체에서 통과했다. `AdminGate.test` 는 무수정, `ProductEditPage.test` 는 `won` import 한 줄만 |
+| 2 | 그대로 — `ProductsApiTest` 의 도우미 넷과 클래스, `AuthFixture.sessions()` 를 public 으로 |
+| 3 | 꼴만 바꿈(Ruling 6). 새 키·`getSession(true)` 한 자리는 그대로(V7 Red) |
+| 4 | 그대로 — 전용 `RateLimiter` 하나, 키 접두 `new\|`·`anon\|`, `ponytail:` 주석(V8a·V8b Red) |
+| 5 | 그대로 — 「P3B_17_…」 둘(V6 Red) |
+| 6 | 그대로 — `LoginController` 이벤트 한 줄, 코어에 `try` 없음 |
+| 7 | 그대로 — `SET LOCAL lock_timeout = '3s'`, WARN 은 예외 이름만(Ruling 11) |
+| 8 | 그대로 — `CartSweep`(V12 Red) |
+| 9 | 정렬 조각 꼴(Ruling 1), 카테고리 꼴 거르기(Ruling 2), `page` 정규식(Ruling 3) |
+| 10 | 그대로 — 질의 넷(「P3B_5_상세는_질의_넷이고_…」) |
+| 11 | 그대로 — `Options` 클래스·`OptionGroup`·`label` 만 public |
+| 12 | 그대로 — `ShopRoute`·`SCREENS`(Task 4 셋, Task 5 `cart`)·라우트(Task 4 셋, Task 5 `/cart`)·쿼리 키 넷·`shared/lib/won.ts`(`ProductEditPage` 의 `KO` 는 `wholeText` 가 써서 남김) |
+| 13 | 그대로 — 둘째 표지는 「장바구니에 담기」(실측 11 — 한글이 남는다), 양성 대조는 표지마다. `scripts()` 2xx(Ruling 21) |
+| 14 | 위 「계획 Ruling 후보 1~4」 |
+
+### 스펙 승인 전 해석 R-1~R-22 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| R-1·R-2·R-3·R-4·R-16 | 위 「사용자 확인 전」 |
+| R-5 | 그대로 — 「P3B_11_…」, 「P3B_15_회원_100줄이면_…」·「P3B_15_회원_99줄에_…」 |
+| R-6 | 그대로 — 「P3B_15_자르기는_재고와_999_이고_재고_0_이면_회원_줄은_그대로」 |
+| R-7 | 그대로 — 「P3B_14_합계가_20억을_넘으면_over_limit」, 화면 「P3B_21_over_limit_이면_20억_문구」 |
+| R-8 | 그대로 — 「P3B_14_숨긴_상품의_줄은_unavailable_이고_값이_null_이며_합계에_없다」, 화면은 이름·라벨·「빼기」만 |
+| R-9·R-10·R-11·R-12 | 그대로 — 「P3B_2_…」·「P3B_4_…」. 화면은 손으로 고친 `page`·`sort` 를 고쳐 읽는다(계획 Ruling 2, Ruling 12) |
+| R-13 | 그대로 — 실측 5 |
+| R-14 | 그대로 — 「P3B_13_판매_중지_줄의_수량_변경은_422_이고_빼기는_된다」 |
+| R-15 | 그대로 — 공개 머리글(`SiteHeader`)은 바꾸지 않았다. 「장바구니 (n)」는 storefront chunk 의 띠에만 |
+| R-17 | 그대로 — 쓰기 다섯은 204, 화면이 `["shop", "cart"]` 를 다시 읽는다 |
+| R-18·R-19·R-20·R-21·R-22 | 그대로 |
+
+### 실측 결과(스펙 8절)
+
+각 항목 아래 「결과(3-B)」 줄에 적었다. 추정과 다른 것은 **2 하나**다.
+
+| # | 결과 |
+|---|---|
+| 1 | 같다 — 로그인 뒤 세션 ID 만 바뀌고 `cart_key` 가 남는다 |
+| 2 | **다르다(일부)** — `/api/me` 뿐 아니라 세션을 읽지 않는 `/api/health`·`/api/site` 도 수명을 늘린다. 원인 미확인. 코드 변경 없음, 스펙 정정 ①·R-3 |
+| 3 | 같다 — Spring Session JDBC 정리가 매분(`0 * * * * *`) 돈다 |
+| 4 | 같다 — `SESSION` 은 HttpOnly·SameSite=Lax, `Max-Age`·`Expires` 없음(로그인·비회원 같음) |
+| 5 | 같다 — `ON CONFLICT` UPSERT 가 둘째를 기다리게 하고 같은 id |
+| 6 | 같다 — 병합 한 문장이 잠금 뒤 커밋된 회원 줄을 본다(V10 Red) |
+| 7 | `variant_id` 의 UUID 아님은 400, `quantity` 의 `"x"` 도 400(스펙 정정 ②) |
+| 8 | 같다 — 23514 `cart_items_quantity_check`, 23503 `cart_items_variant_fkey` |
+| 9 | 같다 — `storefront-<해시>.js` |
+| 10 | 같다 — 23514 뒤 25P02 |
+| 11 | 같다 — 한글 표지가 빌드에 그대로 있다 |
+| 12 | 같다 — UPDATE 가 기다린 뒤 술어를 새 판으로 다시 봐 0행(V1b Red) |
+| 13 | 기준선을 적었다 — 반쪽 속성 셋 모두 `/api/me` 에서 지워졌다. 3-B 뒤 사용자 속성 없는 세션만 남는다 |
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff main --numstat` 에서 삭제 줄이 있는 시험 파일은 `MigrationTest`·`OpenApiFileTest`·`SystemApiTest`·`AuthFixture`·`RateLimiterTest`·`ProductsApiTest`·`e2e/stack.ts`·`ProductEditPage.test` 가 전부다(Task 5 커밋 전 작업 트리로 확인). `RateLimitTest`·`RevocationTest`·`GatingTest`·`App.test`·`LoginPage.test` 는 더하기만 했다.
+
+| 시험 | 바꿈 | 근거 |
+|---|---|---|
+| `MigrationTest` | 판 목록·마지막 판 `"22"`, 새 시험 「V22_가_장바구니_표의_제약을_건다」. 권한 수 그대로 | 해석 1 |
+| `admin/SystemApiTest` | 판 목록에 `"22"` | 해석 1 |
+| `OpenApiFileTest` | 경로 여덟·새 스키마(Task 1~3) | 해석 1 |
+| `commerce/GatingTest` | 새 시험 셋(P3B-18) | 해석 1 |
+| `commerce/catalog/ProductsApiTest` | 클래스와 `one`·`product`·`variant`·`imageRow` 를 public 으로. 단언 그대로 | 해석 1·2 |
+| `auth/AuthFixture` | 기본 인자에 `cart-guest-ip=100000`·`cart-anon-ip=100000`, `sessions()` public | 해석 1 |
+| `auth/RevocationTest`·`auth/RateLimitTest` | 새 시험 둘씩(P3B-17·P3B-10). 기존 「세션_속성의_타입이_다르면_…」 무수정 | 해석 1 |
+| `auth/RateLimiterTest:104` | `new RateLimitProperties(1, 1, 60, 5, 5, 3, 5, 3, 60)` → `…, 60, 10, 60)` — 레코드 칸 둘이 늘어 인자 둘을 더함. **단언은 그대로** | **표 밖** — Ruling 5 |
+| 프런트 `ProductEditPage.test:7` | `won` 을 `@/shared/lib/won` 에서 import(단언 그대로). `ProductsPage.tsx`·`ProductVariants.tsx` 도 import 만 | 해석 1 |
+| `LoginPage.test`·새 `features/auth/useMe.test.tsx` | 「로그인하면_shop_쿼리를_지운다」·「로그아웃하면_shop_쿼리를_지운다」 | 해석 1 |
+| `app/App.test.tsx` | 새 시험 「운영_상태에서_shop_은_페이지_본문이_아니라_쇼핑몰_화면」 | 해석 1 |
+| `e2e/stack.ts` | `STOREFRONT_MARKS`·`hasStorefront` 더함(해석 13). **`scripts()` 가 2xx 만 모은다** | 해석 1 + **표 밖** — Ruling 21 |
+
+### 변이 결과
+
+| Task | 변이 | 결과 |
+|---|---|---|
+| 1 | V3a(목록 공개 술어)·V3b(상세 상품)·V3c(상세 조합) | 3/3 Red |
+| 2 | V3d(담기 `p.is_visible`)·V4(두 겹 함께 — 12 자리 9)·V5(재고 비교)·V6(옛 세션 판정)·V7(세션 만들기를 첫 줄로)·V8a(`new\|` 셈 빼기 — 11번째 204)·V8b(`anon\|` 을 새 키일 때만 — 6번째 204)·V11a(합계에 `ok` 아닌 줄)·V11b(`::bigint` 빼기 — 500) | 9/9 Red |
+| 3 | V1a(수량 읽기 술어 — 404 자리 422)·V1b(수량 UPDATE 술어 — 경쟁, 404 자리 204)·V2(빼기 술어)·V9(병합의 비회원 DELETE)·V10(회원 줄을 잠금 앞에서 — 3 자리 2)·V12(정리의 `user_id IS NULL`) | 6/6 Red |
+| 4·5 | 없음(화면 — 막는 것은 서버) | — |
+
+- **열여덟 모두 Red** 다. 모든 변이는 원본 사본과 `cmp` 로 되돌림을 확인했다(`git checkout` 을 쓰지 않았다). 되돌린 뒤 그 클래스가 다시 Green 이다.
+- 처음부터 Green 인 보안 시험은 「P3B_17_USER_ID_만_…」 하나다(Ruling 8 — 지금 동작 고정). V1b 는 차례대로 보내는 시험으로는 Red 가 나지 않아 경쟁 시험으로만 봤다(스펙 13절 M-1).
+
+### 시험 숫자(실행 직후 출력)
+
+| 묶음 | 명령 | 결과 |
+|---|---|---|
+| 셸 | `for t in tests/*.test.sh; do bash "$t" \|\| exit 1; done`(Task 5) | check-public 17·html-sinks 58·measure 259·pre-commit 4·summarize 17 — **355**, 실패 0. 3-A2 와 같다(`git diff main -- tests` 빈 값) |
+| 백엔드 | `./mvnw -q -B test`(Task 3 Step 8, 묶음 A 끝 한 번) | **97 클래스 1,339 통과, 실패·오류·건너뜀 0**(3-A2 의 1,277 에 +62: `MigrationTest` 1·`StorefrontApiTest` 13·`GatingTest` 3·`CartApiTest` 34·`RevocationTest` 2·`RateLimitTest` 2·`CartMergeTest` 7). 묶음 B 는 백엔드를 바꾸지 않아(`git diff --stat 11253d1 -- src/back` 빈 값, 확인) 다시 돌리지 않았다 |
+| 프런트 | `npm test && npm run typecheck`(Task 5) | **973 통과**(76 파일), typecheck 오류 0. 3-A2 의 938(71 파일)에 새 35 — Task 4 26(`ShopRoute.test` 3·`App.test` 1·`ProductList.test` 10·`ProductDetail.test` 10·`LoginPage.test` 1·`useMe.test` 1), Task 5 9(`CartPage.test`) |
+| E2E | jar 를 이 브랜치에서 빌드(`./mvnw -q -B -DskipTests package`, Task 5) 뒤 `nice -n 19 npx playwright test`(`mise run e2e` 와 같은 두 줄) | **88 실행, 88 통과**(13.1분, 재시도·불안정 0) — 3-A2 의 86 + 새 `shop-storefront.spec` 둘. 불안정 후보(`gallery.spec`·`layout.spec:134`)도 첫 실행에 통과해 다시 돌리지 않았다. 앞서 `shop-storefront.spec` 만 따로 돌린 첫 실행은 P3B-23 이 304 응답에서 멈췄다(Ruling 21 로 고침). E2E 컨테이너 잔여 0, dangling 볼륨 8 → 8 |
+
+### 묶음 크기 표
+
+`cd src/front && nice -n 19 npm run build`(Task 5, 마지막 코드), 「larger than 500 kB」 0줄. 3-A2(독립 최종 검토 뒤 값)와 견준다.
+
+| 묶음 | 3-A2 | 3-B | 차이 |
+|---|---|---|---|
+| `index`(공개) | 317.93 kB | 318.66 kB(gzip 102.28) | +0.73 kB — `ShopRoute`·라우트 넷(예산 +1 kB 안) |
+| `useSave`(공용 chunk) | 2.85 kB | 2.85 kB | 0 |
+| `AdminGate` | 97.64 kB | 97.67 kB | +0.03 kB — 관리 `shop` 적재의 preload 목록에 `won` chunk |
+| `shop`(관리 커머스 chunk) | 25.63 kB | 25.63 kB(gzip 7.76) | 0 — `won` 이 공유 chunk 로 갔다 |
+| `storefront`(공개 쇼핑몰 chunk, 새) | — | 11.53 kB(gzip 4.04) | 예산 35 kB 안 |
+| `won`(공유 chunk, 새) | — | 0.08 kB | `shop`·`storefront` 가 함께 쓴다 |
+
+P3B-24(확인): 표지 `/api/shop/`·「장바구니에 담기」는 표지마다 `grep -l` 하면 `storefront-*.js` 하나에만 있다(0개가 아니다). `index`·`AdminGate`·`shop` 에는 없다. html-sinks 예외 표 그대로(58/0).
+
+### 완료 기준 P3B-1~24 대조(스펙 7.1)
+
+시험 이름 전체는 스펙 7.1 의 「결과(3-B)」 줄에 있다.
+
+| 기준 | 시험 |
+|---|---|
+| P3B-1 | `MigrationTest` 「V22_…」 |
+| P3B-2~6 | `StorefrontApiTest`(P3B_2 다섯·3·4 둘·5 넷·6) |
+| P3B-7~9·11~14·16 | `CartApiTest`(P3B_7 여섯·8 넷·9 다섯·11·12 다섯·13 셋·14 여덟·16 둘) |
+| P3B-10 | `RateLimitTest` 둘 |
+| P3B-15 | `CartMergeTest` 일곱 |
+| P3B-17 | `RevocationTest` 둘 |
+| P3B-18 | `GatingTest` 셋, `OpenApiFileTest` |
+| P3B-19 | `ShopRoute.test` 셋, `App.test` 「운영_상태에서_shop_…」 |
+| P3B-20 | `ProductList.test` 열, `ProductDetail.test` 열 |
+| P3B-21 | `CartPage.test` 아홉, `LoginPage.test`·`useMe.test` 하나씩 |
+| P3B-22·23 | `e2e/shop-storefront.spec.ts` 둘 |
+| P3B-24 | 위 「묶음 크기 표」의 확인 |
+
+### 계획 Review Focus 다섯의 시험
+
+1. 목록 주소의 `?page=` 를 손으로 고침: `ProductList.test` 「주소의_page_가_정수가_아니면_1쪽_100을_넘으면_100쪽을_읽는다」
+2. 옵션 그룹 하나만 고름: `ProductDetail.test` 「옵션을_모두_고르기_전에는_담기_단추가_꺼진다」
+3. 재고 0 조합: `ProductDetail.test` 「품절_조합을_고르면_품절이고_담기_단추가_꺼진다」
+4. 열어 둔 장바구니의 상품이 숨겨진 뒤 「변경」: `CartPage.test` 「수량_변경_422_뒤에는_장바구니를_다시_읽는다」
+5. 장바구니 수량 칸 빈 값·0·1.5: `CartPage.test` 「수량_칸이_빈_값_0_1_5_면_보내지_않고_칸_오류」
+
+### D86 대조 — 3-B 에 닿는 행(스펙 6절)
+
+| 행 | 3-B |
+|---|---|
+| 1.12 프록시 뒤 IP | △ 한도 둘이 `ClientIp`(`remoteAddr`) — Phase 4 전에는 사이트 전체가 한 버킷(R-4, 사용자 확인 전). `CartController` 의 `ponytail:` 주석 |
+| 2.1 처리기 표시 | ✓ 새 처리기 여덟 모두 `@PublicApi`, `/api/shop` 아래 commerce 패키지(`GuardCheckTest` 무수정 통과) |
+| 2.5 대량 할당 | ✓ 담기 `{variant_id, quantity}`·변경 `{quantity}` 만(「P3B_7_본문의_price_cart_id_user_id_는_무시된다」), 화면 본문도 그 키뿐(「P3B_20_담기_본문은_…」·「P3B_21_변경_본문은_quantity_뿐」) |
+| 2.6 소유권은 SQL 술어 | ✓ 수량 읽기·쓰기·빼기·비우기(V1a·V1b·V2 Red), 남의 줄은 범위 안의 어떤 수량이든 404(범위 밖 0·1000 은 입력만으로 정해지는 422) |
+| 2.7 `{id}` | ✓ UUID 아닌 경로 404 — 남의 줄·없는 줄과 같은 몸 |
+| 3.4·3.5 출력 인코딩 | ✓ 이름·설명·라벨은 글자로만(「이름과_설명의_b_태그는_글자다」). html-sinks 예외 표 그대로(58/0) |
+| 4.1 바인딩 | ✓ 정렬은 허용 넷의 상수 조각, 주인 칸은 상수 둘 |
+| 5.1 금액·수량 | ✓ 수량 1~999(앱 + CHECK), 금액은 받지 않는다, 합계 `long`·`::bigint`(V11 Red), 20억 초과 표시 |
+| 5.7 재고 | ✓ 담기는 재고를 바꾸지 않는다(판정은 안내 — 3-C 가 잠그고 다시 본다) |
+| 7.1·7.3 질의 수 | ✓ 목록 1(카테고리 2)·상세 4·보기 ≤ 2(「…_질의_…」 시험) |
+| SC-1 미노출 404 | ✓ 목록·상세·담기의 `is_visible` 술어(V3a~V3d Red) |
+| SC-2 공개 쓰기 한도 | ✓ 새 세션 분당 10·익명 전체 분당 60(V8a·V8b Red) |
+| SC-3 본인 | ✓ 주인 술어(B-10) |
+| FR-710 | ✓ cms 에서 공개 쇼핑몰 경로 다섯이 지어낸 경로와 같은 404 몸(P3B-18), cms 방문자는 쇼핑몰 JS 를 받지 않는다(P3B-23) |
+
+### Phase 3-B 독립 최종 검토 (2026-12-12, fable, 읽기 전용)
+
+검토자는 fable 이고 읽기 전용이다. 직접 돌린 것은 `CartMergeTest`(7 통과)와 `html-sinks`(58 통과)뿐이고, 나머지 시험과 합계(백엔드 1,339·프런트 973·E2E 88)는 돌리지 않았다. 새 `@Test` 수를 정적으로 세어 문서의 증분과 맞는지만 확인했다. Critical 0, Important 0, Minor 11 이다. 등급을 효과로 다시 매겨도 Important 로 올릴 것은 없어 수정 패스 없이 기록만 한다(이번 PR 에서 고치지 않음).
+
+확인한 것(코드 읽기): 세션이 만들어지는 자리는 `CartController.java:314`(담기 커밋 뒤)와 `SessionContextRepository.saveContext:108`(로그인·비밀번호 변경) 둘뿐이고, 비회원 세션은 `USER_ID`·`AUTH_AT` 가 없어 익명으로 읽힌다. 수량 읽기·쓰기·빼기·비우기가 모두 `cart_id = (SELECT id FROM carts WHERE <주인> = ?)` 술어이고, 담기는 행 잠금 + 한 문장 `ON CONFLICT` 합산 두 겹이며 23514 앞에서 담긴 수를 읽는다. 병합은 `100 − 회원 줄 수` 까지만 받고 `lock_timeout` 실패는 삼켜 로그인이 204 다. 한도는 칸 검사 뒤·조합 판정 앞에서 실패한 시도도 센다. `RateLimiterTest:104` 는 인자 둘만 늘었다. V22 제약, `CartSweep` 의 스케줄러 비충돌, `e2e/stack.ts` 2xx 필터가 기존 단언을 약화하지 않는 것, R-3 의 `carts.updated_at` 갱신 자리(담기 `:274`·병합 `CartMerge:60`)가 문서와 맞다. 문서의 시험 이름은 모두 실제로 있다.
+
+- M-1 병합 뒤 「담은 차례」가 깨진다(`CartMerge.java:26-34`, `CartController.java:174`). 병합 INSERT 가 `created_at` 을 넣지 않아 옮겨진 줄이 같은 `now()` 를 갖고 보기의 `ORDER BY ci.created_at, ci.id` 가 난수 uuid 순이 된다. 대안: 안쪽 SELECT 에 `g.created_at` 을 실어 넣는다.
+- M-2 100쪽에서 「다음」이 제자리를 돈다(`ProductList.tsx:23,71-74`). 서버가 100쪽에서 `has_next=true` 를 주면 링크 `page=101` 이 `Math.min(…, 100)` 으로 다시 100쪽이다(공개 상품 2,001개 이상). 대안: `has_next && page < MAX_PAGE` 일 때만 그린다.
+- M-3 병합과 같은 세션의 담기가 겹치면 담긴 줄을 잃는다(추정, 재현 안 함, `CartController.java:273-277`×`CartMerge.java:55,67`). 병합이 비회원 행을 쥔 동안의 담기는 삭제 커밋 뒤 같은 `guest_key` 로 새 행을 만들고 204 를 내는데, 그 키는 이미 세션에서 지워져 줄이 주인 없는 장바구니에서 7일 뒤 정리된다. 창이 좁고 한 줄이라 받아들인다(스펙 2.6 에 한 줄 적기 권고).
+- M-4 「남의 줄은 어떤 수량이든 404」는 과장이었다. 수량 검사가 주인 판정 앞이라 남의 줄에 `quantity:0`·`1000` 을 보내면 422 다(스펙 2.2 의 차례, 입력만으로 정해져 정보 누출 없음). 이 결정 문서의 D86 2.6 행 문장을 「범위 안의 어떤 수량이든」으로 고쳤다.
+- M-5 상세의 수량 칸은 클라이언트 검사가 없다(`ProductDetail.tsx:91,122-133`, Ruling 15). `noValidate` 라 `min`·`max` 가 막지 않고 빈 칸은 0 을 보내 422 가 된다. `CartPage.tsx:101` 은 정규식으로 미리 막는다. 서버가 막으니 동작 결함은 아니고, 맞추려면 같은 정규식 한 줄이다.
+- M-6 조합 찾기가 서버 불변식에 기댄다(추정, `ProductDetail.tsx:81`). 조합 쪽 키만 `every` 로 대조해, 옵션 그룹이 있는 상품에 `option_values` 가 `{}` 이거나 키가 적은 판매 중 조합이 있으면 그 조합이 잡힌다. 「판매 중 조합은 곱 안에만」(A2-12 R-5)의 DB 강제 여부는 이번 범위에서 보지 않았다. 대안: 키 수가 `groups.length` 와 같은지도 대조한다.
+- M-7 키를 가진 익명의 수량·빼기·비우기에는 한도가 없다(`CartController.java:326-385`). 행이 늘지는 않고 스펙 I-2 는 담기만 묶었다. 수용하면 `ponytail:` 주석 한 줄을 권한다.
+- M-8 제한기 키 상한 10,000 을 `new|`·`anon|` 이 함께 쓴다(추정, `CartController.java:109`). 분당 약 5,000개 출발 IP(IPv6 대역)면 상한이 차서 그 분의 새 IP 익명 담기가 모두 429 가 된다(닫힌 쪽). R-4 와 같은 축으로 Phase 4 의 믿을 프록시 결정과 함께 본다.
+- M-9 상세의 `slug` 는 꼴 검사가 없다(추정, `StorefrontController.java:157-165`). 목록의 `category` 는 `Slug.FORMAT` 으로 NUL 을 막았는데 상세는 그대로 바인드한다. 경로의 `%00` 은 Spring Security 방화벽이 400 으로 막을 것으로 보나 시험이 없다. 대안: 같은 검사 한 줄 또는 `%00` 시험 하나.
+- M-10 `CartSweep` 의 첫 정리가 기동 1시간 뒤다(`CartSweep.java:28`). 1시간 안에 재시작이 되풀이되면 돌지 않는다. `Views` 와 같은 꼴이라 받아들인다.
+- M-11 다시 읽은 뒤에도 장바구니 수량 칸이 옛 값을 쥔다(`CartPage.tsx:64`). `key` 가 줄 id 라 `useState` 초기값이 갱신되지 않는다. 다른 탭에서 수량을 바꾼 뒤 이 탭에서 다른 줄을 변경하면 이 줄 칸은 옛 수량이다. 서버 값은 맞다.
+
+남는 미확인: 공개 GET 이 세션 수명을 늘리는 원인(실측 2). `SESSION` 쿠키를 가진 손님의 모든 요청이 `spring_session` 쓰기를 일으키는지는 Phase 3 끝 측정에서 본다. 시험 공백: 23503 경쟁(담기 도중 조합 삭제)은 시험이 없다고 문서에 정직하게 적혀 있다.

@@ -55,7 +55,8 @@ public final class AuthFixture implements AutoCloseable {
 	/** 횟수 제한을 보지 않는 시험용: 한도를 크게 준다(같은 계정으로 1분에 여러 번 로그인한다). extra 는 그 뒤에 붙인다. */
 	public AuthFixture start(boolean secureCookies, String... extra) throws Exception {
 		List<String> args = new ArrayList<>(List.of("--ondolithj.rate-limit.login-ip=100000",
-				"--ondolithj.rate-limit.login-account=100000", "--ondolithj.rate-limit.admin-ip=100000"));
+				"--ondolithj.rate-limit.login-account=100000", "--ondolithj.rate-limit.admin-ip=100000",
+				"--ondolithj.rate-limit.cart-guest-ip=100000", "--ondolithj.rate-limit.cart-anon-ip=100000"));
 		args.addAll(List.of(extra));
 		return startWith(secureCookies, args.toArray(String[]::new));
 	}
@@ -185,7 +186,7 @@ public final class AuthFixture implements AutoCloseable {
 		}
 	}
 
-	long sessions() throws SQLException {
+	public long sessions() throws SQLException {
 		try (Connection c = db(); ResultSet r = c.createStatement().executeQuery("SELECT count(*) FROM spring_session")) {
 			r.next();
 			return r.getLong(1);

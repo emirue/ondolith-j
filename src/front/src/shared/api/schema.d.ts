@@ -107,7 +107,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_15"];
+        get: operations["list_16"];
         put?: never;
         post?: never;
         delete?: never;
@@ -235,7 +235,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_14"];
+        get: operations["list_15"];
         put?: never;
         post?: never;
         delete?: never;
@@ -363,7 +363,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_13"];
+        get: operations["list_14"];
         put?: never;
         post?: never;
         delete?: never;
@@ -475,7 +475,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_12"];
+        get: operations["list_13"];
         put?: never;
         post?: never;
         delete?: never;
@@ -523,7 +523,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_11"];
+        get: operations["list_12"];
         put?: never;
         post?: never;
         delete?: never;
@@ -923,7 +923,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["detail_3"];
+        get: operations["detail_4"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1412,6 +1412,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shop/cart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["view_2"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/cart/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["clear"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/cart/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/cart/items/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["quantity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/cart/items/{id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["remove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["categories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shop/images/{id}": {
         parameters: {
             query?: never;
@@ -1436,6 +1532,38 @@ export interface paths {
             cookie?: never;
         };
         get: operations["thumb"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_11"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/products/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["detail_3"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1482,6 +1610,12 @@ export interface components {
     schemas: {
         ActivateInput: {
             key?: string;
+        };
+        AddInput: {
+            /** Format: int32 */
+            quantity?: number;
+            /** Format: uuid */
+            variant_id?: string;
         };
         AttachmentItem: {
             /** Format: uuid */
@@ -1575,6 +1709,33 @@ export interface components {
             reg_no?: string;
             sales_no?: string;
         };
+        CartLine: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            image_id?: string;
+            /** Format: int64 */
+            line_amount?: number;
+            option_label?: string;
+            product_name?: string;
+            product_slug?: string;
+            /** Format: int32 */
+            quantity?: number;
+            /** @enum {string} */
+            status?: "ok" | "short" | "unavailable";
+            /** Format: int32 */
+            stock?: number;
+            /** Format: int64 */
+            unit_price?: number;
+            /** Format: uuid */
+            variant_id?: string;
+        };
+        CartView: {
+            items?: components["schemas"]["CartLine"][];
+            over_limit?: boolean;
+            /** Format: int64 */
+            total?: number;
+        };
         CategoryInput: {
             name?: string;
             /** Format: uuid */
@@ -1595,6 +1756,12 @@ export interface components {
         };
         CategoryList: {
             items?: components["schemas"]["CategoryItem"][];
+        };
+        CategoryRef: {
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+            slug?: string;
         };
         CategoryUpdate: {
             name?: string;
@@ -2048,6 +2215,18 @@ export interface components {
             /** Format: uri */
             type?: string;
         };
+        ProductCard: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            image_id?: string;
+            name?: string;
+            /** Format: int64 */
+            price?: number;
+            price_varies?: boolean;
+            slug?: string;
+            sold_out?: boolean;
+        };
         ProductDetail: {
             /** Format: int32 */
             base_price?: number;
@@ -2079,6 +2258,13 @@ export interface components {
             /** Format: int32 */
             page_size?: number;
         };
+        ProductPage: {
+            category?: components["schemas"]["CategoryRef"];
+            has_next?: boolean;
+            items?: components["schemas"]["ProductCard"][];
+            /** Format: int32 */
+            page?: number;
+        };
         ProductRow: {
             /** Format: int32 */
             base_price?: number;
@@ -2102,6 +2288,16 @@ export interface components {
             is_visible?: boolean;
             name?: string;
             slug?: string;
+        };
+        ProductView: {
+            description?: string;
+            /** Format: uuid */
+            id?: string;
+            images?: components["schemas"]["ImageItem"][];
+            name?: string;
+            options?: components["schemas"]["OptionGroup"][];
+            slug?: string;
+            variants?: components["schemas"]["VariantView"][];
         };
         ProfileField: {
             key?: string;
@@ -2143,6 +2339,10 @@ export interface components {
         PublishInput: {
             /** Format: date-time */
             updated_at?: string;
+        };
+        QuantityInput: {
+            /** Format: int32 */
+            quantity?: number;
         };
         ReauthRequest: {
             password: string;
@@ -2360,6 +2560,17 @@ export interface components {
             /** Format: int32 */
             price_delta?: number;
             sku?: string;
+            /** Format: int32 */
+            stock?: number;
+        };
+        VariantView: {
+            /** Format: uuid */
+            id?: string;
+            option_values?: {
+                [key: string]: string;
+            };
+            /** Format: int64 */
+            price?: number;
             /** Format: int32 */
             stock?: number;
         };
@@ -2702,7 +2913,7 @@ export interface operations {
             };
         };
     };
-    list_15: {
+    list_16: {
         parameters: {
             query?: {
                 board?: string;
@@ -3435,7 +3646,7 @@ export interface operations {
             };
         };
     };
-    list_14: {
+    list_15: {
         parameters: {
             query?: {
                 board?: string;
@@ -4099,7 +4310,7 @@ export interface operations {
             };
         };
     };
-    list_13: {
+    list_14: {
         parameters: {
             query?: {
                 page?: number;
@@ -4753,7 +4964,7 @@ export interface operations {
             };
         };
     };
-    list_12: {
+    list_13: {
         parameters: {
             query?: {
                 board?: string;
@@ -4946,7 +5157,7 @@ export interface operations {
             };
         };
     };
-    list_11: {
+    list_12: {
         parameters: {
             query?: never;
             header?: never;
@@ -7100,7 +7311,7 @@ export interface operations {
             };
         };
     };
-    detail_3: {
+    detail_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -8962,6 +9173,238 @@ export interface operations {
             };
         };
     };
+    view_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 내 장바구니(담은 차례). 늘 현재 단가로 셈한다. 비회원 키가 없으면 빈 장바구니(세션을 만들지 않는다) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CartView"];
+                };
+            };
+        };
+    };
+    clear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 내 장바구니의 줄을 모두 뺌(빈 장바구니·비회원 키 없음도). 장바구니 행은 남긴다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddInput"];
+            };
+        };
+        responses: {
+            /** @description 담음. 같은 조합이면 수량을 더한다. 비회원의 첫 담기면 세션 쿠키가 생긴다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름(variant_id 가 UUID 가 아님 등) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 판매하지 않는 상품(없음·숨김·판매 중지 — 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.variant_id(필수)·errors.quantity(1~999 정수·품절·재고 부족·한 상품 999개·장바구니 100가지) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 비회원 담기가 너무 많음(IP 당 새 세션 분당 10·전체 분당 60). Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    quantity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuantityInput"];
+            };
+        };
+        responses: {
+            /** @description 수량을 바꿈(절대값) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 내 장바구니의 줄이 아님(남의 줄·없는 줄·UUID 아님 — 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.quantity(1~999 정수·품절·재고 부족·판매하지 않는 상품) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 뺌 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 내 장바구니의 줄이 아님(남의 줄·없는 줄·UUID 아님 — 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    categories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 전체 카테고리, 평면(관리 목록과 같은 칸·차례 — sort_order, created_at, id). 트리는 화면이 만든다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CategoryItem"][];
+                };
+            };
+        };
+    };
     image: {
         parameters: {
             query?: never;
@@ -9016,6 +9459,80 @@ export interface operations {
                 };
             };
             /** @description 없는 id·숨긴 상품·UUID 가 아님·파일이 없음 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    list_11: {
+        parameters: {
+            query?: {
+                category?: string;
+                q?: string;
+                sort?: string;
+                page?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 공개 상품 한 쪽(20개). category 는 그 카테고리와 자손, q 는 이름·설명의 낱말 접두, sort 는 new(기본)·price·price_desc·name. 총수는 세지 않는다 — has_next 로 다음 쪽을 안다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ProductPage"];
+                };
+            };
+            /** @description 없는 카테고리 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.page(1~100 정수가 아님)·errors.sort(허용 목록 밖)·errors.q(낱말이 없음) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    detail_3: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 공개 상품 상세: 옵션(그룹 차례), 판매 중 조합만(단가·재고 수), 사진(올린 차례, 첫 장이 대표) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ProductView"];
+                };
+            };
+            /** @description 없는 상품·숨긴 상품(같은 몸) */
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -4,10 +4,10 @@ import { useMe } from "@/features/auth/useMe";
 import { api } from "@/shared/api/client";
 import { LoadError, LoadFailure, parsePage } from "@/shared/api/load";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
+import { won } from "@/shared/lib/won";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
-import { won } from "./ProductEditPage";
 
 /** 쪽 링크. 검색어·공개 거르기를 잃지 않는다. */
 const pageLink = (page: number, q: string, visible: string) => `?${new URLSearchParams({ ...(q && { q }), ...(visible && { visible }), page: String(page) })}`;

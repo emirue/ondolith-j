@@ -11,6 +11,7 @@ import { WaitingScreen } from "@/features/install/WaitingScreen";
 import { PageView } from "@/features/page/PageView";
 import { PublicErrorBoundary } from "@/features/site/PublicErrorBoundary";
 import { PublicShell } from "@/features/site/PublicShell";
+import { ShopRoute } from "@/features/site/ShopRoute";
 import { LoadFailed } from "@/shared/ui/LoadFailed";
 import { NoticeProvider } from "@/shared/ui/notice";
 import { NotFound } from "@/shared/ui/NotFound";
@@ -93,6 +94,11 @@ function Running() {
           <Route path="/board/:slug/:id" element={<PostView />} />
           <Route path="/board/:slug/:id/edit" element={<Suspense fallback={null}><PostEditPage /></Suspense>} />
           <Route path="/search" element={<SearchPage />} />
+          {/* 쇼핑몰은 문이 사이트 유형을 본 뒤에만 chunk 를 받는다(3-B 5.1). 정적 마디라 /:slug 보다 앞선다 */}
+          <Route path="/shop" element={<ShopRoute screen="list" />} />
+          <Route path="/shop/c/:slug" element={<ShopRoute screen="category" />} />
+          <Route path="/shop/p/:slug" element={<ShopRoute screen="product" />} />
+          <Route path="/cart" element={<ShopRoute screen="cart" />} />
           <Route path="/:slug" element={<PageView />} />
           <Route path="*" element={<NotFound />} />
         </Route>

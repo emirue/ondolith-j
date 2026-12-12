@@ -2,9 +2,10 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { won } from "@/shared/lib/won";
 import { json, LocationProbe, mockApi, renderWithQuery } from "@/test-api";
 import { VIEW_HINT } from "./CategoriesPage";
-import { ProductEditPage, won } from "./ProductEditPage";
+import { ProductEditPage } from "./ProductEditPage";
 
 afterEach(() => vi.unstubAllGlobals());
 
