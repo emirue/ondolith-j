@@ -20,7 +20,8 @@ const QUANTITY_ERROR = "1~999 사이의 정수로 입력하세요";
 const WRAP = "[&>button]:h-auto [&>button]:min-h-8 [&>button]:whitespace-normal [&>button]:[overflow-wrap:anywhere]";
 
 /**
- * /cart — 내 장바구니(3-B 5.4). 단가·합계는 늘 서버가 지금 값으로 셈한다. 「주문하기」·배송비는 3-C 가 더한다.
+ * /cart — 내 장바구니(3-B 5.4). 단가·합계는 늘 서버가 지금 값으로 셈한다. 배송비는 주문서(3-C)가 보인다.
+ * 「주문하기」는 줄이 있고 모두 ok 이고 20억을 넘지 않을 때만이다(3-C 6.2) — 아니면 이미 보이는 문구가 까닭을 말한다.
  * 변경·빼기·비우기가 성공하면, 변경이 422 면 장바구니를 다시 읽는다(그사이 숨겨진 상품은 「판매하지 않는 상품」 줄이 된다 — Review Focus 4).
  */
 export function CartPage() {
@@ -48,6 +49,9 @@ export function CartPage() {
           </ul>
           <p className="mt-4 text-lg font-semibold">상품 합계 {won(data.total ?? 0)}</p>
           {data.over_limit && <p className="mt-2 font-semibold">한 번에 주문할 수 있는 금액(20억 원)을 넘습니다. 수량을 줄이세요</p>}
+          {!data.over_limit && items.every((l) => l.status === "ok") && (
+            <p className="mt-4"><Link to="/checkout" className="font-semibold underline">주문하기</Link></p>
+          )}
           <div className="mt-4">
             <ConfirmButton label="장바구니 비우기" title="장바구니를 비울까요?" destructive save={clear} values={null} />
           </div>

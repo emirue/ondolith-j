@@ -1,10 +1,12 @@
 import { CartPage } from "./CartPage";
+import { CheckoutPage } from "./CheckoutPage";
 import { ProductDetail } from "./ProductDetail";
 import { ProductList } from "./ProductList";
 import { ShopBar } from "./ShopBar";
+import { TermsView } from "./TermsView";
 
 /** 공개 쇼핑몰 화면 표. 이 모듈이 storefront chunk 하나다(3-B B-15, CQ12) — cms 방문자는 받지 않는다. 관리자 shop chunk 와 다르다. */
-const SCREENS = { list: ProductList, category: ProductList, product: ProductDetail, cart: CartPage };
+const SCREENS = { list: ProductList, category: ProductList, product: ProductDetail, cart: CartPage, checkout: CheckoutPage, terms: TermsView };
 
 export type ShopScreen = keyof typeof SCREENS;
 

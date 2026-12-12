@@ -25,8 +25,8 @@ export type Save<V> = {
 type Problem = { type?: unknown; detail?: unknown; errors?: Record<string, string> } | null | undefined;
 
 const FAILURES: Record<number, string> = { 403: "권한이 없습니다", 429: "잠시 뒤 다시 시도하세요" };
-/** 서버 detail 은 코드 상수 문구다(요청 값이 섞이지 않는다). React 가 이스케이프해 그린다. */
-const DETAILED = [403, 404, 409];
+/** 서버 detail 은 코드 상수 문구다(요청 값이 섞이지 않는다). React 가 이스케이프해 그린다. 422 는 errors 가 없을 때만(3-C 주문 생성의 살 수 없는 줄·20억). */
+const DETAILED = [403, 404, 409, 422];
 
 const isReauth = (status: number, problem: Problem) => status === 403 && problem?.type === REAUTH_TYPE;
 
@@ -93,11 +93,11 @@ export function useSave<V, R = unknown>(o: {
           setDone(true);
           notice.show(o.success, o.noticePath?.(data));
           o.onSuccess?.(data);
-        } else if (response.status === 422) {
+        } else if (response.status === 422 && problem?.errors) {
           kept.current = null;
           setReauthNeeded(false);
           // M-2: 422 는 role="alert" 를 띄우지 않는다 — 초점이 간 칸의 aria-describedby 가 읽는다
-          setFieldErrors(problem?.errors ?? {});
+          setFieldErrors(problem.errors);
         } else {
           fail(response.status, problem);
         }

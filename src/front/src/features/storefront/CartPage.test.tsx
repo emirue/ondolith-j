@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, mockApi, renderWithQuery } from "@/test-api";
@@ -130,6 +130,26 @@ describe("장바구니(P-401~404)", () => {
       expect(field, value).toHaveAccessibleDescription("1~999 사이의 정수로 입력하세요");
     }
     expect(posts).toEqual([]);
+  });
+
+  it("P3C_21_주문하기는_줄이_있고_모두_ok_이고_20억이_아닐_때만", async () => {
+    const order = () => screen.queryByRole("link", { name: "주문하기" });
+    const cases: [string, unknown, boolean][] = [
+      ["모두 ok", cart([line(1), line(2)]), true],
+      ["빈 장바구니", cart([], { total: 0 }), false],
+      ["short 줄", cart([line(1), line(2, { status: "short", stock: 1 })]), false],
+      ["unavailable 줄", cart([line(1), line(2, { status: "unavailable", product_slug: null, unit_price: null, stock: null, line_amount: null })]), false],
+      ["20억 초과", cart([line(1)], { over_limit: true }), false],
+    ];
+    for (const [name, view, shown] of cases) {
+      renderCart([view]);
+      await screen.findByRole("heading", { level: 1, name: "장바구니" });
+      await waitFor(() => expect(screen.queryByText(/장바구니가 비었습니다|상품 합계/)).not.toBeNull());
+      if (shown) expect(order(), name).toHaveAttribute("href", "/checkout");
+      else expect(order(), name).toBeNull();
+      cleanup();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("이름은_slug_가_있으면_링크_없으면_글자", async () => {
