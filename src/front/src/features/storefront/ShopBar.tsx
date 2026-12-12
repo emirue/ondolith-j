@@ -14,8 +14,8 @@ type Category = components["schemas"]["CategoryItem"];
 export function useCart() {
   return useQuery({
     queryKey: ["shop", "cart"],
-    queryFn: async () => {
-      const { data, response } = await api.GET("/api/shop/cart");
+    queryFn: async ({ signal }) => {
+      const { data, response } = await api.GET("/api/shop/cart", { signal });
       if (!response.ok || !data) throw new LoadError(response.status);
       return data;
     },
@@ -44,8 +44,8 @@ export function ShopBar() {
   const navigate = useNavigate();
   const categories = useQuery({
     queryKey: ["shop", "categories"],
-    queryFn: async () => {
-      const { data, response } = await api.GET("/api/shop/categories");
+    queryFn: async ({ signal }) => {
+      const { data, response } = await api.GET("/api/shop/categories", { signal });
       if (!response.ok || !data) throw new LoadError(response.status);
       return data;
     },

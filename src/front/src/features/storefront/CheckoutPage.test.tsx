@@ -343,4 +343,58 @@ describe("주문서(P-405)", () => {
     await waitFor(() => expect(count.cart).toBeGreaterThanOrEqual(3));
     await waitFor(() => expect(count.checkout).toBeGreaterThanOrEqual(3));
   });
+
+  it("R_26_제출_시작_때_진행_중인_조회를_끊고_제출_중에는_새_GET_이_없으며_끝난_뒤에만_다시_읽는다", async () => {
+    // 온라인 끄기는 새 조회만 멈춘다 — 제출 직전에 떠 있던 GET 은 요청의 signal 로 끊는다(3-C 독립 최종 검토 Important 2)
+    let hold = false;
+    let reply: (r: Response) => void = () => {};
+    const held: Request[] = [];
+    const sent: string[] = [];
+    const count = { cart: 0, checkout: 0 };
+    mockApi(async (req) => {
+      const { pathname } = new URL(req.url);
+      sent.push(`${req.method} ${pathname}`);
+      if (pathname === "/api/shop/orders") return new Promise<Response>((r) => (reply = r));
+      if (hold) {
+        held.push(req);
+        // 진짜 fetch 처럼 끊기면 거절한다
+        return new Promise<Response>((_, reject) => req.signal.addEventListener("abort", () => reject(new DOMException("끊김", "AbortError"))));
+      }
+      if (pathname === "/api/me") return json(200, { user: null, can: {} });
+      if (pathname === "/api/shop/categories") return json(200, []);
+      if (pathname === "/api/shop/cart") {
+        count.cart++;
+        return json(200, { items: [line(1)], total: 24000, over_limit: false });
+      }
+      if (pathname === "/api/shop/checkout") {
+        count.checkout++;
+        return json(200, view());
+      }
+      return json(404, { status: 404 });
+    });
+    renderWithQuery(<Storefront screen="checkout" />, "/checkout", { notice: true });
+    const u = userEvent.setup();
+    await fill(u);
+    await agree(u);
+    await waitFor(() => expect([count.cart, count.checkout]).toEqual([1, 1]));
+    // 창 초점이 낸 조회 넷이 서버에서 멈춰 있는 동안 주문한다
+    hold = true;
+    act(() => void window.dispatchEvent(new Event("visibilitychange")));
+    const paths = () => held.map((r) => new URL(r.url).pathname).sort();
+    await waitFor(() => expect(paths()).toEqual(["/api/me", "/api/shop/cart", "/api/shop/categories", "/api/shop/checkout"]));
+    expect(held.filter((r) => r.signal.aborted)).toEqual([]);
+    hold = false;
+    await order(u);
+    await waitFor(() => expect(sent.at(-1)).toBe("POST /api/shop/orders"));
+    expect(held.filter((r) => !r.signal.aborted).map((r) => new URL(r.url).pathname)).toEqual([]);
+    const before = sent.length;
+    act(() => void window.dispatchEvent(new Event("visibilitychange")));
+    await settle();
+    expect(sent.slice(before)).toEqual([]);
+    expect([count.cart, count.checkout]).toEqual([1, 1]);
+    await act(async () => reply(json(201, CREATED)));
+    await screen.findByRole("status", { name: "주문을 접수했습니다" });
+    await waitFor(() => expect(count.cart).toBeGreaterThanOrEqual(2));
+    await waitFor(() => expect(count.checkout).toBeGreaterThanOrEqual(2));
+  });
 });

@@ -70,8 +70,8 @@ export function CheckoutPage() {
   const user = useMe().data?.user;
   const checkout = useQuery({
     queryKey: ["shop", "checkout"],
-    queryFn: async () => {
-      const { data, response } = await api.GET("/api/shop/checkout");
+    queryFn: async ({ signal }) => {
+      const { data, response } = await api.GET("/api/shop/checkout", { signal });
       if (!response.ok || !data) throw new LoadError(response.status);
       return data;
     },
@@ -103,8 +103,9 @@ export function CheckoutPage() {
   });
 
   // R-26: 비회원 주문은 커밋 뒤 세션 ID 를 바꾼다. 같은 세션의 다른 요청이 겹쳐 끝나면 옛 ID 를 되써 장바구니 키를 잃는다(spring-session-jdbc 4.1.1 실측).
-  // 보내는 동안은 이 탭의 쿼리가 요청을 내지 않게 온라인 상태를 끈다 — 초점·재연결·무효화로 생긴 조회는 멈췄다가 끝난 뒤 이어 간다.
-  // ponytail: 다른 탭·새 창(약관 본문 보기)·이미지 요청은 막지 못한다 — 3-D 가 grant 를 세션에 붙일 때 다시 본다
+  // 보내기 직전에 떠 있는 조회를 끊고(onSubmit), 보내는 동안은 온라인 상태를 꺼 새 조회를 멈췄다가 끝난 뒤 이어 간다.
+  // ponytail: 끊는 것은 브라우저 쪽뿐이라 이미 서버에 닿은 GET 은 세션을 쓸 수 있다(추정). 온라인 끄기는 다시 그린 뒤라 POST 보다 늦다.
+  // 다른 탭·새 창(약관 본문 보기)·이미지 요청도 막지 못한다 — 3-D 가 grant 를 세션에 붙일 때 다시 본다
   useEffect(() => {
     if (!save.pending) return;
     onlineManager.setOnline(false);
@@ -127,9 +128,10 @@ export function CheckoutPage() {
   };
   const agreeError = form.formState.errors.agreed_terms?.message ?? save.fieldErrors.agreed_terms;
   // 다시 읽은 주문서에서 사라진 약관(바뀐 버전)은 보내지 않는다
-  const onSubmit = form.handleSubmit(({ orderer_email, agreed_terms, ...rest }) =>
-    save.save({ ...(user ? {} : { orderer_email }), ...rest, agreed_terms: agreed_terms.filter((id) => terms.some((t) => t.id === id)) }),
-  );
+  const onSubmit = form.handleSubmit(({ orderer_email, agreed_terms, ...rest }) => {
+    void queries.cancelQueries(); // R-26: 떠 있는 조회를 끊는다(위 effect)
+    save.save({ ...(user ? {} : { orderer_email }), ...rest, agreed_terms: agreed_terms.filter((id) => terms.some((t) => t.id === id)) });
+  });
 
   const data = checkout.data;
   const items = data?.items ?? [];

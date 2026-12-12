@@ -96,16 +96,16 @@ BEGIN
 END;
 $$;
 CREATE TRIGGER orders_no_delete BEFORE DELETE ON orders FOR EACH ROW EXECUTE FUNCTION commerce_refuse_change();
--- 번호·주인·금액은 한 번 정해지면 그대로다. 목록 칸이 SET 에 있으면 값이 같아도 거부한다.
+-- id·번호·주인·금액은 한 번 정해지면 그대로다(id 는 이후 단계의 FK 가 가리킨다). 목록 칸이 SET 에 있으면 값이 같아도 거부한다.
 -- 상태·updated_at 과 이후 단계가 더하는 칸(delivered_at 등)은 목록 밖이다(원문 operation_logs_no_update_cols 꼴)
 CREATE TRIGGER orders_no_update_cols
-    BEFORE UPDATE OF order_no, user_id, subtotal_amount, discount_amount, shipping_fee, total_amount, created_at ON orders
+    BEFORE UPDATE OF id, order_no, user_id, subtotal_amount, discount_amount, shipping_fee, total_amount, created_at ON orders
     FOR EACH ROW EXECUTE FUNCTION commerce_refuse_change();
 CREATE TRIGGER order_items_no_delete BEFORE DELETE ON order_items FOR EACH ROW EXECUTE FUNCTION commerce_refuse_change();
--- 스냅샷은 주문 때 값이다(FR-612). 이후 단계의 정산 칸(settled_quantity, 3-G)은 목록 밖이다
+-- id·스냅샷·created_at 은 주문 때 값이다(FR-612). 이후 단계의 정산 칸(settled_quantity, 3-G)은 목록 밖이다
 CREATE TRIGGER order_items_no_update_cols
-    BEFORE UPDATE OF order_id, product_id, variant_id, product_name, option_label, sku, unit_price, quantity, discount_amount
-    ON order_items FOR EACH ROW EXECUTE FUNCTION commerce_refuse_change();
+    BEFORE UPDATE OF id, order_id, product_id, variant_id, product_name, option_label, sku, unit_price, quantity, discount_amount,
+    created_at ON order_items FOR EACH ROW EXECUTE FUNCTION commerce_refuse_change();
 -- 동의는 어느 칸도 바뀌지 않는다 — terms_id 가 바뀌면 동의 이력이 거짓이 된다
 CREATE TRIGGER order_agreements_no_change BEFORE UPDATE OR DELETE ON order_agreements
     FOR EACH ROW EXECUTE FUNCTION commerce_refuse_change();

@@ -967,13 +967,13 @@ class MigrationTest {
 		violates("P0001", null, "DELETE FROM terms WHERE id = ?", t1);
 		violates("P0001", null, "DELETE FROM terms WHERE id = ?", t2);
 
-		// 고칠 수 없는 칸: 목록 칸을 같은 값으로 SET 해도 거부. 상태·updated_at·연락처 칸은 지난다
-		for (String col : List.of("order_no", "user_id", "subtotal_amount", "discount_amount", "shipping_fee", "total_amount",
+		// 고칠 수 없는 칸: 목록 칸을 같은 값으로 SET 해도 거부(id 는 3-D·3-G 의 FK 가 가리킨다). 상태·updated_at·연락처 칸은 지난다
+		for (String col : List.of("id", "order_no", "user_id", "subtotal_amount", "discount_amount", "shipping_fee", "total_amount",
 				"created_at")) {
 			violates("P0001", null, "UPDATE orders SET " + col + " = " + col + " WHERE id = ?", withItems);
 		}
-		for (String col : List.of("order_id", "product_id", "variant_id", "product_name", "option_label", "sku", "unit_price",
-				"quantity", "discount_amount")) {
+		for (String col : List.of("id", "order_id", "product_id", "variant_id", "product_name", "option_label", "sku", "unit_price",
+				"quantity", "discount_amount", "created_at")) {
 			violates("P0001", null, "UPDATE order_items SET " + col + " = " + col + " WHERE order_id = ?", withItems);
 		}
 		exec("UPDATE orders SET status = 'paid', updated_at = now() WHERE id = ?", withItems);
