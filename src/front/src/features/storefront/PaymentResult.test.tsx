@@ -1,0 +1,179 @@
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
+import { BrowserRouter, Route, Routes } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { json, mockApi } from "@/test-api";
+import { PaymentFail, PaymentResult } from "./PaymentResult";
+
+const ORDER = "20261212-ACDEFGHJKM";
+const KEY = "tpay-FAKE-0001";
+const PAID = { order_no: ORDER, status: "paid", total_amount: 32000 };
+const UNKNOWN = "결제 결과를 확인하지 못했습니다. 잠시 뒤 「다시 확인」을 누르세요";
+const DECLINED = "결제가 승인되지 않았습니다. 다른 카드로 다시 시도해 주세요";
+const SUCCESS = `/checkout/success?paymentKey=${KEY}&orderId=${ORDER}&amount=32000&paymentType=NORMAL`;
+
+afterEach(() => {
+  history.replaceState(null, "", "/");
+  vi.unstubAllGlobals();
+});
+
+type Post = { body: Record<string, unknown>; at: string };
+
+/**
+ * 실제 주소창(BrowserRouter)에서 그린다 — 주소 바꾸기가 POST 보다 먼저인지 window.location 으로 본다.
+ * 승인 POST 는 posts 에 몸과 그때의 주소가 쌓이고 answers 가 차례로 답한다(모자라면 200 paid).
+ */
+function renderAt(url: string, answers: Response[] = [], { strict = false } = {}) {
+  history.replaceState(null, "", url);
+  const posts: Post[] = [];
+  const f = mockApi(async (req) => {
+    if (new URL(req.url).pathname === "/api/shop/payments/confirm" && req.method === "POST") {
+      posts.push({ body: JSON.parse(await req.text()), at: location.pathname + location.search });
+      return answers.shift() ?? json(200, PAID);
+    }
+    return json(404, { status: 404 });
+  });
+  const ui = (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/checkout/success" element={<PaymentResult />} />
+        <Route path="/checkout/fail" element={<PaymentFail />} />
+      </Routes>
+    </BrowserRouter>
+  );
+  render(strict ? <StrictMode>{ui}</StrictMode> : ui);
+  return { posts, f };
+}
+
+const settle = () => act(() => new Promise((r) => setTimeout(r, 50)));
+
+describe("결제 성공 화면(P-408·P-410)", () => {
+  it("P3D_21_replaceState_가_POST_보다_먼저이고_주소는_order_만_남는다", async () => {
+    const { posts } = renderAt(SUCCESS);
+    await screen.findByRole("status");
+    expect(posts.map((p) => p.at)).toEqual([`/checkout/success?order=${ORDER}`]);
+    expect(location.href).not.toContain("paymentKey");
+    expect(location.href).not.toContain(KEY);
+    expect(location.href).not.toContain("amount");
+  });
+
+  it("P3D_21_본문_키는_셋이고_두_번_마운트해도_POST_한_번", async () => {
+    const { posts } = renderAt(SUCCESS, [], { strict: true });
+    await screen.findByRole("status");
+    await settle();
+    expect(posts.map((p) => p.body)).toEqual([{ order_no: ORDER, payment_key: KEY, amount: "32000" }]);
+  });
+
+  it("P3D_21_order_만_있으면_키_없는_확인_한_번", async () => {
+    const { posts } = renderAt(`/checkout/success?order=${ORDER}`, [], { strict: true });
+    expect(await screen.findByRole("status")).toHaveTextContent("결제를 마쳤습니다");
+    await settle();
+    expect(posts.map((p) => p.body)).toEqual([{ order_no: ORDER }]);
+    expect(location.pathname + location.search).toBe(`/checkout/success?order=${ORDER}`);
+  });
+
+  it("P3D_21_주문번호_꼴이_아니면_order_를_남기지_않는다", async () => {
+    const { f } = renderAt(`/checkout/success?paymentKey=${KEY}&orderId=20261212-acdefghjkm&amount=32000`);
+    expect(await screen.findByRole("alert")).toHaveTextContent("결제 정보를 찾을 수 없습니다");
+    expect(location.pathname + location.search).toBe("/checkout/success");
+    await settle();
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it("P3D_21_200_paid_와_awaiting_deposit_문구와_주문번호_금액", async () => {
+    renderAt(SUCCESS);
+    const done = await screen.findByRole("status");
+    await waitFor(() => expect(done).toHaveTextContent("결제를 마쳤습니다"));
+    expect(done).toHaveTextContent(`주문번호 ${ORDER}`);
+    expect(done).toHaveTextContent("결제 금액 32,000원");
+    expect(screen.getByRole("heading", { level: 1, name: "결제 결과" })).toHaveFocus();
+    cleanup();
+    renderAt(SUCCESS, [json(200, { ...PAID, status: "awaiting_deposit" })]);
+    const waiting = await screen.findByRole("status");
+    expect(waiting).toHaveTextContent("입금을 기다리고 있습니다");
+    expect(waiting).toHaveTextContent(`주문번호 ${ORDER}`);
+    expect(waiting).toHaveTextContent("결제 금액 32,000원");
+  });
+
+  it("P3D_21_502_는_다시_확인이고_같은_본문을_다시_보낸다", async () => {
+    const { posts } = renderAt(SUCCESS, [json(502, { status: 502, detail: UNKNOWN })]);
+    expect(await screen.findByRole("alert")).toHaveTextContent(UNKNOWN);
+    expect(screen.queryByRole("link", { name: "장바구니로" })).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "다시 확인" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("결제를 마쳤습니다");
+    const body = { order_no: ORDER, payment_key: KEY, amount: "32000" };
+    expect(posts.map((p) => p.body)).toEqual([body, body]);
+  });
+
+  it("P3D_21_409_422_는_서버_detail_과_장바구니로", async () => {
+    const cases: [number, string][] = [[409, "확인할 결제가 없습니다. 결제를 다시 진행해 주세요"], [422, DECLINED], [404, "찾을 수 없습니다"]];
+    for (const [status, detail] of cases) {
+      renderAt(SUCCESS, [json(status, { status, detail })]);
+      expect(await screen.findByRole("alert"), `${status}`).toHaveTextContent(detail);
+      expect(screen.getByRole("link", { name: "장바구니로" })).toHaveAttribute("href", "/cart");
+      expect(screen.queryByRole("button", { name: "다시 확인" })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("P3D_21_결제_키를_그리지_않는다", async () => {
+    renderAt(SUCCESS, [json(502, { status: 502, detail: UNKNOWN })]);
+    await screen.findByRole("alert");
+    expect(document.body.textContent).not.toContain(KEY);
+    await userEvent.setup().click(screen.getByRole("button", { name: "다시 확인" }));
+    await screen.findByRole("status");
+    expect(document.body.textContent).not.toContain(KEY);
+    expect(document.body.innerHTML).not.toContain(KEY);
+  });
+
+  it("P3D_21_값이_없으면_결제_정보를_찾을_수_없습니다", async () => {
+    for (const url of ["/checkout/success", `/checkout/success?paymentKey=${KEY}&amount=32000`]) {
+      const { f } = renderAt(url);
+      expect(await screen.findByRole("alert"), url).toHaveTextContent("결제 정보를 찾을 수 없습니다");
+      await settle();
+      expect(f, url).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+});
+
+describe("결제 실패 화면(P-409)", () => {
+  it("P3D_21_실패_화면은_code_문구만이고_message_를_그리지_않는다", async () => {
+    const cases: [string, string][] = [
+      ["PAY_PROCESS_CANCELED", "결제를 취소했습니다"],
+      ["PAY_PROCESS_ABORTED", DECLINED],
+      ["REJECT_CARD_COMPANY", DECLINED],
+      ["NOT_A_TOSS_CODE", "결제를 마치지 못했습니다"],
+      ["", "결제를 마치지 못했습니다"],
+    ];
+    for (const [code, text] of cases) {
+      const message = encodeURIComponent("<img src=x onerror=alert(1)>카드사 원문");
+      const { f } = renderAt(`/checkout/fail?code=${code}&message=${message}&orderId=${ORDER}`);
+      expect(await screen.findByRole("alert"), code).toHaveTextContent(text);
+      expect(document.querySelector("img")).toBeNull();
+      expect(document.body.textContent).not.toContain("카드사 원문");
+      expect(document.body.textContent).not.toContain("onerror");
+      expect(f).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
+  it("실패_화면의_다시_결제하기는_pay_html_주문번호로", async () => {
+    // Review Focus 2: 취소·거절 뒤 같은 주문을 다시 결제한다 — 결제 문서는 SPA 밖이라 전체 이동이다
+    history.replaceState(null, "", `/checkout/fail?code=PAY_PROCESS_CANCELED&orderId=${ORDER}`);
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    renderAt(`/checkout/fail?code=PAY_PROCESS_CANCELED&orderId=${ORDER}`);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "다시 결제하기" }));
+    expect(assign).toHaveBeenCalledWith(`/pay.html?order=${ORDER}`);
+    vi.unstubAllGlobals();
+    cleanup();
+    for (const orderId of ["", "20261212-acdefghjkm", "../admin"]) {
+      renderAt(`/checkout/fail?code=PAY_PROCESS_CANCELED&orderId=${encodeURIComponent(orderId)}`);
+      expect(await screen.findByRole("alert"), orderId).toHaveTextContent("결제를 취소했습니다");
+      expect(screen.queryByRole("button", { name: "다시 결제하기" }), orderId).toBeNull();
+      cleanup();
+    }
+  });
+});

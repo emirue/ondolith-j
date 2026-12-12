@@ -100,6 +100,8 @@ function Running() {
           <Route path="/shop/p/:slug" element={<ShopRoute screen="product" />} />
           <Route path="/cart" element={<ShopRoute screen="cart" />} />
           <Route path="/checkout" element={<ShopRoute screen="checkout" />} />
+          <Route path="/checkout/success" element={<ShopRoute screen="paySuccess" />} />
+          <Route path="/checkout/fail" element={<ShopRoute screen="payFail" />} />
           <Route path="/shop/terms/:id" element={<ShopRoute screen="terms" />} />
           <Route path="/:slug" element={<PageView />} />
           <Route path="*" element={<NotFound />} />

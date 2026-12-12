@@ -60,8 +60,8 @@ const fee = (n?: number) => (n ? won(n) : "무료");
 
 /**
  * /checkout — 주문서(P-405, 3-C 6.3). 금액은 서버가 정한다 — 본문은 받을 칸 아홉뿐이고(회원은 이메일을 빼 여덟) 금액 키가 없다.
- * 빈 장바구니·살 수 없는 줄·20억이면 폼을 그리지 않는다. 201 이면 폼 자리에 접수 패널(응답의 금액, 결제 단추 없음 — R-19)이고,
- * 409·422 면 서버 문구를 보이고 주문서를 다시 읽는다(폼 값은 남는다).
+ * 빈 장바구니·살 수 없는 줄·20억이면 폼을 그리지 않는다. 201 이면 폼 자리에 접수 패널(응답의 금액과 「결제하기」 — 3-D PD-24 가 R-19 를 바꿨다)이고,
+ * 409·422 면 서버 문구를 보이고 주문서를 다시 읽는다(폼 값은 남는다). 주문서 503(결제 사용 안 함)이면 안내만이다.
  */
 export function CheckoutPage() {
   const heading = useFocusOnMount<HTMLHeadingElement>();
@@ -146,10 +146,13 @@ export function CheckoutPage() {
           <p>상품 합계 {won(created.subtotal_amount ?? 0)}</p>
           <p>배송비 {fee(created.shipping_fee)}</p>
           <p className="font-semibold">결제 금액 {won(created.total_amount ?? 0)}</p>
+          <p>10분 안에 결제하지 않으면 주문이 취소되고 상품은 다시 판매됩니다</p>
+          {/* 결제 문서는 SPA 밖이라 전체 이동이다(3-D 6.3) */}
+          <Button type="button" className="mt-2" onClick={() => window.location.assign(`/pay.html?order=${encodeURIComponent(created.order_no ?? "")}`)}>결제하기</Button>
         </div>
       ) : checkout.isError ? (
-        // 고정 문구만 — 서버 오류를 되비추지 않는다(NFR-210)
-        <p role="alert">주문서를 불러오지 못했습니다</p>
+        // 고정 문구만 — 서버 오류를 되비추지 않는다(NFR-210). 503 은 결제 사용 안 함이다(3-D 6.3)
+        <p role="alert">{checkout.error instanceof LoadError && checkout.error.status === 503 ? "지금은 주문을 받지 않습니다" : "주문서를 불러오지 못했습니다"}</p>
       ) : !data ? null : items.length === 0 ? (
         <>
           <p>{EMPTY}</p>
