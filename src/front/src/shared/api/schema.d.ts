@@ -1796,6 +1796,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/webhooks/payment/{pg}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["receive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -10882,6 +10898,60 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ProfileFieldList"];
+                };
+            };
+        };
+    };
+    receive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pg: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 받았다(같은 이벤트 포함)·토스가 보냈지만 우리와 무관(처리하지 않는 종류·우리 주문의 모르는 결제 키). 응답 본문이 없다, 400 사유를 알리지 않는다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 확인할 수 없거나 설정이 어긋남(보안 키 없음·서명·발송 시각·꼴·우리 주문번호 없음·입금 알림 secret) — 재전송이 뜻이 있다. 본문 없음 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description pg 가 toss 가 아님·결제 설정이 사용 중이 아님(경로가 없는 것과 같다) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 본문 64 KiB 초과 */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 기록하지 못함(재전송이 뜻이 있다) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
         };

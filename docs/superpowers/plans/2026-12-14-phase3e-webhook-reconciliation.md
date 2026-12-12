@@ -12,7 +12,7 @@
   - `ReconcileController` — A-508 둘·A-603
   - `WebhookController` — P-905 수신과 처리 큐(스레드 하나·재시도·기동 재투입)
 - 고치는 3-D 코드: `PaymentGateway`(웹훅 타입·`PgPayment.depositExpired`), `TossGateway`(서명·`PARTIAL_CANCELED` 접기), `PaymentSettings`(보안 키 읽기), `PaymentSettingsController`(칸 하나), `PaymentController`(M-1·M-2·가림 키 둘), `PaymentExpiry`(재고 문장 셋의 `private` 을 뗀다).
-- 코어는 글자와 칸만: `SecurityConfig`(CSRF 제외 한 줄), `RequestSizeLimit`(64 KiB 갈래), `RateLimitProperties`(칸 하나), `Permission`(둘), `OperationLog.Action`(하나). 코어는 commerce 를 import 하지 않는다.
+- 코어는 글자와 칸만: `SecurityConfig`(CSRF 제외 한 줄), `RequestSizeLimit`(64 KiB 갈래), `RateLimitProperties`(칸 하나), `Permission`(둘), `OperationLog.Action`(하나), `GuardCheck`(커머스 경로 접두 `/api/webhooks/payment` 하나 — 코어 변경 여섯째, Task 6 구현 중 주 세션 결정). 코어는 commerce 를 import 하지 않는다.
 - 프런트: 관리 「결제 목록」·「웹훅 이력」은 `shop` chunk, 결제 설정에 보안 키 칸, 성공 화면 `awaiting_deposit` 문구.
 
 **Tech Stack:** Spring Boot 4.1.2, Java 25, Spring Security 7.1.2, Spring Session JDBC(4.1.1), PostgreSQL 18, Flyway(Boot 관리 판), Jackson 3(`tools.jackson`), JDK `javax.crypto`·`HttpClient`, springdoc 3.2.0(시험 전용), React 19.3.1, React Router 8.5.1, TanStack Query 5.107.1, Vitest 5.1.0, Playwright 1.65.0. 판은 3-D 와 같고 바꾸지 않는다.
@@ -446,7 +446,7 @@
   - 스펙 P3E-1~16 끝에 「결과(3-E): <시험 이름>」 한 줄씩. 9절 1~10 아래 「결과(3-E)」 줄(ledger 실측 — 11 은 계획이 더한 것이라 ledger 에만).
   - 부록 A FR-610(서명·출처 검증 — CQ4 재결정)·부록 B P-905·A-508·A-603 행.
 - [ ] **Step 5: 결정 문서** — `## Phase 3-E 구현 결과 (<날짜>)` 절을 「Phase 3-D 독립 최종 검토」 뒤에 둔다. 담는 것:
-  - 기본 사실: Task 별 커밋, `V25__webhooks.sql` 하나, 새 의존성 없음(빈 `git diff main -- …`), 코어 변경 다섯(CSRF 한 줄·64 KiB 갈래·한도 칸·권한 둘·작업 로그 하나)
+  - 기본 사실: Task 별 커밋, `V25__webhooks.sql` 하나, 새 의존성 없음(빈 `git diff main -- …`), 코어 변경 여섯(CSRF 한 줄·64 KiB 갈래·한도 칸·권한 둘·작업 로그 하나·기동 점검의 커머스 경로 접두 하나)
   - **CQ4 재결정 기록**(R-1 — 사용자 확인 전), 스펙 R-1~R-19·CQ24 와 이 계획 Ruling 후보(해석 8·9·10, 실측에서 생긴 것)의 실제 결과, 9절 실측 요약(V29 의 결과 포함)
   - 바뀐 기존 시험: 해석 1 의 표, `git diff main...HEAD --numstat` 에서 삭제 줄이 있는 시험 파일 전부
   - 변이 결과: 「변이 번호 표」 서른다섯 행 — Task 별 개수
@@ -458,7 +458,7 @@
 - [ ] **Step 7: 커밋** `결제 대사 8: E2E shop-reconcile.spec(결제 목록·웹훅 이력·보안 키 칸·cms 에 없음), 3-E 구현 결과·CQ4 재결정 기록, 스펙 결과 줄·부록 A·B` + ledger 줄
 - [ ] **Step 8: 완료 기준 대조** — P3E-1~16 이 모두 시험 이름(또는 빌드 출력 결과 줄)을 가진다. 빈 줄이 있으면 그 시험을 먼저 만든다.
 - [ ] **Step 9: advisor** — 커밋한 뒤, 끝났다고 말하기 전에 부른다.
-- [ ] **Step 10: PR 본문 초안**(주 세션에 넘긴다 — push·PR 은 사용자 승인 뒤). 맨 위 「사용자 확인 전」(Step 5 의 최종 보고 항목 그대로), 「미실행」 목록, `V25__webhooks.sql`·새 의존성 없음 한 줄, 코어 변경 다섯, 묶음 크기 한 줄, 끝에 `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+- [ ] **Step 10: PR 본문 초안**(주 세션에 넘긴다 — push·PR 은 사용자 승인 뒤). 맨 위 「사용자 확인 전」(Step 5 의 최종 보고 항목 그대로), 「미실행」 목록, `V25__webhooks.sql`·새 의존성 없음 한 줄, 코어 변경 여섯, 묶음 크기 한 줄, 끝에 `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 
 ---
 
@@ -540,7 +540,7 @@
 
 1. **스펙 범위** — 0.2 의 열 줄이 Task 에 다음처럼 나뉜다. 0.3 범위 밖은 어느 Task 에도 없다.
    - P-905 수신은 3(CSRF·64 KiB)·6, 어댑터는 2, A-209 는 3·7, A-508·A-603 은 5·7, 입금 기한은 4, 3-D 고침은 2, 데이터는 1, 화면은 7, 성공 문구는 7
-   - 코어 다섯: CSRF·64 KiB·한도 칸은 3, 권한·작업 로그는 1
+   - 코어 여섯: CSRF·64 KiB·한도 칸은 3, 권한·작업 로그는 1(권한 시드는 5 — R-A1-1), 기동 점검의 커머스 경로 접두는 6(구현 중 결정)
 2. **보안·돈 Red** — Task 별 변이: 1 은 V16, 2 는 V1·V2·V17·V18, 3 은 V5·V6·V21, 4 는 V8·V9·V10·V11·V19·V20·V33·V34·V35, 5 는 V12·V13·V14·V15·V24·V26·V27·V28·V32, 6 은 V3·V4·V7·V22·V23·V25·V29·V30·V31. 합 서른다섯(스펙 10절 표와 같다).
 3. **이름 일치** — 앞 Task 가 정하고 뒤 Task 가 쓰는 이름
    - 1 → 5·6: `Permission.PAYMENT_VIEW`·`ORDER_UPDATE`, `Action.PAYMENT_RESOLVE`, V25 표·색인 이름

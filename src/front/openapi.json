@@ -12087,6 +12087,58 @@
         },
         "tags" : [ "profile-fields-controller" ]
       }
+    },
+    "/api/webhooks/payment/{pg}" : {
+      "post" : {
+        "operationId" : "receive",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "pg",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "받았다(같은 이벤트 포함)·토스가 보냈지만 우리와 무관(처리하지 않는 종류·우리 주문의 모르는 결제 키). 응답 본문이 없다, 400 사유를 알리지 않는다"
+          },
+          "400" : {
+            "description" : "확인할 수 없거나 설정이 어긋남(보안 키 없음·서명·발송 시각·꼴·우리 주문번호 없음·입금 알림 secret) — 재전송이 뜻이 있다. 본문 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "pg 가 toss 가 아님·결제 설정이 사용 중이 아님(경로가 없는 것과 같다)"
+          },
+          "413" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문 64 KiB 초과"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "기록하지 못함(재전송이 뜻이 있다)"
+          }
+        },
+        "tags" : [ "webhook-controller" ]
+      }
     }
   }
 }

@@ -209,8 +209,9 @@ public class GuardCheck implements SmartInitializingSingleton {
 		return problems;
 	}
 
+	/** PG 웹훅 수신(3-E PE-26)도 커머스 경로다 — 그 접두 하나만 더한다(/api/webhooks 전체를 열지 않는다). */
 	private static boolean commercePath(String p) {
-		return Stream.of("/api/shop", "/api/admin/shop").anyMatch(x -> p.equals(x) || p.startsWith(x + "/"));
+		return Stream.of("/api/shop", "/api/admin/shop", "/api/webhooks/payment").anyMatch(x -> p.equals(x) || p.startsWith(x + "/"));
 	}
 
 	static Set<Permission> used(Collection<HandlerMethod> handlers) {

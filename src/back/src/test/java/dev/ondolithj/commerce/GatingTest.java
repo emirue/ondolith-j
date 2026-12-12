@@ -227,6 +227,21 @@ class GatingTest {
 		assertThat(real.body().replace(resolve.substring(5), "{p}")).isEqualTo(made.body().replace("shop/nope-3e", "{p}"));
 	}
 
+	/**
+	 * 3-E P3E-12: cms 에도 CSRF 제외(코어)는 걸리므로 토큰 없는 웹훅 POST 는 404 다. 지어낸 경로는 토큰 없이 보내면 403 이라 견줄 대상은 토큰을 실은
+	 * POST 다(경로 치환 뒤 같은 몸).
+	 */
+	@Test
+	void P3E_12_cms_에서_토큰_없는_웹훅_POST_의_404_몸은_토큰을_실은_지어낸_경로_POST_와_같다() throws Exception {
+		TestHttp anon = cms.http();
+		String hook = "/api/webhooks/payment/toss";
+		HttpResponse<String> real = anon.postRaw(hook, "{}");
+		HttpResponse<String> made = anon.post("/api/shop/nope-3e", "{}");
+		assertThat(real.statusCode()).as(real.body()).isEqualTo(404);
+		assertThat(made.statusCode()).isEqualTo(404);
+		assertThat(real.body().replace(hook.substring(5), "{p}")).isEqualTo(made.body().replace("shop/nope-3e", "{p}"));
+	}
+
 	@Test
 	void P3B_18_shop_에서는_공개_목록이_200() throws Exception {
 		HttpResponse<String> r = shop.http().get("/api/shop/products");
