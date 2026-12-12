@@ -5,9 +5,17 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -16,11 +24,14 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.BooleanNode;
 
 /**
  * 토스페이먼츠 결제창(구버전)·API 개별 연동 어댑터(3-D 스펙 PD-2·5~7, 2.3). 기본 주소는 코드 상수다 — 설정으로 덮지 않는다. 승인은 재시도하지
@@ -58,6 +69,28 @@ final class TossGateway implements PaymentGateway {
 
 	/** 조회의 404 둘(2.3 조회 오류 표). 404 라도 이 밖의 코드는 결과 불명이다. */
 	private static final Set<String> NOT_FOUND = Set.of("NOT_FOUND_PAYMENT", "NOT_FOUND");
+
+	static final String TIME_HEADER = "tosspayments-webhook-transmission-time";
+
+	static final String SIGNATURE_HEADER = "tosspayments-webhook-signature";
+
+	/** 발송 시각과 지금이 이보다 넘게 차이 나면 받지 않는다(3-E PE-5 ②). */
+	static final Duration SKEW = Duration.ofMinutes(5);
+
+	/** 공식 status 여덟 값(PD-7). 웹훅의 status 가 이 밖이면 꼴이 아니다. */
+	static final Set<String> STATUSES = Set.of("READY", "IN_PROGRESS", "WAITING_FOR_DEPOSIT", "DONE", "CANCELED", "PARTIAL_CANCELED",
+			"ABORTED", "EXPIRED");
+
+	/** 공식 orderId 꼴(영문·숫자·-·_·= 6~64자). */
+	static final Pattern WEBHOOK_ORDER_ID = Pattern.compile("^[A-Za-z0-9_=-]{6,64}$");
+
+	/** 결제 키·거래 키 꼴. */
+	private static final Pattern WEBHOOK_KEY_CHARS = Pattern.compile("^[!-~]{1,200}$");
+
+	/** webhook_events.event_id 의 길이 상한(V25). */
+	private static final int EVENT_KEY_MAX = 300;
+
+	private static final WebhookCheck SHAPE = new WebhookCheck.Rejected("shape");
 
 	/** 이유에 싣는 코드 꼴. PG 가 정한 다른 글자는 「?」로 바꾼다. */
 	private static final Pattern CODE = Pattern.compile("[A-Z0-9_]{1,64}");
@@ -105,17 +138,149 @@ final class TossGateway implements PaymentGateway {
 	}
 
 	@Override
-	public Optional<WebhookEvent> verifyWebhook(Map<String, String> headers, byte[] body) {
-		throw new UnsupportedOperationException("웹훅 검증은 3-E 에서 구현한다");
+	public WebhookCheck verifyWebhook(String webhookKey, Map<String, String> headers, byte[] body, Instant now) {
+		return verify(webhookKey, headers, body, now);
 	}
 
-	/** PD-7: 공식 status 여덟 값. 모르는 값은 대기다(실패로 접으면 실제 승인이 재결제로 열린다). */
+	/**
+	 * 3-E PE-5 ①~⑦. 서명 대상은 받은 본문 바이트 그대로 ‖ ":" ‖ 시각 헤더 글자다. 보안 키의 바이트 해석은 공식 문서에 없어 hex 를 푼 32바이트와 글자
+	 * 그대로를 모두 견준다(R-4). 서명이 맞은 뒤에만 JSON 을 해석한다. 거부 로그는 부르는 쪽이 쓴다(한 줄이 되게).
+	 */
+	static WebhookCheck verify(String webhookKey, Map<String, String> headers, byte[] body, Instant now) {
+		String time = headers.get(TIME_HEADER);
+		String signatures = headers.get(SIGNATURE_HEADER);
+		if (time == null || time.isEmpty() || signatures == null || signatures.isEmpty()) {
+			return new WebhookCheck.Rejected("no_header");
+		}
+		Instant sent;
+		try {
+			// 오프셋 없는 글자는 읽히지 않는다 — 받지 않는다(fail-closed)
+			sent = OffsetDateTime.parse(time).toInstant();
+		}
+		catch (DateTimeParseException e) {
+			return new WebhookCheck.Rejected("time");
+		}
+		if (Duration.between(sent, now).abs().compareTo(SKEW) > 0) {
+			return new WebhookCheck.Rejected("time");
+		}
+		if (!signed(webhookKey, body, time, signatures)) {
+			return new WebhookCheck.Rejected("signature");
+		}
+		return parse(body);
+	}
+
+	/** v1: 조각 가운데 하나라도 두 키 해석 가운데 하나와 같으면 참. 풀 수 없는 조각은 버린다. */
+	private static boolean signed(String webhookKey, byte[] body, String time, String signatures) {
+		List<byte[]> expected = new ArrayList<>();
+		try {
+			expected.add(hmac(HexFormat.of().parseHex(webhookKey), body, time));
+		}
+		catch (IllegalArgumentException e) {
+			// hex 가 아니면 글자 해석만 남는다
+		}
+		expected.add(hmac(webhookKey.getBytes(StandardCharsets.UTF_8), body, time));
+		boolean ok = false;
+		for (String piece : signatures.split(",")) {
+			String p = piece.strip();
+			if (!p.startsWith("v1:")) {
+				continue;
+			}
+			byte[] got;
+			try {
+				got = Base64.getDecoder().decode(p.substring(3));
+			}
+			catch (IllegalArgumentException e) {
+				continue;
+			}
+			for (byte[] x : expected) {
+				ok |= MessageDigest.isEqual(x, got);
+			}
+		}
+		return ok;
+	}
+
+	private static byte[] hmac(byte[] key, byte[] body, String time) {
+		try {
+			Mac mac = Mac.getInstance("HmacSHA256");
+			mac.init(new SecretKeySpec(key, "HmacSHA256"));
+			mac.update(body);
+			return mac.doFinal((":" + time).getBytes(StandardCharsets.UTF_8));
+		}
+		catch (GeneralSecurityException e) {
+			// JDK 기본 제공자(SunJCE)에 늘 있다
+			throw new IllegalStateException(e);
+		}
+	}
+
+	/** 5절: 결제 상태 알림·입금 알림이면 Verified, 그 밖의 eventType 이면 Ignored, 칸·꼴이 어긋나면 shape. */
+	private static WebhookCheck parse(byte[] body) {
+		// Jackson 은 UTF-8 BOM 을 건너뛰고 읽는다 — 객체로 시작하지 않는 본문은 꼴이 아니다(3-E Review Focus 3)
+		if (body.length >= 3 && body[0] == (byte) 0xEF && body[1] == (byte) 0xBB && body[2] == (byte) 0xBF) {
+			return SHAPE;
+		}
+		JsonNode n;
+		try {
+			n = JSON.readTree(body);
+		}
+		catch (JacksonException e) {
+			return SHAPE;
+		}
+		if (n == null || !n.isObject()) {
+			return SHAPE;
+		}
+		String raw = new String(body, StandardCharsets.UTF_8);
+		JsonNode type = n.get("eventType");
+		if (type == null) {
+			// 입금 알림(DEPOSIT_CALLBACK)에는 eventType 이 없다
+			if (!string(n, "transactionKey") || !string(n, "orderId") || !string(n, "secret") || !string(n, "status")) {
+				return SHAPE;
+			}
+			String orderNo = n.get("orderId").stringValue();
+			String transactionKey = n.get("transactionKey").stringValue();
+			String status = n.get("status").stringValue();
+			if (!WEBHOOK_KEY_CHARS.matcher(transactionKey).matches()) {
+				return SHAPE;
+			}
+			return event("DEPOSIT_CALLBACK:" + orderNo + ":" + transactionKey + ":" + status, "DEPOSIT_CALLBACK",
+					WebhookKind.DEPOSIT, orderNo, null, n.get("secret").stringValue(), status, raw);
+		}
+		if (!type.isString()) {
+			return SHAPE;
+		}
+		if (!type.stringValue().equals("PAYMENT_STATUS_CHANGED")) {
+			return new WebhookCheck.Ignored(type.stringValue());
+		}
+		JsonNode d = n.path("data");
+		if (!string(d, "paymentKey") || !string(d, "orderId") || !string(d, "status")) {
+			return SHAPE;
+		}
+		String paymentKey = d.get("paymentKey").stringValue();
+		String status = d.get("status").stringValue();
+		if (!WEBHOOK_KEY_CHARS.matcher(paymentKey).matches()) {
+			return SHAPE;
+		}
+		return event("PAYMENT_STATUS_CHANGED:" + paymentKey + ":" + status, "PAYMENT_STATUS_CHANGED", WebhookKind.PAYMENT,
+				d.get("orderId").stringValue(), paymentKey, string(d, "secret") ? d.get("secret").stringValue() : null, status, raw);
+	}
+
+	private static WebhookCheck event(String eventKey, String type, WebhookKind kind, String orderNo, String paymentKey,
+			String secret, String status, String raw) {
+		if (!WEBHOOK_ORDER_ID.matcher(orderNo).matches() || !STATUSES.contains(status) || eventKey.length() > EVENT_KEY_MAX) {
+			return SHAPE;
+		}
+		return new WebhookCheck.Verified(new WebhookEvent(eventKey, type, kind, orderNo, paymentKey, secret, raw));
+	}
+
+	/**
+	 * PD-7: 공식 status 여덟 값. 모르는 값은 대기다(실패로 접으면 실제 승인이 재결제로 열린다). 부분 취소는 남은 돈이 있어 정하지 못함이다(3-E 14절
+	 * I-3). 가상계좌 만료는 상태로 접지 않는다(depositExpired 칸 — PE-16).
+	 */
 	static PgState state(String status) {
 		return switch (status == null ? "" : status) {
 			case "DONE" -> PgState.APPROVED;
 			case "WAITING_FOR_DEPOSIT" -> PgState.WAITING;
 			case "ABORTED", "EXPIRED" -> PgState.FAILED;
-			case "CANCELED", "PARTIAL_CANCELED" -> PgState.CANCELLED;
+			case "CANCELED" -> PgState.CANCELLED;
 			default -> PgState.PENDING;
 		};
 	}
@@ -187,9 +352,11 @@ final class TossGateway implements PaymentGateway {
 				|| !n.path("totalAmount").isIntegralNumber() || !n.path("totalAmount").canConvertToLong()) {
 			return Optional.empty();
 		}
-		return Optional.of(new PgPayment(n.get("paymentKey").stringValue(), n.get("orderId").stringValue(),
-				state(n.get("status").stringValue()), n.get("totalAmount").longValue(),
-				string(n, "secret") ? n.get("secret").stringValue() : null, new String(body, StandardCharsets.UTF_8)));
+		String status = n.get("status").stringValue();
+		return Optional.of(new PgPayment(n.get("paymentKey").stringValue(), n.get("orderId").stringValue(), state(status),
+				n.get("totalAmount").longValue(), string(n, "secret") ? n.get("secret").stringValue() : null,
+				new String(body, StandardCharsets.UTF_8),
+				status.equals("WAITING_FOR_DEPOSIT") && BooleanNode.TRUE.equals(n.path("virtualAccount").path("expired"))));
 	}
 
 	private static boolean string(JsonNode n, String field) {

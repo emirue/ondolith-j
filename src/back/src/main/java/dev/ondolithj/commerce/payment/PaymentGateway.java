@@ -1,23 +1,20 @@
 package dev.ondolithj.commerce.payment;
 
+import java.time.Instant;
 import java.util.Map;
-import java.util.Optional;
 
-/** PG 어댑터(3-D 스펙 PD-4, 5절). 토스 고유 이름이 없다. 3-D 가 부르는 것은 confirm·lookup 이다. */
+/** PG 어댑터(3-D 스펙 PD-4, 5절, 3-E 스펙 5절). 토스 고유 이름이 없다. */
 public interface PaymentGateway {
 
 	Outcome confirm(String paymentKey, String orderNo, long amount, String idempotencyKey);
 
-	/** amount 가 null 이면 전액. 첫 호출은 3-G 다. */
+	/** amount 가 null 이면 전액. */
 	Outcome cancel(String paymentKey, String reason, Long amount, String idempotencyKey);
 
 	Outcome lookup(String paymentKey);
 
-	/**
-	 * 이름만 둔다(14절 M-6). 3-D 의 토스 구현은 UnsupportedOperationException, 부르는 곳이 없다. 보안 키 파라미터·헤더 대소문자·Optional 빈 값의
-	 * 뜻·WebhookEvent 의 칸은 3-E 가 정한다(시그니처가 바뀔 수 있다).
-	 */
-	Optional<WebhookEvent> verifyWebhook(Map<String, String> headers, byte[] body);
+	/** 서명·발송 시각·꼴을 본다(3-E PE-4·5). headers 는 소문자 이름. 서명이 맞기 전에는 본문을 해석하지 않는다. */
+	WebhookCheck verifyWebhook(String webhookKey, Map<String, String> headers, byte[] body, Instant now);
 
 	/** 본 코드에는 이 형의 빈이 없다(PD-26) — 시험만 가짜 공장을 넣는다. */
 	interface Factory {
@@ -28,13 +25,21 @@ public interface PaymentGateway {
 		APPROVED, WAITING, FAILED, CANCELLED, PENDING
 	}
 
-	/** toString 은 secret·raw 를 싣지 않고 결제 키는 앞 네 글자다. raw 는 가리기 전 원문이다 — 저장하는 쪽이 가린다(PD-20). */
-	record PgPayment(String paymentKey, String orderNo, PgState state, long totalAmount, String secret, String raw) {
+	/**
+	 * toString 은 secret·raw 를 싣지 않고 결제 키는 앞 네 글자다. raw 는 가리기 전 원문이다 — 저장하는 쪽이 가린다(PD-20). depositExpired 는 입금
+	 * 대기이고 가상계좌가 만료됐다고 PG 가 답했을 때만 참이다(3-E PE-16 — 상태 접기와 따로 둔다).
+	 */
+	record PgPayment(String paymentKey, String orderNo, PgState state, long totalAmount, String secret, String raw,
+			boolean depositExpired) {
+
+		public PgPayment(String paymentKey, String orderNo, PgState state, long totalAmount, String secret, String raw) {
+			this(paymentKey, orderNo, state, totalAmount, secret, raw, false);
+		}
 
 		@Override
 		public String toString() {
 			return "PgPayment[paymentKey=" + head(paymentKey) + "…, orderNo=" + orderNo + ", state=" + state + ", totalAmount="
-					+ totalAmount + "]";
+					+ totalAmount + ", depositExpired=" + depositExpired + "]";
 		}
 	}
 
@@ -60,13 +65,35 @@ public interface PaymentGateway {
 		}
 	}
 
-	/** 자리만 둔다 — 칸은 3-E 가 정한다(M-6). toString 은 secret 을 싣지 않는다. */
-	record WebhookEvent(String eventKey, String type, String orderNo, String paymentKey, String secret) {
+	sealed interface WebhookCheck {
+
+		/** 서명·시각·꼴이 맞고 처리하는 종류. */
+		record Verified(WebhookEvent event) implements WebhookCheck {
+		}
+
+		/** 서명은 맞고 처리하지 않는 종류. */
+		record Ignored(String type) implements WebhookCheck {
+		}
+
+		/** reason: no_header·time·signature·shape. */
+		record Rejected(String reason) implements WebhookCheck {
+		}
+	}
+
+	enum WebhookKind {
+		PAYMENT, DEPOSIT
+	}
+
+	/**
+	 * 받은 알림(3-E PE-4·7). eventKey 는 중복 판정 키, type 은 PG 의 종류 글자다. DEPOSIT 의 paymentKey 는 null. raw 는 가리기 전 본문 글자다 —
+	 * 저장하는 쪽이 가린다. toString 은 eventKey(결제 키가 든다)·secret·raw 를 싣지 않고 결제 키는 앞 네 글자다.
+	 */
+	record WebhookEvent(String eventKey, String type, WebhookKind kind, String orderNo, String paymentKey, String secret,
+			String raw) {
 
 		@Override
 		public String toString() {
-			return "WebhookEvent[eventKey=" + eventKey + ", type=" + type + ", orderNo=" + orderNo + ", paymentKey="
-					+ head(paymentKey) + "…]";
+			return "WebhookEvent[type=" + type + ", kind=" + kind + ", orderNo=" + orderNo + ", paymentKey=" + head(paymentKey) + "…]";
 		}
 	}
 

@@ -72,6 +72,23 @@ class PaymentMaskTest {
 		assertThat(n.at("/mId").stringValue()).isEqualTo("[가림]");
 	}
 
+	/** 3-E 14절 M-5: 가상계좌의 계좌번호·예금주는 숫자 길이와 무관하게 키로 가린다. */
+	@Test
+	void P3E_11_accountNumber_와_customerName_은_대소문자와_중첩에서도_가린다() {
+		JsonNode n = masked("""
+				{"virtualAccount":{"accountNumber":"X6000000","customerName":"시험 예금주","bank":"88","dueDate":"2026-12-13T00:00:00+09:00"},
+				 "ACCOUNTNUMBER":"12345","list":[{"CustomerName":"가짜 손님"},{"deep":{"accountnumber":["12"]}}],"status":"WAITING_FOR_DEPOSIT"}
+				""");
+		for (String p : new String[] { "/virtualAccount/accountNumber", "/virtualAccount/customerName", "/ACCOUNTNUMBER",
+				"/list/0/CustomerName", "/list/1/deep/accountnumber" }) {
+			assertThat(n.at(p).isString()).as(p).isTrue();
+			assertThat(n.at(p).stringValue()).as(p).isEqualTo(PaymentController.MASKED);
+		}
+		assertThat(n.at("/virtualAccount/bank").stringValue()).isEqualTo("88");
+		assertThat(n.at("/virtualAccount/dueDate").stringValue()).isEqualTo("2026-12-13T00:00:00+09:00");
+		assertThat(n.toString()).doesNotContain("X6000000", "시험 예금주", "12345", "가짜 손님");
+	}
+
 	@Test
 	void P3D_3_파싱_실패는_대체_글자() {
 		assertThat(PaymentController.mask(json, "not json")).isEqualTo(PaymentController.UNPARSED);
