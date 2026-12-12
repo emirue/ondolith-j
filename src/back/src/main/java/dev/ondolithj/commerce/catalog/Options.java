@@ -127,7 +127,7 @@ public final class Options {
 		return keys.stream().map(values::get).collect(Collectors.joining(" / "));
 	}
 
-	private static String nfc(String raw) {
+	public static String nfc(String raw) {
 		return Normalizer.normalize(SiteName.strip(raw), Normalizer.Form.NFC);
 	}
 

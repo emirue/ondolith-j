@@ -39,6 +39,7 @@ public class OperationLog {
 		PRODUCT_DELETE("product.delete", "product"), PRODUCT_OPTIONS("product.options", "product"),
 		PRODUCT_VARIANT_UPDATE("product.variant_update", "product_variant"), PRODUCT_IMAGE_ADD("product.image_add", "product"),
 		PRODUCT_IMAGE_DELETE("product.image_delete", "product"),
+		TERMS_CREATE("terms.create", "terms"),
 		THEME_ACTIVATE("theme.activate", "theme"), THEME_UPLOAD("theme.upload", "theme"), THEME_DELETE("theme.delete", "theme"),
 		BOARD_CREATE("board.create", "board"), BOARD_UPDATE("board.update", "board"), BOARD_DELETE("board.delete", "board"),
 		BOARD_DENIED("board.denied", "board"),
