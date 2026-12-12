@@ -755,9 +755,9 @@ class OpenApiFileTest {
 				"version", "is_required");
 		// 주문 생성 P-406(3-C 스펙 3절). 받는 칸은 아홉이고 금액 칸이 없다. 응답은 번호와 금액뿐이다(개인정보 없음)
 		JsonNode orders = written.at("/paths/~1api~1shop~1orders/post/responses");
-		assertThat(fieldNames(orders)).containsExactlyInAnyOrder("201", "400", "403", "409", "422");
+		assertThat(fieldNames(orders)).containsExactlyInAnyOrder("201", "400", "403", "409", "422", "429");
 		assertThat(orders.at("/201/content/*~1*/schema/$ref").asString()).isEqualTo("#/components/schemas/OrderCreated");
-		for (String code : java.util.List.of("400", "403", "409", "422")) {
+		for (String code : java.util.List.of("400", "403", "409", "422", "429")) {
 			assertThat(orders.at("/" + code + "/content/application~1problem+json/schema/$ref").asString()).as(code)
 				.isEqualTo("#/components/schemas/ProblemDetail");
 		}

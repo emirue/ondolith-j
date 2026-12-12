@@ -2,6 +2,8 @@ package dev.ondolithj.commerce.order;
 
 import dev.ondolithj.auth.Actor;
 import dev.ondolithj.auth.PublicApi;
+import dev.ondolithj.auth.RateLimitProperties;
+import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.commerce.Money;
 import dev.ondolithj.commerce.cart.CartLines;
 import dev.ondolithj.commerce.cart.CartLines.CartLine;
@@ -9,15 +11,20 @@ import dev.ondolithj.commerce.cart.CartLines.Line;
 import dev.ondolithj.commerce.catalog.Options;
 import dev.ondolithj.commerce.order.PolicyController.Shipping;
 import dev.ondolithj.commerce.order.TermsController.TermsChoice;
+import dev.ondolithj.shared.ApiErrors;
+import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.EmailCheck;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.SiteName;
+import dev.ondolithj.shared.Unverified;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -30,6 +37,9 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.postgresql.util.PSQLException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -46,9 +56,13 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * P-405 주문서(3-C 스펙 2.1)와 P-406 주문 생성(2.2). 줄은 장바구니 보기와 같은 줄 읽기·판정이다(C-1). 주문서의 금액은 안내일 뿐이고 주문 생성이
  * 한 트랜잭션에서 다시 셈한다(R-5). 금액·상태·주문번호·주인 칸은 요청에서 받지 않는다(C-10). 쓰기는 TransactionTemplate 안이다.
+ * 제한기는 전용 인스턴스다 — 담기와 버킷·키 상한을 함께 세지 않는다(C-15).
+ * ponytail: 비회원 IP 는 ClientIp 한 곳이고 프록시 뒤에서는 사이트 전체가 한 버킷이다(D86 1.12, R-6) — Phase 4 배포 전에 믿을 프록시를 정한다.
  */
 @RestController
 class CheckoutController {
+
+	private static final Logger log = LoggerFactory.getLogger(CheckoutController.class);
 
 	private static final String PROBLEM = "application/problem+json";
 
@@ -57,6 +71,9 @@ class CheckoutController {
 	static final String TERMS_CHANGED = "약관이 바뀌었습니다. 다시 확인해 주세요";
 
 	static final String CLOSED = "쇼핑몰이 닫혀 주문할 수 없습니다";
+
+	/** 판정은 Unverified.blocks 이고 문구는 주문의 글자다(스펙 C-11 — Unverified.MESSAGE 와 다르다). */
+	static final String UNVERIFIED = "이메일을 확인한 뒤 주문할 수 있습니다";
 
 	static final String OVER_LIMIT = "한 번에 주문할 수 있는 금액(20억 원)을 넘습니다. 수량을 줄이세요";
 
@@ -124,6 +141,8 @@ class CheckoutController {
 			String address1, String address2, String deliveryMemo, Set<UUID> agreedTerms) {
 	}
 
+	final RateLimiter limiter = new RateLimiter(Clock.systemUTC(), Duration.ofMinutes(1), 10_000);
+
 	private final JdbcClient jdbc;
 
 	private final JsonMapper json;
@@ -132,11 +151,15 @@ class CheckoutController {
 
 	private final EmailCheck emailCheck;
 
-	CheckoutController(JdbcClient jdbc, JsonMapper json, TransactionTemplate tx, EmailCheck emailCheck) {
+	private final RateLimitProperties limits;
+
+	CheckoutController(JdbcClient jdbc, JsonMapper json, TransactionTemplate tx, EmailCheck emailCheck,
+			RateLimitProperties limits) {
 		this.jdbc = jdbc;
 		this.json = json;
 		this.tx = tx;
 		this.emailCheck = emailCheck;
+		this.limits = limits;
 	}
 
 	/** ponytail: 순번이 아닌 25^10 가지다. 충돌(23505 orders_order_no_key)은 재시도 없이 500 이다(R-22) — 하루 1만 건에서 약 5×10⁻⁷. */
@@ -175,26 +198,43 @@ class CheckoutController {
 	@PostMapping("/api/shop/orders")
 	@ApiResponse(responseCode = "201", description = "주문함(payment_pending). 금액은 서버가 이 트랜잭션에서 정했다. 산 줄은 장바구니에서 빠진다", content = @Content(schema = @Schema(implementation = OrderCreated.class)))
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·칸의 형이 다름(agreed_terms 원소가 UUID 가 아님 등)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음·인증 전 회원(인증 필수 켬)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "409", description = "장바구니가 비었음(주인 없음 포함)·약관이 바뀜(옛 버전·시행 전·없는 id)·쇼핑몰이 닫힘(유형이 shop 이 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "422", description = "칸 오류(errors.*, 필수 약관 미동의는 errors.agreed_terms), 또는 detail 문구: 살 수 없는 줄(숨김·판매 중지·단가 불변식 밖·재고 부족 — 상품명)·20억 초과·재고 경합", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	ResponseEntity<OrderCreated> create(@RequestBody OrderInput in, @AuthenticationPrincipal Actor actor,
-			HttpServletRequest request) {
+	@ApiResponse(responseCode = "429", description = "주문이 너무 많음(비회원 IP 당·회원 계정 당 분당 10). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<?> create(@RequestBody OrderInput in, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		Clean clean = clean(in, actor);
 		CartLines.Owner owner = CartLines.owner(actor, request);
-		// 키 없는 익명은 질의 없이 — 세션을 만들지 않는다(C-13)
+		// 키 없는 익명은 질의도 셈도 없이 — 세션을 만들지 않는다(C-13, M-6)
 		if (owner == null) {
 			throw new Refused(HttpStatus.CONFLICT, EMPTY);
+		}
+		if (actor != null && Unverified.blocks(jdbc, actor.id())) {
+			throw new Refused(HttpStatus.FORBIDDEN, UNVERIFIED);
+		}
+		// 칸 검사·주인 없음 뒤, 트랜잭션 앞에 센다 — 트랜잭션 안의 거절(422·409)도 센다(C-15). 회원은 계정 키라 프록시와 무관하다
+		RateLimiter.Decision d = actor == null ? limiter.hit("order|" + ClientIp.of(request), limits.orderGuestIp())
+				: limiter.hit("order|u:" + actor.id(), limits.orderMember());
+		if (!d.allowed()) {
+			return ApiErrors.tooMany(d.retryAfterSeconds());
 		}
 		OrderCreated created;
 		try {
 			created = tx.execute(status -> place(clean, actor, owner));
 		}
-		catch (DataIntegrityViolationException e) {
-			if (violates(e, "23514", "product_variants_stock_check")) {
+		catch (DataAccessException e) {
+			if (e instanceof DataIntegrityViolationException v && violates(v, "23514", "product_variants_stock_check")) {
 				throw new Refused(HttpStatus.UNPROCESSABLE_ENTITY, STOCK_RACE);
 			}
-			throw e;
+			// CHECK 위반 메시지(Failing row contains …)에 주문자 이메일·전화·주소가 든다 — SQLState·제약 이름만 남기고 원인을 싣지 않는다(C-16)
+			PSQLException x = e.getMostSpecificCause() instanceof PSQLException p ? p : null;
+			log.error("주문을 만들지 못했습니다: SQLState={} 제약={}", x == null ? null : x.getSQLState(),
+					x == null || x.getServerErrorMessage() == null ? null : x.getServerErrorMessage().getConstraint());
+			throw new IllegalStateException("주문을 만들지 못했습니다");
+		}
+		// 커밋 뒤, 비회원만 — 심어 둔 세션으로 남의 주문 뒤를 따라가지 못하게(C-13, 3-B R-19). 장바구니 키 속성은 남는다
+		if (actor == null) {
+			request.changeSessionId();
 		}
 		return ResponseEntity.status(HttpStatus.CREATED).body(created);
 	}

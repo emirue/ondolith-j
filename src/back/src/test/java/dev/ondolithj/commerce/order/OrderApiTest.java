@@ -8,6 +8,7 @@ import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.commerce.catalog.ProductsApiTest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -15,6 +16,7 @@ import java.sql.SQLException;
 import java.text.Normalizer;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +31,11 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.session.Session;
+import org.springframework.session.SessionRepository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -56,6 +63,10 @@ public class OrderApiTest {
 	static final String PHONE = "숫자와 - 만 쓸 수 있습니다(숫자 8~15개)";
 
 	static final String POSTCODE = "숫자 5자리로 입력하세요";
+
+	static final String UNVERIFIED = "이메일을 확인한 뒤 주문할 수 있습니다";
+
+	static final String VERIFY = "auth.email_verification_required";
 
 	static final String NO_NO = "^\\d{8}-[34679ACDEFGHJKMNPQRTUVWXY]{10}$";
 
@@ -279,6 +290,19 @@ public class OrderApiTest {
 			}
 			Thread.sleep(100);
 		}
+	}
+
+	static String sessionId(TestHttp http) {
+		return new String(Base64.getDecoder().decode(http.cookie("SESSION")), StandardCharsets.UTF_8);
+	}
+
+	@SuppressWarnings("unchecked")
+	static Session sessionOf(String id) {
+		return ((SessionRepository<Session>) f.ctx.getBean(SessionRepository.class)).findById(id);
+	}
+
+	static boolean newSessionCookie(HttpResponse<String> r) {
+		return r.headers().allValues("Set-Cookie").stream().anyMatch(c -> c.startsWith("SESSION="));
 	}
 
 	/** 앱이 보낸 질의 중 like 에 맞는 것의 수(CheckoutApiTest.reads 와 같은 몸). */
@@ -861,5 +885,112 @@ public class OrderApiTest {
 	void 우편번호의_앞자리_0_이_남는다() throws Exception {
 		JsonNode r = created(order(guest(sellable("시험 상품", 1000, 5), 1), "postcode", "01234"));
 		assertThat(one("SELECT postcode FROM orders WHERE id = ?", id(r))).isEqualTo("01234");
+	}
+
+	/**
+	 * C-16·P3C-11: 합계 CHECK 를 어기게 하는 시험 트리거로 DB 오류를 낸다. 서버 출력에는 SQLState·제약 이름 한 줄뿐이고 주문자 이메일·전화·주소가
+	 * 없다(CHECK 위반 메시지 「Failing row contains」에 행 값이 든다 — 3-C 실측 11).
+	 */
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void P3C_11_DB_오류는_500_이고_출력에_이메일_전화_주소가_없다(CapturedOutput out) throws Exception {
+		TestHttp anon = guest(sellable("시험 상품", 1000, 5), 1);
+		String before = state();
+		f.sql("CREATE FUNCTION p3c_bump() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.total_amount := NEW.total_amount + 1; "
+				+ "RETURN NEW; END $$");
+		HttpResponse<String> r;
+		try {
+			f.sql("CREATE TRIGGER p3c_bump BEFORE INSERT ON orders FOR EACH ROW EXECUTE FUNCTION p3c_bump()");
+			r = order(anon, "orderer_email", "p3c-leak@ondolith.test", "orderer_phone", "010-9876-5432", "receiver_phone",
+					"010-9876-5432", "address1", "시험시 누출로 77", "address2", "누출동 88호");
+		}
+		finally {
+			f.sql("DROP TRIGGER IF EXISTS p3c_bump ON orders");
+			f.sql("DROP FUNCTION IF EXISTS p3c_bump()");
+		}
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(500);
+		assertThat(state()).isEqualTo(before);
+		for (String secret : List.of("p3c-leak@ondolith.test", "010-9876-5432", "01098765432", "누출로 77", "누출동 88호")) {
+			assertThat(out.getAll()).as(secret).doesNotContain(secret);
+			assertThat(r.body()).as(secret).doesNotContain(secret);
+		}
+		assertThat(out.getAll().lines().filter(l -> l.contains("주문을 만들지 못했습니다: SQLState=")).toList()).singleElement()
+			.asString().contains("ERROR").endsWith("주문을 만들지 못했습니다: SQLState=23514 제약=orders_total_check");
+	}
+
+	@Test
+	void P3C_12_인증_필수_켬에_인증_전_회원은_403_이고_쓴_것이_없다() throws Exception {
+		Member m = member();
+		CheckoutApiTest.add(m.http(), sellable("시험 상품", 1000, 5), 1);
+		// 로그인 뒤 인증이 풀린 계정(설정이 없으면 인증 필수 켬)
+		f.sql("UPDATE users SET email_verified_at = NULL WHERE id = ?", m.id());
+		String before = state();
+		refused(order(m.http()), 403, UNVERIFIED);
+		assertThat(state()).isEqualTo(before);
+	}
+
+	@Test
+	void P3C_12_인증_필수_끔이면_201() throws Exception {
+		Member m = member();
+		CheckoutApiTest.add(m.http(), sellable("시험 상품", 1000, 5), 1);
+		f.sql("UPDATE users SET email_verified_at = NULL WHERE id = ?", m.id());
+		f.sql("INSERT INTO settings (key, value) VALUES (?, 'false')", VERIFY);
+		try {
+			created(order(m.http()));
+		}
+		finally {
+			f.sql("DELETE FROM settings WHERE key = ?", VERIFY);
+		}
+	}
+
+	/** C-13: 심어 둔 세션으로 남의 주문 뒤를 따라가지 못하게 비회원 주문의 커밋 뒤 세션 ID 를 바꾼다. 장바구니 키는 남는다. */
+	@Test
+	void P3C_13_비회원_201_뒤_세션_ID_가_바뀌고_키가_남으며_옛_ID_로는_못_읽는다() throws Exception {
+		TestHttp anon = guest(sellable("시험 상품", 1000, 5), 1);
+		String old = sessionId(anon);
+		HttpResponse<String> r = order(anon);
+		created(r);
+		assertThat(newSessionCookie(r)).isTrue();
+		String now = sessionId(anon);
+		assertThat(now).isNotEqualTo(old);
+		assertThat((String) sessionOf(now).getAttribute("ondolithj.cart_key")).isNotNull();
+		assertThat(sessionOf(old)).isNull();
+		assertThat(count("SELECT count(*) FROM spring_session WHERE session_id = ?", old)).isZero();
+	}
+
+	@Test
+	void P3C_13_회원_주문과_모든_거절은_세션_ID_를_바꾸지_않는다() throws Exception {
+		Member m = member();
+		CheckoutApiTest.add(m.http(), sellable("시험 상품", 1000, 5), 1);
+		String member = sessionId(m.http());
+		HttpResponse<String> mine = order(m.http());
+		created(mine);
+		assertThat(newSessionCookie(mine)).isFalse();
+		assertThat(sessionId(m.http())).isEqualTo(member);
+		UUID few = sellable("모자란 상품", 1000, 5);
+		TestHttp anon = guest(few, 3);
+		String guest = sessionId(anon);
+		List<HttpResponse<String>> refusals = new ArrayList<>();
+		refusals.add(order(anon, "postcode", "1"));
+		refusals.add(order(anon, "agreed_terms", List.of(UUID.randomUUID())));
+		f.sql("UPDATE product_variants SET stock = 2 WHERE id = ?", few);
+		refusals.add(order(anon));
+		assertThat(refusals.stream().map(HttpResponse::statusCode).toList()).containsExactly(422, 409, 422);
+		for (HttpResponse<String> r : refusals) {
+			assertThat(newSessionCookie(r)).as(r.body()).isFalse();
+		}
+		assertThat(sessionId(anon)).isEqualTo(guest);
+		assertThat(sessionOf(guest)).isNotNull();
+	}
+
+	@Test
+	void P3C_13_키_없는_익명은_409_이고_세션을_만들지_않는다() throws Exception {
+		long sessions = f.sessions();
+		TestHttp anon = f.http();
+		HttpResponse<String> r = order(anon);
+		refused(r, 409, EMPTY);
+		assertThat(newSessionCookie(r)).isFalse();
+		assertThat(anon.cookie("SESSION")).isNull();
+		assertThat(f.sessions()).isEqualTo(sessions);
 	}
 }

@@ -282,4 +282,94 @@ class RateLimitTest {
 			}
 		});
 	}
+
+	/** 3-C P3C-13: 주문 본문(아홉 칸 — 동의 없음). 비회원 이메일은 시험 주소다. */
+	static final String ORDER = "{\"orderer_email\":\"p3c-rate@ondolith.test\",\"orderer_phone\":\"010-0000-0000\","
+			+ "\"receiver_name\":\"시험 손님\",\"receiver_phone\":\"010-0000-0000\",\"postcode\":\"01234\","
+			+ "\"address1\":\"시험시 시험로 1\"}";
+
+	static HttpResponse<String> order(TestHttp http) throws Exception {
+		return http.post("/api/shop/orders", ORDER);
+	}
+
+	/** 그 클라이언트로 한 줄 담고 주문한다(담기는 204 를 단언). */
+	static HttpResponse<String> buy(TestHttp http, String variant) throws Exception {
+		assertThat(cartAdd(http, variant).statusCode()).isEqualTo(204);
+		return order(http);
+	}
+
+	static long orders(AuthFixture f) throws Exception {
+		return Long.parseLong(ProductsApiTest.one(f, "SELECT count(*) FROM orders"));
+	}
+
+	@Test
+	void P3C_13_비회원_주문은_IP_분당_한도이고_넘으면_429_이며_쓴_것이_없다() throws Exception {
+		withinOneWindow(() -> {
+			try (AuthFixture f = cartShop("--ondolithj.rate-limit.order-guest-ip=3", "--ondolithj.rate-limit.order-member=100000",
+					"--ondolithj.rate-limit.cart-guest-ip=100000", "--ondolithj.rate-limit.cart-anon-ip=100000")) {
+				String v = cartVariant(f);
+				// 칸 검사 422 와 키 없는 익명의 409 는 세지 않는다(M-6)
+				TestHttp early = f.http();
+				assertThat(cartAdd(early, v).statusCode()).isEqualTo(204);
+				for (int i = 0; i < 5; i++) {
+					assertThat(early.post("/api/shop/orders", ORDER.replace("01234", "1")).statusCode()).as("칸 오류 %d", i + 1)
+						.isEqualTo(422);
+					assertThat(order(f.http()).statusCode()).as("키 없음 %d", i + 1).isEqualTo(409);
+				}
+				// 트랜잭션 안의 거절(재고 422)도 센다
+				assertThat(order(early).statusCode()).isEqualTo(201);
+				UUID last = ProductsApiTest.product(f, "p3c-rate-last", 1000, true);
+				f.sql("UPDATE product_variants SET stock = 1 WHERE product_id = ?", last);
+				TestHttp late = f.http();
+				assertThat(cartAdd(late, ProductsApiTest.one(f, "SELECT id FROM product_variants WHERE product_id = ?", last)).statusCode())
+					.isEqualTo(204);
+				f.sql("UPDATE product_variants SET stock = 0 WHERE product_id = ?", last);
+				assertThat(order(late).statusCode()).isEqualTo(422);
+				assertThat(buy(f.http(), v).statusCode()).isEqualTo(201);
+				TestHttp fourth = f.http();
+				assertThat(cartAdd(fourth, v).statusCode()).isEqualTo(204);
+				String lines = ProductsApiTest.one(f, "SELECT count(*) FROM cart_items");
+				problem429(order(fourth));
+				assertThat(orders(f)).isEqualTo(2);
+				assertThat(ProductsApiTest.one(f, "SELECT count(*) FROM cart_items")).isEqualTo(lines);
+			}
+		});
+	}
+
+	@Test
+	void P3C_13_회원_주문은_계정_분당_한도이고_다른_회원과_비회원_버킷은_따로다() throws Exception {
+		withinOneWindow(() -> {
+			// 비회원 IP 한도를 1 로 둔다 — 회원 주문이 IP 버킷을 썼다면 마지막 비회원 주문이 429 다(I-4)
+			try (AuthFixture f = cartShop("--ondolithj.rate-limit.order-member=2", "--ondolithj.rate-limit.order-guest-ip=1",
+					"--ondolithj.rate-limit.cart-guest-ip=100000", "--ondolithj.rate-limit.cart-anon-ip=100000")) {
+				String v = cartVariant(f);
+				f.user("p3c-rate-a@ondolith.test");
+				f.user("p3c-rate-b@ondolith.test");
+				TestHttp a = f.loginAs("p3c-rate-a@ondolith.test");
+				TestHttp b = f.loginAs("p3c-rate-b@ondolith.test");
+				assertThat(buy(a, v).statusCode()).isEqualTo(201);
+				assertThat(buy(a, v).statusCode()).isEqualTo(201);
+				problem429(buy(a, v));
+				assertThat(orders(f)).isEqualTo(2);
+				assertThat(buy(b, v).statusCode()).isEqualTo(201);
+				// 회원 주문은 비회원 IP 버킷을 쓰지 않고, 비회원은 회원 버킷과 무관하다
+				assertThat(buy(f.http(), v).statusCode()).isEqualTo(201);
+				assertThat(orders(f)).isEqualTo(4);
+			}
+		});
+	}
+
+	@Test
+	void P3C_13_담기_한도를_다_써도_주문은_막히지_않는다() throws Exception {
+		withinOneWindow(() -> {
+			try (AuthFixture f = cartShop("--ondolithj.rate-limit.cart-anon-ip=1", "--ondolithj.rate-limit.order-guest-ip=100000")) {
+				String v = cartVariant(f);
+				TestHttp guest = f.http();
+				assertThat(cartAdd(guest, v).statusCode()).isEqualTo(204);
+				problem429(cartAdd(guest, v));
+				// 담기와 다른 제한기다(C-15)
+				assertThat(order(guest).statusCode()).isEqualTo(201);
+			}
+		});
+	}
 }
