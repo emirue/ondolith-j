@@ -74,7 +74,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25");
 	}
 
 	@Test
@@ -271,7 +271,7 @@ class MigrationTest {
 		exec("INSERT INTO themes (key, definition) VALUES ('dark', '{}'::jsonb)");
 		flyway("classpath:db/migration").migrate();
 		assertThat(rows("SELECT key FROM themes")).containsExactly("dark");
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("24");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("25");
 		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('default', '{}'::jsonb)"))
 			.isInstanceOf(SQLException.class);
 	}
@@ -1109,5 +1109,100 @@ class MigrationTest {
 		// 시험 정리 길: TRUNCATE orders CASCADE 가 결제도 비운다(행 트리거를 부르지 않는다)
 		exec("TRUNCATE orders, order_items, order_agreements, terms CASCADE");
 		assertThat(rows("SELECT count(*) FROM payments")).containsExactly("0");
+	}
+
+	static final String HOOK = "INSERT INTO webhook_events (pg, event_id, event_type, order_id, payment_id, status, outcome, payload) "
+			+ "VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb)";
+
+	/** 칸 여덟을 채운 처리 전 수신 행. */
+	static Object[] hook(UUID orderId, UUID paymentId, String eventId) {
+		return new Object[] { "toss", eventId, "PAYMENT_STATUS_CHANGED", orderId, paymentId, "received", null, "{\"status\":\"DONE\"}" };
+	}
+
+	UUID hookId(String eventId) throws SQLException {
+		return UUID.fromString(rows("SELECT id FROM webhook_events WHERE event_id = '" + eventId + "'").get(0));
+	}
+
+	/**
+	 * 3-E 스펙 4절(V25), P3E-1: 칸 집합, CHECK 일곱(제약 이름까지)·같은 (pg, 이벤트 키) 하나·FK 둘, 지우기·정해진 칸 여덟(같은 값도)·끝난 행의
+	 * 상태와 결과 고치기는 거부, received 에서 한 번 바뀌는 것과 끝난 행의 updated_at 은 지난다. 색인 다섯과 부분 색인 술어. TRUNCATE CASCADE 가
+	 * 시험 정리 길이다.
+	 */
+	@Test
+	void V25_웹훅_표의_제약과_트리거와_색인이_스펙_그대로다() throws SQLException {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		assertThat(rows("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' "
+				+ "AND table_name = 'webhook_events'")).containsExactlyInAnyOrder("id", "pg", "event_id", "event_type", "order_id",
+						"payment_id", "status", "outcome", "payload", "created_at", "updated_at");
+		assertThat(rows("SELECT indexdef FROM pg_indexes WHERE indexname IN ('webhook_events_pg_event_key', "
+				+ "'webhook_events_received_idx', 'webhook_events_created_idx', 'webhook_events_failed_idx', 'payments_pending_idx')"))
+			.containsExactlyInAnyOrder(
+					"CREATE UNIQUE INDEX webhook_events_pg_event_key ON public.webhook_events USING btree (pg, event_id)",
+					"CREATE INDEX webhook_events_received_idx ON public.webhook_events USING btree (created_at) "
+							+ "WHERE (status = 'received'::text)",
+					"CREATE INDEX webhook_events_created_idx ON public.webhook_events USING btree (created_at)",
+					"CREATE INDEX webhook_events_failed_idx ON public.webhook_events USING btree (payment_id) "
+							+ "WHERE (status = 'failed'::text)",
+					"CREATE INDEX payments_pending_idx ON public.payments USING btree (status, created_at) "
+							+ "WHERE (status = 'pending'::text)");
+
+		UUID o = orderId("MIG-HOOK1");
+		exec(PAY, pay(o, "k-hook1"));
+		UUID p = UUID.fromString(rows("SELECT id FROM payments WHERE payment_key = 'k-hook1'").get(0));
+		// CHECK 일곱(칸마다 제약 이름까지)
+		for (String pg : List.of("Toss", "", "1toss", "t".repeat(33), "to-ss")) {
+			violates("23514", "webhook_events_pg_check", HOOK, with(hook(o, p, "e-pg"), 0, pg));
+		}
+		violates("23514", "webhook_events_event_id_check", HOOK, hook(o, p, ""));
+		violates("23514", "webhook_events_event_id_check", HOOK, hook(o, p, "e".repeat(301)));
+		violates("23514", "webhook_events_event_type_check", HOOK, with(hook(o, p, "e-t0"), 2, ""));
+		violates("23514", "webhook_events_event_type_check", HOOK, with(hook(o, p, "e-t65"), 2, "t".repeat(65)));
+		violates("23514", "webhook_events_status_check", HOOK, with(hook(o, p, "e-st"), 5, "processing", 6, "paid"));
+		violates("23514", "webhook_events_outcome_check", HOOK, with(hook(o, p, "e-oc1"), 5, "done", 6, "Paid"));
+		violates("23514", "webhook_events_outcome_check", HOOK, with(hook(o, p, "e-oc2"), 5, "done", 6, "a".repeat(33)));
+		violates("23514", "webhook_events_outcome_status_check", HOOK, with(hook(o, p, "e-os1"), 6, "paid"));
+		violates("23514", "webhook_events_outcome_status_check", HOOK, with(hook(o, p, "e-os2"), 5, "done"));
+		// FK 둘
+		violates("23503", "webhook_events_order_fkey", HOOK, hook(UUID.randomUUID(), p, "e-fk1"));
+		violates("23503", "webhook_events_payment_fkey", HOOK, hook(o, UUID.randomUUID(), "e-fk2"));
+		// 경계는 지난다: pg 32자·이벤트 키 300자·종류 64자·결과 32자
+		exec(HOOK, with(hook(o, p, "e".repeat(300)), 0, "t".repeat(32), 2, "t".repeat(64)));
+		exec(HOOK, with(hook(o, p, "e-ok32"), 5, "done", 6, "a".repeat(32)));
+		// 같은 (pg, 이벤트 키) 둘은 23505, 다른 pg 면 지난다
+		exec(HOOK, hook(o, p, "e-dup"));
+		violates("23505", "webhook_events_pg_event_key", HOOK, hook(o, p, "e-dup"));
+		exec(HOOK, with(hook(o, p, "e-dup"), 0, "other_pg"));
+		assertThat(rows("SELECT status FROM webhook_events WHERE event_id = 'e-dup' AND pg = 'other_pg'")).containsExactly("received");
+
+		// 트리거: 지우기, 정해진 칸 여덟을 같은 값으로 SET(received 행이어도)
+		UUID live = hookId("e-dup");
+		violates("P0001", null, "DELETE FROM webhook_events WHERE id = ?", live);
+		assertThatThrownBy(() -> exec("DELETE FROM webhook_events WHERE id = ?", live))
+			.hasMessageContaining("webhook_events 행은 DELETE 할 수 없습니다");
+		for (String col : List.of("id", "pg", "event_id", "event_type", "order_id", "payment_id", "payload", "created_at")) {
+			violates("P0001", null, "UPDATE webhook_events SET " + col + " = " + col + " WHERE id = ?", live);
+		}
+		// 지나는 것: received → done(+결과), received → failed(+결과)
+		exec("UPDATE webhook_events SET status = 'done', outcome = 'paid', updated_at = now() WHERE id = ?", live);
+		exec(HOOK, hook(o, p, "e-fail"));
+		UUID failed = hookId("e-fail");
+		exec("UPDATE webhook_events SET status = 'failed', outcome = 'error' WHERE id = ?", failed);
+		// 끝난 행: done → received·failed → done·결과 고치기(같은 값도)는 거부, updated_at 만은 지난다
+		violates("P0001", null, "UPDATE webhook_events SET status = 'received', outcome = NULL WHERE id = ?", live);
+		violates("P0001", null, "UPDATE webhook_events SET status = 'done', outcome = 'paid' WHERE id = ?", failed);
+		for (UUID done : List.of(live, failed)) {
+			violates("P0001", null, "UPDATE webhook_events SET outcome = 'unchanged' WHERE id = ?", done);
+			violates("P0001", null, "UPDATE webhook_events SET outcome = outcome WHERE id = ?", done);
+			violates("P0001", null, "UPDATE webhook_events SET status = status WHERE id = ?", done);
+			exec("UPDATE webhook_events SET updated_at = now() WHERE id = ?", done);
+		}
+		assertThat(rows("SELECT status || '|' || outcome FROM webhook_events WHERE id IN ('" + live + "', '" + failed
+				+ "') ORDER BY status")).containsExactly("done|paid", "failed|error");
+
+		// 시험 정리 길: TRUNCATE orders CASCADE 가 결제와 수신 이력도 비운다(행 트리거를 부르지 않는다)
+		exec("TRUNCATE orders, order_items, order_agreements, terms CASCADE");
+		assertThat(rows("SELECT count(*) FROM webhook_events")).containsExactly("0");
 	}
 }
