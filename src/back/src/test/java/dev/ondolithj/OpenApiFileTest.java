@@ -810,10 +810,13 @@ class OpenApiFileTest {
 		assertThat(written.at("/paths/~1api~1admin~1shop~1payment~1verify/post/responses/200/content/*~1*/schema/$ref").asString())
 			.isEqualTo("#/components/schemas/VerifyResult");
 		assertThat(fieldNames(written.at("/components/schemas/PaymentView/properties"))).containsExactlyInAnyOrder("provider",
-				"client_key", "secret_key_set", "mode", "state", "can_manage");
+				"client_key", "secret_key_set", "mode", "state", "can_manage", "webhook_key_set");
 		assertThat(written.at("/components/schemas/PaymentView/properties/mode/type").toString()).contains("null");
 		assertThat(fieldNames(written.at("/components/schemas/PaymentInput/properties"))).containsExactlyInAnyOrder("provider",
-				"client_key", "secret_key");
+				"client_key", "secret_key", "webhook_key");
+		// 3-E PE-3: 웹훅 보안 키 칸(값은 다시 내보내지 않는다 — webhook_key_set 뿐)
+		assertThat(written.at("/paths/~1api~1admin~1shop~1payment/post/responses/422/description").asString())
+			.contains("errors.webhook_key");
 		assertThat(fieldNames(written.at("/components/schemas/VerifyResult/properties"))).containsExactly("result");
 		for (String schema : java.util.List.of("PaymentView", "PaymentInput", "VerifyResult")) {
 			assertThat(written.at("/components/schemas/" + schema).toString()).as(schema).doesNotContain("\"example");

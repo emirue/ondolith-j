@@ -2296,6 +2296,7 @@ export interface components {
             client_key?: string;
             provider?: string;
             secret_key?: string;
+            webhook_key?: string;
         };
         PaymentStart: {
             /** Format: int64 */
@@ -2313,6 +2314,7 @@ export interface components {
             provider?: string;
             secret_key_set?: boolean;
             state?: string;
+            webhook_key_set?: boolean;
         };
         PermissionRequest: {
             /** Format: uuid */
@@ -6088,7 +6090,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 결제사·클라이언트 키·상태. 시크릿은 secret_key_set 뿐. mode 는 클라이언트 키 접두사(test·live, 없으면 null). can_manage 는 저장할 수 있는가(최고 관리자) */
+            /** @description 결제사·클라이언트 키·상태. 시크릿은 secret_key_set 뿐, 웹훅 보안 키는 webhook_key_set 뿐(상태 판정 밖). mode 는 클라이언트 키 접두사(test·live, 없으면 null). can_manage 는 저장할 수 있는가(최고 관리자) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6173,7 +6175,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.provider·errors.client_key·errors.secret_key(키 꼴·위젯 키·테스트와 라이브 섞임·열 수 없는 저장된 시크릿) */
+            /** @description 입력 오류. errors.provider·errors.client_key·errors.secret_key(키 꼴·위젯 키·테스트와 라이브 섞임·열 수 없는 저장된 시크릿)·errors.webhook_key(64자 16진수가 아님) */
             422: {
                 headers: {
                     [name: string]: unknown;

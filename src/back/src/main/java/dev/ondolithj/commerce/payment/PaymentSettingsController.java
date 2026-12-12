@@ -65,6 +65,8 @@ class PaymentSettingsController {
 
 	private static final String UNREADABLE = "저장된 시크릿 키를 열 수 없습니다. 다시 입력하세요";
 
+	private static final String WEBHOOK_ERROR = "보안 키는 64자 16진수입니다";
+
 	private static final Set<String> PROVIDERS = Set.of("", "toss");
 
 	// 주문서형·결제창형(위젯) 키 — 이 연동은 결제창(구버전)·API 개별 연동 키만 받는다(PD-2)
@@ -74,6 +76,9 @@ class PaymentSettingsController {
 
 	private static final Pattern SECRET = Pattern.compile("^(test|live)_sk_[!-~]{1,190}$");
 
+	/** 웹훅 보안 키(3-E PE-3 — 공식 「64자의 Hexadecimal」). 대문자도 받는다. */
+	private static final Pattern WEBHOOK = Pattern.compile("^[0-9a-fA-F]{64}$");
+
 	/** SettingsController.UPSERT 와 같은 글자 — 값이 실제로 바뀐 행만 돌려준다. */
 	private static final String UPSERT = """
 			INSERT INTO settings (key, value) VALUES (?, ?)
@@ -82,15 +87,18 @@ class PaymentSettingsController {
 			RETURNING key
 			""";
 
-	/** 시크릿은 secret_key_set 뿐이다. mode 는 클라이언트 키 접두사(test·live), state 는 disabled·missing·unreadable·configured. */
+	/**
+	 * 시크릿·보안 키는 secret_key_set·webhook_key_set 뿐이다. mode 는 클라이언트 키 접두사(test·live), state 는 disabled·missing·unreadable·configured
+	 * (보안 키는 판정 밖 — 3-E R-5).
+	 */
 	record PaymentView(String provider, String clientKey, boolean secretKeySet, @Schema(nullable = true) String mode, String state,
-			boolean canManage) {
+			boolean canManage, boolean webhookKeySet) {
 	}
 
-	/** 고정 레코드(D86 2.5). provider 는 「」(사용 안 함)·toss, 시크릿 빈 칸은 「그대로 둔다」. */
-	record PaymentInput(String provider, String clientKey, String secretKey) {
+	/** 고정 레코드(D86 2.5). provider 는 「」(사용 안 함)·toss, 시크릿·보안 키 빈 칸은 「그대로 둔다」. */
+	record PaymentInput(String provider, String clientKey, String secretKey, String webhookKey) {
 
-		/** 시크릿이 로그(DEBUG 의 요청 본문 등)에 새지 않게 가린다. */
+		/** 시크릿·보안 키가 로그(DEBUG 의 요청 본문 등)에 새지 않게 가린다. */
 		@Override
 		public String toString() {
 			return "PaymentInput[provider=" + provider + ", clientKey=" + clientKey + "]";
@@ -133,7 +141,7 @@ class PaymentSettingsController {
 
 	@AdminPermission(Permission.SETTINGS_UPDATE)
 	@GetMapping("/api/admin/shop/payment")
-	@ApiResponse(responseCode = "200", description = "결제사·클라이언트 키·상태. 시크릿은 secret_key_set 뿐. mode 는 클라이언트 키 접두사(test·live, 없으면 null). can_manage 는 저장할 수 있는가(최고 관리자)")
+	@ApiResponse(responseCode = "200", description = "결제사·클라이언트 키·상태. 시크릿은 secret_key_set 뿐, 웹훅 보안 키는 webhook_key_set 뿐(상태 판정 밖). mode 는 클라이언트 키 접두사(test·live, 없으면 null). can_manage 는 저장할 수 있는가(최고 관리자)")
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
@@ -143,7 +151,7 @@ class PaymentSettingsController {
 		String mode = mode(client);
 		return new PaymentView("toss".equals(v.get(PaymentSettings.PROVIDER)) ? "toss" : "", client,
 				v.containsKey(PaymentSettings.SECRET_KEY), mode.isEmpty() ? null : mode, PaymentSettings.state(v, seal).code(),
-				actor.superuser());
+				actor.superuser(), v.containsKey(PaymentSettings.WEBHOOK_KEY));
 	}
 
 	@AdminPermission(Permission.SETTINGS_UPDATE)
@@ -152,7 +160,7 @@ class PaymentSettingsController {
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음·재인증 필요·최고 관리자 아님·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.provider·errors.client_key·errors.secret_key(키 꼴·위젯 키·테스트와 라이브 섞임·열 수 없는 저장된 시크릿)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.provider·errors.client_key·errors.secret_key(키 꼴·위젯 키·테스트와 라이브 섞임·열 수 없는 저장된 시크릿)·errors.webhook_key(64자 16진수가 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> save(@RequestBody PaymentInput in, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		reauth.require(request);
@@ -164,12 +172,16 @@ class PaymentSettingsController {
 		String provider = orEmpty(in.provider());
 		String client = orEmpty(in.clientKey());
 		String secret = orEmpty(in.secretKey());
+		String webhook = orEmpty(in.webhookKey());
 		Map<String, String> errors = new HashMap<>();
 		if (!PROVIDERS.contains(provider)) {
 			errors.put("provider", PROVIDER_ERROR);
 		}
 		boolean clientOk = check(client, CLIENT, CLIENT_ERROR, "client_key", errors);
 		boolean secretOk = check(secret, SECRET, SECRET_ERROR, "secret_key", errors);
+		if (!webhook.isEmpty() && !WEBHOOK.matcher(webhook).matches()) {
+			errors.put("webhook_key", WEBHOOK_ERROR);
+		}
 		// 섞임은 저장될 두 키로 본다 — 시크릿 빈 칸이면 저장된 시크릿을 열어 접두사만 본다. 두 관리자의 동시 저장 경쟁은 받아들인다(메일과 같다)
 		Map<String, String> stored = settings.read();
 		String sealed = stored.get(PaymentSettings.SECRET_KEY);
@@ -193,6 +205,9 @@ class PaymentSettingsController {
 			if (!secret.isEmpty()) {
 				// 봉인 값은 매번 달라 늘 바뀐 것으로 센다
 				put(PaymentSettings.SECRET_KEY, seal.seal(PaymentSettings.SECRET_KEY, secret)).ifPresent(changed::add);
+			}
+			if (!webhook.isEmpty()) {
+				put(PaymentSettings.WEBHOOK_KEY, seal.seal(PaymentSettings.WEBHOOK_KEY, webhook)).ifPresent(changed::add);
 			}
 			if (!changed.isEmpty()) {
 				// 요약은 키 이름뿐이다 — 값·길이가 없다

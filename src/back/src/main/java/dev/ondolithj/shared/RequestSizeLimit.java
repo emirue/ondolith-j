@@ -30,6 +30,7 @@ import tools.jackson.databind.json.JsonMapper;
  * 게시판 사진 올리기(Phase 2 스펙 6.5, P-214)도 같다 — 원본 getRequestURI() 가 BOARD_MEDIA 에 전체 일치할 때만 10 MiB 다.
  * 첨부 올리기(2-E2 스펙 6.5)는 BOARD_ATTACHMENTS 에 전체 일치할 때만 20 MiB 다. 대문자 UUID 는 1 MiB 다(fail-closed — 프런트는 서버가 준 소문자 id 를 쓴다).
  * 상품 사진 올리기(3-A2 스펙 A2-7)는 PRODUCT_IMAGES 에 전체 일치할 때만 10 MiB 다 — 경로 글자만 두고 커머스를 import 하지 않는다.
+ * PG 웹훅(3-E PE-26)은 내리는 쪽이라 WEBHOOK_PREFIX 로 시작하는 POST 면 64 KiB 다(변형이 1 MiB 를 받지 않게 접두로 넓힌다 — 퍼센트 인코딩 변형은 처리기가 다시 본다).
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -42,7 +43,12 @@ public class RequestSizeLimit extends OncePerRequestFilter {
 	/** 첨부 한 파일(본문이 파일 그대로라 여유를 두지 않는다). */
 	public static final long ATTACHMENT_MAX = 20_971_520;
 
+	/** PG 웹훅 본문(원문 maxWebhookBody). */
+	public static final long WEBHOOK_MAX = 65_536;
+
 	static final String MEDIA_PATH = "/api/admin/pages/media";
+
+	static final String WEBHOOK_PREFIX = "/api/webhooks/payment/";
 
 	/** 슬러그는 boards.slug CHECK 꼴(64자). 대소문자를 가리고 전체 일치(matches)로만 본다. */
 	static final Pattern BOARD_MEDIA = Pattern.compile("/api/boards/[a-z0-9][a-z0-9-]{0,63}/media");
@@ -106,6 +112,9 @@ public class RequestSizeLimit extends OncePerRequestFilter {
 		String uri = r.getRequestURI();
 		if (!"POST".equals(r.getMethod())) {
 			return MAX;
+		}
+		if (uri.startsWith(WEBHOOK_PREFIX)) {
+			return WEBHOOK_MAX;
 		}
 		if (BOARD_ATTACHMENTS.matcher(uri).matches()) {
 			return ATTACHMENT_MAX;
