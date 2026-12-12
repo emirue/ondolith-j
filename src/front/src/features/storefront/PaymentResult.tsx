@@ -60,7 +60,7 @@ export function PaymentResult() {
         <p>결제를 확인하고 있습니다…</p>
       ) : state.kind === "done" ? (
         <div role="status" className="space-y-1">
-          <p className="text-lg font-semibold">{state.result.status === "awaiting_deposit" ? "입금을 기다리고 있습니다" : "결제를 마쳤습니다"}</p>
+          <p className="text-lg font-semibold">{state.result.status === "awaiting_deposit" ? "입금을 기다리고 있습니다. 입금 기한 안에 입금하지 않으면 주문이 취소됩니다" : "결제를 마쳤습니다"}</p>
           <p>주문번호 {state.result.order_no}</p>
           <p>결제 금액 {won(state.result.total_amount ?? 0)}</p>
         </div>

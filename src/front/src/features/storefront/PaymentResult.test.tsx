@@ -96,6 +96,19 @@ describe("결제 성공 화면(P-408·P-410)", () => {
     expect(waiting).toHaveTextContent("결제 금액 32,000원");
   });
 
+  it("P3E_13_awaiting_deposit_은_입금_기한_안내", async () => {
+    renderAt(SUCCESS, [json(200, { ...PAID, status: "awaiting_deposit" })]);
+    const waiting = await screen.findByRole("status");
+    await waitFor(() => expect(waiting).toHaveTextContent("입금을 기다리고 있습니다. 입금 기한 안에 입금하지 않으면 주문이 취소됩니다"));
+    expect(waiting).not.toHaveTextContent("결제를 마쳤습니다");
+    cleanup();
+    // 결제를 마친 주문에는 기한 안내가 없다
+    renderAt(SUCCESS);
+    const paid = await screen.findByRole("status");
+    await waitFor(() => expect(paid).toHaveTextContent("결제를 마쳤습니다"));
+    expect(paid).not.toHaveTextContent("입금 기한");
+  });
+
   it("P3D_21_502_는_다시_확인이고_같은_본문을_다시_보낸다", async () => {
     const { posts } = renderAt(SUCCESS, [json(502, { status: 502, detail: UNKNOWN })]);
     expect(await screen.findByRole("alert")).toHaveTextContent(UNKNOWN);

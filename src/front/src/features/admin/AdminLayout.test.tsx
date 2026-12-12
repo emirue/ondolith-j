@@ -247,6 +247,36 @@ describe("관리자 셸 메뉴", () => {
     expect(within(after).queryByRole("link", { name: "결제 설정" })).toBeNull();
   });
 
+  it("shop_사이트에서_payment_view_면_결제_목록과_웹훅_이력_메뉴", async () => {
+    const can = { "settings.update": true, "payment.view": true, "product.view": true };
+    const render = (type: string) => {
+      mockApi((req) => (new URL(req.url).pathname === "/api/site" ? json(200, { name: "내 사이트", type }) : json(200, { user: { id: "u1", email: "op@ondolith.test", role: "admin" }, can })));
+      renderWithQuery(<Routes><Route path="/admin" element={<AdminLayout />}>{adminRoutes(type === "shop")}</Route></Routes>, "/admin", { notice: true });
+      return screen.getByRole("navigation", { name: "관리자 메뉴" });
+    };
+    const nav = render("shop");
+    expect(await within(nav).findByRole("link", { name: "결제 목록" })).toHaveAttribute("href", "/admin/shop/payments");
+    expect(within(nav).getByRole("link", { name: "웹훅 이력" })).toHaveAttribute("href", "/admin/shop/webhooks");
+    // 자리는 결제 설정 바로 뒤(상품·카테고리가 마지막 둘 — 3-C Ruling 28)
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정", "결제 설정", "결제 목록", "웹훅 이력", "약관", "커머스 정책", "상품"]);
+    cleanup();
+    vi.unstubAllGlobals();
+    // payment.view 가 없으면 없다
+    mockApi((req) => (new URL(req.url).pathname === "/api/site" ? json(200, { name: "내 사이트", type: "shop" }) : json(200, { user: { id: "u1", email: "op@ondolith.test", role: "admin" }, can: { "settings.update": true } })));
+    renderWithQuery(<Routes><Route path="/admin" element={<AdminLayout />}>{adminRoutes(true)}</Route></Routes>, "/admin", { notice: true });
+    const without = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    await within(without).findByRole("link", { name: "결제 설정" });
+    expect(within(without).queryByRole("link", { name: "결제 목록" })).toBeNull();
+    expect(within(without).queryByRole("link", { name: "웹훅 이력" })).toBeNull();
+    cleanup();
+    vi.unstubAllGlobals();
+    // cms 면 payment.view 가 있어도 메뉴가 없다(A1-14)
+    const after = render("cms");
+    await within(after).findByRole("link", { name: "메일 설정" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(within(after).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정"]);
+  });
+
   it("/admin 은 경고 없이 빈 대시보드(M-4)", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
