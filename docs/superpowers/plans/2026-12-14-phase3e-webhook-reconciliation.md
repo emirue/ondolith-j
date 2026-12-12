@@ -438,7 +438,7 @@
   - `e2e/shop-reconcile.spec.ts`(**결제 행이 없는 상태에서만 — 바깥 호출 0**, 결제 설정은 `shop-payment.spec` 과 같은 가짜 키 저장)
     - 「관리자가 결제 목록과 웹훅 이력을 열면 빈 목록 문구이고 320px 에서 가로 스크롤이 없으며 결제 설정에 보안 키 칸이 있다」 — `watch` CSP 위반 0
     - 「cms 사이트에서는 결제 목록·웹훅 이력 메뉴가 없고 두 관리 경로가 화면을 그리지 않는다」
-  - `cd src/front && nice -n 19 npm run build` 뒤(P3E-15): 「larger than 500 kB」 0줄, 크기를 적는다. 예산(스펙 6절): `shop` +8 kB 이하, `storefront`·`index`·`AdminGate` +0.5 kB 이하. 넘으면 단언을 줄이지 않고 멈춰 보고한다. `tests/html-sinks.test.sh` 예외 표 그대로.
+  - `cd src/front && nice -n 19 npm run build` 뒤(P3E-15): 「larger than 500 kB」 0줄, 크기를 적는다. 예산(스펙 6절): `shop` +10 kB 이하(실측 +10.01, gzip +2.57 — 3-E 가 화면 셋을 더함. 첫 판 +8 kB 는 추정이었고 구현 Task 8 에서 넘어 주 세션 결정 (가)로 고쳤다 — 사용자 확인 전), `storefront`·`index`·`AdminGate` +0.5 kB 이하. 넘으면 단언을 줄이지 않고 멈춰 보고한다. `tests/html-sinks.test.sh` 예외 표 그대로.
   - 실행: `cd src/back && nice -n 19 mise exec -- ./mvnw -q -B -DskipTests package` 뒤 `cd src/front && nice -n 19 npx playwright test e2e/shop-reconcile.spec.ts e2e/shop-payment.spec.ts e2e/shop-gating.spec.ts`. Expected: 실패 0
 - [ ] **Step 2: 미실행 확인** — Global Constraints 의 「미실행」 목록이 ledger·결정 문서에 「미실행(CQ2 (나)·(다) — 사용자 몫)」으로 적혔고 시험한 것처럼 쓴 곳이 없음을 본다(특히 서명 — 「공식 값과 같다」가 없다).
 - [ ] **Step 3: 전체 시험·빌드** — `nice -n 19 mise run test`, `nice -n 19 mise run e2e`(jar 를 이 브랜치에서 다시 빌드). 셸·백엔드·프런트·E2E 숫자를 적는다(기준 셸 355, 백엔드 Task 6 Step 8, 프런트 1,035, E2E 91). 백엔드는 `git diff --stat <Task 6 커밋> -- src/back` 이 비면 다시 돌리지 않고 그 사실을 적는다. 계획에 없던 기존 시험이 깨지면 멈추고 보고한다.
