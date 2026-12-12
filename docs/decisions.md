@@ -6509,12 +6509,12 @@ Minor(미룸 — 3-E 입력 또는 후속):
 - Task 7 `d18ce36`: 관리 「결제 목록」·「웹훅 이력」, 결제 설정의 보안 키 칸, 입금 대기 성공 문구
 - Task 8: E2E `shop-reconcile.spec`, 이 절과 스펙 결과 줄·예산 고침·부록 A·B
 
-「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 메모리 측정은 하지 않았다(Phase 3 끝에 한 번).
+「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이고 **모두 사용자 확인 전**이다 — 아래의 「승인」은 주 세션의 승인이지 사용자 확인이 아니다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 메모리 측정은 하지 않았다(Phase 3 끝에 한 번).
 
 - **마이그레이션은 `V25__webhooks.sql` 하나다** — `ls src/back/src/main/resources/db/migration | sort -V | tail -1` 이 `V25__webhooks.sql`(확인). 최종 V25 는 스펙 4절 SQL 과 글자까지 같다(Task 5 에서 python 으로 대조).
 - **새 의존성이 없다** — `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 이 빈 값(확인). 서명은 JDK `javax.crypto.Mac`·`MessageDigest.isEqual`·`HexFormat` 이다.
 - **코어 변경은 여섯이다**(경로 글자와 칸만, 코어는 commerce 를 import 하지 않는다 — `GatingTest`): `SecurityConfig`(CSRF 제외 `POST /api/webhooks/payment/{pg}` 한 줄), `RequestSizeLimit`(`/api/webhooks/payment/` 접두 POST 64 KiB 갈래), `RateLimitProperties`(`paymentReconcile` 칸 하나), `Permission`(`payment.view`·`order.update`), `OperationLog.Action`(`payment.resolve`), `GuardCheck`(커머스 경로에 `/api/webhooks/payment` 접두 하나와 거부 문구 — 여섯째, 주 세션 결정).
-- **실제 토스 키를 어디에도 쓰지 않았다** — 결제 키는 `FAKE` 가 든 가짜 값뿐이고 `git diff c680e5b...HEAD | grep -nE '(test|live)_g?(ck|sk)_[0-9A-Za-z]{8,}' | grep -v FAKE` 가 빈 값(확인). 웹훅 보안 키는 64자 hex 라 `FAKE` 를 넣을 수 없어 시험 값은 `"fa4e".repeat(16)`·`"0b".repeat(32)`(·대문자 `"FA4E".repeat(16)`) 식뿐이고, 64자 hex 글자 그대로는 저장소에 없다. 바깥 망의 `api.tosspayments.com` 을 부르지 않았고 웹훅을 밖에서 받지 않았다.
+- **실제 토스 키를 어디에도 쓰지 않았다** — 결제 키는 `FAKE` 가 든 가짜 값뿐이고 `git diff c680e5b...HEAD | grep -nE '(test|live)_g?(ck|sk)_[0-9A-Za-z]{8,}' | grep -v FAKE` 가 빈 값(확인). 웹훅 보안 키는 64자 hex 라 `FAKE` 를 넣을 수 없어 시험 값은 `"fa4e".repeat(16)`·`"0b".repeat(32)`(·대문자 `"FA4E".repeat(16)`) 식뿐이고, 이 브랜치가 더한 줄에는 64자 hex 글자 그대로가 없다(`git diff c680e5b...HEAD | grep -E '^\+.*[0-9a-fA-F]{64}'` 0건 — 확인). 바깥 망의 `api.tosspayments.com` 을 부르지 않았고 웹훅을 밖에서 받지 않았다.
 - **서명 판정의 시험은 시험이 `Mac` 으로 만든 서명과 구현 판정이 맞는지만 본다.** 공식 예제 값이 없고(스펙 부록 A·B) 실물과 견주지 않았다.
 - **주 세션이 승인·결정한 것**(2026-12-13)
   - Ruling R-A1-1~8, R-A2-1·2·5·6·8·10~14, R-B-1~7 승인. R-A2-6(MigrationTest 권한 수 30 → 32 일곱 곳·「V23_…」 23판 비교)은 사후 승인 — V25 가 권한 둘을 심는 이상 피할 수 없는 변경.
