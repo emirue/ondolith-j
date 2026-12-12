@@ -38,6 +38,7 @@ const ACTIONS: Record<string, string> = {
   "product.options": "상품 옵션 저장",
   "product.image_add": "상품 사진 추가",
   "product.image_delete": "상품 사진 삭제",
+  "terms.create": "약관 추가",
   "theme.activate": "테마 켜기",
   "theme.upload": "테마 올리기",
   "theme.delete": "테마 삭제",

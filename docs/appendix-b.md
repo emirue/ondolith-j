@@ -46,13 +46,13 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | P-402 | 장바구니 보기 | 그대로 | 3-B 구현 `/cart`(`CartPage`)·`GET /api/shop/cart` — 늘 현재 단가, 줄 상태 셋(`ok`·`short` 「재고가 부족합니다(남은 수량 N개)」/「품절」·`unavailable` 「판매하지 않는 상품입니다 — 빼 주세요」), 합계는 `ok` 줄만, 20억 초과 안내, 빈 장바구니는 「상품 보러 가기」, 「장바구니 비우기」(확인). 키 없는 익명은 질의 없이 빈 장바구니이고 세션을 만들지 않는다. 「주문하기」·배송비는 3-C. 시험: `CartApiTest` 「P3B_14_…」, `CartPage.test`, E2E `shop-storefront.spec` |
 | P-403 | 장바구니 수량 변경 | 그대로 | 3-B 구현 `POST /api/shop/cart/items/{id}` `{quantity}` — 1~999·재고, 판매 중지 줄은 422(빼기만, R-14), 남의 줄은 어떤 수량이든 404. 화면은 1~999 정수가 아니면 보내지 않고, 성공·422 뒤 장바구니를 다시 읽는다. 시험: `CartApiTest` 「P3B_12_…」·「P3B_13_…」, `CartPage.test`, E2E `shop-storefront.spec` |
 | P-404 | 장바구니 항목 삭제 | 그대로 | 3-B 구현 `POST /api/shop/cart/items/{id}/delete`(확인 「장바구니에서 뺄까요?」 뒤, 단추 「<이름> 빼기」) — 남의 줄·없는 줄·UUID 아님은 같은 404. 비우기 `POST /api/shop/cart/clear` 는 자기 장바구니만. 시험: `CartApiTest` 「P3B_12_…」, `CartPage.test` |
-| P-405 | 주문서 작성 | 그대로 |  |
-| P-406 | 주문 생성 | 그대로 |  |
+| P-405 | 주문서 작성 | 그대로 | 3-C 구현 `/checkout`(`CheckoutPage`, storefront chunk)·`GET /api/shop/checkout`(질의 넷 — 줄·라벨·배송 설정·시행 중 약관): 줄·상품 합계·배송비(0 이면 「무료」)·결제 금액. 빈 장바구니·살 수 없는 줄·20억(배송비 포함)이면 폼이 없다. 폼은 주문하는 분(회원은 계정 이메일을 글자로)·받는 분(우편번호는 글자 칸)·약관 동의이고, 서버와 같은 판정으로 보내기 전에 본다. 장바구니의 「주문하기」는 줄이 있고 모두 `ok` 이고 20억이 아닐 때만 보인다. 시험: `CheckoutApiTest`, `CheckoutPage.test`, `CartPage.test`, E2E `shop-checkout.spec` |
+| P-406 | 주문 생성 | 그대로 | 3-C 구현 `POST /api/shop/orders`(받을 칸 아홉 — 금액 칸 없음): 한 트랜잭션에서 장바구니 행 → `site.type` `FOR SHARE` → 상품 `KEY SHARE` → 조합 `NO KEY UPDATE`(id 순) → 잠금 뒤 줄 다시 읽기 → 판정(판매·재고·20억)·금액·배송비 → 주문·품목 스냅샷·동의 → 재고 차감 한 문장 → 산 줄 지우기. 201 은 `payment_pending` 이고 화면은 응답 금액의 접수 패널이다(결제 단추 없음 — R-19). 비회원은 커밋 뒤 세션 ID 를 바꾼다(같은 세션의 동시 요청이 되돌릴 수 있다 — R-26, 사용자 확인 전). 인증 전 회원 403, 한도는 비회원 IP·회원 계정 분당 10(R-6), DB 오류는 SQLState·제약 이름만 로그에 남긴다. 시험: `OrderApiTest`, `RateLimitTest` 「P3C_13_…」, `CheckoutPage.test`, E2E `shop-checkout.spec` |
 | P-407 | 결제창 호출 | 그대로 |  |
 | P-408 | 결제 승인 (successUrl) | 그대로 |  |
 | P-409 | 결제 실패 (failUrl) | 그대로 |  |
 | P-410 | 주문 완료 | 그대로 |  |
-| P-411 | 약관 보기 | 그대로 |  |
+| P-411 | 약관 보기 | 그대로 | 3-C 구현 `/shop/terms/:id`(`TermsView`)·`GET /api/shop/terms/{id}` — 시행 중·지난·폐기된 버전은 200, 시행 전·없음·UUID 아님은 같은 404. 제목은 「종류 (버전)」, 본문은 글자. 시험: `TermsApiTest` 「P3C_19_P_411_…」, `TermsView.test` |
 | P-501 | 내 주문 목록 | 그대로 |  |
 | P-502 | 주문 상세 | 그대로 |  |
 | P-503 | 비회원 주문 조회 폼 | 그대로 |  |
@@ -82,7 +82,7 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | A-204 | 메뉴 관리 | 그대로 |  |
 | A-205 | 메일 발송 설정 | 그대로 | 1-E1: `/admin/mail`(관리자 메뉴 아홉째 「메일 설정」). `settings.update` 로 보고, 저장·시험 발송은 superuser 만 한다(아니면 읽기 전용 목록과 안내). 원문과 다른 곳(1-E 스펙 16.2): 메일 링크 기준 주소(`site.url`)를 읽기 전용으로 보인다, 원문 화면 대신 관리자 메뉴 항목이다, 시험 발송 실패는 200 의 분류와 SMTP 응답 코드만 준다(원문 「SMTP 오류 요약」 대신), 비밀번호 칸은 「빈 칸 = 유지」에 더해 사용자를 비우면 지우고 호스트·포트·보안 연결·사용자를 바꾸면 다시 받는다. 시험: `MailApiTest`, `MailPage.test`, E2E `mail.spec` |
 | A-206 | 소셜 로그인 설정 | 그대로 |  |
-| A-207 | 약관 관리 | 그대로 |  |
+| A-207 | 약관 관리 | 그대로 | 3-C 구현 `/admin/shop/terms`(`TermsPage`, 관리 shop chunk, `settings.update`, 재인증 없음 — R-13): 목록(종류·버전·시행 시각·필수·「시행 중」·「폐기」 표지, 본문은 `details` 안의 글자), 추가 폼(시행 시각을 비우면 지금, 확인 「추가한 약관은 고치거나 지울 수 없습니다. 추가할까요?」). 고치기·지우기·폐기 단추는 없다(폐기는 SQL 로만 — R-11). 시행 중인 필수 약관이 없으면 경고한다. 작업 로그 `terms.create`. 시험: `TermsApiTest`, `TermsPage.test`, `OplogPage.test` |
 | A-209 | 결제 설정 | 그대로 |  |
 | A-210 | 파일 저장소 설정 | 그대로 |  |
 | A-211 | 검색 노출 | 그대로 |  |
@@ -114,7 +114,7 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | A-509 | 상품 카테고리 관리 | 그대로 | 3-A1 구현 `/admin/shop/categories`(`CategoriesPage` — 관리자 커머스 chunk 하나 `features/admin/shop/`, 메뉴 「카테고리」는 「테마」 뒤, `product.manage`, 사이트 유형이 쇼핑몰일 때만 라우트·메뉴 — cms 면 「찾을 수 없습니다」이고 chunk 를 받지 않는다): 부모 사슬로 들여쓴 트리(DB 고리에서도 멈춤), 만들기(이름·주소·상위·순서), 고치기(이름·상위·순서 — 주소는 글자로만), 삭제(확인, 하위가 있으면 서버 409 문구). 원문의 라우트 다섯은 고치기 하나로(R-14). 시험: `CategoriesApiTest`, `CategoriesPage.test`, `AdminGate.test`·`AdminLayout.test`, E2E `shop-gating.spec` |
 | A-510 | 배송 정보·송장 입력 | 그대로 |  |
 | A-511 | 반품·교환 처리 | 그대로 |  |
-| A-512 | 커머스 정책 설정 | 그대로 |  |
+| A-512 | 커머스 정책 설정 | 그대로 | 3-C 구현(배송 칸 둘) `/admin/shop/policy`(`PolicyPage`, `settings.update`, 재인증 없음): 주문 배송비·무료 배송 기준액(0 이면 늘 유료). 정수 칸은 상품 기본가와 같은 규칙이고 원 단위 미리보기가 있다. 저장은 한 트랜잭션이다(바뀐 키만 `settings.update` 기록, 기록이 실패하면 되돌림). SQL 로 깨진 값은 0 으로 떨어지지 않고 500 이다. 나머지 정책 칸은 뒤 단계. 시험: `PolicyApiTest`, `PolicyPage.test` |
 | A-513 | QR 라벨 발행 | 그대로 |  |
 | A-514 | 재고 입고 | 그대로 |  |
 | A-515 | 재고 조사 | 그대로 |  |

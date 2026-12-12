@@ -129,6 +129,13 @@ describe("작업 로그", () => {
     expect(cells).toEqual(Object.values(labels));
   });
 
+  it("약관_추가_이름표", async () => {
+    renderOplog(() => json(200, { items: [row({ action: "terms.create", target_type: "terms" })], page: 1, page_size: 100, total: 1 }));
+    const table = await screen.findByRole("table", { name: "작업 로그" });
+    const cells = within(table).getAllByRole("row").slice(1).map((tr) => within(tr).getAllByRole("cell")[2]!.textContent);
+    expect(cells).toEqual(["약관 추가"]);
+  });
+
   it("게시판 동작 넷의 이름표(Phase 2 스펙 1.8)", async () => {
     const labels = { "board.create": "게시판 만들기", "board.update": "게시판 수정", "board.delete": "게시판 삭제", "board.denied": "게시판 작업 거절" };
     renderOplog(() => json(200, { items: Object.keys(labels).map((action) => row({ action, target_type: "board" })), page: 1, page_size: 100, total: 4 }));

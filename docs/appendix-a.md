@@ -71,7 +71,7 @@ ondolith `docs/10-requirements.md` 의 FR·NFR 행을 기계적으로 뽑았다.
 | FR-601 | 상품 CRUD | 필수 | 3 | 그대로 | 3-A2 구현(`V21__products.sql`): 관리 API `/api/admin/shop/products…` — 목록(50행·`created_at DESC`·이름·주소 부분 일치·공개 거르기, 질의 하나)·상세(질의 여섯)는 `product.view`(operator 시드), 만들기·고치기·지우기는 `product.manage`. 금액은 정수 원 `BigDecimal → intValueExact`(0~2,000,000,000), 판매 중 조합의 단가(기본가 + 차액)는 상품 행 잠금 아래에서 본다. 새 상품은 숨김이고 조합 `{}` 하나가 생긴다(R-7·R-8). 주소는 페이지 규칙이고 바꿀 수 있다(R-9). 지우기는 물리 삭제이고 사진 파일도 지운다. 상품 사진(최대 10장, 첫 장이 대표)은 1-C3 처리를 지나 `products/` 에 두고, 숨긴 상품의 공개 사진은 404 다. 작업 로그 `product.*` 일곱, 가격·재고를 바꾸는 셋은 같은 트랜잭션 기록. 시험: `MigrationTest`, `MoneyTest`, `ProductsApiTest`, `ProductImagesApiTest`, `RequestSizeLimitTest`, `RateLimitTest`, `GatingTest`, 화면 `ProductsPage.test`·`ProductEditPage.test`·`ProductImages.test`, E2E `shop-products.spec` |
 | FR-602 | 상품 옵션·재고 | 필수 | 3 | 그대로 | 3-A2 구현: 옵션 그룹 3개·값 1~50개·곱 500, 저장은 통째 교체이고 조합은 서버가 값의 곱으로 만든다(새 조합은 재고 0, 곱에서 빠진 조합은 판매 중지 — 행·재고는 남고 다시 열 수 없다, R-4·R-5). 상품당 조합 행 2,000(R-21). 조합 저장은 바뀐 행만, 재고는 `stock_delta` 증감 한 문장(절대값 칸은 422, 낙관적 잠금 없음 — R-6 사용자 확인 전), id 순 잠금·`CHECK (stock >= 0)`. 화면은 연결 실패·5xx 뒤 다시 읽고 조정 칸을 비운다. 시험: `OptionsTest`, `VariantsApiTest`, `ProductOptions.test`·`ProductVariants.test`, E2E `shop-products.spec` |
 | FR-603 | 장바구니 | 필수 | 3 | 그대로 | 3-B 구현(`V22__carts.sql`): 공개 장바구니 API 다섯 `/api/shop/cart…`(`@PublicApi`) — 보기(늘 현재 단가, 판매하지 않는 줄은 값 없음, 합계는 `ok` 줄만, 20억 초과 `over_limit`)·담기(같은 조합 합산, 1~999, 재고 판정은 안내, 100가지)·수량(절대값)·빼기·비우기. 주인은 회원 `user_id` 또는 비회원 키(세션 속성 `ondolithj.cart_key`, 32바이트 난수 — 세션은 성공한 비회원 담기에서만 생긴다, 1-A 문장이 좁아짐 — 사용자 확인 전)이고, 주인 술어가 SQL 안이라 남의 줄은 어떤 수량이든 404 다. 익명 담기 IP 한도 둘(새 세션 분당 10·익명 전체 분당 60 — R-4). 로그인하면 비회원 장바구니를 회원 장바구니에 한 트랜잭션으로 합친다(재고·999 자르기, 새 줄은 100가지까지, 잠금 3초·실패는 삼킨다 — R-2). 마지막 담기 7일 지난 비회원 장바구니는 한 시간마다 지운다(R-3). 화면 `/cart`(storefront chunk). 시험: `CartApiTest`, `CartMergeTest`, `RevocationTest`, `RateLimitTest`, `CartPage.test`, E2E `shop-storefront.spec` |
-| FR-604 | 주문 상태머신 | 필수 | 3 | 그대로 |  |
+| FR-604 | 주문 상태머신 | 필수 | 3 | 그대로 | 3-C 구현(`V23__orders.sql`): 상태 16개(원문 14 5절, 영문 코드 — CHECK 와 enum `OrderStatus` 가 같다), 허용 전이 25개의 표 하나와 비교-교환 한 문장 `OrderStatus.move`(`… WHERE id = ? AND status = ?`, 진 쪽은 거짓). 주문은 `payment_pending` 으로 시작한다. 운영 호출처는 3-D 부터(R-2). 미완결 주문(종료 넷 밖)이 있으면 shop → cms 전환이 409 다(코어 `SiteTypeController.TERMINAL`, 전환과 주문 생성은 `site.type` 행에서 줄을 선다). 시험: `OrderStatusTest`, `SiteTypeApiTest` 「P3C_2_…」·「P3C_15_…」, `OrderApiTest` 「P3C_15_…」 |
 | FR-605 | PG 어댑터 인터페이스 | 필수 | 3 | 그대로 |  |
 | FR-606 | 결제 승인 | 필수 | 3 | 그대로 |  |
 | FR-607 | **금액 위변조 검증** | 필수 | 3 | 그대로 |  |
@@ -80,20 +80,20 @@ ondolith `docs/10-requirements.md` 의 FR·NFR 행을 기계적으로 뽑았다.
 | FR-610 | 웹훅 수신 (가상계좌 입금 등) | 필수 | 3 | 그대로 |  |
 | FR-611 | 취소·부분환불 | 필수 | 3 | 그대로 |  |
 | FR-612 | 주문서·영수증 | 선택 | 3 | 그대로 |  |
-| FR-613 | 배송비 정책 | 선택 | 3 | 그대로 |  |
+| FR-613 | 배송비 정책 | 선택 | 3 | 그대로 | 3-C 구현: 주문 배송비(정액)와 무료 배송 기준액 두 칸(설정 키 `shipping.flat_fee`·`shipping.free_threshold`, 없으면 0). 기준액 0 이면 늘 유료, 상품 합계 ≥ 기준액이면 무료(`Money.shippingFee`). 주문서와 주문 생성이 같은 판정이고 주문의 `shipping_fee` 칸에 남는다. 상한은 상품 합계 + 배송비 ≤ 20억 하나(CQ6). 관리 화면은 「커머스 정책」(A-512). 시험: `MoneyTest` 「P3C_3_shippingFee_경계」, `PolicyApiTest`, `CheckoutApiTest` 「P3C_20_배송비_경계는_…」, `PolicyPage.test` |
 | FR-614 | 상품 검색 | 필수 | 3 | 그대로 | 3-B 구현: 공개 목록의 `q` — 이름·설명의 낱말 접두(게시판 검색과 같은 `SearchTerms` 를 공개해 함께 쓴다, 연산자·따옴표는 글자, 낱말 10개), 숨긴 상품은 없다, 카테고리와 함께 쓴다, 낱말이 없으면 422 `errors.q`. 순위는 없다(R-11). 화면은 쇼핑몰 띠의 검색 칸(`/shop?q=`)과 「‘q’ 검색 결과」. 시험: `StorefrontApiTest` 「P3B_4_…」, `ProductList.test` |
 | FR-615 | 상품 카테고리 | 필수 | 3 | 그대로 | 3-A1 구현(일부, `V20__categories.sql`): A-509 카테고리 API 넷 `/api/admin/shop/categories…`(`product.manage` — operator 시드, 재인증 대상 아님) — 계층(상위 `parent_id` RESTRICT), 순환·깊이 10(뿌리 1단계, 만들기에도, 판정은 메뉴와 같은 `shared/Tree`, advisory 잠금 아래), 하위가 있으면 삭제 409(RESTRICT 위반 실측 `23001`), 슬러그는 페이지 규칙·중복 409·만든 뒤 바꾸지 않음, 목록은 질의 하나의 평면(`sort_order, created_at, id`). 작업 로그 `category.*` 셋(요약은 슬러그). 상품과의 연결·자손 포함 목록은 3-A2·3-B. 시험: `CategoriesApiTest`, `TreeTest`, `CategoriesPage.test`. 3-A2 구현(나머지): 상품 ↔ 카테고리 연결 `product_categories`(카테고리 쪽 RESTRICT — 연결된 카테고리 지우기는 409, 실측 `23001`). 상품 저장의 `category_ids` 가 연결 집합을 통째로 바꾸되 빠진 것만 지우고 새 것만 넣는다(그대로인 연결은 잠금을 기다리지 않는다). 편집 화면은 카테고리 트리 체크박스. 시험: `ProductsApiTest` 「P3A2_4_…」, `ProductEditPage.test`. 3-B 구현(공개): `GET /api/shop/categories`(관리 목록과 같은 칸·차례), 카테고리 목록은 자손 카테고리의 상품까지(`WITH RECURSIVE`, 질의 둘), 화면은 쇼핑몰 띠의 트리 링크 `/shop/c/<slug>`. 시험: `StorefrontApiTest` 「P3B_3_…」·「P3B_6_…」, `ProductList.test`, E2E `shop-storefront.spec` |
 | FR-616 | 배송 정보·송장 관리 | 필수 | 3 | 그대로 |  |
 | FR-617 | 반품 | 필수 | 3 | 그대로 |  |
 | FR-618 | 교환 | 필수 | 3 | 그대로 |  |
-| FR-619 | 약관 관리와 주문 시 동의 | 필수 | 3 | 그대로 |  |
+| FR-619 | 약관 관리와 주문 시 동의 | 필수 | 3 | 그대로 | 3-C 구현: 약관 표 `terms`(종류·버전·본문·시행 시각·필수). 추가만 한다 — 고치기·지우기는 트리거가 막고, 잘못 넣은 버전은 폐기 표시 `retired_at` 으로 빼며 폐기는 SQL 로만이다(R-11, 사용자 확인 전). 시행 중은 종류마다 폐기 아닌 최신 하나다(`clock_timestamp()`). 주문 생성이 필수 미동의 422·바뀐 버전 409 로 판정하고 동의한 버전을 `order_agreements` 에 남긴다(고치기·지우기 거부). 화면은 관리 「약관」(A-207 — 시행 중 필수가 없으면 경고), 공개 약관 보기 `/shop/terms/:id`(P-411), 주문서의 「약관 동의」(본문 보기는 새 창). 약관 시드는 없다(R-10). 시험: `TermsApiTest`, `OrderApiTest` 「P3C_10_…」, `MigrationTest` 「V23_…」, `TermsPage.test`, `TermsView.test`, `CheckoutPage.test`, E2E `shop-checkout.spec` |
 | FR-620 | QR 라벨 발행 | 필수 | 3 | 그대로 |  |
 | FR-621 | 재고 입고 | 필수 | 3 | 그대로 |  |
 | FR-622 | 재고 실사 | 필수 | 3 | 그대로 |  |
 | FR-623 | 출고 피킹 대조 | 필수 | 3 | 그대로 |  |
 | FR-624 | 재고 목록·조회 | 필수 | 3 | 그대로 |  |
 | FR-625 | 품목 단위 부분 취소·환불 | 필수 | 3 | 그대로 |  |
-| FR-626 | 주문 할인 | 필수 | 3 | 그대로 |  |
+| FR-626 | 주문 할인 | 필수 | 3 | 그대로 | 3-C 구현(뼈대): 주문·품목의 할인액 칸 `discount_amount` 와 품목 배분 함수 `Money.apportion`(최대 나머지법, 합 = 할인액 — C-18, 사용자 확인 전). 3-C 의 할인은 늘 0 이다(쿠폰은 범위 밖). 합계 식 CHECK `total = subtotal − discount + shipping`. 시험: `MoneyTest` 「P3C_3_apportion_표」·「P3C_3_무작위_100표에서_…」, `MigrationTest` 「V23_…」 |
 | FR-627 | 조합 바코드 | 필수 | 3 | 그대로 | 3-A2 구현: 조합마다 SKU·바코드(각 64자, 앞뒤 공백을 떼고 빈 값은 NULL, 전역 UNIQUE — 겹치면 409 이고 칸 키 `variants.<id>.sku`·`.barcode` 를 싣는다. 한 요청 안의 맞바꾸기도 409). 값은 작업 로그에 남기지 않는다(칸 이름만). 시험: `VariantsApiTest` 「P3A2_10_…」, `ProductVariants.test` |
 | FR-701 | 관리자 셸 (레이아웃·메뉴·권한별 노출) | 필수 | 1 | 그대로 | 1-B1 구현: 메뉴는 `/api/me` 의 `can` 이 true 인 항목만 DOM 에 그린다(`AdminLayout.test`), 주소를 직접 치면 서버 403·화면 「권한이 없습니다」 |
 | FR-702 | 대시보드 | 선택 | 1 | 그대로 |  |
