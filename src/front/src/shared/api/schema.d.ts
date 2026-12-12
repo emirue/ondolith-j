@@ -1636,6 +1636,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shop/orders/{orderNo}/payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["start"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/payments/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shop/products": {
         parameters: {
             query?: never;
@@ -1939,6 +1971,17 @@ export interface components {
         };
         CompleteInput: {
             password?: string;
+        };
+        ConfirmInput: {
+            amount?: string | null;
+            order_no?: string;
+            payment_key?: string | null;
+        };
+        ConfirmResult: {
+            order_no?: string;
+            status?: string;
+            /** Format: int64 */
+            total_amount?: number;
         };
         CreateBoard: {
             allow_attachments?: boolean;
@@ -2253,6 +2296,15 @@ export interface components {
             client_key?: string;
             provider?: string;
             secret_key?: string;
+        };
+        PaymentStart: {
+            /** Format: int64 */
+            amount?: number;
+            client_key?: string;
+            fail_url?: string;
+            order_name?: string;
+            order_no?: string;
+            success_url?: string;
         };
         PaymentView: {
             can_manage?: boolean;
@@ -10210,6 +10262,160 @@ export interface operations {
                 };
             };
             /** @description 결제를 받지 않음(결제 설정이 사용 안 함·키 없음·열 수 없음) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 결제창에 넘길 값. 금액은 주문 합계, 주소는 설정 site-url 로 서버가 만든다. 세션을 만들지 않는다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PaymentStart"];
+                };
+            };
+            /** @description 주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호가 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 이미 처리된 주문·결제를 확인하고 있음(결과를 모르는 결제가 있음)·결제 시간(10분)이 지남 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제를 받지 않음(결제 설정이 사용 안 함·키 없음·열 수 없음) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmInput"];
+            };
+        };
+        responses: {
+            /** @description paid·awaiting_deposit(같은 결과의 두 번째 요청도 쓰지 않고 200) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ConfirmResult"];
+                };
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호가 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 이미 처리된 주문·결제 시간이 지남·다른 결제를 확인하고 있음·확인할 결제가 없음·이미 쓴 결제 정보 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 칸 오류(errors.payment_key·errors.amount — 함께 있거나 함께 없다), 또는 detail 문구: 결제 정보가 주문과 맞지 않음(금액)·결제가 승인되지 않음 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 이 주문의 승인 요청이 너무 많음(주문마다 분당). Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제는 완료되었으나 기록하지 못함(결제는 결과 불명으로 남는다) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제 결과를 확인하지 못함(결제는 결과 불명으로 남고 「다시 확인」으로 다시 조회한다) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제를 받지 않음(결제 설정)·결제 키를 PG 가 거부함 */
             503: {
                 headers: {
                     [name: string]: unknown;

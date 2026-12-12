@@ -569,6 +569,35 @@
         },
         "type" : "object"
       },
+      "ConfirmInput" : {
+        "properties" : {
+          "amount" : {
+            "type" : [ "string", "null" ]
+          },
+          "order_no" : {
+            "type" : "string"
+          },
+          "payment_key" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "type" : "object"
+      },
+      "ConfirmResult" : {
+        "properties" : {
+          "order_no" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "total_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "CreateBoard" : {
         "properties" : {
           "allow_attachments" : {
@@ -1429,6 +1458,30 @@
             "type" : "string"
           },
           "secret_key" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PaymentStart" : {
+        "properties" : {
+          "amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "client_key" : {
+            "type" : "string"
+          },
+          "fail_url" : {
+            "type" : "string"
+          },
+          "order_name" : {
+            "type" : "string"
+          },
+          "order_no" : {
+            "type" : "string"
+          },
+          "success_url" : {
             "type" : "string"
           }
         },
@@ -11280,6 +11333,180 @@
           }
         },
         "tags" : [ "checkout-controller" ]
+      }
+    },
+    "/api/shop/orders/{orderNo}/payment" : {
+      "get" : {
+        "operationId" : "start",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaymentStart"
+                }
+              }
+            },
+            "description" : "결제창에 넘길 값. 금액은 주문 합계, 주소는 설정 site-url 로 서버가 만든다. 세션을 만들지 않는다"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호가 같은 몸)"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "이미 처리된 주문·결제를 확인하고 있음(결과를 모르는 결제가 있음)·결제 시간(10분)이 지남"
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "결제를 받지 않음(결제 설정이 사용 안 함·키 없음·열 수 없음)"
+          }
+        },
+        "tags" : [ "payment-controller" ]
+      }
+    },
+    "/api/shop/payments/confirm" : {
+      "post" : {
+        "operationId" : "confirm",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ConfirmInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConfirmResult"
+                }
+              }
+            },
+            "description" : "paid·awaiting_deposit(같은 결과의 두 번째 요청도 쓰지 않고 200)"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호가 같은 몸)"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "이미 처리된 주문·결제 시간이 지남·다른 결제를 확인하고 있음·확인할 결제가 없음·이미 쓴 결제 정보"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "칸 오류(errors.payment_key·errors.amount — 함께 있거나 함께 없다), 또는 detail 문구: 결제 정보가 주문과 맞지 않음(금액)·결제가 승인되지 않음"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "이 주문의 승인 요청이 너무 많음(주문마다 분당). Retry-After"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "결제는 완료되었으나 기록하지 못함(결제는 결과 불명으로 남는다)"
+          },
+          "502" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "결제 결과를 확인하지 못함(결제는 결과 불명으로 남고 「다시 확인」으로 다시 조회한다)"
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "결제를 받지 않음(결제 설정)·결제 키를 PG 가 거부함"
+          }
+        },
+        "tags" : [ "payment-controller" ]
       }
     },
     "/api/shop/products" : {
