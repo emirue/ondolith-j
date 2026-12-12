@@ -182,9 +182,9 @@ class TermsController {
 		return ResponseEntity.status(HttpStatus.CREATED).body(new TermsCreated(id));
 	}
 
-	/** 평문 1~20,000 코드 포인트(DB length 와 같은 셈). 앞뒤를 떼지 않는다. */
+	/** 평문 1~20,000 코드 포인트(DB length 와 같은 셈). 앞뒤를 떼어 저장하지 않지만, 공백·탭·줄바꿈만이면 빈 본문이다. */
 	private static Optional<String> bodyError(String body) {
-		if (body == null || body.isEmpty()) {
+		if (body == null || body.trim().isEmpty()) {
 			return Optional.of("필수입니다");
 		}
 		if (BODY_CONTROL.matcher(body).find()) {

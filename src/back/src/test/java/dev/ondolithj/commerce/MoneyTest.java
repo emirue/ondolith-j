@@ -115,6 +115,15 @@ class MoneyTest {
 		assertThat(Money.shippingFee(0, 0, 0)).isZero();
 	}
 
+	/** 원문 W3-08: 주문 요청은 금액 칸을 받지 않는다 — 받을 칸 아홉뿐이다(P3C-5). 다른 패키지의 package-private 레코드라 이름으로 연다. */
+	@Test
+	void P3C_3_주문_요청_레코드에_금액_칸이_없다() throws ClassNotFoundException {
+		List<String> names = Stream.of(Class.forName("dev.ondolithj.commerce.order.CheckoutController$OrderInput").getRecordComponents())
+			.map(c -> c.getName().toLowerCase(java.util.Locale.ROOT)).toList();
+		assertThat(names).hasSize(9)
+			.noneMatch(n -> Stream.of("amount", "price", "total", "discount", "fee").anyMatch(n::contains));
+	}
+
 	/** 원문 W3-08: commerce 소스에 부동소수 낱말이 없다(지금 0 — 회귀 방지). */
 	@Test
 	void P3C_3_commerce_소스에_double_float_낱말이_없다() throws IOException {

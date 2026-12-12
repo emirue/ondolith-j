@@ -157,6 +157,14 @@ public class TermsApiTest {
 				"is_required", true)));
 	}
 
+	/** 공백·탭·줄바꿈만인 본문은 빈 본문이다(주 세션 지시 — trim 이 비면 422). 앞뒤를 떼어 저장하지는 않는다. */
+	@Test
+	void P3C_19_공백만_있는_본문은_422() throws Exception {
+		fieldError(admin.post(ADMIN, body("kind", "시험 약관", "version", "v1", "body", " \t\r\n ", "is_required", true)), "body",
+				"필수입니다");
+		assertThat(rows()).isZero();
+	}
+
 	@Test
 	void P3C_19_추가는_terms_create_기록을_남긴다() throws Exception {
 		UUID id = created(admin.post(ADMIN, terms("시험 약관", "v1", FUTURE, true)));
