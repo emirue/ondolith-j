@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.TestShop;
+import dev.ondolithj.commerce.catalog.ProductsApiTest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -218,5 +219,67 @@ class RateLimitTest {
 			}
 			throw new AssertionError("시 경계를 두 번 걸쳤다");
 		}
+	}
+
+	/** 3-B P3B-10: shop 을 주어진 한도로 띄운다. 장바구니 한도 밖의 인자는 기본값이다. */
+	static AuthFixture cartShop(String... args) throws Exception {
+		AuthFixture f = new AuthFixture();
+		f.pg.start();
+		TestShop.mark(f.pg.getJdbcUrl(), f.pg.getUsername(), f.pg.getPassword());
+		return f.startWith(false, args);
+	}
+
+	/** 재고 1,000 인 공개 상품의 {} 조합 id. */
+	static String cartVariant(AuthFixture f) throws Exception {
+		UUID p = ProductsApiTest.product(f, "p3b-rate", 1000, true);
+		f.sql("UPDATE product_variants SET stock = 1000 WHERE product_id = ?", p);
+		return ProductsApiTest.one(f, "SELECT id FROM product_variants WHERE product_id = ?", p);
+	}
+
+	static HttpResponse<String> cartAdd(TestHttp http, String variant) throws Exception {
+		return http.post("/api/shop/cart/items", "{\"variant_id\":\"" + variant + "\",\"quantity\":1}");
+	}
+
+	@Test
+	void P3B_10_새_세션_담기는_IP_분당_10_이고_키를_가진_세션은_세지_않는다() throws Exception {
+		withinOneWindow(() -> {
+			try (AuthFixture f = cartShop("--ondolithj.rate-limit.cart-guest-ip=10", "--ondolithj.rate-limit.cart-anon-ip=100000")) {
+				String v = cartVariant(f);
+				long sessions = f.sessions();
+				List<TestHttp> guests = new ArrayList<>();
+				for (int i = 0; i < 10; i++) {
+					TestHttp g = f.http();
+					assertThat(cartAdd(g, v).statusCode()).as("새 세션 %d", i + 1).isEqualTo(204);
+					guests.add(g);
+				}
+				TestHttp eleventh = f.http();
+				problem429(cartAdd(eleventh, v));
+				assertThat(eleventh.cookie("SESSION")).isNull();
+				assertThat(f.sessions()).isEqualTo(sessions + 10);
+				for (int i = 0; i < 12; i++) {
+					assertThat(cartAdd(guests.getFirst(), v).statusCode()).as("키를 가진 담기 %d", i + 1).isEqualTo(204);
+				}
+				f.user("p3b-rate@ondolith.test");
+				assertThat(cartAdd(f.loginAs("p3b-rate@ondolith.test"), v).statusCode()).isEqualTo(204);
+			}
+		});
+	}
+
+	@Test
+	void P3B_10_익명_담기_전체는_키를_가진_세션과_쿠키_없는_담기가_나눠_쓰고_회원은_세지_않는다() throws Exception {
+		withinOneWindow(() -> {
+			try (AuthFixture f = cartShop("--ondolithj.rate-limit.cart-guest-ip=100000", "--ondolithj.rate-limit.cart-anon-ip=5")) {
+				String v = cartVariant(f);
+				TestHttp guest = f.http();
+				for (int i = 0; i < 5; i++) {
+					assertThat(cartAdd(guest, v).statusCode()).as("익명 담기 %d", i + 1).isEqualTo(204);
+				}
+				problem429(cartAdd(guest, v));
+				assertThat(ProductsApiTest.one(f, "SELECT quantity FROM cart_items")).isEqualTo("5");
+				problem429(cartAdd(f.http(), v));
+				f.user("p3b-rate2@ondolith.test");
+				assertThat(cartAdd(f.loginAs("p3b-rate2@ondolith.test"), v).statusCode()).isEqualTo(204);
+			}
+		});
 	}
 }

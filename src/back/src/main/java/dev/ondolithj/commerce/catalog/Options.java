@@ -15,7 +15,7 @@ import java.util.stream.Collectors;
  * 옵션 그룹의 정규화·곱·포함·라벨(3-A2 스펙 A2-2, 2.2 1). 순수 함수다 — DB·Spring 을 모른다. 조합의 option_values 는 그룹 이름을 키로 한
  * 객체이고, 옵션 없는 상품의 조합은 {} 하나다.
  */
-final class Options {
+public final class Options {
 
 	static final int MAX_GROUPS = 3;
 
@@ -31,7 +31,7 @@ final class Options {
 	private static final int MAX_TEXT = 50;
 
 	/** 상세 응답과 옵션 저장 본문이 함께 쓴다. */
-	record OptionGroup(String name, List<String> values) {
+	public record OptionGroup(String name, List<String> values) {
 	}
 
 	private Options() {
@@ -118,7 +118,7 @@ final class Options {
 	 * 화면과 작업 로그의 조합 이름. 곱 안이면 그룹 순서, 곱 밖이면 지금 옵션에 그 키의 순서가 없어 키의 UTF-16 코드 단위 순(String.compareTo
 	 * — JS 기본 sort 와 같다)으로 값을 잇는다.
 	 */
-	static String label(List<OptionGroup> groups, Map<String, String> values) {
+	public static String label(List<OptionGroup> groups, Map<String, String> values) {
 		if (values.isEmpty()) {
 			return "옵션 없음";
 		}

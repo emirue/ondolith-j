@@ -170,6 +170,15 @@ class GatingTest {
 	}
 
 	@Test
+	void P3B_18_shop_에서_장바구니_보기는_200_이고_CSRF_없는_담기는_403() throws Exception {
+		TestHttp anon = shop.http();
+		HttpResponse<String> view = anon.get("/api/shop/cart");
+		assertThat(view.statusCode()).as(view.body()).isEqualTo(200);
+		assertThat(anon.postRaw("/api/shop/cart/items", "{}").statusCode()).isEqualTo(403);
+		assertThat(anon.cookie("SESSION")).isNull();
+	}
+
+	@Test
 	void P3A1_3_commerce_소스에는_유형_검사가_없다() throws IOException {
 		List<String> hits = javaFiles(Path.of("src/main/java/dev/ondolithj/commerce")).stream()
 			.filter(p -> read(p).contains("site.type") || read(p).contains("SiteMode"))

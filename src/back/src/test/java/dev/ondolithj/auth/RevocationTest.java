@@ -177,6 +177,36 @@ class RevocationTest {
 		assertThat(sessionOf(id)).isNull();
 	}
 
+	/** 3-B P3B-17(B-7 ④): 사용자 속성이 둘 다 없으면 익명 세션(비회원 장바구니)이고 남는다. */
+	@Test
+	void P3B_17_사용자_속성_없이_다른_속성만_있는_세션은_익명이고_남는다() throws Exception {
+		@SuppressWarnings("unchecked")
+		SessionRepository<Session> repo = f.ctx.getBean(SessionRepository.class);
+		Session s = repo.createSession();
+		s.setAttribute("ondolithj.cart_key", "k".repeat(43));
+		repo.save(s);
+		TestHttp http = f.http();
+		http.plant("SESSION", Base64.getEncoder().encodeToString(s.getId().getBytes(StandardCharsets.UTF_8)));
+		HttpResponse<String> me = http.get("/api/me");
+		assertThat(me.statusCode()).isEqualTo(200);
+		assertThat(me.body()).contains("\"user\":null");
+		assertThat(sessionOf(s.getId())).isNotNull();
+	}
+
+	/** 짝이 없는 세션은 지금처럼 지운다(B-7 ④). */
+	@Test
+	void P3B_17_USER_ID_만_있고_AUTH_AT_이_없는_세션은_지워진다() throws Exception {
+		TestHttp http = member(email(), "editor");
+		@SuppressWarnings("unchecked")
+		SessionRepository<Session> repo = f.ctx.getBean(SessionRepository.class);
+		String id = sessionId(http);
+		Session s = sessionOf(id);
+		s.removeAttribute("ondolithj.auth_at");
+		repo.save(s);
+		assertThat(http.get("/api/admin").statusCode()).isEqualTo(401);
+		assertThat(sessionOf(id)).isNull();
+	}
+
 	/** 쿠키의 세션 ID(Spring Session 은 base64 로 싣는다). 세션이 지워지면 쿠키도 만료되므로 먼저 잡아 둔다. */
 	static String sessionId(TestHttp http) {
 		return new String(Base64.getDecoder().decode(http.cookie("SESSION")), StandardCharsets.UTF_8);

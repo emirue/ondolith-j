@@ -1412,6 +1412,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shop/cart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["view_2"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/cart/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shop/categories": {
         parameters: {
             query?: never;
@@ -1531,6 +1563,12 @@ export interface components {
         ActivateInput: {
             key?: string;
         };
+        AddInput: {
+            /** Format: int32 */
+            quantity?: number;
+            /** Format: uuid */
+            variant_id?: string;
+        };
         AttachmentItem: {
             /** Format: uuid */
             id?: string;
@@ -1622,6 +1660,33 @@ export interface components {
             privacy_on?: string;
             reg_no?: string;
             sales_no?: string;
+        };
+        CartLine: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            image_id?: string;
+            /** Format: int64 */
+            line_amount?: number;
+            option_label?: string;
+            product_name?: string;
+            product_slug?: string;
+            /** Format: int32 */
+            quantity?: number;
+            /** @enum {string} */
+            status?: "ok" | "short" | "unavailable";
+            /** Format: int32 */
+            stock?: number;
+            /** Format: int64 */
+            unit_price?: number;
+            /** Format: uuid */
+            variant_id?: string;
+        };
+        CartView: {
+            items?: components["schemas"]["CartLine"][];
+            over_limit?: boolean;
+            /** Format: int64 */
+            total?: number;
         };
         CategoryInput: {
             name?: string;
@@ -9047,6 +9112,93 @@ export interface operations {
             };
             /** @description 입력 오류. errors.q(글자·숫자 낱말이 없음 — 빈 값·공백·연산자만) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    view_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 내 장바구니(담은 차례). 늘 현재 단가로 셈한다. 비회원 키가 없으면 빈 장바구니(세션을 만들지 않는다) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CartView"];
+                };
+            };
+        };
+    };
+    add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddInput"];
+            };
+        };
+        responses: {
+            /** @description 담음. 같은 조합이면 수량을 더한다. 비회원의 첫 담기면 세션 쿠키가 생긴다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름(variant_id 가 UUID 가 아님 등) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 판매하지 않는 상품(없음·숨김·판매 중지 — 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.variant_id(필수)·errors.quantity(1~999 정수·품절·재고 부족·한 상품 999개·장바구니 100가지) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 비회원 담기가 너무 많음(IP 당 새 세션 분당 10·전체 분당 60). Retry-After */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

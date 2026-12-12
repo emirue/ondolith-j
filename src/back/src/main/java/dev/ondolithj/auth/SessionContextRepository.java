@@ -65,8 +65,13 @@ class SessionContextRepository implements SecurityContextRepository {
 		if (session == null) {
 			return Optional.empty();
 		}
-		// 속성이 없거나 타입이 다르면(판이 바뀐 세션 등) 버리고 익명으로 이어진다
-		if (!(session.getAttribute(USER_ID) instanceof String id) || !(session.getAttribute(AUTH_AT) instanceof Instant at)) {
+		Object userId = session.getAttribute(USER_ID);
+		Object authAt = session.getAttribute(AUTH_AT);
+		// 둘 다 없으면 익명 세션(비회원 장바구니, 3-B B-7) — 두고 익명으로 이어진다. 하나만 있거나 타입이 다르면(판이 바뀐 세션 등) 버린다
+		if (userId == null && authAt == null) {
+			return Optional.empty();
+		}
+		if (!(userId instanceof String id) || !(authAt instanceof Instant at)) {
 			session.invalidate();
 			return Optional.empty();
 		}

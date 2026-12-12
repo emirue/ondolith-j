@@ -9,6 +9,19 @@
         },
         "type" : "object"
       },
+      "AddInput" : {
+        "properties" : {
+          "quantity" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "variant_id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "AttachmentItem" : {
         "properties" : {
           "id" : {
@@ -245,6 +258,70 @@
           },
           "sales_no" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CartLine" : {
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "image_id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "line_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "option_label" : {
+            "type" : "string"
+          },
+          "product_name" : {
+            "type" : "string"
+          },
+          "product_slug" : {
+            "type" : "string"
+          },
+          "quantity" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "status" : {
+            "enum" : [ "ok", "short", "unavailable" ],
+            "type" : "string"
+          },
+          "stock" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "unit_price" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "variant_id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CartView" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CartLine"
+            },
+            "type" : "array"
+          },
+          "over_limit" : {
+            "type" : "boolean"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -10028,6 +10105,95 @@
           }
         },
         "tags" : [ "search-controller" ]
+      }
+    },
+    "/api/shop/cart" : {
+      "get" : {
+        "operationId" : "view_2",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CartView"
+                }
+              }
+            },
+            "description" : "내 장바구니(담은 차례). 늘 현재 단가로 셈한다. 비회원 키가 없으면 빈 장바구니(세션을 만들지 않는다)"
+          }
+        },
+        "tags" : [ "cart-controller" ]
+      }
+    },
+    "/api/shop/cart/items" : {
+      "post" : {
+        "operationId" : "add",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AddInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "담음. 같은 조합이면 수량을 더한다. 비회원의 첫 담기면 세션 쿠키가 생긴다"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름(variant_id 가 UUID 가 아님 등)"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "판매하지 않는 상품(없음·숨김·판매 중지 — 같은 몸)"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.variant_id(필수)·errors.quantity(1~999 정수·품절·재고 부족·한 상품 999개·장바구니 100가지)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "비회원 담기가 너무 많음(IP 당 새 세션 분당 10·전체 분당 60). Retry-After"
+          }
+        },
+        "tags" : [ "cart-controller" ]
       }
     },
     "/api/shop/categories" : {
