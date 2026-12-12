@@ -34,6 +34,8 @@ jobs:
       - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8 (mise.lock 이 있으면 --locked)
       - name: Maven Wrapper 배포본 받기(일시적 네트워크 실패를 세 번까지 다시 시도)
         working-directory: src/back
+        env:
+          MVNW_VERBOSE: "true"  # 기본은 wget --quiet 라 실패 이유(429·TLS·DNS)가 로그에 안 남는다
         run: |
           for i in 1 2 3; do
             ./mvnw -B -q -v && exit 0
@@ -69,7 +71,7 @@ jobs:
   e2e:
     name: 브라우저 흐름(실제 jar)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30  # 시험이 워커 하나로 순차라 19분까지 늘었다(88개 통과 직후 20분에 취소된 적 있음)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,6 +79,8 @@ jobs:
       - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
       - name: Maven Wrapper 배포본 받기(일시적 네트워크 실패를 세 번까지 다시 시도)
         working-directory: src/back
+        env:
+          MVNW_VERBOSE: "true"  # 기본은 wget --quiet 라 실패 이유(429·TLS·DNS)가 로그에 안 남는다
         run: |
           for i in 1 2 3; do
             ./mvnw -B -q -v && exit 0
