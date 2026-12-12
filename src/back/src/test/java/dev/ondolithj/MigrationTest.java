@@ -74,7 +74,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23");
 	}
 
 	@Test
@@ -271,7 +271,7 @@ class MigrationTest {
 		exec("INSERT INTO themes (key, definition) VALUES ('dark', '{}'::jsonb)");
 		flyway("classpath:db/migration").migrate();
 		assertThat(rows("SELECT key FROM themes")).containsExactly("dark");
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("22");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("23");
 		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('default', '{}'::jsonb)"))
 			.isInstanceOf(SQLException.class);
 	}
@@ -825,5 +825,179 @@ class MigrationTest {
 		assertThat(rows("SELECT count(*) FROM carts WHERE user_id IS NOT NULL")).containsExactly("0");
 		assertThat(rows("SELECT count(*) FROM cart_items")).containsExactly("0");
 		assertThat(rows("SELECT count(*) FROM carts")).containsExactly("1");
+	}
+
+	static final String ORDER = "INSERT INTO orders (order_no, user_id, status, subtotal_amount, discount_amount, shipping_fee, "
+			+ "total_amount, orderer_email, orderer_phone, receiver_name, receiver_phone, postcode, address1, address2, delivery_memo) "
+			+ "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+	/** 칸 열다섯을 모두 채운 비회원 주문(상품 3,000 + 배송비 2,500 = 5,500). */
+	static Object[] order(String orderNo) {
+		return new Object[] { orderNo, null, "payment_pending", 3000, 0, 2500, 5500, "order@ondolith.test", "01000000000",
+				"시험 손님", "01000000000", "01234", "시험시 시험로 1", "", "" };
+	}
+
+	/** i 번째 칸만 바꾼 사본. */
+	static Object[] with(Object[] row, Object... iv) {
+		Object[] c = row.clone();
+		for (int k = 0; k < iv.length; k += 2) {
+			c[(int) iv[k]] = iv[k + 1];
+		}
+		return c;
+	}
+
+	/**
+	 * 3-C 스펙 4절(V23), P3C-1: 금액 CHECK·합계 식(bigint)·상태 16개·전화 숫자만, RESTRICT, 지우기·고칠 수 없는 칸·동의·약관 거부 트리거,
+	 * 약관 폐기는 NULL → 값 한 번만. TRUNCATE 는 막지 않는다(C-5).
+	 */
+	@Test
+	void V23_이_주문_표의_제약과_고치기_거부_트리거를_건다() throws SQLException {
+		Flyway to22 = Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword())
+			.locations("classpath:db/migration").target("22").cleanDisabled(false).load();
+		to22.clean();
+		to22.migrate();
+		List<String> permissions = rows("SELECT count(*) FROM permissions");
+		flyway("classpath:db/migration").migrate();
+		assertThat(rows("SELECT count(*) FROM permissions")).isEqualTo(permissions);
+		assertThat(rows("SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = 'public' "
+				+ "AND table_name IN ('orders', 'order_items', 'terms', 'order_agreements')")).containsExactlyInAnyOrder("orders.id",
+						"orders.order_no", "orders.user_id", "orders.status", "orders.subtotal_amount", "orders.discount_amount",
+						"orders.shipping_fee", "orders.total_amount", "orders.orderer_email", "orders.orderer_phone",
+						"orders.receiver_name", "orders.receiver_phone", "orders.postcode", "orders.address1", "orders.address2",
+						"orders.delivery_memo", "orders.created_at", "orders.updated_at", "order_items.id", "order_items.order_id",
+						"order_items.product_id", "order_items.variant_id", "order_items.product_name", "order_items.option_label",
+						"order_items.sku", "order_items.unit_price", "order_items.quantity", "order_items.line_amount",
+						"order_items.discount_amount", "order_items.created_at", "terms.id", "terms.kind", "terms.version",
+						"terms.body", "terms.effective_at", "terms.is_required", "terms.retired_at", "terms.created_at",
+						"order_agreements.order_id", "order_agreements.terms_id", "order_agreements.agreed_at");
+
+		// 주문: 상태 16개 밖, 금액 범위, 할인 > 상품 합계, 합계 식(20억 + 20억도 22003 이 아니라 23514), 번호 꼴, 전화 꼴(숫자만), 칸 길이
+		violates("23514", "orders_status_check", ORDER, with(order("MIG-B1"), 2, "unknown"));
+		violates("23514", "orders_order_no_check", ORDER, with(order("abc"), 0, "abc"));
+		violates("23514", "orders_order_no_check", ORDER, with(order("x"), 0, "MIG B1"));
+		violates("23514", "orders_order_no_check", ORDER, with(order("x"), 0, "M".repeat(33)));
+		violates("23514", "orders_discount_check", ORDER, with(order("MIG-B2"), 4, 3001, 6, 2499));
+		violates("23514", "orders_shipping_fee_check", ORDER, with(order("MIG-B3"), 5, -1, 6, 2999));
+		violates("23514", "orders_total_check", ORDER, with(order("MIG-B4"), 6, 5501));
+		violates("23514", "orders_total_check", ORDER, with(order("MIG-B5"), 3, 0, 5, 0, 6, -1));
+		violates("23514", "orders_total_check", ORDER, with(order("MIG-B6"), 3, 2_000_000_000, 5, 2_000_000_000, 6, 2_000_000_000));
+		violates("23514", null, ORDER, with(order("MIG-B7"), 3, -1, 6, 2499));
+		violates("23514", null, ORDER, with(order("MIG-B8"), 3, 2_000_000_001, 5, 0, 6, 2_000_000_001));
+		for (int phone : List.of(8, 10)) {
+			for (String bad : List.of("010-0000-0000", "+821000000000", "0100000", "0".repeat(16), "")) {
+				violates("23514", null, ORDER, with(order("MIG-P" + phone), phone, bad));
+			}
+		}
+		for (Object[] bad : List.of(new Object[] { 7, "a@" }, new Object[] { 7, "a".repeat(243) + "@ondolith.test" },
+				new Object[] { 9, "" }, new Object[] { 9, "가".repeat(101) }, new Object[] { 11, "" },
+				new Object[] { 11, "1".repeat(11) }, new Object[] { 12, "" }, new Object[] { 12, "가".repeat(201) },
+				new Object[] { 13, "가".repeat(201) }, new Object[] { 14, "가".repeat(201) })) {
+			violates("23514", null, ORDER, with(order("MIG-L" + bad[0]), bad));
+		}
+		violates("23503", "orders_user_fkey", ORDER, with(order("MIG-U1"), 1, UUID.randomUUID()));
+		exec(ORDER, with(order("MIG-OK1"), 3, 2_000_000_000, 5, 0, 6, 2_000_000_000));
+		exec(ORDER, order("MIG-ITEMS"));
+		violates("23505", "orders_order_no_key", ORDER, order("MIG-ITEMS"));
+		UUID member = UUID.fromString(rows("INSERT INTO users (email, password_hash) VALUES ('order@ondolith.test', 'x') RETURNING id").get(0));
+		exec(ORDER, with(order("MIG-MEMBER"), 1, member));
+		exec(ORDER, order("MIG-EMPTY"));
+		UUID withItems = UUID.fromString(rows("SELECT id FROM orders WHERE order_no = 'MIG-ITEMS'").get(0));
+		UUID empty = UUID.fromString(rows("SELECT id FROM orders WHERE order_no = 'MIG-EMPTY'").get(0));
+		violates("23001", "orders_user_fkey", "DELETE FROM users WHERE id = ?", member);
+
+		// 품목: 수량 1~999, 단가 범위, 할인 ≤ 단가 × 수량(bigint), 스냅샷 길이, 생성 열이 넘치면 22003(fail closed), RESTRICT FK
+		UUID p = UUID.fromString(rows("INSERT INTO products (slug, name, base_price) VALUES ('mig-order', '시험 상품', 1000) RETURNING id").get(0));
+		UUID v = UUID.fromString(rows("INSERT INTO product_variants (product_id, option_values, sku) VALUES ('" + p
+				+ "', '{\"색상\": \"빨강\"}', 'SKU-O1') RETURNING id").get(0));
+		String item = "INSERT INTO order_items (order_id, product_id, variant_id, product_name, option_label, sku, unit_price, "
+				+ "quantity, discount_amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+		Object[] line = { withItems, p, v, "시험 상품", "빨강", "SKU-O1", 1000, 2, 0 };
+		violates("23514", "order_items_quantity_check", item, with(line, 7, 0));
+		violates("23514", "order_items_quantity_check", item, with(line, 7, 1000));
+		violates("23514", "order_items_discount_check", item, with(line, 8, 2001));
+		violates("23514", "order_items_discount_check", item, with(line, 8, -1));
+		violates("23514", null, item, with(line, 6, -1)); // 할인 ≤ 단가 × 수량도 함께 어긋난다
+		violates("23514", "order_items_unit_price_check", item, with(line, 6, 2_000_000_001, 7, 1));
+		violates("22003", null, item, with(line, 6, 2_000_000_000, 7, 2));
+		for (Object[] bad : List.of(new Object[] { 3, "" }, new Object[] { 3, "가".repeat(201) }, new Object[] { 4, "가".repeat(201) },
+				new Object[] { 5, "" }, new Object[] { 5, "s".repeat(65) })) {
+			violates("23514", null, item, with(line, bad));
+		}
+		violates("23503", "order_items_order_fkey", item, with(line, 0, UUID.randomUUID()));
+		violates("23503", "order_items_product_fkey", item, with(line, 1, UUID.randomUUID()));
+		violates("23503", "order_items_variant_fkey", item, with(line, 2, UUID.randomUUID()));
+		exec(item, line);
+		exec(item, with(line, 4, "", 5, null, 7, 1, 8, 1000));
+		assertThat(rows("SELECT unit_price || '×' || quantity || '=' || line_amount || '|' || coalesce(sku, 'NULL') FROM order_items "
+				+ "ORDER BY quantity DESC")).containsExactly("1000×2=2000|SKU-O1", "1000×1=1000|NULL");
+		violates("23001", "order_items_variant_fkey", "DELETE FROM product_variants WHERE id = ?", v);
+		violates("23001", "order_items_product_fkey", "DELETE FROM products WHERE id = ?", p); // 실측 2: 상품 FK 가 먼저
+
+		// 약관: 길이, (종류, 버전)·(종류, 시행 시각) 중복, 소급 금지. 동의: PK·FK
+		String terms = "INSERT INTO terms (kind, version, body, effective_at, is_required) VALUES (?, ?, ?, ?::timestamptz, ?)";
+		String future = "2999-01-01 00:00:00+00";
+		for (Object[] bad : List.of(new Object[] { "", "v1", "본문" }, new Object[] { "가".repeat(51), "v1", "본문" },
+				new Object[] { "시험 약관", "", "본문" }, new Object[] { "시험 약관", "v".repeat(21), "본문" },
+				new Object[] { "시험 약관", "v1", "" }, new Object[] { "시험 약관", "v1", "가".repeat(20_001) })) {
+			violates("23514", null, terms, bad[0], bad[1], bad[2], future, true);
+		}
+		violates("23514", "terms_no_backdate", "INSERT INTO terms (kind, version, body, effective_at, is_required) "
+				+ "VALUES ('시험 약관', 'v0', '본문', now() - interval '1 second', true)");
+		exec("INSERT INTO terms (kind, version, body, effective_at, is_required) VALUES ('시험 약관', 'v1', '본문', now(), true)");
+		exec(terms, "시험 약관", "v2", "본문", future, false);
+		violates("23505", "terms_kind_version_key", terms, "시험 약관", "v1", "본문", "2998-01-01 00:00:00+00", true);
+		violates("23505", "terms_kind_effective_key", terms, "시험 약관", "v3", "본문", future, true);
+		UUID t1 = UUID.fromString(rows("SELECT id FROM terms WHERE version = 'v1'").get(0));
+		UUID t2 = UUID.fromString(rows("SELECT id FROM terms WHERE version = 'v2'").get(0));
+		String agree = "INSERT INTO order_agreements (order_id, terms_id) VALUES (?, ?)";
+		exec(agree, withItems, t1);
+		violates("23505", "order_agreements_pkey", agree, withItems, t1);
+		violates("23503", "order_agreements_terms_fkey", agree, withItems, UUID.randomUUID());
+		violates("23503", "order_agreements_order_fkey", agree, UUID.randomUUID(), t1);
+
+		// 트리거: 자식 없는 주문·품목·동의·약관(동의 유무와 무관) DELETE, 동의 UPDATE
+		violates("P0001", null, "DELETE FROM orders WHERE id = ?", empty);
+		assertThatThrownBy(() -> exec("DELETE FROM orders WHERE id = ?", empty))
+			.hasMessageContaining("orders 행은 DELETE 할 수 없습니다");
+		violates("P0001", null, "DELETE FROM orders WHERE id = ?", withItems);
+		violates("P0001", null, "DELETE FROM order_items WHERE order_id = ?", withItems);
+		violates("P0001", null, "UPDATE order_agreements SET agreed_at = agreed_at WHERE order_id = ?", withItems);
+		violates("P0001", null, "UPDATE order_agreements SET terms_id = ? WHERE order_id = ?", t2, withItems);
+		violates("P0001", null, "DELETE FROM order_agreements WHERE order_id = ?", withItems);
+		violates("P0001", null, "DELETE FROM terms WHERE id = ?", t1);
+		violates("P0001", null, "DELETE FROM terms WHERE id = ?", t2);
+
+		// 고칠 수 없는 칸: 목록 칸을 같은 값으로 SET 해도 거부. 상태·updated_at·연락처 칸은 지난다
+		for (String col : List.of("order_no", "user_id", "subtotal_amount", "discount_amount", "shipping_fee", "total_amount",
+				"created_at")) {
+			violates("P0001", null, "UPDATE orders SET " + col + " = " + col + " WHERE id = ?", withItems);
+		}
+		for (String col : List.of("order_id", "product_id", "variant_id", "product_name", "option_label", "sku", "unit_price",
+				"quantity", "discount_amount")) {
+			violates("P0001", null, "UPDATE order_items SET " + col + " = " + col + " WHERE order_id = ?", withItems);
+		}
+		exec("UPDATE orders SET status = 'paid', updated_at = now() WHERE id = ?", withItems);
+		exec("UPDATE orders SET receiver_name = '다른 손님', address2 = '2층' WHERE id = ?", withItems);
+		assertThat(rows("SELECT status || '|' || receiver_name || '|' || total_amount FROM orders WHERE order_no = 'MIG-ITEMS'"))
+			.containsExactly("paid|다른 손님|5500");
+
+		// 약관: retired_at 밖 칸은 같은 값도 거부(폐기와 함께 SET 해도), 폐기는 NULL → 값 한 번만
+		for (String col : List.of("id", "kind", "version", "body", "effective_at", "is_required", "created_at")) {
+			violates("P0001", null, "UPDATE terms SET " + col + " = " + col + " WHERE id = ?", t1);
+			violates("P0001", null, "UPDATE terms SET retired_at = now(), " + col + " = " + col + " WHERE id = ?", t1);
+		}
+		violates("P0001", null, "UPDATE terms SET retired_at = NULL WHERE id = ?", t1);
+		exec("UPDATE terms SET retired_at = now() WHERE id = ?", t1);
+		violates("P0001", null, "UPDATE terms SET retired_at = NULL WHERE id = ?", t1);
+		violates("P0001", null, "UPDATE terms SET retired_at = retired_at + interval '1 second' WHERE id = ?", t1);
+		violates("P0001", null, "UPDATE terms SET retired_at = retired_at WHERE id = ?", t1);
+		assertThat(rows("SELECT version FROM terms WHERE retired_at IS NOT NULL")).containsExactly("v1");
+
+		// 시험 정리 길: TRUNCATE 는 행 트리거를 부르지 않고 CASCADE 가 품목을 비운다(주문·동의·약관은 남는다)
+		exec("TRUNCATE products, categories CASCADE");
+		assertThat(rows("SELECT (SELECT count(*) FROM order_items) || '|' || (SELECT count(*) FROM orders) || '|' "
+				+ "|| (SELECT count(*) FROM order_agreements) || '|' || (SELECT count(*) FROM terms)")).containsExactly("0|4|1|2");
+		exec("TRUNCATE orders, order_items, order_agreements, terms CASCADE");
+		assertThat(rows("SELECT (SELECT count(*) FROM orders) + (SELECT count(*) FROM terms)")).containsExactly("0");
 	}
 }

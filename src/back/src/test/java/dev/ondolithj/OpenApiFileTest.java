@@ -616,12 +616,13 @@ class OpenApiFileTest {
 		JsonNode updateProduct = written.at("/paths/~1api~1admin~1shop~1products~1{id}/post/responses");
 		assertThat(fieldNames(updateProduct)).containsExactlyInAnyOrder("204", "400", "401", "403", "404", "409", "422", "429");
 		JsonNode deleteProduct = written.at("/paths/~1api~1admin~1shop~1products~1{id}~1delete/post/responses");
-		assertThat(fieldNames(deleteProduct)).containsExactlyInAnyOrder("204", "401", "403", "404", "429");
+		// 주문된 상품은 409(3-C 스펙 C-4)
+		assertThat(fieldNames(deleteProduct)).containsExactlyInAnyOrder("204", "401", "403", "404", "409", "429");
 		for (JsonNode r : java.util.List.of(updateProduct, deleteProduct)) {
 			assertThat(r.at("/204/content").isMissingNode()).isTrue();
 		}
 		for (JsonNode r : java.util.List.of(createProduct.get("409"), createProduct.get("422"), updateProduct.get("404"),
-				updateProduct.get("409"), updateProduct.get("422"), deleteProduct.get("404"))) {
+				updateProduct.get("409"), updateProduct.get("422"), deleteProduct.get("404"), deleteProduct.get("409"))) {
 			assertThat(r.at("/content/application~1problem+json/schema/$ref").asString())
 				.isEqualTo("#/components/schemas/ProblemDetail");
 		}

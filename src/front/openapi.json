@@ -6663,6 +6663,16 @@
             },
             "description" : "없는 상품·UUID 가 아닌 경로"
           },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "주문된 상품(주문 품목이 상품·조합을 가리킴) — 숨기기만 된다"
+          },
           "429" : {
             "content" : {
               "application/problem+json" : {

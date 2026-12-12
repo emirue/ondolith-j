@@ -6147,6 +6147,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
+            /** @description 주문된 상품(주문 품목이 상품·조합을 가리킴) — 숨기기만 된다 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
             /** @description 관리자 경로 요청이 너무 많음. Retry-After */
             429: {
                 headers: {
