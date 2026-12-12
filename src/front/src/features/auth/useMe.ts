@@ -6,8 +6,8 @@ import { api } from "@/shared/api/client";
 export function useMe() {
   return useQuery({
     queryKey: ["me"],
-    queryFn: async () => {
-      const { data, response } = await api.GET("/api/me");
+    queryFn: async ({ signal }) => {
+      const { data, response } = await api.GET("/api/me", { signal });
       if (!response.ok || !data) throw new Error(`me ${response.status}`);
       return data;
     },

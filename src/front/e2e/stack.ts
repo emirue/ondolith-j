@@ -217,7 +217,7 @@ export function scripts(ctx: BrowserContext) {
 export const hasEditor = (js: string) => js.includes("ProseMirror") || /tiptap/i.test(js);
 // 관리자 사진 올리기 표지(1-C3 스펙 10절): openapi-fetch 경로 문자열. 2-E1 부터 이 경로는 관리 편집 화면(PageEditPage)에만 있다
 export const hasUpload = (js: string) => js.includes("/api/admin/pages/media");
-// 공개 쇼핑몰 표지(3-B 스펙 5.5): 공개 쇼핑몰 경로 앞머리(따옴표 없이 — 경로는 "/api/shop/products" 꼴·템플릿 글자로 나온다)와 담기 단추 글자.
-// 관리 화면은 /api/admin/shop/ 만 쓴다. 양성 대조는 표지마다 따로 본다(독립 검토 M-4)
-export const STOREFRONT_MARKS = ["/api/shop/", "장바구니에 담기"];
+// 공개 쇼핑몰 표지(3-B 스펙 5.5): 공개 쇼핑몰 경로 앞머리(따옴표 없이 — 경로는 "/api/shop/products" 꼴·템플릿 글자로 나온다)와 담기 단추 글자,
+// 3-C 주문서의 접수 패널 글자. 관리 화면은 /api/admin/shop/ 만 쓴다. 양성 대조는 표지마다 따로 본다(독립 검토 M-4)
+export const STOREFRONT_MARKS = ["/api/shop/", "장바구니에 담기", "주문을 접수했습니다"];
 export const hasStorefront = (js: string) => STOREFRONT_MARKS.some((m) => js.includes(m));

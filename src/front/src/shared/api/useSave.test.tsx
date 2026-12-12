@@ -368,6 +368,18 @@ describe("useSave 응답", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("422_에_errors_가_없으면_detail_알림이고_칸_오류는_없다", async () => {
+    // 3-C 주문 생성: 살 수 없는 줄·20억·재고 경합의 422 는 칸이 없는 detail 문구다(자리 가정 정정)
+    const { send, finish } = pendingSend();
+    const focus = vi.fn();
+    renderWithQuery(<ReauthProbe send={send} focus={focus} />, "/", { notice: true });
+    click("저장");
+    await finish(422, { status: 422, detail: "구매할 수 없는 상품이 있습니다: 「<b>시험</b> 상품」 품절" });
+    expect(screen.getByRole("alert")).toHaveTextContent("구매할 수 없는 상품이 있습니다: 「<b>시험</b> 상품」 품절");
+    await settle();
+    expect(focus).not.toHaveBeenCalled();
+  });
+
   it("409_는_서버_detail_을_role_alert_로_이스케이프해서", async () => {
     const { send, finish } = pendingSend();
     const { container } = renderWithQuery(<ReauthProbe send={send} />, "/", { notice: true });

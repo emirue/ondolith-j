@@ -207,6 +207,26 @@ describe("관리자 셸 메뉴", () => {
     expect(within(after).getAllByRole("link").map((a) => a.textContent)).toEqual(["메뉴", "테마"]);
   });
 
+  it("shop_사이트에서_settings_update_면_약관과_커머스_정책_메뉴", async () => {
+    const can = { "settings.update": true };
+    const render = (type: string) => {
+      mockApi((req) => (new URL(req.url).pathname === "/api/site" ? json(200, { name: "내 사이트", type }) : json(200, { user: { id: "u1", email: "op@ondolith.test", role: "admin" }, can })));
+      renderWithQuery(<Routes><Route path="/admin" element={<AdminLayout />}>{adminRoutes(type === "shop")}</Route></Routes>, "/admin", { notice: true });
+      return screen.getByRole("navigation", { name: "관리자 메뉴" });
+    };
+    const nav = render("shop");
+    expect(await within(nav).findByRole("link", { name: "약관" })).toHaveAttribute("href", "/admin/shop/terms");
+    expect(within(nav).getByRole("link", { name: "커머스 정책" })).toHaveAttribute("href", "/admin/shop/policy");
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정", "약관", "커머스 정책"]);
+    cleanup();
+    vi.unstubAllGlobals();
+    // cms 면 settings.update 가 있어도 메뉴가 없다(A1-14)
+    const after = render("cms");
+    await within(after).findByRole("link", { name: "메일 설정" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(within(after).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정"]);
+  });
+
   it("/admin 은 경고 없이 빈 대시보드(M-4)", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {

@@ -410,6 +410,38 @@
         },
         "type" : "object"
       },
+      "CheckoutView" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CartLine"
+            },
+            "type" : "array"
+          },
+          "over_limit" : {
+            "type" : "boolean"
+          },
+          "shipping_fee" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "subtotal_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "terms" : {
+            "items" : {
+              "$ref" : "#/components/schemas/TermsChoice"
+            },
+            "type" : "array"
+          },
+          "total_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "Colors" : {
         "properties" : {
           "background" : {
@@ -1217,6 +1249,70 @@
         },
         "type" : "object"
       },
+      "OrderCreated" : {
+        "properties" : {
+          "discount_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "order_no" : {
+            "type" : "string"
+          },
+          "shipping_fee" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "subtotal_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "total_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "OrderInput" : {
+        "properties" : {
+          "address1" : {
+            "type" : "string"
+          },
+          "address2" : {
+            "type" : "string"
+          },
+          "agreed_terms" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "delivery_memo" : {
+            "type" : "string"
+          },
+          "orderer_email" : {
+            "type" : "string"
+          },
+          "orderer_phone" : {
+            "type" : "string"
+          },
+          "postcode" : {
+            "type" : "string"
+          },
+          "receiver_name" : {
+            "type" : "string"
+          },
+          "receiver_phone" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "PageDetail" : {
         "properties" : {
           "body_html" : {
@@ -1349,6 +1445,32 @@
           },
           "visitor" : {
             "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "PolicyInput" : {
+        "properties" : {
+          "shipping_flat_fee" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "shipping_free_threshold" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "PolicyView" : {
+        "properties" : {
+          "shipping_flat_fee" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "shipping_free_threshold" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -2272,6 +2394,111 @@
         },
         "type" : "object"
       },
+      "TermsChoice" : {
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "is_required" : {
+            "type" : "boolean"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TermsCreated" : {
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TermsInput" : {
+        "properties" : {
+          "body" : {
+            "type" : "string"
+          },
+          "effective_at" : {
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          },
+          "is_required" : {
+            "type" : "boolean"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TermsItem" : {
+        "properties" : {
+          "body" : {
+            "type" : "string"
+          },
+          "effective_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "in_force" : {
+            "type" : "boolean"
+          },
+          "is_required" : {
+            "type" : "boolean"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "retired_at" : {
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TermsView" : {
+        "properties" : {
+          "body" : {
+            "type" : "string"
+          },
+          "effective_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "is_required" : {
+            "type" : "boolean"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ThemeDetail" : {
         "properties" : {
           "key" : {
@@ -3013,7 +3240,7 @@
     },
     "/api/admin/attachments" : {
       "get" : {
-        "operationId" : "list_16",
+        "operationId" : "list_17",
         "parameters" : [ {
           "in" : "query",
           "name" : "board",
@@ -3148,7 +3375,7 @@
     },
     "/api/admin/boards" : {
       "get" : {
-        "operationId" : "list_8",
+        "operationId" : "list_9",
         "responses" : {
           "200" : {
             "content" : {
@@ -3194,7 +3421,7 @@
         "tags" : [ "boards-controller" ]
       },
       "post" : {
-        "operationId" : "create_8",
+        "operationId" : "create_10",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -3507,7 +3734,7 @@
     },
     "/api/admin/boards/{id}/fields" : {
       "get" : {
-        "operationId" : "list_9",
+        "operationId" : "list_10",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -3572,7 +3799,7 @@
         "tags" : [ "board-fields-controller" ]
       },
       "post" : {
-        "operationId" : "create_9",
+        "operationId" : "create_11",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -3855,7 +4082,7 @@
     },
     "/api/admin/comments" : {
       "get" : {
-        "operationId" : "list_15",
+        "operationId" : "list_16",
         "parameters" : [ {
           "in" : "query",
           "name" : "board",
@@ -4111,7 +4338,7 @@
     },
     "/api/admin/mail" : {
       "get" : {
-        "operationId" : "view_1",
+        "operationId" : "view_2",
         "responses" : {
           "200" : {
             "content" : {
@@ -4157,7 +4384,7 @@
         "tags" : [ "mail-controller" ]
       },
       "post" : {
-        "operationId" : "save_2",
+        "operationId" : "save_3",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -4316,7 +4543,7 @@
     },
     "/api/admin/menus" : {
       "get" : {
-        "operationId" : "list_7",
+        "operationId" : "list_8",
         "responses" : {
           "200" : {
             "content" : {
@@ -4362,7 +4589,7 @@
         "tags" : [ "menus-controller" ]
       },
       "post" : {
-        "operationId" : "create_7",
+        "operationId" : "create_9",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -4590,7 +4817,7 @@
     },
     "/api/admin/oplog" : {
       "get" : {
-        "operationId" : "list_14",
+        "operationId" : "list_15",
         "parameters" : [ {
           "in" : "query",
           "name" : "page",
@@ -4668,7 +4895,7 @@
     },
     "/api/admin/pages" : {
       "get" : {
-        "operationId" : "list_6",
+        "operationId" : "list_7",
         "parameters" : [ {
           "in" : "query",
           "name" : "page",
@@ -4744,7 +4971,7 @@
         "tags" : [ "pages-controller" ]
       },
       "post" : {
-        "operationId" : "create_6",
+        "operationId" : "create_8",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -5332,7 +5559,7 @@
     },
     "/api/admin/posts" : {
       "get" : {
-        "operationId" : "list_13",
+        "operationId" : "list_14",
         "parameters" : [ {
           "in" : "query",
           "name" : "board",
@@ -5549,7 +5776,7 @@
     },
     "/api/admin/roles" : {
       "get" : {
-        "operationId" : "list_12",
+        "operationId" : "list_13",
         "responses" : {
           "200" : {
             "content" : {
@@ -5777,7 +6004,7 @@
     },
     "/api/admin/settings" : {
       "post" : {
-        "operationId" : "save_1",
+        "operationId" : "save_2",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -5858,7 +6085,7 @@
     },
     "/api/admin/shop/categories" : {
       "get" : {
-        "operationId" : "list_5",
+        "operationId" : "list_6",
         "responses" : {
           "200" : {
             "content" : {
@@ -5904,7 +6131,7 @@
         "tags" : [ "categories-controller" ]
       },
       "post" : {
-        "operationId" : "create_5",
+        "operationId" : "create_7",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -6274,9 +6501,126 @@
         "tags" : [ "product-images-controller" ]
       }
     },
+    "/api/admin/shop/policy" : {
+      "get" : {
+        "operationId" : "view_1",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PolicyView"
+                }
+              }
+            },
+            "description" : "배송 칸 둘. 행이 없으면 0"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "settings.update 권한 없음"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "policy-controller" ]
+      },
+      "post" : {
+        "operationId" : "save_1",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PolicyInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "저장함. 바뀐 키가 있으면 같은 트랜잭션에서 settings.update 기록(요약에 키=값)"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "settings.update 권한 없음·CSRF 토큰 없음"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.shipping_flat_fee·errors.shipping_free_threshold(필수, 정수 0~2,000,000,000)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "policy-controller" ]
+      }
+    },
     "/api/admin/shop/products" : {
       "get" : {
-        "operationId" : "list_4",
+        "operationId" : "list_5",
         "parameters" : [ {
           "in" : "query",
           "name" : "page",
@@ -6366,7 +6710,7 @@
         "tags" : [ "products-controller" ]
       },
       "post" : {
-        "operationId" : "create_4",
+        "operationId" : "create_6",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -6662,6 +7006,16 @@
               }
             },
             "description" : "없는 상품·UUID 가 아닌 경로"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "주문된 상품(주문 품목이 상품·조합을 가리킴) — 숨기기만 된다"
           },
           "429" : {
             "content" : {
@@ -7012,6 +7366,143 @@
         "tags" : [ "variants-controller" ]
       }
     },
+    "/api/admin/shop/terms" : {
+      "get" : {
+        "operationId" : "list_4",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/TermsItem"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "모든 버전(본문 포함), 종류·시행 시각 내림차순. in_force 는 종류마다 하나, retired_at 은 폐기 시각"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "settings.update 권한 없음"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "terms-controller" ]
+      },
+      "post" : {
+        "operationId" : "create_5",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TermsInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TermsCreated"
+                }
+              }
+            },
+            "description" : "추가함(고치기·지우기 없음)"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름(시행 시각이 ISO-8601 이 아님 등)"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "settings.update 권한 없음·CSRF 토큰 없음"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "같은 종류·버전이 있음, 또는 같은 종류에 시행 시각이 같은 버전이 있음"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.kind(50자)·errors.version(20자)·errors.body(20,000자, 탭·줄바꿈 밖 제어 문자)·errors.effective_at(지금 이전)·errors.is_required(필수)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "terms-controller" ]
+      }
+    },
     "/api/admin/site-type" : {
       "post" : {
         "operationId" : "change",
@@ -7061,6 +7552,16 @@
               }
             },
             "description" : "settings.update 권한 없음·CSRF 토큰 없음·재인증 필요(type urn:ondolithj:problem:reauth-required)·최고 관리자 아님"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "cms 로 바꾸려는데 완결되지 않은 주문이 있음(종료 상태 넷 밖 — 건수를 싣는다). 재기동 없음"
           },
           "422" : {
             "content" : {
@@ -7544,7 +8045,7 @@
         "tags" : [ "user-fields-controller" ]
       },
       "post" : {
-        "operationId" : "create_3",
+        "operationId" : "create_4",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -7875,7 +8376,7 @@
         "tags" : [ "users-controller" ]
       },
       "post" : {
-        "operationId" : "create_2",
+        "operationId" : "create_3",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -8905,7 +9406,7 @@
         "tags" : [ "posts-controller" ]
       },
       "post" : {
-        "operationId" : "create",
+        "operationId" : "create_1",
         "parameters" : [ {
           "in" : "path",
           "name" : "slug",
@@ -9306,7 +9807,7 @@
         "tags" : [ "comments-controller" ]
       },
       "post" : {
-        "operationId" : "create_1",
+        "operationId" : "create_2",
         "parameters" : [ {
           "in" : "path",
           "name" : "slug",
@@ -10118,7 +10619,7 @@
     },
     "/api/shop/cart" : {
       "get" : {
-        "operationId" : "view_2",
+        "operationId" : "view_5",
         "responses" : {
           "200" : {
             "content" : {
@@ -10357,6 +10858,24 @@
         "tags" : [ "storefront-controller" ]
       }
     },
+    "/api/shop/checkout" : {
+      "get" : {
+        "operationId" : "view_4",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CheckoutView"
+                }
+              }
+            },
+            "description" : "주문서: 장바구니 줄(보기와 같은 status)·상품 합계·배송비·합계·20억 초과·시행 중 약관(종류마다 하나). 주인이 없으면 빈 응답(세션을 만들지 않는다)"
+          }
+        },
+        "tags" : [ "checkout-controller" ]
+      }
+    },
     "/api/shop/images/{id}" : {
       "get" : {
         "operationId" : "image",
@@ -10445,9 +10964,87 @@
         "tags" : [ "product-images-controller" ]
       }
     },
+    "/api/shop/orders" : {
+      "post" : {
+        "operationId" : "create",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OrderInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderCreated"
+                }
+              }
+            },
+            "description" : "주문함(payment_pending). 금액은 서버가 이 트랜잭션에서 정했다. 산 줄은 장바구니에서 빠진다"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름(agreed_terms 원소가 UUID 가 아님 등)"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "CSRF 토큰 없음·인증 전 회원(인증 필수 켬)"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "장바구니가 비었음(주인 없음 포함)·약관이 바뀜(옛 버전·시행 전·없는 id)·쇼핑몰이 닫힘(유형이 shop 이 아님)"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "칸 오류(errors.*, 필수 약관 미동의는 errors.agreed_terms), 또는 detail 문구: 살 수 없는 줄(숨김·판매 중지·단가 불변식 밖·재고 부족 — 상품명)·20억 초과·재고 경합"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "주문이 너무 많음(비회원 IP 당·회원 계정 당 분당 10). Retry-After"
+          }
+        },
+        "tags" : [ "checkout-controller" ]
+      }
+    },
     "/api/shop/products" : {
       "get" : {
-        "operationId" : "list_11",
+        "operationId" : "list_12",
         "parameters" : [ {
           "in" : "query",
           "name" : "category",
@@ -10548,6 +11145,43 @@
         "tags" : [ "storefront-controller" ]
       }
     },
+    "/api/shop/terms/{id}" : {
+      "get" : {
+        "operationId" : "view_3",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TermsView"
+                }
+              }
+            },
+            "description" : "시행된 버전(지난 버전·폐기된 버전 포함 — 동의 이력이 가리킨다). 본문은 평문"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "시행 전·없는 약관·UUID 가 아닌 경로(같은 몸)"
+          }
+        },
+        "tags" : [ "terms-controller" ]
+      }
+    },
     "/api/site" : {
       "get" : {
         "operationId" : "site",
@@ -10568,7 +11202,7 @@
     },
     "/api/user-fields" : {
       "get" : {
-        "operationId" : "list_10",
+        "operationId" : "list_11",
         "responses" : {
           "200" : {
             "content" : {

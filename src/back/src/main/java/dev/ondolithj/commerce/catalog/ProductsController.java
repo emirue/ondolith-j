@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.postgresql.util.PSQLException;
@@ -54,6 +55,9 @@ class ProductsController {
 	private static final String PROBLEM = "application/problem+json";
 
 	static final String NOT_FOUND = "상품을 찾을 수 없습니다";
+
+	/** 주문 품목이 가리키는 상품·조합은 RESTRICT 라 지울 수 없다(3-C 스펙 C-4, R-23). */
+	static final String ORDERED = "주문된 상품은 지울 수 없습니다. 숨기세요";
 
 	static final int PAGE_SIZE = 50;
 
@@ -379,22 +383,35 @@ class ProductsController {
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "product.manage 권한 없음·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "없는 상품·UUID 가 아닌 경로", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "409", description = "주문된 상품(주문 품목이 상품·조합을 가리킴) — 숨기기만 된다", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> delete(@PathVariable UUID id, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		record Deleted(String slug, List<String> paths) {
 		}
 		// 사진 넣기는 상품 행을 FOR NO KEY UPDATE 로 잡으므로 이 FOR UPDATE 뒤에 줄을 선다. 행이 사라진 뒤에는 어느 파일이 이 상품의 것이었는지
 		// 알 수 없어 경로를 먼저 읽는다(스펙 2.5). 파일은 커밋 뒤에 지운다
-		Deleted deleted = tx.execute(status -> {
-			String slug = jdbc.sql("SELECT slug FROM products WHERE id = ? FOR UPDATE")
-				.param(id)
-				.query(String.class)
-				.optional()
-				.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
-			List<String> paths = jdbc.sql("SELECT stored_path FROM product_images WHERE product_id = ?").param(id).query(String.class).list();
-			jdbc.sql("DELETE FROM products WHERE id = ?").param(id).update();
-			return new Deleted(slug, paths);
-		});
+		Deleted deleted;
+		try {
+			deleted = tx.execute(status -> {
+				String slug = jdbc.sql("SELECT slug FROM products WHERE id = ? FOR UPDATE")
+					.param(id)
+					.query(String.class)
+					.optional()
+					.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
+				List<String> paths = jdbc.sql("SELECT stored_path FROM product_images WHERE product_id = ?").param(id).query(String.class).list();
+				jdbc.sql("DELETE FROM products WHERE id = ?").param(id).update();
+				return new Deleted(slug, paths);
+			});
+		}
+		// 주문 품목의 RESTRICT(23001 — 상품 FK 가 먼저 온다, 3-C 실측 2). 다른 무결성 오류는 500 그대로
+		catch (DataIntegrityViolationException e) {
+			if (e.getMostSpecificCause() instanceof PSQLException x && Set.of("23001", "23503").contains(x.getSQLState())
+					&& x.getServerErrorMessage() != null
+					&& Set.of("order_items_product_fkey", "order_items_variant_fkey").contains(x.getServerErrorMessage().getConstraint())) {
+				throw new Refused(HttpStatus.CONFLICT, ORDERED);
+			}
+			throw e;
+		}
 		photos.remove(deleted.paths());
 		operationLog.record(actor, Action.PRODUCT_DELETE, id.toString(), deleted.slug(), ClientIp.of(request));
 		return ResponseEntity.noContent().build();

@@ -59,7 +59,8 @@ class ReauthTargetsTest {
 			"POST /api/admin/shop/categories", "POST /api/admin/shop/categories/{id}", "POST /api/admin/shop/categories/{id}/delete",
 			"POST /api/admin/shop/products", "POST /api/admin/shop/products/{id}", "POST /api/admin/shop/products/{id}/delete",
 			"POST /api/admin/shop/products/{id}/options", "POST /api/admin/shop/products/{id}/variants",
-			"POST /api/admin/shop/products/{id}/images", "POST /api/admin/shop/images/{id}/delete");
+			"POST /api/admin/shop/products/{id}/images", "POST /api/admin/shop/images/{id}/delete", "POST /api/admin/shop/terms",
+			"POST /api/admin/shop/policy");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -251,6 +252,11 @@ class ReauthTargetsTest {
 					"{\"variants\":[{\"id\":\"" + ids.productVariant() + "\",\"price_delta\":0,\"hidden\":false}]}");
 			// 사진 지우기는 행만 있는 doomedImage(파일이 없어도 행이 지워지면 204)
 			case "POST /api/admin/shop/images/{id}/delete" -> new Call("/api/admin/shop/images/" + ids.doomedImage() + "/delete", "");
+			// 약관 추가·정책 저장은 대상 아님(3-C 스펙 C-23·R-13 — 원문 15 5.3-1 「약관·정책 등 일상 편집」). 약관은 종류를 매번 새로
+			case "POST /api/admin/shop/terms" -> new Call("/api/admin/shop/terms", "{\"kind\":\"rt-terms-" + SEQ.incrementAndGet()
+					+ "\",\"version\":\"v1\",\"body\":\"시험\",\"is_required\":false}");
+			case "POST /api/admin/shop/policy" -> new Call("/api/admin/shop/policy",
+					"{\"shipping_flat_fee\":0,\"shipping_free_threshold\":0}");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}

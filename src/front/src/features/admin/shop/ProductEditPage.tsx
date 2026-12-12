@@ -24,7 +24,7 @@ type ProductDetail = components["schemas"]["ProductDetail"];
 type Category = components["schemas"]["CategoryItem"];
 
 /** 서버 Money.MAX_AMOUNT 와 같은 값 */
-const MAX_AMOUNT = 2_000_000_000;
+export const MAX_AMOUNT = 2_000_000_000;
 const KO = new Intl.NumberFormat("ko-KR");
 
 /**

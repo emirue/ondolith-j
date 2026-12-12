@@ -672,6 +672,24 @@ public class ProductsApiTest {
 		assertThat(admin.post(LIST + "/abc", input("p3a2-none")).statusCode()).isEqualTo(404);
 	}
 
+	/** 3-C 스펙 C-4, P3C-16: 주문된 상품·조합은 RESTRICT 23001 이고 409 다(전엔 500). 사진·조합이 그대로이고 기록이 없다. */
+	@Test
+	void P3C_16_주문된_상품_지우기는_409_이고_상품_조합_사진이_그대로() throws Exception {
+		UUID p = product(f, "p3c-ordered", 1000, true);
+		UUID v = variant(f, p, "{\"색상\": \"빨강\"}", 3, 0, true);
+		imageRow(f, p);
+		UUID o = UUID.fromString(one("INSERT INTO orders (order_no, user_id, status, subtotal_amount, discount_amount, shipping_fee, "
+				+ "total_amount, orderer_email, orderer_phone, receiver_name, receiver_phone, postcode, address1, address2, delivery_memo) "
+				+ "VALUES ('P3C-DEL1', NULL, 'payment_pending', 1000, 0, 0, 1000, 'ordered@ondolith.test', '01000000000', '시험 손님', "
+				+ "'01000000000', '01234', '시험시 시험로 1', '', '') RETURNING id"));
+		f.sql("INSERT INTO order_items (order_id, product_id, variant_id, product_name, option_label, unit_price, quantity, "
+				+ "discount_amount) VALUES (?, ?, ?, '시험 상품', '빨강', 1000, 1, 0)", o, p, v);
+		refused(admin.post(LIST + "/" + p + "/delete", ""), 409, "주문된 상품은 지울 수 없습니다. 숨기세요");
+		assertThat(one("SELECT (SELECT count(*) FROM products WHERE id = ?) || '|' || (SELECT count(*) FROM product_variants "
+				+ "WHERE product_id = ?) || '|' || (SELECT count(*) FROM product_images WHERE product_id = ?)", p, p, p)).isEqualTo("1|2|1");
+		assertThat(logs(p)).isEmpty();
+	}
+
 	@Test
 	void P3A2_7_성공마다_6절의_행이_남고_거절은_행이_없다() throws Exception {
 		UUID id = created(operator.post(LIST, input("p3a2-log", "base_price", 3000)));

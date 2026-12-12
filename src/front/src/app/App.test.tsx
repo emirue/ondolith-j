@@ -106,6 +106,26 @@ describe("첫 진입 분기", () => {
     expect(f.mock.calls.some(([r]) => new URL(r.url).pathname.startsWith("/api/pages"))).toBe(false);
   });
 
+  it("운영_상태에서_checkout_과_shop_terms_는_쇼핑몰_화면", async () => {
+    // 스펙 9절 12: 정적 마디 /checkout·/shop/terms/:id 가 동적 마디 /:slug 보다 앞선다
+    const f = mockApi((req) => {
+      const { pathname } = new URL(req.url);
+      if (pathname === "/api/me") return json(200, { user: null, can: {} });
+      if (pathname === "/api/site") return json(200, { name: "내 가게", type: "shop" });
+      if (pathname === "/api/shop/categories") return json(200, []);
+      if (pathname === "/api/shop/cart") return json(200, { items: [], total: 0, over_limit: false });
+      if (pathname === "/api/shop/checkout") return json(200, { items: [], subtotal_amount: 0, shipping_fee: 0, total_amount: 0, over_limit: false, terms: [] });
+      if (pathname.startsWith("/api/shop/terms/")) return json(200, { id: "t1", kind: "이용약관", version: "1.0", body: "본문", effective_at: "2026-12-01T00:00:00Z", is_required: true });
+      return json(200, { state: "running", version: "t" });
+    });
+    const { unmount } = renderWithQuery(<App />, "/checkout");
+    expect(await screen.findByRole("heading", { level: 1, name: "주문서" })).toBeInTheDocument();
+    unmount();
+    renderWithQuery(<App />, "/shop/terms/t1");
+    expect(await screen.findByRole("heading", { level: 1, name: "이용약관 (1.0)" })).toBeInTheDocument();
+    expect(f.mock.calls.some(([r]) => new URL(r.url).pathname.startsWith("/api/pages"))).toBe(false);
+  });
+
   it("관리자_머리글에는_회원가입_링크가_없다", async () => {
     mockApi((req) => {
       if (req.url.endsWith("/api/admin")) return json(403, { status: 403, detail: "권한이 없습니다" });

@@ -5941,3 +5941,288 @@ P3B-24(확인): 표지 `/api/shop/`·「장바구니에 담기」는 표지마�
 - M-11 다시 읽은 뒤에도 장바구니 수량 칸이 옛 값을 쥔다(`CartPage.tsx:64`). `key` 가 줄 id 라 `useState` 초기값이 갱신되지 않는다. 다른 탭에서 수량을 바꾼 뒤 이 탭에서 다른 줄을 변경하면 이 줄 칸은 옛 수량이다. 서버 값은 맞다.
 
 남는 미확인: 공개 GET 이 세션 수명을 늘리는 원인(실측 2). `SESSION` 쿠키를 가진 손님의 모든 요청이 `spring_session` 쓰기를 일으키는지는 Phase 3 끝 측정에서 본다. 시험 공백: 23503 경쟁(담기 도중 조합 삭제)은 시험이 없다고 문서에 정직하게 적혀 있다.
+
+## Phase 3-C 구현 결과 (2026-12-12)
+
+스펙 `docs/superpowers/specs/2026-12-12-phase3c-orders-design.md`, 계획 `docs/superpowers/plans/2026-12-12-phase3c-orders.md`(Task 여덟, 묶음 셋). 브랜치 `feat/phase3c-orders` 의 커밋은 다음과 같다.
+
+- Task 1 `e18e877`: V23 주문·품목·약관·동의 표와 거부 트리거, 스펙 9절 실측(임시 시험 — 결과를 적은 뒤 지움), `OrderStatus`(표·`move`), `Money.apportion`·`shippingFee`, 주문된 상품 지우기 409
+- Task 2 `69a5f50`: 약관 추가·목록·보기, 커머스 정책의 배송 칸 둘, `TERMS_CREATE`
+- Task 3 `b93ea68`: 장바구니 줄 읽기·판정 하나(`CartLines`), 주문서 GET
+- Task 4 `b5d9779`: 주문 생성, 약관 동의 판정, `GatingTest` P3A1_3 좁히기
+- Task 5 `140bb0a`: 인증 전 회원 403, 한도 둘, 비회원 주문 뒤 세션 ID 바꾸기, DB 오류 정화
+- Task 6 `e25352c`: 사이트 유형 전환의 트랜잭션·미완결 주문 세기, 백엔드 전체
+- Task 7 `7fcb614`: 주문서·접수 패널·약관 보기·장바구니의 「주문하기」, `useSave` 의 `errors` 없는 422
+- Task 8: 관리 약관·커머스 정책 화면, E2E `shop-checkout.spec`, 이 절과 스펙 결과 줄·부록 A·B
+
+「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이고 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 메모리 측정은 하지 않았다(Phase 3 끝에 한 번).
+
+- **마이그레이션은 `V23__orders.sql` 하나다** — `ls src/back/src/main/resources/db/migration | sort -V | tail -1` 이 `V23__orders.sql` 이다(확인).
+- **새 의존성이 없다** — `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 이 빈 값이다(확인).
+- **코어 변경은 셋이다**: `admin/SiteTypeController`(전환을 트랜잭션으로, 미완결 주문 세기 — 409), `auth/RateLimitProperties`(칸 둘 `orderGuestIp`·`orderMember`), `shared/OperationLog.Action`(`TERMS_CREATE`). 코어는 commerce 를 import 하지 않는다(`GatingTest`).
+- **주 세션이 승인·결정한 것**(2026-12-12)
+  - 묶음 A1·A2 의 Ruling 후보 전부 승인. 계획 P3C-4 의 「전화 `00000000000`」은 오기이고 기본값 `010-0000-0000` 의 저장 값은 `01000000000` 이다.
+  - 약관 본문이 공백·탭·줄바꿈만이면 422 「필수입니다」(Task 4 — Task 2 Ruling 3 을 덮는다). 판정은 `body.trim()` 이라 U+0020 이하만 뗀다 — **NBSP·U+3000 만인 본문은 통과한다. Minor 로 기록만 하고 넓히지 않는다**(넓히려면 `SiteName` 의 INVISIBLE 꼴).
+  - **R-26 신설**(아래 사용자 확인 전) — 실측 8 의 결과. 설계는 바꾸지 않고 화면 완화만 한다.
+
+### 사용자 확인 전 — 최종 보고 항목(스펙 13절)
+
+- 권고안을 따른 결정: **CQ3 (가)**·**CQ6 (가)**(상한 `MAX_AMOUNT` 하나 — 상품 합계 + 배송비)·**CQ9 (가)**·**CQ13 (가)**·**CQ14 (나)**(상태 코드 16개)·**CQ15 (가)**·**CQ17 (가)**·**CQ18 (나)**·**CQ19 (나)**. 그 가운데 **CQ6·CQ13·CQ14·CQ17·CQ18·CQ19** 는 3-C 가 권고안대로 처음 구현에 굳혔다(CQ6 금액은 DB `integer`·계산 `long`·합계 상한 검사, CQ13 돈 작업 로그는 같은 트랜잭션, CQ14 영문 상태 코드, CQ17 할인액 0, CQ18 약관 주소 `/shop/terms/:id`, CQ19 배송비 칸 `orders.shipping_fee`).
+- **R-3** 결제 없는 주문이 재고를 잡고, 3-C 만 머지된 동안 shop → cms 전환은 주문이 하나라도 있으면 사실상 늘 거부된다(임시 처리 없음 — 3-D 의 10분 만료가 둑). **3-D 전에는 운영에 내지 않는다** — 그동안 주문이 한 건이라도 생기면 shop → cms 전환이 영구 409 이고, 회원 한 명이 분당 10건 × 줄 100 × 수량 999 로 재고를 묶을 수 있다(3-C 독립 최종 검토 M-11).
+- **R-6** 비회원 주문 한도는 IP 분당 10 — Phase 4 전에는 프록시 뒤에서 사이트 전체가 한 버킷이다. 회원은 계정 분당 10.
+- **R-10·R-11** 약관 시드 없음·추가만. 잘못 넣은 버전·종류는 폐기 표시(`retired_at`)로 빼고 **폐기는 SQL 로만 가능하며 화면·API 는 후속**이다.
+- **R-25** 합계 0원 주문(0원 상품만 + 배송비 0)을 막지 않는다(3-D 가 PG 쪽을 정한다).
+- **R-7** 전화는 숫자와 `-` 만(숫자 8~15개, `+` 없음) 받고 **숫자만 저장한다** — 원문 30:189 와 다르다. 우편번호는 숫자 5자리 글자.
+- **C-1** 줄 판정을 하나로 모으며 장바구니 보기의 동작이 바뀐다 — 단가 불변식 밖의 공개 줄이 `ok` 에서 `unavailable` 이 된다(기존 시험 무수정).
+- **R-13** 약관 추가·정책 저장은 재인증하지 않는다(원문 15 를 따랐다).
+- **R-16** `GatingTest` P3A1_3 좁히기 — commerce 전체에서 `site.type` 은 주문 생성의 `FOR SHARE` 문장 하나뿐.
+- **C-18** 할인 배분은 「마지막 줄 보정」 대신 원문의 최대 나머지법.
+- **R-26(신규 — 3-D 입력)** 비회원 주문 뒤 세션 ID 바꾸기(C-13)는 같은 세션의 동시 요청에 되돌려질 수 있다. 실측 8: 같은 세션으로 주문 생성과 담기를 함께 보내기 20회 가운데 **19회**, spring-session-jdbc 4.1.1 이 다른 요청이 끝날 때 옛 ID 를 행에 되써(`UPDATE … SET SESSION_ID = ? … WHERE PRIMARY_ID = ?`) 새 ID 쿠키의 세션 행이 없고 옛 ID 행이 되살아난다. 다음 요청부터 장바구니 키를 잃는다(주문은 정상 생성). 세션을 읽지 않는 GET 도 세션 행을 쓰므로(3-B 실측 2) 겹친 GET 도 같은 일을 할 수 있다(추정 — 재지 않음). 설계는 바꾸지 않는다. 화면은 제출 시작 때 진행 중인 조회를 취소하고, 제출 중 새로 시작하는 조회를 멈췄다가 끝난 뒤 다시 읽는다(`CheckoutPage.test` 「R_26_…」 둘) — 취소는 브라우저 쪽뿐이라 이미 서버에 닿은 GET 은 세션을 쓸 수 있고(추정), 다른 탭·새 창·이미지 요청은 막지 못한다. **3-D 의 grant 가 이 회전에 기대므로 3-D 는 이 경쟁을 고려해야 한다.** 3-B 로그인 회전에도 같은 꼴이 있을 수 있다(추정).
+- **비회원 응답 유실(3-D 입력 — 3-C 독립 최종 검토 Important 1)** 비회원 `POST /api/shop/orders` 가 커밋된 뒤 201 응답과 새 세션 쿠키를 함께 잃으면, 재시도는 옛 세션 ID 라 키가 없어 질의 없는 409 「장바구니가 비었습니다」(`CheckoutController.java:209-211`, 옛 ID 로 못 읽는 것은 「P3C_13_비회원_201_뒤_세션_ID_가_바뀌고_키가_남으며_옛_ID_로는_못_읽는다」)다. 손님은 주문번호를 모르고, 3-C 에는 주문 조회·메일이 없으며, 재고는 잡힌 채다(R-3 과 겹침). 스펙 C-12·11절(M-3)에 적었으나 이 목록에 빠져 있었다. 3-D 입력(접수 메일 등), 코드는 그대로.
+
+내용·근거·바꾸면은 스펙 13절 표 그대로이고 구현은 그 해석대로다. 그 밖의 R-n 과 아래 Ruling 후보도 확인 전이다.
+
+### Ruling 후보 — 구현이 정한 것
+
+백엔드(묶음 A1·A2 — 주 세션 승인)
+1. `MigrationTest` 의 단가 −1 행은 할인 CHECK 도 함께 어긋나 제약 이름을 보지 않는다(시험 값의 한계, V23 무변경)(Task 1).
+2. 약관 칸 고치기는 폐기 안 된 행이면 `terms_retire_once` 가 먼저 막으므로 「`retired_at = now(), <칸> = <칸>`」 꼴도 함께 단언했다(`terms_no_update_cols` 를 따로 덮게)(Task 1).
+3. 스펙 13절 최종 보고 목록에 R-7·C-1 을 더했다(Task 1).
+4. `ReauthTargetsTest` 는 NOT_TARGETS 두 줄 밖에 `call()` 표에 요청 두 줄(약관 종류는 매번 새로, 정책 0·0)이 있어야 기존 「대상_아님…」 루프가 돈다 — 단언 무변경(Task 2).
+5. 정책 첫 저장은 행이 새로 생기므로 값이 0 이어도 「바뀐 키」로 기록된다(UPSERT `RETURNING` 그대로)(Task 2).
+6. 종류·버전 상한은 `SiteName.error` 의 UTF-16 길이 — 보충 평면 글자는 DB 보다 엄격하다(기존 칸과 같은 규칙)(Task 2).
+7. `TermsInput.effective_at`·`TermsItem.retired_at` 에 `@Schema(nullable = true)` — `schema.d.ts` 가 `string | null` 이다(Task 2).
+8. 주인은 있으나 줄이 0개인 주문서는 스펙 2.1 식 그대로 배송비 flat 을 싣는다(subtotal 0 → fee = flat). 화면은 줄이 비면 안내만(Task 3).
+9. `CartLines.read` 는 public 이라 주인 칸이 상수 셋(`user_id`·`guest_key`·`id`) 밖이면 `IllegalArgumentException`(SQL 잇기 방어 한 줄)(Task 3).
+10. 전화·우편번호의 빈 값도 꼴 문구 하나다 — 계획 고정 문구가 하나뿐이라 「필수입니다」 갈래를 두지 않았다(Task 4).
+11. 좁힌 P3A1_3 은 문장 글자를 자바 따옴표째 본다(그 문장이 한 덩어리 글자임까지 — 계획보다 엄격)(Task 4).
+12. 시험 주소의 TLD 대문자(`.TEST`)는 `check-public` 이 실제 메일로 본다 — 소문자 확인은 앞부분 대문자로 한다(Task 4).
+13. 칸 검사 시험은 칸마다 `errors` 가 그 칸 하나뿐인지까지 보고, `MoneyTest` 리플렉션은 칸 수 9 도 본다(계획보다 엄격)(Task 4).
+14. 회원 한도 시험은 비회원 IP 한도를 1 로 띄운다 — 「회원 주문은 비회원 IP 버킷을 쓰지 않는다(I-4)」를 실제로 보려면 작아야 한다(Task 5).
+15. 비회원 한도 시험의 「재고 422」는 재고 1 상품을 담은 뒤 SQL 로 0 — 트랜잭션 안 거절도 셈을 확인한다(Task 5).
+16. 정화는 `DataAccessException` 전부(교착 40P01·FK 포함)이고 23514 재고만 422 다. 원인 없는 `IllegalStateException` 은 `ApiErrors` 가 스택째 남기지만 개인정보가 없다(시험이 출력 전체를 본다)(Task 5).
+17. `create` 반환형은 `ResponseEntity<?>`(`ApiErrors.tooMany` 때문) — 201 스키마는 `@Content(OrderCreated)` 로 고정(Task 5).
+18. 전환 409 갈래는 트랜잭션이 (건수, 바뀜)을 돌려주고 밖에서 기록·409 — 거부 전에 쓴 것이 없어 되돌릴 것이 없다(같은 동작, 예외 클래스 없이)(Task 6).
+19. 세기 문장을 package-private 상수 `OPEN_ORDERS` 로 두고 시험이 그 상수를 돈다(글자 두 벌 방지)(Task 6).
+20. 「종료 상태 넷만이면 204」·「16행 세기 12」·「P3C_2 종료 목록 대조」는 상수를 넣은 시점부터 Green(전환 거부 동작과 무관한 대조 시험)(Task 6).
+
+화면(묶음 B)
+21. **회원 주문 본문은 `orderer_email` 을 빼 여덟 키다**(Task 7) — 서버가 계정 값으로 정한다. 비회원은 아홉.
+22. 409 「장바구니가 비었습니다」 뒤에 「. 방금 주문했다면 접수된 것입니다」를 잇는다(Task 7).
+23. 409·422 는 칸 오류 422 도 주문서·장바구니를 다시 읽는다(Task 7).
+24. **R-26 완화는 제출 시작 때 진행 중인 조회를 취소하고(`queryClient.cancelQueries()`), 보내는 동안 TanStack Query 의 `onlineManager` 를 꺼 제출 중 새로 시작하는 조회(초점·재연결·마운트·무효화)를 멈춘다**(Task 7, 3-C 독립 최종 검토 F-2) — 멈춘 조회는 끝난 뒤 이어 간다. 취소가 요청을 실제로 끊도록 /checkout 에 뜨는 쿼리 넷(`me`·장바구니·카테고리·주문서)의 queryFn 이 `signal` 을 `api.GET` 에 넘긴다(그래서 마지막 관찰자가 떠날 때 진행 중인 그 조회도 끊긴다 — TanStack 동작, 다시 마운트하면 새로 읽는다). 다른 탭·새 창(본문 보기)·이미지 요청은 못 막는다. 끊는 것은 브라우저 쪽뿐이라 이미 서버에 닿은 GET 의 세션 저장은 막지 못할 수 있고(추정 — 재지 않음), 온라인 끄기는 다시 그린 뒤라 POST 보다 늦게 걸린다(남는 틈, `ponytail:` 주석).
+25. 접수 패널은 `role="status"`(이름 「주문을 접수했습니다」)이고 `useSave` 성공 알림(같은 글자)도 함께 뜬다 — `useSave` 는 성공 문구가 필수다(Task 7).
+26. 「본문 보기」 링크 이름은 「<종류> (<버전>) 본문 보기」 — 줄마다 다른 이름이고 보이는 글자를 품는다(Task 7).
+27. 접수 뒤 같은 화면에서는 다시 읽어 빈 응답이어도 패널이 남고, 새로 마운트하면 빈 장바구니 안내다(Task 7).
+28. **관리 메뉴의 약관·커머스 정책은 「상품」 앞이다**(Task 8) — 계획 해석 11 의 「`AdminLayout.tsx:58` 뒤」(카테고리 뒤)에 두면 표 밖 기존 시험 `AdminGate.test` 「P3A2_shop_이면_상품_목록이_뜨고_메뉴의_상품은_카테고리_앞이다」(마지막 두 링크가 상품·카테고리)가 깨졌다. 스펙 6.1 은 자리를 정하지 않아 시험을 고치지 않고 행을 옮겼다(`AdminGate.test` 무수정 통과).
+29. **`PolicyPage.test` 의 시험 이름은 「P3C_21_소수와_지수는_칸_오류이고_보내지_않으며_쉼표는_떼고_보낸다」다**(Task 8) — 계획의 「쉼표와_소수는_칸_오류」와 스펙 P3C-21 「쉼표·소수 칸 오류」는 스펙 6.5 「`wholeText(0, MAX_AMOUNT)` 를 다시 쓴다」와 함께 성립하지 않는다(`wholeText` 는 쉼표를 뗀다 — 3-A2 기본가와 같다). 6.5 를 따랐다.
+30. `ProductEditPage` 의 `MAX_AMOUNT` 를 export 했다(Task 8 — `PolicyPage` 가 쓴다, 글자 두 벌 방지).
+31. **관리 쿼리 키는 `["admin", "shop", "terms"]`·`["admin", "shop", "policy"]` 다**(Task 8) — 계획 해석 11 의 `["shop", "admin", …]` 대신 관리 화면 관례(`["admin", …]` 아래 — `adminCache.test`·`AdminLayout` 주석, 3-A1·3-A2 의 `["admin", "shop", …]`)를 따랐다. 로그인·로그아웃이 둘 다 지우므로 동작은 같다. `gcTime: 0` 도 같은 관례다.
+32. 약관 추가의 시행은 칸 하나 「시행 시각(비우면 지금)」(`datetime-local`)이다(Task 8) — 비우면 `effective_at: null`(서버가 저장 시각), 고르면 ISO(UTC). 「지금」 라디오와 빈 시각 칸이 함께 있으면 「지금」으로 조용히 바뀌는 길이 생겨 하나로 했다.
+33. 약관 추가의 422 칸 오류는 칸 아래와 확인 대화상자 안(「<칸>: <문구>」)에 함께 보인다(Task 8) — `ConfirmButton` 은 422 에 대화상자를 닫지 않는다(`ProductOptions` 와 같은 꼴).
+34. 약관 목록의 상태 칸은 「시행 중」·「폐기」 둘뿐이고 시행 전·지난 버전은 빈 칸이다(Task 8 — 스펙 6.5 가 두 표지만 적었다).
+35. **E2E 공개 쇼핑몰 표지에 「주문을 접수했습니다」를 더했다**(Task 8, 주 세션 지시 — 새 표지도 cms 공개 JS 에 없음을 지키고 양성 대조는 표지마다). `e2e/stack.ts` 의 `STOREFRONT_MARKS` 한 줄 — 해석 1 표 밖이고 검사가 더 엄격해진다.
+
+계획 Ruling 후보 1~4(주 세션 승인 — 그대로 구현)
+- 1 `errors.agreed_terms` 문구 둘·전화·우편번호 문구 — `OrderApiTest` 「P3C_10_필수_미동의는_…」·「P3C_10_agreed_terms_51개는_…」·「P3C_11_전화_꼴과_…」, 화면 `CheckoutPage.test` 「전화_칸은_…」
+- 2 23514 갈래 문구 `STOCK_RACE`(줄 이름 없음) — `OrderApiTest` 「P3C_8_…」(V1 ① 아래 진 쪽)
+- 3 주문서 칸 판정은 서버와 같은 정규식으로 보내기 전에 본다 — `CheckoutPage.test` 「전화_칸은_숫자와_하이픈만이고_보내지_않는다」·「우편번호_칸은_…」
+- 4 약관 목록의 `retired_at` 과 「폐기」 글자(폐기 단추 없음) — `TermsApiTest` 「P3C_19_목록_차례와_in_force_와_retired_at」, `TermsPage.test` 「P3C_21_시행_중_표지와_폐기_표지」
+
+### 계획 「스펙 해석」 1~13 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| 1 | 표의 시험만 고쳤다. 표 밖은 `e2e/stack.ts` 의 `STOREFRONT_MARKS` 한 줄(Ruling 35 — 주 세션 지시)뿐이고, 메뉴 자리를 옮겨 `AdminGate.test` 는 무수정이다(Ruling 28). 「그대로 지나야 하는 것」(`CartApiTest`·`CartMergeTest`·`LoginTest`·`MeTest`·`RolesApiTest`·`LauncherTest`·`GuardCheckTest`·`CategoriesApiTest`·`VariantsApiTest`·`ProductImagesApiTest`·`SettingsPage.test`)은 `git diff main` 에 없고 통과했다 |
+| 2 | 그대로 — `CartLines`(public), 장바구니 보기의 불변식 판정 하나(C-1). `CartApiTest`·`CartMergeTest` 무수정(`git diff main -- src/back/src/test/java/dev/ondolithj/commerce/cart` 빈 값) |
+| 3 | 그대로 — 문장 상수 글자 그대로, 배열 바인딩은 실측 7·13 |
+| 4 | 그대로 — Ruling 10·13 |
+| 5 | 그대로 — 차례·전용 제한기·`ponytail:` 주석·정화·커밋 뒤 `changeSessionId`(Ruling 14~17) |
+| 6 | 그대로 + 주 세션 지시(공백만 본문 422). 본문은 앞뒤를 떼지 않고 저장한다 |
+| 7 | 그대로 — Ruling 5 |
+| 8 | 그대로, 더 엄격(Ruling 11) |
+| 9 | 꼴만 다름(Ruling 18·19), 기존 `SiteTypeApiTest` 단언 무수정(생성자 인자 하나) |
+| 10 | 그대로 — 먼저 오는 제약은 `order_items_product_fkey`(실측 2) |
+| 11 | 라우트·`SCREENS` 그대로. 관리 메뉴 자리(Ruling 28)·관리 쿼리 키(Ruling 31)만 다르다 |
+| 12 | 그대로 — 약관·배송비는 `adminPost`, 「본문 보기」 새 창은 `waitForEvent("page")`, SQL 은 `stack.sql` |
+| 13 | 위 「계획 Ruling 후보 1~4」 |
+
+### 스펙 승인 전 해석 R-1~R-26 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| R-3·R-6·R-7·R-10·R-11·R-13·R-16·R-25·R-26 | 위 「사용자 확인 전」 |
+| R-1 | 그대로 — CHECK 16개, 「P3C_2_enum_코드_집합은_CHECK_목록과_같다」 |
+| R-2 | 그대로 — `move` 는 시험만 부른다(「P3C_17_…」) |
+| R-4 | 그대로 — `/checkout` |
+| R-5 | 그대로 — 「주문서를_읽은_뒤_기본가가_바뀌면_주문은_새_값이다」, 화면 「접수_패널은_응답의_금액을_보인다」 |
+| R-8·R-9 | 그대로 — 회원도 전화를 받고 이메일은 계정 값(「P3C_4_회원_…」), 비회원 이메일은 꼴만(소문자) |
+| R-12 | 그대로 — 「P3C_19_시행_시각을_비우면_…」 |
+| R-14·R-15 | 그대로 — 「P3C_18_기록이_실패하면_저장도_되돌린다」, 시험 정리는 `TRUNCATE … CASCADE` |
+| R-17·R-18 | 그대로 — 범위 밖 |
+| R-19 | 그대로 — 「P3C_21_201_이면_접수_패널에_…_결제_단추가_없다」 |
+| R-20 | 정정대로 — 옵션 없는 조합의 `option_label` 은 빈 글자(계획 「자리 가정 정정」 1) |
+| R-21·R-22·R-23·R-24 | 그대로 |
+
+### 실측 결과(스펙 9절)
+
+각 항목 아래 「결과(3-C)」 줄에 적었다. 추정과 다른 것은 **8 하나**다(R-26).
+
+| # | 결과 |
+|---|---|
+| 1 | 같다 — 상품 `KEY SHARE` 는 고치기를 막지 않고 지우기만 막는다, 주문 품목 INSERT 는 막히지 않는다, 지우기와 겹쳐도 40P01 없이 23001 |
+| 2 | 같다 — 23001, 먼저 오는 것은 `order_items_product_fkey` |
+| 3 | 같다 — P0001, 「orders 행은 DELETE 할 수 없습니다」 꼴, 같은 값 `SET` 도 거부, `status`·`retired_at` NULL → 값은 지남 |
+| 4 | 같다 — `TRUNCATE products, categories CASCADE` 가 되고 행 트리거를 부르지 않는다 |
+| 5 | 같다 — `FOR SHARE` 가 커밋을 기다린 뒤 새 판 `cms`, 전환의 `FOR UPDATE` 가 `FOR SHARE` 를 기다린다 |
+| 6 | 같다 — 20억 + 20억은 23514 `orders_total_check`, 품목 20억 × 2 는 22003 |
+| 7 | 같다 — 한 문장 증감, 음수면 23514 `product_variants_stock_check`, 배열 바인딩 둘 다 |
+| 8 | **다르다** — 회전은 추정대로이나, 같은 세션의 동시 요청이 끝나며 옛 ID 를 되써 20회 중 19회 장바구니 키를 잃는다(R-26). 설계 그대로, 화면 완화 |
+| 9 | 같다 — UUID 아닌 원소 400, 모르는 칸 무시, 빠진 칸은 null(처리기가 빈 목록) |
+| 10 | 같다 — `COALESCE(NULL, now())` 가 소급 CHECK 를 지나고, 기다린 트랜잭션은 `clock_timestamp()` 가 그사이 시행된 버전을 본다 |
+| 11 | 같다 — 23514 메시지에 행 값(이메일), `ApiErrors` 가 스택째 남긴다 — 정화의 이유 |
+| 12 | 같다 — `SiteTypeCard` 는 409 `detail` 을 알림으로 보인다(카드 변경 없음), 라우터는 `/checkout`·`/shop/terms/:id` 를 `/:slug` 보다 먼저 고른다 |
+| 13 | 같다 — `sku` null 원소는 NULL |
+| 14 | 같다 — 희생자는 원시 DELETE 5/5(V17 실행에서는 앱 INSERT) |
+| 15 | 같다 — `LockRows` 가 `Sort` 위, 정렬 차례로 잠근다 |
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff main --numstat` 에서 삭제 줄이 있는 시험 파일은 `MigrationTest`·`OpenApiFileTest`·`admin/SiteTypeApiTest`·`admin/SystemApiTest`·`auth/AuthFixture`·`auth/RateLimiterTest`·`auth/ReauthTargetsTest`·`commerce/GatingTest`·`e2e/shop-storefront.spec.ts`·`e2e/stack.ts`·`CartPage.test.tsx` 가 전부다(Task 8 커밋 전 작업 트리로 확인). `MoneyTest`·`ProductsApiTest`·`RateLimitTest`·`App.test`·`useSave.test`·`OplogPage.test`·`AdminLayout.test` 는 더하기만 했다. **`CartApiTest`·`CartMergeTest`·`AdminGate.test`·`SettingsPage.test` 는 바뀌지 않았다.**
+
+| 시험 | 바꿈 | 근거 |
+|---|---|---|
+| `MigrationTest` | 판 목록·마지막 판 `"23"`, 새 시험 「V23_…」. 권한 수 그대로 | 해석 1 |
+| `admin/SystemApiTest` | 판 목록에 `"23"` | 해석 1 |
+| `OpenApiFileTest` | 경로 일곱·새 스키마·409 둘(상품 지우기·유형 전환)·429(주문). 경로 목록과 응답 코드 집합 단언을 새 값으로 바꿨다 — 빠진 단언은 없다 | 해석 1 |
+| `commerce/GatingTest` | **P3A1_3 을 좁혔다** — 「commerce 소스에는 유형 검사가 없다」(빈 목록) → 「commerce 소스의 유형 글자는 주문 생성의 FOR SHARE 한 문장뿐이다」(등장 합 1·파일 `CheckoutController.java`·문장 글자 전체·`SiteMode` 0). 새 시험 「P3C_22_cms_…」 | 해석 1·8, R-16(사용자 확인 전) |
+| `auth/ReauthTargetsTest` | NOT_TARGETS 에 `POST /api/admin/shop/terms`·`POST /api/admin/shop/policy` 두 줄, `call()` 요청 표에 두 줄(Ruling 4). 단언 그대로 | 해석 1 |
+| `auth/AuthFixture` | 기본 인자에 `order-guest-ip=100000`·`order-member=100000` | 해석 1 |
+| `auth/RateLimiterTest:104` | `new RateLimitProperties(…, 10, 60)` → `…, 10, 60, 10, 10)` — 레코드 칸 둘. **단언 그대로** | 해석 1 |
+| `admin/SiteTypeApiTest` | 직접 생성에 `TransactionTemplate` 인자 하나(컴파일만), 새 시험 다섯. 기존 아홉 무수정 | 해석 1 |
+| `commerce/catalog/ProductsApiTest`·`commerce/MoneyTest`·`auth/RateLimitTest` | 새 시험만 | 해석 1 |
+| 프런트 `CartPage.test.tsx` | 새 시험 하나, import 에 `cleanup` 한 줄 | 해석 1 |
+| 프런트 `App.test`·`useSave.test`·`OplogPage.test`·`AdminLayout.test` | 새 시험만. `useSave.test` 의 기존 422 시험 무수정 통과 | 해석 1 |
+| `e2e/shop-storefront.spec.ts` | cms 돌기에 `/checkout`·`/shop/terms/x`, 주석 한 줄 | 해석 1 |
+| `e2e/stack.ts` | `STOREFRONT_MARKS` 에 「주문을 접수했습니다」(주석 두 줄) | **표 밖** — Ruling 35(주 세션 지시) |
+
+### 변이 결과
+
+| Task | 변이 | 결과 |
+|---|---|---|
+| 1 | V5(`apportion` 마지막 줄 보정 — `[998,0,2]`)·V6(`move` 의 `AND status = ?` — 참)·V7(`in_transit → preparing` — 16×16·정방향)·V8(`orders_no_delete` — 자식 없는 주문 DELETE 성공)·V16(지우기 23001 갈래 — 409 자리 500)·V18(`orders_no_update_cols` — 금액 칸 UPDATE 성공) | 6/6 Red |
+| 2 | V15(약관·정책 권한을 `ADMIN_ACCESS` — editor GET 403 자리 200, 두 클래스) | 1/1 Red |
+| 3 | V3a(주문서 합계에서 배송비 — 52,999 자리 49,999, `over_limit` 시험도) | 1/1 Red |
+| 4 | V1 ②(재고 절대값 — 201 둘)·V2a(장바구니 행 잠금 — 「주문 중 담기」에 B 가 듦)·V2b(V2a + 잠금 앞 줄 — 201 둘)·V3b(주문 합계 배송비 — 500 `orders_total_check`)·V4(20억 검사 — 422 자리 500)·V10(주문 쪽 `FOR SHARE` — 409 자리 201, 좁힌 P3A1_3 도)·V13(「제출 ⊆ 시행 중」 — 409 자리 201)·V14(주인 술어를 본문 칸 — B 의 장바구니로 주문)·V17(상품 `KEY SHARE` — 교착, 희생자 앱 INSERT 500) | 9/9 Red |
+| 4 | V1 ①(조합 잠금만 빼기)·V2a 의 「두 번 누름」 | **Green 기대 그대로** — V1 ① 의 진 쪽은 23514 → `STOCK_RACE` 422(갈래 기록), 두 번 누름은 ⓑ(잠금 뒤 새 문장)가 막는다 |
+| 5 | V11(`Unverified.blocks` — 403 자리 201)·V12(정화 — 출력에 이메일)·V19(회원 한도 셈 — 429 자리 201) | 3/3 Red |
+| 6 | V9(전환의 `FOR UPDATE` — 409 자리 204) | 1/1 Red |
+| 7·8 | 없음(화면 — 막는 것은 서버) | — |
+
+- **스물하나 모두 Red** 다(Green 이 기대인 단계 둘 제외). 모든 변이는 원본 사본과 `cmp` 로 되돌림을 확인했다(`git checkout` 을 쓰지 않았다). 되돌린 뒤 그 클래스가 다시 Green 이다.
+- 처음부터 Green 인 보안 시험: Task 5 의 「회원 주문과 모든 거절은 세션 ID 를 바꾸지 않는다」·「키 없는 익명은 409 이고 세션을 만들지 않는다」는 변이(모든 요청에 `getSession(true)`·트랜잭션 앞 `changeSessionId`)로 2/2 Red 를 봤다. 「담기 한도를 다 써도 주문은 막히지 않는다」는 구조(전용 인스턴스 필드)가 지켜 변이가 없다. Task 7 의 R-26 완화 시험은 억제 줄을 빼면 Red(보내는 중 초점에 GET 넷)였다.
+
+### 시험 숫자(실행 직후 출력)
+
+| 묶음 | 명령 | 결과 |
+|---|---|---|
+| 셸 | `for t in tests/*.test.sh; do bash "$t" \|\| exit 1; done`(Task 6·8) | check-public 17·html-sinks 58·measure 259·pre-commit 4·summarize 17 — **355**, 실패 0. 3-B 와 같다(`git diff main -- tests` 빈 값) |
+| 백엔드 | `./mvnw -q -B test`(Task 6 Step 7, 묶음 A2 끝 한 번) | **102 클래스 1,424 통과, 실패·오류·건너뜀 0**(3-B 의 1,339·97 클래스에 +85·5 클래스). 묶음 B 는 백엔드를 바꾸지 않아(`git diff --stat e25352c -- src/back` 빈 값, 확인) 다시 돌리지 않았다 |
+| 프런트 | `npm test && npm run typecheck`(Task 8) | **1,006 통과**(80 파일), typecheck 오류 0. 3-B 의 973(76 파일)에 새 33 — Task 7 21(`CheckoutPage.test` 16·`TermsView.test` 2·`CartPage.test`·`App.test`·`useSave.test` 1씩), Task 8 12(`TermsPage.test` 7·`PolicyPage.test` 3·`OplogPage.test`·`AdminLayout.test` 1씩). 첫 전체 실행은 `AdminGate.test` 1건이 메뉴 자리 때문에 실패했고(불안정 아님 — Ruling 28 로 행을 옮김) 둘째 실행이 전부 통과 |
+| E2E | jar 를 이 브랜치에서 빌드(`./mvnw -q -B -DskipTests package`, Task 8) 뒤 `nice -n 19 npx playwright test`(`mise run e2e` 와 같은 두 줄) | **89 실행, 89 통과**(16.3분, 재시도·불안정 0) — 3-B 의 88 + 새 `shop-checkout.spec` 하나. 불안정 후보(`gallery.spec`·`layout.spec:134`)도 첫 실행에 통과해 다시 돌리지 않았다. 앞서 shop 넷(`shop-checkout`·`shop-storefront`·`shop-products`·`shop-gating`)만 따로 돌린 실행도 5/5. E2E 컨테이너 잔여 0, dangling 볼륨 8 → 8 |
+
+### 묶음 크기 표
+
+`cd src/front && nice -n 19 npm run build`(Task 8, 마지막 코드), 「larger than 500 kB」 0줄. 3-B 값과 견준다. 예산은 스펙 6.6 이다.
+
+| 묶음 | 3-B | 3-C | 차이 · 예산 |
+|---|---|---|---|
+| `index`(공개) | 318.66 kB | 318.82 kB(gzip 102.32) | +0.16 kB — 라우트 두 줄(예산 +0.5 kB 안) |
+| `useSave`(공용 chunk) | 2.85 kB | 2.86 kB | +0.01 kB — `errors` 없는 422 갈래 |
+| `AdminGate` | 97.67 kB | 97.93 kB(gzip 24.90) | +0.26 kB — 메뉴 두 행·이름표(예산 +0.5 kB 안) |
+| `shop`(관리 커머스 chunk) | 25.63 kB | 32.20 kB(gzip 9.14) | +6.57 kB — 약관·커머스 정책 화면(예산 35 kB 안) |
+| `storefront`(공개 쇼핑몰 chunk) | 11.53 kB | 19.34 kB(gzip 6.01) | +7.81 kB — 주문서·약관 보기(예산 35 kB 안). react-hook-form·zod 는 이미 공유 chunk 라 늘지 않았다 |
+| `won`(공유 chunk) | 0.08 kB | 0.08 kB | 0 |
+
+P3C-24(확인): `grep -l "api/admin/shop/terms" dist/assets/*.js` 는 `shop-*.js` 하나다. 표지 `/api/shop/`·「장바구니에 담기」·「주문을 접수했습니다」는 표지마다 `storefront-*.js` 하나에만 있다(`index`·`AdminGate`·`shop` 에 없다). html-sinks 예외 표 그대로(58/0).
+
+### 완료 기준 P3C-1~24 대조(스펙 8.1)
+
+시험 이름 전체는 스펙 8.1 의 「결과(3-C)」 줄에 있다.
+
+| 기준 | 시험 |
+|---|---|
+| P3C-1 | `MigrationTest` 「V23_…」, `SystemApiTest` 판 목록 |
+| P3C-2 | `OrderStatusTest`(P3C_2 여섯), `SiteTypeApiTest` 「P3C_2_코어_종료_목록은_…」 |
+| P3C-3 | `MoneyTest`(P3C_3 여섯 — 리플렉션 포함) |
+| P3C-4~10·14 | `OrderApiTest`(P3C_4 셋·5·6·7 셋·8·9 셋·10 아홉·14) |
+| P3C-11 | `OrderApiTest`(P3C_11 다섯 — 칸 넷, 로그 하나) |
+| P3C-12·13 | `OrderApiTest`(P3C_12 둘·P3C_13 셋), `RateLimitTest`(P3C_13 셋) |
+| P3C-15 | `SiteTypeApiTest`(P3C_15 넷), `OrderApiTest`(경쟁 ② 하나) |
+| P3C-16 | `ProductsApiTest`(409 하나), `OrderApiTest`(경쟁 하나) |
+| P3C-17 | `OrderStatusTest`(P3C_17 셋) |
+| P3C-18·19 | `PolicyApiTest` 여섯, `TermsApiTest` 아홉, `ReauthTargetsTest` NOT_TARGETS |
+| P3C-20 | `CheckoutApiTest` 여덟 |
+| P3C-21 | `CheckoutPage.test` 열여섯·`TermsView.test` 둘·`CartPage.test` 하나(Task 7), `TermsPage.test` 일곱·`PolicyPage.test` 셋·`OplogPage.test`·`AdminLayout.test` 하나씩(Task 8), `useSave.test`·`App.test` 하나씩 |
+| P3C-22 | `GatingTest`(P3C_22 하나·좁힌 P3A1_3), `OpenApiFileTest` |
+| P3C-23 | E2E `shop-checkout.spec` 하나, `shop-storefront.spec` cms 돌기 |
+| P3C-24 | 위 「묶음 크기 표」의 확인 |
+
+### 계획 Review Focus 다섯의 시험
+
+1. 주문서를 연 사이 기본가가 바뀜: `OrderApiTest` 「주문서를_읽은_뒤_기본가가_바뀌면_주문은_새_값이다」, `CheckoutPage.test` 「접수_패널은_응답의_금액을_보인다」
+2. 전화를 공백·괄호·국가번호로: `CheckoutPage.test` 「전화_칸은_숫자와_하이픈만이고_보내지_않는다」(서버는 「P3C_11_전화_꼴과_…」)
+3. 우편번호 `01234`: `OrderApiTest` 「우편번호의_앞자리_0_이_남는다」, `CheckoutPage.test` 「우편번호_칸은_글자_칸이고_01234_를_그대로_보낸다」
+4. 시행 중 약관이 없음: `CheckoutPage.test` 「약관이_없으면_동의_묶음이_없고_보낸다」(서버는 「P3C_10_약관이_없으면_…」)
+5. 접수 뒤 새로고침·뒤로: `CheckoutPage.test` 「접수_뒤_다시_읽으면_빈_장바구니_안내이고_폼이_없다」
+
+### D86 대조 — 3-C 에 닿는 행(스펙 7절)
+
+| 행 | 3-C |
+|---|---|
+| 1.12 프록시 뒤 IP | △ 비회원 주문 한도가 `ClientIp`(`remoteAddr`) — Phase 4 전에는 사이트 전체가 한 버킷(R-6, 사용자 확인 전). `CheckoutController` 의 `ponytail:` 주석. 회원 한도는 계정 키 |
+| 1.14 인증 전 계정 | ✓ 주문 생성 403(「P3C_12_…」, V11 Red) |
+| 2.1 처리기 표시 | ✓ 새 처리기 일곱 모두 `@PublicApi` 또는 `@AdminPermission(SETTINGS_UPDATE)`, commerce 패키지(`GuardCheckTest` 무수정 통과) |
+| 2.5 대량 할당 | ✓ 주문 요청은 아홉 칸(「P3C_3_주문_요청_레코드에_금액_칸이_없다」·「P3C_5_…」), 화면 본문도 아홉(회원 여덟) 키(「P3C_21_본문_키는_아홉뿐이고_금액_키가_없다」) |
+| 2.6 소유권은 SQL 술어 | ✓ 주인 술어의 장바구니로만 주문(「P3C_14_…」, V14 Red) |
+| 2.7 `{id}` UUID | ✓ P-411 UUID 아님은 같은 404 몸 |
+| 3.4·3.5 출력 인코딩 | ✓ 약관 본문·상품명·주소는 글자로만(「P3C_21_제목은_종류와_버전이고_본문의_b_태그는_글자다」·「P3C_21_본문은_details_안의_글자다」), html-sinks 예외 표 그대로(58/0) |
+| 3.10 오류가 내부를 말하지 않음 | ✓ 주문 생성의 DB 오류는 SQLState·제약 이름만, 원인 없는 500(「P3C_11_DB_오류는_…」, V12 Red) |
+| 4.1 바인딩 | ✓ 주인 칸은 상수, 배열 `unnest` 바인딩 |
+| 4.8 본문 상한 | △ 전역 `RequestSizeLimit.MAX` 1 MiB 안이다(코드 읽기 — 주문 경로로 보낸 크기 시험은 없다). `agreed_terms` 50개 검사는 해석 뒤라 1 MiB 안의 큰 배열은 해석한다. 더 좁은 한도는 Phase 4 프록시에 맡긴다(독립 최종 검토 M-10) |
+| 5.1 금액 | ✓ 서버 계산·정수 칸 CHECK·`*Exact`·상한 하나·합계 식 CHECK(V3a·V3b·V4·V5 Red) |
+| 5.5 전이 | ✓ 표 하나 + 비교-교환(V6·V7 Red) |
+| 5.7 재고 | ✓ 상품 `KEY SHARE` → 조합 id 순 `NO KEY UPDATE` → 증감 한 문장 → CHECK(V1 ② Red, V1 ① 은 CHECK 가 막아 Green) |
+| 5.10 개인정보 로그 | ✓ 이메일·전화·주소가 로그·작업 로그·오류 응답에 없다(「P3C_11_DB_오류는_…」) |
+| 5.11 기록 append-only | ✓ 주문·품목·동의 DELETE 거부, id·번호·주인·금액·스냅샷·품목 `created_at` 칸 UPDATE 거부(id·`created_at` 은 독립 최종 검토 F-1), 약관은 폐기 표시 한 번 밖 거부(V8·V18 Red) |
+| 7.1·7.3 질의 수 | ✓ 주문서 넷(「P3C_20_질의는_넷이고_…」), 주문 생성은 줄 수와 무관(「P3C_4_질의_수는_…」) |
+| SC-6 | ✓ 금액이 정해지는 한 곳(2.2) |
+| FR-710 | ✓ 새 경로가 cms 에서 지어낸 경로와 같은 404 몸(「P3C_22_…」), cms 방문자는 주문서·약관 보기 JS 를 받지 않는다(E2E cms 돌기), 전환 잠금 두 방향(V9·V10 Red) |
+| 세션 고정 | △ 비회원 주문 커밋 뒤 세션 ID 바꾸기(「P3C_13_비회원_201_뒤_…」). 같은 세션의 동시 요청이 되돌릴 수 있다(R-26, 사용자 확인 전 — 화면 완화만, 3-D 입력) |
+
+### Phase 3-C 독립 최종 검토 (2026-12-12, fable, 읽기 전용)
+
+검토자는 fable 이고 읽기 전용이다. 직접 돌린 것은 여덟 클래스다 — `OrderApiTest` 36·`MigrationTest` 28·`SiteTypeApiTest` 14·`GatingTest` 10·`OrderStatusTest` 9·`TermsApiTest` 9·`CheckoutApiTest` 8·`MoneyTest` 7, 합 121 통과. 전체 합계(백엔드 1,424·프런트 1,006·E2E 89), 변이 21행의 재현, R-26 실측(20회 중 19회)은 돌리지 않고 문서와 코드를 읽기만 했다. Critical 0, Important 2, Minor 9(M-3~M-11)다. 주 세션이 M-3 을 Important 로 올려 수정 패스 한 번에 셋(F-1·F-2·F-3)을 고쳤다. 나머지 Minor 여덟은 기록만 한다(이번 PR 에서 고치지 않음).
+
+확인한 것(코드 읽기): 주문 생성의 잠금 차례가 스펙 2.2·2.3(C-9)과 코드에서 같다. `OrderInput` 에 금액 칸이 없다. `CartLines.status` 하나를 장바구니 보기·주문서·주문 생성 세 곳이 쓴다. 트리거 동작, `apportion` 손 계산, 상태 16개·전이 25쌍이 원문 14 와 정확히 일치한다. `UPDATE orders` 문장은 본 코드에 `OrderStatus.java:65` 하나다(수정 패스에서 `grep` 으로 다시 확인). 전환 ↔ 주문 생성 경쟁은 두 방향 모두 기다린다. `site.type` 을 쓰는 곳은 전환과 설치뿐이다. 로그 정화를 확인했다. `useSave` 의 기존 시험은 추가만 있다. `AdminGate.test` 는 고치지 않았다 — `git diff main..HEAD -- src/front/src/features/auth/AdminGate.test.tsx` 가 빈 값이다(수정 패스에서 확인). 구현 보고의 「행을 옮겼다」는 시험이 아니라 `AdminLayout.tsx` 의 약관·커머스 정책 메뉴 행을 「상품」 앞으로 옮긴 것이다(Ruling 28). 그래서 두 말은 서로 어긋나지 않는다.
+
+**수정 패스(F-1~F-3)**
+
+- **F-1 (M-3 → Important) 고칠 수 없는 칸 목록이 표마다 달랐다.** `terms` 목록에는 `id` 가 있었지만, `orders` 목록에는 `id` 가 없었고 `order_items` 목록에는 `id`·`created_at` 이 없었다. 그래서 `UPDATE order_items SET id = …` 가 지났다. 3-D·3-G 가 이 id 를 FK 로 가리킬 것이고 V23 은 아직 머지 전이라, `V23__orders.sql` 을 직접 고쳐 `orders_no_update_cols` 에 `id`, `order_items_no_update_cols` 에 `id`·`created_at` 을 더했다. 목록 밖 칸(상태·`updated_at`·연락처·이후 단계 칸)은 그대로 지난다. 옛 V23 을 적용한 로컬 DB(`mise run db`)는 checksum 이 달라 다시 만들어야 한다. 시험은 `MigrationTest` 「V23_이_주문_표의_제약과_고치기_거부_트리거를_건다」의 고칠 수 없는 칸 루프에 세 칸을 더했다(같은 값 `SET` → P0001). 기존 루프를 늘린 것이라 시험 수는 그대로 28이다. Red: `UPDATE orders SET id = id` 가 예외 없이 지났다(973행). 같은 값 `SET` 은 FK 검사를 건너뛰므로 23001 이 아니라 트리거 유무만 가른다. 고친 뒤 Green. 변이 둘(품목 목록에서 `created_at`·`id` 를 하나씩 뺌)은 둘 다 Red(977행)였고, 원복 뒤 `cmp` 결과가 같았다.
+- **F-2 (Important 2) R-26 완화가 이미 떠난 GET 을 끊지 못했다.** `onlineManager.setOnline(false)` 는 새 조회만 멈추고, effect 라 다시 그린 뒤(POST 뒤)에 걸린다. 그래서 `onSubmit` 에서 `save.save` 직전에 `queries.cancelQueries()` 를 부르게 했다. 그런데 queryFn 이 `signal` 을 쓰지 않으면 취소는 TanStack 상태만 되돌리고 요청은 끊지 못한다(query-core 소스 확인). 그래서 /checkout 에 뜨는 쿼리 넷(`useMe`·`useCart`·카테고리·주문서)이 `signal` 을 `api.GET` 에 넘기게 했다(openapi-fetch 가 `Request` 에 싣는다). 이것은 주 세션 지시(「한 줄」)보다 넓다. 시험은 `CheckoutPage.test` 「R_26_제출_시작_때_진행_중인_조회를_끊고_제출_중에는_새_GET_이_없으며_끝난_뒤에만_다시_읽는다」다. 창 초점으로 GET 넷을 서버에 붙잡아 둔 채 주문하고, 그 요청들의 `signal.aborted` 를 단언한다. 이어 제출 중 초점에는 요청이 없고, 201 뒤에 장바구니·주문서를 다시 읽는다. Red: 넷 모두 끊기지 않았다(389행). 변이 ①(취소 줄 빼기)은 넷 모두 Red, 변이 ②(주문서 queryFn 의 `signal` 빼기)는 주문서 하나만 Red였다. 원복 뒤 `cmp` 결과가 같았다. 남는 틈(`ponytail:` 주석, Ruling 24): 끊는 것은 브라우저 쪽뿐이라 이미 서버에 닿은 GET 은 세션을 쓸 수 있다(추정 — 재지 않음). 온라인 끄기는 여전히 POST 보다 늦다. 다른 탭·새 창·이미지 요청은 막지 못한다. Ruling 24 와 R-26 의 문구(이 문서 「사용자 확인 전」, 스펙 9절 8·13절 R-26 행)를 이에 맞게 고쳤다.
+- **F-3 (Important 1, 문서) 비회원 응답 유실이 「사용자 확인 전」 목록에 없었다.** 위 「사용자 확인 전」과 스펙 13절 최종 보고 항목에 한 줄씩 더했다. 비회원 주문이 커밋된 뒤 201 과 새 세션 쿠키를 함께 잃으면 재시도는 질의 없는 409 다(`CheckoutController.java:209-211`). 손님은 주문번호를 모르고, 3-C 에는 조회·메일이 없으며, 재고는 잡힌 채다(R-3 과 겹침). 3-D 입력으로 넘기고 코드는 그대로 둔다.
+
+**기록만 하는 Minor(이번 PR 에서 고치지 않음)**
+
+- M-4 `order_items(order_id)`·`orders(user_id)`·`orders(status)` 에 색인이 없다. 3-D 가 품목을 처음 읽을 때 더한다. 전환의 `OPEN_ORDERS` 세기는 전체 훑기이고, 그동안 `site.type FOR UPDATE` 가 주문 생성을 세운다.
+- M-5 품목 합 `Σ line_amount = subtotal_amount` 와 `Σ 품목 할인 = discount_amount` 는 DB 가 묶지 않는다(`CheckoutController.java:264-278` 의 앱 불변식). 3-D 금액 대조 스펙에 적는다.
+- M-6 `CheckoutController.java:245` 주석과 달리, 수량 변경·빼기는 장바구니 행을 잠그지 않는다. 주문은 읽은 수량으로 생기고 바뀐 줄은 지워진다. R-5 범위 안이고 금액·재고는 서로 맞는다.
+- M-7 `SiteTypeController.java:104-105` 는 이미 cms 인데 미완결 주문이 있으면 409 다. 같은 유형이면 204 라는 기존 계약과 다르다. SQL 로 유형을 바꾼 경우에만 생긴다.
+- M-8 `TermsPage.tsx` 의 경고(「필수 약관이 없습니다. 주문서에 동의 항목이 나오지 않습니다」)는 선택 약관이 시행 중이면 사실과 다르다. 바꾸면 「필수 동의 없이 주문됩니다」다.
+- M-9 `useSave.tsx:28` 의 주석 「detail 은 코드 상수 문구다」는 사실과 다르다. 422 detail 에 DB 의 상품명·옵션 라벨이 섞인다. React 가 글자로 그려 XSS 는 없다.
+- M-10 공개 POST 의 JSON 본문 크기는 검토가 「상한 없음(form 상한만)」이라 했다. 그러나 전역 `RequestSizeLimit` 1 MiB 가 모든 요청 본문에 걸린다(코드 읽기 — 주문 경로로 보낸 크기 시험은 없다). 남는 것은 1 MiB 안의 큰 JSON(`agreed_terms` 50개 검사는 해석 뒤)을 해석하는 비용이다. 이것은 Phase 4 프록시 한도에 맡긴다(위 D86 대조 4.8 행).
+- M-11 R-3 이 무겁다. 3-C 만 머지된 동안 주문이 한 건이라도 있으면 shop → cms 전환이 영구 409 이고, 회원 한 명이 분당 10건 × 999개 × 100줄로 재고를 묶을 수 있다. **3-D 전에는 운영에 내지 않는다**는 조건을 「사용자 확인 전」 R-3 항목에 굵게 적었다.
+
+시험 공백: R-26 서버 쪽 수치(20회 중 19회)는 검토도 이 수정 패스도 재현하지 않았다. F-2 시험은 jsdom 에서 fetch 를 가짜로 바꾼 것이다. 실제 브라우저의 끊김과 그것이 서버 세션 저장에 미치는 효과는 재지 않았다.
+
+수정 패스 뒤 시험(실행 직후 출력): 백엔드 전체 `./mvnw -B test` 1,424 통과·실패 0(F-1 은 기존 루프를 늘려 수가 그대로다), 프런트 `npm test` 80 파일 1,007 통과(1,006 + F-2 시험 1)·`npm run typecheck` 0, 셸 355 통과(check-public 17·html-sinks 58·measure 259·pre-commit 4·summarize 17), E2E 는 `shop-checkout.spec` 하나 1/1(이 브랜치로 다시 지은 jar). E2E 전체 89 는 다시 돌리지 않았다(미실행 — 프런트 변경이 주문서 제출과 queryFn 넷의 `signal` 뿐이다).

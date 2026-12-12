@@ -56,7 +56,8 @@ public final class AuthFixture implements AutoCloseable {
 	public AuthFixture start(boolean secureCookies, String... extra) throws Exception {
 		List<String> args = new ArrayList<>(List.of("--ondolithj.rate-limit.login-ip=100000",
 				"--ondolithj.rate-limit.login-account=100000", "--ondolithj.rate-limit.admin-ip=100000",
-				"--ondolithj.rate-limit.cart-guest-ip=100000", "--ondolithj.rate-limit.cart-anon-ip=100000"));
+				"--ondolithj.rate-limit.cart-guest-ip=100000", "--ondolithj.rate-limit.cart-anon-ip=100000",
+				"--ondolithj.rate-limit.order-guest-ip=100000", "--ondolithj.rate-limit.order-member=100000"));
 		args.addAll(List.of(extra));
 		return startWith(secureCookies, args.toArray(String[]::new));
 	}

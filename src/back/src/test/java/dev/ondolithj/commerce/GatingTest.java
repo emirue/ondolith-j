@@ -163,6 +163,28 @@ class GatingTest {
 		}
 	}
 
+	/** 3-C P3C-22: 주문·약관·정책 경로 일곱 가운데 표본 다섯(GET 셋·CSRF 를 실은 POST 둘). cms 에는 처리기가 없어 처음부터 Green — 회귀 방지. */
+	@Test
+	void P3C_22_cms_에서_주문_약관_정책_경로_다섯은_404_이고_몸은_경로_치환_뒤_지어낸_경로와_같다() throws Exception {
+		TestHttp anon = cms.http();
+		for (String path : List.of("/api/shop/checkout", "/api/shop/terms/x", "/api/admin/shop/terms")) {
+			HttpResponse<String> real = anon.get(path);
+			HttpResponse<String> made = anon.get("/api/shop/nope-3c");
+			assertThat(real.statusCode()).as(path).isEqualTo(404);
+			assertThat(made.statusCode()).isEqualTo(404);
+			assertThat(real.body().replace(path.substring(5), "{p}")).as(path)
+				.isEqualTo(made.body().replace("shop/nope-3c", "{p}"));
+		}
+		for (String path : List.of("/api/shop/orders", "/api/admin/shop/policy")) {
+			HttpResponse<String> real = anon.post(path, "{}");
+			HttpResponse<String> made = anon.post("/api/shop/nope-3c", "{}");
+			assertThat(real.statusCode()).as(path).isEqualTo(404);
+			assertThat(made.statusCode()).isEqualTo(404);
+			assertThat(real.body().replace(path.substring(5), "{p}")).as(path)
+				.isEqualTo(made.body().replace("shop/nope-3c", "{p}"));
+		}
+	}
+
 	@Test
 	void P3B_18_shop_에서는_공개_목록이_200() throws Exception {
 		HttpResponse<String> r = shop.http().get("/api/shop/products");
@@ -178,12 +200,27 @@ class GatingTest {
 		assertThat(anon.cookie("SESSION")).isNull();
 	}
 
+	/**
+	 * 처리기 안의 유형 검사는 주문 생성이 유형 행을 공유 잠금으로 읽는 한 문장뿐이다(3-C 스펙 C-21·R-16, 독립 검토 M-15). 주석까지 세어 commerce
+	 * 전체에서 한 번이고, 그 한 번은 그 문장 글자 안이다 — 같은 파일의 다른 문장에 끼울 수 없다.
+	 */
 	@Test
-	void P3A1_3_commerce_소스에는_유형_검사가_없다() throws IOException {
-		List<String> hits = javaFiles(Path.of("src/main/java/dev/ondolithj/commerce")).stream()
-			.filter(p -> read(p).contains("site.type") || read(p).contains("SiteMode"))
-			.map(Path::toString).toList();
-		assertThat(hits).isEmpty();
+	void P3A1_3_commerce_소스의_유형_글자는_주문_생성의_FOR_SHARE_한_문장뿐이다() throws IOException {
+		Pattern type = Pattern.compile(Pattern.quote("site.type"));
+		Pattern mode = Pattern.compile(Pattern.quote("SiteMode"));
+		List<String> hits = new java.util.ArrayList<>();
+		long modes = 0;
+		for (Path p : javaFiles(Path.of("src/main/java/dev/ondolithj/commerce"))) {
+			long n = type.matcher(read(p)).results().count();
+			if (n > 0) {
+				hits.add(p.getFileName() + " " + n);
+			}
+			modes += mode.matcher(read(p)).results().count();
+		}
+		assertThat(hits).containsExactly("CheckoutController.java 1");
+		assertThat(read(Path.of("src/main/java/dev/ondolithj/commerce/order/CheckoutController.java")))
+			.contains("\"SELECT value FROM settings WHERE key = 'site.type' FOR SHARE\"");
+		assertThat(modes).isZero();
 	}
 
 	@Test
