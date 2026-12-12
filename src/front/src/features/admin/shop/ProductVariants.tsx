@@ -7,9 +7,10 @@ import { useMe } from "@/features/auth/useMe";
 import { api } from "@/shared/api/client";
 import type { components } from "@/shared/api/schema";
 import { SaveAlert, useSave } from "@/shared/api/useSave";
+import { won } from "@/shared/lib/won";
 import { Input } from "@/shared/ui/input";
 import { Button } from "@/shared/ui/button";
-import { wholeText, won } from "./ProductEditPage";
+import { wholeText } from "./ProductEditPage";
 
 type ProductDetail = components["schemas"]["ProductDetail"];
 type OptionGroup = components["schemas"]["OptionGroup"];

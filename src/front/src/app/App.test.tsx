@@ -90,6 +90,22 @@ describe("첫 진입 분기", () => {
     expect(f.mock.calls.some(([r]) => new URL(r.url).pathname.startsWith("/api/pages"))).toBe(false);
   });
 
+  it("운영_상태에서_shop_은_페이지_본문이_아니라_쇼핑몰_화면", async () => {
+    // P3B-19: 정적 마디 /shop 이 동적 마디 /:slug 보다 앞선다. 쇼핑몰 chunk 는 가짜가 아니다
+    const f = mockApi((req) => {
+      const { pathname } = new URL(req.url);
+      if (pathname === "/api/me") return json(200, { user: null, can: {} });
+      if (pathname === "/api/site") return json(200, { name: "내 가게", type: "shop" });
+      if (pathname === "/api/shop/categories") return json(200, []);
+      if (pathname === "/api/shop/cart") return json(200, { items: [], total: 0, over_limit: false });
+      if (pathname === "/api/shop/products") return json(200, { items: [], page: 1, has_next: false });
+      return json(200, { state: "running", version: "t" });
+    });
+    renderWithQuery(<App />, "/shop");
+    expect(await screen.findByRole("heading", { level: 1, name: "상품" })).toBeInTheDocument();
+    expect(f.mock.calls.some(([r]) => new URL(r.url).pathname.startsWith("/api/pages"))).toBe(false);
+  });
+
   it("관리자_머리글에는_회원가입_링크가_없다", async () => {
     mockApi((req) => {
       if (req.url.endsWith("/api/admin")) return json(403, { status: 403, detail: "권한이 없습니다" });
