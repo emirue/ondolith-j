@@ -223,6 +223,29 @@ class GatingTest {
 		assertThat(modes).isZero();
 	}
 
+	/**
+	 * 가짜 PG 격리(3-D 스펙 PD-26, P3D-24). 본 소스의 PaymentGateway 구현은 토스 하나이고, 공장 빈을 정의하는 파일이 없다 — 본 코드는 공장 빈이 없으면
+	 * 토스 공장(상수 주소)을 쓴다. 가짜는 시험 소스의 fixture.payment 에만 있다.
+	 */
+	@Test
+	void P3D_24_본_소스의_PaymentGateway_구현은_TossGateway_하나이고_공장_빈이_없다() throws IOException {
+		Path main = Path.of("src/main");
+		Pattern implementsGateway = Pattern.compile("implements\\s[^{]*\\bPaymentGateway\\b");
+		List<String> impls = javaFiles(main.resolve("java")).stream().filter(p -> implementsGateway.matcher(read(p)).find())
+			.map(p -> p.getFileName().toString()).toList();
+		assertThat(impls).containsExactly("TossGateway.java");
+		List<String> beanFactories = javaFiles(main.resolve("java")).stream()
+			.filter(p -> read(p).contains("@Bean") && read(p).contains("PaymentGateway.Factory"))
+			.map(p -> p.getFileName().toString()).toList();
+		assertThat(beanFactories).isEmpty();
+		try (Stream<Path> all = Files.walk(main)) {
+			List<Path> files = all.toList();
+			assertThat(files.stream().filter(p -> p.getFileName().toString().equals("fixture"))).isEmpty();
+			assertThat(files.stream().filter(Files::isRegularFile).filter(p -> read(p).contains("fixture.payment"))).isEmpty();
+		}
+		assertThat(Files.exists(Path.of("src/test/java/fixture/payment/FakeGatewayConfig.java"))).isTrue();
+	}
+
 	@Test
 	void P3A1_3_코어에서_commerce_를_import_하는_파일은_Launcher_하나다() throws IOException {
 		Path main = Path.of("src/main/java/dev/ondolithj");

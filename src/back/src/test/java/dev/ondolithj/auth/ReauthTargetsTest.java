@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.account.PasswordReset;
+import fixture.payment.FakeGateway;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.http.HttpResponse;
@@ -40,7 +41,7 @@ class ReauthTargetsTest {
 			"POST /api/admin/roles/{id}/permissions", "POST /api/admin/roles/{id}/permissions/revoke",
 			"POST /api/admin/users/{id}/roles", "POST /api/admin/users/{id}/roles/revoke", "POST /api/admin/themes",
 			"POST /api/admin/mail", "POST /api/admin/users/{id}/reset-password", "POST /api/admin/boards/{id}/delete",
-			"POST /api/admin/site-type");
+			"POST /api/admin/site-type", "POST /api/admin/shop/payment");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -60,7 +61,7 @@ class ReauthTargetsTest {
 			"POST /api/admin/shop/products", "POST /api/admin/shop/products/{id}", "POST /api/admin/shop/products/{id}/delete",
 			"POST /api/admin/shop/products/{id}/options", "POST /api/admin/shop/products/{id}/variants",
 			"POST /api/admin/shop/products/{id}/images", "POST /api/admin/shop/images/{id}/delete", "POST /api/admin/shop/terms",
-			"POST /api/admin/shop/policy");
+			"POST /api/admin/shop/policy", "POST /api/admin/shop/payment/verify");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -120,6 +121,8 @@ class ReauthTargetsTest {
 			closed = s.getLocalPort();
 		}
 		f.mail(closed);
+		// 연결 확인(대상 아님)이 409 가 아니라 200 이 되게 결제 설정을 넣는다 — 가짜 PG 공장이 조회를 받는다(3-D 스펙 PD-26)
+		FakeGateway.configure(f);
 	}
 
 	@AfterAll
@@ -257,6 +260,11 @@ class ReauthTargetsTest {
 					+ "\",\"version\":\"v1\",\"body\":\"시험\",\"is_required\":false}");
 			case "POST /api/admin/shop/policy" -> new Call("/api/admin/shop/policy",
 					"{\"shipping_flat_fee\":0,\"shipping_free_threshold\":0}");
+			// A-209 저장은 대상이다(3-D 스펙 PD-8 — 최고 관리자 + 재인증). 키는 누가 봐도 가짜다. 시크릿 봉인 값이 늘 바뀌어 재인증 줄이 빠지면 설정이 바뀐다
+			case "POST /api/admin/shop/payment" -> new Call("/api/admin/shop/payment", "{\"provider\":\"toss\",\"client_key\":\""
+					+ FakeGateway.CLIENT_KEY + "\",\"secret_key\":\"" + FakeGateway.SECRET_KEY + "\"}");
+			// 연결 확인은 대상 아님(3-D 스펙 PD-10 — 저장된 설정으로 조회만, 본문 없음)
+			case "POST /api/admin/shop/payment/verify" -> new Call("/api/admin/shop/payment/verify", "");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}

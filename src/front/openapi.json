@@ -1420,6 +1420,43 @@
         },
         "type" : "object"
       },
+      "PaymentInput" : {
+        "properties" : {
+          "client_key" : {
+            "type" : "string"
+          },
+          "provider" : {
+            "type" : "string"
+          },
+          "secret_key" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PaymentView" : {
+        "properties" : {
+          "can_manage" : {
+            "type" : "boolean"
+          },
+          "client_key" : {
+            "type" : "string"
+          },
+          "mode" : {
+            "type" : [ "string", "null" ]
+          },
+          "provider" : {
+            "type" : "string"
+          },
+          "secret_key_set" : {
+            "type" : "boolean"
+          },
+          "state" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "PermissionRequest" : {
         "properties" : {
           "board_id" : {
@@ -2887,6 +2924,14 @@
           }
         },
         "type" : "object"
+      },
+      "VerifyResult" : {
+        "properties" : {
+          "result" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
       }
     }
   },
@@ -3130,7 +3175,7 @@
     },
     "/api/account/verify" : {
       "post" : {
-        "operationId" : "verify",
+        "operationId" : "verify_1",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -4338,7 +4383,7 @@
     },
     "/api/admin/mail" : {
       "get" : {
-        "operationId" : "view_2",
+        "operationId" : "view_3",
         "responses" : {
           "200" : {
             "content" : {
@@ -4384,7 +4429,7 @@
         "tags" : [ "mail-controller" ]
       },
       "post" : {
-        "operationId" : "save_3",
+        "operationId" : "save_4",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -6004,7 +6049,7 @@
     },
     "/api/admin/settings" : {
       "post" : {
-        "operationId" : "save_2",
+        "operationId" : "save_3",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -6499,6 +6544,181 @@
           }
         },
         "tags" : [ "product-images-controller" ]
+      }
+    },
+    "/api/admin/shop/payment" : {
+      "get" : {
+        "operationId" : "view_2",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaymentView"
+                }
+              }
+            },
+            "description" : "결제사·클라이언트 키·상태. 시크릿은 secret_key_set 뿐. mode 는 클라이언트 키 접두사(test·live, 없으면 null). can_manage 는 저장할 수 있는가(최고 관리자)"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "settings.update 권한 없음"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "payment-settings-controller" ]
+      },
+      "post" : {
+        "operationId" : "save_2",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PaymentInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "저장됨(값이 같아도). 바뀐 키가 있으면 같은 트랜잭션에서 settings.update 기록(요약은 키 이름뿐)"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "settings.update 권한 없음·재인증 필요·최고 관리자 아님·CSRF 토큰 없음"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.provider·errors.client_key·errors.secret_key(키 꼴·위젯 키·테스트와 라이브 섞임·열 수 없는 저장된 시크릿)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "payment-settings-controller" ]
+      }
+    },
+    "/api/admin/shop/payment/verify" : {
+      "post" : {
+        "operationId" : "verify",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VerifyResult"
+                }
+              }
+            },
+            "description" : "저장된 설정으로 존재할 수 없는 결제 키를 조회한 결과(실패도 200): accepted(키가 맞다)·rejected(키 거부)·unreachable(그 밖)"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "settings.update 권한 없음·CSRF 토큰 없음"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "결제 설정이 사용 중(configured)이 아님"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "연결 확인이 너무 많음(관리자마다 시간당)·관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "payment-settings-controller" ]
       }
     },
     "/api/admin/shop/policy" : {
@@ -10619,7 +10839,7 @@
     },
     "/api/shop/cart" : {
       "get" : {
-        "operationId" : "view_5",
+        "operationId" : "view_6",
         "responses" : {
           "200" : {
             "content" : {
@@ -10860,7 +11080,7 @@
     },
     "/api/shop/checkout" : {
       "get" : {
-        "operationId" : "view_4",
+        "operationId" : "view_5",
         "responses" : {
           "200" : {
             "content" : {
@@ -11147,7 +11367,7 @@
     },
     "/api/shop/terms/{id}" : {
       "get" : {
-        "operationId" : "view_3",
+        "operationId" : "view_4",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
