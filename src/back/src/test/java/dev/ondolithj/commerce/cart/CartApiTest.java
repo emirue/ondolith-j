@@ -519,4 +519,208 @@ class CartApiTest {
 		assertThat(json.readTree(r.body())).isEqualTo(json.readTree("{\"items\":[],\"total\":0,\"over_limit\":false}"));
 		assertThat(reads("%FROM cart_items ci%") - lines).isZero();
 	}
+
+	static HttpResponse<String> change(TestHttp http, Object line, Object quantity) throws Exception {
+		return http.post(ITEMS + "/" + line, body("quantity", quantity));
+	}
+
+	static HttpResponse<String> remove(TestHttp http, Object line) throws Exception {
+		return http.post(ITEMS + "/" + line + "/delete", "");
+	}
+
+	/** 그 장바구니(주인 칸 = 값)의 줄 id 하나. */
+	static String lineOf(String column, Object owner) throws SQLException {
+		return one(f, "SELECT ci.id FROM cart_items ci JOIN carts c ON c.id = ci.cart_id WHERE c." + column + " = ?", owner);
+	}
+
+	static String guestLine(TestHttp http) throws SQLException {
+		return lineOf("guest_key", (String) sessionOf(sessionId(http)).getAttribute("ondolithj.cart_key"));
+	}
+
+	/** 404 몸이 경로의 꼬리를 {p} 로 바꾼 뒤 같다. */
+	static void sameGone(HttpResponse<String> r, String tail, HttpResponse<String> reference, String referenceTail) {
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(404);
+		assertThat(json.readTree(r.body()).get("detail").asString()).isEqualTo("찾을 수 없습니다");
+		assertThat(r.body().replace(tail, "{p}")).isEqualTo(reference.body().replace(referenceTail, "{p}"));
+	}
+
+	@Test
+	void P3B_12_남의_줄의_수량_변경과_빼기는_404_이고_없는_id_UUID_아님과_몸이_같으며_DB_가_그대로() throws Exception {
+		UUID v = sellable(1000, 10);
+		TestHttp a = f.http();
+		TestHttp b = f.http();
+		TestHttp c = member();
+		noContent(add(a, v, 1));
+		noContent(add(b, v, 1));
+		noContent(add(c, v, 1));
+		String la = guestLine(a);
+		String lb = guestLine(b);
+		String lc = one(f, "SELECT ci.id FROM cart_items ci JOIN carts c ON c.id = ci.cart_id WHERE c.user_id IS NOT NULL");
+		String missing = UUID.randomUUID().toString();
+		HttpResponse<String> missingChange = change(a, missing, 2);
+		HttpResponse<String> notUuid = change(a, "not-a-uuid", 2);
+		sameGone(missingChange, missing, notUuid, "not-a-uuid");
+		HttpResponse<String> missingRemove = remove(a, missing);
+		sameGone(remove(a, "not-a-uuid"), "not-a-uuid", missingRemove, missing);
+		for (Object[] pair : List.of(new Object[] { a, lb }, new Object[] { a, lc }, new Object[] { c, la })) {
+			TestHttp who = (TestHttp) pair[0];
+			String target = (String) pair[1];
+			sameGone(change(who, target, 2), target, missingChange, missing);
+			sameGone(remove(who, target), target, missingRemove, missing);
+		}
+		assertThat(count("SELECT count(*) FROM cart_items WHERE quantity = 1")).isEqualTo(3);
+	}
+
+	@Test
+	void P3B_12_남의_줄에_재고_초과_수량도_404() throws Exception {
+		UUID v = sellable(1000, 3);
+		TestHttp a = f.http();
+		TestHttp b = f.http();
+		noContent(add(a, v, 1));
+		noContent(add(b, v, 1));
+		String lb = guestLine(b);
+		String missing = UUID.randomUUID().toString();
+		sameGone(change(a, lb, 50), lb, change(a, missing, 50), missing);
+		f.sql("UPDATE product_variants SET is_visible = false WHERE id = ?", v);
+		sameGone(change(a, lb, 1), lb, change(a, missing, 1), missing);
+		assertThat(one(f, "SELECT quantity FROM cart_items WHERE id = ?::uuid", lb)).isEqualTo("1");
+	}
+
+	/** 읽기는 커밋된 옛 판을 보고 지나가고, UPDATE 가 줄 행에서 기다린 뒤 술어를 새 판으로 다시 본다(V1b, 스펙 8절 12). */
+	@Test
+	@Timeout(60)
+	void P3B_12_읽기와_쓰기_사이에_다른_장바구니로_옮겨진_줄은_404_이고_그대로() throws Exception {
+		UUID v = sellable(1000, 10);
+		UUID w = sellable(1000, 10);
+		TestHttp a = f.http();
+		TestHttp b = f.http();
+		noContent(add(a, v, 1));
+		noContent(add(b, w, 1));
+		String line = guestLine(a);
+		String cartB = one(f, "SELECT id FROM carts WHERE guest_key = ?", (String) sessionOf(sessionId(b)).getAttribute("ondolithj.cart_key"));
+		CompletableFuture<HttpResponse<String>> changed;
+		try (Connection c = f.db()) {
+			c.createStatement().execute("SET lock_timeout = '20s'");
+			c.setAutoCommit(false);
+			try (PreparedStatement s = c.prepareStatement("UPDATE cart_items SET cart_id = ?::uuid WHERE id = ?::uuid")) {
+				s.setString(1, cartB);
+				s.setString(2, line);
+				s.executeUpdate();
+			}
+			changed = a.postAsync(ITEMS + "/" + line, body("quantity", 2), Duration.ofSeconds(30));
+			f.awaitLockWaiters(1);
+			c.commit();
+		}
+		HttpResponse<String> r = changed.get();
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(404);
+		assertThat(one(f, "SELECT quantity || '|' || cart_id FROM cart_items WHERE id = ?::uuid", line)).isEqualTo("1|" + cartB);
+	}
+
+	@Test
+	void P3B_12_비우기는_자기_장바구니만() throws Exception {
+		UUID v = sellable(1000, 10);
+		UUID w = sellable(1000, 10);
+		TestHttp a = f.http();
+		TestHttp b = f.http();
+		TestHttp c = member();
+		for (TestHttp who : List.of(a, b, c)) {
+			noContent(add(who, v, 1));
+			noContent(add(who, w, 1));
+		}
+		noContent(a.post(CART + "/clear", ""));
+		assertThat(view(a).get("items")).isEmpty();
+		assertThat(view(b).get("items")).hasSize(2);
+		assertThat(view(c).get("items")).hasSize(2);
+		noContent(c.post(CART + "/clear", ""));
+		assertThat(view(c).get("items")).isEmpty();
+		assertThat(view(b).get("items")).hasSize(2);
+		assertThat(count("SELECT count(*) FROM carts")).isEqualTo(3); // 장바구니 행은 남긴다
+	}
+
+	@Test
+	void P3B_12_키_없는_익명의_수량_빼기는_404_비우기는_204_이고_세션을_만들지_않는다() throws Exception {
+		UUID v = sellable(1000, 10);
+		TestHttp owner = f.http();
+		noContent(add(owner, v, 1));
+		String line = guestLine(owner);
+		TestHttp anon = f.http();
+		anon.get("/api/health"); // CSRF 토큰을 먼저 받아 둔다
+		long sessions = f.sessions();
+		long reads = reads("%FROM cart_items%");
+		assertThat(change(anon, line, 2).statusCode()).isEqualTo(404);
+		assertThat(remove(anon, line).statusCode()).isEqualTo(404);
+		noContent(anon.post(CART + "/clear", ""));
+		assertThat(reads("%FROM cart_items%") - reads).isZero();
+		assertThat(anon.cookie("SESSION")).isNull();
+		assertThat(f.sessions()).isEqualTo(sessions);
+		assertThat(count("SELECT count(*) FROM cart_items")).isEqualTo(1);
+	}
+
+	@Test
+	void P3B_13_수량_범위와_재고_초과는_422_이고_행이_그대로() throws Exception {
+		UUID v = sellable(1000, 3);
+		TestHttp a = f.http();
+		noContent(add(a, v, 1));
+		String line = guestLine(a);
+		for (Object bad : List.of(0, 1000, new BigDecimal("1.5"))) {
+			fieldError(change(a, line, bad), "quantity", QUANTITY);
+		}
+		fieldError(change(a, line, 4), "quantity", "재고가 부족합니다. (남은 수량 3개)");
+		f.sql("UPDATE product_variants SET stock = 0 WHERE id = ?", v);
+		fieldError(change(a, line, 1), "quantity", "품절된 상품입니다");
+		assertThat(one(f, "SELECT quantity FROM cart_items")).isEqualTo("1");
+	}
+
+	@Test
+	void P3B_13_판매_중지_줄의_수량_변경은_422_이고_빼기는_된다() throws Exception {
+		UUID v = sellable(1000, 10);
+		TestHttp a = f.http();
+		noContent(add(a, v, 1));
+		String line = guestLine(a);
+		f.sql("UPDATE product_variants SET is_visible = false WHERE id = ?", v);
+		fieldError(change(a, line, 2), "quantity", "판매하지 않는 상품입니다. 장바구니에서 빼세요");
+		assertThat(one(f, "SELECT quantity FROM cart_items")).isEqualTo("1");
+		noContent(remove(a, line));
+		assertThat(count("SELECT count(*) FROM cart_items")).isZero();
+	}
+
+	@Test
+	void P3B_13_바꾼_수량이_보기에_보인다() throws Exception {
+		UUID v = sellable(1000, 10);
+		TestHttp a = f.http();
+		noContent(add(a, v, 1));
+		noContent(change(a, guestLine(a), 4));
+		assertThat(line(view(a), v).get("quantity").asInt()).isEqualTo(4);
+		assertThat(view(a).get("total").asLong()).isEqualTo(4000);
+	}
+
+	@Test
+	void P3B_16_8일_지난_비회원_장바구니만_정리된다() throws Exception {
+		UUID v = sellable(1000, 10);
+		String old = one(f, "INSERT INTO carts (guest_key, updated_at) VALUES (?, now() - interval '8 days') RETURNING id", "g".repeat(43));
+		f.sql("INSERT INTO cart_items (cart_id, variant_id, quantity) VALUES (?::uuid, ?, 1)", old, v);
+		String recent = one(f, "INSERT INTO carts (guest_key, updated_at) VALUES (?, now() - interval '6 days') RETURNING id", "h".repeat(43));
+		String email = "p3b-" + SEQ.incrementAndGet() + "@ondolith.test";
+		UUID user = f.user(email);
+		String memberCart = one(f, "INSERT INTO carts (user_id, updated_at) VALUES (?, now() - interval '8 days') RETURNING id", user);
+		f.ctx.getBean(CartSweep.class).sweep();
+		assertThat(count("SELECT count(*) FROM carts WHERE id = ?::uuid", old)).isZero();
+		assertThat(count("SELECT count(*) FROM cart_items")).isZero();
+		assertThat(count("SELECT count(*) FROM carts WHERE id IN (?::uuid, ?::uuid)", recent, memberCart)).isEqualTo(2);
+	}
+
+	@Test
+	void P3B_16_정리_질의가_실패해도_던지지_않는다() throws Exception {
+		f.sql("INSERT INTO carts (guest_key, updated_at) VALUES (?, now() - interval '8 days')", "g".repeat(43));
+		f.sql("CREATE FUNCTION p3b_sweep_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'p3b 시험 실패'; END $$");
+		f.sql("CREATE TRIGGER p3b_sweep_fail BEFORE DELETE ON carts FOR EACH STATEMENT EXECUTE FUNCTION p3b_sweep_fail()");
+		try {
+			f.ctx.getBean(CartSweep.class).sweep();
+		}
+		finally {
+			f.sql("DROP TRIGGER p3b_sweep_fail ON carts");
+			f.sql("DROP FUNCTION p3b_sweep_fail()");
+		}
+		assertThat(count("SELECT count(*) FROM carts")).isEqualTo(1);
+	}
 }

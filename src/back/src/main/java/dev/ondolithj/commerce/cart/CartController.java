@@ -37,6 +37,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -97,6 +98,10 @@ class CartController {
 	record AddInput(UUID variantId, @Schema(implementation = Integer.class) BigDecimal quantity) {
 	}
 
+	/** 수량 변경 본문 — 절대값(R-22). 받을 칸만 있다. */
+	record QuantityInput(@Schema(implementation = Integer.class) BigDecimal quantity) {
+	}
+
 	/** column 은 상수 둘 가운데 하나다 — 입력을 SQL 에 잇지 않는다. */
 	private record Owner(String column, Object key) {
 	}
@@ -143,6 +148,11 @@ class CartController {
 			// 아래 422
 		}
 		throw new FieldErrors(Map.of("quantity", QUANTITY));
+	}
+
+	/** 내 장바구니 id 부질의. 바인드는 주인 키 하나다. */
+	private static String mine(Owner owner) {
+		return "(SELECT id FROM carts WHERE " + owner.column() + " = ?)";
 	}
 
 	private static boolean violates(DataIntegrityViolationException e, String state, String constraint) {
@@ -302,6 +312,74 @@ class CartController {
 		// 세션이 생기는 유일한 자리(B-7 ②)
 		if (newKey != null) {
 			request.getSession(true).setAttribute(CART_KEY, newKey);
+		}
+		return ResponseEntity.noContent().build();
+	}
+
+	@PublicApi
+	@PostMapping("/api/shop/cart/items/{id}")
+	@ApiResponse(responseCode = "204", description = "수량을 바꿈(절대값)", content = @Content)
+	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·칸의 형이 다름", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "내 장바구니의 줄이 아님(남의 줄·없는 줄·UUID 아님 — 같은 몸)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.quantity(1~999 정수·품절·재고 부족·판매하지 않는 상품)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<Void> quantity(@PathVariable UUID id, @RequestBody QuantityInput in, @AuthenticationPrincipal Actor actor,
+			HttpServletRequest request) {
+		int quantity = quantity(in.quantity());
+		Owner owner = owner(actor, request);
+		if (owner == null) {
+			throw new Refused(HttpStatus.NOT_FOUND, GONE);
+		}
+		// 재고·판매 판정은 주인 술어를 지난 행에만 한다 — 남의 줄은 수량이 무엇이든 404 다(B-10, M-1)
+		record Line(int stock, boolean sellable) {
+		}
+		Line line = jdbc.sql("SELECT v.stock, (p.is_visible AND v.is_visible) AS sellable FROM cart_items ci "
+				+ "JOIN product_variants v ON v.id = ci.variant_id JOIN products p ON p.id = v.product_id "
+				+ "WHERE ci.id = ? AND ci.cart_id = " + mine(owner))
+			.params(id, owner.key())
+			.query((rs, n) -> new Line(rs.getInt("stock"), rs.getBoolean("sellable")))
+			.optional()
+			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, GONE));
+		if (!line.sellable()) {
+			throw new FieldErrors(Map.of("quantity", "판매하지 않는 상품입니다. 장바구니에서 빼세요"));
+		}
+		if (quantity > line.stock()) {
+			throw new FieldErrors(
+					Map.of("quantity", line.stock() == 0 ? SOLD_OUT : "재고가 부족합니다. (남은 수량 " + line.stock() + "개)"));
+		}
+		// 쓰기에도 주인 술어 — 읽기와 쓰기 사이에 다른 장바구니로 옮겨진 줄은 0행이다(V1b)
+		int rows = jdbc.sql("UPDATE cart_items SET quantity = ?, updated_at = now() WHERE id = ? AND cart_id = " + mine(owner))
+			.params(quantity, id, owner.key())
+			.update();
+		if (rows == 0) {
+			throw new Refused(HttpStatus.NOT_FOUND, GONE);
+		}
+		return ResponseEntity.noContent().build();
+	}
+
+	@PublicApi
+	@PostMapping("/api/shop/cart/items/{id}/delete")
+	@ApiResponse(responseCode = "204", description = "뺌", content = @Content)
+	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "내 장바구니의 줄이 아님(남의 줄·없는 줄·UUID 아님 — 같은 몸)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<Void> remove(@PathVariable UUID id, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
+		Owner owner = owner(actor, request);
+		if (owner == null || jdbc.sql("DELETE FROM cart_items WHERE id = ? AND cart_id = " + mine(owner))
+			.params(id, owner.key())
+			.update() == 0) {
+			throw new Refused(HttpStatus.NOT_FOUND, GONE);
+		}
+		return ResponseEntity.noContent().build();
+	}
+
+	@PublicApi
+	@PostMapping("/api/shop/cart/clear")
+	@ApiResponse(responseCode = "204", description = "내 장바구니의 줄을 모두 뺌(빈 장바구니·비회원 키 없음도). 장바구니 행은 남긴다", content = @Content)
+	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<Void> clear(@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
+		Owner owner = owner(actor, request);
+		if (owner != null) {
+			jdbc.sql("DELETE FROM cart_items WHERE cart_id = " + mine(owner)).param(owner.key()).update();
 		}
 		return ResponseEntity.noContent().build();
 	}
