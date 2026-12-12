@@ -10067,6 +10067,15 @@ export interface operations {
                     "*/*": components["schemas"]["CheckoutView"];
                 };
             };
+            /** @description 결제를 받지 않음(결제 설정이 사용 안 함·키 없음·열 수 없음 — 주인이 있을 때) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
         };
     };
     image: {
@@ -10182,7 +10191,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 칸 오류(errors.*, 필수 약관 미동의는 errors.agreed_terms), 또는 detail 문구: 살 수 없는 줄(숨김·판매 중지·단가 불변식 밖·재고 부족 — 상품명)·20억 초과·재고 경합 */
+            /** @description 칸 오류(errors.*, 필수 약관 미동의는 errors.agreed_terms), 또는 detail 문구: 살 수 없는 줄(숨김·판매 중지·단가 불변식 밖·재고 부족 — 상품명)·20억 초과·합계 0원·재고 경합 */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -10193,6 +10202,15 @@ export interface operations {
             };
             /** @description 주문이 너무 많음(비회원 IP 당·회원 계정 당 분당 10). Retry-After */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제를 받지 않음(결제 설정이 사용 안 함·키 없음·열 수 없음) */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -47,9 +47,9 @@ class PaymentSettingsApiTest {
 
 	static final String WIDGET = "결제창(구버전)·API 개별 연동 키(…_ck_…/…_sk_…)를 넣으세요";
 
-	static final String CK = "test_ck_ 또는 live_ck_ 로 시작하는 200자 이하 키를 넣으세요";
+	static final String CK = "test_ck_ 또는 live_ck_ 로 시작하는 198자 이하 키를 넣으세요";
 
-	static final String SK = "test_sk_ 또는 live_sk_ 로 시작하는 200자 이하 키를 넣으세요";
+	static final String SK = "test_sk_ 또는 live_sk_ 로 시작하는 198자 이하 키를 넣으세요";
 
 	static final String MIXED = "클라이언트 키와 시크릿 키의 test/live 가 다릅니다";
 
@@ -317,19 +317,42 @@ class PaymentSettingsApiTest {
 		Map<String, String> before = rows(f);
 		// 저장된 시크릿과 섞음
 		fieldError(save(admin, "toss", LIVE_CLIENT, ""), "secret_key", MIXED);
-		// 열 수 없는 시크릿 + 빈 칸(사용 안 함으로 바꾸려 해도)
+		// 열 수 없는 시크릿 + 빈 칸으로 사용하려면 422(사용 안 함 저장은 「P3D_4_저장된_시크릿을_열_수_없어도…」)
 		f.sql("UPDATE settings SET value = ? WHERE key = 'payment.secret_key'",
 				new Seal(ConfigFile.newSealKey()).seal("payment.secret_key", SECRET));
 		Map<String, String> unreadable = rows(f);
 		assertThat(view(admin).get("state").asString()).isEqualTo("unreadable");
 		fieldError(save(admin, "toss", CLIENT, ""), "secret_key", UNREADABLE);
-		fieldError(save(admin, "", CLIENT, ""), "secret_key", UNREADABLE);
 		assertThat(rows(f)).isEqualTo(unreadable).isNotEqualTo(before);
 		// 새 시크릿을 넣으면 지난다
 		saved(admin, "toss", CLIENT, SECRET);
 		assertThat(view(admin).get("state").asString()).isEqualTo("configured");
 		// JSON 이 아니면 400
 		assertThat(admin.post(PATH, "[1]").statusCode()).isEqualTo(400);
+	}
+
+	/** 주 세션 Ruling(A1 Ruling 2): 끄는 동작은 늘 안전하다 — 저장된 시크릿을 열지 못해도 사용 안 함 저장은 지나고, 사용은 여전히 막힌다. */
+	@Test
+	void P3D_4_저장된_시크릿을_열_수_없어도_사용_안_함_저장은_204_이고_사용은_여전히_422() throws Exception {
+		Who admin = as(f, "admin");
+		saved(admin.http(), "toss", CLIENT, SECRET);
+		String foreign = new Seal(ConfigFile.newSealKey()).seal("payment.secret_key", SECRET);
+		f.sql("UPDATE settings SET value = ? WHERE key = 'payment.secret_key'", foreign);
+		assertThat(view(admin.http()).get("state").asString()).isEqualTo("unreadable");
+		fieldError(save(admin.http(), "toss", CLIENT, ""), "secret_key", UNREADABLE);
+		saved(admin.http(), "", CLIENT, "");
+		// 결제사 행만 빠지고 열 수 없는 봉인 값은 그대로 남는다
+		assertThat(rows(f)).containsOnlyKeys("payment.client_key", "payment.secret_key").containsEntry("payment.secret_key", foreign);
+		JsonNode v = view(admin.http());
+		assertThat(v.get("state").asString()).isEqualTo("disabled");
+		assertThat(v.toString()).doesNotContain(SECRET, "_sk_", foreign);
+		assertThat(logs(admin.id())).last().isEqualTo("settings.update settings null payment.provider");
+		// 다시 켜려면 여전히 새 시크릿이 있어야 한다
+		fieldError(save(admin.http(), "toss", CLIENT, ""), "secret_key", UNREADABLE);
+		assertThat(rows(f)).doesNotContainKey("payment.provider");
+		saved(admin.http(), "toss", CLIENT, SECRET);
+		assertThat(view(admin.http()).get("state").asString()).isEqualTo("configured");
+		assertThat(String.join("\n", logs(admin.id()))).doesNotContain(SECRET, "_sk_", CLIENT);
 	}
 
 	@Test

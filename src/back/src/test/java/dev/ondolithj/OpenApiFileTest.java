@@ -742,7 +742,9 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/components/schemas/QuantityInput/properties"))).containsExactly("quantity");
 		assertThat(written.at("/components/schemas/QuantityInput/properties/quantity/type").asString()).isEqualTo("integer");
 		// 주문서 P-405(3-C 스펙 3절). 줄은 장바구니와 같은 CartLine, 약관은 시행 중 한 행씩
-		assertThat(fieldNames(written.at("/paths/~1api~1shop~1checkout/get/responses"))).containsExactly("200");
+		assertThat(fieldNames(written.at("/paths/~1api~1shop~1checkout/get/responses"))).containsExactlyInAnyOrder("200", "503");
+		assertThat(written.at("/paths/~1api~1shop~1checkout/get/responses/503/content/application~1problem+json/schema/$ref").asString())
+			.isEqualTo("#/components/schemas/ProblemDetail");
 		assertThat(written.at("/paths/~1api~1shop~1checkout/get/responses/200/content/*~1*/schema/$ref").asString())
 			.isEqualTo("#/components/schemas/CheckoutView");
 		assertThat(fieldNames(written.at("/components/schemas/CheckoutView/properties"))).containsExactlyInAnyOrder("items",
@@ -755,9 +757,11 @@ class OpenApiFileTest {
 				"version", "is_required");
 		// 주문 생성 P-406(3-C 스펙 3절). 받는 칸은 아홉이고 금액 칸이 없다. 응답은 번호와 금액뿐이다(개인정보 없음)
 		JsonNode orders = written.at("/paths/~1api~1shop~1orders/post/responses");
-		assertThat(fieldNames(orders)).containsExactlyInAnyOrder("201", "400", "403", "409", "422", "429");
+		assertThat(fieldNames(orders)).containsExactlyInAnyOrder("201", "400", "403", "409", "422", "429", "503");
 		assertThat(orders.at("/201/content/*~1*/schema/$ref").asString()).isEqualTo("#/components/schemas/OrderCreated");
-		for (String code : java.util.List.of("400", "403", "409", "422", "429")) {
+		// 합계 0원 주문은 422(3-D R-4)
+		assertThat(orders.at("/422/description").asString()).contains("0원");
+		for (String code : java.util.List.of("400", "403", "409", "422", "429", "503")) {
 			assertThat(orders.at("/" + code + "/content/application~1problem+json/schema/$ref").asString()).as(code)
 				.isEqualTo("#/components/schemas/ProblemDetail");
 		}

@@ -11,6 +11,7 @@ import dev.ondolithj.commerce.cart.CartLines.Line;
 import dev.ondolithj.commerce.catalog.Options;
 import dev.ondolithj.commerce.order.PolicyController.Shipping;
 import dev.ondolithj.commerce.order.TermsController.TermsChoice;
+import dev.ondolithj.commerce.payment.PaymentSettings;
 import dev.ondolithj.shared.ApiErrors;
 import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.EmailCheck;
@@ -22,13 +23,16 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -76,6 +80,14 @@ class CheckoutController {
 	static final String UNVERIFIED = "이메일을 확인한 뒤 주문할 수 있습니다";
 
 	static final String OVER_LIMIT = "한 번에 주문할 수 있는 금액(20억 원)을 넘습니다. 수량을 줄이세요";
+
+	/** 결제할 길이 없는 주문이 재고를 잡지 않게(3-D R-4). */
+	static final String ZERO = "결제 금액이 0원인 주문은 받을 수 없습니다";
+
+	/** 비회원 주문 접근(3-D PD-12) — 주문 id 최근 10개(UUID 의 ArrayList). 결제 처리기(다른 패키지)도 같은 글자를 둔다. */
+	static final String ORDER_GRANT = "ondolithj.order_grant";
+
+	static final int MAX_GRANTS = 10;
 
 	/** 조합 잠금이 있으면 닿지 않는 둑(재고 CHECK)의 문구 — 어느 줄인지 모르므로 줄 이름을 싣지 않는다(C-16). */
 	static final String STOCK_RACE = "재고가 부족한 상품이 있습니다. 장바구니를 다시 확인해 주세요";
@@ -153,13 +165,16 @@ class CheckoutController {
 
 	private final RateLimitProperties limits;
 
+	private final PaymentSettings paymentSettings;
+
 	CheckoutController(JdbcClient jdbc, JsonMapper json, TransactionTemplate tx, EmailCheck emailCheck,
-			RateLimitProperties limits) {
+			RateLimitProperties limits, PaymentSettings paymentSettings) {
 		this.jdbc = jdbc;
 		this.json = json;
 		this.tx = tx;
 		this.emailCheck = emailCheck;
 		this.limits = limits;
+		this.paymentSettings = paymentSettings;
 	}
 
 	/** ponytail: 순번이 아닌 25^10 가지다. 충돌(23505 orders_order_no_key)은 재시도 없이 500 이다(R-22) — 하루 1만 건에서 약 5×10⁻⁷. */
@@ -174,10 +189,15 @@ class CheckoutController {
 	@PublicApi
 	@GetMapping("/api/shop/checkout")
 	@ApiResponse(responseCode = "200", description = "주문서: 장바구니 줄(보기와 같은 status)·상품 합계·배송비·합계·20억 초과·시행 중 약관(종류마다 하나). 주인이 없으면 빈 응답(세션을 만들지 않는다)")
+	@ApiResponse(responseCode = "503", description = "결제를 받지 않음(결제 설정이 사용 안 함·키 없음·열 수 없음 — 주인이 있을 때)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	CheckoutView view(@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		CartLines.Owner owner = CartLines.owner(actor, request);
 		if (owner == null) {
 			return new CheckoutView(List.of(), 0, 0, 0, false, List.of());
+		}
+		// 결제를 받지 않으면 주문서도 열지 않는다 — 결제 못 할 주문이 재고를 잡지 않게(3-D PD-9, R-13)
+		if (paymentSettings.state() != PaymentSettings.State.CONFIGURED) {
+			throw new Refused(HttpStatus.SERVICE_UNAVAILABLE, PaymentSettings.OFF);
 		}
 		long subtotal = 0;
 		List<CartLine> items = new ArrayList<>();
@@ -200,14 +220,19 @@ class CheckoutController {
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·칸의 형이 다름(agreed_terms 원소가 UUID 가 아님 등)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음·인증 전 회원(인증 필수 켬)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "409", description = "장바구니가 비었음(주인 없음 포함)·약관이 바뀜(옛 버전·시행 전·없는 id)·쇼핑몰이 닫힘(유형이 shop 이 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "칸 오류(errors.*, 필수 약관 미동의는 errors.agreed_terms), 또는 detail 문구: 살 수 없는 줄(숨김·판매 중지·단가 불변식 밖·재고 부족 — 상품명)·20억 초과·재고 경합", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "칸 오류(errors.*, 필수 약관 미동의는 errors.agreed_terms), 또는 detail 문구: 살 수 없는 줄(숨김·판매 중지·단가 불변식 밖·재고 부족 — 상품명)·20억 초과·합계 0원·재고 경합", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "주문이 너무 많음(비회원 IP 당·회원 계정 당 분당 10). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "503", description = "결제를 받지 않음(결제 설정이 사용 안 함·키 없음·열 수 없음)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<?> create(@RequestBody OrderInput in, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		Clean clean = clean(in, actor);
 		CartLines.Owner owner = CartLines.owner(actor, request);
 		// 키 없는 익명은 질의도 셈도 없이 — 세션을 만들지 않는다(C-13, M-6)
 		if (owner == null) {
 			throw new Refused(HttpStatus.CONFLICT, EMPTY);
+		}
+		// 한도 셈 앞 — 결제를 받지 않아 막힌 주문은 세지 않는다(3-D 2.7)
+		if (paymentSettings.state() != PaymentSettings.State.CONFIGURED) {
+			throw new Refused(HttpStatus.SERVICE_UNAVAILABLE, PaymentSettings.OFF);
 		}
 		if (actor != null && Unverified.blocks(jdbc, actor.id())) {
 			throw new Refused(HttpStatus.FORBIDDEN, UNVERIFIED);
@@ -234,9 +259,36 @@ class CheckoutController {
 		}
 		// 커밋 뒤, 비회원만 — 심어 둔 세션으로 남의 주문 뒤를 따라가지 못하게(C-13, 3-B R-19). 장바구니 키 속성은 남는다
 		if (actor == null) {
-			request.changeSessionId();
+			moveSession(request, created.id());
 		}
 		return ResponseEntity.status(HttpStatus.CREATED).body(created);
+	}
+
+	/**
+	 * 새 세션으로 옮기고 grant 에 이 주문을 더한다(3-D PD-12). changeSessionId 는 PRIMARY_ID 를 남겨, 같은 세션으로 동시에 돈 요청이 끝나며 옛 ID 를
+	 * 되썼다(3-C R-26 — 20회 중 19회). 옛 세션을 지우면 그 요청의 저장은 0행 갱신이라 되살아나지 않는다(3-D 실측 1). 속성은 지우기 전에 복사한다.
+	 */
+	private static void moveSession(HttpServletRequest request, UUID orderId) {
+		Map<String, Object> copied = new LinkedHashMap<>();
+		HttpSession old = request.getSession(false);
+		if (old != null) {
+			for (String name : Collections.list(old.getAttributeNames())) {
+				copied.put(name, old.getAttribute(name));
+			}
+			old.invalidate();
+		}
+		HttpSession fresh = request.getSession(true);
+		copied.forEach(fresh::setAttribute);
+		ArrayList<UUID> grant = new ArrayList<>();
+		if (copied.get(ORDER_GRANT) instanceof List<?> before) {
+			for (Object o : before) {
+				if (o instanceof UUID u) {
+					grant.add(u);
+				}
+			}
+		}
+		grant.add(orderId);
+		fresh.setAttribute(ORDER_GRANT, new ArrayList<>(grant.subList(Math.max(0, grant.size() - MAX_GRANTS), grant.size())));
 	}
 
 	/** 스펙 2.2 1~12. 줄은 잠금 뒤 새 문장으로 읽는다 — 잠금 앞에서 읽은 값으로 쓰면 두 번 누름이 주문 둘이 된다(C-12 ⓑ). */
@@ -274,6 +326,10 @@ class CheckoutController {
 		// 상한 검사는 이것 하나다 — 상품 합계·품목 금액·합계가 모두 integer 칸 안에 든다(C-2)
 		if (total > Money.MAX_AMOUNT) {
 			throw new Refused(HttpStatus.UNPROCESSABLE_ENTITY, OVER_LIMIT);
+		}
+		// 1~99원은 PG 가 거절하고 만료가 닫는다 — 코어에 PG 최소 금액을 두지 않는다(3-D R-4)
+		if (total == 0) {
+			throw new Refused(HttpStatus.UNPROCESSABLE_ENTITY, ZERO);
 		}
 		List<Long> shares = Money.apportion(amounts, 0);
 		// 약관(C-20 ⑤): 제출 ⊆ 시행 중(옛 버전·시행 전·없는 id 는 409), 시행 중 필수 ⊆ 제출(422)

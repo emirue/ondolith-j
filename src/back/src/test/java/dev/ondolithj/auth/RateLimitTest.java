@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.TestShop;
 import dev.ondolithj.commerce.catalog.ProductsApiTest;
+import fixture.payment.FakeGateway;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -226,7 +227,9 @@ class RateLimitTest {
 		AuthFixture f = new AuthFixture();
 		f.pg.start();
 		TestShop.mark(f.pg.getJdbcUrl(), f.pg.getUsername(), f.pg.getPassword());
-		return f.startWith(false, args);
+		f.startWith(false, args);
+		FakeGateway.configure(f);
+		return f;
 	}
 
 	/** 재고 1,000 인 공개 상품의 {} 조합 id. */

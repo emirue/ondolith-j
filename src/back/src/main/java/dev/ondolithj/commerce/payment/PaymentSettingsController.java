@@ -57,9 +57,9 @@ class PaymentSettingsController {
 
 	private static final String WIDGET = "결제창(구버전)·API 개별 연동 키(…_ck_…/…_sk_…)를 넣으세요";
 
-	private static final String CLIENT_ERROR = "test_ck_ 또는 live_ck_ 로 시작하는 200자 이하 키를 넣으세요";
+	private static final String CLIENT_ERROR = "test_ck_ 또는 live_ck_ 로 시작하는 198자 이하 키를 넣으세요";
 
-	private static final String SECRET_ERROR = "test_sk_ 또는 live_sk_ 로 시작하는 200자 이하 키를 넣으세요";
+	private static final String SECRET_ERROR = "test_sk_ 또는 live_sk_ 로 시작하는 198자 이하 키를 넣으세요";
 
 	private static final String MIXED = "클라이언트 키와 시크릿 키의 test/live 가 다릅니다";
 
@@ -174,7 +174,8 @@ class PaymentSettingsController {
 		Map<String, String> stored = settings.read();
 		String sealed = stored.get(PaymentSettings.SECRET_KEY);
 		Optional<String> storedSecret = sealed == null ? Optional.empty() : seal.open(PaymentSettings.SECRET_KEY, sealed);
-		if (secret.isEmpty() && sealed != null && storedSecret.isEmpty()) {
+		// 사용 안 함 저장은 저장된 시크릿을 열지 못해도 지난다 — 끄는 동작은 늘 안전해야 한다(주 세션 Ruling, 스펙 2.6 글자와 다름)
+		if ("toss".equals(provider) && secret.isEmpty() && sealed != null && storedSecret.isEmpty()) {
 			errors.put("secret_key", UNREADABLE);
 		}
 		String effective = secret.isEmpty() ? storedSecret.orElse("") : secret;
