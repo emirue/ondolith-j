@@ -36,16 +36,16 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | P-212 | 검색 결과 | 그대로 | 2-F 구현 `/search`(`SearchPage`): 공개 머리글의 검색 칸(`SiteSearch` — 메뉴와 사용자 칸 사이, 「사이트 검색」 search 역할, 빈 값도 `/search` 로 간다)에서 온다. h1 「검색」, 같은 검색 칸(처음 값은 주소의 `q`), 「전체 N건」(상한이면 「전체 10,000건 이상」), 결과 줄은 게시판 이름·제목·요약·날짜(글자로만 — 제목은 서버 꼴의 슬러그·id 일 때만 글 링크), 쪽 이동(`?q=…&page=n`). 빈 `q` 는 요청하지 않고 「검색어를 입력하세요」, 422 는 서버 문구 알림, 결과 0 은 「검색 결과가 없습니다」(사용자 확인 전). 쿼리 키는 `["boards", "search", …]` 라 로그인·로그아웃이 지운다. 시험: `SearchApiTest`·`BoardReadMatrixTest`, `SearchPage.test`·`PublicShell.test`, E2E `search.spec` |
 | P-213 | 본문 사진 | 그대로 | **2-E1 정정**: 사진과 썸네일(`GET /api/media/{id}/thumb`, 긴 변 480)은 uuid 주소를 아는 누구나 받는다 — 비밀글·비공개 게시판의 본문에 넣어도 같다(사용자 결정 「주소를 아는 누구나」, `docs/decisions.md` 「Phase 1-C 사용자 결정」 사진 공개 범위). 권한 검사는 글(본문)에만 있다. 2-E1 앞 이 칸은 「파일은 API 가 권한 검사 후 내려줌」이었다(결정과 반대). 시험: `BoardMediaApiTest` 「GAP_33_비공개_게시판_비밀글_본문의_사진과_썸네일은_익명도_주소로_200_이고_그_글은_404」 |
 | P-214 | 본문 사진 올리기 | 그대로 | 2-E1 구현 `POST /api/boards/{slug}/media`: 쓰기 화면(P-205·P-206)의 「사진」 단추 — 그 게시판에 쓸 수 있을 때만. 판정은 게시판 쓰기 술어 404 → 인증 전 계정 403 → 시간당 60장 429(형식이 틀린 시도도 셈 — 사용자 확인 전) → 공용 처리 자리(A-310 과 하나). 검증·재인코딩은 1-C3 그대로이고 480px 썸네일을 함께 만든다. 본문 읽기 시한 60초 408(사용자 확인 전). 편집기 아래 「올린 사진은 주소를 아는 누구나 볼 수 있습니다. 비밀글·비공개 게시판에 넣어도 같습니다」(사용자 확인 전). 작업 로그 없음. 시험: `BoardMediaApiTest`·`RequestSizeLimitTest`, `PostEditPage.test`, E2E `gallery.spec` |
-| P-301 | 상품 목록 | 그대로 |  |
-| P-302 | 카테고리별 목록 | 그대로 |  |
-| P-303 | 상품 상세 | 그대로 |  |
-| P-304 | 옵션 조합 조회 (htmx) | 재설계 | htmx 조각 → API 로 흡수 |
-| P-305 | 상품 검색 | 그대로 |  |
+| P-301 | 상품 목록 | 그대로 | 3-B 구현 `/shop`(`ProductList`, 공개 쇼핑몰 chunk `storefront` — 사이트가 shop 일 때만 받고, cms 는 찾을 수 없음): `GET /api/shop/products` 쪽 20개(1~100 — 손으로 고친 주소는 고쳐 읽는다), 정렬 넷(신상품·낮은 가격·높은 가격 — 판매 중 조합의 최저 단가·이름). 카드는 썸네일·이름 링크·`12,000원`(단가가 여럿이면 「~」, 판매 중 조합이 없으면 「판매 준비 중」)·「품절」. 질의 하나. 쇼핑몰 화면 위 띠(카테고리 트리·검색·「장바구니 (n)」). 시험: `StorefrontApiTest` 「P3B_2_…」, `ProductList.test`, `ShopRoute.test`, E2E `shop-storefront.spec` |
+| P-302 | 카테고리별 목록 | 그대로 | 3-B 구현 `/shop/c/:slug` — 그 카테고리와 자손의 상품, 제목은 카테고리 이름, 없는 카테고리는 찾을 수 없음. 질의 둘. 시험: `StorefrontApiTest` 「P3B_3_…」, `ProductList.test`, E2E `shop-storefront.spec` |
+| P-303 | 상품 상세 | 그대로 | 3-B 구현 `/shop/p/:slug`(`ProductDetail`): 판매 중 조합만(단가·재고 수 — R-1 사용자 확인 전), 옵션 그룹마다 고르기, 사진(첫 장 본 사진, 나머지 lazy), 설명은 평문. 숨긴 상품·없는 주소는 같은 404. 「장바구니에 담기」는 옵션을 모두 고르기 전·품절·판매하지 않는 조합이면 꺼진다. 질의 넷. 시험: `StorefrontApiTest` 「P3B_5_…」, `ProductDetail.test`, E2E `shop-storefront.spec` |
+| P-304 | 옵션 조합 조회 (htmx) | 재설계 | htmx 조각 → API 로 흡수. 3-B 구현: 상세 응답이 판매 중 조합 전부를 싣고, 화면이 고른 옵션으로 조합을 찾는다(따로 묻지 않는다). 없으면 「판매하지 않는 조합입니다」. 시험: `ProductDetail.test` 「P3B_20_그룹_둘을_고르면_…」·「P3B_20_판매_중_조합이_없는_선택은_…」 |
+| P-305 | 상품 검색 | 그대로 | 3-B 구현 — 목록의 `?q=`(P-301 과 같은 화면·API, 띠의 검색 칸). 시험: `StorefrontApiTest` 「P3B_4_…」, `ProductList.test` |
 | P-306 | 상품 이미지 | 그대로 | 파일은 API 가 권한 검사 후 내려줌. 3-A2 구현(API 만 — 공개 상품 화면은 3-B): `GET /api/shop/images/{id}`·`/thumb` 은 세션을 읽지 않고 부모 상품의 `is_visible` 을 같은 질의에서 본다 — 숨긴 상품·없는 id·UUID 아님은 같은 404 몸. `no-store`(R-22 — 3-B 스펙 전에 다시 묻는다). 시험: `ProductImagesApiTest` 「P3A2_16_…」, `GatingTest` 「P3A2_19_…」 |
-| P-401 | 장바구니 담기 | 그대로 |  |
-| P-402 | 장바구니 보기 | 그대로 |  |
-| P-403 | 장바구니 수량 변경 | 그대로 |  |
-| P-404 | 장바구니 항목 삭제 | 그대로 |  |
+| P-401 | 장바구니 담기 | 그대로 | 3-B 구현 `POST /api/shop/cart/items` `{variant_id, quantity}` → 204. 없음·숨김·판매 중지는 같은 404, 재고·999·100가지는 422(이미 담긴 수를 문구에 싣는다), 숫자 아닌 글자는 400. 비회원은 성공한 첫 담기에서만 세션이 생긴다. 익명 IP 한도 둘(R-4). 화면은 상세의 담기 단추와 「장바구니에 담았습니다」·「장바구니 보기」. 시험: `CartApiTest` 「P3B_7~11_…」, `RateLimitTest`, `ProductDetail.test` |
+| P-402 | 장바구니 보기 | 그대로 | 3-B 구현 `/cart`(`CartPage`)·`GET /api/shop/cart` — 늘 현재 단가, 줄 상태 셋(`ok`·`short` 「재고가 부족합니다(남은 수량 N개)」/「품절」·`unavailable` 「판매하지 않는 상품입니다 — 빼 주세요」), 합계는 `ok` 줄만, 20억 초과 안내, 빈 장바구니는 「상품 보러 가기」, 「장바구니 비우기」(확인). 키 없는 익명은 질의 없이 빈 장바구니이고 세션을 만들지 않는다. 「주문하기」·배송비는 3-C. 시험: `CartApiTest` 「P3B_14_…」, `CartPage.test`, E2E `shop-storefront.spec` |
+| P-403 | 장바구니 수량 변경 | 그대로 | 3-B 구현 `POST /api/shop/cart/items/{id}` `{quantity}` — 1~999·재고, 판매 중지 줄은 422(빼기만, R-14), 남의 줄은 어떤 수량이든 404. 화면은 1~999 정수가 아니면 보내지 않고, 성공·422 뒤 장바구니를 다시 읽는다. 시험: `CartApiTest` 「P3B_12_…」·「P3B_13_…」, `CartPage.test`, E2E `shop-storefront.spec` |
+| P-404 | 장바구니 항목 삭제 | 그대로 | 3-B 구현 `POST /api/shop/cart/items/{id}/delete`(확인 「장바구니에서 뺄까요?」 뒤, 단추 「<이름> 빼기」) — 남의 줄·없는 줄·UUID 아님은 같은 404. 비우기 `POST /api/shop/cart/clear` 는 자기 장바구니만. 시험: `CartApiTest` 「P3B_12_…」, `CartPage.test` |
 | P-405 | 주문서 작성 | 그대로 |  |
 | P-406 | 주문 생성 | 그대로 |  |
 | P-407 | 결제창 호출 | 그대로 |  |

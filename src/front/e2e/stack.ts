@@ -201,11 +201,14 @@ export async function compose(cdp: CDPSession, steps: string[]) {
   await cdp.send("Input.insertText", { text: steps.at(-1)! });
 }
 
-/** 문맥이 내려받은 .js 응답 본문을 모은다. 끝에 부르면 모인 본문을 돌려준다. */
+/**
+ * 문맥이 내려받은 .js 응답 본문을 모은다. 끝에 부르면 모인 본문을 돌려준다.
+ * 2xx 만 모은다 — 같은 문맥의 다음 이동은 캐시 확인 304 로 오고 몸이 없다(같은 본문은 앞의 200 에서 모였다. route 를 건 문맥은 캐시가 꺼져 304 가 없다).
+ */
 export function scripts(ctx: BrowserContext) {
   const bodies: Promise<string>[] = [];
   ctx.on("response", (r) => {
-    if (new URL(r.url()).pathname.endsWith(".js")) bodies.push(r.text());
+    if (r.ok() && new URL(r.url()).pathname.endsWith(".js")) bodies.push(r.text());
   });
   return () => Promise.all(bodies);
 }
@@ -214,3 +217,7 @@ export function scripts(ctx: BrowserContext) {
 export const hasEditor = (js: string) => js.includes("ProseMirror") || /tiptap/i.test(js);
 // 관리자 사진 올리기 표지(1-C3 스펙 10절): openapi-fetch 경로 문자열. 2-E1 부터 이 경로는 관리 편집 화면(PageEditPage)에만 있다
 export const hasUpload = (js: string) => js.includes("/api/admin/pages/media");
+// 공개 쇼핑몰 표지(3-B 스펙 5.5): 공개 쇼핑몰 경로 앞머리(따옴표 없이 — 경로는 "/api/shop/products" 꼴·템플릿 글자로 나온다)와 담기 단추 글자.
+// 관리 화면은 /api/admin/shop/ 만 쓴다. 양성 대조는 표지마다 따로 본다(독립 검토 M-4)
+export const STOREFRONT_MARKS = ["/api/shop/", "장바구니에 담기"];
+export const hasStorefront = (js: string) => STOREFRONT_MARKS.some((m) => js.includes(m));
