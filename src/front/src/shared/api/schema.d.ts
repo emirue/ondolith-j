@@ -6912,6 +6912,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
+            /** @description cms 로 바꾸려는데 완결되지 않은 주문이 있음(종료 상태 넷 밖 — 건수를 싣는다). 재기동 없음 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
             /** @description errors.type(cms 또는 shop) */
             422: {
                 headers: {

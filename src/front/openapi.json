@@ -7553,6 +7553,16 @@
             },
             "description" : "settings.update 권한 없음·CSRF 토큰 없음·재인증 필요(type urn:ondolithj:problem:reauth-required)·최고 관리자 아님"
           },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "cms 로 바꾸려는데 완결되지 않은 주문이 있음(종료 상태 넷 밖 — 건수를 싣는다). 재기동 없음"
+          },
           "422" : {
             "content" : {
               "application/problem+json" : {

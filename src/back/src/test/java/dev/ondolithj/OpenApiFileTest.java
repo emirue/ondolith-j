@@ -118,11 +118,11 @@ class OpenApiFileTest {
 				"owner", "reg_no", "sales_no", "address", "phone", "email", "privacy_on", "fax", "hours");
 		// 유형 전환(3-A1 스펙 3절). 202 와 204 모두 본문이 없다
 		JsonNode siteType = written.at("/paths/~1api~1admin~1site-type/post/responses");
-		assertThat(fieldNames(siteType)).containsExactlyInAnyOrder("202", "204", "400", "401", "403", "422", "429");
+		assertThat(fieldNames(siteType)).containsExactlyInAnyOrder("202", "204", "400", "401", "403", "409", "422", "429");
 		for (String code : java.util.List.of("202", "204")) {
 			assertThat(siteType.at("/" + code + "/content").isMissingNode()).as(code).isTrue();
 		}
-		for (String code : java.util.List.of("400", "401", "403", "422", "429")) {
+		for (String code : java.util.List.of("400", "401", "403", "409", "422", "429")) {
 			assertThat(siteType.at("/" + code + "/content/application~1problem+json/schema/$ref").asString())
 				.as(code).isEqualTo("#/components/schemas/ProblemDetail");
 		}
