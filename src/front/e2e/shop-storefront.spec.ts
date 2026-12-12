@@ -100,7 +100,8 @@ test("cms 사이트의 익명 방문은 쇼핑몰 표지가 든 JS 를 받지 �
   await loginAdmin(page);
   await adminPost(page, "/api/admin/boards", 201, { name: "E2E 게시판", slug: "e2e", skin: "default", per_page: 20, preset: "public" });
 
-  // cms: 홈·게시판·쇼핑몰 주소 다섯(3-C 의 주문서·약관 보기 포함). 쇼핑몰 주소는 찾을 수 없음이다
+  // cms: 홈·게시판·쇼핑몰 주소 여섯(3-C 의 주문서·약관 보기, 3-D 의 결제 성공 화면 포함). 쇼핑몰 주소는 찾을 수 없음이다.
+  // 결제 문서 /pay.html 은 SPA 밖의 입구라 shop-payment.spec 이 따로 본다(3-D 계획 해석 13)
   const visitor = await browser.newContext();
   const seen = await watch(visitor);
   const cmsJs = scripts(visitor);
@@ -109,7 +110,7 @@ test("cms 사이트의 익명 방문은 쇼핑몰 표지가 든 JS 를 받지 �
   await expect(v.getByRole("heading", { name: "E2E 사이트" })).toBeVisible();
   await v.goto("/board/e2e");
   await expect(v.getByRole("heading", { level: 1, name: "E2E 게시판" })).toBeVisible();
-  for (const path of ["/shop", "/shop/p/x", "/cart", "/checkout", "/shop/terms/x"]) {
+  for (const path of ["/shop", "/shop/p/x", "/cart", "/checkout", "/shop/terms/x", "/checkout/success"]) {
     await v.goto(path);
     await expect(v.getByRole("heading", { level: 1, name: "찾을 수 없습니다" }), path).toBeVisible();
   }

@@ -48,10 +48,10 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | P-404 | 장바구니 항목 삭제 | 그대로 | 3-B 구현 `POST /api/shop/cart/items/{id}/delete`(확인 「장바구니에서 뺄까요?」 뒤, 단추 「<이름> 빼기」) — 남의 줄·없는 줄·UUID 아님은 같은 404. 비우기 `POST /api/shop/cart/clear` 는 자기 장바구니만. 시험: `CartApiTest` 「P3B_12_…」, `CartPage.test` |
 | P-405 | 주문서 작성 | 그대로 | 3-C 구현 `/checkout`(`CheckoutPage`, storefront chunk)·`GET /api/shop/checkout`(질의 넷 — 줄·라벨·배송 설정·시행 중 약관): 줄·상품 합계·배송비(0 이면 「무료」)·결제 금액. 빈 장바구니·살 수 없는 줄·20억(배송비 포함)이면 폼이 없다. 폼은 주문하는 분(회원은 계정 이메일을 글자로)·받는 분(우편번호는 글자 칸)·약관 동의이고, 서버와 같은 판정으로 보내기 전에 본다. 장바구니의 「주문하기」는 줄이 있고 모두 `ok` 이고 20억이 아닐 때만 보인다. 시험: `CheckoutApiTest`, `CheckoutPage.test`, `CartPage.test`, E2E `shop-checkout.spec` |
 | P-406 | 주문 생성 | 그대로 | 3-C 구현 `POST /api/shop/orders`(받을 칸 아홉 — 금액 칸 없음): 한 트랜잭션에서 장바구니 행 → `site.type` `FOR SHARE` → 상품 `KEY SHARE` → 조합 `NO KEY UPDATE`(id 순) → 잠금 뒤 줄 다시 읽기 → 판정(판매·재고·20억)·금액·배송비 → 주문·품목 스냅샷·동의 → 재고 차감 한 문장 → 산 줄 지우기. 201 은 `payment_pending` 이고 화면은 응답 금액의 접수 패널이다(결제 단추 없음 — R-19). 비회원은 커밋 뒤 세션 ID 를 바꾼다(같은 세션의 동시 요청이 되돌릴 수 있다 — R-26, 사용자 확인 전). 인증 전 회원 403, 한도는 비회원 IP·회원 계정 분당 10(R-6), DB 오류는 SQLState·제약 이름만 로그에 남긴다. 시험: `OrderApiTest`, `RateLimitTest` 「P3C_13_…」, `CheckoutPage.test`, E2E `shop-checkout.spec` |
-| P-407 | 결제창 호출 | 그대로 |  |
-| P-408 | 결제 승인 (successUrl) | 그대로 |  |
-| P-409 | 결제 실패 (failUrl) | 그대로 |  |
-| P-410 | 주문 완료 | 그대로 |  |
+| P-407 | 결제창 호출 | 그대로 | 3-D 구현 결제 문서 `/pay.html?order=<주문번호>`(Vite 둘째 입구, React 없음, 자기 결제 CSP)와 `GET /api/shop/orders/{orderNo}/payment`(`@PublicApi`, 세션을 만들지 않음, 주인 술어 — 남의 주문·없는 번호·꼴 아님은 같은 404, 처리됨·결과 확인 중·창 지남 409, 사용 안 함 503). 200 뒤에만 토스 SDK 스크립트 하나를 붙이고 load 뒤 「결제하기」가 결제창(구버전)을 연다(`method: "CARD"`, `windowTarget: "self"`, `customerKey` `ANONYMOUS`, 금액·주소는 응답 값). 주문서 접수 패널의 「결제하기」와 10분 안내. 실제 결제창은 미실행(CQ2 (나) — 사용자 몫). 시험: `PaymentApiTest` 「P3D_7_…」, `main.test`, `CheckoutPage.test`, E2E `shop-payment.spec` |
+| P-408 | 결제 승인 (successUrl) | 그대로 | 3-D 구현 `/checkout/success`(`PaymentResult`, storefront chunk): 주소의 `paymentKey`·`orderId`·`amount` 를 읽고 곧바로 주소를 `?order=<주문번호>` 로 바꾼 뒤 승인을 한 번 보낸다(본문 키 셋). 주소에 `order` 만 있으면 키 없는 확인. 200 은 결과, 502 는 「다시 확인」(같은 본문), 그 밖은 서버 문구와 「장바구니로」. 서버 동작은 FR-606. 시험: `PaymentResult.test`, `PaymentApiTest`, E2E `shop-payment.spec` |
+| P-409 | 결제 실패 (failUrl) | 그대로 | 3-D 구현 `/checkout/fail`(`PaymentFail`): `code` 만 우리 문구(`PAY_PROCESS_CANCELED` 「결제를 취소했습니다」, `PAY_PROCESS_ABORTED`·`REJECT_CARD_COMPANY` 「결제가 승인되지 않았습니다. 다른 카드로 다시 시도해 주세요」, 그 밖 「결제를 마치지 못했습니다」), `message` 는 읽지 않는다. 「다시 결제하기」는 `orderId` 가 주문번호 꼴일 때만(결제 문서로 전체 이동). 쓰는 것이 없다. 시험: `PaymentResult.test`, E2E `shop-payment.spec` |
+| P-410 | 주문 완료 | 그대로 | 3-D 구현: `/checkout/success` 가 겸한다 — 「결제를 마쳤습니다」(입금 대기면 「입금을 기다리고 있습니다」)·주문번호·결제 금액. 결제 키를 그리지 않는다. 주문 상세·내 주문은 3-F. 시험: `PaymentResult.test` |
 | P-411 | 약관 보기 | 그대로 | 3-C 구현 `/shop/terms/:id`(`TermsView`)·`GET /api/shop/terms/{id}` — 시행 중·지난·폐기된 버전은 200, 시행 전·없음·UUID 아님은 같은 404. 제목은 「종류 (버전)」, 본문은 글자. 시험: `TermsApiTest` 「P3C_19_P_411_…」, `TermsView.test` |
 | P-501 | 내 주문 목록 | 그대로 |  |
 | P-502 | 주문 상세 | 그대로 |  |
@@ -83,7 +83,7 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | A-205 | 메일 발송 설정 | 그대로 | 1-E1: `/admin/mail`(관리자 메뉴 아홉째 「메일 설정」). `settings.update` 로 보고, 저장·시험 발송은 superuser 만 한다(아니면 읽기 전용 목록과 안내). 원문과 다른 곳(1-E 스펙 16.2): 메일 링크 기준 주소(`site.url`)를 읽기 전용으로 보인다, 원문 화면 대신 관리자 메뉴 항목이다, 시험 발송 실패는 200 의 분류와 SMTP 응답 코드만 준다(원문 「SMTP 오류 요약」 대신), 비밀번호 칸은 「빈 칸 = 유지」에 더해 사용자를 비우면 지우고 호스트·포트·보안 연결·사용자를 바꾸면 다시 받는다. 시험: `MailApiTest`, `MailPage.test`, E2E `mail.spec` |
 | A-206 | 소셜 로그인 설정 | 그대로 |  |
 | A-207 | 약관 관리 | 그대로 | 3-C 구현 `/admin/shop/terms`(`TermsPage`, 관리 shop chunk, `settings.update`, 재인증 없음 — R-13): 목록(종류·버전·시행 시각·필수·「시행 중」·「폐기」 표지, 본문은 `details` 안의 글자), 추가 폼(시행 시각을 비우면 지금, 확인 「추가한 약관은 고치거나 지울 수 없습니다. 추가할까요?」). 고치기·지우기·폐기 단추는 없다(폐기는 SQL 로만 — R-11). 시행 중인 필수 약관이 없으면 경고한다. 작업 로그 `terms.create`. 시험: `TermsApiTest`, `TermsPage.test`, `OplogPage.test` |
-| A-209 | 결제 설정 | 그대로 |  |
+| A-209 | 결제 설정 | 그대로 | 3-D 구현 `/admin/shop/payment`(`PaymentPage`, 관리 shop chunk, 메뉴는 `settings.update`·약관 앞)·`GET`/`POST /api/admin/shop/payment`·`POST /api/admin/shop/payment/verify`: 결제사(사용 안 함·토스페이먼츠), 클라이언트 키(`test_ck_`/`live_ck_`), 시크릿 키(`test_sk_`/`live_sk_`, 봉인 저장·다시 보이지 않음 — 칸은 늘 비고 빈 칸 저장은 그대로). 위젯 키(`gck`/`gsk`)·test/live 섞임·꼴 밖(198자 이하)은 422. 저장은 최고 관리자 + 재인증이고 같은 트랜잭션 작업 로그(바뀐 키 이름만). 상태 표지 넷(사용 안 함·키 없음·열 수 없음·사용 중)과 「테스트 키」, 사용 중이 아니면 주문서·주문 생성·결제 경로 503. 「사용 안 함」 저장은 저장된 시크릿을 열 수 없어도 204(Ruling). 연결 확인은 저장된 시크릿으로 탐침 키를 조회한다(「연결되었습니다」·「키가 거부되었습니다」·「토스에 닿지 못했습니다」, 운영자도, 관리자마다 시간당 5회). 시험: `PaymentSettingsApiTest`, `ReauthTargetsTest`, `PaymentPage.test`, `AdminLayout.test` |
 | A-210 | 파일 저장소 설정 | 그대로 |  |
 | A-211 | 검색 노출 | 그대로 |  |
 | A-212 | 테마 화면 | 재설계 | D-1 (가) 런타임 토큰·레이아웃으로 결정. 후속(U1) |

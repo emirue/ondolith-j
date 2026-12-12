@@ -6226,3 +6226,259 @@ P3C-24(확인): `grep -l "api/admin/shop/terms" dist/assets/*.js` 는 `shop-*.js
 시험 공백: R-26 서버 쪽 수치(20회 중 19회)는 검토도 이 수정 패스도 재현하지 않았다. F-2 시험은 jsdom 에서 fetch 를 가짜로 바꾼 것이다. 실제 브라우저의 끊김과 그것이 서버 세션 저장에 미치는 효과는 재지 않았다.
 
 수정 패스 뒤 시험(실행 직후 출력): 백엔드 전체 `./mvnw -B test` 1,424 통과·실패 0(F-1 은 기존 루프를 늘려 수가 그대로다), 프런트 `npm test` 80 파일 1,007 통과(1,006 + F-2 시험 1)·`npm run typecheck` 0, 셸 355 통과(check-public 17·html-sinks 58·measure 259·pre-commit 4·summarize 17), E2E 는 `shop-checkout.spec` 하나 1/1(이 브랜치로 다시 지은 jar). E2E 전체 89 는 다시 돌리지 않았다(미실행 — 프런트 변경이 주문서 제출과 queryFn 넷의 `signal` 뿐이다).
+
+## Phase 3-D 구현 결과 (2026-12-12)
+
+스펙 `docs/superpowers/specs/2026-12-13-phase3d-payments-design.md`, 계획 `docs/superpowers/plans/2026-12-13-phase3d-payments.md`(Task 여덟, 묶음 셋). 브랜치 `feat/phase3d-payments` 의 커밋은 다음과 같다.
+
+- Task 1 `0ee77e6`: V24 결제 표·거부 트리거 셋·색인 넷, 원문 가림, 스펙 9절 1~6·8 실측(임시 시험 — 결과를 적은 뒤 지움)
+- Task 2 `f868101`: `PaymentGateway`(메서드 넷)·`TossGateway`(승인 오류 49개 분류·조회 오류 7개·상태 여덟 접기)
+- Task 3 `df7a6b2`: `PaymentSettings`(판정 한 곳)·A-209 셋·시험 전용 가짜 PG 공장, 한도 칸 둘
+- Task 4 `f006f4d`: 3-C 고침 — 결제 사용 안 함 503·합계 0원 422·비회원 주문 뒤 세션 옮기기와 grant
+- Task 5 `6c9fb96`: 결제 준비·승인(트랜잭션 1·2·3, 살아 있는 결제를 창보다 먼저, 키 없는 확인, 주문별 한도)
+- Task 6 `e35f592`: `PaymentExpiry`(결제대기 만료), 셸·백엔드 전체
+- Task 7 `694bb33`: 결제 문서 `pay.html`·결제 CSP·성공·실패 화면·접수 패널의 「결제하기」·주문서 503
+- Task 8: 관리 「결제 설정」 화면, E2E `shop-payment.spec`, 이 절과 스펙 결과 줄·부록 A·B
+
+「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이고 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 메모리 측정은 하지 않았다(Phase 3 끝에 한 번).
+
+- **마이그레이션은 `V24__payments.sql` 하나다** — `ls src/back/src/main/resources/db/migration | sort -V | tail -1` 이 `V24__payments.sql` 이다(확인).
+- **새 의존성이 없다** — `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 이 빈 값이다(확인). 토스 호출은 JDK `HttpClient`, 결제 문서는 React 없는 작은 모듈이다.
+- **코어 변경은 하나다**: `auth/RateLimitProperties` 칸 둘(`paymentOrder` 5·`paymentVerifyPerHour` 5). 코어는 commerce 를 import 하지 않는다(`GatingTest`).
+- **실제 토스 키를 어디에도 쓰지 않았다** — 시험·E2E·문서의 키는 `FAKE` 가 든 가짜 값뿐이고, `git diff main...HEAD | grep -nE '(test|live)_g?(ck|sk)_[0-9A-Za-z]{8,}' | grep -v FAKE` 가 빈 값이다(확인). 바깥 망의 `api.tosspayments.com` 을 부르지 않았다. 공개 SDK 스크립트를 한 번 받아 읽기만 했다(키 없음 — 9절 9·10, 읽은 뒤 지움).
+- **주 세션이 승인·결정한 것**(2026-12-12)
+  - 묶음 A2(Task 4~6)의 Ruling 후보와 「A2 추가 Ruling·위험」 전부 승인(아래 「Ruling 후보」 11~20 — 돈 경로를 엄격하게 한 Task 5 의 11~17 포함). 묶음 A1(Task 1~3)은 Ruling 두 건(키 꼴 문구 「198자 이하」·「사용 안 함」 저장 204 — 아래)을 주 세션이 처리했고, **나머지 A1 Ruling 후보(1~10)는 확인 전**이다.
+  - **「사용 안 함」 저장은 저장된 시크릿을 열 수 없어도 204 다 — 스펙 2.6 글자(「사용 안 함 → 422」)와 다르다(Ruling).** 결제사 행만 지우고 열 수 없는 봉인 값은 그대로 두며 작업 로그 요약은 `payment.provider` 뿐이다. 다시 켜면 여전히 422 다(`PaymentSettingsApiTest` 「P3D_4_저장된_시크릿을_열_수_없어도_사용_안_함_저장은_204_이고_사용은_여전히_422」). 시크릿을 모르는 관리자가 결제를 끌 수 있어야 한다.
+  - 해석 1 표 밖의 기존 단언 세 건 변경(아래 「바뀐 기존 시험」의 「표 밖」 행).
+  - A-209 키 꼴 문구는 「198자 이하」다 — 정규식 `^(test|live)_(ck|sk)_[!-~]{1,190}$` 의 최대 길이(계획 해석 11-2 의 「200자」를 고침). 관리 화면도 같은 글자(서버 문구를 그대로 칸 옆에 보인다).
+  - M-3 (ㄴ) 은 PD-12 (나)로 바꾸지 않고 아래 「사용자 확인 전」에 올린다. 키 거부 ERROR 두 줄과 「`failed` 인데 PG 는 `DONE`」은 3-E A-508 입력이다.
+
+### 사용자 확인 전 — 최종 보고 항목(스펙 13절)
+
+- **운영에 내기 전 필수 조건 둘(R-9).**
+  - ① 3-D 와 3-E 를 함께 낸다 — 결과 불명(`pending`) 결제가 있는 주문과 `awaiting_deposit` 주문은 3-E(A-508 대사·웹훅·입금 기한)까지 재고를 잡는다.
+  - ② **CQ2 (나) 수동 실측 한 번 — 사용자 몫**(문서용 테스트 키, 자동화할 수 없다): 실제 결제창이 열리고 `pay.html`·성공·실패 화면에서 브라우저 콘솔의 CSP 위반이 0(PC·모바일 각 한 번), 성공 이동이 최상위 창(PC `windowTarget: "self"`), `TossPayments.ANONYMOUS` 로 결제창이 열림, 거절 카드 뒤 조회의 `status`(스펙 9절 14).
+- 권고안을 따른 결정: **CQ1 (가)+(ㄴ)**(봉인 저장·최고 관리자 + 재인증)·**CQ3 (가)**·**CQ7 (가)**·**CQ9 (가)**·**CQ10 (가)**·**CQ12 (가)**(별도 입구 `pay.html` 로 구현).
+- 이 스펙의 추천: **R-2** 결제창(구버전)·`ck`/`sk`·카드만·`windowTarget: "self"`, **R-4** 합계 0원 주문은 주문 생성 422(3-C R-25 처분), **R-5** grant·세션 옮기기(3-C 동작 변경), **R-6** 주문 생성 응답 유실은 만료에 맡긴다(승인 응답 유실·새로고침은 `?order=` 키 없는 확인이 닫는다, 모바일 카드사 앱이 다른 브라우저로 돌아오면 세션이 없다), **R-13** 「사용 안 함」이면 주문서(주인 있음)·주문 생성도 503, **R-16** 웹훅 서명 — CQ4 재결정 필요(3-E), **R-7** 손님 승인·만료는 작업 로그 없음, **R-1** 호출처 없는 어댑터 메서드 둘(`cancel` 은 선 시험까지, `verifyWebhook` 은 이름만).
+- **해석 11-4 — cms 방문자가 `/pay.html` 을 직접 열면 `/api/shop/` 글자가 든 `pay` 입구 JS 를 받는다.** 프런트 빌드는 하나라 cms 배포에도 결제 문서가 있다. 토스 스크립트는 받지 않는다(준비 GET 404 — E2E 「cms 사이트에서 결제 문서를 열면 준비가 404 이고 토스 스크립트 요청이 0회다」). 3-B 「cms 방문자는 쇼핑몰 표지가 든 JS 를 받지 않는다」의 예외다. SPA 의 cms 화면에는 결제 문서로 가는 링크가 없다(「결제하기」·「다시 결제하기」는 storefront chunk 안).
+- **M-3 (ㄴ) — 비회원 주문 커밋 뒤 옛 쿠키로 닿은 담기(Task 4 실측).** 다른 탭·느린 망에서 주문 커밋 뒤 옛 세션 쿠키로 도착한 담기는 204 와 새 `SESSION` 쿠키를 내, 그 브라우저의 쿠키를 grant 없는 새 세션으로 덮는다. 그 브라우저는 grant·장바구니 키를 잃는다(주문과 grant 세션 행은 DB 에 남는다). **돈은 안전하다** — 그 브라우저의 결제 준비·승인은 404·PG 호출 0 이고, 만료가 재고를 돌려준다. 3-C R-26 화면 완화(제출 중 조회 멈춤)가 줄이는 틈이고 동시 20회에서는 0/20 이었다. PD-12 (나)(전용 HttpOnly 쿠키 + DB 해시)로 바꾸지 않았다 — 바꿀지는 사용자 몫이다.
+- **3-E A-508 입력 둘.** ① 키 거부(`BadKey`)는 `TossGateway` 의 ERROR 와 처리기의 ERROR(코드·결제 키 앞 네 글자·주문 id) 두 줄이다. ② 「`failed` 인데 PG 는 `DONE`」 — 두 요청의 PG 답이 엇갈려 PAID 판정이 이미 `failed` 인 결제 행을 만나면 500 `RECORD`·ERROR 한 줄(주문 id)이고, 원문만 남기기(트랜잭션 3)는 0행이라 승인 원문이 남지 않으며, 살아 있는 결제가 없어 만료가 그 주문의 재고를 돌려준다. 조회까지 틀린 거절도 같은 꼴로 남는다(스펙 11절). `payments_final`·`payments_pg_key_key` 때문에 앱은 고칠 수 없다.
+- **「사용 안 함」 저장 204**(위 주 세션 Ruling — 스펙 2.6 글자와 다름).
+
+내용·근거·바꾸면은 스펙 13절 표 그대로이고 구현은 그 해석대로다. 그 밖의 R-n 과 아래 Ruling 후보도 확인 전이다.
+
+### Ruling 후보 — 구현이 정한 것
+
+백엔드 — 묶음 A1(Task 1~3, 1~10 — 확인 전)·A2(Task 4~6, 11~20 — 주 세션 승인)
+1. 원문 가림의 숫자 정규식은 문자열 값에만 건다(스펙 PD-20 「문자열 값에서」 글자). 숫자 노드의 13~19자리는 키 이름으로만 가린다. 띄어 쓴 카드번호 「4330 0000 0000 0000」은 정규식에 걸리지 않는다(카드 칸은 키로 가린다 — 14절 M-4 의 좁힌 꼴)(Task 1).
+2. 본문 시한·상한은 `BodyHandlers.limiting(ofByteArray, 1 MiB)` + `sendAsync(…).get(30초)`(시간 넘으면 cancel) 하나로 — 스펙 PD-5 글자 「`ofInputStream` + `readNBytes(1 MiB + 1)`」 대신, 동작은 같다(1 MiB 넘음·시한이면 Unknown). 9절 4 의 대안 갈래(Task 2).
+3. 조회 `NotFound` 는 404 + 코드 `NOT_FOUND_PAYMENT`·`NOT_FOUND` 일 때만 — 404 HTML·표 밖 코드·코드 없음은 Unknown(거절 뒤 조회가 실패를 확정하는 길이라 돈 쪽으로 느슨해지지 않게)(Task 2).
+4. 3xx·5xx·표 밖의 reason 은 「<상태> <코드>」(코드 꼴 `[A-Z0-9_]{1,64}` 밖이면 「?」, 없으면 「-」), 시한 「timeout」, 연결 실패 「io」, 200 해석 실패 「200 unparsed」. 200 밖 2xx 도 Unknown. 200 은 `paymentKey`·`orderId`·`status` 문자열과 정수 `totalAmount` 가 모두 있어야 Done(Task 2).
+5. 결제 키 경로 조각은 영문·숫자·`-`·`_`·`~` 밖 바이트를 `%XX` 로(「.」도 — 점 조각 방지)(Task 2).
+6. `ReauthTargetsTest` 의 `@BeforeAll` 에 `FakeGateway.configure(f)` 한 줄 — 해석 1 표 밖이고 단언 무수정(NOT_TARGETS 의 연결 확인이 2xx 여야 한다)(Task 3).
+7. 결제사 행이 `toss` 밖 값(SQL)이면 `disabled`·GET `provider` `""`. 클라이언트 키가 공백뿐이어도 `missing`(Task 3).
+8. 연결 확인은 `active()` 한 번 읽기로 409 판정 → 한도 → 조회(설정 판정과 어댑터가 같은 읽기)(Task 3).
+9. 한도 429 시험(P3D-5·P3D-18)은 중첩 클래스 대신 메서드 안 별도 기동 + 정시·분 창 경계면 한 번 다시(Task 3·5).
+10. `FakeGateway.configure` 는 설정 키 글자를 직접 쓴다(시험이 구현 상수 없이 컴파일돼 Red 가 경로 404 로 나오게). springdoc 이 OpenAPI operationId 일부를 다시 번호 매겼다(`typecheck` 통과)(Task 3).
+11. 트랜잭션 2 는 주문 행 잠금 뒤 주문이 이미 `paid`·`awaiting_deposit` 이면 판정과 무관하게 쓰지 않고 그 상태 200(계획 「목표 상태와 같으면」의 일반화 — 같은 키 조회만 요청과 첫 요청이 겹칠 때 500 이 나지 않게)(Task 5).
+12. FINISH·RAW_ONLY 의 `raw_response`·`secret` 은 `coalesce(새 값, 옛 값)` — 새 원문이 없는 다시 확인(조회 NotFound)이 앞 원문을 지우지 않게(계획 문장 글자와 다름)(Task 5).
+13. 돈이 움직이지 않은 판정(FAILED·BAD_KEY·MISMATCH·UNKNOWN)의 FINISH 0행(다른 요청이 먼저 닫음)은 그 판정의 응답이고, 500 은 PAID·WAITING 의 0행·거짓과 모든 판정의 DB 오류에만(거절 확정에 「결제는 완료되었으나」를 내지 않게)(Task 5).
+14. 입금 대기(WAITING)도 주문번호·금액이 같아야 하고 다르면 MISMATCH(`pending`·502) — 스펙 표는 승인만 적는다(Task 5).
+15. `confirm` 의 Done 주문번호가 다르면 상태와 무관하게 MISMATCH, 조회의 Done 주문번호가 다르면 UNKNOWN. `confirm` 이 NotFound 면 Unknown 처럼 조회 한 번. 선점 `ON CONFLICT` 0행인데 `pending` 이 없으면(살아 있는 결제가 승인됨) 409 DONE(Task 5).
+16. 200 이 아닌 원문 `{"code": …}` 의 code 는 Declined·BadKey 의 코드, Unknown 은 reason(「timeout」·「500 FAILED_…」 꼴), 조회만 NotFound 는 원문 없음(Task 5).
+17. 키 거부(BadKey)는 처리기가 ERROR 한 줄(코드·키 앞 네 글자·주문 id)을 남긴다 — 실제 토스면 `TossGateway` 의 ERROR 와 두 줄(3-E 입력)(Task 5).
+18. P3D-11 ①② 시험의 진 쪽은 가짜 조회를 DONE 으로 두어 조회만으로 판정한다(스펙 「진 쪽은 409 또는 같은 결과의 200」 — 실제 PG 도 첫 승인 뒤 조회는 DONE)(Task 5).
+19. `PaymentExpiryTest` 는 기동 뒤 `PaymentExpiry.destroy()` 로 1분 주기 타이머만 멈추고 `sweep()` 을 직접 부른다(본 코드 변경 없음 — 회차가 시험과 겹쳐 흔들리지 않게)(Task 6).
+20. A-209 키 꼴 문구 「198자 이하」(위 주 세션 결정)(Task 4).
+
+프런트·E2E(묶음 B)
+21. Vite 입구 둘은 `build.rolldownOptions.input`(계획 글자 `build.rollupOptions` 는 Vite 8 에서 별칭으로 남은 이름 — context7 로 확인)(Task 7).
+22. **결제 CSP 의 `form-action` 은 넓히지 않았다** — 9절 9(SDK 가 form 을 만들지 않고 결제창은 `location.href` 이동). 스펙 6.2 출발점보다 좁다. 실제 결제창에서 위반이 나면 첫 후보다(CQ2 (나) 실측)(Task 7).
+23. 성공 화면은 `useNavigate(…, { replace: true })` 로 주소를 바꾼다 — `window.history.replaceState` 를 직접 부르면 라우터 위치와 어긋난다(라우터도 같은 `replaceState` 를 부른다). 시험은 `BrowserRouter` 에서 POST 때의 `window.location` 으로 순서를 본다(Task 7).
+24. 성공 화면: `orderId` 가 주문번호 꼴이 아니면 POST 없이 「결제 정보를 찾을 수 없습니다」. 키·금액 둘 다 있을 때만 본문 셋이고 하나라도 없으면 키 없는 확인. 승인 응답을 받지 못하면(망 오류) 502 와 같은 「다시 확인」 갈래(요청이 서버에 닿았을 수 있다)(Task 7).
+25. 주문서 503 은 스펙 6.3 글자 「지금은 주문을 받지 않습니다」(서버 OFF 문구 「지금은 결제를 받지 않습니다」와 다름). 주문 생성 503 은 `useSave` 기본 문구 「저장하지 못했습니다」다(`DETAILED` 에 503 이 없다 — 스펙 침묵, 주문서를 연 뒤 관리자가 결제를 끈 경우만. 코드는 바꾸지 않았다)(Task 7).
+26. 화면 제목: 결제 문서 「결제」, 성공 「결제 결과」, 실패 「결제 실패」. 결제 문서의 문구는 꼴 아님·404 「찾을 수 없습니다」, 409·503 은 서버 `detail`, 그 밖(500·망) 「결제 정보를 불러오지 못했습니다」. SDK 가 던지면 코드 꼴(`[A-Z0-9_]{1,64}`)일 때만 「결제창을 열지 못했습니다 (코드)」이고 단추를 다시 켠다(Task 7).
+27. `pay/main.ts` 는 CSS 밖의 import 가 없다(형 import 만) — SPA 와 공유 chunk 를 늘리지 않게. 주문번호 정규식은 서버와 같은 글자를 `main.ts`·`PaymentResult.tsx` 두 곳에 둔다(Task 7).
+28. 관리 화면의 쿼리 키는 `["admin", "shop", "payment"]` — 계획 글자 `["shop", "admin", "payment"]` 는 저장소 관례(관리자 데이터는 `["admin", …]` 아래 — 로그인·로그아웃이 지운다, `adminCache.test`)와 어긋난다(Task 8).
+29. 연결 확인 문구(계획 Ruling 후보): 「연결되었습니다」·「키가 거부되었습니다」·「토스에 닿지 못했습니다」(구역 `role="status"`, 처음부터 빈 채), 429 「연결 확인은 한 시간에 다섯 번까지 할 수 있습니다. 나중에 다시 시도하세요.」, 403·409 는 서버 `detail`, 그 밖 「연결을 확인하지 못했습니다」. 단추는 상태와 무관하게 보인다(미설정이면 서버 409 「결제 설정을 먼저 저장하세요」). 동기 잠금으로 두 번 보내지 않는다(Task 8).
+30. 관리 화면의 클라이언트 검사는 위젯 키(`_gck_`·`_gsk_`) 하나다 — 그 밖의 꼴은 서버 422 가 칸 옆에 보인다. 「저장됨 — 바꿀 때만 입력」은 `secret_key_set` 일 때만. `can_manage` 가 거짓이면 `fieldset disabled` 하나로 칸·저장을 끈다(연결 확인은 켜짐)(Task 8).
+31. **해석 1 표 밖 기존 시험 두 곳(프런트·E2E)**: `AdminLayout.test` 「shop_사이트에서_settings_update_면_약관과_커머스_정책_메뉴」의 메뉴 목록에 「결제 설정」 한 칸(같은 권한·shop 메뉴 행을 어디에 두어도 이 목록 전체 단언은 바뀐다), `e2e/shop-checkout.spec.ts` 끝의 「결제 단추 0」(`toHaveCount(0)`) → 「결제하기」 하나(3-D PD-24 가 3-C R-19 를 바꿈 — vitest 쪽 `CheckoutPage.test` 는 해석 1 표에 있었다)(Task 8).
+32. E2E 의 cms 결제 문서 확인은 `networkidle` 을 기다리지 않는다 — 라우트를 건 문맥에서 모든 요청이 끝났는데도(trace 확인) 4분 동안 오지 않았다(Playwright 쪽 원인은 미확인). 준비 응답을 처리한 뒤 채워지는 알림 글자를 기다린 뒤 센다(스크립트를 붙이는 길은 200 뿐)(Task 8).
+33. 계획 Task 7 Step 3 의 Expected 「`/checkout/success` 가 `PageView`」는 실제로 NotFound 였다(`/:slug` 는 한 마디만 맞는다) — `App.test` 는 결과 화면 h1 으로 Red 를 냈다(Task 7).
+
+### 계획 「스펙 해석」 1~13 — 실제 결과
+
+1. 바뀐 기존 시험 — 아래 표. 표 밖은 다섯(주 세션 승인 셋 + Ruling 31 둘)이고 `ReauthTargetsTest` 의 픽스처 한 줄(Ruling 6)이 더 있다.
+2. 가짜 PG — `src/test/java/fixture/payment/` 두 파일, 시험 자원 `AutoConfiguration.imports`, `@ConditionalOnBean(CommerceModule.class)`. 본 소스의 구현은 `TossGateway` 하나(`GatingTest` 「P3D_24_…」).
+3. 승인 몸 — 계획 글자 그대로 + Ruling 11~18.
+4. 결제 준비 — 그대로(질의 하나, 세션 없음 — 「P3D_7_응답에_SESSION_쿠키가_없고_질의_수가_상수다」).
+5. 세션 옮기기와 grant — 그대로. 실측 1 이 추정과 같아 PD-12 (가)를 유지했다(M-3 (ㄴ)은 위 사용자 확인 전).
+6. 3-C 고침 자리 — 그대로.
+7. A-209 — 그대로 + 주 세션 Ruling(「사용 안 함」 204).
+8. `PaymentSettings` — 그대로.
+9. 원문 가림 — 그대로 + Ruling 1.
+10. 만료 — 그대로 + Ruling 19.
+11. 칸 문구 — ① 승인 422 칸 그대로, ② A-209 칸 그대로(키 꼴 「198자 이하」), ③ 그대로, ④ cms 의 `pay` 입구 JS — 위 사용자 확인 전.
+12. 프런트 경로 — 그대로(쿼리 키만 Ruling 28). `pay.html` 마크업 id 는 계획 글자 그대로.
+13. E2E — 그대로(+ Ruling 32).
+
+### 스펙 승인 전 해석 R-1~R-20 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| R-1 | `cancel` 은 선 시험까지, `verifyWebhook` 은 `UnsupportedOperationException`(`TossGatewayTest` 「P3D_2_취소는_…」·「P3D_2_verifyWebhook_은_…」). 부르는 곳 없음 |
+| R-2 | 결제창(구버전)·카드만·`windowTarget: "self"`·`customerKey` `ANONYMOUS`(`main.test`, E2E 가짜 결제창이 받은 인자). 위젯 키는 서버 422·화면 칸 오류. 실제 결제창은 미실행 |
+| R-3 | 결제 문서는 별도 HTML(`pay.html` + `src/pay/main.ts`, React 없음, 1.49 kB) |
+| R-4 | 합계 0원 주문 422 이고 쓴 것 없음(「P3D_15_합계_0원_…」, V18 Red) |
+| R-5 | 비회원 주문 뒤 새 세션으로 옮기기와 grant(「P3D_15_…」 다섯, 실측 1). 사용자 확인 전 |
+| R-6 | 승인 응답 유실·새로고침은 `?order=` 키 없는 확인(「P3D_12_키_없는_확인은_…」, `PaymentResult.test`). 모바일 카드사 앱 복귀는 미실행 |
+| R-7 | 손님 승인·만료 경로에 작업 로그 기록이 없다(코드 읽기 — `PaymentController`·`PaymentExpiry` 에 `OperationLog` 호출이 없다. 「P3D_19_…」 는 `operation_logs` 에 시크릿이 없음을 볼 뿐이다) |
+| R-8 | 승인 재시도 없음 — 결과 불명이면 조회 한 번(「P3D_12_…」 `confirm` 1회) |
+| R-9 | 운영 전 필수 조건 둘 — 위 사용자 확인 전 |
+| R-10 | 주문별 분당 5(「P3D_18_…」, V17 Red) |
+| R-11 | 연결 확인은 운영자도·작업 로그 없음·관리자마다 시간당 5(「P3D_5_…」) |
+| R-12 | 결제창 인자에 고객 이메일·이름·전화가 없다(`main.test` 「P3D_21_단추는_서버_값으로_…」 가 인자 전체를 `toEqual` 로 본다) |
+| R-13 | 「사용 안 함」·키 없음·열 수 없음이면 주문서(주인 있음)·주문 생성·준비·승인 503(「P3D_6_…」, V9 Red), 화면은 「지금은 주문을 받지 않습니다」 |
+| R-14 | 그대로(결제되지 않은 주문만 만료가 푼다 — 「P3D_16_…」) |
+| R-15 | `secret` 은 원문에서 가리고 칸에만(「P3D_3_…」·「P3D_10_DONE_이면_…」) |
+| R-16 | 3-D 는 웹훅 칸을 더하지 않았다(3-E) |
+| R-17 | `orders (user_id)` 색인(「V24_…」) |
+| R-18 | `kind` 값 둘, `return_id` 없음(「V24_…」) |
+| R-19 | 창은 주문 생성 + 10분(「P3D_9_…」, 만료 「P3D_16_…」), 접수 패널이 알린다 |
+| R-20 | 가상계좌가 와도 `awaiting_deposit`(「P3D_10_WAITING_FOR_DEPOSIT_…」), 성공 화면 「입금을 기다리고 있습니다」, 계좌 안내 화면 없음 |
+
+### 실측 결과(스펙 9절)
+
+항목마다 스펙 9절의 「결과(3-D)」 줄에 옮겼다. 요약:
+
+- 1 세션 옮기기: 지운 세션의 판 저장은 예외 없이 0행·되살림 없음(PD-12 (가) 유지). 새 속성을 더한 저장은 23503 이 아니라 조용히 버려진다. HTTP 20회 실패 0/20(세 번). (ㄴ) 옛 쿠키 담기는 grant 없는 새 세션 — 사용자 확인 전.
+- 2 부분 유니크 추론·42P10 — 추정과 같다. **V2a 는 Green(기대대로)**, V2b Red.
+- 3 재평가 0행, 같은 트랜잭션 INSERT 는 막히지 않음, `payments_final` 은 같은 값 SET 에도 발화, 잠금 문장의 `clock_timestamp()` 는 기다리기 전 시각(창은 별도 문장), 상품 `KEY SHARE` 없이 엇갈리면 5/5 교착.
+- 4 `HttpRequest.timeout` 은 본문 읽기를 덮지 않는다 → Ruling 2. 서블릿은 클라이언트가 끊어도 끝까지 돈다.
+- 5 `HttpServer` 루프백 됨. 6 `String` 칸은 JSON 숫자·불을 글자로 받는다(400 아님) → 정수만 대조를 지난다. 8 `Seal` 이름이 다르면 빈 값.
+- 9 결제 CSP: `script-src` + `https://js.tosspayments.com`, `connect-src` + `https://*.tosspayments.com`, `form-action` 은 넓히지 않음(Ruling 22). 10 `ANONYMOUS` 를 쓴다. 11 `ctx.path` 로 가르고 `vite preview`·Tailwind 모두 `pay.html` 을 다룬다. 12 설정 읽기 둘이 같은 queryid — 칸 값 2 로 고정.
+- 13 확인됨(스펙 그대로). **14 미실행(CQ2 (나) — 사용자 몫).**
+- V12(세션 옮기기를 `changeSessionId` 로 되돌림)의 확률적 Red: 20회 가운데 실패 7·4·8(세 번).
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff main --numstat` 에서 삭제 줄이 있는 시험 파일은 `MigrationTest`·`OpenApiFileTest`·`admin/SystemApiTest`·`auth/AuthFixture`·`auth/RateLimitTest`·`auth/RateLimiterTest`·`auth/ReauthTargetsTest`·`commerce/order/CheckoutApiTest`·`commerce/order/OrderApiTest`·`e2e/shop-checkout.spec.ts`·`e2e/shop-storefront.spec.ts`·`AdminLayout.test.tsx`·`CheckoutPage.test.tsx` 가 전부다(Task 8 커밋 전 작업 트리로 확인). `GatingTest`·`App.test`·`tests/html-sinks.test.sh` 는 더하기만 했고, 결제 시험 다섯(`PaymentApiTest`·`PaymentExpiryTest`·`PaymentMaskTest`·`PaymentSettingsApiTest`·`TossGatewayTest`)·`fixture/payment` 둘·프런트 셋(`main.test`·`PaymentResult.test`·`PaymentPage.test`)·`e2e/shop-payment.spec.ts` 는 새 파일이다. **`CartApiTest`·`CartMergeTest`·`AdminGate.test`·`CartPage.test` 는 바뀌지 않았다.**
+
+| 시험 | 바꿈 | 근거 |
+|---|---|---|
+| `MigrationTest` | 판 목록·마지막 판 `"24"`, 새 시험 「V24_…」 | 해석 1 |
+| `admin/SystemApiTest` | 판 목록에 `"24"` | 해석 1 |
+| `auth/RateLimitProperties`(본 코드)·`auth/RateLimiterTest:104` | 생성자 끝에 `5, 5`. 단언 그대로 | 해석 1 |
+| `auth/AuthFixture` | 기본 인자 `payment-order=100000`·`payment-verify-per-hour=100000` | 해석 1 |
+| `auth/ReauthTargetsTest` | TARGETS `POST /api/admin/shop/payment`, NOT_TARGETS `POST /api/admin/shop/payment/verify`, `call()` 두 요청, `@BeforeAll` 에 픽스처 한 줄(Ruling 6). 단언 그대로 | 해석 1(+ Ruling 6) |
+| `commerce/GatingTest` | 새 시험만(P3D_20·P3D_24) | 해석 1 |
+| `OpenApiFileTest` | 경로 다섯, 주문서·주문 생성의 503, 주문 생성 422 설명 | 해석 1 |
+| `commerce/order/OrderApiTest`·`CheckoutApiTest`, `auth/RateLimitTest` | 기동 뒤 `FakeGateway.configure(f)` 한 줄 | 해석 1 |
+| `CheckoutApiTest` 「P3C_20_질의는_넷이고_…」 | 이름 「…다섯이고…」(해석 1), 설정 문장 칸 기대 1 → 2(패턴은 넷 유지 — 9절 12 결과로 가를 수 없음) | **표 밖**(칸 값) — 주 세션 승인 |
+| `OrderApiTest` 「P3C_4_질의_수는_줄_1개와_20개에서_같다」 | `%FROM settings WHERE key IN%` 칸 기대 1 → 2(PD-9 결제 설정 판정 읽기). 이름·다른 열두 칸·줄 수 무관은 그대로 | **표 밖** — 주 세션 승인 |
+| `PaymentSettingsApiTest` 「P3D_4_422_칸들」 | 「사용 안 함 → 422」 한 줄을 빼고 새 시험 「P3D_4_저장된_시크릿을_열_수_없어도_…」(204·사용은 여전히 422)으로 옮김 — 같은 PR 안에서 쓴 시험 | **표 밖** — 주 세션 Ruling |
+| `OrderApiTest` 「P3C_13_비회원_201_뒤_…」 | 무수정 통과(구현만 세션 옮기기) | 해석 1 |
+| `tests/html-sinks.test.sh` | `EXCEPTIONS` 에 `pay/main.ts\|createElement(\|1\|…` 한 줄. 검사 함수·다른 행 그대로(58/0) | 해석 1 |
+| 프런트 `CheckoutPage.test` 「P3C_21_201_이면_…」 | 이름 「…금액과_결제하기_단추」, 「결제 단추 0」 → 「결제하기」 하나 | 해석 1 |
+| 프런트 `App.test` | 새 시험만 | 해석 1 |
+| 프런트 `AdminLayout.test` 「shop_사이트에서_settings_update_면_약관과_커머스_정책_메뉴」 | 메뉴 목록에 「결제 설정」 한 칸 + 새 시험 하나 | **표 밖** — Ruling 31 |
+| `e2e/shop-checkout.spec.ts` | 유형 전환 뒤 재인증 + 결제 설정 저장 두 줄(+ import 한 이름), 끝의 「결제 단추 0」 → 「결제하기」 하나 | 해석 1(+ **표 밖** Ruling 31) |
+| `e2e/shop-storefront.spec.ts` | cms 돌기에 `/checkout/success`, 주석 두 줄 | 해석 1 |
+
+### 변이 결과
+
+| Task | 변이 | 결과 |
+|---|---|---|
+| 1 | V13(`payments_final` — `approved → failed` 지남)·V15(가림 — P3D_3 셋) | 2/2 Red |
+| 2 | V4(`WAITING_FOR_DEPOSIT → APPROVED`)·V5(Basic 콜론)·V6(`toString` 에 `Authorization` 값) | 3/3 Red |
+| 3 | V11(최고 관리자 검사 — 403 자리 204) | 1/1 Red |
+| 4 | V9(주문 생성 판정 — 503 자리 201)·V12(`changeSessionId` — **확률적**, 20회 가운데 실패 7·4·8, 그리고 「P3D_15_비회원_201_…」 결정적 Red)·V18(0원 — 422 자리 201) | 3/3 Red |
+| 5 | V1·V2b·V3·V10·V14·V17·V19·V20·V21·V23 | 10/10 Red |
+| 5 | V2a(주문 행 잠금과 사전 확인만 빼기) | **Green 기대 그대로**(「P3D_11_첫_confirm_…」 `confirm` 1회 — 두 유니크가 함께 겹치면 0행) |
+| 6 | V7·V8(만료 재확인·주문 행 잠금 — `payment_failed` 로 풀림)·V16(두 스레드 재고 14 자리 18)·V22(상품 `KEY SHARE` — 3/3, 만료 쪽 40P01 희생) | 4/4 Red |
+| 7·8 | 없음(화면 — 막는 것은 서버) | — |
+
+- **스물셋 모두 Red** 다(Green 이 기대인 V2a 제외 — 합 스물넷 행). 모든 변이는 원본 사본과 `cmp` 로 되돌림을 확인했다(`git checkout`·`git restore` 를 쓰지 않았다).
+- 처음부터 Green 인 보안 시험: P3D_20·P3D_24(계획대로 회귀 방지), 「P3D_4_CSRF_없으면_403」·「P3D_14_CSRF_없는_승인은_403」(전역 CSRF 필터), 「P3D_19_…」(지날 경로가 없었다 — 구현 뒤 `PaymentSettings.active()` 가 시크릿을 INFO 로 찍는 변이로 Red 를 봤다).
+
+### 시험 숫자(실행 직후 출력)
+
+| 묶음 | 명령 | 결과 |
+|---|---|---|
+| 셸 | `mise run test` 의 첫 줄(`for t in tests/*.test.sh; …`, Task 8) | check-public 17·html-sinks 58·measure 259·pre-commit 4·summarize 17 — **355**, 실패 0. html-sinks 는 예외 표에 한 줄을 더했을 뿐 시험 수가 같다 |
+| 백엔드 | `mise run test` 의 `./mvnw -q -B test`(Task 8 — Task 6 Step 7 에도 한 번) | **107 클래스 1,573 통과, 실패·오류·건너뜀 0**(surefire 보고서로 셈). 3-C 의 1,424(102 클래스)에 +149·5 클래스. 묶음 B 는 백엔드를 바꾸지 않았다(`git diff --stat e35f592 -- src/back` 빈 값 — 확인)지만 `mise run test` 가 다시 돌렸고 같은 숫자다. 불안정 후보 재실행 없음, Testcontainers 잔여 0 |
+| 프런트 | `mise run test` 의 `npm test && npm run typecheck`(Task 8) | **1,035 통과**(83 파일), typecheck 오류 0. 3-C 의 1,007(80 파일)에 새 28 — Task 7 21(`PaymentResult.test` 11·`main.test` 6·`CheckoutPage.test` 3·`App.test` 1), Task 8 7(`PaymentPage.test` 6·`AdminLayout.test` 1). 바뀐 시험 둘(`CheckoutPage.test` 하나·`AdminLayout.test` 하나)은 수가 그대로 |
+| E2E | `mise run e2e`(jar 를 이 브랜치에서 다시 빌드 + `npx playwright test`, Task 8) | **91 실행, 91 통과**(15.5분, 재시도·불안정 0) — 3-C 의 89 + 새 `shop-payment.spec` 둘. 앞서 쇼핑몰 넷(`shop-payment`·`shop-checkout`·`shop-storefront`·`shop-gating`)만 돈 실행은 5/6(cms 결제 문서 시험이 `networkidle` 대기로 시간 초과 — Ruling 32 로 고친 뒤 그 파일만 다시 2/2). E2E 컨테이너 잔여 0, dangling 볼륨 8 → 8 |
+
+### 묶음 크기 표
+
+`cd src/front && nice -n 19 npm run build`(Task 8, 마지막 코드), 「larger than 500 kB」 0줄. 3-C 값과 견준다. 예산은 스펙 6.5 다 — **모두 예산 안**.
+
+| 묶음 | 3-C | 3-D | 차이 · 예산 |
+|---|---|---|---|
+| `pay`(결제 문서 입구) | — | 1.49 kB(gzip 0.94) | 새 입구(예산 ≤ 10 kB) |
+| 두 입구 공유 chunk `src-*.js` | — | 0.67 kB | Vite 의 modulepreload 폴리필이 `index` 에서 빠져 나왔다 |
+| `index`(공개) | 318.82 kB | 318.36 kB(gzip 102.08) | −0.46 kB, 공유 chunk 를 더하면 +0.21 kB — 라우트 두 줄(예산 +0.5 kB 안) |
+| `useSave`(공용 chunk) | 2.86 kB | 2.86 kB | 0 |
+| `AdminGate` | 97.93 kB | 98.08 kB(gzip 24.93) | +0.15 kB — 메뉴 한 행(예산 +0.5 kB 안) |
+| `shop`(관리 커머스 chunk) | 32.20 kB | 36.83 kB(gzip 10.31) | +4.63 kB — 결제 설정 화면(예산 +5 kB 안) |
+| `storefront`(공개 쇼핑몰 chunk) | 19.34 kB | 22.47 kB(gzip 6.95) | +3.13 kB — 성공·실패 화면·접수 패널(예산 +4 kB 안) |
+| `won`(공유 chunk) | 0.08 kB | 0.08 kB | 0 |
+| CSS(두 입구 공유) | — | 40.56 kB | 이름만 `src-*.css` 로 바뀜(같은 `index.css`) |
+
+P3D-23(확인): `dist/index.html` 의 CSP `content` 는 `vite.config.ts` 의 `CSP` 글자와 같고, `dist/pay.html` 의 것은 `PAY_CSP` 와 같다(HTML 이스케이프를 풀어 견줌). `<script src="https://js.tosspayments.com` 태그는 두 HTML 모두 0. `tosspayments` 글자는 `pay-*.js` 하나와 `dist/pay.html`(CSP) 뿐이다(`index.html`·SPA chunk 0). 쇼핑몰 표지 `/api/shop/` 은 `storefront-*.js` 와 `pay-*.js`(해석 11-4), 「장바구니에 담기」·「주문을 접수했습니다」는 `storefront-*.js` 하나, `api/admin/shop/payment` 는 `shop-*.js` 하나다. html-sinks 예외 표는 `pay/main.ts|createElement(` 한 줄만 늘었다(58/0).
+
+### 완료 기준 P3D-1~24 대조(스펙 8.1)
+
+시험 이름 전체는 스펙 8.1 의 「결과(3-D)」 줄에 있다.
+
+| 기준 | 시험 |
+|---|---|
+| P3D-1 | `MigrationTest` 「V24_…」, `SystemApiTest` 판 목록 |
+| P3D-2 | `TossGatewayTest`(P3D_2 열넷 — 49행 매개변수 포함) |
+| P3D-3 | `PaymentMaskTest`(P3D_3 넷) |
+| P3D-4·5 | `PaymentSettingsApiTest`(P3D_4 열하나·P3D_5 다섯), `ReauthTargetsTest` |
+| P3D-6 | `PaymentApiTest`(P3D_6 넷) |
+| P3D-7~14·18·19 | `PaymentApiTest`(P3D_7 여섯·8 다섯·9 하나·10 열하나·11 넷·12 여덟·13 하나·14 넷·18 하나·19 하나) |
+| P3D-15 | `PaymentApiTest`(P3D_15 다섯), `OrderApiTest` 「P3C_13_…」 무수정 |
+| P3D-16·17 | `PaymentExpiryTest`(P3D_16 다섯·P3D_17 셋) |
+| P3D-20 | `GatingTest` 「P3D_20_…」, `OpenApiFileTest`, `schema.d.ts`(`gen:api`·`typecheck`) |
+| P3D-21 | `main.test` 여섯·`PaymentResult.test` 열하나·`CheckoutPage.test` 넷(바뀐 하나 포함)·`App.test` 하나(Task 7), `PaymentPage.test` 여섯·`AdminLayout.test` 하나(Task 8) |
+| P3D-22 | E2E `shop-payment.spec` 둘, `shop-checkout.spec`·`shop-storefront.spec` |
+| P3D-23 | 위 「묶음 크기 표」의 확인, html-sinks 58/0 |
+| P3D-24 | `GatingTest` 「P3D_24_…」 |
+
+### 계획 Review Focus 다섯의 시험
+
+1. 두 탭이 같은 주문을 결제: `PaymentApiTest` 「paid_주문에_다른_키로_승인하면_호출_없이_200_paid」(둘째 카드는 승인되지 않는다)
+2. 취소·거절 뒤 다시 결제: `PaymentApiTest` 「failed_결제만_있으면_준비는_200_이고_새_키로_승인된다」, `PaymentResult.test` 「실패_화면의_다시_결제하기는_pay_html_주문번호로」, E2E 실패 화면의 「다시 결제하기」
+3. 합계 20억 원: `PaymentApiTest` 「합계_20억_주문의_승인은_금액_글자_열_자리를_받는다」
+4. 결제 키의 `=`·`_`·`-`: `TossGatewayTest` 「결제_키의_등호_밑줄_하이픈은_경로_조각으로_인코딩된다」, `PaymentApiTest` 「결제_키에_등호_밑줄_하이픈이_있어도_지난다」
+5. 저장하지 않고 「연결 확인」: `PaymentPage.test` 「연결_확인은_저장된_키로_한다는_문구이고_요청_본문이_없다」
+
+### D86 대조 — 3-D 에 닿는 행(스펙 7절)
+
+| 행 | 3-D |
+|---|---|
+| 2.5 대량 할당 | ✓ 승인 본문 셋, 준비는 경로 값 하나 — 금액·상태 칸을 실어도 무시(「P3D_8_본문의_status_total_amount_는_무시」), 화면 본문 키 셋(`PaymentResult.test`) |
+| 2.6 소유권 SQL 술어 | ✓ 준비·승인은 주인 술어 한 문장 — 남의 주문·없는 주문 같은 404(「P3D_7_남의_주문_…」·「P3D_14_…」, V10 Red) |
+| 4.8 본문 상한 | ✓ 토스 응답 1 MiB(「P3D_2_1MiB_…」). 요청은 전역 1 MiB 그대로 |
+| 5.2 금액 대조 | ✓ 콜백 금액 ≠ 합계면 호출 0·행 0(「P3D_8_…」, V1 Red), 승인 뒤 PG 확정 금액 대조(「P3D_10_승인인데_…_다르면_502_pending」), E2E 금액 + 1 → 422·결제 행 0 |
+| 5.3 상태로 판정 | ✓ `DONE` 만 `paid`, 입금 대기 → `awaiting_deposit`(「P3D_10_…」, V4 Red) |
+| 5.4 이중 승인 DB | ✓ 부분 유니크 + 선점 커밋 + 끝난 결제 트리거(「V24_…」·「P3D_11_…」, V2a Green·V2b·V13 Red) |
+| 5.5 전이 | ✓ `move` 비교-교환(승인 트랜잭션 2·만료 — V16 Red) |
+| 5.10 시크릿·카드 | ✓ 봉인, 응답·로그·작업 로그·OpenAPI·`toString` 에 없음, 원문 가림(「P3D_19_…」·「P3D_2_toString_…」·「P3D_3_…」, V6·V15 Red). 관리 화면의 시크릿 칸은 늘 빈 값(`PaymentPage.test`) |
+| 5.13 만료 경쟁 | ✓ 원시 연결 경쟁 두 방향 + 상품 지우기(「P3D_17_…」 셋, V7·V8·V22 Red) |
+| 5.14 결제 키 유일 | ✓ 실패 행도 센다(「P3D_11_실패한_결제_키를_다시_보내면_409_호출_0」) |
+| 8.4 바깥 시한 | ✓ 토스 30초·연결 10초, 머리·본문 시한(「P3D_2_머리를_늦게_…」·「P3D_2_본문을_천천히_…」) |
+| SC-6 1~7 | ✓ 금액 서버(결제창 인자도 응답 값 — `main.test`·E2E), 대조, DB 멱등, 창이 지나면 호출 없음(「P3D_9_…」), 카드 칸 없음(「V24_…」 칼럼 집합), 원문 보관(「P3D_13_…」) |
+| 결제 문서 | △ 토스 스크립트는 준비 200 뒤에만(`main.test`, E2E cms 0회), SRI 를 걸 수 없다(판 없는 주소 — 받아들이는 위험). 실제 결제창의 CSP 위반은 미실행 |
+
+### 미실행(CQ2 (나) — 사용자 몫)
+
+다음은 이 PR 어디에서도 실행하지 않았다. 결과 줄은 모두 「미실행(CQ2 (나) — 사용자 몫)」이다. 자동 시험은 가짜 어댑터·루프백 `HttpServer`·`page.route` 가짜 스크립트로만 돌았다.
+
+- 실제 토스 승인·조회·취소 왕복(바깥 망의 `api.tosspayments.com` 호출), 문서용 테스트 키 사용
+- 브라우저의 실제 결제창(실제 SDK·결제창 화면·`windowTarget: "self"` 이동·성공 이동이 최상위 창인지·`ANONYMOUS` 로 열림·실제 CSP 위반)
+- 거절 4xx 뒤 조회의 `status`(스펙 9절 14), 모바일 카드사 앱 복귀(R-6), 가상계좌·웹훅
+- 메모리 측정(Phase 3 끝에 한 번)
