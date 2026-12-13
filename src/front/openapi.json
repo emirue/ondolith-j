@@ -1965,6 +1965,10 @@
       },
       "PolicyInput" : {
         "properties" : {
+          "order_auto_confirm_days" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "shipping_flat_fee" : {
             "format" : "int32",
             "type" : "integer"
@@ -1978,6 +1982,10 @@
       },
       "PolicyView" : {
         "properties" : {
+          "order_auto_confirm_days" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "shipping_flat_fee" : {
             "format" : "int64",
             "type" : "integer"
@@ -7850,7 +7858,7 @@
                 }
               }
             },
-            "description" : "배송 칸 둘. 행이 없으면 0"
+            "description" : "배송 칸 둘(행이 없으면 0)·자동 구매확정 일수(행이 없으면 8)"
           },
           "401" : {
             "content" : {
@@ -7939,7 +7947,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.shipping_flat_fee·errors.shipping_free_threshold(필수, 정수 0~2,000,000,000)"
+            "description" : "입력 오류. errors.shipping_flat_fee·errors.shipping_free_threshold(필수, 정수 0~2,000,000,000)·errors.order_auto_confirm_days(정수 8~90, 빠지면 그대로)"
           },
           "429" : {
             "content" : {

@@ -1006,11 +1006,14 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/components/schemas/TermsInput/properties"))).containsExactlyInAnyOrder("kind",
 				"version", "body", "effective_at", "is_required");
 		assertThat(fieldNames(written.at("/components/schemas/TermsCreated/properties"))).containsExactly("id");
+		// A-512 자동 구매확정 칸(3-F 스펙 PF-17) — 입력은 빠지면 그대로, 정수 꼴
 		assertThat(fieldNames(written.at("/components/schemas/PolicyView/properties"))).containsExactlyInAnyOrder(
-				"shipping_flat_fee", "shipping_free_threshold");
+				"shipping_flat_fee", "shipping_free_threshold", "order_auto_confirm_days");
 		assertThat(fieldNames(written.at("/components/schemas/PolicyInput/properties"))).containsExactlyInAnyOrder(
-				"shipping_flat_fee", "shipping_free_threshold");
-		for (String money : java.util.List.of("shipping_flat_fee", "shipping_free_threshold")) {
+				"shipping_flat_fee", "shipping_free_threshold", "order_auto_confirm_days");
+		assertThat(written.at("/paths/~1api~1admin~1shop~1policy/post/responses/422/description").asString())
+			.contains("errors.order_auto_confirm_days");
+		for (String money : java.util.List.of("shipping_flat_fee", "shipping_free_threshold", "order_auto_confirm_days")) {
 			assertThat(written.at("/components/schemas/PolicyInput/properties/" + money + "/type").asString()).as(money)
 				.isEqualTo("integer");
 		}

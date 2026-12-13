@@ -2663,11 +2663,15 @@ export interface components {
         };
         PolicyInput: {
             /** Format: int32 */
+            order_auto_confirm_days?: number;
+            /** Format: int32 */
             shipping_flat_fee?: number;
             /** Format: int32 */
             shipping_free_threshold?: number;
         };
         PolicyView: {
+            /** Format: int32 */
+            order_auto_confirm_days?: number;
             /** Format: int64 */
             shipping_flat_fee?: number;
             /** Format: int64 */
@@ -7080,7 +7084,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 배송 칸 둘. 행이 없으면 0 */
+            /** @description 배송 칸 둘(행이 없으면 0)·자동 구매확정 일수(행이 없으면 8) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7165,7 +7169,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.shipping_flat_fee·errors.shipping_free_threshold(필수, 정수 0~2,000,000,000) */
+            /** @description 입력 오류. errors.shipping_flat_fee·errors.shipping_free_threshold(필수, 정수 0~2,000,000,000)·errors.order_auto_confirm_days(정수 8~90, 빠지면 그대로) */
             422: {
                 headers: {
                     [name: string]: unknown;

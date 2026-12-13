@@ -1,0 +1,223 @@
+package dev.ondolithj.commerce.order;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.commerce.catalog.ProductsApiTest;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+
+/**
+ * 자동 구매확정(3-F 스펙 PF-16·17, 2.7 #4·5, P3F-11). sweep() 을 바로 부르고 DB 상태를 단언한다. 1분 주기 타이머는 기동 뒤 멈춘다 — 회차가 시험과
+ * 겹쳐 WARN 줄 수·상태가 흔들리지 않게(PaymentExpiryTest 꼴). 경계는 DB 시계 기준 ±1분이고, 경쟁은 원시 연결의 잠금과 pg_locks 로 차례를 정한다.
+ * 이 패키지의 시험 클래스에는 스프링 애너테이션을 달지 않는다.
+ */
+@ExtendWith(OutputCaptureExtension.class)
+class AutoConfirmTest {
+
+	static final String ALPHABET = "34679ACDEFGHJKMNPQRTUVWXY";
+
+	static final String SKIPPED = "자동 구매확정 건너뜀: 설정 값이 올바르지 않습니다";
+
+	static final String FAILED = "자동 구매확정 실패";
+
+	static final AtomicInteger SEQ = new AtomicInteger();
+
+	static AuthFixture f;
+
+	static AutoConfirm auto;
+
+	@BeforeAll
+	static void start() throws Exception {
+		f = new AuthFixture().startShop(false, "--spring.datasource.hikari.connection-init-sql=SET lock_timeout = '20s'");
+		auto = f.ctx.getBean(AutoConfirm.class);
+		auto.destroy();
+	}
+
+	@AfterAll
+	static void stop() {
+		f.close();
+	}
+
+	@AfterEach
+	void clear() throws SQLException {
+		f.sql("TRUNCATE orders CASCADE");
+		f.sql("DELETE FROM settings WHERE key = 'order.auto_confirm_days'");
+	}
+
+	static String one(String sql, Object... params) throws SQLException {
+		return ProductsApiTest.one(f, sql, params);
+	}
+
+	record Row(UUID id, String no) {
+	}
+
+	/** 배송완료 주문. ago 는 delivered_at 을 now() 에서 뺄 interval 글자(null 이면 delivered_at 이 NULL). */
+	static Row delivered(String ago) throws SQLException {
+		StringBuilder no = new StringBuilder("20261213-P3F");
+		long n = SEQ.incrementAndGet();
+		for (int i = 0; i < 7; i++) {
+			no.append(ALPHABET.charAt((int) (n % 25)));
+			n /= 25;
+		}
+		UUID id = UUID.fromString(one("INSERT INTO orders (order_no, status, subtotal_amount, discount_amount, shipping_fee, total_amount, "
+				+ "orderer_email, orderer_phone, receiver_name, receiver_phone, postcode, address1, delivered_at) VALUES (?, 'delivered', "
+				+ "1000, 0, 0, 1000, 'p3f-auto@ondolith.test', '01000000000', '시험 손님', '01000000000', '01234', '시험시 시험로 1', "
+				+ "now() - ?::interval) RETURNING id", no.toString(), ago));
+		return new Row(id, no.toString());
+	}
+
+	static String status(Row r) throws SQLException {
+		return one("SELECT status FROM orders WHERE id = ?", r.id());
+	}
+
+	static void days(String value) throws SQLException {
+		f.sql("INSERT INTO settings (key, value) VALUES ('order.auto_confirm_days', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+				value);
+	}
+
+	static List<String> lines(CapturedOutput out, String text) {
+		return out.getAll().lines().filter(l -> l.contains(text)).toList();
+	}
+
+	static Connection hold(Row r) throws SQLException {
+		Connection c = f.db();
+		c.createStatement().execute("SET lock_timeout = '20s'");
+		c.setAutoCommit(false);
+		run(c, "SELECT 1 FROM orders WHERE id = ? FOR NO KEY UPDATE", r.id());
+		return c;
+	}
+
+	static void run(Connection c, String sql, Object... params) throws SQLException {
+		try (PreparedStatement s = c.prepareStatement(sql)) {
+			for (int i = 0; i < params.length; i++) {
+				s.setObject(i + 1, params[i]);
+			}
+			s.execute();
+		}
+	}
+
+	@Test
+	void P3F_11_설정이_없으면_8일_경계는_DB_시계_앞뒤_1분() throws Exception {
+		Row past = delivered("8 days 1 minute");
+		Row before = delivered("8 days -1 minute");
+		auto.sweep();
+		assertThat(List.of(status(past), status(before))).containsExactly("confirmed", "delivered");
+		// 구매확정은 배송완료 시각을 건드리지 않는다
+		assertThat(one("SELECT '' || (delivered_at < now() - interval '8 days') FROM orders WHERE id = ?", past.id())).isEqualTo("true");
+	}
+
+	@Test
+	void P3F_11_설정_9_면_8일_반은_그대로_9일_넘으면_확정() throws Exception {
+		days("9");
+		Row half = delivered("8 days 12 hours");
+		Row past = delivered("9 days 1 minute");
+		auto.sweep();
+		assertThat(List.of(status(half), status(past))).containsExactly("delivered", "confirmed");
+	}
+
+	@Test
+	void P3F_11_깨진_설정이면_회차를_통째로_건너뛰고_WARN_한_줄(CapturedOutput out) throws Exception {
+		Row past = delivered("100 days");
+		for (String broken : List.of("x", "7")) {
+			days(broken);
+			int before = lines(out, SKIPPED).size();
+			auto.sweep();
+			assertThat(status(past)).as(broken).isEqualTo("delivered");
+			assertThat(lines(out, SKIPPED).subList(before, lines(out, SKIPPED).size())).as(broken).singleElement().asString()
+				.contains("WARN");
+		}
+		days("8");
+		auto.sweep();
+		assertThat(status(past)).isEqualTo("confirmed");
+	}
+
+	@Test
+	void P3F_11_delivered_at_이_NULL_인_배송완료는_고르지_않는다() throws Exception {
+		Row unknown = delivered(null);
+		auto.sweep();
+		assertThat(status(unknown)).isEqualTo("delivered");
+	}
+
+	/** 2.7 #5 — 고른 뒤 잠그기 전에 배송완료 시각이 바뀌면 잠금 술어(상태 + 시각)가 0행이다(V15). */
+	@Test
+	@Timeout(60)
+	void P3F_11_원시_연결이_delivered_at_을_now_로_바꿔_두면_기다린_뒤_확정하지_않는다() throws Exception {
+		Row r = delivered("10 days");
+		CompletableFuture<Void> sweep;
+		try (Connection h = hold(r)) {
+			sweep = CompletableFuture.runAsync(auto::sweep);
+			f.awaitLockWaiters(1);
+			run(h, "UPDATE orders SET delivered_at = now() WHERE id = ?", r.id());
+			h.commit();
+		}
+		sweep.get(30, TimeUnit.SECONDS);
+		assertThat(status(r)).isEqualTo("delivered");
+	}
+
+	/** 2.7 #4 — 손님 확정이 먼저 커밋하면 자동 확정은 0행이고 예외·WARN 이 없다. */
+	@Test
+	@Timeout(60)
+	void P3F_11_원시_연결이_confirmed_로_바꿔_두면_0행이고_WARN_없음(CapturedOutput out) throws Exception {
+		Row r = delivered("10 days");
+		CompletableFuture<Void> sweep;
+		try (Connection h = hold(r)) {
+			sweep = CompletableFuture.runAsync(auto::sweep);
+			f.awaitLockWaiters(1);
+			run(h, "UPDATE orders SET status = 'confirmed', updated_at = now() WHERE id = ?", r.id());
+			h.commit();
+		}
+		sweep.get(30, TimeUnit.SECONDS);
+		assertThat(status(r)).isEqualTo("confirmed");
+		assertThat(lines(out, FAILED)).isEmpty();
+	}
+
+	@Test
+	void P3F_11_한_주문의_예외는_삼키고_나머지는_확정하며_WARN_한_줄(CapturedOutput out) throws Exception {
+		Row bad = delivered("10 days");
+		Row a = delivered("11 days");
+		Row b = delivered("9 days");
+		f.sql("CREATE FUNCTION p3f_auto_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'p3f'; END $$");
+		try {
+			f.sql("CREATE TRIGGER p3f_auto_fail BEFORE UPDATE ON orders FOR EACH ROW WHEN (OLD.order_no = '" + bad.no() + "') "
+					+ "EXECUTE FUNCTION p3f_auto_fail()");
+			auto.sweep();
+		}
+		finally {
+			f.sql("DROP TRIGGER IF EXISTS p3f_auto_fail ON orders");
+			f.sql("DROP FUNCTION IF EXISTS p3f_auto_fail()");
+		}
+		assertThat(List.of(status(bad), status(a), status(b))).containsExactly("delivered", "confirmed", "confirmed");
+		// 클래스 이름만 — 주문 id·번호를 싣지 않는다
+		assertThat(lines(out, FAILED)).singleElement().asString().contains("WARN").doesNotContain(bad.no()).doesNotContain(bad.id().toString());
+	}
+
+	@Test
+	void P3F_11_101건은_한_회차에_100_다음_회차에_1() throws Exception {
+		List<Row> rows = new ArrayList<>();
+		for (int i = 0; i < 101; i++) {
+			rows.add(delivered((20 + i) + " days"));
+		}
+		auto.sweep();
+		assertThat(one("SELECT count(*) FROM orders WHERE status = 'confirmed'")).isEqualTo("100");
+		// delivered_at 차례 — 가장 최근(20일 전)이 남는다
+		assertThat(status(rows.get(0))).isEqualTo("delivered");
+		auto.sweep();
+		assertThat(one("SELECT count(*) FROM orders WHERE status = 'confirmed'")).isEqualTo("101");
+	}
+}
