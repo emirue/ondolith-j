@@ -85,7 +85,7 @@
   - 작업 로그(`recordInTx`): `ORDER_TRANSITION("order.transition", "order")` 요약 `"<from> → <to>"`, `ORDER_SHIPMENT("order.shipment", "order")` 요약 `"<코드> ****<끝 4자> (preparing → in_transit)"`·`"<코드> ****<끝 4자> 수정"`(송장 4자 미만이면 `****` 뒤에 있는 만큼), `target_id` 는 주문번호
   - 로그: `AutoConfirm` WARN 「자동 구매확정 실패: {}」(클래스 이름)·「자동 구매확정 건너뜀: 설정 값이 올바르지 않습니다」
 - 상수·설정
-  - `RateLimitProperties` 끝에 `@DefaultValue("5") int guestLookupIp`, `@DefaultValue("3") int guestLookupOrderPerHour`(설정 `ondolithj.rate-limit.guest-lookup-ip`·`guest-lookup-order-per-hour`). `OrdersController.lookupIp = new RateLimiter(Clock.systemUTC(), Duration.ofMinutes(1), 10_000)`, `volatile RateLimiter lookupOrder = new RateLimiter(Clock.systemUTC(), Duration.ofHours(1), 10_000)`(시험이 키 상한 1 로 바꾼다), 키 `"guest-lookup-ip:" + ClientIp.of(request)`·`"guest-lookup:" + orderNo`
+  - `RateLimitProperties` 끝에 `@DefaultValue("5") int guestLookupIp`, `@DefaultValue("3") int guestLookupOrderPerHour`(설정 `ondolithj.rate-limit.guest-lookup-ip`·`guest-lookup-order-per-hour`). `OrdersController` 의 `volatile RateLimiter lookupIp = new RateLimiter(Clock.systemUTC(), Duration.ofMinutes(1), 10_000)`, `volatile RateLimiter lookupOrder = new RateLimiter(Clock.systemUTC(), Duration.ofHours(1), 10_000)`(둘 다 `volatile` — 시험이 `@BeforeEach` 마다 새 인스턴스로 바꾸고 한 시험은 키 상한 1 로 바꾼다), 키 `"guest-lookup-ip:" + ClientIp.of(request)`·`"guest-lookup:" + orderNo`
   - `OrdersController.PAGE = 20`, `MAX_PAGE = 100`(`StorefrontController` 와 같은 꼴 `^[1-9][0-9]{0,2}$`, 문구 「1 이상 100 이하의 정수」 — 스펙 8절 7 확인 결과)
   - `AdminOrdersController.PAGE = 20`, `volatile Clock clock = Clock.systemDefaultZone()`(Task 5), `OplogController.clock` 같은 꼴(Task 5), `ReconcileController.clock` 은 있다(`:131`)
   - `OrderStatus` 코드 목록(A-504 `status` 허용)은 `Arrays.stream(OrderStatus.values()).map(OrderStatus::code)`
@@ -122,7 +122,7 @@
 5. **`ReauthTargetsTest` 호출 몸**: A-506 `{"from":"paid","to":"preparing"}` 를 `paid` 주문(시험이 SQL 로 넣음)에, A-510 `{"from":"preparing","carrier":"cj","tracking_no":"1234"}` 를 `preparing` 주문에. 기대 코드는 그 시험의 「재인증 없이 통과」 갈래(204).
 6. **프런트 관리 라우트 표지**: `ADMIN_SCREENS` 항목에 `orders?: true`(새) — 뜨는 조건 `site.order_view`. `adminRoutes(shop: boolean)` 를 `adminRoutes(site: { shop: boolean; orderView: boolean })` 로 바꾸고 `AdminGate.tsx:18`·`AdminLayout` 메뉴 필터가 같은 판정을 쓴다. `shop` 항목은 그대로 `type === "shop"`.
 7. **Task 차례가 스펙 9절과 다르다**(주 세션 지시 — Ruling 후보 아님, 기록만): 스펙은 Task 1 에 `Period`·A-601, Task 2 에 모드·A-504 였다. 이 계획은 Task 1 에 V26 전체 + 모드·게이팅·A-504·A-505(기간 없이), 기간 조회 전부를 Task 5 로 모았다. V26 을 둘로 나눌 일이 없어졌다(권한 줄과 첫 `order.view` 애너테이션이 같은 Task). 변이 배분은 「변이 번호 표」가 정본이다.
-8. **스펙 8절 실측 가운데 이미 확인한 것**(계획 쓰는 동안 코드에서): 5 — `PaymentExpiryTest` 는 기동 뒤 `expiry.destroy()` 로 타이머를 멈추고 `sweep()` 을 바로 부른다(`PaymentExpiryTest.java:30-52`) → `AutoConfirmTest` 같은 꼴. 7 — `StorefrontController` 는 꼴 불량·100 초과를 422 `errors.page` 「1 이상 100 이하의 정수」로 낸다(`:104-115`) → P-501 같은 꼴. 나머지(1·2·3·4·6·8·9)는 Task 1 Step 1.
+8. **스펙 8절 실측 가운데 이미 확인한 것**(계획 쓰는 동안 코드에서): 5 — `PaymentExpiryTest` 는 기동 뒤 `expiry.destroy()` 로 타이머를 멈추고 `sweep()` 을 바로 부른다(`PaymentExpiryTest.java:30-52`) → `AutoConfirmTest` 같은 꼴. 7 — `StorefrontController` 는 꼴 불량·100 초과를 422 `errors.page` 「1 이상 100 이하의 정수」로 낸다(`:104-115`) → P-501 같은 꼴. 2 — 후보 셋(`SiteTypeApiTest`·`ReauthTargetsTest`·`OpenApiFileTest`) 가운데 `SiteTypeApiTest` 는 가짜 `Restart`(`:170-186`)·같은 유형·409 갈래라 실제 cms 재기동이 없다(확인). `ReauthTargetsTest` 는 전환 호출 때 미완결(`payment_pending`) 주문이 있는지가 호출 차례에 달려 Task 1 Step 1 의 2 에서 마저 읽는다. 나머지(1·3·4·6·8·9)는 Task 1 Step 1.
 
 ## Review Focus
 
@@ -228,7 +228,7 @@
 - Consumes: `CheckoutController.moveSession(HttpServletRequest, UUID)`·`ORDER_GRANT`, `EmailCheck.normalize`, `CheckoutController.phone(String raw, String field, Map<String, String> errors)`(숫자만 돌려주고 꼴이 아니면 `errors` 에 넣고 null — 비회원 조회는 `errors` 를 버리고 null 이면 실패로 본다), `OrderParts.lines`·`shipments`, `OrderStatus.move`, `ApiErrors.tooMany`, `RateLimiter`, `ClientIp`
 - Produces: 처리기 넷(경로 표), 레코드(타입 절), 상수 `LOOKUP_FAILED`·`ALREADY`·`NOT_DELIVERED`·`NOT_FOUND`, 가림 `private static String maskName(String)`·`maskPhone(String)`·`maskEmail(String)`·`maskAddress(String)`(코드 포인트 단위)
 
-- [ ] **Step 1: 실패하는 시험** — `OrdersApiTest`(`startShop` + 가짜 PG 설정은 필요 없다 — 주문은 SQL 행·grant 는 비회원 조회 성공으로 얻는다)
+- [ ] **Step 1: 실패하는 시험** — `OrdersApiTest`(`startShop` + 가짜 PG 설정은 필요 없다 — 주문은 SQL 행·grant 는 비회원 조회 성공으로 얻는다. 픽스처는 `OrderApiTest.java:86-89` 꼴로 `pg_stat_statements` 를 올린다. **`@BeforeEach` 가 `AopTestUtils.getUltimateTargetObject` 로 `lookupIp`·`lookupOrder` 를 둘 다 새 인스턴스로 바꾼다** — 한 시험의 셈·키 상한 1 이 뒤 시험으로 새지 않게, 스펙 7.4)
   - 「P3F_2_남의_없는_꼴_불량_grant_없는_주문은_P502_와_P510_이_같은_404」(몸 바이트까지, P-510 은 상태 그대로).
   - 「P3F_3_grant_는_그_주문만이고_P501_에_닿지_않는다」, 「P3F_3_회원_목록_21번째는_2쪽」, 「P3F_3_익명_P501_은_401」.
   - 「P3F_4_비회원_조회_성공은_새_세션_id_와_grant」(전화·대문자 이메일), 「P3F_4_실패_다섯은_상태와_몸이_같고_세션_쿠키가_없다」(헤더 집합 전체는 견주지 않는다), 「P3F_4_같은_주문_두_번이면_grant_에_하나」, 「P3F_4_grant_10개가_차면_가장_오래된_것이_빠진다」, 「P3F_4_꼴_불량은_번호_한도_키를_쓰지_않는다」(`AopTestUtils` 로 `lookupOrder` 를 키 상한 1 의 시간 창으로 바꾼다).
@@ -236,7 +236,7 @@
   - 「P3F_5_비회원_주문은_가리고_회원과_A505_는_원값」(스펙 P3F-5 예시 그대로 — 두 낱말 주소·8자리 전화 포함) + 가림 넷 단위 시험(한 글자 이름·서로게이트 쌍).
   - 「P3F_8_P502_배송_칸은_A505_와_같다」(SQL 송장 행).
   - 「P3F_10_delivered_만_확정」·「P3F_10_이미_확정이면_409_ALREADY_다른_상태는_NOT_DELIVERED」·「P3F_10_grant_로_비회원_확정_204」·「P3F_10_토큰_없으면_403」·「P3F_10_원시_연결이_confirmed_로_바꿔_두면_기다린_뒤_409」.
-  - 「P3F_17_P501_과_A504_의_질의_수는_1행과_20행이_같다」(기존 `pg_stat_statements` 질의 수 시험 꼴 — 찾아서 같은 도우미를 쓴다).
+  - 「P3F_17_P501_과_A504_의_질의_수는_1행과_20행이_같다」 — `OrderApiTest.reads(String like)`(`:310-320`, `pg_stat_statements` 의 `calls` 합)와 같은 몸의 도우미를 이 클래스에 두고 `'%FROM orders%'` 의 호출 수가 1행·20행에서 같음을 본다(호출 전후 차이).
   - Review Focus 1·2·5 시험(위 이름).
   - Red: `-Dtest='OrdersApiTest'`.
 - [ ] **Step 2: 구현** — 스펙 2.2 차례 그대로(IP 한도 → 꼴 → 번호 한도 → 대조 한 문장 → `moveSession`). 꼴: 번호는 `strip().toUpperCase(Locale.ROOT)` 뒤 `ORDER_NO`, 연락처는 `@` 가 있으면 `EmailCheck.normalize`, 없으면 전화 판정(숫자와 `-`, 숫자 8~15 — 아니면 실패). 실패는 모두 `Refused(NOT_FOUND 상태, LOOKUP_FAILED)`. P-502·P-510 술어는 스펙 PF-5 글자. 목록 쪽 읽기는 `StorefrontController` 꼴. `RateLimitProperties`·`RateLimiterTest`·`AuthFixture`(해석 1).
