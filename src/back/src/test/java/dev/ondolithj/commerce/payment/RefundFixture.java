@@ -151,6 +151,29 @@ public final class RefundFixture {
 		return id;
 	}
 
+	/**
+	 * SQL 로 교환 한 행(품목 하나, 옵션 글자 「시험 옵션」·사유 「시험 교환」)을 만든다 — requested·collected 면 주문을 exchange_<status> 로 옮기고,
+	 * settled·rejected(거부 사유 「시험 거부」)면 주문을 건드리지 않는다. 재고는 건드리지 않는다(3-H2a 계획 「타입」).
+	 */
+	public static UUID exchangeRow(AuthFixture f, UUID orderId, String status, UUID itemId, int quantity, UUID newVariantId,
+			long priceDifference) throws SQLException {
+		UUID id = UUID.fromString(ProductsApiTest.one(f, "INSERT INTO returns (order_id, kind, status, reason, reject_reason, new_variant_id, "
+				+ "new_option_label, price_difference) VALUES (?, 'exchange', ?, '시험 교환', CASE WHEN ? = 'rejected' THEN '시험 거부' END, ?, "
+				+ "'시험 옵션', ?) RETURNING id", orderId, status, status, newVariantId, priceDifference));
+		f.sql("INSERT INTO return_items (return_id, order_item_id, quantity) VALUES (?, ?, ?)", id, itemId, quantity);
+		if (status.equals("requested") || status.equals("collected")) {
+			f.sql("UPDATE orders SET status = ? WHERE id = ?", "exchange_" + status, orderId);
+		}
+		return id;
+	}
+
+	/** 그 품목의 상품에 노출된 조합 하나(옵션 {"색상":"시험-<seq>"})를 더한다. */
+	public static UUID variant(AuthFixture f, UUID itemId, int priceDelta, int stock) throws SQLException {
+		return UUID.fromString(ProductsApiTest.one(f, "INSERT INTO product_variants (product_id, option_values, stock, price_delta, is_visible, "
+				+ "created_at) SELECT product_id, jsonb_build_object('색상', ?::text), ?, ?, true, clock_timestamp() FROM order_items WHERE id = ? "
+				+ "RETURNING id", "시험-" + SEQ.incrementAndGet(), stock, priceDelta, itemId));
+	}
+
 	private static List<List<Object>> rows(Connection c, String sql, Object... params) throws SQLException {
 		try (PreparedStatement s = c.prepareStatement(sql)) {
 			for (int i = 0; i < params.length; i++) {

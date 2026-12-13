@@ -3289,6 +3289,10 @@ export interface components {
             /** Format: uuid */
             id?: string;
             items?: components["schemas"]["ReturnItemView"][];
+            kind?: string;
+            new_option_label?: string | null;
+            /** Format: int64 */
+            price_difference?: number | null;
             reason?: string;
             /** Format: int64 */
             refund_amount?: number | null;

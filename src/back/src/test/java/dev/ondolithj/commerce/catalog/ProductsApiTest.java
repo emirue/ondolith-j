@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.commerce.payment.RefundFixture;
 import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.net.http.HttpResponse;
@@ -687,6 +688,23 @@ public class ProductsApiTest {
 		refused(admin.post(LIST + "/" + p + "/delete", ""), 409, "주문된 상품은 지울 수 없습니다. 숨기세요");
 		assertThat(one("SELECT (SELECT count(*) FROM products WHERE id = ?) || '|' || (SELECT count(*) FROM product_variants "
 				+ "WHERE product_id = ?) || '|' || (SELECT count(*) FROM product_images WHERE product_id = ?)", p, p, p)).isEqualTo("1|2|1");
+		assertThat(logs(p)).isEmpty();
+	}
+
+	/**
+	 * 3-H2 Review Focus 4·P3H2-1(a): 교환이 가리키는 조합(returns_new_variant_fkey)의 상품도 주문 품목의 RESTRICT(order_items_product_fkey)가
+	 * 먼저 와 409 다 — 500 이 아니다. 상품·조합이 그대로다.
+	 */
+	@Test
+	void P3H2_1_교환이_가리키는_조합의_상품_지우기는_409() throws Exception {
+		RefundFixture.Placed o = RefundFixture.placed(f, "delivered", null, false, 0, new RefundFixture.Line(1000, 1, 0));
+		UUID item = o.items().get(0);
+		UUID v = RefundFixture.variant(f, item, 0, 1);
+		RefundFixture.exchangeRow(f, o.orderId(), "requested", item, 1, v, 0);
+		UUID p = UUID.fromString(one("SELECT product_id FROM order_items WHERE id = ?", item));
+		refused(admin.post(LIST + "/" + p + "/delete", ""), 409, ProductsController.ORDERED);
+		assertThat(one("SELECT (SELECT count(*) FROM products WHERE id = ?) || '|' || (SELECT count(*) FROM product_variants "
+				+ "WHERE product_id = ?) || '|' || (SELECT count(*) FROM returns WHERE new_variant_id = ?)", p, p, v)).isEqualTo("1|2|1");
 		assertThat(logs(p)).isEmpty();
 	}
 

@@ -3130,6 +3130,16 @@
             },
             "type" : "array"
           },
+          "kind" : {
+            "type" : "string"
+          },
+          "new_option_label" : {
+            "type" : [ "string", "null" ]
+          },
+          "price_difference" : {
+            "format" : "int64",
+            "type" : [ "integer", "null" ]
+          },
           "reason" : {
             "type" : "string"
           },

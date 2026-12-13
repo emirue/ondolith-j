@@ -813,6 +813,27 @@ class ReturnSettleApiTest {
 		ledgerHolds(f, p.orderId());
 	}
 
+	/** 3-H2 P3H2-12(a)·V13: 반품 경로(수거 확인·거부·정산)는 반품 행만 본다 — 교환 id 는 셋 다 404 이고 교환 행·주문·재고·장부가 그대로다. */
+	@Test
+	void P3H2_12_반품_경로에_교환_id_는_404() throws Exception {
+		Member m = member();
+		for (String status : List.of("requested", "collected")) {
+			Placed p = delivered(m, new Line(10000, 1, 0));
+			UUID item = p.items().get(0);
+			UUID v = RefundFixture.variant(f, item, 0, 5);
+			UUID x = RefundFixture.exchangeRow(f, p.orderId(), status, item, 1, v, -2000);
+			expect(collect(operator, p, x, "buyer"), 404, ReturnRequestApiTest.NOT_FOUND);
+			expect(reject(operator, p, x, "사진과 다름"), 404, ReturnRequestApiTest.NOT_FOUND);
+			expect(settle(operator, p, x), 404, ReturnRequestApiTest.NOT_FOUND);
+			assertThat(ret(x)).as(status).isEqualTo(status + "|-|-|-|-");
+			assertThat(status(p)).isEqualTo("exchange_" + status);
+			assertThat(List.of(num("SELECT stock FROM product_variants WHERE id = ?", v),
+					num("SELECT v.stock FROM product_variants v JOIN order_items i ON i.variant_id = v.id WHERE i.id = ?", item), settledQty(item),
+					refunds(p), refunded(p))).as(status).containsExactly(5L, (long) RefundFixture.STOCK, 0L, 0L, 0L);
+			ledgerHolds(f, p.orderId());
+		}
+	}
+
 	// ── P3H-14 cancelReason ──────────────────────────────────────────────────────────
 
 	@Test

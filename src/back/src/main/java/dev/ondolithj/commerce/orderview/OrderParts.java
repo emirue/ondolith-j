@@ -33,7 +33,8 @@ public final class OrderParts {
 
 	// 반품 내역(3-H PH-17). refund_id 는 그 반품의 환불 행(정산 뒤에만 — refunds_return_key 로 하나)
 	private static final String RETURNS = "SELECT t.id, t.status, t.reason, t.reject_reason, t.fault, t.fee_policy, t.fee_amount, t.created_at, "
-			+ "r.id AS refund_id FROM returns t LEFT JOIN refunds r ON r.return_id = t.id WHERE t.order_id = ? ORDER BY t.created_at, t.id";
+			+ "r.id AS refund_id, t.kind, t.new_option_label, t.price_difference FROM returns t LEFT JOIN refunds r ON r.return_id = t.id "
+			+ "WHERE t.order_id = ? ORDER BY t.created_at, t.id";
 
 	private static final String RETURN_ITEMS = "SELECT x.return_id, i.product_name, i.option_label, x.quantity "
 			+ "FROM return_items x JOIN order_items i ON i.id = x.order_item_id WHERE x.return_id = ANY(?) ORDER BY i.created_at, i.id";
@@ -72,12 +73,14 @@ public final class OrderParts {
 
 	/**
 	 * 반품 내역(P-513·A-511 흡수 — 3-H PH-17). 손님·관리가 같은 레코드. refund_amount 는 collected 일 때만 정산과 같은 함수로 셈한 환불 예정액이고
-	 * (수거 뒤 장부가 얼어 정산까지 변하지 않는다 — PH-11) 그 밖은 null. 돈의 결과는 refund_id 의 환불 행이다.
+	 * (수거 뒤 장부가 얼어 정산까지 변하지 않는다 — PH-11) 그 밖은 null. 돈의 결과는 refund_id 의 환불 행이다. 교환 행(kind exchange — 3-H2)은
+	 * 새 옵션 글자·차액을 싣고 환불 예정액이 없다. 반품 행의 둘은 null.
 	 */
 	public record ReturnView(UUID id, String status, String reason, @Schema(nullable = true) String rejectReason,
 			@Schema(nullable = true) String fault, @Schema(nullable = true) String feePolicy, @Schema(nullable = true) Long feeAmount,
 			@Schema(nullable = true) Long refundAmount, @Schema(nullable = true) UUID refundId, OffsetDateTime createdAt,
-			List<ReturnItemView> items) {
+			List<ReturnItemView> items, String kind, @Schema(nullable = true) String newOptionLabel,
+			@Schema(nullable = true) Long priceDifference) {
 	}
 
 	public static List<OrderLine> lines(JdbcClient jdbc, UUID orderId) {
@@ -138,7 +141,8 @@ public final class OrderParts {
 			items.put(rs.getObject("id", UUID.class), mine);
 			return new ReturnView(rs.getObject("id", UUID.class), rs.getString("status"), rs.getString("reason"), rs.getString("reject_reason"),
 					rs.getString("fault"), rs.getString("fee_policy"), rs.getObject("fee_amount") == null ? null : rs.getLong("fee_amount"), null,
-					rs.getObject("refund_id", UUID.class), rs.getObject("created_at", OffsetDateTime.class), mine);
+					rs.getObject("refund_id", UUID.class), rs.getObject("created_at", OffsetDateTime.class), mine, rs.getString("kind"),
+					rs.getString("new_option_label"), rs.getObject("price_difference") == null ? null : rs.getLong("price_difference"));
 		}).list();
 		if (!items.isEmpty()) {
 			jdbc.sql(RETURN_ITEMS).param(items.keySet().toArray(UUID[]::new)).query(rs -> {
@@ -147,9 +151,11 @@ public final class OrderParts {
 			});
 		}
 		return rows.stream()
-			.map(r -> !r.status().equals("collected") ? r
+			// 교환은 도착까지 collected 이고 스냅샷이 없다 — 반품만 셈한다(3-H2 PX-24)
+			.map(r -> !r.status().equals("collected") || !r.kind().equals("return") ? r
 					: new ReturnView(r.id(), r.status(), r.reason(), r.rejectReason(), r.fault(), r.feePolicy(), r.feeAmount(),
-							ReturnController.settlement(jdbc, r.id(), r.feePolicy(), r.feeAmount()).amount(), r.refundId(), r.createdAt(), r.items()))
+							ReturnController.settlement(jdbc, r.id(), r.feePolicy(), r.feeAmount()).amount(), r.refundId(), r.createdAt(), r.items(),
+						r.kind(), r.newOptionLabel(), r.priceDifference()))
 			.toList();
 	}
 }

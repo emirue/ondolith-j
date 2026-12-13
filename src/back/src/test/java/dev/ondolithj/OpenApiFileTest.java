@@ -887,8 +887,10 @@ class OpenApiFileTest {
 		assertThat(written.at("/components/schemas/AdminOrder/properties/return_fee/$ref").asString()).isEqualTo("#/components/schemas/ReturnFee");
 		assertThat(fieldNames(written.at("/components/schemas/ReturnFee/properties"))).containsExactlyInAnyOrder("policy", "amount");
 		assertThat(fieldNames(written.at("/components/schemas/ReturnView/properties"))).containsExactlyInAnyOrder("id", "status", "reason",
-				"reject_reason", "fault", "fee_policy", "fee_amount", "refund_amount", "refund_id", "created_at", "items");
-		for (String nullable : java.util.List.of("reject_reason", "fault", "fee_policy", "fee_amount", "refund_amount", "refund_id")) {
+				"reject_reason", "fault", "fee_policy", "fee_amount", "refund_amount", "refund_id", "created_at", "items", "kind",
+				"new_option_label", "price_difference");
+		for (String nullable : java.util.List.of("reject_reason", "fault", "fee_policy", "fee_amount", "refund_amount", "refund_id",
+				"new_option_label", "price_difference")) {
 			assertThat(written.at("/components/schemas/ReturnView/properties/" + nullable + "/type").toString()).as(nullable).contains("null");
 		}
 		assertThat(written.at("/components/schemas/ReturnView/properties/items/items/$ref").asString())

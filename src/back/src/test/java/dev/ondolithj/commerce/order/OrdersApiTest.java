@@ -809,7 +809,7 @@ class OrdersApiTest {
 	// ── P3H-13 반품 내역(P-513·A-511 흡수 — 3-H PH-17) ───────────────────────────────
 
 	static final List<String> RETURN_VIEW = List.of("id", "status", "reason", "reject_reason", "fault", "fee_policy", "fee_amount",
-			"refund_amount", "refund_id", "created_at", "items");
+			"refund_amount", "refund_id", "created_at", "items", "kind", "new_option_label", "price_difference");
 
 	/** 손님 반품 요청(P-511) → 201, 반품 id. itemQty 는 품목 id·수량 짝. */
 	static UUID requestReturn(TestHttp http, RefundFixture.Placed p, Object... itemQty) throws Exception {
@@ -935,6 +935,33 @@ class OrdersApiTest {
 			.satisfies(x -> assertThat(x.get("id").asString()).isEqualTo(elsewhere.toString()));
 		RefundFixture.ledgerHolds(f, p.orderId());
 		RefundFixture.ledgerHolds(f, other.orderId());
+	}
+
+	/**
+	 * 3-H2 P3H2-11(a)·V16: 교환 칸 셋(반품 행은 kind return·나머지 둘 null). 교환은 도착까지 collected 라 환불 예정액을 셈하지 않는다 — 셈하면
+	 * 스냅샷 없는 교환 행에서 500 이다(3-H2a 계획 해석 3).
+	 */
+	@Test
+	void P3H2_11_교환_칸_셋과_collected_교환_행의_refund_amount_는_null() throws Exception {
+		Member m = member();
+		TestHttp op = operator();
+		RefundFixture.Placed p = RefundFixture.placed(f, "delivered", m.id(), false, 0, new RefundFixture.Line(10000, 2, 0));
+		UUID item = p.items().get(0);
+		UUID rejected = requestReturn(m.http(), p, item, 1);
+		returnAction(op, p, rejected, "reject", "{\"reason\":\"사진과 다름\"}");
+		UUID exchange = RefundFixture.exchangeRow(f, p.orderId(), "collected", item, 1, RefundFixture.variant(f, item, 0, 1), -2000);
+		JsonNode d = ok(m.http().get(ORDERS + "/" + p.orderNo()));
+		assertThat(d.get("status").asString()).isEqualTo("exchange_collected");
+		List<String> rows = new ArrayList<>();
+		d.get("returns").forEach(r -> {
+			assertThat(names(r)).containsExactlyInAnyOrderElementsOf(RETURN_VIEW);
+			rows.add(r.get("id").asString() + "|" + r.get("kind").asString() + "|" + r.get("status").asString() + "|"
+					+ text(r.get("new_option_label")) + "|" + text(r.get("price_difference")) + "|" + r.get("refund_amount").isNull());
+		});
+		assertThat(rows).containsExactly(rejected + "|return|rejected|||true", exchange + "|exchange|collected|시험 옵션|-2000|true");
+		// A-505 도 같은 칸·같은 값(PH-17 — 같은 레코드)
+		assertThat(ok(op.get(A505 + p.orderNo())).get("returns").toString()).isEqualTo(d.get("returns").toString());
+		RefundFixture.ledgerHolds(f, p.orderId());
 	}
 
 	// ── P3F-17 N+1 ───────────────────────────────────────────────────────────────────

@@ -393,9 +393,10 @@ public class ReturnController {
 		return new ReturnSettled(returnId, "settled", new ReturnRefund(made.refundId(), r.status(), made.amount(), r.result()));
 	}
 
-	/** 주문을 잠근 뒤 이 주문의 반품을 읽는다. 없거나 다른 주문의 반품이면 같은 404. */
+	/** 주문을 잠근 뒤 이 주문의 반품을 읽는다. 없거나 다른 주문의 반품·교환(3-H2 PX-24)이면 같은 404. */
 	private Snapshot snapshot(UUID returnId, UUID orderId) {
-		return jdbc.sql("SELECT status, fee_policy, coalesce(fee_amount, 0) AS fee_amount FROM returns WHERE id = ? AND order_id = ?")
+		return jdbc.sql("SELECT status, fee_policy, coalesce(fee_amount, 0) AS fee_amount FROM returns WHERE id = ? AND order_id = ? "
+				+ "AND kind = 'return'")
 			.params(returnId, orderId)
 			.query((rs, k) -> new Snapshot(rs.getString("status"), rs.getString("fee_policy"), rs.getLong("fee_amount")))
 			.optional()

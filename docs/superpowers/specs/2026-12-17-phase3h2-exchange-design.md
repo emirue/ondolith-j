@@ -338,6 +338,7 @@ CREATE TRIGGER payments_no_update_cols
 ## 8. 구현에서 실측(1 은 3-H2a Task 1, 2 는 Task 2, 3 은 3-H2b 첫 Task)
 
 1. 행이 있는 `returns`·`refunds`·`refund_items`·`shipments` 에 V29(3-H2b 는 `payments` 에 V30) — 표 재작성 여부(`pg_relation_filenode`), 기존 행이 새 CHECK 를 지나는지.
+  - 결과(3-H2a): 영구 시험 `MigrationTest` 「V29_행이_있는_표에_V29_는_다시_쓰지_않는다」. 판 28 에 반품 `collected` 하나·환불 둘(`return`·`partial`)·환불 품목 둘·최초 송장 하나를 넣고 V29 를 올렸다. filenode 넷 그대로(다시 쓰지 않음), 행 여섯이 그대로 새 CHECK 를 지나고 새 칸(`returns` 셋·`shipments.return_id`)은 NULL
 2. P-512(주문 → 상품 → 조합 → 품목)와 주문 생성(상품 → 조합)·관리 조합 수정·결제대기 만료(주문 → 조합)를 엇갈려 돌려 교착이 없는지(2.7 추정).
 3. (3-H2b) `ON CONFLICT (return_id) WHERE kind = 'exchange_diff' AND status <> 'failed'` 가 부분 색인 `payments_exchange_live_key` 를 고르는지(3-D 선점과 같은 꼴).
 
