@@ -880,12 +880,26 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/components/schemas/AdminOrder/properties"))).containsExactlyInAnyOrder("order_no", "status",
 				"created_at", "updated_at", "delivered_at", "member", "subtotal_amount", "discount_amount", "shipping_fee", "total_amount",
 				"orderer_email", "orderer_phone", "receiver_name", "receiver_phone", "postcode", "address1", "address2", "delivery_memo",
-				"items", "payments", "shipments", "carriers");
+				"items", "payments", "shipments", "carriers", "refunds");
 		assertThat(fieldNames(written.at("/components/schemas/AdminOrderPayment/properties"))).containsExactlyInAnyOrder("kind",
 				"status", "amount", "key_head", "approved_at", "created_at");
 		assertThat(fieldNames(written.at("/components/schemas/CarrierOption/properties"))).containsExactlyInAnyOrder("code", "name");
-		assertThat(fieldNames(written.at("/components/schemas/OrderLine/properties"))).containsExactlyInAnyOrder("product_name",
-				"option_label", "unit_price", "quantity", "line_amount", "discount_amount");
+		assertThat(fieldNames(written.at("/components/schemas/OrderLine/properties"))).containsExactlyInAnyOrder("id", "product_name",
+				"option_label", "unit_price", "quantity", "line_amount", "discount_amount", "settled_quantity");
+		// 취소·환불 내역(3-G PG-25·해석 6) — 손님 칸 열하나, 관리는 시도·PG 코드·시각 셋을 더한다. PG 원문은 어느 쪽에도 없다
+		assertThat(fieldNames(written.at("/components/schemas/RefundView/properties"))).containsExactlyInAnyOrder("id", "kind", "status",
+				"done_via", "requester", "amount", "reason", "reject_reason", "created_at", "done_at", "items");
+		assertThat(fieldNames(written.at("/components/schemas/AdminRefundView/properties"))).containsExactlyInAnyOrder("id", "kind",
+				"status", "done_via", "requester", "amount", "reason", "reject_reason", "created_at", "done_at", "items", "attempt", "pg_code",
+				"sent_at", "recheck_until", "retry_after");
+		assertThat(fieldNames(written.at("/components/schemas/RefundItemView/properties"))).containsExactlyInAnyOrder("product_name",
+				"option_label", "quantity", "amount");
+		for (String nullable : java.util.List.of("RefundView/properties/done_via", "RefundView/properties/reject_reason",
+				"RefundView/properties/done_at", "AdminRefundView/properties/done_via", "AdminRefundView/properties/reject_reason",
+				"AdminRefundView/properties/done_at", "AdminRefundView/properties/pg_code", "AdminRefundView/properties/sent_at",
+				"AdminRefundView/properties/recheck_until", "AdminRefundView/properties/retry_after")) {
+			assertThat(written.at("/components/schemas/" + nullable + "/type").toString()).as(nullable).contains("null");
+		}
 		assertThat(fieldNames(written.at("/components/schemas/ShipmentInfo/properties"))).containsExactlyInAnyOrder("carrier",
 				"carrier_name", "tracking_no", "tracking_url", "shipped_at");
 		// 기간 조회(3-F 스펙 PF-18) — A-504·A-601·A-603 은 받은 기간을 되싣는다(없으면 null)
@@ -901,7 +915,7 @@ class OpenApiFileTest {
 			assertThat(written.at("/components/schemas/" + nullable + "/type").toString()).as(nullable).contains("null");
 		}
 		for (String schema : java.util.List.of("AdminOrderList", "AdminOrderRow", "AdminOrder", "AdminOrderPayment", "CarrierOption",
-				"OrderLine", "ShipmentInfo")) {
+				"OrderLine", "ShipmentInfo", "RefundView", "AdminRefundView", "RefundItemView")) {
 			assertThat(written.at("/components/schemas/" + schema).toString()).as(schema).doesNotContain("\"example");
 		}
 		// 주문 전이 A-506·송장 A-510(3-F 스펙 3절). 204 는 본문이 없고, 송장 입력에 상태 칸은 문서에 없다(실리면 422)
@@ -952,7 +966,8 @@ class OpenApiFileTest {
 				"created_at", "total_amount", "first_item_name", "item_count");
 		assertThat(fieldNames(written.at("/components/schemas/MyOrder/properties"))).containsExactlyInAnyOrder("order_no", "status",
 				"created_at", "delivered_at", "subtotal_amount", "discount_amount", "shipping_fee", "total_amount", "orderer_email",
-				"orderer_phone", "receiver_name", "receiver_phone", "postcode", "address1", "address2", "delivery_memo", "items", "shipments");
+				"orderer_phone", "receiver_name", "receiver_phone", "postcode", "address1", "address2", "delivery_memo", "items", "shipments",
+				"refunds");
 		assertThat(fieldNames(written.at("/components/schemas/GuestLookup/properties"))).containsExactlyInAnyOrder("order_no", "contact");
 		assertThat(fieldNames(written.at("/components/schemas/GuestFound/properties"))).containsExactly("order_no");
 		for (String nullable : java.util.List.of("delivered_at", "postcode", "address2", "delivery_memo")) {

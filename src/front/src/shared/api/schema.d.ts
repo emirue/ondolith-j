@@ -2085,6 +2085,7 @@ export interface components {
             postcode?: string;
             receiver_name?: string;
             receiver_phone?: string;
+            refunds?: components["schemas"]["AdminRefundView"][];
             shipments?: components["schemas"]["ShipmentInfo"][];
             /** Format: int64 */
             shipping_fee?: number;
@@ -2130,6 +2131,32 @@ export interface components {
             status?: string;
             /** Format: int64 */
             total_amount?: number;
+        };
+        AdminRefundView: {
+            /** Format: int64 */
+            amount?: number;
+            /** Format: int32 */
+            attempt?: number;
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: date-time */
+            done_at?: string | null;
+            done_via?: string | null;
+            /** Format: uuid */
+            id?: string;
+            items?: components["schemas"]["RefundItemView"][];
+            kind?: string;
+            pg_code?: string | null;
+            reason?: string;
+            /** Format: date-time */
+            recheck_until?: string | null;
+            reject_reason?: string | null;
+            requester?: string;
+            /** Format: date-time */
+            retry_after?: string | null;
+            /** Format: date-time */
+            sent_at?: string | null;
+            status?: string;
         };
         AttachmentItem: {
             /** Format: uuid */
@@ -2604,6 +2631,7 @@ export interface components {
             postcode?: string | null;
             receiver_name?: string;
             receiver_phone?: string;
+            refunds?: components["schemas"]["RefundView"][];
             shipments?: components["schemas"]["ShipmentInfo"][];
             /** Format: int64 */
             shipping_fee?: number;
@@ -2691,12 +2719,16 @@ export interface components {
         OrderLine: {
             /** Format: int64 */
             discount_amount?: number;
+            /** Format: uuid */
+            id?: string;
             /** Format: int64 */
             line_amount?: number;
             option_label?: string;
             product_name?: string;
             /** Format: int32 */
             quantity?: number;
+            /** Format: int32 */
+            settled_quantity?: number;
             /** Format: int64 */
             unit_price?: number;
         };
@@ -3082,12 +3114,37 @@ export interface components {
             /** Format: int32 */
             quantity?: number;
         };
+        RefundItemView: {
+            /** Format: int64 */
+            amount?: number;
+            option_label?: string;
+            product_name?: string;
+            /** Format: int32 */
+            quantity?: number;
+        };
         RefundResult: {
             done_via?: string | null;
             pg_code?: string | null;
             /** Format: uuid */
             refund_id?: string;
             result?: string;
+            status?: string;
+        };
+        RefundView: {
+            /** Format: int64 */
+            amount?: number;
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: date-time */
+            done_at?: string | null;
+            done_via?: string | null;
+            /** Format: uuid */
+            id?: string;
+            items?: components["schemas"]["RefundItemView"][];
+            kind?: string;
+            reason?: string;
+            reject_reason?: string | null;
+            requester?: string;
             status?: string;
         };
         RejectInput: {
@@ -6723,7 +6780,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 주문 전체 칸(가리지 않음)·품목·결제 행(키 앞 네 글자, 원문 없음)·송장·택배사 선택지 */
+            /** @description 주문 전체 칸(가리지 않음)·품목·결제 행(키 앞 네 글자, 원문 없음)·송장·택배사 선택지·취소·환불 내역(시도·PG 코드·다시 확인 기한, PG 원문 없음) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12027,7 +12084,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 주문 상세(품목 스냅샷·배송 — P-505). 비회원 주문은 이름·연락처·주소를 가린다. 세션을 만들지 않는다 */
+            /** @description 주문 상세(품목 스냅샷·배송 — P-505, 취소·환불 내역 — P-508). 비회원 주문은 이름·연락처·주소를 가린다. 세션을 만들지 않는다 */
             200: {
                 headers: {
                     [name: string]: unknown;

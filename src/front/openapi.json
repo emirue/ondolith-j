@@ -84,6 +84,12 @@
           "receiver_phone" : {
             "type" : "string"
           },
+          "refunds" : {
+            "items" : {
+              "$ref" : "#/components/schemas/AdminRefundView"
+            },
+            "type" : "array"
+          },
           "shipments" : {
             "items" : {
               "$ref" : "#/components/schemas/ShipmentInfo"
@@ -195,6 +201,70 @@
           "total_amount" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "AdminRefundView" : {
+        "properties" : {
+          "amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "attempt" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "done_at" : {
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          },
+          "done_via" : {
+            "type" : [ "string", "null" ]
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RefundItemView"
+            },
+            "type" : "array"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "pg_code" : {
+            "type" : [ "string", "null" ]
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "recheck_until" : {
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          },
+          "reject_reason" : {
+            "type" : [ "string", "null" ]
+          },
+          "requester" : {
+            "type" : "string"
+          },
+          "retry_after" : {
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          },
+          "sent_at" : {
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          },
+          "status" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -1478,6 +1548,12 @@
           "receiver_phone" : {
             "type" : "string"
           },
+          "refunds" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RefundView"
+            },
+            "type" : "array"
+          },
           "shipments" : {
             "items" : {
               "$ref" : "#/components/schemas/ShipmentInfo"
@@ -1707,6 +1783,10 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
           "line_amount" : {
             "format" : "int64",
             "type" : "integer"
@@ -1718,6 +1798,10 @@
             "type" : "string"
           },
           "quantity" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "settled_quantity" : {
             "format" : "int32",
             "type" : "integer"
           },
@@ -2757,6 +2841,25 @@
         },
         "type" : "object"
       },
+      "RefundItemView" : {
+        "properties" : {
+          "amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "option_label" : {
+            "type" : "string"
+          },
+          "product_name" : {
+            "type" : "string"
+          },
+          "quantity" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "RefundResult" : {
         "properties" : {
           "done_via" : {
@@ -2770,6 +2873,51 @@
             "type" : "string"
           },
           "result" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RefundView" : {
+        "properties" : {
+          "amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "done_at" : {
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          },
+          "done_via" : {
+            "type" : [ "string", "null" ]
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RefundItemView"
+            },
+            "type" : "array"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "reject_reason" : {
+            "type" : [ "string", "null" ]
+          },
+          "requester" : {
             "type" : "string"
           },
           "status" : {
@@ -7419,7 +7567,7 @@
                 }
               }
             },
-            "description" : "주문 전체 칸(가리지 않음)·품목·결제 행(키 앞 네 글자, 원문 없음)·송장·택배사 선택지"
+            "description" : "주문 전체 칸(가리지 않음)·품목·결제 행(키 앞 네 글자, 원문 없음)·송장·택배사 선택지·취소·환불 내역(시도·PG 코드·다시 확인 기한, PG 원문 없음)"
           },
           "401" : {
             "content" : {
@@ -13486,7 +13634,7 @@
                 }
               }
             },
-            "description" : "주문 상세(품목 스냅샷·배송 — P-505). 비회원 주문은 이름·연락처·주소를 가린다. 세션을 만들지 않는다"
+            "description" : "주문 상세(품목 스냅샷·배송 — P-505, 취소·환불 내역 — P-508). 비회원 주문은 이름·연락처·주소를 가린다. 세션을 만들지 않는다"
           },
           "404" : {
             "content" : {

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.commerce.catalog.ProductsApiTest;
+import dev.ondolithj.commerce.payment.RefundFixture;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -197,7 +198,7 @@ class AdminOrdersApiTest {
 		JsonNode o = ok(operator.get(LIST + "/" + no));
 		assertThat(names(o)).containsExactlyInAnyOrder("order_no", "status", "created_at", "updated_at", "delivered_at", "member",
 				"subtotal_amount", "discount_amount", "shipping_fee", "total_amount", "orderer_email", "orderer_phone", "receiver_name",
-				"receiver_phone", "postcode", "address1", "address2", "delivery_memo", "items", "payments", "shipments", "carriers");
+				"receiver_phone", "postcode", "address1", "address2", "delivery_memo", "items", "payments", "shipments", "carriers", "refunds");
 		assertThat(o.get("order_no").asString()).isEqualTo(no);
 		assertThat(o.get("status").asString()).isEqualTo("in_transit");
 		OffsetDateTime.parse(o.get("created_at").asString());
@@ -213,8 +214,8 @@ class AdminOrdersApiTest {
 						"01012345678", "홍길동", "01098765432", "04524", "시험시 시험구 시험로 1", "101동 202호", "문 앞에 두세요");
 		assertThat(o.get("items")).hasSize(2);
 		JsonNode line = o.get("items").get(0);
-		assertThat(names(line)).containsExactlyInAnyOrder("product_name", "option_label", "unit_price", "quantity", "line_amount",
-				"discount_amount");
+		assertThat(names(line)).containsExactlyInAnyOrder("id", "product_name", "option_label", "unit_price", "quantity", "line_amount",
+				"discount_amount", "settled_quantity");
 		assertThat(List.of(line.get("product_name").asString(), line.get("option_label").asString())).containsExactly("시험 상품 가",
 				"색: 빨강");
 		assertThat(List.of(line.get("unit_price").asLong(), line.get("quantity").asLong(), line.get("line_amount").asLong(),
@@ -277,6 +278,44 @@ class AdminOrdersApiTest {
 		assertThat(f.http().get(LIST).statusCode()).isEqualTo(401);
 		ok(operator.get(LIST));
 		ok(operator.get(LIST + "/" + no));
+	}
+
+	/**
+	 * 3-G 해석 6: 관리 환불 행은 손님 칸 열하나 + 시도·마지막 PG 코드·보낸 시각·다시 확인 기한(sent_at + 14일)·새 키 가능 시각(sent 일 때만
+	 * sent_at + 1시간). PG 원문은 싣지 않는다.
+	 */
+	@Test
+	void A505_refunds_에_attempt_pg_code_sent_at_recheck_until_retry_after() throws Exception {
+		RefundFixture.Placed p = RefundFixture.placed(f, "delivered", null, false, 0, new RefundFixture.Line(1000, 3, 0));
+		UUID requested = RefundFixture.refund(f, p.orderId(), p.paymentId(), "requested", null, 100);
+		UUID sent = RefundFixture.refund(f, p.orderId(), p.paymentId(), "sent", null, 200);
+		UUID done = RefundFixture.refund(f, p.orderId(), p.paymentId(), "requested", null, 300);
+		f.sql("UPDATE refunds SET attempt = 2, pg_code = 'FAKE_DECLINE_P3G', sent_at = now() - interval '2 hours', "
+				+ "pg_response = '{\"m\":\"FAKE-RESP-P3G\"}'::jsonb WHERE id = ?", sent);
+		// 끝난 행은 고치지 못한다(refunds_final) — 보낸 시각과 함께 한 번에 닫는다
+		f.sql("UPDATE refunds SET status = 'done', done_via = 'pg', done_at = now(), sent_at = now() - interval '3 days' WHERE id = ?", done);
+		HttpResponse<String> r = operator.get(LIST + "/" + p.orderNo());
+		JsonNode list = ok(r).get("refunds");
+		assertThat(list).hasSize(3);
+		assertThat(names(list.get(0))).containsExactlyInAnyOrder("id", "kind", "status", "done_via", "requester", "amount", "reason",
+				"reject_reason", "created_at", "done_at", "items", "attempt", "pg_code", "sent_at", "recheck_until", "retry_after");
+		List<String> ids = new ArrayList<>();
+		list.forEach(x -> ids.add(x.get("id").asString()));
+		assertThat(ids).containsExactly(requested.toString(), sent.toString(), done.toString());
+		JsonNode q = list.get(0);
+		assertThat(q.get("attempt").asInt()).isEqualTo(1);
+		assertThat(List.of(q.get("pg_code").isNull(), q.get("sent_at").isNull(), q.get("recheck_until").isNull(), q.get("retry_after").isNull()))
+			.containsOnly(true);
+		JsonNode s = list.get(1);
+		OffsetDateTime sentAt = OffsetDateTime.parse(s.get("sent_at").asString());
+		assertThat(List.of(s.get("attempt").asInt(), s.get("pg_code").asString())).containsExactly(2, "FAKE_DECLINE_P3G");
+		assertThat(OffsetDateTime.parse(s.get("recheck_until").asString()).toInstant()).isEqualTo(sentAt.plusDays(14).toInstant());
+		assertThat(OffsetDateTime.parse(s.get("retry_after").asString()).toInstant()).isEqualTo(sentAt.plusHours(1).toInstant());
+		JsonNode d = list.get(2);
+		OffsetDateTime doneSent = OffsetDateTime.parse(d.get("sent_at").asString());
+		assertThat(OffsetDateTime.parse(d.get("recheck_until").asString()).toInstant()).isEqualTo(doneSent.plusDays(14).toInstant());
+		assertThat(d.get("retry_after").isNull()).isTrue();
+		assertThat(r.body()).doesNotContain("FAKE-RESP-P3G").doesNotContain("pg_response");
 	}
 
 	/** P3F-15 의 shop 쪽: /api/site 의 order_view 가 참이다(관리자 셸이 「주문」 메뉴를 연다). */

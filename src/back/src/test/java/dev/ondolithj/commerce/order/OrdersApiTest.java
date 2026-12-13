@@ -16,6 +16,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -677,6 +678,127 @@ class OrdersApiTest {
 		}
 		expect(a.get(30, TimeUnit.SECONDS), 409, REFUND_OPEN);
 		assertThat(status(r)).isEqualTo("delivered");
+	}
+
+	// ── P3G-21 취소·환불 내역(P-508 흡수 — 3-G PG-25) ───────────────────────────────────
+
+	static final List<String> REFUND_VIEW = List.of("id", "kind", "status", "done_via", "requester", "amount", "reason", "reject_reason",
+			"created_at", "done_at", "items");
+
+	static List<String> names(JsonNode n) {
+		List<String> out = new ArrayList<>();
+		n.propertyNames().forEach(out::add);
+		return out;
+	}
+
+	/** null 이면 빈 글자. */
+	static String text(JsonNode n) {
+		return n.isNull() ? "" : n.asString();
+	}
+
+	/** 손님 부분 환불 접수(품목 하나·수량 1) → 201, 환불 id. 손님 접수는 보내지 않아 requested 로 남는다. */
+	static UUID requestRefund(TestHttp http, RefundFixture.Placed p, UUID item) throws Exception {
+		HttpResponse<String> r = http.post(ORDERS + "/" + p.orderNo() + "/refunds", JSON.writeValueAsString(Map.of("request_key",
+				UUID.randomUUID().toString(), "items", List.of(Map.of("order_item_id", item.toString(), "quantity", 1)))));
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(201);
+		return UUID.fromString(JSON.readTree(r.body()).get("refund_id").asString());
+	}
+
+	static void reject(TestHttp operator, RefundFixture.Placed p, UUID refund, String reason) throws Exception {
+		HttpResponse<String> r = operator.post(A505 + p.orderNo() + "/refunds/" + refund + "/reject",
+				JSON.writeValueAsString(Map.of("reason", reason)));
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(204);
+	}
+
+	@Test
+	void P3G_21_P502_의_refunds_와_품목_id_settled_quantity() throws Exception {
+		Member m = member();
+		RefundFixture.Placed p = RefundFixture.placed(f, "delivered", m.id(), false, 0, new RefundFixture.Line(3000, 2, 0),
+				new RefundFixture.Line(1000, 1, 0), new RefundFixture.Line(0, 1, 0));
+		UUID manual = requestRefund(m.http(), p, p.items().get(0));
+		UUID rejected = requestRefund(m.http(), p, p.items().get(1));
+		UUID zero = requestRefund(m.http(), p, p.items().get(2));
+		TestHttp op = operator();
+		reject(op, p, rejected, "재고가 없습니다");
+		// 손님 접수는 보내지 않는다 — 0원도 관리 실행이 닫는다(PG 없이 zero)
+		HttpResponse<String> x = op.post(A505 + p.orderNo() + "/refunds/" + zero + "/execute", "");
+		assertThat(ok(x).get("result").asString()).isEqualTo("done");
+		f.sql("UPDATE refunds SET status = 'done', done_via = 'manual', done_at = now() WHERE id = ?", manual);
+		JsonNode d = ok(m.http().get(ORDERS + "/" + p.orderNo()));
+		JsonNode lines = d.get("items");
+		assertThat(names(lines.get(0))).containsExactlyInAnyOrder("id", "product_name", "option_label", "unit_price", "quantity", "line_amount",
+				"discount_amount", "settled_quantity");
+		List<String> got = new ArrayList<>();
+		lines.forEach(l -> got.add(l.get("id").asString() + "=" + l.get("settled_quantity").asInt()));
+		assertThat(got).containsExactly(p.items().get(0) + "=1", p.items().get(1) + "=0", p.items().get(2) + "=1");
+		JsonNode refunds = d.get("refunds");
+		assertThat(refunds).hasSize(3);
+		List<String> rows = new ArrayList<>();
+		refunds.forEach(r -> {
+			assertThat(names(r)).containsExactlyInAnyOrderElementsOf(REFUND_VIEW);
+			rows.add(r.get("id").asString() + "|" + r.get("kind").asString() + "|" + r.get("status").asString() + "|"
+					+ text(r.get("done_via")) + "|" + r.get("requester").asString() + "|" + r.get("amount").asLong() + "|"
+					+ r.get("reason").asString() + "|" + text(r.get("reject_reason")) + "|" + r.get("done_at").isNull());
+		});
+		assertThat(rows).containsExactly(manual + "|partial|done|manual|customer|3000|||false",
+				rejected + "|partial|rejected||customer|1000||재고가 없습니다|true", zero + "|partial|done|zero|customer|0|||false");
+		JsonNode item = refunds.get(0).get("items").get(0);
+		assertThat(names(item)).containsExactlyInAnyOrder("product_name", "option_label", "quantity", "amount");
+		assertThat(List.of(item.get("product_name").asString(), item.get("option_label").asString(), item.get("quantity").asString(),
+				item.get("amount").asString())).containsExactly("시험 상품", "", "1", "3000");
+		OffsetDateTime.parse(refunds.get(0).get("created_at").asString());
+		OffsetDateTime.parse(refunds.get(0).get("done_at").asString());
+		RefundFixture.ledgerHolds(f, p.orderId());
+	}
+
+	/** 손님에게는 시도·PG 코드·원문·보낸 시각을 싣지 않는다(관리 A-505 만). */
+	@Test
+	void P3G_21_P502_에_pg_code_attempt_pg_response_가_없다() throws Exception {
+		Member m = member();
+		RefundFixture.Placed p = delivered(m);
+		UUID sent = RefundFixture.refund(f, p.orderId(), p.paymentId(), "sent", null, 500);
+		f.sql("UPDATE refunds SET attempt = 2, pg_code = 'FAKE_CODE_P3G', pg_response = '{\"m\":\"FAKE-RESP-P3G\"}'::jsonb WHERE id = ?", sent);
+		HttpResponse<String> r = m.http().get(ORDERS + "/" + p.orderNo());
+		JsonNode refund = ok(r).get("refunds").get(0);
+		assertThat(names(refund)).containsExactlyInAnyOrderElementsOf(REFUND_VIEW);
+		assertThat(r.body()).doesNotContain("FAKE_CODE_P3G").doesNotContain("FAKE-RESP-P3G").doesNotContain("pg_code")
+			.doesNotContain("pg_response").doesNotContain("attempt").doesNotContain("sent_at");
+	}
+
+	/** 비회원 주문도 grant 로 열면 refunds 가 실리고, 3-F 가림은 그대로다(PF-8). */
+	@Test
+	void P3G_21_비회원_가림은_그대로() throws Exception {
+		RefundFixture.Placed p = RefundFixture.placed(f, "delivered", null, false, 0, new RefundFixture.Line(1000, 1, 0));
+		RefundFixture.refund(f, p.orderId(), p.paymentId(), "requested", null, 500);
+		TestHttp anon = f.http();
+		assertThat(lookup(anon, p.orderNo(), RefundFixture.PHONE).statusCode()).isEqualTo(200);
+		JsonNode d = ok(anon.get(ORDERS + "/" + p.orderNo()));
+		assertThat(List.of(d.get("orderer_phone").asString(), d.get("receiver_phone").asString(), d.get("orderer_email").asString()))
+			.containsExactly("010****5678", "010****5678", "p***@ondolith.test");
+		assertThat(List.of(d.get("postcode").isNull(), d.get("address2").isNull(), d.get("delivery_memo").isNull())).containsOnly(true);
+		assertThat(d.get("refunds")).singleElement().satisfies(x -> assertThat(x.get("status").asString()).isEqualTo("requested"));
+	}
+
+	/** FR-612: 영수증 화면의 출처는 주문 스냅샷이다 — 상품 이름·가격을 바꿔도 P-502 몸이 같다. */
+	@Test
+	void P3G_21_상품_이름_가격을_바꿔도_P502_가_같다() throws Exception {
+		Member m = member();
+		RefundFixture.Placed p = delivered(m);
+		requestRefund(m.http(), p, p.items().get(0));
+		String before = ok(m.http().get(ORDERS + "/" + p.orderNo())).toString();
+		f.sql("UPDATE products SET name = '바뀐 이름', base_price = 9999");
+		assertThat(ok(m.http().get(ORDERS + "/" + p.orderNo())).toString()).isEqualTo(before).doesNotContain("바뀐 이름");
+	}
+
+	@Test
+	void P3G_16_손님이_거부_사유를_읽는다() throws Exception {
+		Member m = member();
+		RefundFixture.Placed p = delivered(m);
+		UUID refund = requestRefund(m.http(), p, p.items().get(0));
+		reject(operator(), p, refund, "사용한 흔적이 있습니다");
+		JsonNode r = ok(m.http().get(ORDERS + "/" + p.orderNo())).get("refunds").get(0);
+		assertThat(List.of(r.get("status").asString(), r.get("reject_reason").asString())).containsExactly("rejected", "사용한 흔적이 있습니다");
+		RefundFixture.ledgerHolds(f, p.orderId());
 	}
 
 	// ── P3F-17 N+1 ───────────────────────────────────────────────────────────────────

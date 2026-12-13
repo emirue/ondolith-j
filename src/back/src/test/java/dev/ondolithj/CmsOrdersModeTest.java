@@ -4,10 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.commerce.CommerceModule;
+import dev.ondolithj.commerce.catalog.ProductsApiTest;
+import dev.ondolithj.commerce.payment.RefundFixture;
 import dev.ondolithj.commerce.orderview.OrderViewModule;
 import dev.ondolithj.shared.SiteMode;
 import java.net.http.HttpResponse;
 import java.util.List;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -79,6 +82,20 @@ class CmsOrdersModeTest {
 		assertThat(list.get("items")).singleElement().satisfies(i -> assertThat(i.get("order_no").asString()).isEqualTo(no));
 		JsonNode detail = ok(operator.get("/api/admin/shop/orders/" + no));
 		assertThat(detail.get("status").asString()).isEqualTo("confirmed");
+	}
+
+	/** 3-G PG-25: 「cms + 주문 있음」에서도 A-505 가 취소·환불 내역을 읽는다(OrderParts 는 orderview 에 있다). */
+	@Test
+	void CMS_ORDERS_에서도_A505_refunds_가_읽힌다() throws Exception {
+		UUID order = UUID.fromString(ProductsApiTest.one(g, "SELECT id FROM orders WHERE order_no = ?", no));
+		UUID payment = UUID.fromString(ProductsApiTest.one(g, "INSERT INTO payments (order_id, kind, status, pg, payment_key, amount, approved_at) "
+				+ "VALUES (?, 'order', 'approved', 'toss', 'tpay-FAKE-cms-orders', 1000, now()) RETURNING id", order));
+		UUID refund = RefundFixture.refund(g, order, payment, "done", "pg", 400);
+		// login(g, "operator") 는 다른 시험이 같은 메일로 만든다 — 따로 만든다
+		g.user("p3g-cms-orders@ondolith.test", "operator");
+		JsonNode refunds = ok(g.loginAs("p3g-cms-orders@ondolith.test").get("/api/admin/shop/orders/" + no)).get("refunds");
+		assertThat(refunds).singleElement().satisfies(r -> assertThat(List.of(r.get("id").asString(), r.get("status").asString(),
+				r.get("done_via").asString(), r.get("amount").asString())).containsExactly(refund.toString(), "done", "pg", "400"));
 	}
 
 	/** 404 하나로는 부재가 증명되지 않는다 — 몸은 경로를 실으므로 각자의 경로를 바꾼 뒤 지어낸 경로의 몸과 견준다(GatingTest P3A1_2 꼴). */

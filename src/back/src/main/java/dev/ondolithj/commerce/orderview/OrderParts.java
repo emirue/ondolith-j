@@ -2,7 +2,10 @@ package dev.ondolithj.commerce.orderview;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -18,11 +21,21 @@ public final class OrderParts {
 	/** 명시 거절 뒤 새 키까지 기다리는 시간(PG-5, R-12 임의값). */
 	public static final String REFUND_COOL_DOWN = "1 hour";
 
+	// 다시 확인 기한은 보낸 적이 있으면, 새 키 가능 시각은 보내는 중일 때만(3-G 계획 해석 6)
+	private static final String REFUNDS = "SELECT id, kind, status, done_via, requester, amount, reason, reject_reason, created_at, done_at, "
+			+ "attempt, pg_code, sent_at, sent_at + ?::interval AS recheck_until, "
+			+ "CASE WHEN status = 'sent' THEN sent_at + ?::interval END AS retry_after FROM refunds WHERE order_id = ? ORDER BY created_at, id";
+
+	// 이름·옵션은 주문 품목 스냅샷(FR-612)
+	private static final String REFUND_ITEMS = "SELECT ri.refund_id, i.product_name, i.option_label, ri.quantity, ri.amount "
+			+ "FROM refund_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.refund_id = ANY(?) ORDER BY i.created_at, i.id";
+
 	private OrderParts() {
 	}
 
-	/** 스냅샷 칸만(FR-612). */
-	public record OrderLine(String productName, String optionLabel, long unitPrice, int quantity, long lineAmount, long discountAmount) {
+	/** 스냅샷 칸만(FR-612). id·settled_quantity 는 부분 환불 고르기의 남은 수량(3-G PG-25). */
+	public record OrderLine(UUID id, String productName, String optionLabel, long unitPrice, int quantity, long lineAmount,
+			long discountAmount, int settledQuantity) {
 	}
 
 	/** 이름·조회 주소는 서버가 Carrier 로 만든다(PF-12). 목록 밖·기타면 주소가 없다. */
@@ -30,12 +43,29 @@ public final class OrderParts {
 			OffsetDateTime shippedAt) {
 	}
 
+	public record RefundItemView(String productName, String optionLabel, int quantity, long amount) {
+	}
+
+	/** 취소·환불 내역(P-508 흡수 — 3-G PG-25). 손님에게는 시도·PG 코드·원문을 싣지 않는다. */
+	public record RefundView(UUID id, String kind, String status, @Schema(nullable = true) String doneVia, String requester, long amount,
+			String reason, @Schema(nullable = true) String rejectReason, OffsetDateTime createdAt, @Schema(nullable = true) OffsetDateTime doneAt,
+			List<RefundItemView> items) {
+	}
+
+	/** RefundView 칸에 시도·마지막 PG 코드·보낸 시각·다시 확인 기한·새 키 가능 시각(명시 거절 코드일 때만 뜻이 있다 — 화면이 설명한다). */
+	public record AdminRefundView(UUID id, String kind, String status, @Schema(nullable = true) String doneVia, String requester, long amount,
+			String reason, @Schema(nullable = true) String rejectReason, OffsetDateTime createdAt, @Schema(nullable = true) OffsetDateTime doneAt,
+			List<RefundItemView> items, int attempt, @Schema(nullable = true) String pgCode, @Schema(nullable = true) OffsetDateTime sentAt,
+			@Schema(nullable = true) OffsetDateTime recheckUntil, @Schema(nullable = true) OffsetDateTime retryAfter) {
+	}
+
 	public static List<OrderLine> lines(JdbcClient jdbc, UUID orderId) {
-		return jdbc.sql("SELECT product_name, option_label, unit_price, quantity, line_amount, discount_amount FROM order_items "
-				+ "WHERE order_id = ? ORDER BY created_at, id")
+		return jdbc.sql("SELECT id, product_name, option_label, unit_price, quantity, line_amount, discount_amount, settled_quantity "
+				+ "FROM order_items WHERE order_id = ? ORDER BY created_at, id")
 			.param(orderId)
-			.query((rs, n) -> new OrderLine(rs.getString("product_name"), rs.getString("option_label"), rs.getLong("unit_price"),
-					rs.getInt("quantity"), rs.getLong("line_amount"), rs.getLong("discount_amount")))
+			.query((rs, n) -> new OrderLine(rs.getObject("id", UUID.class), rs.getString("product_name"), rs.getString("option_label"),
+					rs.getLong("unit_price"), rs.getInt("quantity"), rs.getLong("line_amount"), rs.getLong("discount_amount"),
+					rs.getInt("settled_quantity")))
 			.list();
 	}
 
@@ -49,5 +79,33 @@ public final class OrderParts {
 						rs.getObject("shipped_at", OffsetDateTime.class));
 			})
 			.list();
+	}
+
+	public static List<RefundView> refunds(JdbcClient jdbc, UUID orderId) {
+		return adminRefunds(jdbc, orderId).stream()
+			.map(r -> new RefundView(r.id(), r.kind(), r.status(), r.doneVia(), r.requester(), r.amount(), r.reason(), r.rejectReason(),
+					r.createdAt(), r.doneAt(), r.items()))
+			.toList();
+	}
+
+	/** 행 질의 하나 + 품목 질의 하나(환불이 없으면 품목은 읽지 않는다). */
+	public static List<AdminRefundView> adminRefunds(JdbcClient jdbc, UUID orderId) {
+		Map<UUID, List<RefundItemView>> items = new LinkedHashMap<>();
+		List<AdminRefundView> rows = jdbc.sql(REFUNDS).params(REFUND_WINDOW, REFUND_COOL_DOWN, orderId).query((rs, n) -> {
+			List<RefundItemView> mine = new ArrayList<>();
+			items.put(rs.getObject("id", UUID.class), mine);
+			return new AdminRefundView(rs.getObject("id", UUID.class), rs.getString("kind"), rs.getString("status"), rs.getString("done_via"),
+					rs.getString("requester"), rs.getLong("amount"), rs.getString("reason"), rs.getString("reject_reason"),
+					rs.getObject("created_at", OffsetDateTime.class), rs.getObject("done_at", OffsetDateTime.class), mine, rs.getInt("attempt"),
+					rs.getString("pg_code"), rs.getObject("sent_at", OffsetDateTime.class), rs.getObject("recheck_until", OffsetDateTime.class),
+					rs.getObject("retry_after", OffsetDateTime.class));
+		}).list();
+		if (!items.isEmpty()) {
+			jdbc.sql(REFUND_ITEMS).param(items.keySet().toArray(UUID[]::new)).query(rs -> {
+				items.get(rs.getObject("refund_id", UUID.class))
+					.add(new RefundItemView(rs.getString("product_name"), rs.getString("option_label"), rs.getInt("quantity"), rs.getLong("amount")));
+			});
+		}
+		return rows;
 	}
 }
