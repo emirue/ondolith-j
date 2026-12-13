@@ -7,7 +7,7 @@ import { api } from "@/shared/api/client";
 import { LoadError, LoadFailure } from "@/shared/api/load";
 import type { components } from "@/shared/api/schema";
 import { SaveAlert, useSave, type Save } from "@/shared/api/useSave";
-import { orderStatusLabel, REFUND_KIND, refundLabel } from "@/shared/lib/orderStatus";
+import { orderStatusLabel, REFUND_KIND, refundLabel, RETURN_STATUS } from "@/shared/lib/orderStatus";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { won } from "@/shared/lib/won";
 import { Button } from "@/shared/ui/button";
@@ -15,8 +15,10 @@ import { ConfirmButton } from "@/shared/ui/confirm";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { useNotice } from "@/shared/ui/notice";
+import { RETURN_FEE_POLICY } from "./PolicyPage";
 
 type Order = components["schemas"]["AdminOrder"];
+type Return = components["schemas"]["ReturnView"];
 type Transition = components["schemas"]["TransitionInput"];
 type Shipment = components["schemas"]["ShipmentInput"];
 type Refund = components["schemas"]["AdminRefundView"];
@@ -30,6 +32,9 @@ const at = (v?: string | null) => (v ? new Date(v).toLocaleString() : "");
 /** 환불을 받는 상태(PG-11). 배송 전·취소된 주문은 취소 경로라 order.cancel 도 본다(PG-14). */
 const REFUNDABLE = ["paid", "preparing", "in_transit", "delivered"];
 const CANCEL_PATH = ["paid", "preparing", "cancelled"];
+/** 반품이 열린 주문 — 장부가 얼어 어느 환불도 거부하지 않는다(3-H1 PH-11, 검토 I-4). */
+const RETURNING = ["return_requested", "return_collected"];
+const FAULT: Record<string, string> = { buyer: "구매자", seller: "판매자" };
 
 /** 환불 결과 낱말 → 문구(3-G 계획 해석 7). busy·changed·disabled·record_failed 는 서버 409·503·500 의 detail 도 같은 글자다. */
 const RESULT: Record<string, string> = {
@@ -125,6 +130,7 @@ export function OrderPage() {
   const canCancel = shop && can?.["order.cancel"] === true;
   const canRefund = shop && can?.["order.refund"] === true && (!CANCEL_PATH.includes(status) || canCancel);
   const cancelShown = canCancel && (status === "paid" || status === "preparing");
+  const canReturn = shop && can?.["order.return"] === true;
   return (
     <>
       <h2 ref={heading} tabIndex={-1} className="mb-4 text-xl font-semibold outline-none">주문 상세</h2>
@@ -148,6 +154,7 @@ export function OrderPage() {
           {actions === "in_transit" && (
             <ConfirmButton label="배송 완료로" title="배송 완료로 바꿀까요?" ask save={move} values={{ from: "in_transit", to: "delivered" }} />
           )}
+          <ReturnSection order={o} actions={canReturn} refundable={can?.["order.refund"] === true} settled={settled} />
           <section aria-label="취소·환불" className="space-y-2">
             <h3 className="font-semibold">취소·환불</h3>
             {/* 배송 전은 환불만으로 닫히지 않는다 — 배송비가 남는다(PG-15, R-3) */}
@@ -295,6 +302,116 @@ function ShipmentForm({ order, save }: { order: Order; save: Save<Shipment> }) {
   );
 }
 
+/** 반품 배송비 한 줄 — 금액이 0 이면(판매자 귀책도 방식은 옮겨 적힌다) 「없음」. */
+const feeText = (policy?: string | null, amount?: number | null) => ((amount ?? 0) > 0 ? `${won(amount ?? 0)}(${RETURN_FEE_POLICY[policy ?? ""] ?? policy})` : "없음");
+
+/**
+ * 「반품」 구역(A-511 을 A-505 에 흡수 — 3-H1 5절, PH-17). 행: 상태·품목·사유·거부 사유·귀책과 배송비 스냅샷·collected 의 환불 예정액(정산과 같은 함수 — 검토 I-2).
+ * 동작은 order.return 이고 shop 일 때만(「환불 확정」은 order.refund 도). 막는 것은 서버다.
+ */
+function ReturnSection({ order, actions, refundable, settled }: { order: Order; actions: boolean; refundable: boolean; settled: Settled }) {
+  const returns = order.returns ?? [];
+  if (returns.length === 0) return null;
+  return (
+    <section aria-label="반품" className="space-y-2">
+      <h3 className="font-semibold">반품</h3>
+      <ul aria-label="반품 건" className="divide-y">
+        {returns.map((t) => (
+          <li key={t.id} className="flex flex-col gap-1 py-2 [overflow-wrap:anywhere]">
+            <span className="font-medium">{RETURN_STATUS[t.status ?? ""] ?? t.status} · 요청 {at(t.created_at)}</span>
+            <ul className="text-sm">
+              {(t.items ?? []).map((it, i) => <li key={i}>{[it.product_name, it.option_label].filter(Boolean).join(" ")} × {it.quantity}개</li>)}
+            </ul>
+            <span className="text-sm">사유: {t.reason}</span>
+            {t.reject_reason && <span className="text-sm">거부 사유: {t.reject_reason}</span>}
+            {t.fault && <span className="text-sm">귀책: {FAULT[t.fault] ?? t.fault} · 반품 배송비 {feeText(t.fee_policy, t.fee_amount)}</span>}
+            {t.refund_amount != null && <span className="text-sm">환불 예정 {won(t.refund_amount)}</span>}
+            {actions && <ReturnActions orderNo={order.order_no ?? ""} fee={order.return_fee} ret={t} refundable={refundable} settled={settled} />}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * 반품 한 건의 동작. 단추마다 useSave 하나(ConfirmButton). 응답마다 상세를 다시 읽는다(settled — 5xx 도 서버 글자로).
+ * 수거 확인은 귀책을 고른 뒤에만 단추가 생기고, 확인 대화가 고른 귀책과 옮겨 적힐 배송비(A-512 의 지금 값, 판매자면 0)를 보인다(검토 I-3).
+ * 거부는 사유 칸이 있어 묻지 않고 보낸다 — 묻는 대화는 422 에 닫히지 않는다(3-G R-T7-4 꼴). 환불 확정은 묻는 대화·재인증 대화에 환불 예정액을 보인다(검토 I-2).
+ * 다시 읽어 단추가 사라져도 그 실패 문구는 남긴다.
+ */
+function ReturnActions({ orderNo, fee, ret: t, refundable, settled }: { orderNo: string; fee?: components["schemas"]["ReturnFee"]; ret: Return; refundable: boolean; settled: Settled }) {
+  const notice = useNotice();
+  const [fault, setFault] = useState("");
+  const [reason, setReason] = useState("");
+  const path = { params: { path: { orderNo, returnId: t.id ?? "" } } };
+  const id = `return-${t.id}`;
+  const collect = useSave<{ fault: string }>({
+    send: (body) => settled(api.POST("/api/admin/shop/orders/{orderNo}/returns/{returnId}/collect", { ...path, body })),
+    success: "수거를 확인했습니다",
+  });
+  const reject = useSave<{ reason: string }>({
+    send: (body) => settled(api.POST("/api/admin/shop/orders/{orderNo}/returns/{returnId}/reject", { ...path, body })),
+    success: "반품을 거부했습니다",
+    focus: () => document.getElementById(`${id}-reason`)?.focus(),
+  });
+  const settle = useSave<null, components["schemas"]["ReturnSettled"]>({
+    send: () => settled(api.POST("/api/admin/shop/orders/{orderNo}/returns/{returnId}/settle", path)),
+    success: "환불을 확정했습니다",
+    onSuccess: (data) => {
+      if (data?.refund?.result) notice.show(`환불을 확정했습니다 — ${resultText(data.refund.result)}`);
+    },
+  });
+  const requested = t.status === "requested";
+  const buttons: [Save<never>, boolean][] = [
+    [collect, requested && fault !== ""],
+    [reject, requested],
+    [settle, t.status === "collected" && refundable],
+  ];
+  const [showCollect, showReject, showSettle] = buttons.map(([, shown]) => shown);
+  const amount = fault === "buyer" ? (fee?.amount ?? 0) : 0;
+  const feeLine = amount > 0 ? `반품 배송비 ${won(amount)}${fee?.policy === "deduct" ? "을 환불에서 뺍니다" : "은 따로 받습니다"}` : "반품 배송비 없음";
+  const error = reject.fieldErrors.reason;
+  const described = error ? `${id}-reason-error` : undefined;
+  return (
+    <div className="flex flex-col gap-2">
+      {requested && (
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="space-y-1">
+            <Label htmlFor={`${id}-fault`}>귀책</Label>
+            <select id={`${id}-fault`} value={fault} onChange={(e) => setFault(e.target.value)} className="block h-8 rounded-lg border border-input bg-transparent px-2.5 text-base md:text-sm">
+              <option value="">고르세요</option>
+              {Object.entries(FAULT).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+            </select>
+          </div>
+          {showCollect && <ConfirmButton label="수거 확인" title="수거를 확인할까요?" description={`귀책: ${FAULT[fault]} — ${feeLine}`} ask save={collect} values={{ fault }} />}
+        </div>
+      )}
+      {showReject && (
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="min-w-0 space-y-1">
+            <Label htmlFor={`${id}-reason`}>거부 사유</Label>
+            <Input id={`${id}-reason`} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby={described} />
+            {error && <p id={`${id}-reason-error`} className="text-sm text-destructive">{error}</p>}
+          </div>
+          <ConfirmButton label="거부" title="반품을 거부할까요?" save={reject} values={{ reason }} describedBy={described} />
+        </div>
+      )}
+      {showSettle && (
+        <ConfirmButton
+          label="환불 확정"
+          title="환불을 확정할까요?"
+          description={`환불 예정 ${won(t.refund_amount ?? 0)} — 관리자 비밀번호를 다시 확인한 뒤 결제사로 보냅니다`}
+          ask
+          save={settle}
+          values={null}
+        />
+      )}
+      {buttons.filter(([, shown]) => !shown).map(([save], i) => <SaveAlert key={i} failure={save.failure} />)}
+    </div>
+  );
+}
+
 /** 환불 행 표(A-505 — 3-G 6절). 동작 칸은 order.refund(+PG-14)이고 shop 일 때만. 다시 확인 기한·새 키 가능 시각은 서버가 셈한다(해석 6). 결제사 코드는 글자 그대로다. */
 function RefundTable({ order, actions, settled }: { order: Order; actions: boolean; settled: Settled }) {
   const refunds = order.refunds ?? [];
@@ -321,7 +438,7 @@ function RefundTable({ order, actions, settled }: { order: Order; actions: boole
                 <td className="break-all">{r.pg_code}</td>
                 <td>{at(r.recheck_until)}</td>
                 <td>{at(r.retry_after)}</td>
-                {actions && <td><RefundActions orderNo={order.order_no ?? ""} cancelled={order.status === "cancelled"} refund={r} settled={settled} /></td>}
+                {actions && <td><RefundActions orderNo={order.order_no ?? ""} cancelled={order.status === "cancelled"} returning={RETURNING.includes(order.status ?? "")} refund={r} settled={settled} /></td>}
               </tr>
             ))}
           </tbody>
@@ -334,11 +451,11 @@ function RefundTable({ order, actions, settled }: { order: Order; actions: boole
 
 /**
  * 환불 한 줄의 동작(PG-13·31). 단추마다 useSave 하나(ConfirmButton). 사유 칸은 거부·결제사에서 확인함·직접 돌려줌이 함께 쓰고, 그 셋은 묻지 않고 보낸다 — 422 가 사유 칸 옆에 보이게.
- * 거부는 취소된 주문에서 없다(PG-13). 직접 돌려줌은 취소된 주문의 requested·14일 지난 sent 에서 확인란을 고른 뒤에만이다.
+ * 거부는 취소된 주문·반품이 열린 주문·반품 환불에서 없다(PG-13, 3-H1 PH-11·검토 I-4). 직접 돌려줌은 취소된 주문과 반품 환불의 requested·14일 지난 sent 에서 확인란을 고른 뒤에만이다.
  * 다시 읽어 단추가 사라져도 그 실패 문구는 남긴다(Review Focus 4).
  * ponytail: 가상계좌 결제의 직접 돌려줌 단추는 없다 — A-505 응답에 가상계좌 표지가 없다(서버는 받는다). 카드 결제창만 쓰는 동안은 생기지 않는다(3-D R-2). 가상계좌를 열면 결제 칸에 표지를 더한다.
  */
-function RefundActions({ orderNo, cancelled, refund: r, settled }: { orderNo: string; cancelled: boolean; refund: Refund; settled: Settled }) {
+function RefundActions({ orderNo, cancelled, returning, refund: r, settled }: { orderNo: string; cancelled: boolean; returning: boolean; refund: Refund; settled: Settled }) {
   const notice = useNotice();
   const [reason, setReason] = useState("");
   const [sure, setSure] = useState(false);
@@ -375,11 +492,11 @@ function RefundActions({ orderNo, cancelled, refund: r, settled }: { orderNo: st
   });
   const open = r.status === "requested" || r.status === "sent";
   // 14일 안의 sent 는 진행 중인 PG 시도일 수 있다(PG-31 ⓑ)
-  const directable = open && cancelled && (r.status === "requested" || (r.recheck_until != null && Date.parse(r.recheck_until) <= Date.now()));
+  const directable = open && (cancelled || r.kind === "return") && (r.status === "requested" || (r.recheck_until != null && Date.parse(r.recheck_until) <= Date.now()));
   const buttons: [Save<never>, boolean][] = [
     [execute, r.status === "requested"],
     [recheck, r.status === "sent"],
-    [reject, r.status === "requested" && !cancelled],
+    [reject, r.status === "requested" && !cancelled && !returning && r.kind !== "return"],
     [manual, open],
     [direct, directable && sure],
   ];
