@@ -294,4 +294,56 @@ class AutoConfirmTest {
 		sweep.get(30, TimeUnit.SECONDS);
 		assertThat(status(r)).isEqualTo("delivered");
 	}
+
+	// ── I-1 닫힌 지 얼마 안 된 반품(3-H1 최종 검토) ──────────────────────────────
+
+	/** ago 만큼 전에 닫힌 반품. status 는 rejected·settled. */
+	static UUID closedReturn(Row r, String status, String ago) throws SQLException {
+		return UUID.fromString(one("INSERT INTO returns (order_id, status, reason, reject_reason, fault, fee_policy, fee_amount, updated_at) "
+				+ "VALUES (?, ?, '시험', CASE WHEN ? = 'rejected' THEN '시험' END, CASE WHEN ? = 'settled' THEN 'seller' END, "
+				+ "CASE WHEN ? = 'settled' THEN 'deduct' END, CASE WHEN ? = 'settled' THEN 0 END, now() - ?::interval) RETURNING id", r.id(),
+				status, status, status, status, status, ago));
+	}
+
+	/** ago 만큼 전에 done 이 된 반품 환불. */
+	static void returnRefund(Row r, UUID returnId, String ago) throws SQLException {
+		f.sql("INSERT INTO refunds (order_id, payment_id, kind, status, requester, amount, request_key, done_via, done_at, return_id) "
+				+ "VALUES (?, ?, 'return', 'done', 'admin', 500, gen_random_uuid()::text, 'direct', now() - ?::interval, ?)", r.id(), pay(r), ago,
+				returnId);
+	}
+
+	/** 거부·정산 직후에 확정하면 반품 중에 막혔던 부분 환불을 접수할 틈이 없다. */
+	@Test
+	void I1_반품이_닫힌_지_하루_안이면_확정하지_않고_지나면_확정() throws Exception {
+		Row rejectedNow = delivered("10 days");
+		Row rejectedOld = delivered("10 days");
+		Row settledNow = delivered("10 days");
+		Row doneNow = delivered("10 days");
+		Row doneOld = delivered("10 days");
+		closedReturn(rejectedNow, "rejected", "23 hours 59 minutes");
+		closedReturn(rejectedOld, "rejected", "1 day 1 minute");
+		closedReturn(settledNow, "settled", "0 seconds");
+		// 환불이 늦게 끝난 주문 — 정산은 이틀 전이다
+		returnRefund(doneNow, closedReturn(doneNow, "settled", "2 days"), "0 seconds");
+		returnRefund(doneOld, closedReturn(doneOld, "settled", "2 days"), "1 day 1 minute");
+		auto.sweep();
+		assertThat(List.of(status(rejectedNow), status(rejectedOld), status(settledNow), status(doneNow), status(doneOld)))
+			.containsExactly("delivered", "confirmed", "delivered", "delivered", "confirmed");
+	}
+
+	/** 고른 뒤 잠그기 전에 거부가 커밋되면, 잠금 뒤의 새 문장이 그 반품을 본다. */
+	@Test
+	@Timeout(60)
+	void I1_sweep_이_기다리는_동안_거부된_반품도_본다() throws Exception {
+		Row r = delivered("10 days");
+		CompletableFuture<Void> sweep;
+		try (Connection h = hold(r)) {
+			run(h, "INSERT INTO returns (order_id, status, reason, reject_reason) VALUES (?, 'rejected', '시험', '시험')", r.id());
+			sweep = CompletableFuture.runAsync(auto::sweep);
+			f.awaitLockWaiters(1);
+			h.commit();
+		}
+		sweep.get(30, TimeUnit.SECONDS);
+		assertThat(status(r)).isEqualTo("delivered");
+	}
 }

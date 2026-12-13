@@ -33,6 +33,12 @@ class AutoConfirm implements DisposableBean {
 	private static final String LOCK = "SELECT id FROM orders WHERE id = ? AND status = 'delivered' "
 			+ "AND delivered_at <= clock_timestamp() - ? * interval '1 day' FOR NO KEY UPDATE";
 
+	// 3-H1 최종 검토 I-1: 반품이 거부·정산됐거나 반품 환불이 끝난 지 하루가 안 된 주문은 건너뛴다 — 반품 중에는 부분 환불이 막혀 있었다.
+	// ponytail: PICK 은 거르지 않는다. 그런 주문이 앞줄 100건을 채우면 뒤가 길어야 하루 늦는다
+	private static final String RETURN_JUST_CLOSED = "SELECT EXISTS (SELECT 1 FROM returns t LEFT JOIN refunds f ON f.return_id = t.id "
+			+ "WHERE t.order_id = ? AND (t.status IN ('rejected', 'settled') AND t.updated_at > clock_timestamp() - interval '1 day' "
+			+ "OR f.done_at > clock_timestamp() - interval '1 day'))";
+
 	private final JdbcClient jdbc;
 
 	private final TransactionTemplate tx;
@@ -77,12 +83,13 @@ class AutoConfirm implements DisposableBean {
 	}
 
 	/**
-	 * 잠금 술어가 0행(이미 바뀜)이거나 열린 환불이 있으면 그 자리에서 끝. 열린 환불은 잠금 뒤의 새 문장으로 본다 — 잠금 문장의 술어는 기다리기 전의
+	 * 잠금 술어가 0행(이미 바뀜)이거나 열린 환불·방금 닫힌 반품이 있으면 그 자리에서 끝. 둘은 잠금 뒤의 새 문장으로 본다 — 잠금 문장의 술어는 기다리기 전의
 	 * 스냅샷이라, 주문을 쥔 채 커밋된 환불 접수(주문 행은 바꾸지 않는다)를 보지 못한다(3-G Ruling 1).
 	 */
 	private void confirm(UUID id, int days) {
 		if (jdbc.sql(LOCK).params(id, days).query(UUID.class).optional().isEmpty()
-				|| jdbc.sql(OrdersController.OPEN_REFUND).param(id).query(Boolean.class).single()) {
+				|| jdbc.sql(OrdersController.OPEN_REFUND).param(id).query(Boolean.class).single()
+				|| jdbc.sql(RETURN_JUST_CLOSED).param(id).query(Boolean.class).single()) {
 			return;
 		}
 		OrderStatus.move(jdbc, id, OrderStatus.DELIVERED, OrderStatus.CONFIRMED);
