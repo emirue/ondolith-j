@@ -17,7 +17,7 @@ function renderLayout(can: Record<string, boolean>, route = "/admin") {
   });
   return renderWithQuery(
     <Routes>
-      <Route path="/admin" element={<AdminLayout />}>{adminRoutes(false)}</Route>
+      <Route path="/admin" element={<AdminLayout />}>{adminRoutes({ shop: false, orderView: false })}</Route>
     </Routes>,
     route,
     // 새 사용자 화면이 useSave(알림)를 쓴다
@@ -192,7 +192,7 @@ describe("관리자 셸 메뉴", () => {
     const can = { "menu.manage": true, "theme.view": true, "product.manage": true };
     const render = (type: string) => {
       mockApi((req) => (new URL(req.url).pathname === "/api/site" ? json(200, { name: "내 사이트", type }) : json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can })));
-      renderWithQuery(<Routes><Route path="/admin" element={<AdminLayout />}>{adminRoutes(type === "shop")}</Route></Routes>, "/admin", { notice: true });
+      renderWithQuery(<Routes><Route path="/admin" element={<AdminLayout />}>{adminRoutes({ shop: type === "shop", orderView: type === "shop" })}</Route></Routes>, "/admin", { notice: true });
       return screen.getByRole("navigation", { name: "관리자 메뉴" });
     };
     const nav = render("shop");
@@ -211,7 +211,7 @@ describe("관리자 셸 메뉴", () => {
     const can = { "settings.update": true };
     const render = (type: string) => {
       mockApi((req) => (new URL(req.url).pathname === "/api/site" ? json(200, { name: "내 사이트", type }) : json(200, { user: { id: "u1", email: "op@ondolith.test", role: "admin" }, can })));
-      renderWithQuery(<Routes><Route path="/admin" element={<AdminLayout />}>{adminRoutes(type === "shop")}</Route></Routes>, "/admin", { notice: true });
+      renderWithQuery(<Routes><Route path="/admin" element={<AdminLayout />}>{adminRoutes({ shop: type === "shop", orderView: type === "shop" })}</Route></Routes>, "/admin", { notice: true });
       return screen.getByRole("navigation", { name: "관리자 메뉴" });
     };
     const nav = render("shop");
@@ -231,7 +231,7 @@ describe("관리자 셸 메뉴", () => {
     const can = { "settings.update": true };
     const render = (type: string) => {
       mockApi((req) => (new URL(req.url).pathname === "/api/site" ? json(200, { name: "내 사이트", type }) : json(200, { user: { id: "u1", email: "op@ondolith.test", role: "admin" }, can })));
-      renderWithQuery(<Routes><Route path="/admin" element={<AdminLayout />}>{adminRoutes(type === "shop")}</Route></Routes>, "/admin", { notice: true });
+      renderWithQuery(<Routes><Route path="/admin" element={<AdminLayout />}>{adminRoutes({ shop: type === "shop", orderView: type === "shop" })}</Route></Routes>, "/admin", { notice: true });
       return screen.getByRole("navigation", { name: "관리자 메뉴" });
     };
     const nav = render("shop");
@@ -251,7 +251,7 @@ describe("관리자 셸 메뉴", () => {
     const can = { "settings.update": true, "payment.view": true, "product.view": true };
     const render = (type: string) => {
       mockApi((req) => (new URL(req.url).pathname === "/api/site" ? json(200, { name: "내 사이트", type }) : json(200, { user: { id: "u1", email: "op@ondolith.test", role: "admin" }, can })));
-      renderWithQuery(<Routes><Route path="/admin" element={<AdminLayout />}>{adminRoutes(type === "shop")}</Route></Routes>, "/admin", { notice: true });
+      renderWithQuery(<Routes><Route path="/admin" element={<AdminLayout />}>{adminRoutes({ shop: type === "shop", orderView: type === "shop" })}</Route></Routes>, "/admin", { notice: true });
       return screen.getByRole("navigation", { name: "관리자 메뉴" });
     };
     const nav = render("shop");
@@ -263,7 +263,7 @@ describe("관리자 셸 메뉴", () => {
     vi.unstubAllGlobals();
     // payment.view 가 없으면 없다
     mockApi((req) => (new URL(req.url).pathname === "/api/site" ? json(200, { name: "내 사이트", type: "shop" }) : json(200, { user: { id: "u1", email: "op@ondolith.test", role: "admin" }, can: { "settings.update": true } })));
-    renderWithQuery(<Routes><Route path="/admin" element={<AdminLayout />}>{adminRoutes(true)}</Route></Routes>, "/admin", { notice: true });
+    renderWithQuery(<Routes><Route path="/admin" element={<AdminLayout />}>{adminRoutes({ shop: true, orderView: true })}</Route></Routes>, "/admin", { notice: true });
     const without = screen.getByRole("navigation", { name: "관리자 메뉴" });
     await within(without).findByRole("link", { name: "결제 설정" });
     expect(within(without).queryByRole("link", { name: "결제 목록" })).toBeNull();
@@ -275,6 +275,59 @@ describe("관리자 셸 메뉴", () => {
     await within(after).findByRole("link", { name: "메일 설정" });
     await new Promise((r) => setTimeout(r, 20));
     expect(within(after).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정"]);
+  });
+
+  it("P3F_18_주문_메뉴는_order_view_이고_order_view_권한일_때_테마_뒤", async () => {
+    const render = (site: Record<string, unknown>, can: Record<string, boolean>, route = "/admin") => {
+      mockApi((req) => {
+        const path = new URL(req.url).pathname;
+        if (path === "/api/site") return json(200, { name: "내 사이트", ...site });
+        if (path === "/api/admin/shop/orders") return json(200, { page: 1, has_next: false, items: [] });
+        return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can });
+      });
+      const s = { shop: site.type === "shop", orderView: site.order_view === true };
+      renderWithQuery(<Routes><Route path="/admin" element={<AdminLayout />}>{adminRoutes(s)}</Route></Routes>, route, { notice: true });
+    };
+    const links = () => within(screen.getByRole("navigation", { name: "관리자 메뉴" })).getAllByRole("link").map((a) => a.textContent);
+    render({ type: "shop", order_view: true }, { "theme.view": true, "order.view": true, "product.view": true });
+    expect(await screen.findByRole("link", { name: "주문" })).toHaveAttribute("href", "/admin/shop/orders");
+    expect(links()).toEqual(["테마", "주문", "상품"]);
+    cleanup();
+    vi.unstubAllGlobals();
+    // cms + 주문 있음: 주문은 있고 다른 커머스 메뉴는 없다(PF-27)
+    render({ type: "cms", order_view: true }, { "theme.view": true, "order.view": true, "product.view": true });
+    await screen.findByRole("link", { name: "주문" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(links()).toEqual(["테마", "주문"]);
+    cleanup();
+    vi.unstubAllGlobals();
+    // order_view 가 거짓이거나 권한이 없으면 없다
+    for (const [site, can] of [[{ type: "cms", order_view: false }, { "theme.view": true, "order.view": true }], [{ type: "shop", order_view: true }, { "theme.view": true }]] as const) {
+      render(site, can);
+      await screen.findByRole("link", { name: "테마" });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(links(), JSON.stringify(site)).toEqual(["테마"]);
+      cleanup();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("P3F_18_cms_와_order_view_면_주문_라우트는_있고_상품_라우트는_없다", async () => {
+    const render = (route: string) => {
+      mockApi((req) => {
+        const path = new URL(req.url).pathname;
+        if (path === "/api/admin/shop/orders") return json(200, { page: 1, has_next: false, items: [] });
+        return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can: { "order.view": true, "product.view": true } });
+      });
+      renderWithQuery(<Routes><Route path="/admin" element={<AdminLayout />}>{adminRoutes({ shop: false, orderView: true })}</Route></Routes>, route, { notice: true });
+    };
+    render("/admin/shop/orders");
+    expect(await screen.findByRole("heading", { level: 2, name: "주문" })).toBeInTheDocument();
+    cleanup();
+    vi.unstubAllGlobals();
+    render("/admin/shop/products");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole("navigation", { name: "관리자 메뉴" })).toBeNull();
   });
 
   it("/admin 은 경고 없이 빈 대시보드(M-4)", async () => {

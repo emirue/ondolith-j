@@ -1,0 +1,87 @@
+package dev.ondolithj.commerce.order;
+
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.DisposableBean;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * 자동 구매확정(3-F 스펙 PF-16, 2.7 #4·5). 배송완료 뒤 A-512 일수가 지난 주문을 1분마다 구매확정으로 옮긴다(PaymentExpiry 꼴 — 데몬 스레드 하나).
+ * 회차마다 설정을 읽고 깨졌으면 그 회차를 통째로 건너뛴다 — 확정은 환불·반품 길을 닫으므로 늦게 확정하는 쪽이 안전하다. 주문마다 따로 트랜잭션이고,
+ * 잠금에서 같은 술어(상태 + 시각)를 다시 본다 — 고른 뒤 잠그기 전에 상태·시각이 바뀌면 확정하지 않는다. 사건이 아니라 조건으로 고르므로 놓친 회차는
+ * 다음 회차가 줍는다. 작업 로그는 남기지 않는다(PF-21).
+ * ponytail: 한 건이 늘 실패해도 다음 건으로 간다. 늘 실패하는 100건이 delivered_at 차례의 앞줄을 채우면 뒤가 굶는다(PaymentExpiry 와 같은 한계) —
+ * 보이면 확인 시각 칸을 더한다(3-E DepositExpiry 꼴).
+ */
+@Component
+class AutoConfirm implements DisposableBean {
+
+	private static final Logger log = LoggerFactory.getLogger(AutoConfirm.class);
+
+	// 고르기(잠금 없음). delivered_at 이 NULL 인 행(SQL 로만 생긴다)은 고르지 않는다 — 부분 색인 orders_delivered_idx
+	static final String PICK = "SELECT id FROM orders WHERE status = 'delivered' AND delivered_at <= clock_timestamp() - ? * interval '1 day' "
+			+ "ORDER BY delivered_at, id LIMIT 100";
+
+	private static final String LOCK = "SELECT id FROM orders WHERE id = ? AND status = 'delivered' "
+			+ "AND delivered_at <= clock_timestamp() - ? * interval '1 day' FOR NO KEY UPDATE";
+
+	private final JdbcClient jdbc;
+
+	private final TransactionTemplate tx;
+
+	private final ScheduledExecutorService timer = Executors
+		.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("auto-confirm").factory());
+
+	AutoConfirm(JdbcClient jdbc, TransactionTemplate tx) {
+		this.jdbc = jdbc;
+		this.tx = tx;
+		timer.scheduleWithFixedDelay(this::sweep, 1, 1, TimeUnit.MINUTES);
+	}
+
+	void sweep() {
+		int days;
+		List<UUID> ids;
+		try {
+			days = PolicyController.autoConfirmDays(jdbc);
+			ids = jdbc.sql(PICK).param(days).query(UUID.class).list();
+		}
+		catch (IllegalStateException e) {
+			log.warn("자동 구매확정 건너뜀: 설정 값이 올바르지 않습니다");
+			return;
+		}
+		catch (RuntimeException e) {
+			// 던지면 타이머가 멈추므로 삼킨다
+			log.warn("자동 구매확정 실패: {}", e.getClass().getSimpleName());
+			return;
+		}
+		for (UUID id : ids) {
+			try {
+				tx.executeWithoutResult(status -> confirm(id, days));
+			}
+			catch (RuntimeException e) {
+				log.warn("자동 구매확정 실패: {}", e.getClass().getSimpleName());
+			}
+		}
+	}
+
+	/** 잠금 술어가 0행(이미 바뀜)이면 그 자리에서 끝. */
+	private void confirm(UUID id, int days) {
+		if (jdbc.sql(LOCK).params(id, days).query(UUID.class).optional().isEmpty()) {
+			return;
+		}
+		OrderStatus.move(jdbc, id, OrderStatus.DELIVERED, OrderStatus.CONFIRMED);
+	}
+
+	@Override
+	public void destroy() throws InterruptedException {
+		timer.shutdown();
+		timer.awaitTermination(5, TimeUnit.SECONDS);
+	}
+}

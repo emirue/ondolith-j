@@ -1,8 +1,8 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { json, mockApi, renderWithQuery } from "@/test-api";
+import { json, LocationProbe, mockApi, renderWithQuery } from "@/test-api";
 import { OplogPage } from "./OplogPage";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -134,6 +134,26 @@ describe("작업 로그", () => {
     const table = await screen.findByRole("table", { name: "작업 로그" });
     const cells = within(table).getAllByRole("row").slice(1).map((tr) => within(tr).getAllByRole("cell")[2]!.textContent);
     expect(cells).toEqual(["PG 결과로 반영"]);
+  });
+
+  it("주문_동작_둘의_이름표", async () => {
+    renderOplog(() => json(200, { items: [row({ action: "order.transition", target_type: "order", summary: "paid → preparing" }), row({ action: "order.shipment", target_type: "order", summary: "cj ****9012 수정" })], page: 1, page_size: 100, total: 2 }));
+    const table = await screen.findByRole("table", { name: "작업 로그" });
+    const cells = within(table).getAllByRole("row").slice(1).map((tr) => within(tr).getAllByRole("cell")[2]!.textContent);
+    expect(cells).toEqual(["주문 상태 변경", "송장"]);
+  });
+
+  it("P3F_18_기간을_고르면_주소와_요청에_싣고_1쪽부터_쪽_링크도_기간을_싣는다", async () => {
+    const f = mockApi((req) => json(200, { items: [row({})], page: Number(new URL(req.url).searchParams.get("page")), page_size: 100, total: 101 }));
+    renderWithQuery(<><Routes><Route path="/admin/oplog" element={<OplogPage />} /></Routes><LocationProbe /></>, "/admin/oplog?page=2");
+    await screen.findByRole("table", { name: "작업 로그" });
+    expect(Object.fromEntries(new URL(f.mock.calls[0][0].url).searchParams)).toEqual({ page: "2" });
+    fireEvent.change(screen.getByLabelText("시작일"), { target: { value: "2026-12-01" } });
+    fireEvent.change(screen.getByLabelText("종료일"), { target: { value: "2026-12-13" } });
+    await userEvent.setup().click(screen.getByRole("button", { name: "조회" }));
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/admin\/oplog\?from=2026-12-01&to=2026-12-13$/);
+    await waitFor(() => expect(Object.fromEntries(new URL(f.mock.calls.at(-1)![0].url).searchParams)).toEqual({ page: "1", from: "2026-12-01", to: "2026-12-13" }));
+    expect(await screen.findByRole("link", { name: "다음" })).toHaveAttribute("href", "/admin/oplog?from=2026-12-01&to=2026-12-13&page=2");
   });
 
   it("약관_추가_이름표", async () => {

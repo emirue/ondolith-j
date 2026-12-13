@@ -107,7 +107,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_17"];
+        get: operations["list_18"];
         put?: never;
         post?: never;
         delete?: never;
@@ -235,7 +235,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_16"];
+        get: operations["list_17"];
         put?: never;
         post?: never;
         delete?: never;
@@ -363,7 +363,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_15"];
+        get: operations["list_16"];
         put?: never;
         post?: never;
         delete?: never;
@@ -475,7 +475,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_14"];
+        get: operations["list_15"];
         put?: never;
         post?: never;
         delete?: never;
@@ -523,7 +523,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_13"];
+        get: operations["list_14"];
         put?: never;
         post?: never;
         delete?: never;
@@ -654,6 +654,70 @@ export interface paths {
         get: operations["adminThumb"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/shop/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_13"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/shop/orders/{orderNo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["detail_6"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/shop/orders/{orderNo}/shipment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["shipment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/shop/orders/{orderNo}/transition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["transition"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1035,7 +1099,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["detail_4"];
+        get: operations["detail_5"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1419,7 +1483,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["mine"];
+        get: operations["mine_1"];
         put?: never;
         post: operations["save"];
         delete?: never;
@@ -1675,9 +1739,57 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["mine"];
         put?: never;
         post: operations["create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/orders/guest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/orders/{orderNo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["detail_4"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/orders/{orderNo}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirm_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1825,6 +1937,72 @@ export interface components {
             /** Format: uuid */
             variant_id?: string;
         };
+        AdminOrder: {
+            address1?: string;
+            address2?: string;
+            carriers?: components["schemas"]["CarrierOption"][];
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: date-time */
+            delivered_at?: string | null;
+            delivery_memo?: string;
+            /** Format: int64 */
+            discount_amount?: number;
+            items?: components["schemas"]["OrderLine"][];
+            member?: boolean;
+            order_no?: string;
+            orderer_email?: string;
+            orderer_phone?: string;
+            payments?: components["schemas"]["AdminOrderPayment"][];
+            postcode?: string;
+            receiver_name?: string;
+            receiver_phone?: string;
+            shipments?: components["schemas"]["ShipmentInfo"][];
+            /** Format: int64 */
+            shipping_fee?: number;
+            status?: string;
+            /** Format: int64 */
+            subtotal_amount?: number;
+            /** Format: int64 */
+            total_amount?: number;
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        AdminOrderList: {
+            /** Format: date */
+            from?: string | null;
+            has_next?: boolean;
+            items?: components["schemas"]["AdminOrderRow"][];
+            /** Format: int32 */
+            page?: number;
+            status?: string | null;
+            /** Format: date */
+            to?: string | null;
+        };
+        AdminOrderPayment: {
+            /** Format: int64 */
+            amount?: number;
+            /** Format: date-time */
+            approved_at?: string | null;
+            /** Format: date-time */
+            created_at?: string;
+            key_head?: string;
+            kind?: string;
+            status?: string;
+        };
+        AdminOrderRow: {
+            /** Format: date-time */
+            created_at?: string;
+            first_item_name?: string;
+            /** Format: int64 */
+            item_count?: number;
+            member?: boolean;
+            order_no?: string;
+            receiver_name?: string;
+            status?: string;
+            /** Format: int64 */
+            total_amount?: number;
+        };
         AttachmentItem: {
             /** Format: uuid */
             id?: string;
@@ -1916,6 +2094,10 @@ export interface components {
             privacy_on?: string;
             reg_no?: string;
             sales_no?: string;
+        };
+        CarrierOption: {
+            code?: string;
+            name?: string;
         };
         CartLine: {
             /** Format: uuid */
@@ -2112,6 +2294,13 @@ export interface components {
             effective?: boolean;
             key?: string;
         };
+        GuestFound: {
+            order_no?: string;
+        };
+        GuestLookup: {
+            contact?: string;
+            order_no?: string;
+        };
         Health: {
             state?: string;
             version?: string;
@@ -2261,6 +2450,49 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        MyOrder: {
+            address1?: string;
+            address2?: string | null;
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: date-time */
+            delivered_at?: string | null;
+            delivery_memo?: string | null;
+            /** Format: int64 */
+            discount_amount?: number;
+            items?: components["schemas"]["OrderLine"][];
+            order_no?: string;
+            orderer_email?: string;
+            orderer_phone?: string;
+            postcode?: string | null;
+            receiver_name?: string;
+            receiver_phone?: string;
+            shipments?: components["schemas"]["ShipmentInfo"][];
+            /** Format: int64 */
+            shipping_fee?: number;
+            status?: string;
+            /** Format: int64 */
+            subtotal_amount?: number;
+            /** Format: int64 */
+            total_amount?: number;
+        };
+        MyOrderList: {
+            has_next?: boolean;
+            items?: components["schemas"]["MyOrderRow"][];
+            /** Format: int32 */
+            page?: number;
+        };
+        MyOrderRow: {
+            /** Format: date-time */
+            created_at?: string;
+            first_item_name?: string;
+            /** Format: int64 */
+            item_count?: number;
+            order_no?: string;
+            status?: string;
+            /** Format: int64 */
+            total_amount?: number;
+        };
         OplogItem: {
             action?: string;
             actor_email?: string;
@@ -2276,11 +2508,15 @@ export interface components {
             target_type?: string;
         };
         OplogPage: {
+            /** Format: date */
+            from?: string | null;
             items?: components["schemas"]["OplogItem"][];
             /** Format: int32 */
             page?: number;
             /** Format: int32 */
             page_size?: number;
+            /** Format: date */
+            to?: string | null;
             /** Format: int64 */
             total?: number;
         };
@@ -2314,6 +2550,18 @@ export interface components {
             postcode?: string;
             receiver_name?: string;
             receiver_phone?: string;
+        };
+        OrderLine: {
+            /** Format: int64 */
+            discount_amount?: number;
+            /** Format: int64 */
+            line_amount?: number;
+            option_label?: string;
+            product_name?: string;
+            /** Format: int32 */
+            quantity?: number;
+            /** Format: int64 */
+            unit_price?: number;
         };
         PageDetail: {
             body_html?: string;
@@ -2423,11 +2671,15 @@ export interface components {
         };
         PolicyInput: {
             /** Format: int32 */
+            order_auto_confirm_days?: number;
+            /** Format: int32 */
             shipping_flat_fee?: number;
             /** Format: int32 */
             shipping_free_threshold?: number;
         };
         PolicyView: {
+            /** Format: int32 */
+            order_auto_confirm_days?: number;
             /** Format: int64 */
             shipping_flat_fee?: number;
             /** Format: int64 */
@@ -2726,6 +2978,19 @@ export interface components {
             signup_closed?: boolean;
             signup_method?: string;
         };
+        ShipmentInfo: {
+            carrier?: string;
+            carrier_name?: string;
+            /** Format: date-time */
+            shipped_at?: string;
+            tracking_no?: string;
+            tracking_url?: string | null;
+        };
+        ShipmentInput: {
+            carrier?: string;
+            from?: string;
+            tracking_no?: string;
+        };
         SignupInput: {
             custom_fields?: {
                 [key: string]: unknown;
@@ -2739,6 +3004,7 @@ export interface components {
             email_verification_required?: boolean;
             mail_available?: boolean;
             name?: string;
+            order_view?: boolean;
             signup_closed?: boolean;
             signup_method?: string;
             signup_open?: boolean;
@@ -2828,6 +3094,10 @@ export interface components {
         };
         TokenInput: {
             token?: string;
+        };
+        TransitionInput: {
+            from?: string;
+            to?: string;
         };
         Uploaded: {
             key?: string;
@@ -2950,10 +3220,14 @@ export interface components {
             result?: string;
         };
         WebhookList: {
+            /** Format: date */
+            from?: string | null;
             has_next?: boolean;
             items?: components["schemas"]["WebhookRow"][];
             /** Format: int32 */
             page?: number;
+            /** Format: date */
+            to?: string | null;
         };
         WebhookRow: {
             /** Format: date-time */
@@ -3300,7 +3574,7 @@ export interface operations {
             };
         };
     };
-    list_17: {
+    list_18: {
         parameters: {
             query?: {
                 board?: string;
@@ -4033,7 +4307,7 @@ export interface operations {
             };
         };
     };
-    list_16: {
+    list_17: {
         parameters: {
             query?: {
                 board?: string;
@@ -4697,10 +4971,12 @@ export interface operations {
             };
         };
     };
-    list_15: {
+    list_16: {
         parameters: {
             query?: {
                 page?: number;
+                from?: string;
+                to?: string;
             };
             header?: never;
             path?: never;
@@ -4708,7 +4984,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 한 쪽(100행). 끝을 넘으면 빈 items */
+            /** @description 한 쪽(100행). 끝을 넘으면 빈 items. 기간은 기록 시각, 서버 시간대의 하루(둘 다 포함), 기본·상한 없음 — total 도 기간 안 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4744,7 +5020,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description page 가 1 미만. errors.page */
+            /** @description page 가 1 미만(errors.page)·errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5351,7 +5627,7 @@ export interface operations {
             };
         };
     };
-    list_14: {
+    list_15: {
         parameters: {
             query?: {
                 board?: string;
@@ -5544,7 +5820,7 @@ export interface operations {
             };
         };
     };
-    list_13: {
+    list_14: {
         parameters: {
             query?: never;
             header?: never;
@@ -6197,6 +6473,299 @@ export interface operations {
             };
         };
     };
+    list_13: {
+        parameters: {
+            query?: {
+                status?: string;
+                from?: string;
+                to?: string;
+                page?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 주문 시각 내림차순, 쪽 20. 다음 쪽이 있는지만 알린다(합계 없음). 기간은 주문 시각, 서버 시간대의 하루(둘 다 포함), 기본·상한 없음 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["AdminOrderList"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description order.view 권한 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.status(16 코드가 아님)·errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음)·errors.page(1 이상 정수가 아님) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    detail_6: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 주문 전체 칸(가리지 않음)·품목·결제 행(키 앞 네 글자, 원문 없음)·송장·택배사 선택지 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["AdminOrder"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description order.view 권한 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 주문·주문번호 꼴이 아님 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    shipment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShipmentInput"];
+            };
+        };
+        responses: {
+            /** @description from = preparing 이면 송장을 넣고 배송중으로, from = in_transit 이면 송장을 고친다(발송 시각 그대로). 같은 트랜잭션에 작업 로그(송장은 끝 4자만) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description order.update 권한 없음·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 주문·주문번호 꼴이 아님 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 지금 상태가 from 과 다름(다른 관리자가 먼저 바꿈 — 앞사람 송장을 덮지 않는다) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.from(preparing·in_transit 만)·errors.carrier(목록 밖)·errors.tracking_no(앞뒤 공백을 뗀 뒤 영문·숫자·- 1~64자)·errors.status(상태 칸이 실림) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    transition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransitionInput"];
+            };
+        };
+        responses: {
+            /** @description 전이했다(배송완료면 delivered_at 도). 같은 트랜잭션에 작업 로그 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description order.update 권한 없음·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 주문·주문번호 꼴이 아님 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 지금 상태가 from 과 다름(다른 관리자가 먼저 바꿈) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description errors.to — 짝이 paid → preparing·in_transit → delivered 가 아님 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     view_2: {
         parameters: {
             query?: never;
@@ -6531,7 +7100,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 배송 칸 둘. 행이 없으면 0 */
+            /** @description 배송 칸 둘(행이 없으면 0)·자동 구매확정 일수(행이 없으면 8) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6616,7 +7185,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.shipping_flat_fee·errors.shipping_free_threshold(필수, 정수 0~2,000,000,000) */
+            /** @description 입력 오류. errors.shipping_flat_fee·errors.shipping_free_threshold(필수, 정수 0~2,000,000,000)·errors.order_auto_confirm_days(정수 8~90, 빠지면 그대로) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7405,6 +7974,8 @@ export interface operations {
         parameters: {
             query?: {
                 page?: string;
+                from?: string;
+                to?: string;
             };
             header?: never;
             path?: never;
@@ -7412,7 +7983,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description received 가 먼저, 수신 시각 내림차순, 쪽 100. 원문은 앞 4,096자 */
+            /** @description received 가 먼저, 수신 시각 내림차순, 쪽 100. 원문은 앞 4,096자. 기간은 수신 시각, 서버 시간대의 하루(둘 다 포함), 기본·상한 없음 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7439,7 +8010,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description errors.page(0 이상 정수가 아님) */
+            /** @description errors.page(0 이상 정수가 아님)·errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -8338,7 +8909,7 @@ export interface operations {
             };
         };
     };
-    detail_4: {
+    detail_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -9899,7 +10470,7 @@ export interface operations {
             };
         };
     };
-    mine: {
+    mine_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -10525,6 +11096,46 @@ export interface operations {
             };
         };
     };
+    mine: {
+        parameters: {
+            query?: {
+                page?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 내 주문(회원 본인 것만 — 비회원 조회로 연 주문은 없다), 주문 시각 내림차순, 쪽 20. 다음 쪽이 있는지만 알린다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MyOrderList"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.page(1~100 정수가 아님) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     create: {
         parameters: {
             query?: never;
@@ -10594,6 +11205,144 @@ export interface operations {
             };
             /** @description 결제를 받지 않음(결제 설정이 사용 안 함·키 없음·열 수 없음) */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    lookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuestLookup"];
+            };
+        };
+        responses: {
+            /** @description 찾았다. 새 세션으로 옮기고 그 주문을 grant 에 더했다(최근 10개). 번호는 대문자로 맞춘 것 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["GuestFound"];
+                };
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 찾지 못함 — 없는 주문·연락처 다름·회원 주문·꼴이 아님·빈 칸이 같은 몸(errors 칸 없음). 세션을 만들지 않는다 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 조회가 너무 많음(IP 분당·주문번호 시간당). Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    detail_4: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 주문 상세(품목 스냅샷·배송 — P-505). 비회원 주문은 이름·연락처·주소를 가린다. 세션을 만들지 않는다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MyOrder"];
+                };
+            };
+            /** @description 주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호가 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    confirm_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 구매확정했다(배송완료 → 구매확정). 되돌릴 수 없다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호가 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 이미 구매확정된 주문·배송완료가 아닌 주문 */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

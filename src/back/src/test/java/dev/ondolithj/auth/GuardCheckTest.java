@@ -9,6 +9,8 @@ import dev.ondolithj.install.ContextSwitch;
 import dev.ondolithj.install.InstallApplication;
 import dev.ondolithj.install.InstallTarget;
 import dev.ondolithj.commerce.PlainProbe;
+import dev.ondolithj.commerce.orderview.ViewProbe;
+import dev.ondolithj.commerce.orderview.x.SubProbe;
 import fixture.guard.OutsideConfig;
 import java.lang.reflect.Method;
 import java.net.URI;
@@ -26,10 +28,12 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import dev.ondolithj.TestPostgres;
+import dev.ondolithj.TestShop;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** 기동 점검(1-A 스펙 5절). 규칙은 단위로, 「실제로 기동이 멈춘다」는 컨텍스트로 본다. */
@@ -436,6 +440,48 @@ class GuardCheckTest {
 		try {
 			assertThatThrownBy(() -> other.start(false, "--spring.main.sources=dev.ondolithj.commerce.CommerceModule"))
 				.hasStackTraceContaining("cms 사이트에는 commerce 처리기를 두지 않는다")
+				.hasStackTraceContaining("CategoriesController#");
+		}
+		finally {
+			other.close();
+		}
+	}
+
+	static final String ORDER_VIEW_ONLY = "cms + 주문 있음에서는 commerce.orderview 의 GET 처리기만 둔다";
+
+	/**
+	 * 3-F 스펙 PF-22 ⑥, P3F-15: cms + 주문 있음에서 commerce 처리기는 패키지가 정확히 commerce.orderview(하위 패키지 아님)이고 메서드 집합이
+	 * 정확히 {GET} 이어야 한다 — 메서드 없는 매핑(모든 메서드를 받는다)·GET 이 섞인 집합도 문제다. commerce 밖의 처리기는 보지 않는다.
+	 */
+	@Test
+	void checkOrderView_는_orderview_의_GET_만_통과시킨다() throws Exception {
+		HandlerMethod view = new HandlerMethod(new ViewProbe(), ViewProbe.class.getMethod("m"));
+		String path = "/api/admin/shop/orders";
+		assertThat(GuardCheck.checkOrderView(Map.of(RequestMappingInfo.paths(path).methods(RequestMethod.GET).build(), view))).isEmpty();
+		HandlerMethod core = new HandlerMethod(new ClassLevel(), ClassLevel.class.getMethod("m"));
+		assertThat(GuardCheck.checkOrderView(Map.of(RequestMappingInfo.paths("/api/admin/x").methods(RequestMethod.POST).build(), core)))
+			.isEmpty();
+		Map<String, Map<RequestMappingInfo, HandlerMethod>> bad = Map.of(
+				"commerce 루트 GET", Map.of(RequestMappingInfo.paths(path).methods(RequestMethod.GET).build(),
+						new HandlerMethod(new PlainProbe(), PlainProbe.class.getMethod("m"))),
+				"orderview POST", Map.of(RequestMappingInfo.paths(path).methods(RequestMethod.POST).build(), view),
+				"orderview 메서드 없음", Map.of(RequestMappingInfo.paths(path).build(), view),
+				"orderview GET+POST", Map.of(RequestMappingInfo.paths(path).methods(RequestMethod.GET, RequestMethod.POST).build(), view),
+				"orderview 하위 패키지 GET", Map.of(RequestMappingInfo.paths(path).methods(RequestMethod.GET).build(),
+						new HandlerMethod(new SubProbe(), SubProbe.class.getMethod("m"))));
+		bad.forEach((name, mapping) -> assertThat(GuardCheck.checkOrderView(mapping)).as(name).singleElement().asString()
+			.contains(ORDER_VIEW_ONLY));
+	}
+
+	/** 주문이 있는 cms 에 커머스 모듈이 들어와도(소스·스캔) 상태를 바꾸는 처리기는 열리지 않는다 — checkOrderView 가 기동을 멈춘다(V20). */
+	@Test
+	void cms_주문_있음에_CommerceModule_을_소스로_더하면_운영_기동이_멈춘다() throws Exception {
+		AuthFixture other = new AuthFixture();
+		try {
+			other.pg.start();
+			TestShop.markOrders(other.pg.getJdbcUrl(), other.pg.getUsername(), other.pg.getPassword());
+			assertThatThrownBy(() -> other.start(false, "--spring.main.sources=dev.ondolithj.commerce.CommerceModule"))
+				.hasStackTraceContaining(ORDER_VIEW_ONLY)
 				.hasStackTraceContaining("CategoriesController#");
 		}
 		finally {

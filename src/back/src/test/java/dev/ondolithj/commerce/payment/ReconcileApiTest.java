@@ -72,6 +72,9 @@ class ReconcileApiTest {
 
 	static ReconcileController controller;
 
+	/** 기동 직후 처리기 시계의 zone. */
+	static ZoneId wired;
+
 	/** superuser·시드 operator·editor(payment.* 없음)·payment.view 만·order.update 만. */
 	static TestHttp admin;
 
@@ -88,6 +91,8 @@ class ReconcileApiTest {
 		f = new AuthFixture().startShop(false, "--spring.datasource.hikari.connection-init-sql=SET lock_timeout = '20s'");
 		// 메서드 보안(@AdminPermission)이 프록시를 씌운다 — 시계·예산은 대상 객체의 칸이다
 		controller = AopTestUtils.getUltimateTargetObject(f.ctx.getBean(ReconcileController.class));
+		// 시험마다 고정 시계로 바꾸기 전, 운영 배선의 시간대(GAP_34)
+		wired = controller.clock.getZone();
 		f.ctx.getBean(PaymentExpiry.class).destroy();
 		f.ctx.getBean(DepositExpiry.class).destroy();
 		// @AdminPermission 은 admin.access 와 그 권한을 함께 요구한다
@@ -843,5 +848,53 @@ class ReconcileApiTest {
 				fieldError(admin.get(path + "?page=" + bad), "page");
 			}
 		}
+	}
+
+	// ── A-603 기간(3-F 스펙 PF-18, P3F-13·14). 시계는 @BeforeEach 의 서울 고정 ───────────────
+
+	@Test
+	void GAP_34_기본_시계의_zone_은_시스템_시간대() {
+		assertThat(wired).isEqualTo(ZoneId.systemDefault());
+	}
+
+	static List<OffsetDateTime> times(JsonNode list) {
+		List<OffsetDateTime> out = new ArrayList<>();
+		list.get("items").forEach(i -> out.add(OffsetDateTime.parse(i.get("created_at").asString())));
+		return out;
+	}
+
+	@Test
+	void P3F_13_A603_서울_하루_경계는_가운데_둘() throws Exception {
+		Row r = pending(null);
+		webhook(r, "p3f-b1", "done", "paid", "{}", kst("2026-12-12T23:59:59"));
+		webhook(r, "p3f-b2", "done", "paid", "{}", kst("2026-12-13T00:00:00"));
+		webhook(r, "p3f-b3", "done", "paid", "{}", kst("2026-12-13T23:59:59"));
+		webhook(r, "p3f-b4", "done", "paid", "{}", kst("2026-12-14T00:00:00"));
+		JsonNode day = ok(admin.get(WEBHOOKS + "?from=2026-12-13&to=2026-12-13"));
+		assertThat(times(day).stream().map(OffsetDateTime::toInstant).toList())
+			.containsExactly(kst("2026-12-13T23:59:59").toInstant(), kst("2026-12-13T00:00:00").toInstant());
+		assertThat(List.of(day.get("from").asString(), day.get("to").asString())).containsExactly("2026-12-13", "2026-12-13");
+		JsonNode open = ok(admin.get(WEBHOOKS));
+		assertThat(open.get("items").size()).isEqualTo(4);
+		assertThat(List.of(open.get("from").isNull(), open.get("to").isNull())).containsExactly(true, true);
+		HttpResponse<String> bad = admin.get(WEBHOOKS + "?from=2026-12-14&to=2026-12-13");
+		assertThat(bad.statusCode()).isEqualTo(422);
+		assertThat(JSON.readTree(bad.body()).at("/errors/from").asString()).isEqualTo("시작일이 종료일보다 늦습니다");
+	}
+
+	@Test
+	void P3F_14_A603_기간과_쪽이_함께_돈다() throws Exception {
+		Row r = pending(null);
+		f.sql("INSERT INTO webhook_events (pg, event_id, event_type, order_id, payment_id, status, outcome, payload, created_at) "
+				+ "SELECT 'toss', 'p3f-p' || g, 'PAYMENT_STATUS_CHANGED', ?, ?, 'done', 'unchanged', '{}'::jsonb, "
+				+ "'2026-12-01T00:00:00+09:00'::timestamptz + g * interval '1 minute' FROM generate_series(1, 101) g", r.order(), r.payment());
+		webhook(r, "p3f-before", "done", "paid", "{}", kst("2026-11-30T23:59:59"));
+		webhook(r, "p3f-after", "done", "paid", "{}", kst("2026-12-02T00:00:00"));
+		JsonNode first = ok(admin.get(WEBHOOKS + "?from=2026-12-01&to=2026-12-01"));
+		assertThat(List.of(first.get("items").size(), first.get("has_next").asBoolean())).containsExactly(100, true);
+		JsonNode second = ok(admin.get(WEBHOOKS + "?from=2026-12-01&to=2026-12-01&page=1"));
+		assertThat(List.of(second.get("items").size(), second.get("has_next").asBoolean())).containsExactly(1, false);
+		assertThat(times(second).getFirst().toInstant()).isEqualTo(kst("2026-12-01T00:01:00").toInstant());
+		assertThat(ok(admin.get(WEBHOOKS + "?page=1")).get("items").size()).isEqualTo(3);
 	}
 }

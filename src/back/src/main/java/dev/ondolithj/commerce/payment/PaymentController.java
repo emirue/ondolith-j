@@ -331,7 +331,7 @@ class PaymentController {
 			.query((rs, n) -> new Locked(rs.getObject("id", UUID.class), rs.getString("status"), rs.getLong("total_amount")))
 			.optional()
 			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
-		if (o.status().equals(OrderStatus.PAID.code()) || o.status().equals(OrderStatus.AWAITING_DEPOSIT.code())) {
+		if (accepted(o.status())) {
 			return new Finished(o.status(), o.total());
 		}
 		if (o.status().equals(OrderStatus.PAYMENT_FAILED.code())) {
@@ -443,6 +443,12 @@ class PaymentController {
 		return v.payment() == null && v.code() == null ? new Verdict(v.kind(), null, code) : v;
 	}
 
+	/** 결제가 받아들여진 뒤의 상태 — 발송 단계로 넘어가도 다시 확인은 200 이다. */
+	private static boolean accepted(String status) {
+		return Set.of(OrderStatus.PAID.code(), OrderStatus.AWAITING_DEPOSIT.code(), OrderStatus.PREPARING.code(),
+				OrderStatus.IN_TRANSIT.code(), OrderStatus.DELIVERED.code(), OrderStatus.CONFIRMED.code()).contains(status);
+	}
+
 	/**
 	 * 트랜잭션 2(PD-16): 주문 행 잠금 → 이미 끝난 주문이면 쓰지 않고 그 결과 → 결제 비교-교환 → 주문 전이. 돈이 움직인 판정(승인·입금 대기)의 0행·거짓·DB
 	 * 오류와 다른 판정의 DB 오류는 되돌리고 트랜잭션 3(원문만) 뒤 500 이다.
@@ -462,7 +468,7 @@ class PaymentController {
 			done = tx.execute(status -> {
 				String now = jdbc.sql(LOCK_STATUS).param(order).query(String.class).single();
 				// 다른 요청이 먼저 끝냈다 — 쓰지 않고 그 결과(같은 결과의 두 번째 기록)
-				if (now.equals(OrderStatus.PAID.code()) || now.equals(OrderStatus.AWAITING_DEPOSIT.code())) {
+				if (accepted(now)) {
 					return now;
 				}
 				int rows = jdbc.sql(FINISH).params(to, raw, secret, to, payment).update();

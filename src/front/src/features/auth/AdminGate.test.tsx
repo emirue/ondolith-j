@@ -157,4 +157,12 @@ describe("3-A1 관리자 셸의 shop 게이트", () => {
     expect(await within(nav).findByRole("link", { name: "상품" })).toHaveAttribute("href", "/admin/shop/products");
     expect(within(nav).getAllByRole("link").map((a) => a.textContent).slice(-2)).toEqual(["상품", "카테고리"]);
   });
+
+  it("P3F_18_cms_와_order_view_면_주문_라우트와_메뉴만_뜬다", async () => {
+    renderTree("/admin/shop/orders", () => json(200, { name: "내 사이트", type: "cms", order_view: true }), { "order.view": true, "product.view": true });
+    expect(await screen.findByRole("heading", { name: "쇼핑몰 화면 orders" })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    expect(await within(nav).findByRole("link", { name: "주문" })).toHaveAttribute("href", "/admin/shop/orders");
+    expect(within(nav).queryByRole("link", { name: "상품" })).toBeNull();
+  });
 });

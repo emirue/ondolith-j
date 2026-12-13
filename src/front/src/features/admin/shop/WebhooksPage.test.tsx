@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, mockApi, renderWithQuery } from "@/test-api";
@@ -76,5 +76,23 @@ describe("웹훅 이력(A-603)", () => {
   it("빈_쪽이면_받은_웹훅이_없다는_문구", async () => {
     renderWebhooks(() => json(200, { page: 0, has_next: false, items: [] }));
     expect(await screen.findByText("받은 웹훅이 없습니다")).toBeInTheDocument();
+  });
+
+  it("P3F_18_기간을_고르면_요청에_싣고_0쪽부터", async () => {
+    const urls: URL[] = [];
+    mockApi((req) => {
+      const url = new URL(req.url);
+      urls.push(url);
+      return json(200, { page: Number(url.searchParams.get("page")), has_next: true, items: [row(1)] });
+    });
+    renderWithQuery(<WebhooksPage />, "/admin/shop/webhooks");
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole("button", { name: "다음 쪽" }));
+    await waitFor(() => expect(urls.map((x) => x.searchParams.get("page"))).toEqual(["0", "1"]));
+    expect(Object.fromEntries(urls[0].searchParams)).toEqual({ page: "0" });
+    fireEvent.change(screen.getByLabelText("시작일"), { target: { value: "2026-12-01" } });
+    fireEvent.change(screen.getByLabelText("종료일"), { target: { value: "2026-12-13" } });
+    await u.click(screen.getByRole("button", { name: "조회" }));
+    await waitFor(() => expect(Object.fromEntries(urls.at(-1)!.searchParams)).toEqual({ page: "0", from: "2026-12-01", to: "2026-12-13" }));
   });
 });

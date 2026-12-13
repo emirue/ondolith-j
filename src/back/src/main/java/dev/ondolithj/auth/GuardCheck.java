@@ -27,6 +27,7 @@ import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Component;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
@@ -75,15 +76,20 @@ public class GuardCheck implements SmartInitializingSingleton {
 		List<String> problems = new ArrayList<>(check(handlers, prefixes));
 		problems.addAll(checkAdminPaths(mappings));
 		problems.addAll(checkApiRoot(mappings));
-		problems.addAll(checkCommerce(mappings, siteMode.getIfAvailable() == SiteMode.CMS));
+		SiteMode mode = siteMode.getIfAvailable();
+		problems.addAll(checkCommerce(mappings, mode == SiteMode.CMS));
+		if (mode == SiteMode.CMS_ORDERS) {
+			problems.addAll(checkOrderView(mappings));
+		}
 		Set<Permission> used = used(handlers);
 		DataSource ds = dataSource.getIfAvailable();
 		if (ds != null) {
 			problems.addAll(checkDb(ds));
 			EnumSet<Permission> unused = EnumSet.allOf(Permission.class);
 			unused.removeAll(used);
-			// cms 에 없는 쇼핑몰 전용 키는 경고가 아니라 INFO 한 줄이다(3-A1 스펙 A1-5). 운영 컨텍스트에는 siteMode 빈이 늘 있다
-			boolean cms = siteMode.getIfAvailable() == SiteMode.CMS;
+			// cms 에 없는 쇼핑몰 전용 키는 경고가 아니라 INFO 한 줄이다(3-A1 스펙 A1-5). 운영 컨텍스트에는 siteMode 빈이 늘 있다.
+			// 주문이 남은 cms 도 같다(3-F PF-22 ⑥). 설치 컨텍스트는 모드가 없어(null) 접지 않는다 — != SHOP 으로 쓰지 않는다
+			boolean cms = mode == SiteMode.CMS || mode == SiteMode.CMS_ORDERS;
 			List<String> folded = unused.stream().filter(p -> cms && p.shop()).map(Permission::key).toList();
 			unused.stream().filter(p -> !(cms && p.shop())).forEach(p -> log.warn("어느 API 도 쓰지 않는 권한: {}", p.key()));
 			if (!folded.isEmpty()) {
@@ -204,6 +210,24 @@ public class GuardCheck implements SmartInitializingSingleton {
 			}
 			if (cms && inCommerce) {
 				problems.add(name + ": cms 사이트에는 commerce 처리기를 두지 않는다(CommerceModule 은 shop 일 때만 더한다)");
+			}
+		});
+		return problems;
+	}
+
+	/**
+	 * cms + 주문 있음(3-F 스펙 PF-22 ⑥, 12.3 Ruling 1): commerce 처리기는 패키지가 정확히 commerce.orderview(하위 패키지 아님)이고 매핑의 메서드
+	 * 집합이 정확히 {GET} 이어야 한다. 메서드 없는 매핑은 모든 메서드를 받으므로 문제다. 상태를 바꾸는 경로가 cms 에 열리지 않게 한다.
+	 */
+	static List<String> checkOrderView(Map<RequestMappingInfo, HandlerMethod> mappings) {
+		List<String> problems = new ArrayList<>();
+		mappings.forEach((info, h) -> {
+			String pkg = h.getBeanType().getPackageName();
+			boolean inCommerce = pkg.equals("dev.ondolithj.commerce") || pkg.startsWith("dev.ondolithj.commerce.");
+			if (inCommerce && !(pkg.equals("dev.ondolithj.commerce.orderview")
+					&& info.getMethodsCondition().getMethods().equals(Set.of(RequestMethod.GET)))) {
+				problems.add(h.getBeanType().getName() + "#" + h.getMethod().getName()
+						+ ": cms + 주문 있음에서는 commerce.orderview 의 GET 처리기만 둔다");
 			}
 		});
 		return problems;

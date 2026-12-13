@@ -64,7 +64,9 @@ class ReauthTargetsTest {
 			"POST /api/admin/shop/products/{id}/images", "POST /api/admin/shop/images/{id}/delete", "POST /api/admin/shop/terms",
 			"POST /api/admin/shop/policy", "POST /api/admin/shop/payment/verify",
 			// 3-E R-11: PG 결과로 반영은 결과를 PG 가 정한다(관리자가 고르지 못한다)
-			"POST /api/admin/shop/payments/{paymentId}/resolve");
+			"POST /api/admin/shop/payments/{paymentId}/resolve",
+			// 3-F: 주문 전이·송장은 원문 15 5.3-1 재인증 표에 없다(스펙 PF-9)
+			"POST /api/admin/shop/orders/{orderNo}/transition", "POST /api/admin/shop/orders/{orderNo}/shipment");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -270,6 +272,11 @@ class ReauthTargetsTest {
 			case "POST /api/admin/shop/payment/verify" -> new Call("/api/admin/shop/payment/verify", "");
 			// PG 결과로 반영은 대상 아님(3-E R-11 — 결과를 PG 가 정한다). 결과 불명 결제를 매번 새로 심고 그 키에만 조회가 DONE 을 답한다
 			case "POST /api/admin/shop/payments/{paymentId}/resolve" -> new Call("/api/admin/shop/payments/" + unresolved() + "/resolve", "");
+			// A-506·A-510 은 대상 아님(3-F 계획 해석 5). 주문은 매번 새로 — paid 를 배송 준비로, preparing 에 첫 송장
+			case "POST /api/admin/shop/orders/{orderNo}/transition" -> new Call("/api/admin/shop/orders/" + order("paid") + "/transition",
+					"{\"from\":\"paid\",\"to\":\"preparing\"}");
+			case "POST /api/admin/shop/orders/{orderNo}/shipment" -> new Call("/api/admin/shop/orders/" + order("preparing") + "/shipment",
+					"{\"from\":\"preparing\",\"carrier\":\"cj\",\"tracking_no\":\"1234\"}");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
@@ -305,6 +312,20 @@ class ReauthTargetsTest {
 		String email = "targets" + SEQ.incrementAndGet() + "@ondolith.test";
 		f.user(email, "admin");
 		return f.loginAs(email);
+	}
+
+	/** 주문번호 꼴의 SQL 비회원 주문(상태 status). 번호를 돌려준다. */
+	static String order(String status) throws Exception {
+		StringBuilder no = new StringBuilder("20261213-RT");
+		long n = SEQ.incrementAndGet();
+		for (int i = 0; i < 8; i++) {
+			no.append("34679ACDEFGHJKMNPQRTUVWXY".charAt((int) (n % 25)));
+			n /= 25;
+		}
+		f.sql("INSERT INTO orders (order_no, status, subtotal_amount, discount_amount, shipping_fee, total_amount, orderer_email, "
+				+ "orderer_phone, receiver_name, receiver_phone, postcode, address1) VALUES (?, ?, 1000, 0, 0, 1000, 'rt-order@ondolith.test', "
+				+ "'01000000000', '시험 손님', '01000000000', '01234', '시험시 시험로 1')", no.toString(), status);
+		return no.toString();
 	}
 
 	/** payment_pending 주문과 결과 불명 주문결제(SQL). 그 결제 키의 가짜 조회는 같은 주문번호·금액의 DONE 이다. */

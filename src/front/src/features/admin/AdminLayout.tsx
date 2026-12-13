@@ -31,13 +31,15 @@ const ShopScreen = lazy(() => import("./shop").catch(() => ({ default: () => <Lo
 /**
  * 관리자 화면 표(1-B1 스펙 6절, 1-B2 스펙 9절). 라우트와 메뉴를 둘 다 여기서 만든다(D81). menu 가 false 면 라우트만.
  * 관리자 쿼리 키는 모두 ["admin", …] 아래 — 로그인·로그아웃이 지운다(adminCache.test). shop 항목은 사이트 유형이 쇼핑몰일 때만 라우트·메뉴가 있다(3-A1 A1-14).
+ * orders 항목(A-504·A-505)은 /api/site 의 order_view 일 때 — shop 과 「cms + 주문 있음」(3-F PF-27). 그 화면도 커머스 chunk 안이다(3-F Ruling 1).
  */
 export const ADMIN_SCREENS: {
-  path: "settings" | "mail" | "oplog" | "system" | "users" | "user-fields" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "posts" | "comments" | "attachments" | "menus" | "themes" | "shop/products" | "shop/categories" | "shop/products/new" | "shop/products/:id" | "shop/terms" | "shop/policy" | "shop/payment" | "shop/payments" | "shop/webhooks";
+  path: "settings" | "mail" | "oplog" | "system" | "users" | "user-fields" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "posts" | "comments" | "attachments" | "menus" | "themes" | "shop/products" | "shop/categories" | "shop/products/new" | "shop/products/:id" | "shop/terms" | "shop/policy" | "shop/payment" | "shop/payments" | "shop/webhooks" | "shop/orders" | "shop/orders/:orderNo";
   name: string;
-  perm: "settings.update" | "log.view" | "settings.view" | "user.view" | "role.view" | "user.create" | "user.update" | "page.view" | "page.create" | "board.view" | "board.manage" | "comment.moderate" | "post.moderate" | "menu.manage" | "theme.view" | "product.view" | "product.manage" | "payment.view";
+  perm: "settings.update" | "log.view" | "settings.view" | "user.view" | "role.view" | "user.create" | "user.update" | "page.view" | "page.create" | "board.view" | "board.manage" | "comment.moderate" | "post.moderate" | "menu.manage" | "theme.view" | "product.view" | "product.manage" | "payment.view" | "order.view";
   menu: boolean;
   shop?: true;
+  orders?: true;
   element: ReactElement;
 }[] = [
   { path: "settings", name: "사이트 설정", perm: "settings.update", menu: true, element: <SettingsPage /> },
@@ -54,6 +56,7 @@ export const ADMIN_SCREENS: {
   { path: "attachments", name: "첨부 관리", perm: "post.moderate", menu: true, element: <AttachmentsModPage /> },
   { path: "menus", name: "메뉴", perm: "menu.manage", menu: true, element: <MenusPage /> },
   { path: "themes", name: "테마", perm: "theme.view", menu: true, element: <ThemesPage /> },
+  { path: "shop/orders", name: "주문", perm: "order.view", menu: true, orders: true, element: <ShopScreen screen="orders" /> },
   { path: "shop/payment", name: "결제 설정", perm: "settings.update", menu: true, shop: true, element: <ShopScreen screen="payment" /> },
   { path: "shop/payments", name: "결제 목록", perm: "payment.view", menu: true, shop: true, element: <ShopScreen screen="payments" /> },
   { path: "shop/webhooks", name: "웹훅 이력", perm: "payment.view", menu: true, shop: true, element: <ShopScreen screen="webhooks" /> },
@@ -70,17 +73,23 @@ export const ADMIN_SCREENS: {
   { path: "boards/:id/fields", name: "게시판 필드", perm: "board.manage", menu: false, element: <BoardFieldsPage /> },
   { path: "shop/products/new", name: "새 상품", perm: "product.manage", menu: false, shop: true, element: <ShopScreen screen="productNew" /> },
   { path: "shop/products/:id", name: "상품 편집", perm: "product.view", menu: false, shop: true, element: <ShopScreen screen="product" /> },
+  { path: "shop/orders/:orderNo", name: "주문 상세", perm: "order.view", menu: false, orders: true, element: <ShopScreen screen="order" /> },
 ];
+
+/** 사이트 응답에서 관리 화면 표지 둘. 읽기 실패·읽는 중은 둘 다 거짓이다. 라우트(AdminGate)와 메뉴(AdminLayout)가 같은 판정을 쓴다. */
+export type AdminSite = { shop: boolean; orderView: boolean };
+export const adminSite = (site?: { type?: string; order_view?: boolean }): AdminSite => ({ shop: site?.type === "shop", orderView: site?.order_view === true });
+const opens = (s: (typeof ADMIN_SCREENS)[number], site: AdminSite) => (s.shop ? site.shop : s.orders ? site.orderView : true);
 
 /**
  * `/admin` 의 자식 라우트. 권한과 관계없이 모두 둔다 — 숨김은 메뉴만, 막는 것은 서버다. `/admin` 자체는 빈 대시보드(Q6, M-4: element 가 없으면 라우터가 경고한다).
- * shop 이 아니면 shop 항목의 라우트가 없다 — 다른 없는 주소처럼 「찾을 수 없습니다」이고 커머스 chunk 를 받지 않는다(3-A1 스펙 5.3).
+ * shop 이 아니면 shop 항목의 라우트가 없다 — 다른 없는 주소처럼 「찾을 수 없습니다」이고 커머스 chunk 를 받지 않는다(3-A1 스펙 5.3). orders 항목은 orderView 일 때.
  */
-export function adminRoutes(shop: boolean): ReactElement {
+export function adminRoutes(site: AdminSite): ReactElement {
   return (
     <>
       <Route index element={null} />
-      {ADMIN_SCREENS.filter((s) => !s.shop || shop).map((s) => <Route key={s.path} path={s.path} element={s.element} />)}
+      {ADMIN_SCREENS.filter((s) => opens(s, site)).map((s) => <Route key={s.path} path={s.path} element={s.element} />)}
     </>
   );
 }
@@ -90,15 +99,15 @@ export function AdminLayout() {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   const logout = useLogout();
   const can = useMe().data?.can;
-  // site 읽기에 실패하면 쇼핑몰이 아닌 것으로 본다
-  const shop = useSite().data?.type === "shop";
+  // site 읽기에 실패하면 쇼핑몰이 아니고 주문도 없는 것으로 본다
+  const site = adminSite(useSite().data);
   return (
     <main className="mx-auto max-w-3xl p-6">
       <h1 ref={heading} tabIndex={-1} className="mb-4 text-2xl font-semibold outline-none">관리자</h1>
       <Button type="button" variant="outline" onClick={logout}>로그아웃</Button>
       <nav aria-label="관리자 메뉴" className="my-4">
         <ul className="flex flex-wrap gap-x-4 gap-y-1">
-          {ADMIN_SCREENS.filter((s) => s.menu && can?.[s.perm] === true && (!s.shop || shop)).map((s) => (
+          {ADMIN_SCREENS.filter((s) => s.menu && can?.[s.perm] === true && opens(s, site)).map((s) => (
             <li key={s.path}>
               <NavLink to={`/admin/${s.path}`} className="underline aria-[current=page]:font-semibold">{s.name}</NavLink>
             </li>

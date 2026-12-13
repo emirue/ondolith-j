@@ -75,4 +75,43 @@ class SiteModeTest {
 		c.close();
 		assertThatThrownBy(() -> SiteMode.read(c)).isInstanceOf(SQLException.class);
 	}
+
+	/** 3-F 스펙 PF-22 ②, P3F-15 ①: 모드 읽기는 Flyway 보다 먼저다 — V22 까지의 shop DB 에는 orders 가 없어도 SHOP 이다. */
+	@Test
+	void P3F_15_shop_이고_orders_표가_없으면_SHOP() throws Exception {
+		String url = newDb();
+		Flyway.configure().dataSource(url, pg.getUsername(), pg.getPassword()).target("22").load().migrate();
+		try (Connection c = connect(url)) {
+			c.createStatement().execute("INSERT INTO settings (key, value) VALUES ('site.type', 'shop')");
+			assertThat(SiteMode.read(c)).isEqualTo(SiteMode.SHOP);
+		}
+	}
+
+	/** P3F-15 ②③④: cms 는 orders 표가 없거나 비면 CMS, 한 행이라도 있으면(결제실패뿐이어도 — PF-22 ⑧) CMS_ORDERS. */
+	@Test
+	void P3F_15_cms_에서_orders_가_없으면_CMS_빈_표도_CMS_행이_있으면_CMS_ORDERS() throws Exception {
+		String url = newDb();
+		Flyway.configure().dataSource(url, pg.getUsername(), pg.getPassword()).target("22").load().migrate();
+		try (Connection c = connect(url)) {
+			assertThat(SiteMode.read(c)).isEqualTo(SiteMode.CMS);
+		}
+		migrate(url);
+		try (Connection c = connect(url)) {
+			assertThat(SiteMode.read(c)).isEqualTo(SiteMode.CMS);
+			c.createStatement().execute("INSERT INTO settings (key, value) VALUES ('site.type', 'cms')");
+			c.createStatement().execute("INSERT INTO orders (order_no, status, subtotal_amount, discount_amount, shipping_fee, "
+					+ "total_amount, orderer_email, orderer_phone, receiver_name, receiver_phone, postcode, address1) VALUES "
+					+ "('20261213-P3FAAAAAAA', 'payment_failed', 1000, 0, 0, 1000, 'mode@ondolith.test', '01000000000', '시험 손님', "
+					+ "'01000000000', '01234', '시험시 시험로 1')");
+			assertThat(SiteMode.read(c)).isEqualTo(SiteMode.CMS_ORDERS);
+		}
+	}
+
+	/** P3F-15 ⑤: 유형 글자는 그대로 cms 다(/api/site 의 type·전환의 「같은 유형」 판정). */
+	@Test
+	void P3F_15_CMS_ORDERS_의_key_는_cms() {
+		assertThat(SiteMode.CMS_ORDERS.key()).isEqualTo("cms");
+		assertThat(SiteMode.CMS.key()).isEqualTo("cms");
+		assertThat(SiteMode.SHOP.key()).isEqualTo("shop");
+	}
 }

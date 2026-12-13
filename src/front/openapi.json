@@ -22,6 +22,183 @@
         },
         "type" : "object"
       },
+      "AdminOrder" : {
+        "properties" : {
+          "address1" : {
+            "type" : "string"
+          },
+          "address2" : {
+            "type" : "string"
+          },
+          "carriers" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CarrierOption"
+            },
+            "type" : "array"
+          },
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "delivered_at" : {
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          },
+          "delivery_memo" : {
+            "type" : "string"
+          },
+          "discount_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OrderLine"
+            },
+            "type" : "array"
+          },
+          "member" : {
+            "type" : "boolean"
+          },
+          "order_no" : {
+            "type" : "string"
+          },
+          "orderer_email" : {
+            "type" : "string"
+          },
+          "orderer_phone" : {
+            "type" : "string"
+          },
+          "payments" : {
+            "items" : {
+              "$ref" : "#/components/schemas/AdminOrderPayment"
+            },
+            "type" : "array"
+          },
+          "postcode" : {
+            "type" : "string"
+          },
+          "receiver_name" : {
+            "type" : "string"
+          },
+          "receiver_phone" : {
+            "type" : "string"
+          },
+          "shipments" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ShipmentInfo"
+            },
+            "type" : "array"
+          },
+          "shipping_fee" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "subtotal_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "total_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "updated_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AdminOrderList" : {
+        "properties" : {
+          "from" : {
+            "format" : "date",
+            "type" : [ "string", "null" ]
+          },
+          "has_next" : {
+            "type" : "boolean"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/AdminOrderRow"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : [ "string", "null" ]
+          },
+          "to" : {
+            "format" : "date",
+            "type" : [ "string", "null" ]
+          }
+        },
+        "type" : "object"
+      },
+      "AdminOrderPayment" : {
+        "properties" : {
+          "amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "approved_at" : {
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          },
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "key_head" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AdminOrderRow" : {
+        "properties" : {
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "first_item_name" : {
+            "type" : "string"
+          },
+          "item_count" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "member" : {
+            "type" : "boolean"
+          },
+          "order_no" : {
+            "type" : "string"
+          },
+          "receiver_name" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "total_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "AttachmentItem" : {
         "properties" : {
           "id" : {
@@ -257,6 +434,17 @@
             "type" : "string"
           },
           "sales_no" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CarrierOption" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "name" : {
             "type" : "string"
           }
         },
@@ -777,6 +965,25 @@
         },
         "type" : "object"
       },
+      "GuestFound" : {
+        "properties" : {
+          "order_no" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "GuestLookup" : {
+        "properties" : {
+          "contact" : {
+            "type" : "string"
+          },
+          "order_no" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Health" : {
         "properties" : {
           "state" : {
@@ -1195,6 +1402,121 @@
         },
         "type" : "object"
       },
+      "MyOrder" : {
+        "properties" : {
+          "address1" : {
+            "type" : "string"
+          },
+          "address2" : {
+            "type" : [ "string", "null" ]
+          },
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "delivered_at" : {
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          },
+          "delivery_memo" : {
+            "type" : [ "string", "null" ]
+          },
+          "discount_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OrderLine"
+            },
+            "type" : "array"
+          },
+          "order_no" : {
+            "type" : "string"
+          },
+          "orderer_email" : {
+            "type" : "string"
+          },
+          "orderer_phone" : {
+            "type" : "string"
+          },
+          "postcode" : {
+            "type" : [ "string", "null" ]
+          },
+          "receiver_name" : {
+            "type" : "string"
+          },
+          "receiver_phone" : {
+            "type" : "string"
+          },
+          "shipments" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ShipmentInfo"
+            },
+            "type" : "array"
+          },
+          "shipping_fee" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "subtotal_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "total_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "MyOrderList" : {
+        "properties" : {
+          "has_next" : {
+            "type" : "boolean"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MyOrderRow"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "MyOrderRow" : {
+        "properties" : {
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "first_item_name" : {
+            "type" : "string"
+          },
+          "item_count" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "order_no" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "total_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "OplogItem" : {
         "properties" : {
           "action" : {
@@ -1232,6 +1554,10 @@
       },
       "OplogPage" : {
         "properties" : {
+          "from" : {
+            "format" : "date",
+            "type" : [ "string", "null" ]
+          },
           "items" : {
             "items" : {
               "$ref" : "#/components/schemas/OplogItem"
@@ -1245,6 +1571,10 @@
           "page_size" : {
             "format" : "int32",
             "type" : "integer"
+          },
+          "to" : {
+            "format" : "date",
+            "type" : [ "string", "null" ]
           },
           "total" : {
             "format" : "int64",
@@ -1338,6 +1668,33 @@
           },
           "receiver_phone" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OrderLine" : {
+        "properties" : {
+          "discount_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "line_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "option_label" : {
+            "type" : "string"
+          },
+          "product_name" : {
+            "type" : "string"
+          },
+          "quantity" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "unit_price" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -1624,6 +1981,10 @@
       },
       "PolicyInput" : {
         "properties" : {
+          "order_auto_confirm_days" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "shipping_flat_fee" : {
             "format" : "int32",
             "type" : "integer"
@@ -1637,6 +1998,10 @@
       },
       "PolicyView" : {
         "properties" : {
+          "order_auto_confirm_days" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "shipping_flat_fee" : {
             "format" : "int64",
             "type" : "integer"
@@ -2466,6 +2831,41 @@
         },
         "type" : "object"
       },
+      "ShipmentInfo" : {
+        "properties" : {
+          "carrier" : {
+            "type" : "string"
+          },
+          "carrier_name" : {
+            "type" : "string"
+          },
+          "shipped_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "tracking_no" : {
+            "type" : "string"
+          },
+          "tracking_url" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "type" : "object"
+      },
+      "ShipmentInput" : {
+        "properties" : {
+          "carrier" : {
+            "type" : "string"
+          },
+          "from" : {
+            "type" : "string"
+          },
+          "tracking_no" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "SignupInput" : {
         "properties" : {
           "custom_fields" : {
@@ -2497,6 +2897,9 @@
           },
           "name" : {
             "type" : "string"
+          },
+          "order_view" : {
+            "type" : "boolean"
           },
           "signup_closed" : {
             "type" : "boolean"
@@ -2747,6 +3150,17 @@
       "TokenInput" : {
         "properties" : {
           "token" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TransitionInput" : {
+        "properties" : {
+          "from" : {
+            "type" : "string"
+          },
+          "to" : {
             "type" : "string"
           }
         },
@@ -3079,6 +3493,10 @@
       },
       "WebhookList" : {
         "properties" : {
+          "from" : {
+            "format" : "date",
+            "type" : [ "string", "null" ]
+          },
           "has_next" : {
             "type" : "boolean"
           },
@@ -3091,6 +3509,10 @@
           "page" : {
             "format" : "int32",
             "type" : "integer"
+          },
+          "to" : {
+            "format" : "date",
+            "type" : [ "string", "null" ]
           }
         },
         "type" : "object"
@@ -3481,7 +3903,7 @@
     },
     "/api/admin/attachments" : {
       "get" : {
-        "operationId" : "list_17",
+        "operationId" : "list_18",
         "parameters" : [ {
           "in" : "query",
           "name" : "board",
@@ -4323,7 +4745,7 @@
     },
     "/api/admin/comments" : {
       "get" : {
-        "operationId" : "list_16",
+        "operationId" : "list_17",
         "parameters" : [ {
           "in" : "query",
           "name" : "board",
@@ -5058,7 +5480,7 @@
     },
     "/api/admin/oplog" : {
       "get" : {
-        "operationId" : "list_15",
+        "operationId" : "list_16",
         "parameters" : [ {
           "in" : "query",
           "name" : "page",
@@ -5067,6 +5489,20 @@
             "default" : 1,
             "format" : "int32",
             "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -5078,7 +5514,7 @@
                 }
               }
             },
-            "description" : "한 쪽(100행). 끝을 넘으면 빈 items"
+            "description" : "한 쪽(100행). 끝을 넘으면 빈 items. 기간은 기록 시각, 서버 시간대의 하루(둘 다 포함), 기본·상한 없음 — total 도 기간 안"
           },
           "400" : {
             "content" : {
@@ -5118,7 +5554,7 @@
                 }
               }
             },
-            "description" : "page 가 1 미만. errors.page"
+            "description" : "page 가 1 미만(errors.page)·errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음)"
           },
           "429" : {
             "content" : {
@@ -5800,7 +6236,7 @@
     },
     "/api/admin/posts" : {
       "get" : {
-        "operationId" : "list_14",
+        "operationId" : "list_15",
         "parameters" : [ {
           "in" : "query",
           "name" : "board",
@@ -6017,7 +6453,7 @@
     },
     "/api/admin/roles" : {
       "get" : {
-        "operationId" : "list_13",
+        "operationId" : "list_14",
         "responses" : {
           "200" : {
             "content" : {
@@ -6742,6 +7178,357 @@
         "tags" : [ "product-images-controller" ]
       }
     },
+    "/api/admin/shop/orders" : {
+      "get" : {
+        "operationId" : "list_13",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminOrderList"
+                }
+              }
+            },
+            "description" : "주문 시각 내림차순, 쪽 20. 다음 쪽이 있는지만 알린다(합계 없음). 기간은 주문 시각, 서버 시간대의 하루(둘 다 포함), 기본·상한 없음"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "order.view 권한 없음"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.status(16 코드가 아님)·errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음)·errors.page(1 이상 정수가 아님)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "admin-orders-controller" ]
+      }
+    },
+    "/api/admin/shop/orders/{orderNo}" : {
+      "get" : {
+        "operationId" : "detail_6",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminOrder"
+                }
+              }
+            },
+            "description" : "주문 전체 칸(가리지 않음)·품목·결제 행(키 앞 네 글자, 원문 없음)·송장·택배사 선택지"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "order.view 권한 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 주문·주문번호 꼴이 아님"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "admin-orders-controller" ]
+      }
+    },
+    "/api/admin/shop/orders/{orderNo}/shipment" : {
+      "post" : {
+        "operationId" : "shipment",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ShipmentInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "from = preparing 이면 송장을 넣고 배송중으로, from = in_transit 이면 송장을 고친다(발송 시각 그대로). 같은 트랜잭션에 작업 로그(송장은 끝 4자만)"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "order.update 권한 없음·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 주문·주문번호 꼴이 아님"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "지금 상태가 from 과 다름(다른 관리자가 먼저 바꿈 — 앞사람 송장을 덮지 않는다)"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.from(preparing·in_transit 만)·errors.carrier(목록 밖)·errors.tracking_no(앞뒤 공백을 뗀 뒤 영문·숫자·- 1~64자)·errors.status(상태 칸이 실림)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "order-admin-controller" ]
+      }
+    },
+    "/api/admin/shop/orders/{orderNo}/transition" : {
+      "post" : {
+        "operationId" : "transition",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TransitionInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "전이했다(배송완료면 delivered_at 도). 같은 트랜잭션에 작업 로그"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "order.update 권한 없음·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 주문·주문번호 꼴이 아님"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "지금 상태가 from 과 다름(다른 관리자가 먼저 바꿈)"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "errors.to — 짝이 paid → preparing·in_transit → delivered 가 아님"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "order-admin-controller" ]
+      }
+    },
     "/api/admin/shop/payment" : {
       "get" : {
         "operationId" : "view_2",
@@ -7123,7 +7910,7 @@
                 }
               }
             },
-            "description" : "배송 칸 둘. 행이 없으면 0"
+            "description" : "배송 칸 둘(행이 없으면 0)·자동 구매확정 일수(행이 없으면 8)"
           },
           "401" : {
             "content" : {
@@ -7212,7 +7999,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.shipping_flat_fee·errors.shipping_free_threshold(필수, 정수 0~2,000,000,000)"
+            "description" : "입력 오류. errors.shipping_flat_fee·errors.shipping_free_threshold(필수, 정수 0~2,000,000,000)·errors.order_auto_confirm_days(정수 8~90, 빠지면 그대로)"
           },
           "429" : {
             "content" : {
@@ -8123,6 +8910,20 @@
           "schema" : {
             "type" : "string"
           }
+        }, {
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
         } ],
         "responses" : {
           "200" : {
@@ -8133,7 +8934,7 @@
                 }
               }
             },
-            "description" : "received 가 먼저, 수신 시각 내림차순, 쪽 100. 원문은 앞 4,096자"
+            "description" : "received 가 먼저, 수신 시각 내림차순, 쪽 100. 원문은 앞 4,096자. 기간은 수신 시각, 서버 시간대의 하루(둘 다 포함), 기본·상한 없음"
           },
           "401" : {
             "content" : {
@@ -8163,7 +8964,7 @@
                 }
               }
             },
-            "description" : "errors.page(0 이상 정수가 아님)"
+            "description" : "errors.page(0 이상 정수가 아님)·errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음)"
           },
           "429" : {
             "content" : {
@@ -9140,7 +9941,7 @@
     },
     "/api/admin/users/{id}" : {
       "get" : {
-        "operationId" : "detail_4",
+        "operationId" : "detail_5",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -10952,7 +11753,7 @@
     },
     "/api/me/fields" : {
       "get" : {
-        "operationId" : "mine",
+        "operationId" : "mine_1",
         "responses" : {
           "200" : {
             "content" : {
@@ -11651,6 +12452,50 @@
       }
     },
     "/api/shop/orders" : {
+      "get" : {
+        "operationId" : "mine",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MyOrderList"
+                }
+              }
+            },
+            "description" : "내 주문(회원 본인 것만 — 비회원 조회로 연 주문은 없다), 주문 시각 내림차순, 쪽 20. 다음 쪽이 있는지만 알린다"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.page(1~100 정수가 아님)"
+          }
+        },
+        "tags" : [ "orders-controller" ]
+      },
       "post" : {
         "operationId" : "create",
         "requestBody" : {
@@ -11736,6 +12581,159 @@
           }
         },
         "tags" : [ "checkout-controller" ]
+      }
+    },
+    "/api/shop/orders/guest" : {
+      "post" : {
+        "operationId" : "lookup",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GuestLookup"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/GuestFound"
+                }
+              }
+            },
+            "description" : "찾았다. 새 세션으로 옮기고 그 주문을 grant 에 더했다(최근 10개). 번호는 대문자로 맞춘 것"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "찾지 못함 — 없는 주문·연락처 다름·회원 주문·꼴이 아님·빈 칸이 같은 몸(errors 칸 없음). 세션을 만들지 않는다"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "조회가 너무 많음(IP 분당·주문번호 시간당). Retry-After"
+          }
+        },
+        "tags" : [ "orders-controller" ]
+      }
+    },
+    "/api/shop/orders/{orderNo}" : {
+      "get" : {
+        "operationId" : "detail_4",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MyOrder"
+                }
+              }
+            },
+            "description" : "주문 상세(품목 스냅샷·배송 — P-505). 비회원 주문은 이름·연락처·주소를 가린다. 세션을 만들지 않는다"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호가 같은 몸)"
+          }
+        },
+        "tags" : [ "orders-controller" ]
+      }
+    },
+    "/api/shop/orders/{orderNo}/confirm" : {
+      "post" : {
+        "operationId" : "confirm_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "구매확정했다(배송완료 → 구매확정). 되돌릴 수 없다"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호가 같은 몸)"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "이미 구매확정된 주문·배송완료가 아닌 주문"
+          }
+        },
+        "tags" : [ "orders-controller" ]
       }
     },
     "/api/shop/orders/{orderNo}/payment" : {

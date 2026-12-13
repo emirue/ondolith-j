@@ -21,4 +21,20 @@ public final class TestShop {
 					+ "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value");
 		}
 	}
+
+	/**
+	 * 「cms + 주문 있음」으로 띄우는 길(3-F 스펙 PF-22): 마이그레이션하고 구매확정(종료 상태)된 비회원 주문 한 행을 넣는다. site.type 은 넣지 않는다 —
+	 * 행이 없으면 cms 다. 주문번호(상세 경로가 보는 꼴)를 돌려준다.
+	 */
+	public static String markOrders(String url, String user, String password) throws SQLException {
+		String no = "20261213-P3FCAAAAAA";
+		Flyway.configure().dataSource(url, user, password).locations("classpath:db/migration").load().migrate();
+		try (Connection c = DriverManager.getConnection(url, user, password)) {
+			c.createStatement().execute("INSERT INTO orders (order_no, user_id, status, subtotal_amount, discount_amount, shipping_fee, "
+					+ "total_amount, orderer_email, orderer_phone, receiver_name, receiver_phone, postcode, address1, address2, delivery_memo) "
+					+ "VALUES ('" + no + "', NULL, 'confirmed', 1000, 0, 0, 1000, 'orders@ondolith.test', '01000000000', '시험 손님', "
+					+ "'01000000000', '01234', '시험시 시험로 1', '', '')");
+		}
+		return no;
+	}
 }
