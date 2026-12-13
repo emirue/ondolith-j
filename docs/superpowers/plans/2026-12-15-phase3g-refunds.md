@@ -24,7 +24,7 @@
 - 담긴 것
   - 결정 PG-1~PG-31, 2절 동작(2.1 상태·2.2 `send`·2.3 전체 취소·2.4 접수·2.5 거부·2.6 잠금·2.7 경쟁 19행·2.8 빠져나가는 길)
   - 3절 API, 4절 V27, 5절 어댑터, 6절 화면·예산, 7절 보안
-  - 8절 P3G-1~30·변이 38행·바뀌는 시험·미실행, 9절 실측 일곱
+  - 8절 P3G-1~30·변이 37행·바뀌는 시험·미실행, 9절 실측 일곱
   - 13절 R-1~13·Ruling 1~3·넘기는 질문·미룸
 - 결정 문서 `docs/decisions.md` 「Phase 3-F 구현 결과」. 3-F 계획의 「3-F 에서 정한 것」(이름·문구·상수)은 그대로 쓴다.
 - Task 에이전트는 실행 세션이 준 지침 파일과 ledger 를 먼저 읽는다.
@@ -41,8 +41,8 @@
 - TDD
   - 바뀌는 기존 시험은 해석 1 표에 있는 것뿐이다. **표 밖의 기존 시험이 깨지면 고치기 전에 멈추고 보고한다.**
   - 시험 이름은 글자로 시작한다(`P3G_…`·한글).
-- **돈을 쓰는 통합 시험은 시험마다 끝에서 `RefundFixture.ledgerHolds(f, orderId)` 를 부른다**(스펙 8.1 머리말 — 검토 I-4).
-- **변이는 「변이 번호 표」(서른여덟 행 — 스펙 8.2)에만 건다.** 원복은 스크래치 사본으로 하고, `git checkout <파일>`·`git restore` 를 쓰지 않는다.
+- **돈을 쓰는 통합 시험은 시험마다 끝에서 `RefundFixture.ledgerHolds(f, orderId)` 를 부른다**(스펙 8.1 머리말 — 검토 I-4). 예외는 SQL 로 선점액만 만드는 P3G-5 ⓑ·ⓒ 하나다(Task 1 Step 4).
+- **변이는 「변이 번호 표」(서른일곱 행 — 스펙 8.2)에만 건다.** 원복은 스크래치 사본으로 하고, `git checkout <파일>`·`git restore` 를 쓰지 않는다.
 - 처리기·트랜잭션
   - 처리기에는 `@Transactional` 을 달지 않는다. 쓰기는 `TransactionTemplate` 안에서 한다.
   - **PG 호출(`cancel`·`lookup`)은 트랜잭션과 DB 연결 밖에서 한다**(3-D PD-13).
@@ -72,7 +72,7 @@
   | `GET /api/admin/shop/orders/{orderNo}`(기존) | 그대로 | 그대로 | `AdminOrder` + `refunds` | — | 5 |
 
 - 타입
-  - OpenAPI 스키마 이름 = 레코드 이름이다. 새 이름 열하나가 `src/front/openapi.json` 과 겹치지 않음을 확인했다.
+  - OpenAPI 스키마 이름 = 레코드 이름이다. 새 이름 열둘이 `src/front/openapi.json` 과 겹치지 않음을 확인했다.
   - `RefundController` 입력(package-private):
     - `RefundItemInput(UUID orderItemId, Integer quantity)`
     - `RefundInput(String requestKey, List<RefundItemInput> items, String reason)`
@@ -307,7 +307,7 @@
 
   - 「P3G_2_최대값에서_넘치지_않는다」: `amount(2_000_000_000L, 999, 998, 1, 1_997_997_997L)` 이 `2_002_003L`(= 2×10⁹ − floor(2×10⁹ × 998 / 999) = 2×10⁹ − 1,997,997,997 — 곱이 int 를 넘어도 long 으로 셈한다).
 - [ ] **Step 4: 실패하는 시험 — `RefundRequestApiTest`**
-  - 픽스처: `startShop` + `lock_timeout` 풀 + `FakeGateway.configure` 없음(결제 설정 꺼짐 — Task 1 은 PG 를 부르지 않는다). 주문은 `RefundFixture.placed`, 손님은 회원 로그인이다(비회원 grant 는 P3G-14 의 한 갈래만 — 3-F `OrdersApiTest` 의 비회원 조회 성공으로 얻는다). 시험마다 끝에 `ledgerHolds`.
+  - 픽스처: `startShop` + `lock_timeout` 풀 + `FakeGateway.configure` 없음(결제 설정 꺼짐 — Task 1 은 PG 를 부르지 않는다). 주문은 `RefundFixture.placed`, 손님은 회원 로그인이다(비회원 grant 는 P3G-14 의 한 갈래만 — 3-F `OrdersApiTest` 의 비회원 조회 성공으로 얻는다). 시험마다 끝에 `ledgerHolds`(P3G-5 ⓑ·ⓒ 는 환불 행 없이 SQL 로 선점액을 만들므로 예외 — 끝값 ≤ `amount`·환불 행 0 을 단언). 입구 응답의 `result` 는 Task 2 가 `send` 를 붙이면 바뀌므로 이 Task 의 시험은 `result` 값을 단언하지 않는다.
   - P3G-3
     - 「P3G_3_금액_상태_가격_칸을_실어도_같은_행」 — 본문에 `"amount":1,"refunded_amount":0,"status":"done","price":1`
   - P3G-4
@@ -686,7 +686,7 @@
 
 ---
 
-## 변이 번호 표 (스펙 8.2 — 서른여덟 행)
+## 변이 번호 표 (스펙 8.2 — 서른일곱 행)
 
 | # | Task | 변이(스펙 8.2 글자) | Red 시험 |
 |---|---|---|---|
@@ -777,14 +777,14 @@
    - 13.4 미룸 1(잠금 차례)은 Task 3 Step 2 가 덮고, 나머지 다섯은 결정 문서 「최종 보고 항목」(Task 8)이 맡는다.
    - 13.3 질문 다섯은 해석 7·9 가 답한다.
 2. **문구·이름 대조**
-   - 레코드 이름 열하나가 `openapi.json` 과 겹치지 않는다(확인).
+   - 레코드 이름 열둘이 `openapi.json` 과 겹치지 않는다(확인).
    - 아래 이름이 Task 사이에 같은 글자다: `Refunds.amount`·`request`·`cancel`·`send`·`reject`·`resolve`·`Owner`·`Result`, `RefundFixture.placed`·`ledgerHolds`, `cancelHold`·`CANCEL_ENTERED`·`FakeGateway.balance`, `CANCEL_DECLINED`, `REFUND_WINDOW`·`REFUND_COOL_DOWN`, `REFUND_OPEN`, `refundLabel`.
 3. **바뀌는 기존 시험**: 스펙 8.3 + `FakeGateway`(해석 3)·`ReconcileApiTest:410`(해석 10)이다. 표 밖이 깨지면 멈춘다.
 4. **Review Focus**: 다섯 모두 소유 Task 의 시험 이름이 있다.
 5. **분량**: 790줄 안팎으로 스펙(567줄)의 1.4배다 — 지시 상한(2배) 안이고, 줄 수는 짧은 항목 줄 때문이다. 코드 몸은 금액 식 표 시험 하나뿐이고, 나머지는 시그니처·SQL 글자·시험 이름·단언이다.
 6. **스펙과 달라진 곳**(보고 대상)
    - 해석 2: Task 1 이 접수·취소까지 맡는다.
-   - 해석 3: 스펙 5절의 `hold` 사실 오류 — 가짜 PG 에 취소 붙잡기를 더한다.
+   - 해석 3: 스펙 5절의 `hold` 사실 오류 — 가짜 PG 에 취소 붙잡기를 더한다(스펙 5절 문장도 이 계획 커밋 뒤 정정 커밋에서 고쳤다).
    - 해석 5: 소유권 잠금 문장의 출처.
    - 해석 8: P-507 응답 칸 둘이 더 붙는다.
    - V10 을 Task 3 에 둔다.

@@ -296,7 +296,7 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 - **`PgPayment.balance`**(`Long`, nullable) — `TossGateway.done` 이 `balanceAmount` 가 정수일 때만 채운다. 승인·조회의 판정(`judge`)은 쓰지 않는다 — 3-D·3-E 동작 그대로. 기존 6·7인자 생성자는 `balance = null` 로 남긴다(시험 가짜가 깨지지 않게).
 - **취소 해석**(`TossGateway.call` 의 `cancel` 갈래 — 지금은 `BadKey` 밖의 4xx 가 모두 Unknown, `:323-339` 확인): 200 → `Done`(같은 `done` 해석). 4xx 이고 코드가 **명시 거절 표**면 `Declined(code)`. 그 밖(5xx·표 밖 4xx·시한·1 MiB 초과)은 모두 `Unknown`. 인증 셋은 지금처럼 `BadKey`.
 - **명시 거절 표(화이트리스트 일곱)** — 그 결제·그 요청을 PG 가 처리하지 않겠다는 코드만: 400 `REFUND_REJECTED`·`EXCEED_CANCEL_AMOUNT_DISCOUNT_AMOUNT`, 403 `NOT_CANCELABLE_PAYMENT`·`NOT_ALLOWED_PARTIAL_REFUND`·`NOT_ALLOWED_PARTIAL_REFUND_WAITING_DEPOSIT`·`EXCEED_MAX_REFUND_DUE`·`NOT_CANCELABLE_PAYMENT_FOR_DORMANT_USER`. **표 밖은 Unknown 이다** — 일시·모호한 코드(`FORBIDDEN_CONSECUTIVE_REQUEST`·`INVALID_REQUEST`·`FORBIDDEN_REQUEST`·`NOT_CANCELABLE_AMOUNT`·`EXCEED_CANCEL_LIMIT`·`PROVIDER_ERROR`), 이미 됐을 수 있다는 코드(`ALREADY_CANCELED_PAYMENT`·`ALREADY_REFUND_PAYMENT` — 다시 확인의 조회가 닫는다), 우리가 쓰지 않는 칸의 코드(계좌·`refundableAmount`·`cancelRequestId` 관련), `NOT_FOUND_PAYMENT`. 표는 공식 오류 표(부록 A)의 코드 이름과 상태로 골랐다 — 코드별 뜻풀이 대조는 하지 않았다(R-12). 거절도 행을 `sent` 에 둔다(PG-5) — 표가 틀려도 같은 키에 머물 뿐이다. `DepositExpiry` 는 취소가 `Done` 이 아니면 거절·불명을 가리지 않고 재조회한다(13.2 4).
-- `PaymentGateway.cancel` 시그니처는 그대로다(3-H 도 같은 것을 쓴다). 가짜 PG(`FakeGateway`)는 취소 결과 지정·인자 기록(`onCancel`·`CANCEL_ARGS`·`hold` — 3-E 에 있음, 확인)과 조회 붙잡기(`lookupHold`)를 그대로 쓰고, 조회 응답의 `balance` 만 더한다.
+- `PaymentGateway.cancel` 시그니처는 그대로다(3-H 도 같은 것을 쓴다). 가짜 PG(`FakeGateway`)는 취소 결과 지정·인자 기록(`onCancel`·`CANCEL_ARGS`)과 조회 붙잡기(`lookupHold`)를 그대로 쓴다(확인). `hold` 는 confirm 만 붙잡으므로(`FakeGateway.java:66-68·137`, 확인) 취소 붙잡기와 잔액을 실은 조회 응답을 더한다(계획 해석 3).
 
 ---
 
@@ -475,7 +475,7 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 | **R-1** | P-506 은 전체 취소만(품목을 받지 않는다) — 원문 19 입력표와 다르다 | 품목 입력 + 배송 전 부분 취소 전이(상태표에 없다) |
 | **R-2** | 손님 부분 환불 요청은 배송 전에도 받는다(원문 50 과 14 가 엇갈림) | 상태 목록 하나 |
 | **R-3** | **배송 전 주문은 환불만으로 `cancelled` 가 되지 않는다** — 품목을 모두 환불해도(배송비 0 이어도) 관리자가 「전체 취소」를 눌러야 닫히고 재고가 돌아온다. 종료·재고 복원 길을 하나로 둔 대가 | 배송 전 전액 자동 종료(원문 `refundCloseTarget`) |
-| **R-4** | **새 `Idempotency-Key` 는 명시 거절·조회 `c = d`·냉각 경과가 모두 맞을 때, 또는 `sent_at` 14일 뒤 `c = d` 일 때만.** 14일 예외는 「14일 동안 토스에서 진행 중인 취소는 없다」는 추정에 기댄다 — 없으면 결과 불명 건이 사람의 `resolve` 말고는 닫히지 않는다 | 14일 예외를 빼고 `resolve`·`reject` 로만 |
+| **R-4** | **새 `Idempotency-Key` 는 명시 거절·조회 `c = d`·냉각 경과가 모두 맞을 때, 또는 `sent_at` 14일 뒤 `c = d` 일 때만.** 14일 예외는 「14일 동안 토스에서 진행 중인 취소는 없다」는 추정에 기댄다 — 없으면 결과 불명 건이 사람의 `resolve` 말고는 닫히지 않는다 | 14일 예외를 빼려면 `sent` 행이 막다른 길이 되지 않게, 살아 있는 주문에서 `sent_at + 14일` 이 지났고 조회 `c = d` 인 `sent` 행의 `reject` 를 연다(취소 주문은 `resolve` ⓑ). 둘 중 하나는 있어야 한다 — `reject` 는 `requested` 만 받고 ⓐ 는 `c = d` 에 409 라, 둘 다 없으면 살아 있는 카드 주문의 그 행을 닫을 길이 없다 |
 | **R-5** | **가상계좌로 결제된 주문은 앱에서 환불을 보내지 않는다**(계좌번호를 받지도 저장하지도 않는다). 상점관리자에서 돌려준 뒤 「실행」을 누르면 조회로 `done`, 계좌 이체면 직접 확인. 우리 결제창은 카드만이라(3-D R-2) 드물다 | 실행 본문으로 계좌를 받아 넘기기(저장 안 함) |
 | **R-6** | **비회원 grant 로 주문을 취소할 수 있다.** 주문번호 + 연락처를 아는 사람(3-F R-17 의 택배 기사·가족)이 비회원 조회로 grant 를 얻어 배송 전 주문을 취소할 수 있다 — 돈은 원래 결제 수단으로만 가지만 손님의 주문이 사라진다. 흔적은 환불 행(`requester = customer`)뿐이다 | 주문 직후 grant 만 취소 허용(grant 출처를 세션에 적기) |
 | **R-7** | 5xx 와 표 밖 4xx 는 결과 불명이라 같은 키에 머물고 최대 14일 `sent` 다. 그동안 관리자가 상점관리자에서 돌려주면 「다시 확인」이 `done`, 바깥 금액이 다르면 `resolve` ⓐ | 8.4 실측 뒤 일부를 명시 거절 표로 |
@@ -506,7 +506,7 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 1. 2.5 의 문장 차례(결제 → 품목)가 2.6 잠금 순서와 반대다 — 주문 잠금 뒤라 교착은 아니다. 구현은 2.6 차례를 따른다.
 2. 배송 전 전 품목 환불 뒤 A-510 발송이 막히지 않는다 — 주문이 `confirmed` 로 가면 재고는 빠진 채다(3-I 전까지 사람이).
 3. 손님이 거부될 때마다 P-507 을 다시 내면 자동 확정을 끝없이 미룬다(PG-21).
-4. `refunds[].reason` 이 grant 를 가진 사람과 손님에게 그대로 보인다(관리자가 쓴 사유 포함) — 관리자 사유 칸 안내 글로만 막는다.
+4. `refunds[].reason` 이 grant 를 가진 사람과 손님에게 그대로 보인다(관리자가 쓴 사유 포함) — 관리자 사유 칸 안내 글로만 막는다. 영수증의 「실 결제액」은 우리 `done` 만 빼고, 상점관리자에서 직접 한 취소(`mismatch` 로 남은 금액)는 빼지 않는다.
 5. `refunds.order_id` 와 `payments.order_id` 의 일치를 DB 가 강제하지 않는다(앱 불변식).
 6. (검토 밖) 살아 있는 카드 주문의 `sent` 건에서 조회가 끝내 실패하면(시크릿 키를 다른 상점 것으로 바꿈 등) 닫을 길이 없다 — 키를 되돌리면 풀린다.
 
