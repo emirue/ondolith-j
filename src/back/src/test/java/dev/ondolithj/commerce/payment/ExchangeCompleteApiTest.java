@@ -39,7 +39,7 @@ import org.junit.jupiter.api.Timeout;
 import tools.jackson.databind.JsonNode;
 
 /**
- * 교환 완료와 3-G 넓힘(3-H2 스펙 PX-9·10·23, 2.3 complete, 2.6, P3H2-5(a)·6(도착 전)·14(complete)). 교환은 P-512 → 수거 확인 API 로 만들고,
+ * 교환 완료와 3-G 넓힘, 교환 송장·도착(3-H2 스펙 PX-9·10·14~16·23, 2.3 complete, 2.5, 2.6, P3H2-5(a)·6(a)·10·14(complete)). 교환은 P-512 → 수거 확인 API 로 만들고,
  * SQL 로 만드는 것은 3-H2a 가 받지 않는 Δ > 0 교환(I-1)과 장부 불변식의 자체 검사뿐이다. 가짜 PG 는 RefundSendApiTest 와 같다(조회는 남은 금액,
  * 취소는 적용됨). 돈을 쓰는 시험은 끝마다 ledgerHolds.
  */
@@ -54,6 +54,8 @@ class ExchangeCompleteApiTest {
 	static final String NO_REFUND = "환불 확정 권한이 없습니다";
 
 	static final String NO_REJECT_EXCHANGE = "교환 차액 환불은 거부할 수 없습니다 — 교환을 마쳤습니다. 다시 실행하거나, PG 밖에서 돌려줬으면 「직접 돌려줌」으로 닫으세요";
+
+	static final String NO_SHIPMENT = "교환품 송장을 먼저 넣으세요";
 
 	static final String GHOST = "20261215-P3GYYYYYYY";
 
@@ -205,6 +207,47 @@ class ExchangeCompleteApiTest {
 	/** 「주문 상태|교환 상태|환불 수|선점액|품목 정산 수량」 — 아무것도 바뀌지 않았는지 볼 때. */
 	static String untouched(Placed p, UUID exchange) throws SQLException {
 		return status(p) + "|" + exchangeStatus(exchange) + "|" + refunds(p) + "|" + paidAmount(p) + "|" + settledQty(p.items().get(0));
+	}
+
+	/** 새 조합 재고 — 요청 때 잡은 값(5 − q) 그대로인지 볼 때. */
+	static long newStock(UUID exchange) throws SQLException {
+		return num("SELECT v.stock FROM product_variants v JOIN returns t ON t.new_variant_id = v.id WHERE t.id = ?", exchange);
+	}
+
+	/** A-510 교환 송장(from exchange_shipped). */
+	static HttpResponse<String> ship(Placed p, String carrier, String trackingNo) throws Exception {
+		return operator.post(ADMIN + p.orderNo() + "/shipment",
+				"{\"from\":\"exchange_shipped\",\"carrier\":\"" + carrier + "\",\"tracking_no\":\"" + trackingNo + "\"}");
+	}
+
+	/** A-506 교환품 도착(exchange_shipped → delivered). */
+	static HttpResponse<String> arrive(Placed p) throws Exception {
+		return operator.post(ADMIN + p.orderNo() + "/transition", "{\"from\":\"exchange_shipped\",\"to\":\"delivered\"}");
+	}
+
+	/** 그 교환의 송장 「kind|주문 id|택배사|번호」. 없으면 null. */
+	static String exchangeShipment(UUID exchange) throws SQLException {
+		return one("SELECT (SELECT kind || '|' || order_id || '|' || carrier || '|' || tracking_no FROM shipments WHERE return_id = ?)", exchange);
+	}
+
+	/**
+	 * 교환을 마치고(200) 교환 송장을 넣어 도착(A-506)까지. 도착 전에 delivered_at 을 반품 기간 상한(89일) 밖으로 옮겨 둔다 — 도착이 다시 적어야
+	 * 뒤의 반품·P-507 이 기간 안이다(PX-16).
+	 */
+	static UUID arrived(Member m, Placed p, UUID item, int q, int unitDiff) throws Exception {
+		UUID x = collected(m, p, item, q, unitDiff);
+		json(complete(operator, p, x), 200);
+		f.sql("UPDATE orders SET delivered_at = now() - interval '200 days' WHERE id = ?", p.orderId());
+		assertThat(ship(p, "cj", "1234-5678").statusCode()).isEqualTo(204);
+		assertThat(arrive(p).statusCode()).isEqualTo(204);
+		return x;
+	}
+
+	/** 반품 1개를 요청·수거 확인(판매자 귀책 — 배송비 0)·정산하고 환불액. */
+	static long settledReturn(Member m, Placed p, UUID item) throws Exception {
+		UUID ret = UUID.fromString(json(ReturnRequestApiTest.ask(m.http(), p, "사이즈가 맞지 않음", item, 1), 201).get("return_id").asString());
+		json(ReturnSettleApiTest.collect(operator, p, ret, "seller"), 200);
+		return json(ReturnSettleApiTest.settle(operator, p, ret), 200).get("refund").get("amount").asLong();
 	}
 
 	static Connection hold() throws SQLException {
@@ -496,6 +539,41 @@ class ExchangeCompleteApiTest {
 		assertThatThrownBy(() -> ledgerHolds(f, zero.orderId())).hasMessageContaining("교환 밖 환불의 품목 수량 ≥ 1");
 	}
 
+	// ── 완료의 422 둘(Task 3 넘김) — 아무것도 쓰지 않는다 ─────────────────────────────
+
+	@Test
+	void P3H2_6_환불할_결제가_없으면_Δ_음수_완료는_422_쓴_것_없음() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(10000, 1, 0));
+		UUID x = collected(m, p, p.items().get(0), 1, -3000);
+		// 승인 결제 행을 없앤다(지우기는 트리거가 막는다 — RefundRequestApiTest.PG_11 과 같은 길)
+		f.sql("TRUNCATE payments CASCADE");
+		List<String> before = logs(p);
+		expect(complete(operator, p, x), 422, RefundRequestApiTest.NO_PAYMENT);
+		assertThat(status(p) + "|" + exchangeStatus(x) + "|" + refunds(p) + "|" + settledQty(p.items().get(0)) + "|" + newStock(x))
+			.isEqualTo("exchange_collected|collected|0|0|4");
+		assertThat(num("SELECT count(*) FROM refund_items")).isZero();
+		assertThat(logs(p)).isEqualTo(before);
+		assertThat(List.of(FakeGateway.LOOKUPS.get(), FakeGateway.CANCELS.get())).containsExactly(0, 0);
+		ledgerHolds(f, p.orderId());
+	}
+
+	@Test
+	void P3H2_6_환불_한도를_넘으면_Δ_음수_완료는_422_쓴_것_없음() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(10000, 1, 0));
+		UUID x = collected(m, p, p.items().get(0), 1, -3000);
+		// 결제 10,000 중 8,000 이 이미 나갔다(품목 행 없는 취소 행 — 불변식은 지킨다). 몫 3,000 을 더하면 결제를 넘는다(CHECK 23514)
+		RefundFixture.refund(f, p.orderId(), p.paymentId(), "done", "manual", 8000);
+		List<String> before = logs(p);
+		expect(complete(operator, p, x), 422, RefundRequestApiTest.OVER);
+		assertThat(untouched(p, x) + "|" + newStock(x)).isEqualTo("exchange_collected|collected|1|8000|0|4");
+		assertThat(num("SELECT count(*) FROM refund_items ri JOIN refunds r ON r.id = ri.refund_id WHERE r.order_id = ?", p.orderId())).isZero();
+		assertThat(logs(p)).isEqualTo(before);
+		assertThat(List.of(FakeGateway.LOOKUPS.get(), FakeGateway.CANCELS.get())).containsExactly(0, 0);
+		ledgerHolds(f, p.orderId());
+	}
+
 	/** SQL 로 환불 한 행과 수량 0 품목 행(금액 = 환불액), 결제 선점. */
 	static void sqlRefund(Placed p, String kind, UUID returnId, UUID item, long amount) throws SQLException {
 		UUID id = UUID.fromString(one("INSERT INTO refunds (order_id, payment_id, kind, requester, amount, request_key, return_id) "
@@ -503,6 +581,91 @@ class ExchangeCompleteApiTest {
 				returnId == null ? null : returnId.toString()));
 		f.sql("INSERT INTO refund_items (refund_id, order_item_id, quantity, amount) VALUES (?, ?, 0, ?)", id, item, amount);
 		f.sql("UPDATE payments SET refunded_amount = refunded_amount + ? WHERE id = ?", amount, p.paymentId());
+	}
+
+	// ── P3H2-10 교환 송장·도착(PX-14~16) ──────────────────────────────────────────────
+
+	/** PX-14: 교환 송장은 교환 건당 한 행(kind exchange·return_id)이고 다시 넣으면 그 행을 고친다. 최초 송장·주문·교환 상태는 그대로. */
+	@Test
+	void P3H2_10_교환발송에서_A510_은_교환_송장을_넣고_다시_하면_고친다_주문_상태_그대로() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(10000, 1, 0));
+		f.sql("INSERT INTO shipments (order_id, carrier, tracking_no) VALUES (?, 'lotte', '1111')", p.orderId());
+		UUID x = collected(m, p, p.items().get(0), 1, 0);
+		completed(complete(operator, p, x), x);
+		assertThat(ship(p, "cj", "1234-5678-9012").statusCode()).isEqualTo(204);
+		assertThat(exchangeShipment(x)).isEqualTo("exchange|" + p.orderId() + "|cj|1234-5678-9012");
+		String before = one("SELECT id || '|' || shipped_at FROM shipments WHERE return_id = ?", x);
+		assertThat(ship(p, "hanjin", "999").statusCode()).isEqualTo(204);
+		assertThat(one("SELECT id || '|' || shipped_at FROM shipments WHERE return_id = ?", x)).isEqualTo(before);
+		assertThat(one("SELECT string_agg(kind || '|' || carrier || '|' || tracking_no, ',' ORDER BY created_at, id) FROM shipments WHERE order_id = ?",
+				p.orderId())).isEqualTo("initial|lotte|1111,exchange|hanjin|999");
+		assertThat(untouched(p, x)).isEqualTo("exchange_shipped|collected|0|0|0");
+		assertThat(logs(p)).containsExactly("order.return|교환 수거 확인 · " + id8(x), "order.return|교환 완료 Δ 0 → exchange_shipped · " + id8(x),
+				"order.shipment|교환 cj ****9012", "order.shipment|교환 hanjin ****999 수정");
+		ledgerHolds(f, p.orderId());
+	}
+
+	/** PX-15·16·V12: 교환품 도착은 교환 송장이 있어야 한다. 도착하면 주문 delivered·delivered_at 새로(= updated_at)·교환 행 settled. */
+	@Test
+	void P3H2_10_송장_없이_A506_은_409_있으면_delivered_delivered_at_새로_교환_행_settled() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(10000, 1, 0));
+		UUID x = collected(m, p, p.items().get(0), 1, -3000);
+		refunded(completed(complete(operator, p, x), x), "done", 3000, "done");
+		f.sql("UPDATE orders SET delivered_at = now() - interval '200 days' WHERE id = ?", p.orderId());
+		String old = one("SELECT delivered_at::text FROM orders WHERE id = ?", p.orderId());
+		int before = logs(p).size();
+		expect(arrive(p), 409, NO_SHIPMENT);
+		assertThat(untouched(p, x)).isEqualTo("exchange_shipped|collected|1|3000|0");
+		assertThat(one("SELECT delivered_at::text FROM orders WHERE id = ?", p.orderId())).isEqualTo(old);
+		assertThat(logs(p)).hasSize(before);
+		assertThat(ship(p, "cj", "1234").statusCode()).isEqualTo(204);
+		assertThat(arrive(p).statusCode()).isEqualTo(204);
+		assertThat(one("SELECT (delivered_at = updated_at) || '|' || (delivered_at > now() - interval '1 minute') FROM orders WHERE id = ?",
+				p.orderId())).isEqualTo("true|true");
+		assertThat(untouched(p, x)).isEqualTo("delivered|settled|1|3000|0");
+		assertThat(logs(p).getLast()).isEqualTo("order.transition|exchange_shipped → delivered");
+		ledgerHolds(f, p.orderId());
+	}
+
+	/** PX-16: 도착이 delivered_at 을 다시 적어 반품 기간이 다시 열린다(도착 전 200일 전으로 옮겨 둠). */
+	@Test
+	void P3H2_10_도착_뒤_P511_은_201() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(10000, 1, 0));
+		UUID item = p.items().get(0);
+		arrived(m, p, item, 1, 0);
+		json(ReturnRequestApiTest.ask(m.http(), p, "사이즈가 맞지 않음", item, 1), 201);
+		assertThat(status(p)).isEqualTo("return_requested");
+		ledgerHolds(f, p.orderId());
+	}
+
+	// ── P3H2-6(a) 도착 뒤(PX-10 손셈) ───────────────────────────────────────────────
+
+	/** 개요 ⑥: n 2·net 10,000 에서 1개를 Δ −3,000(환불 3,000)으로 바꾼 뒤 교환하지 않은 1개 반품은 5,000 − 3,000, 이어 나머지 1개는 5,000. */
+	@Test
+	void P3H2_6_도착_뒤_교환하지_않은_1개_반품은_2000_이어서_나머지는_5000_합_10000() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		arrived(m, p, item, 1, -3000);
+		assertThat(settledReturn(m, p, item)).isEqualTo(2000);
+		assertThat(settledReturn(m, p, item)).isEqualTo(5000);
+		assertThat(paidAmount(p)).isEqualTo(10000);
+		assertThat(settledQty(item)).isEqualTo(2);
+		ledgerHolds(f, p.orderId());
+	}
+
+	@Test
+	void P3H2_6_도착_뒤_P507_1개는_2000() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		arrived(m, p, item, 1, -3000);
+		assertThat(json(refund(m.http(), SHOP, p, key(), item, 1), 201).get("amount").asLong()).isEqualTo(2000);
+		assertThat(paidAmount(p)).isEqualTo(5000);
+		ledgerHolds(f, p.orderId());
 	}
 
 	// ── P3H2-12·해석 7 완료 경로의 404 ──────────────────────────────────────────────

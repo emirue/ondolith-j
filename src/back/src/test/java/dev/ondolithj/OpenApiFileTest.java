@@ -920,7 +920,7 @@ class OpenApiFileTest {
 			assertThat(written.at("/components/schemas/" + nullable + "/type").toString()).as(nullable).contains("null");
 		}
 		assertThat(fieldNames(written.at("/components/schemas/ShipmentInfo/properties"))).containsExactlyInAnyOrder("carrier",
-				"carrier_name", "tracking_no", "tracking_url", "shipped_at");
+				"carrier_name", "tracking_no", "tracking_url", "shipped_at", "kind");
 		// 기간 조회(3-F 스펙 PF-18) — A-504·A-601·A-603 은 받은 기간을 되싣는다(없으면 null)
 		assertThat(fieldNames(written.at("/components/schemas/OplogPage/properties"))).containsExactlyInAnyOrder("items", "page",
 				"page_size", "total", "from", "to");

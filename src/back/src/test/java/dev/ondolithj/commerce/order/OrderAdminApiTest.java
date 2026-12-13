@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.commerce.catalog.ProductsApiTest;
+import dev.ondolithj.commerce.payment.RefundFixture;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -332,7 +333,7 @@ class OrderAdminApiTest {
 		expect(ship(operator, delivered, "in_transit", "cj", "1234"), 409, CHANGED);
 		Row r = order("preparing");
 		for (String from : List.of("paid", "delivered", "x")) {
-			field(ship(operator, r, from, "cj", "1234"), "from", "첫 입력은 배송 준비, 수정은 배송 중에서만 됩니다");
+			field(ship(operator, r, from, "cj", "1234"), "from", "첫 입력은 배송 준비, 수정은 배송 중, 교환 송장은 교환 발송에서만 됩니다");
 		}
 		for (String carrier : List.of("fedex", "CJ", "")) {
 			field(ship(operator, r, "preparing", carrier, "1234"), "carrier", "지원하지 않는 택배사입니다");
@@ -397,6 +398,31 @@ class OrderAdminApiTest {
 		assertThat(shipments(r)).isEqualTo(1);
 		assertThat(shipment(r)).isEqualTo("logen|2222");
 		assertThat(logs(r, "order.shipment")).isEqualTo(3);
+	}
+
+	/**
+	 * 3-H2 P3H2-10(PX-14): from = exchange_shipped 는 교환발송 주문만 — 다른 상태는 409 이고 송장·기록이 없다. 교환발송 주문에는 교환 송장
+	 * 한 행(kind exchange·return_id)이 생기고 상태는 그대로다(넣고 고치기·도착은 ExchangeCompleteApiTest).
+	 */
+	@Test
+	void P3H2_10_A510_from_exchange_shipped_는_교환_발송_주문만_다른_상태는_409() throws Exception {
+		for (String s : List.of("preparing", "in_transit", "delivered", "exchange_collected")) {
+			Row r = order(s);
+			expect(ship(operator, r, "exchange_shipped", "cj", "1234"), 409, CHANGED);
+			assertThat(status(r)).isEqualTo(s);
+			assertThat(shipments(r)).isZero();
+			assertThat(logs(r, "order.shipment")).isZero();
+		}
+		RefundFixture.Placed p = RefundFixture.placed(f, "delivered", null, false, 0, new RefundFixture.Line(1000, 1, 0));
+		UUID item = p.items().get(0);
+		UUID x = RefundFixture.exchangeRow(f, p.orderId(), "collected", item, 1, RefundFixture.variant(f, item, 0, 1), 0);
+		f.sql("UPDATE orders SET status = 'exchange_shipped' WHERE id = ?", p.orderId());
+		Row r = new Row(p.orderId(), p.orderNo());
+		assertThat(ship(operator, r, "exchange_shipped", "cj", "1234").statusCode()).isEqualTo(204);
+		assertThat(one("SELECT count(*) || '|' || min(kind) || '|' || min(return_id::text) FROM shipments WHERE order_id = ?", r.id()))
+			.isEqualTo("1|exchange|" + x);
+		assertThat(status(r)).isEqualTo("exchange_shipped");
+		assertThat(summary(r, "order.shipment")).isEqualTo("order|교환 cj ****1234");
 	}
 
 	/** Review Focus 3: 붙여 넣은 송장의 앞뒤 공백·줄바꿈은 떼고, 가운데 공백은 422 다. */

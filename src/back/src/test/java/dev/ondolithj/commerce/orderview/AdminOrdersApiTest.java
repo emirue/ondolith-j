@@ -276,7 +276,9 @@ class AdminOrdersApiTest {
 		// 송장: 이름·링크는 서버가 만든다. 목록 밖 코드는 코드 글자·링크 없음, etc 는 링크 없음
 		JsonNode s = o.get("shipments");
 		assertThat(s).hasSize(3);
-		assertThat(names(s.get(0))).containsExactlyInAnyOrder("carrier", "carrier_name", "tracking_no", "tracking_url", "shipped_at");
+		assertThat(names(s.get(0))).containsExactlyInAnyOrder("carrier", "carrier_name", "tracking_no", "tracking_url", "shipped_at", "kind");
+		assertThat(List.of(s.get(0).get("kind").asString(), s.get(1).get("kind").asString(), s.get(2).get("kind").asString()))
+			.containsExactly("initial", "exchange", "exchange");
 		assertThat(List.of(s.get(0).get("carrier").asString(), s.get(0).get("carrier_name").asString(),
 				s.get(0).get("tracking_no").asString(), s.get(0).get("tracking_url").asString())).containsExactly("cj", "CJ대한통운",
 						"1234-5678-9012", "https://trace.cjlogistics.com/next/tracking.html?wblNo=1234-5678-9012");

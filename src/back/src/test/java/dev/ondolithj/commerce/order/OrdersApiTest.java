@@ -964,6 +964,72 @@ class OrdersApiTest {
 		RefundFixture.ledgerHolds(f, p.orderId());
 	}
 
+	/** SQL 로 교환 차액 환불 한 행(requested)과 수량 0 품목 행(금액 = 환불액), 결제 선점(교환 완료 경로는 ExchangeCompleteApiTest). */
+	static void exchangeRefund(RefundFixture.Placed p, UUID exchange, UUID item, long amount) throws SQLException {
+		UUID id = UUID.fromString(one("INSERT INTO refunds (order_id, payment_id, kind, requester, amount, request_key, return_id) "
+				+ "VALUES (?, ?, 'exchange', 'admin', ?, ?, ?) RETURNING id", p.orderId(), p.paymentId(), amount, exchange.toString(), exchange));
+		f.sql("INSERT INTO refund_items (refund_id, order_item_id, quantity, amount) VALUES (?, ?, 0, ?)", id, item, amount);
+		f.sql("UPDATE payments SET refunded_amount = refunded_amount + ? WHERE id = ?", amount, p.paymentId());
+	}
+
+	/** 3-H2 P3H2-11(a): 송장 행의 kind(최초·교환)와 교환 차액 환불(kind exchange)의 품목 행 수량 0. A-505 도 같은 송장·같은 품목 행. */
+	@Test
+	void P3H2_11_shipments_kind_와_refunds_exchange_의_items_수량_0() throws Exception {
+		Member m = member();
+		RefundFixture.Placed p = RefundFixture.placed(f, "delivered", m.id(), false, 0, new RefundFixture.Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		UUID x = RefundFixture.exchangeRow(f, p.orderId(), "settled", item, 1, RefundFixture.variant(f, item, -3000, 1), -3000);
+		exchangeRefund(p, x, item, 3000);
+		f.sql("INSERT INTO shipments (order_id, carrier, tracking_no, created_at) VALUES (?, 'cj', 'P-FIRST-1', now() - interval '1 minute')",
+				p.orderId());
+		f.sql("INSERT INTO shipments (order_id, kind, return_id, carrier, tracking_no) VALUES (?, 'exchange', ?, 'hanjin', 'P-SWAP-2')", p.orderId(), x);
+		JsonNode d = ok(m.http().get(ORDERS + "/" + p.orderNo()));
+		List<String> shipped = new ArrayList<>();
+		d.get("shipments").forEach(s -> shipped.add(s.get("kind").asString() + "|" + s.get("carrier").asString() + "|" + s.get("tracking_no").asString()));
+		assertThat(shipped).containsExactly("initial|cj|P-FIRST-1", "exchange|hanjin|P-SWAP-2");
+		assertThat(d.get("refunds")).hasSize(1);
+		JsonNode r = d.get("refunds").get(0);
+		assertThat(List.of(r.get("kind").asString(), r.get("amount").asLong())).containsExactly("exchange", 3000L);
+		assertThat(r.get("items")).singleElement().satisfies(i -> assertThat(List.of(i.get("product_name").asString(), i.get("quantity").asInt(),
+				i.get("amount").asLong())).containsExactly("시험 상품", 0, 3000L));
+		JsonNode a = ok(operator().get(A505 + p.orderNo()));
+		assertThat(a.get("shipments").toString()).isEqualTo(d.get("shipments").toString());
+		assertThat(a.get("refunds").get(0).get("items").toString()).isEqualTo(r.get("items").toString());
+		RefundFixture.ledgerHolds(f, p.orderId());
+	}
+
+	/** P3H2-11(a): 다른 주문의 교환·교환 송장·차액 환불은 실리지 않고, 비회원 가림은 PF-8 그대로다. */
+	@Test
+	void P3H2_11_다른_주문의_교환은_없다_비회원_가림_그대로() throws Exception {
+		RefundFixture.Placed p = RefundFixture.placed(f, "delivered", null, false, 0, new RefundFixture.Line(5000, 2, 0));
+		RefundFixture.Placed other = RefundFixture.placed(f, "delivered", null, false, 0, new RefundFixture.Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		UUID x = RefundFixture.exchangeRow(f, p.orderId(), "settled", item, 1, RefundFixture.variant(f, item, 0, 1), 0);
+		f.sql("INSERT INTO shipments (order_id, kind, return_id, carrier, tracking_no) VALUES (?, 'exchange', ?, 'cj', 'P-MINE-1')", p.orderId(), x);
+		UUID otherItem = other.items().get(0);
+		UUID y = RefundFixture.exchangeRow(f, other.orderId(), "settled", otherItem, 1, RefundFixture.variant(f, otherItem, -3000, 1), -3000);
+		exchangeRefund(other, y, otherItem, 3000);
+		f.sql("INSERT INTO shipments (order_id, kind, return_id, carrier, tracking_no) VALUES (?, 'exchange', ?, 'hanjin', 'P-OTHER-9')",
+				other.orderId(), y);
+		TestHttp anon = f.http();
+		assertThat(lookup(anon, p.orderNo(), RefundFixture.PHONE).statusCode()).isEqualTo(200);
+		JsonNode d = ok(anon.get(ORDERS + "/" + p.orderNo()));
+		assertThat(List.of(d.get("orderer_phone").asString(), d.get("receiver_phone").asString(), d.get("orderer_email").asString()))
+			.containsExactly("010****5678", "010****5678", "p***@ondolith.test");
+		assertThat(List.of(d.get("postcode").isNull(), d.get("address2").isNull(), d.get("delivery_memo").isNull())).containsOnly(true);
+		assertThat(d.get("returns")).singleElement()
+			.satisfies(r -> assertThat(r.get("id").asString() + "|" + r.get("kind").asString()).isEqualTo(x + "|exchange"));
+		assertThat(d.get("shipments")).singleElement()
+			.satisfies(s -> assertThat(s.get("kind").asString() + "|" + s.get("tracking_no").asString()).isEqualTo("exchange|P-MINE-1"));
+		assertThat(d.get("refunds")).isEmpty();
+		assertThat(d.toString()).doesNotContain(y.toString()).doesNotContain("P-OTHER-9");
+		JsonNode a = ok(operator().get(A505 + other.orderNo()));
+		assertThat(a.get("returns")).singleElement().satisfies(r -> assertThat(r.get("id").asString()).isEqualTo(y.toString()));
+		assertThat(a.toString()).doesNotContain(x.toString()).doesNotContain("P-MINE-1");
+		RefundFixture.ledgerHolds(f, p.orderId());
+		RefundFixture.ledgerHolds(f, other.orderId());
+	}
+
 	// ── P3F-17 N+1 ───────────────────────────────────────────────────────────────────
 
 	/**

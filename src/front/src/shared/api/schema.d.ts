@@ -3469,6 +3469,7 @@ export interface components {
         ShipmentInfo: {
             carrier?: string;
             carrier_name?: string;
+            kind?: string;
             /** Format: date-time */
             shipped_at?: string;
             tracking_no?: string;
@@ -8164,7 +8165,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description from = preparing 이면 송장을 넣고 배송중으로, from = in_transit 이면 송장을 고친다(발송 시각 그대로). 같은 트랜잭션에 작업 로그(송장은 끝 4자만) */
+            /** @description from = preparing 이면 송장을 넣고 배송중으로, from = in_transit 이면 송장을 고친다(발송 시각 그대로), from = exchange_shipped 면 교환 송장을 넣거나 고친다(주문 상태 그대로). 같은 트랜잭션에 작업 로그(송장은 끝 4자만) */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -8216,7 +8217,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.from(preparing·in_transit 만)·errors.carrier(목록 밖)·errors.tracking_no(앞뒤 공백을 뗀 뒤 영문·숫자·- 1~64자)·errors.status(상태 칸이 실림) */
+            /** @description 입력 오류. errors.from(preparing·in_transit·exchange_shipped 만)·errors.carrier(목록 밖)·errors.tracking_no(앞뒤 공백을 뗀 뒤 영문·숫자·- 1~64자)·errors.status(상태 칸이 실림) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -8251,7 +8252,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 전이했다(배송완료면 delivered_at 도). 같은 트랜잭션에 작업 로그 */
+            /** @description 전이했다(배송완료면 delivered_at 도, 교환품 도착이면 교환 행도 정산). 같은 트랜잭션에 작업 로그 */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -8294,7 +8295,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 지금 상태가 from 과 다름(다른 관리자가 먼저 바꿈) */
+            /** @description 지금 상태가 from 과 다름(다른 관리자가 먼저 바꿈)·교환품 도착인데 교환 송장이 없음 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8303,7 +8304,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description errors.to — 짝이 paid → preparing·in_transit → delivered 가 아님 */
+            /** @description errors.to — 짝이 paid → preparing·in_transit → delivered·exchange_shipped → delivered 가 아님 */
             422: {
                 headers: {
                     [name: string]: unknown;
