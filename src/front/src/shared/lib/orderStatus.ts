@@ -22,3 +22,23 @@ export const ORDER_STATUS: Record<string, string> = {
 export function orderStatusLabel(code: string): string {
   return Object.hasOwn(ORDER_STATUS, code) ? ORDER_STATUS[code] : code;
 }
+
+/** 환불 상태 넷·종류 둘의 이름(3-G 계획 해석 7). */
+export const REFUND_STATUS: Record<string, string> = { requested: "접수", sent: "처리 중", done: "환불 완료", rejected: "거부" };
+export const REFUND_KIND: Record<string, string> = { cancel: "주문 취소", partial: "부분 환불" };
+
+/** 닫힌 길(PG-25) — pg·lookup 은 손님에게 같은 「환불 완료」다. */
+const DONE_VIA: Record<string, string> = {
+  pg: "환불 완료",
+  lookup: "환불 완료",
+  manual: "환불 완료(결제사 화면에서 처리)",
+  direct: "직접 송금으로 환불됨",
+  zero: "정산 완료(0원)",
+};
+
+const label = (names: Record<string, string>, code: string) => (Object.hasOwn(names, code) ? names[code] : code);
+
+/** done 이면 닫힌 길의 글자, 아니면 상태 글자. 모르는 코드는 그대로. */
+export function refundLabel(status: string, doneVia: string | null): string {
+  return status === "done" && doneVia != null ? label(DONE_VIA, doneVia) : label(REFUND_STATUS, status);
+}

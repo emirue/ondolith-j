@@ -1,26 +1,33 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState, type RefObject } from "react";
 import { Link, useParams } from "react-router";
 import { api } from "@/shared/api/client";
 import { LoadError } from "@/shared/api/load";
-import { useSave } from "@/shared/api/useSave";
+import type { components } from "@/shared/api/schema";
+import { SaveAlert, useSave } from "@/shared/api/useSave";
 import { linkHref } from "@/shared/lib/linkHref";
-import { orderStatusLabel } from "@/shared/lib/orderStatus";
+import { orderStatusLabel, REFUND_KIND, refundLabel } from "@/shared/lib/orderStatus";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { won } from "@/shared/lib/won";
+import { Button } from "@/shared/ui/button";
 import { ConfirmButton } from "@/shared/ui/confirm";
+import { Input } from "@/shared/ui/input";
+import { Label } from "@/shared/ui/label";
+import { useNotice } from "@/shared/ui/notice";
 
-const DL = "grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 [&_dd]:[overflow-wrap:anywhere]";
+type MyOrder = components["schemas"]["MyOrder"];
+type RefundInput = components["schemas"]["RefundInput"];
 
-/**
- * /orders/:orderNo — 주문 상세(P-502, 배송 칸 P-505, 구매확정 P-510 — 3-F 5절). 볼 수 있는지는 서버가 정한다(회원 본인·grant). 비회원 주문은 서버가 가린 값을 그대로 그린다.
- * 배송 조회 주소는 서버가 만든 것이고 linkHref 를 한 번 더 지날 때만 새 창 링크다. 「구매확정」은 배송완료일 때만, 확인 뒤 보낸다. 404 면 비회원 조회로 안내한다.
- */
-export function OrderDetail() {
-  const { orderNo = "" } = useParams();
-  const queries = useQueryClient();
-  const key = ["shop", "order", orderNo];
-  const order = useQuery({
-    queryKey: key,
+export const DL = "grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 [&_dd]:[overflow-wrap:anywhere]";
+export const at = (v?: string | null) => (v ? new Date(v).toLocaleString() : "");
+
+/** 부분 환불을 요청할 수 있는 상태(PG-11). 취소는 paid·preparing 만(PG-9). */
+const REFUNDABLE = ["paid", "preparing", "in_transit", "delivered"];
+
+/** P-502 읽기. 주문 상세와 주문서(P-509)가 같은 키를 쓴다 — 취소·요청 뒤의 무효화가 둘 다 맞힌다. 404 면 null. */
+export function useMyOrder(orderNo: string) {
+  return useQuery({
+    queryKey: ["shop", "order", orderNo],
     queryFn: async () => {
       const { data, response } = await api.GET("/api/shop/orders/{orderNo}", { params: { path: { orderNo } } });
       if (response.status === 404) return null;
@@ -28,23 +35,40 @@ export function OrderDetail() {
       return data;
     },
   });
+}
+
+/** 볼 수 없는 주문(404). 주문서도 같은 화면이다 — 빈 주문서·인쇄 단추를 그리지 않는다(Review Focus 5). */
+export function OrderNotFound({ heading }: { heading: RefObject<HTMLHeadingElement | null> }) {
+  return (
+    <main className="mx-auto max-w-3xl p-6">
+      <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold outline-none">찾을 수 없습니다</h1>
+      <p className="mt-2">없는 주문이거나 이 브라우저에서 볼 수 없는 주문입니다. 비회원 주문은 주문번호와 연락처로 찾습니다.</p>
+      <Link to="/orders/guest" className="mt-2 inline-block underline">비회원 주문 조회</Link>
+    </main>
+  );
+}
+
+/**
+ * /orders/:orderNo — 주문 상세(P-502, 배송 칸 P-505, 구매확정 P-510 — 3-F 5절, 취소·부분 환불 요청·내역 P-506~P-508 — 3-G 6절). 볼 수 있는지는 서버가 정한다(회원 본인·grant). 비회원 주문은 서버가 가린 값을 그대로 그린다.
+ * 배송 조회 주소는 서버가 만든 것이고 linkHref 를 한 번 더 지날 때만 새 창 링크다. 「구매확정」은 배송완료일 때만, 확인 뒤 보낸다. 404 면 비회원 조회로 안내한다.
+ */
+export function OrderDetail() {
+  const { orderNo = "" } = useParams();
+  const queries = useQueryClient();
+  const order = useMyOrder(orderNo);
+  const reread = () => void queries.invalidateQueries({ queryKey: ["shop", "order", orderNo] });
   const confirm = useSave({
     send: () => api.POST("/api/shop/orders/{orderNo}/confirm", { params: { path: { orderNo } } }),
     success: "구매를 확정했습니다",
-    onSuccess: () => void queries.invalidateQueries({ queryKey: key }),
+    onSuccess: reread,
   });
+  const [asking, setAsking] = useState(false);
   const heading = useFocusOnMount<HTMLHeadingElement>(order.data === null);
   const o = order.data;
-  if (o === null) {
-    return (
-      <main className="mx-auto max-w-3xl p-6">
-        <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold outline-none">찾을 수 없습니다</h1>
-        <p className="mt-2">없는 주문이거나 이 브라우저에서 볼 수 없는 주문입니다. 비회원 주문은 주문번호와 연락처로 찾습니다.</p>
-        <Link to="/orders/guest" className="mt-2 inline-block underline">비회원 주문 조회</Link>
-      </main>
-    );
-  }
+  if (o === null) return <OrderNotFound heading={heading} />;
   const shipments = o?.shipments ?? [];
+  const refunds = o?.refunds ?? [];
+  const status = o?.status ?? "";
   return (
     <main className="mx-auto max-w-3xl space-y-4 p-6">
       <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold outline-none">주문 상세</h1>
@@ -55,7 +79,7 @@ export function OrderDetail() {
           <dl className={DL}>
             <dt>주문번호</dt><dd>{o.order_no}</dd>
             <dt>주문 시각</dt><dd>{o.created_at && new Date(o.created_at).toLocaleString()}</dd>
-            <dt>상태</dt><dd>{orderStatusLabel(o.status ?? "")}</dd>
+            <dt>상태</dt><dd>{orderStatusLabel(status)}</dd>
           </dl>
           <h2 className="text-lg font-semibold">상품</h2>
           <ul aria-label="상품" className="divide-y">
@@ -103,11 +127,143 @@ export function OrderDetail() {
               </ul>
             </>
           )}
-          {o.status === "delivered" && (
-            <ConfirmButton label="구매확정" title="구매를 확정할까요?" description="확정하면 취소·반품을 할 수 없습니다" ask save={confirm} values={null} />
+          {refunds.length > 0 && (
+            <>
+              <h2 className="text-lg font-semibold">취소·환불 내역</h2>
+              <ul aria-label="취소·환불 내역" className="divide-y">
+                {refunds.map((r) => (
+                  <li key={r.id} className="flex flex-col py-2 [overflow-wrap:anywhere]">
+                    <span className="font-medium">{REFUND_KIND[r.kind ?? ""] ?? r.kind} · {refundLabel(r.status ?? "", r.done_via ?? null)}</span>
+                    <span>{won(r.amount ?? 0)} · 요청 {at(r.created_at)}</span>
+                    {(r.items ?? []).length > 0 && (
+                      <ul className="text-sm">
+                        {(r.items ?? []).map((it, i) => (
+                          <li key={i}>{[it.product_name, it.option_label].filter(Boolean).join(" ")} × {it.quantity}개 = {won(it.amount ?? 0)}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {r.reason && <span className="text-sm">요청 사유: {r.reason}</span>}
+                    {r.reject_reason && <span className="text-sm">거부 사유: {r.reject_reason}</span>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {status === "delivered" && (
+              <ConfirmButton label="구매확정" title="구매를 확정할까요?" description="확정하면 취소·반품을 할 수 없습니다" ask save={confirm} values={null} />
+            )}
+            {(status === "paid" || status === "preparing") && <CancelOrder orderNo={orderNo} onDone={reread} />}
+            {REFUNDABLE.includes(status) && !asking && <Button type="button" variant="outline" onClick={() => setAsking(true)}>부분 환불 요청</Button>}
+            <Link to={`/orders/${orderNo}/receipt`} className="underline">주문서 보기</Link>
+          </div>
+          {REFUNDABLE.includes(status) && asking && (
+            <RefundForm
+              order={o}
+              onClose={() => setAsking(false)}
+              onDone={() => {
+                setAsking(false);
+                reread();
+              }}
+            />
           )}
         </>
       )}
     </main>
+  );
+}
+
+/** 주문 취소(P-506). 키는 이 단추가 그려질 때 하나 — 다시 눌러도 같은 키라 같은 건이다(PG-3). 돌려줬다는 말은 이 요청의 결과가 done 일 때만 한다. */
+function CancelOrder({ orderNo, onDone }: { orderNo: string; onDone: () => void }) {
+  const notice = useNotice();
+  const [requestKey] = useState(() => crypto.randomUUID());
+  const save = useSave<{ request_key: string }, components["schemas"]["CancelResult"]>({
+    send: (body) => api.POST("/api/shop/orders/{orderNo}/cancel", { params: { path: { orderNo } }, body }),
+    success: "주문을 취소했습니다",
+    onSuccess: (data) => {
+      // success 는 고정 글자다 — 같은 알림 칸을 결과에 맞는 문구로 다시 채운다(같은 키의 두 번째 응답은 result 가 없다, 행이 없으면 남은 환불이 없다)
+      if (data?.result === "done") notice.show("주문을 취소했고 결제 금액을 돌려드렸습니다");
+      else if (data?.refund) notice.show("주문을 취소했습니다. 환불은 처리 중입니다 — 아래 내역에서 확인하세요");
+      onDone();
+    },
+  });
+  return (
+    <ConfirmButton label="주문 취소" title="주문을 취소할까요?" description="결제한 금액은 결제 수단으로 돌아갑니다" destructive save={save} values={{ request_key: requestKey }} />
+  );
+}
+
+/**
+ * 부분 환불 요청(P-507). 키는 폼이 열릴 때 하나 — 같은 폼을 다시 보내면 같은 키(같은 건), 닫고 다시 열면 새 키(PG-3).
+ * 품목마다 0~남은 수량(수량 − 정산 수량)이고 0개 품목은 싣지 않는다. 금액은 서버가 셈한다(PG-7).
+ */
+function RefundForm({ order, onClose, onDone }: { order: MyOrder; onClose: () => void; onDone: () => void }) {
+  const [requestKey] = useState(() => crypto.randomUUID());
+  const [picked, setPicked] = useState<Record<string, number>>({});
+  const [reason, setReason] = useState("");
+  const save = useSave<RefundInput>({
+    send: (body) => api.POST("/api/shop/orders/{orderNo}/refunds", { params: { path: { orderNo: order.order_no ?? "" } }, body }),
+    success: "환불을 요청했습니다. 관리자가 확인한 뒤 처리합니다",
+    onSuccess: onDone,
+    focus: (field) => document.getElementById(`refund-${field}`)?.focus(),
+  });
+  const errors = save.fieldErrors;
+  const lines = (order.items ?? []).map((l) => ({
+    id: l.id ?? "",
+    name: [l.product_name, l.option_label].filter(Boolean).join(" "),
+    left: (l.quantity ?? 0) - (l.settled_quantity ?? 0),
+  }));
+  return (
+    <form
+      aria-label="부분 환불 요청"
+      noValidate
+      className="space-y-3 rounded-md border p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const items = lines.filter((l) => (picked[l.id] ?? 0) > 0).map((l) => ({ order_item_id: l.id, quantity: picked[l.id] }));
+        save.save({ request_key: requestKey, items, reason });
+      }}
+    >
+      <fieldset id="refund-items" tabIndex={-1} aria-describedby={errors.items ? "refund-items-error" : undefined} className="space-y-2">
+        <legend className="font-semibold">환불할 수량</legend>
+        {lines.map((l) =>
+          l.left > 0 ? (
+            <div key={l.id} className="space-y-1">
+              <Label htmlFor={`refund-q-${l.id}`} className="[overflow-wrap:anywhere]">{l.name} (남은 {l.left}개)</Label>
+              <Input
+                id={`refund-q-${l.id}`}
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={l.left}
+                value={picked[l.id] ?? 0}
+                onChange={(e) => setPicked({ ...picked, [l.id]: Math.min(Math.max(0, Math.trunc(Number(e.target.value)) || 0), l.left) })}
+                className="w-24"
+              />
+            </div>
+          ) : (
+            <p key={l.id} className="text-sm [overflow-wrap:anywhere]">{l.name} — 남은 수량이 없습니다</p>
+          ),
+        )}
+        {errors.items && <p id="refund-items-error" className="text-sm text-destructive">{errors.items}</p>}
+      </fieldset>
+      <div className="space-y-1">
+        <Label htmlFor="refund-reason">사유(선택)</Label>
+        <Input
+          id="refund-reason"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          aria-invalid={errors.reason ? true : undefined}
+          aria-describedby={errors.reason ? "refund-reason-error" : undefined}
+        />
+        {errors.reason && <p id="refund-reason-error" className="text-sm text-destructive">{errors.reason}</p>}
+      </div>
+      {/* 칸이 없는 오류(요청 키)도 폼 안에 보인다 */}
+      {errors.request_key && <p id="refund-request_key" tabIndex={-1} className="text-sm text-destructive">{errors.request_key}</p>}
+      <SaveAlert failure={save.failure} />
+      <div className="flex gap-2">
+        <Button type="submit" aria-disabled={save.pending || undefined}>{save.pending ? "처리 중…" : "환불 요청"}</Button>
+        <Button type="button" variant="outline" onClick={onClose}>닫기</Button>
+      </div>
+    </form>
   );
 }
