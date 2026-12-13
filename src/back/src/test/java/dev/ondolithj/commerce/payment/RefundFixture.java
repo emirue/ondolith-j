@@ -76,6 +76,21 @@ public final class RefundFixture {
 	}
 
 	/**
+	 * 환불 한 행을 SQL 로 — 종류 cancel(품목 행 없음), 상태 status, 닫힌 길 via(done 일 때만, 아니면 null). 거부가 아니면 결제 선점에 더해 첫 불변식을
+	 * 지킨다. 열린 환불 술어·A-508 잔액 판정 시험용(3-G Task 4).
+	 */
+	public static UUID refund(AuthFixture f, UUID orderId, UUID paymentId, String status, String via, long amount) throws SQLException {
+		UUID id = UUID.fromString(ProductsApiTest.one(f, "INSERT INTO refunds (order_id, payment_id, kind, status, requester, amount, "
+				+ "reject_reason, request_key, sent_at, done_via, done_at) VALUES (?, ?, 'cancel', ?, 'admin', ?, "
+				+ "CASE WHEN ? = 'rejected' THEN '시험' END, gen_random_uuid()::text, CASE WHEN ? = 'sent' THEN now() END, ?, "
+				+ "CASE WHEN ? = 'done' THEN now() END) RETURNING id", orderId, paymentId, status, amount, status, status, via, status));
+		if (!status.equals("rejected")) {
+			f.sql("UPDATE payments SET refunded_amount = refunded_amount + ? WHERE id = ?", amount, paymentId);
+		}
+		return id;
+	}
+
+	/**
 	 * 스펙 4절 애플리케이션 불변식: 결제 refunded_amount = 살아 있는(requested·sent·done) 환불 합, 취소되지 않은 주문의 settled_quantity = 살아 있는
 	 * 품목 수량 합, 취소된 주문의 settled_quantity = quantity, 부분 환불 금액 = 품목 금액 합. 그리고 품목마다 살아 있는 금액 합 ≤ net.
 	 */

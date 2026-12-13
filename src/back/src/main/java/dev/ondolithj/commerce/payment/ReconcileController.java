@@ -86,7 +86,11 @@ class ReconcileController {
 	private static final String LIST = "SELECT p.id, p.kind, p.status, p.amount, p.payment_key, p.created_at, "
 			+ "p.raw_response ->> 'status' AS recorded, p.created_at <= clock_timestamp() - interval '40 minutes' AS aged, "
 			+ "EXISTS (SELECT 1 FROM webhook_events w WHERE w.payment_id = p.id AND w.status = 'failed') AS webhook_failed, "
-			+ "o.order_no, o.status AS order_status, o.total_amount FROM payments p JOIN orders o ON o.id = p.order_id "
+			+ "o.order_no, o.status AS order_status, o.total_amount, "
+			// 3-G PG-23 — d(PG 를 지난 done 합, direct 제외)와 보내는 중 합. 행마다 읽지 않는다
+			+ "(SELECT coalesce(sum(r.amount), 0) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'done' AND r.done_via <> 'direct') "
+			+ "AS refund_done, (SELECT coalesce(sum(r.amount), 0) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'sent') AS refund_sent "
+			+ "FROM payments p JOIN orders o ON o.id = p.order_id "
 			+ "WHERE (p.status = 'pending' OR (p.created_at >= ? AND p.created_at < ?)) AND (CAST(? AS text) IS NULL OR p.status = ?) "
 			+ "ORDER BY (p.status = 'pending') DESC, p.created_at DESC, p.id DESC LIMIT " + (PAGE + 1) + " OFFSET ?";
 
@@ -120,7 +124,7 @@ class ReconcileController {
 	}
 
 	private record Found(UUID id, String kind, String status, long amount, String paymentKey, OffsetDateTime createdAt, String recorded,
-			boolean aged, boolean webhookFailed, String orderNo, String orderStatus) {
+			boolean aged, boolean webhookFailed, String orderNo, String orderStatus, long refundDone, long refundSent) {
 	}
 
 	private record Target(String kind, String status) {
@@ -198,7 +202,8 @@ class ReconcileController {
 					(long) p * PAGE)
 			.query((rs, n) -> new Found(rs.getObject("id", UUID.class), rs.getString("kind"), rs.getString("status"), rs.getLong("amount"),
 					rs.getString("payment_key"), rs.getObject("created_at", OffsetDateTime.class), rs.getString("recorded"),
-					rs.getBoolean("aged"), rs.getBoolean("webhook_failed"), rs.getString("order_no"), rs.getString("order_status")))
+					rs.getBoolean("aged"), rs.getBoolean("webhook_failed"), rs.getString("order_no"), rs.getString("order_status"),
+					rs.getLong("refund_done"), rs.getLong("refund_sent")))
 			.list();
 		PaymentGateway gateway = settings.active().map(PaymentSettings.Active::gateway).orElse(null);
 		boolean stop = gateway == null;
@@ -211,7 +216,7 @@ class ReconcileController {
 				lookup = gateway.lookup(r.paymentKey());
 				stop = lookup instanceof Outcome.BadKey;
 			}
-			String diff = diff(r.status(), r.orderStatus(), r.orderNo(), r.paymentKey(), r.amount(), lookup);
+			String diff = diff(r.status(), r.orderStatus(), r.orderNo(), r.paymentKey(), r.amount(), r.refundDone(), r.refundSent(), lookup);
 			items.add(new PaymentRow(r.id(), r.orderNo(), r.kind(), r.createdAt(), r.status(), r.orderStatus(), r.amount(),
 					PaymentGateway.head(r.paymentKey()), r.recorded(), PaymentLedger.pgStatus(json, lookup),
 					lookup instanceof Outcome.Done x ? x.payment().totalAmount() : null, diff,
@@ -293,7 +298,8 @@ class ReconcileController {
 	 * 차이 분류(PE-18, 2.5 표). 조회하지 않았으면 not_checked. 주문번호가 다르면 결제 키가 같을 때만 other_order(M-1 조건 — 우리 pending 의 반영이
 	 * failed 로 닫힌다)이고 키까지 다르면 판정이 정하지 못함이라 lookup_failed(계획 해석 7).
 	 */
-	static String diff(String status, String orderStatus, String orderNo, String paymentKey, long total, Outcome lookup) {
+	static String diff(String status, String orderStatus, String orderNo, String paymentKey, long total, long refundDone, long refundSent,
+			Outcome lookup) {
 		if (lookup == null) {
 			return "not_checked";
 		}
@@ -306,13 +312,24 @@ class ReconcileController {
 				case "approved" -> "approved_not_done";
 				default -> "match";
 			};
-			case Outcome.Done d -> done(status, orderStatus, orderNo, paymentKey, total, d.payment());
+			case Outcome.Done d -> done(status, orderStatus, orderNo, paymentKey, total, refundDone, refundSent, d.payment());
 		};
 	}
 
-	private static String done(String status, String orderStatus, String orderNo, String paymentKey, long total, PgPayment p) {
+	private static String done(String status, String orderStatus, String orderNo, String paymentKey, long total, long refundDone,
+			long refundSent, PgPayment p) {
 		if (!orderNo.equals(p.orderNo())) {
 			return paymentKey.equals(p.paymentKey()) ? "other_order" : "lookup_failed";
+		}
+		// 3-G PG-23: 승인 결제의 PG 부분·전액 취소는 우리 환불의 결과다 — PG 상태보다 먼저 취소 합 c = 총액 − 잔액을 우리 합과 맞춘다
+		Long balance = p.balance();
+		if ("approved".equals(status) && balance != null && balance >= 0 && balance <= p.totalAmount() && p.totalAmount() == total
+				&& p.state() != PgState.FAILED) {
+			long c = total - balance;
+			if (c == refundDone) {
+				return refundSent == 0 ? "match" : "refund_sent";
+			}
+			return c == refundDone + refundSent ? "refund_unrecorded" : "refund_mismatch";
 		}
 		if ((p.state() == PgState.APPROVED || p.state() == PgState.WAITING) && p.totalAmount() != total) {
 			return "amount_mismatch";

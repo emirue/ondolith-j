@@ -7,6 +7,7 @@ import dev.ondolithj.TestShop;
 import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.commerce.catalog.ProductsApiTest;
+import dev.ondolithj.commerce.payment.RefundFixture;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -621,6 +622,61 @@ class OrdersApiTest {
 		}
 		expect(a.get(30, TimeUnit.SECONDS), 409, ALREADY);
 		assertThat(status(r)).isEqualTo("confirmed");
+	}
+
+	// ── P3G-18 열린 환불(3-G Ruling 1) ─────────────────────────────────────────────────
+
+	static final String REFUND_OPEN = "처리 중인 취소·환불이 있어 확정할 수 없습니다";
+
+	/** 회원의 배송완료 주문(품목 하나·승인 결제 1000). */
+	static RefundFixture.Placed delivered(Member m) throws SQLException {
+		return RefundFixture.placed(f, "delivered", m.id(), false, 0, new RefundFixture.Line(1000, 1, 0));
+	}
+
+	@Test
+	void P3G_18_열린_환불이_있는_delivered_는_P510_409_REFUND_OPEN_상태_그대로() throws Exception {
+		Member m = member();
+		for (String open : List.of("requested", "sent")) {
+			RefundFixture.Placed p = delivered(m);
+			RefundFixture.refund(f, p.orderId(), p.paymentId(), open, null, 500);
+			Row r = new Row(p.orderId(), p.orderNo());
+			expect(confirm(m.http(), r), 409, REFUND_OPEN);
+			assertThat(status(r)).as(open).isEqualTo("delivered");
+		}
+	}
+
+	@Test
+	void P3G_18_done_rejected_면_확정() throws Exception {
+		Member m = member();
+		RefundFixture.Placed p = delivered(m);
+		RefundFixture.refund(f, p.orderId(), p.paymentId(), "done", "pg", 300);
+		RefundFixture.refund(f, p.orderId(), p.paymentId(), "rejected", null, 500);
+		Row r = new Row(p.orderId(), p.orderNo());
+		assertThat(confirm(m.http(), r).statusCode()).isEqualTo(204);
+		assertThat(status(r)).isEqualTo("confirmed");
+	}
+
+	/** 환불 접수가 주문을 쥔 채 행을 넣으면 확정은 기다린 뒤 그 행을 본다 — 열린 환불 검사는 잠금 뒤 문장이다. */
+	@Test
+	@Timeout(60)
+	void P3G_18_환불_접수가_주문을_쥔_동안_확정은_기다린_뒤_409() throws Exception {
+		Member m = member();
+		RefundFixture.Placed p = delivered(m);
+		Row r = new Row(p.orderId(), p.orderNo());
+		CompletableFuture<HttpResponse<String>> a;
+		try (Connection h = f.db()) {
+			h.createStatement().execute("SET lock_timeout = '20s'");
+			h.setAutoCommit(false);
+			run(h, "SELECT 1 FROM orders WHERE id = ? FOR NO KEY UPDATE", r.id());
+			run(h, "INSERT INTO refunds (order_id, payment_id, kind, requester, amount, request_key) VALUES (?, ?, 'cancel', 'customer', 500, "
+					+ "gen_random_uuid()::text)", p.orderId(), p.paymentId());
+			run(h, "UPDATE payments SET refunded_amount = 500 WHERE id = ?", p.paymentId());
+			a = m.http().postAsync(ORDERS + "/" + r.no() + "/confirm", "", Duration.ofSeconds(40));
+			f.awaitLockWaiters(1);
+			h.commit();
+		}
+		expect(a.get(30, TimeUnit.SECONDS), 409, REFUND_OPEN);
+		assertThat(status(r)).isEqualTo("delivered");
 	}
 
 	// ── P3F-17 N+1 ───────────────────────────────────────────────────────────────────

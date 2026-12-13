@@ -61,6 +61,11 @@ class OrdersController {
 
 	static final String NOT_DELIVERED = "배송이 완료된 주문만 확정할 수 있습니다";
 
+	static final String REFUND_OPEN = "처리 중인 취소·환불이 있어 확정할 수 없습니다";
+
+	/** 열린 환불(requested·sent) — 확정·자동 확정이 기다린다(3-G Ruling 1). */
+	static final String OPEN_REFUND = "SELECT EXISTS (SELECT 1 FROM refunds WHERE order_id = ? AND status IN ('requested', 'sent'))";
+
 	static final int PAGE = 20;
 
 	static final int MAX_PAGE = 100;
@@ -232,7 +237,7 @@ class OrdersController {
 	@ApiResponse(responseCode = "204", description = "구매확정했다(배송완료 → 구매확정). 되돌릴 수 없다", content = @Content)
 	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호가 같은 몸)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "409", description = "이미 구매확정된 주문·배송완료가 아닌 주문", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "409", description = "이미 구매확정된 주문·배송완료가 아닌 주문·처리 중인 취소·환불이 있음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> confirm(@PathVariable String orderNo, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		if (!ORDER_NO.matcher(orderNo).matches()) {
 			throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
@@ -246,6 +251,10 @@ class OrdersController {
 				.query((rs, n) -> new Locked(rs.getObject("id", UUID.class), rs.getString("status")))
 				.optional()
 				.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
+			// 확정은 종료 상태라 열린 환불의 종료(PG-15)가 오지 않는다 — 잠금 뒤의 새 문장이라 그새 커밋된 접수도 본다
+			if (jdbc.sql(OPEN_REFUND).param(o.id()).query(Boolean.class).single()) {
+				throw new Refused(HttpStatus.CONFLICT, REFUND_OPEN);
+			}
 			if (OrderStatus.CONFIRMED.code().equals(o.status())) {
 				throw new Refused(HttpStatus.CONFLICT, ALREADY);
 			}

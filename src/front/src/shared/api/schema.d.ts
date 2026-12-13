@@ -12154,7 +12154,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 이미 구매확정된 주문·배송완료가 아닌 주문 */
+            /** @description 이미 구매확정된 주문·배송완료가 아닌 주문·처리 중인 취소·환불이 있음 */
             409: {
                 headers: {
                     [name: string]: unknown;
