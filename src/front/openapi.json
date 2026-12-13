@@ -22,6 +22,175 @@
         },
         "type" : "object"
       },
+      "AdminOrder" : {
+        "properties" : {
+          "address1" : {
+            "type" : "string"
+          },
+          "address2" : {
+            "type" : "string"
+          },
+          "carriers" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CarrierOption"
+            },
+            "type" : "array"
+          },
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "delivered_at" : {
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          },
+          "delivery_memo" : {
+            "type" : "string"
+          },
+          "discount_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OrderLine"
+            },
+            "type" : "array"
+          },
+          "member" : {
+            "type" : "boolean"
+          },
+          "order_no" : {
+            "type" : "string"
+          },
+          "orderer_email" : {
+            "type" : "string"
+          },
+          "orderer_phone" : {
+            "type" : "string"
+          },
+          "payments" : {
+            "items" : {
+              "$ref" : "#/components/schemas/AdminOrderPayment"
+            },
+            "type" : "array"
+          },
+          "postcode" : {
+            "type" : "string"
+          },
+          "receiver_name" : {
+            "type" : "string"
+          },
+          "receiver_phone" : {
+            "type" : "string"
+          },
+          "shipments" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ShipmentInfo"
+            },
+            "type" : "array"
+          },
+          "shipping_fee" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "subtotal_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "total_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "updated_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AdminOrderList" : {
+        "properties" : {
+          "has_next" : {
+            "type" : "boolean"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/AdminOrderRow"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "type" : "object"
+      },
+      "AdminOrderPayment" : {
+        "properties" : {
+          "amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "approved_at" : {
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          },
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "key_head" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AdminOrderRow" : {
+        "properties" : {
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "first_item_name" : {
+            "type" : "string"
+          },
+          "item_count" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "member" : {
+            "type" : "boolean"
+          },
+          "order_no" : {
+            "type" : "string"
+          },
+          "receiver_name" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "total_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "AttachmentItem" : {
         "properties" : {
           "id" : {
@@ -257,6 +426,17 @@
             "type" : "string"
           },
           "sales_no" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CarrierOption" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "name" : {
             "type" : "string"
           }
         },
@@ -1338,6 +1518,33 @@
           },
           "receiver_phone" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OrderLine" : {
+        "properties" : {
+          "discount_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "line_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "option_label" : {
+            "type" : "string"
+          },
+          "product_name" : {
+            "type" : "string"
+          },
+          "quantity" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "unit_price" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -2466,6 +2673,27 @@
         },
         "type" : "object"
       },
+      "ShipmentInfo" : {
+        "properties" : {
+          "carrier" : {
+            "type" : "string"
+          },
+          "carrier_name" : {
+            "type" : "string"
+          },
+          "shipped_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "tracking_no" : {
+            "type" : "string"
+          },
+          "tracking_url" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "type" : "object"
+      },
       "SignupInput" : {
         "properties" : {
           "custom_fields" : {
@@ -2497,6 +2725,9 @@
           },
           "name" : {
             "type" : "string"
+          },
+          "order_view" : {
+            "type" : "boolean"
           },
           "signup_closed" : {
             "type" : "boolean"
@@ -3481,7 +3712,7 @@
     },
     "/api/admin/attachments" : {
       "get" : {
-        "operationId" : "list_17",
+        "operationId" : "list_18",
         "parameters" : [ {
           "in" : "query",
           "name" : "board",
@@ -4323,7 +4554,7 @@
     },
     "/api/admin/comments" : {
       "get" : {
-        "operationId" : "list_16",
+        "operationId" : "list_17",
         "parameters" : [ {
           "in" : "query",
           "name" : "board",
@@ -5058,7 +5289,7 @@
     },
     "/api/admin/oplog" : {
       "get" : {
-        "operationId" : "list_15",
+        "operationId" : "list_16",
         "parameters" : [ {
           "in" : "query",
           "name" : "page",
@@ -5800,7 +6031,7 @@
     },
     "/api/admin/posts" : {
       "get" : {
-        "operationId" : "list_14",
+        "operationId" : "list_15",
         "parameters" : [ {
           "in" : "query",
           "name" : "board",
@@ -6017,7 +6248,7 @@
     },
     "/api/admin/roles" : {
       "get" : {
-        "operationId" : "list_13",
+        "operationId" : "list_14",
         "responses" : {
           "200" : {
             "content" : {
@@ -6740,6 +6971,145 @@
           }
         },
         "tags" : [ "product-images-controller" ]
+      }
+    },
+    "/api/admin/shop/orders" : {
+      "get" : {
+        "operationId" : "list_13",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminOrderList"
+                }
+              }
+            },
+            "description" : "주문 시각 내림차순, 쪽 20. 다음 쪽이 있는지만 알린다(합계 없음)"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "order.view 권한 없음"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.status(16 코드가 아님)·errors.page(1 이상 정수가 아님)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "admin-orders-controller" ]
+      }
+    },
+    "/api/admin/shop/orders/{orderNo}" : {
+      "get" : {
+        "operationId" : "detail_5",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminOrder"
+                }
+              }
+            },
+            "description" : "주문 전체 칸(가리지 않음)·품목·결제 행(키 앞 네 글자, 원문 없음)·송장·택배사 선택지"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "order.view 권한 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 주문·주문번호 꼴이 아님"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "admin-orders-controller" ]
       }
     },
     "/api/admin/shop/payment" : {

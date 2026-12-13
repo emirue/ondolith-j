@@ -74,7 +74,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26");
 	}
 
 	@Test
@@ -143,7 +143,7 @@ class MigrationTest {
 		List<String> pagePerms = List.of("page.view", "page.create", "page.update", "page.delete", "page.publish");
 		assertThat(rows("SELECT key FROM permissions WHERE key LIKE 'page.%'")).containsExactlyInAnyOrderElementsOf(pagePerms);
 		// V7 의 menu.manage, V8 의 theme.view·theme.activate, V10 의 theme.upload, V11 의 user.reset_password, V13 의 게시판 여덟까지 28
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("32");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("33");
 		for (String role : List.of("editor", "operator")) {
 			assertThat(rows(permsOf(role) + " AND p.key LIKE 'page.%'")).as(role).containsExactlyInAnyOrderElementsOf(pagePerms);
 		}
@@ -212,7 +212,7 @@ class MigrationTest {
 
 		assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
 				+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = 'menu.manage'")).containsExactly("operator");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("32");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("33");
 	}
 
 	/** 1-D 스펙 4절: definition 은 객체·4096 B 이하, 키는 소문자 형식. 선언의 의미는 DB 가 아니라 ThemeSpec 이 검사한다. */
@@ -240,7 +240,7 @@ class MigrationTest {
 			assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
 					+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = '" + perm + "'")).as(perm).containsExactly("operator");
 		}
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("32");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("33");
 	}
 
 	/** 1-D 스펙 4절: theme.upload 는 어떤 내장 역할에도 없다(admin 은 superuser 라 행이 없다). 내장 키는 표에 둘 수 없다(M-2). */
@@ -252,7 +252,7 @@ class MigrationTest {
 		assertThat(rows("SELECT key FROM permissions WHERE key = 'theme.upload'")).containsExactly("theme.upload");
 		assertThat(rows("SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
 				+ "WHERE p.key = 'theme.upload'")).containsExactly("0");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("32");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("33");
 		for (String key : List.of("default", "dark")) {
 			assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES (?, '{}'::jsonb)", key)).as(key)
 				.isInstanceOf(SQLException.class);
@@ -271,7 +271,7 @@ class MigrationTest {
 		exec("INSERT INTO themes (key, definition) VALUES ('dark', '{}'::jsonb)");
 		flyway("classpath:db/migration").migrate();
 		assertThat(rows("SELECT key FROM themes")).containsExactly("dark");
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("25");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("26");
 		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('default', '{}'::jsonb)"))
 			.isInstanceOf(SQLException.class);
 	}
@@ -298,7 +298,7 @@ class MigrationTest {
 		assertThat(rows("SELECT key FROM permissions WHERE key = 'user.reset_password'")).containsExactly("user.reset_password");
 		assertThat(rows("SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
 				+ "WHERE p.key = 'user.reset_password'")).containsExactly("0");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("32");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("33");
 	}
 
 	/** 1-E 스펙 7.1: 확인 표는 재설정 표와 모양이 같다. 백필은 인증 시각이 빈 행(비활성 포함)만 채운다 — 업그레이드 로그인이 403 으로 잠기지 않게. */
@@ -330,7 +330,7 @@ class MigrationTest {
 		assertThat(rows("SELECT indexname FROM pg_indexes WHERE indexname IN "
 				+ "('email_verification_tokens_user_id_idx', 'users_created_at_id_idx') ORDER BY indexname"))
 			.containsExactly("email_verification_tokens_user_id_idx", "users_created_at_id_idx");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("32");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("33");
 	}
 
 	/**
@@ -410,7 +410,7 @@ class MigrationTest {
 		assertThat(rows("SELECT indexdef FROM pg_indexes WHERE indexname = 'role_permissions_board_id_idx'")).singleElement()
 			.asString().endsWith("WHERE (board_id IS NOT NULL)");
 
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("32");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("33");
 		assertThat(rows(permsOf("editor"))).containsExactlyInAnyOrder("admin.access", "page.view", "page.create",
 				"page.update", "page.delete", "page.publish", "board.view", "post.read", "post.write", "post.moderate",
 				"post.read_secret", "comment.write", "comment.moderate");
@@ -867,7 +867,7 @@ class MigrationTest {
 						"orders.order_no", "orders.user_id", "orders.status", "orders.subtotal_amount", "orders.discount_amount",
 						"orders.shipping_fee", "orders.total_amount", "orders.orderer_email", "orders.orderer_phone",
 						"orders.receiver_name", "orders.receiver_phone", "orders.postcode", "orders.address1", "orders.address2",
-						"orders.delivery_memo", "orders.created_at", "orders.updated_at", "order_items.id", "order_items.order_id",
+						"orders.delivery_memo", "orders.created_at", "orders.updated_at", "orders.delivered_at", "order_items.id", "order_items.order_id",
 						"order_items.product_id", "order_items.variant_id", "order_items.product_name", "order_items.option_label",
 						"order_items.sku", "order_items.unit_price", "order_items.quantity", "order_items.line_amount",
 						"order_items.discount_amount", "order_items.created_at", "terms.id", "terms.kind", "terms.version",
@@ -1213,5 +1213,80 @@ class MigrationTest {
 		// 시험 정리 길: TRUNCATE orders CASCADE 가 결제와 수신 이력도 비운다(행 트리거를 부르지 않는다)
 		exec("TRUNCATE orders, order_items, order_agreements, terms CASCADE");
 		assertThat(rows("SELECT count(*) FROM webhook_events")).containsExactly("0");
+	}
+
+	static final String SHIP = "INSERT INTO shipments (order_id, kind, carrier, tracking_no) VALUES (?, ?, ?, ?)";
+
+	/**
+	 * 3-F 스펙 4절(V26), P3F-1: orders.delivered_at(트리거 목록 밖)·색인 둘, shipments 의 CHECK 셋(제약 이름까지)·최초 발송 하나(교환은 지남)·FK,
+	 * 지우기·정해진 칸 다섯(같은 값도) 거부, 택배사·송장번호·updated_at 고치기는 지남. 색인 넷과 부분 술어. order.view 는 operator 에만,
+	 * order.update 는 한 행이고 설명이 바뀌었다. TRUNCATE CASCADE 가 시험 정리 길이다.
+	 */
+	@Test
+	void V26_송장_표와_배송완료_칸과_색인과_권한이_스펙_그대로다() throws SQLException {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		assertThat(rows("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' "
+				+ "AND table_name = 'shipments'")).containsExactlyInAnyOrder("id", "order_id", "kind", "carrier", "tracking_no",
+						"shipped_at", "created_at", "updated_at");
+		assertThat(rows("SELECT data_type || '|' || is_nullable FROM information_schema.columns WHERE table_schema = 'public' "
+				+ "AND table_name = 'orders' AND column_name = 'delivered_at'")).containsExactly("timestamp with time zone|YES");
+		assertThat(rows("SELECT indexdef FROM pg_indexes WHERE indexname IN ('orders_delivered_idx', 'orders_created_idx', "
+				+ "'shipments_order_initial_key', 'shipments_order_idx')"))
+			.containsExactlyInAnyOrder(
+					"CREATE INDEX orders_delivered_idx ON public.orders USING btree (delivered_at) WHERE (status = 'delivered'::text)",
+					"CREATE INDEX orders_created_idx ON public.orders USING btree (created_at, id)",
+					"CREATE UNIQUE INDEX shipments_order_initial_key ON public.shipments USING btree (order_id) "
+							+ "WHERE (kind = 'initial'::text)",
+					"CREATE INDEX shipments_order_idx ON public.shipments USING btree (order_id)");
+
+		// 배송완료 시각은 orders_no_update_cols 목록 밖이다
+		UUID o = orderId("MIG-SHIP1");
+		exec("UPDATE orders SET delivered_at = now() WHERE id = ?", o);
+		assertThat(rows("SELECT count(*) FROM orders WHERE delivered_at IS NOT NULL AND id = '" + o + "'")).containsExactly("1");
+
+		// CHECK 셋(칸마다 제약 이름까지)과 FK
+		violates("23514", "shipments_kind_check", SHIP, o, "return", "cj", "1");
+		for (String carrier : List.of("CJ", "c".repeat(33), "", "1cj", "c-j")) {
+			violates("23514", "shipments_carrier_check", SHIP, o, "initial", carrier, "1");
+		}
+		for (String no : List.of("", "1".repeat(65), "12 34", "12/34", "<b>")) {
+			violates("23514", "shipments_tracking_no_check", SHIP, o, "initial", "cj", no);
+		}
+		violates("23503", "shipments_order_fkey", SHIP, UUID.randomUUID(), "initial", "cj", "1");
+		// 경계는 지난다: 택배사 32자·송장 64자
+		exec(SHIP, orderId("MIG-SHIP2"), "initial", "c".repeat(32), "1".repeat(64));
+
+		// 최초 발송은 주문당 하나, 교환 발송은 지난다(3-H 전에도 값은 받는다)
+		exec(SHIP, o, "initial", "cj", "1234-5678-9012");
+		violates("23505", "shipments_order_initial_key", SHIP, o, "initial", "hanjin", "1");
+		exec(SHIP, o, "exchange", "hanjin", "1");
+		exec(SHIP, o, "exchange", "hanjin", "2");
+
+		// 트리거: 지우기, 정해진 칸 다섯을 같은 값으로 SET
+		UUID s = UUID.fromString(rows("SELECT id FROM shipments WHERE order_id = '" + o + "' AND kind = 'initial'").get(0));
+		violates("P0001", null, "DELETE FROM shipments WHERE id = ?", s);
+		assertThatThrownBy(() -> exec("DELETE FROM shipments WHERE id = ?", s)).hasMessageContaining("shipments 행은 DELETE 할 수 없습니다");
+		for (String col : List.of("id", "order_id", "kind", "shipped_at", "created_at")) {
+			violates("P0001", null, "UPDATE shipments SET " + col + " = " + col + " WHERE id = ?", s);
+		}
+		// 지나는 것: 택배사·송장번호·updated_at
+		exec("UPDATE shipments SET carrier = 'hanjin', tracking_no = '999', updated_at = now() WHERE id = ?", s);
+		assertThat(rows("SELECT carrier || '|' || tracking_no || '|' || kind FROM shipments WHERE id = '" + s + "'"))
+			.containsExactly("hanjin|999|initial");
+
+		// 권한: order.view 는 operator 에만(원문 D15 2.5), order.update 는 V25 의 한 행 그대로이고 설명만 바뀌었다
+		assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
+				+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = 'order.view'")).containsExactly("operator");
+		assertThat(rows("SELECT description FROM permissions WHERE key = 'order.view'")).containsExactly("주문 목록·상세를 본다");
+		assertThat(rows("SELECT description FROM permissions WHERE key = 'order.update'"))
+			.containsExactly("주문 상태를 바꾸고 송장을 입력한다(결제 목록의 PG 결과로 반영 포함)");
+		assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
+				+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = 'order.update'")).containsExactly("operator");
+
+		// 시험 정리 길: TRUNCATE orders CASCADE 가 송장도 비운다(행 트리거를 부르지 않는다)
+		exec("TRUNCATE orders, order_items, order_agreements, terms CASCADE");
+		assertThat(rows("SELECT count(*) FROM shipments")).containsExactly("0");
 	}
 }

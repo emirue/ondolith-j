@@ -27,8 +27,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class SiteController {
 
+	/** orderView: 관리 「주문」(A-504·A-505)이 있다 — shop 과 주문이 남은 cms(3-F 스펙 PF-22 ⑦). */
 	record Site(String name, String type, SiteTheme theme, boolean mailAvailable, boolean signupOpen,
-			boolean emailVerificationRequired, String signupMethod, boolean signupClosed, Business business) {
+			boolean emailVerificationRequired, String signupMethod, boolean signupClosed, Business business, boolean orderView) {
 	}
 
 	// 질의 하나로 이름·테마, 메일 판정 키 넷, 가입 키 셋, 사업자 키 열을 읽는다(1-E 스펙 3.4·7.6, 3-A1 스펙 3절)
@@ -74,6 +75,6 @@ public class SiteController {
 		AuthSettings auth = AuthSettings.of(values);
 		return new Site(values.getOrDefault("site.name", ""), siteMode.key(),
 				SiteTheme.of(themes.effective(values.get("theme.active"))), mail, auth.signupOpen(mail),
-				auth.verificationRequired(), auth.method(), auth.closed(), Business.of(values));
+				auth.verificationRequired(), auth.method(), auth.closed(), Business.of(values), siteMode != SiteMode.CMS);
 	}
 }

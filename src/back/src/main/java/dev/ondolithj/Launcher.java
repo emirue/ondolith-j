@@ -1,6 +1,7 @@
 package dev.ondolithj;
 
 import dev.ondolithj.commerce.CommerceModule;
+import dev.ondolithj.commerce.orderview.OrderViewModule;
 import dev.ondolithj.config.ConfigFile;
 import dev.ondolithj.config.ConfigLoad;
 import dev.ondolithj.install.ContextSwitch;
@@ -95,6 +96,7 @@ public final class Launcher {
 	/**
 	 * DB 접속 값은 기본 속성으로만 넘긴다(환경변수·파일로 새지 않게).
 	 * 사이트 유형은 컨텍스트를 띄우기 전에 DB 에서 읽고, shop 일 때만 커머스 패키지를 소스로 더한다(3-A1 스펙 A1-1·A1-2).
+	 * 주문이 남은 cms 는 주문 조회 패키지(orderview)만 더한다(3-F 스펙 PF-22).
 	 */
 	public static ConfigurableApplicationContext startRunning(ConfigFile config, String... args) {
 		SiteMode mode;
@@ -104,8 +106,11 @@ public final class Launcher {
 			// 원인을 잇지 않는다 — 접속 오류 문구에 JDBC 주소·계정이 실릴 수 있다(원문 86 6.6)
 			throw new IllegalStateException("사이트 유형을 읽지 못했습니다(SQLState " + e.getSQLState() + ")");
 		}
-		Class<?>[] sources = mode == SiteMode.SHOP ? new Class<?>[] { RunningApplication.class, CommerceModule.class }
-				: new Class<?>[] { RunningApplication.class };
+		Class<?>[] sources = switch (mode) {
+			case SHOP -> new Class<?>[] { RunningApplication.class, CommerceModule.class };
+			case CMS_ORDERS -> new Class<?>[] { RunningApplication.class, OrderViewModule.class };
+			case CMS -> new Class<?>[] { RunningApplication.class };
+		};
 		current = new SpringApplicationBuilder(sources).initializers(c -> {
 			c.getBeanFactory().registerSingleton("siteMode", mode);
 			c.getBeanFactory().registerSingleton("restart", new Restart(() -> restartRunning(c, config, args)));

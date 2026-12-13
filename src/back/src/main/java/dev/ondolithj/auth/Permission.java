@@ -101,8 +101,11 @@ public enum Permission {
 	/** 결제 목록·웹훅 이력(A-508·A-603, 3-E 스펙 PE-17·22). 쇼핑몰 전용. */
 	PAYMENT_VIEW("payment.view", false, false, true),
 
-	/** 주문 상태 바꾸기 — 3-E 는 결제 목록의 PG 결과로 반영(PE-19)만 쓴다(A-506 의 뜻은 3-F). 쇼핑몰 전용. */
-	ORDER_UPDATE("order.update", false, false, true);
+	/** 주문 상태 바꾸기 — A-506·A-510, 결제 목록의 반영(3-E PE-19). 쇼핑몰 전용. */
+	ORDER_UPDATE("order.update", false, false, true),
+
+	/** 주문 목록·상세(A-504·A-505, 3-F 스펙 PF-23). 편집자에게 주지 않는다. 쇼핑몰 전용 — cms + 주문 있음에서는 A-504·A-505 가 쓴다. */
+	ORDER_VIEW("order.view", false, false, true);
 
 	private final String key;
 
