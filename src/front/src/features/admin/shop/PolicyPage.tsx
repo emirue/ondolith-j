@@ -17,12 +17,15 @@ type Policy = components["schemas"]["PolicyView"];
 
 const KEY = ["admin", "shop", "policy"];
 // 상품 기본가와 같은 정수 칸(스펙 6.5) — 쉼표는 떼고, 소수·지수는 칸 오류, 범위는 서버 Money.priceError 와 같다
-const policySchema = z.object({ shipping_flat_fee: wholeText(0, MAX_AMOUNT), shipping_free_threshold: wholeText(0, MAX_AMOUNT) });
+const shippingSchema = z.object({ shipping_flat_fee: wholeText(0, MAX_AMOUNT), shipping_free_threshold: wholeText(0, MAX_AMOUNT) });
+// 자동 구매확정 일수는 서버 PolicyController 의 8~90(3-F PF-17)
+const policySchema = shippingSchema.extend({ order_auto_confirm_days: wholeText(8, 90) });
 type Values = z.infer<typeof policySchema>;
 
 const FIELDS = [
   { name: "shipping_flat_fee", label: "주문 배송비" },
   { name: "shipping_free_threshold", label: "무료 배송 기준액(0 이면 늘 유료)" },
+  { name: "order_auto_confirm_days", label: "자동 구매확정(배송완료 후 일)" },
 ] as const;
 
 /** 서버 Money.shippingFee 와 같은 판정 — 기준액 0 이면 늘 유료, 상품 합계가 기준액 이상이면 무료. */
@@ -32,7 +35,7 @@ function preview(fee: number, threshold: number) {
   return `상품 합계 ${won(threshold)} 이상이면 배송비 무료, 아래면 ${won(fee)}`;
 }
 
-/** /admin/shop/policy — 커머스 정책(A-512 의 배송 칸 둘, 3-C 6.5). 재인증하지 않는다(R-13). */
+/** /admin/shop/policy — 커머스 정책(A-512 의 배송 칸 둘(3-C 6.5)과 자동 구매확정 일수(3-F PF-17)). 재인증하지 않는다(R-13). */
 export function PolicyPage() {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   const policy = useQuery({
@@ -58,16 +61,23 @@ function PolicyForm({ policy }: { policy: Policy }) {
   const queries = useQueryClient();
   const form = useForm<Values>({
     resolver: zodResolver(policySchema),
-    defaultValues: { shipping_flat_fee: String(policy.shipping_flat_fee ?? 0), shipping_free_threshold: String(policy.shipping_free_threshold ?? 0) },
+    defaultValues: {
+      shipping_flat_fee: String(policy.shipping_flat_fee ?? 0),
+      shipping_free_threshold: String(policy.shipping_free_threshold ?? 0),
+      order_auto_confirm_days: String(policy.order_auto_confirm_days ?? ""),
+    },
   });
   const save = useSave({
     send: (v: Values) =>
-      api.POST("/api/admin/shop/policy", { body: { shipping_flat_fee: Number(v.shipping_flat_fee), shipping_free_threshold: Number(v.shipping_free_threshold) } }),
+      api.POST("/api/admin/shop/policy", {
+        body: { shipping_flat_fee: Number(v.shipping_flat_fee), shipping_free_threshold: Number(v.shipping_free_threshold), order_auto_confirm_days: Number(v.order_auto_confirm_days) },
+      }),
     success: "커머스 정책을 저장했습니다",
     onSuccess: () => void queries.invalidateQueries({ queryKey: KEY }),
     focus: (field) => form.setFocus(field as keyof Values),
   });
-  const now = policySchema.safeParse(form.watch());
+  // 미리보기는 배송 칸 둘만 본다 — 자동 확정 칸이 틀려도 사라지지 않게
+  const now = shippingSchema.safeParse(form.watch());
   return (
     <form onSubmit={form.handleSubmit(save.save)} noValidate className="max-w-lg space-y-4">
       <SaveAlert failure={save.failure} />
