@@ -10,7 +10,7 @@ import { at, DL, OrderNotFound, useMyOrder } from "./OrderDetail";
 
 /**
  * /orders/:orderNo/receipt — 주문서(P-509, PG-25). 새 API 없이 P-502 응답(주문 때의 스냅샷 — FR-612)과 /api/site 사업자 정보로 그린다. 비회원은 서버가 가린 값 그대로다.
- * 실 결제액 = 결제 금액 − 환불 완료(done) 합 — 처리 중인 환불은 빼지 않는다. 인쇄 단추는 인쇄할 때 숨는다(Tailwind print: — CSP 가 style= 를 막는다).
+ * 실 결제액 = 결제 금액 − 환불 완료(done) 합 — 처리 중인 환불은 빼지 않는다. 인쇄 단추는 인쇄할 때 숨는다(Tailwind print: — CSP 가 인라인 스타일 속성을 막는다).
  * ponytail: 사이트 머리글·바닥글은 인쇄에도 남는다. 인쇄물에서 빼 달라는 요청이 오면 PublicShell 에 print:hidden 을 더한다.
  */
 export function Receipt() {

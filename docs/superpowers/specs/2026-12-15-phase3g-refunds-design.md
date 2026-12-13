@@ -333,35 +333,65 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 개요 완료 기준은 ①=P3G-5, ②=P3G-3, ③=P3G-2, ④=P3G-4, ⑤=P3G-8, ⑥=P3G-12 다. 경쟁 시험은 원시 연결이 주문 행을 쥐고 `awaitLockWaiters(n)` 로 기다림을 확인한다(3-F 꼴). PG 는 가짜 공장(3-D PD-26)이다. **돈을 쓰는 통합 시험은 끝마다 `ledgerHolds(orderId)` 로 4절 불변식 넷(`refunded_amount`·`settled_quantity`·`refunds.amount` 의 합)을 단언한다**(검토 I-4).
 
 - **P3G-1** (`MigrationTest` 「V27_…」) 판 목록 끝 `27`. 23514: `refunded_amount` > `amount`·음수, `pending` 결제에 `refunded_amount` > 0, `settled_quantity` > `quantity`, `kind = cancel` 에 `amount` 0, 꼴이 아닌 `request_key`(대문자·35자), `sent` 인데 `sent_at` 없음, `done` 인데 `done_at`·`done_via` 없음, `zero` 인데 금액 > 0, `rejected` 인데 사유 없음, `refund_items.amount` 음수, `attempt` 0. 23505: 같은 주문·같은 종류·같은 키(종류가 다르면 지난다), 같은 결제의 `sent` 둘. P0001: 환불·품목 행 DELETE, `amount` 등 고정 칸 SET, `done`·`rejected` 행 UPDATE, `refund_items` UPDATE. 지나는 것: `requested → sent → done`, `refunded_amount`·`settled_quantity` 고치기, 0원 `partial`. `order.cancel`·`order.refund` 는 operator 에만.
+  - 결과(3-G): `MigrationTest` 「V27_환불_표와_선점_칸과_트리거와_권한이_스펙_그대로다」, 판 목록은 `SystemApiTest` 도 `27`. 최종 V27 은 4절 SQL 과 글자까지 같다(Task 8 python 대조). 바뀐 기존: `MigrationTest` 의 권한 수 33 → 35 일곱 곳(계획은 여덟 — 구현 Ruling R-T1-2)
 - **P3G-2** (③) 순수 표(`RefundsTest`): net 25,000·n 2 → 12,500·12,500. net 10,001·n 3 의 모든 나눔(1+1+1·2+1·1+2·3) 합 10,001. **거부가 낀 순서**(손셈 확인 — 품목 하나, 각 1개): net 10,000·n 3 — A 3333·B 3333·C 3334, A 거부, D 3333 → 살아 있는 B·C·D 3333·3334·3333 합 10,000(원문 식이면 D 3334·합 10,001). net 6·n 4 — A 1·B 2·C 1, B 거부, D 2·E 2 → 살아 있는 A·C·D·E 1·1·2·2 합 6(원문 식이면 D 1·E 2·합 5). net 1·n 4 — A 0·B 0·C 0·D 1, A·B·C 거부, E 0·F 0·G 0 → 합 1(`max` 가 없으면 E 가 −1). net 0 → 모두 0. 통합: 품목 셋 주문의 전 수량을 섞인 순서로 하나씩 접수·실행, 하나는 거부 뒤 다시 접수 → 합 = `subtotal − discount`, 이어 전체 취소 → 모든 환불 합 = 결제 금액(끝마다 `ledgerHolds`).
+  - 결과(3-G): `RefundsTest` 「P3G_2_금액_식」(손셈 표 그대로)·「P3G_2_최대값에서_넘치지_않는다」, 통합 `RefundCloseApiTest` 「P3G_2_품목_셋_전_수량을_섞어_접수_실행_하나는_거부_뒤_다시_접수하면_합이_subtotal_빼기_discount_이어_전체_취소하면_결제_금액」. 변이 V1·V1a·V1b Red
 - **P3G-3** (②) P-507·A-507 본문에 `amount: 1`·`refunded_amount`·`status`·`price` 를 실어도 행 금액·상태가 싣지 않은 요청과 같다.
+  - 결과(3-G): `RefundRequestApiTest` 「P3G_3_금액_상태_가격_칸을_실어도_같은_행」
 - **P3G-4** (④) 같은 키 두 번 → 행 하나·PG 취소 1회·둘째 200 같은 id. P-506 도 같다(남은 금액이 0 인 취소는 행이 없어 둘째가 409 — PG-10). P-507 에 쓴 키로 P-506 → 취소된다. 다른 주문의 같은 키는 따로 접수된다.
+  - 결과(3-G): `RefundRequestApiTest` 「P3G_4_같은_키_두_번이면_행_하나_둘째_200_같은_id」·「P3G_4_P506_같은_키는_같은_결과」·「P3G_4_남은_금액_0_인_취소의_둘째는_409_ALREADY_CANCELLED」·「P3G_4_P507_키로_P506_을_보내면_취소된다」·「P3G_4_다른_주문의_같은_키는_따로」, `RefundSendApiTest` 「P3G_4_같은_키_둘째는_보내지_않는다_PG_취소_1회」. 변이 V2a·V16·V16a Red
 - **P3G-5** (①, W3-17) ⓐ 같은 품목 남은 1개에 동시 요청 둘 → 201 하나·422 하나. ⓑ 원시 연결 두 개가 SQL 로 `refunded_amount` 를 상한 − 1 로 둔 결제에 동시에 `+1`·`+1` 을 25회차 → 매 회차 하나만 커밋(23514), 끝값 ≤ `amount`. ⓒ 결제 20억 원에 SQL 로 `refunded_amount` 15억 → 7억짜리 품목 요청 → 422(22003 이 500 이 아니다).
+  - 결과(3-G): `RefundRequestApiTest` 「P3G_5_a_남은_1개에_동시_둘은_201_하나_422_하나」·「P3G_5_b_상한_근처_동시_더하기_25회차는_하나만」·「P3G_5_c_20억_결제에_15억_선점이면_7억_품목은_422_OVER」. 변이 V2·V2c Red, V3 은 Green(둑 확인)
 - **P3G-6** P-506: `paid`·`preparing` → `cancelled`·재고가 원래 수량만큼(앞선 배송 전 부분 환불 몫 포함)·PG 취소 1회(`cancelAmount` = 남은 금액, 사유 「주문 취소」). **가짜 PG 의 취소 호출을 붙잡은 동안** 다른 연결이 주문 행을 곧바로 잠그고(대기 0) 주문이 이미 `cancelled` 다. `in_transit`·`delivered`·`awaiting_deposit` → 409·상태·재고 그대로. 동시 P-506 둘 → 재고 한 번. 열린 `requested` 부분 환불은 `rejected`(사유 「전체 취소에 합쳤습니다」)이고 그 금액이 취소 환불에 든다.
+  - 결과(3-G): `RefundRequestApiTest` 「P3G_6_paid_와_preparing_은_cancelled_재고_원래_수량_취소_행_남은_금액」·「P3G_6_in_transit_delivered_awaiting_deposit_는_409_그대로」·「P3G_6_동시_P506_둘은_재고_한_번」·「P3G_6_열린_requested_부분_환불은_rejected_합치기_사유와_금액이_취소_행에」, `RefundSendApiTest` 「P3G_6_취소_PG_는_1회_cancelAmount_남은_금액_사유_주문_취소」·「P3G_6_PG_취소를_붙잡은_동안_주문_행은_곧바로_잠기고_이미_cancelled」(대기 0·활성 연결 0). 변이 V11·V12·V13 Red
 - **P3G-7** 재고: 배송 전 부분 환불(접수·실행·거부)은 재고를 바꾸지 않는다. 배송 뒤 환불은 종료(`refunded`)까지 재고 그대로.
+  - 결과(3-G): `RefundRequestApiTest` 「P3G_7_배송_전_부분_환불_접수는_재고를_바꾸지_않는다」, `RefundCloseApiTest` 「P3G_7_배송_뒤_환불은_실행_거부_종료까지_재고_그대로」. 변이 V10 Red
 - **P3G-8** (⑤) Unknown → `sent`·`pg_code`. 「다시 확인」: 조회 미적용이면 **같은** `Idempotency-Key`(`refund-<id>-1`)로 다시. `created_at` 20일 전·`sent_at` 1일 전인 건 → 같은 키로 다시 보낸다. `sent_at` 14일 − 1분 전 → 같은 키, 14일 + 1분 전 → 보내지 않고 `requested`·attempt 2·`NOT_APPLIED`·`requeued`, 다음 실행 키 `refund-<id>-2`. 조회가 적용됨이면 보내지 않고 `done`(`lookup`).
+  - 결과(3-G): `RefundSendApiTest` 「P3G_8_Unknown_이면_sent_와_pg_code」·「P3G_8_다시_확인_미적용이면_같은_키_refund_id_1」·「P3G_8_created_at_20일_전_sent_at_1일_전은_같은_키」·「P3G_8_sent_at_14일_빼기_1분은_같은_키_14일_더하기_1분은_requeued_attempt_2_NOT_APPLIED」·「P3G_8_다시_확인_적용됨이면_보내지_않고_done_lookup」. 변이 V4·V6·V6a Red
 - **P3G-9** 새 키 조건: 명시 거절(`NOT_CANCELABLE_PAYMENT`) → `sent`·`pg_code`·`declined`·조회 0회. 다시 확인: 냉각 전·`c = d` → 같은 키, `sent_at` 을 냉각 + 1분 전으로 → `c = d` 면 `requested`·attempt + 1, `c = d + 이 건` 이면 `done`. 표 밖 4xx(`FORBIDDEN_CONSECUTIVE_REQUEST`·`INVALID_REQUEST`) → Unknown: 냉각이 지나도 `c = d` 면 같은 키(14일 전까지 새 키 없음). Done 인데 `c' = d` → `sent`·`NO_TRACE`(I-8), 다시 확인이 닫는다.
+  - 결과(3-G): `RefundSendApiTest` 「P3G_9_명시_거절은_sent_pg_code_declined_조회_0회」·「P3G_9_냉각_전_c_eq_d_는_같은_키」·「P3G_9_냉각_뒤_c_eq_d_는_requested_attempt_더하기_1」·「P3G_9_냉각_뒤_c_eq_d_더하기_이_건은_done」·「P3G_9_표_밖_4xx_는_냉각이_지나도_같은_키」·「P3G_9_Done_인데_c_프라임_eq_d_면_sent_NO_TRACE_다시_확인이_닫는다」, `TossGatewayTest` 「P3G_취소_명시_거절_일곱은_Declined」·「P3G_취소_표_밖_4xx_는_Unknown」·「P3G_취소_인증_셋은_BadKey_그대로」·「P3G_취소_200_은_Done_이고_balanceAmount_를_읽는다」. 변이 V5·V5a·V5b Red
 - **P3G-10** 조회 먼저: 바깥 취소가 있으면(`c ≠ d`, `c ≠ d + 이 건`) PG 취소 0회·`mismatch`·행 그대로. `c = d + 이 건` 이면 취소 0회·`done`. 조회가 다른 주문번호·`totalAmount` 다름·`balance` 없음·`balance` 범위 밖이면 `lookup_failed`·0회. **같은 금액 `requested` 둘을 동시에 실행**(조회는 둘 다 `c = d + 금액`, `lookupHold` 로 둘 다 조회를 지난 뒤 놓음) → `done` 하나·`changed` 409 하나(2.7 #19).
+  - 결과(3-G): `RefundSendApiTest` 「P3G_10_바깥_취소가_있으면_PG_취소_0회_mismatch_행_그대로」·「P3G_10_c_eq_d_더하기_이_건이면_취소_0회_done」·「P3G_10_조회가_다른_주문번호_총액_다름_balance_없음_범위_밖이면_lookup_failed_0회」·「P3G_10_같은_금액_requested_둘_동시_실행은_done_하나_changed_409_하나」. 변이 V7·V8 Red
 - **P3G-11** 같은 결제의 두 환불 동시 실행 → `sent` 하나·`busy` 하나·PG 취소 1회. A 가 `sent`(가짜 조회는 A 가 적용됨)일 때 같은 금액의 B 를 실행 → 조회·취소 0회, B 는 `requested` 그대로·`busy`.
+  - 결과(3-G): `RefundSendApiTest` 「P3G_11_같은_결제_두_환불_동시_실행은_sent_하나_busy_하나_취소_1회」·「P3G_11_A_가_sent_면_같은_금액_B_는_조회_취소_0회_busy」. 변이 V9·V9a Red
 - **P3G-12** (⑥) 소스 grep: `.cancel(` 를 부르는 곳이 `Refunds`·`DepositExpiry` 둘뿐이다(`commerce` 아래 — `TossGateway` 정의·`HttpClient` 의 `f.cancel` 제외 규칙은 계획이 정한다).
+  - 결과(3-G): `RefundsTest` 「P3G_12_PG_취소_호출처는_Refunds_와_DepositExpiry_뿐」 — 패턴은 `(?<!refunds)\.cancel\((?!true\))`(`RefundController` 의 `refunds.cancel(` 은 주문 전체 취소라 뺀다 — 구현 Ruling R-T2-7)
 - **P3G-13** 종료: 배송 뒤 전 품목 `done`·열린 환불 없음 → `refunded`. 하나라도 `requested`·`sent` 면 열림. `resolve`·0원으로 마지막 건이 닫혀도 `refunded`. 배송 전 전 품목 `done` 이면 열린 채이고 A-505 에 안내, 전체 취소(남은 = 배송비)로 닫힌다.
+  - 결과(3-G): `RefundSendApiTest` 「P3G_13_배송_뒤_전_품목_done_이고_열린_환불이_없으면_refunded」·「P3G_13_하나라도_requested_sent_면_열림」, `RefundCloseApiTest` 「P3G_13_배송_전_전_품목_done_이면_열린_채_전체_취소가_배송비로_닫는다」·「P3G_13_resolve_와_0원이_마지막_건을_닫아도_refunded」. 변이 V19 Red
 - **P3G-14** 소유권: 남의·없는·grant 없는 주문의 P-506·P-507 은 P-502 와 바이트까지 같은 404. 다른 주문의 `order_item_id`·`refund_id` 도 404.
+  - 결과(3-G): `RefundRequestApiTest` 「P3G_14_남의_없는_grant_없는_주문의_P506_P507_은_P502_와_같은_404」·「P3G_14_다른_주문의_order_item_id_는_404」. 변이 V17 Red
 - **P3G-15** 권한·재인증: `/cancel` 은 `order.cancel` 없으면 403(질의 0), `/refunds`·행 동작은 `order.refund` 없으면 403. **`order.refund` 만 가진 운영자**: `paid`·`preparing` 주문의 `/refunds` → 403·쓰기 없음, 취소된 주문의 `execute`·`resolve` → 403, `delivered` 주문의 `/refunds` → 201(I-6). 재인증 창이 닫히면 전체 취소·접수·실행·다시 확인·`resolve` 는 403 재인증, 거부는 204(`ReauthTargetsTest`).
+  - 결과(3-G): `RefundRequestApiTest` 「P3G_15_관리_cancel_은_order_cancel_없으면_403」·「P3G_15_관리_refunds_는_order_refund_없으면_403」·「P3G_15_order_refund_만이면_paid_preparing_의_refunds_403_쓰기_없음_delivered_는_201」·「P3G_15_재인증_창이_닫히면_관리_cancel_refunds_403」, `RefundSendApiTest` 「P3G_15_실행_다시_확인은_order_refund_와_재인증」·「P3G_15_order_refund_만이면_취소된_주문의_execute_403」, `RefundCloseApiTest` 「P3G_15_재인증_창이_닫히면_resolve_403_거부는_204」·「P3G_15_order_refund_만이면_취소된_주문의_resolve_403」, `ReauthTargetsTest`(대상 다섯·대상 아님 `reject`). 변이 V14·V14a·V15 Red
 - **P3G-16** 거부: `requested` 만(그 밖 409), 사유 빈 값 422, 선점액·`settled_quantity` 가 되돌아감(`ledgerHolds`), 손님 P-502 가 사유를 읽는다. **취소된 주문의 `requested`(attempt 2 로 돌아온 부분 환불·취소 행) 거부 → 409·선점액·수량 그대로**(I-3).
+  - 결과(3-G): `RefundCloseApiTest` 「P3G_16_거부는_requested_만_사유_빈_값_422_선점과_수량이_돌아간다」·「P3G_16_취소된_주문의_requested_거부는_409_NO_REJECT_선점_수량_그대로」, `OrdersApiTest` 「P3G_16_손님이_거부_사유를_읽는다」, E2E `shop-refunds.spec` 이 손님 화면의 「거부 사유: …」를 단언. 변이 V2b·V22 Red
 - **P3G-17** 가상계좌: 결제 원문에 `virtualAccount` 객체 → PG 취소 0회·`virtual_account`·행 `requested`. 조회가 `c = d + 이 건` 이면 `done`. OpenAPI·`refunds` 칸에 계좌 칸이 없다.
+  - 결과(3-G): `RefundSendApiTest` 「P3G_17_가상계좌는_PG_취소_0회_virtual_account_requested」·「P3G_17_가상계좌도_조회가_c_eq_d_더하기_이_건이면_done」·「P3G_17_OpenAPI_와_refunds_에_계좌_칸이_없다」. 변이 V20 Red
 - **P3G-18** (Ruling 1) 열린 환불이 있는 `delivered` 주문: P-510 409·상태 그대로, `AutoConfirm.sweep()` 이 건너뛴다. 환불이 `done`·`rejected` 면 확정된다.
+  - 결과(3-G): `OrdersApiTest` 「P3G_18_열린_환불이_있는_delivered_는_P510_409_REFUND_OPEN_상태_그대로」·「P3G_18_done_rejected_면_확정」·「P3G_18_환불_접수가_주문을_쥔_동안_확정은_기다린_뒤_409」, `AutoConfirmTest` 「P3G_18_열린_환불이_있으면_sweep_이_건너뛴다」·「P3G_18_환불_접수가_주문을_쥔_동안_sweep_은_기다린_뒤_건너뛴다」 — 자동 확정은 잠금 뒤 새 문장으로 본다(계획 글자 「LOCK 에 술어」로는 경쟁 시험이 Red — 구현 Ruling R-T4-1). 변이 V18 Red
 - **P3G-19** (Ruling 2) 모두 `cancelled` 인데 열린 환불이 하나 있으면 shop → cms 409, 닫히면 전환된다.
+  - 결과(3-G): `SiteTypeApiTest` 「P3G_19_모두_cancelled_여도_열린_환불이_있으면_cms_409_닫히면_전환」
 - **P3G-20** A-508: 승인 결제 + 가짜 조회 `PARTIAL_CANCELED`·`balance` — `c = d` 면 `match`(3-E 는 `pg_pending`), `sent` 있음·`c = d` 면 `refund_sent`, `c = d + sent` 면 `refund_unrecorded`, 그 밖 `refund_mismatch`, 전액 `CANCELED` 도 같은 규칙, `direct` 로 닫힌 건이 있어도 `match`. pending 결제의 3-E 판정은 바뀌지 않는다(기존 시험 무수정). 목록 질의 수가 1행·20행에서 같다.
+  - 결과(3-G): `ReconcileApiTest` 「P3G_20_승인_결제_잔액_판정」(표 여섯)·「P3G_20_direct_로_닫힌_건이_있어도_match」·「P3G_20_목록_질의_수는_1행과_20행이_같다」·「PG_FAILED_는_approved_not_done_그대로」, 승인 결제의 부분 취소 웹훅은 `WebhookApiTest` 「PG_24_승인_결제의_부분_취소_알림은_unchanged_조회_0회」. 변이 V21·V25(A-508 쪽) Red
 - **P3G-21** P-502 의 `refunds`(`done_via` 포함)·`settled_quantity`, 비회원 가림 그대로. 상품 이름·가격을 바꾼 뒤에도 P-502(영수증 화면의 출처)가 같다(FR-612).
+  - 결과(3-G): `OrdersApiTest` 「P3G_21_P502_의_refunds_와_품목_id_settled_quantity」·「P3G_21_P502_에_pg_code_attempt_pg_response_가_없다」·「P3G_21_비회원_가림은_그대로」·「P3G_21_상품_이름_가격을_바꿔도_P502_가_같다」, `AdminOrdersApiTest` 「A505_refunds_에_attempt_pg_code_sent_at_recheck_until_retry_after」, `CmsOrdersModeTest` 「CMS_ORDERS_에서도_A505_refunds_가_읽힌다」(구현 Ruling R-T5-1)
 - **P3G-22** 작업 로그: 관리 동작 여섯이 한 줄씩(직접 확인은 「직접 환불 확인」), 기록 실패(트리거로 강제)면 그 동작도 되돌림. P-506·P-507 은 0줄.
+  - 결과(3-G): `RefundRequestApiTest` 「P3G_22_접수와_취소의_작업_로그_한_줄_손님은_0줄」, `RefundSendApiTest` 「P3G_22_실행_다시_확인_작업_로그와_기록_실패면_되돌림」, `RefundCloseApiTest` 「P3G_22_거부_결제사_확인_직접_확인_작업_로그」. E2E 도 `order.*` 작업 로그가 관리 동작 둘뿐임을 단언
 - **P3G-23** 기록 실패: `done` 쓰기를 강제로 실패시키면 `pg_response` 만 남고 `sent`, 관리 응답 500 `record_failed`, 「다시 확인」이 `done`.
+  - 결과(3-G): `RefundSendApiTest` 「P3G_23_done_쓰기가_실패하면_pg_response_만_남고_sent_관리_500_record_failed_다시_확인이_done」
 - **P3G-24** 화면(vitest): 취소 단추는 두 상태에서만, 부분 환불 폼은 남은 수량까지만·같은 폼 두 번 제출이 같은 키, 내역은 `done_via` 넷을 다른 글자로, 영수증은 P-502 응답만 쓴다, 관리 단추는 권한·상태·`shop` 일 때만(거부는 취소 주문에서 없음, 직접 돌려줌은 가상계좌·취소 주문에서만). E2E `shop-refunds.spec`(결제 설정 꺼진 스택 — PG 왕복 없음): 손님 취소 → 「취소됨」·환불 「접수」 → 관리자 직접 돌려줌 → 손님 「직접 송금으로 환불됨」, 다른 주문의 부분 환불 요청 → 관리자 거부 → 손님이 사유를 읽음, 영수증 인쇄 화면, 320px 넘침 없음.
+  - 결과(3-G): vitest 새 서른 — `OrderDetail.test` 여덟(「주문_취소는_paid_preparing_에서만_확인_대화_뒤_결과_문구_둘」·「부분_환불_폼은_남은_수량까지만_고르고_0개_품목은_싣지_않는다」·「내역은_종류_상태와_done_via_글자_금액_품목_거부_사유를_보인다」 등), `Receipt.test` 여섯, `orderStatus.test` 넷(「done_이면_done_via_다섯이_글자_넷이고_pg_와_lookup_은_같다」), `OrderPage.test` 열(「환불_행_표와_상태별_단추」·「result_열하나는_각자_문구」·「단추는_권한_PG_14_와_type_shop_일_때만」·「환불_409_뒤에는_문구를_보이고_다시_읽어_단추가_바뀐다」 등), `PaymentsPage.test`·`OplogPage.test` 하나씩. `done_via` 다섯은 글자 넷이다(`pg`·`lookup` 같음 — 계획 해석 7). 「직접 돌려줌」은 취소 주문에서만(가상계좌 표지가 A-505 에 없다 — 구현 Ruling R-T7-2, 사용자 확인 전). E2E `shop-refunds.spec` 하나(흐름 둘을 한 시험으로, 주문·승인 결제는 SQL, 「취소됨」은 화면 이름표 「취소」 — 구현 Ruling R-T8-2·R-T8-3)
 - **P3G-25** 묶음 예산(6절) 안.
+  - 결과(3-G): **넘음** — `shop` +10.57 kB(예산 +6)·`storefront` +8.15(+6)·`AdminGate` +0.06(0)·`index` +0.09(+0.3). 줄이기를 검토했지만 6절과 맞으면서 방문자가 받는 양을 줄이는 길이 없었다(결정 문서 「Phase 3-G 구현 결과」 묶음 크기 표 — 사용자 확인 전, 예산 숫자는 고치지 않았다)
 - **P3G-26** `resolve`: ⓐ 조회 `c ≠ d` → `done`(`manual`)·PG 취소 0회·작업 로그에 사유, `c = d` → 409, 이 건 밖 `sent` → `busy`, 설정 꺼짐 → 503. ⓑ 가상계좌·취소 주문의 `requested` → `done`(`direct`), 14일 지난 `sent` → `done`, 14일 안 `sent` → 409, 살아 있는 카드 주문 → 409. `direct` 뒤 같은 결제의 다음 `send` 가 `mismatch` 가 아니다(`d` 에서 뺌). 사유 빈 값 422, `done`·`rejected` 는 409.
+  - 결과(3-G): `RefundCloseApiTest` 「P3G_26_a_조회_c_ne_d_면_done_manual_취소_0회」·「P3G_26_a_c_eq_d_면_409_NO_TRACE」·「P3G_26_a_이_건_밖_sent_면_busy」·「P3G_26_a_설정_꺼짐_503」·「P3G_26_b_가상계좌와_취소_주문의_requested_는_done_direct」·「P3G_26_b_14일_지난_sent_는_done_14일_안은_409_IN_FLIGHT」·「P3G_26_b_살아_있는_카드_주문은_409_DIRECT_ONLY」·「P3G_26_direct_뒤_다음_send_가_mismatch_가_아니다」·「P3G_26_done_rejected_는_409」. 변이 V23·V24·V25 Red
 - **P3G-27** 0원: 0원 상품 품목의 P-507 → 201 `amount` 0, 실행 → `done`(`zero`)·조회·취소 0회·결제 설정이 꺼져 있어도. 배송 뒤 그 품목이 마지막이면 주문 `refunded`. P-502·영수증이 「정산 완료(0원)」.
+  - 결과(3-G): `RefundRequestApiTest` 「P3G_27_0원_상품_품목의_P507_은_201_금액_0」·「P3G_27_0원_요청도_수량은_정산된다」, `RefundCloseApiTest` 「P3G_27_0원_실행은_done_zero_조회_취소_0회_설정_꺼짐에도」·「P3G_27_배송_뒤_0원_품목이_마지막이면_refunded」, 글자 「정산 완료(0원)」는 `orderStatus.test`. 변이 V26 Red
 - **P3G-28** 취소 + `sent` 부분 환불 S: 취소 행 금액 = 결제 금액 − (S + `done` 합), 취소 행은 `busy` 로 `requested`. S 가 `done` 이 된 뒤 취소 행 실행 → `done`, 모든 환불 합 = 결제 금액. S 가 `requested`(attempt 2)로 돌아오면 거부 409·실행 가능(`ledgerHolds`).
+  - 결과(3-G): `RefundCloseApiTest` 「P3G_28_취소_더하기_sent_부분_환불은_취소_행_금액이_S_를_빼고_busy_로_requested」·「P3G_28_S_가_done_이_된_뒤_취소_행_실행은_done_합이_결제_금액」·「P3G_28_S_가_requested_로_돌아오면_거부_409_실행_가능」
 - **P3G-29** `resolve` 와 진행 중 `send`: 가짜 PG 취소 호출을 붙잡은 동안 그 건의 `resolve` ⓐ(조회 `c = d`) 409, ⓑ(취소 주문, 14일 안 `sent`) 409. 놓으면 `done` 하나(2.7 #18).
+  - 결과(3-G): `RefundCloseApiTest` 「P3G_29_PG_취소를_붙잡은_동안_resolve_a_와_b_는_409_놓으면_done_하나」. 변이 V24 Red
 - **P3G-30** CSRF: 토큰 없는 P-506·P-507·관리 POST 여섯 → 403·상태·행 그대로(3-F P3F-10 꼴 — CSRF 필터가 처리기 앞이라 처음부터 Green, 상태 그대로까지 단언).
+  - 결과(3-G): `RefundCloseApiTest` 「P3G_30_토큰_없는_P506_P507_관리_POST_여섯은_403_상태_행_그대로」 — 처음부터 Green(CSRF 필터가 처리기 앞), 상태·행 그대로까지 단언
 
 ### 8.2 변이 — 돈·멱등·잠금·권한에만
 
@@ -422,13 +452,22 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 
 ## 9. 구현 첫 Task 에서 실측
 
+결과(3-G)는 Task 1 의 임시 시험(postgres:18-alpine·원시 연결 — 결과를 적은 뒤 지움)이 잰 값이다. 모두 추정대로였다.
+
 1. 기존 행이 있는 `payments`·`order_items` 에 `ADD COLUMN … NOT NULL DEFAULT 0` + 다른 칸을 참조하는 CHECK 가 걸리는가(표 재작성 여부).
+   - 결과(3-G): 행이 있는 `payments`·`order_items` 에 V27 — `relfilenode` 그대로(표 재작성 없음), 기존 행 값 0·0, CHECK 검증 통과
 2. 동시 `UPDATE payments SET refunded_amount = refunded_amount + 1` 둘 — 기다린 쪽이 새 값으로 CHECK 를 다시 보고 23514 인가(P3G-5 ⓑ 의 전제).
+   - 결과(3-G): 기다린 쪽이 SQLState 23514, 끝값 = `amount`(1000)
 3. 부분 UNIQUE `status = 'sent'` 에 `UPDATE … SET status = 'sent'` 둘째가 23505 인가.
+   - 결과(3-G): 둘째 UPDATE 23505
 4. `refunds`·`refund_items` INSERT 의 FK KEY SHARE 가 다른 트랜잭션의 A-506 주문 잠금(`FOR NO KEY UPDATE`)과 교착 없이 줄 서는가.
+   - 결과(3-G): 주문 `FOR NO KEY UPDATE` 를 쥔 동안 다른 트랜잭션의 `refunds`·`refund_items` INSERT 가 기다리지 않고 지남(2ms), 반대 차례(INSERT 의 KEY SHARE 를 쥔 동안 주문 상태 UPDATE)도 0ms
 5. 가짜 PG 취소를 붙잡은 동안 Hikari 활성 연결이 0 인가(V13 의 전제).
+   - 결과(3-G): 따로 재지 않고 시험이 매번 본다 — `RefundSendApiTest` 「P3G_6_PG_취소를_붙잡은_동안_…」 이 붙잡은 동안 `NOWAIT` 잠금이 곧바로 지나고 Hikari 활성 연결이 0(변이 V13 Red)
 6. `raw_response -> 'virtualAccount'` 가 승인 원문 가림(`mask`) 뒤에도 객체로 남는가.
+   - 결과(3-G): `jsonb_typeof` object — `accountNumber` 만 가려진 객체로 남는다
 7. `integer` 칸에 `refunded_amount + x` 가 넘치면 SQLState 가 22003 인가(P3G-5 ⓒ 의 전제).
+   - 결과(3-G): 15억 + 7억(int 리터럴·bigint 둘 다) — 22003
 
 ---
 
