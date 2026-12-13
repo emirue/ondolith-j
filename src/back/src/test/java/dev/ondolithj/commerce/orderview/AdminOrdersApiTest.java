@@ -316,6 +316,7 @@ class AdminOrdersApiTest {
 		assertThat(OffsetDateTime.parse(d.get("recheck_until").asString()).toInstant()).isEqualTo(doneSent.plusDays(14).toInstant());
 		assertThat(d.get("retry_after").isNull()).isTrue();
 		assertThat(r.body()).doesNotContain("FAKE-RESP-P3G").doesNotContain("pg_response");
+		RefundFixture.ledgerHolds(f, p.orderId());
 	}
 
 	/** P3F-15 의 shop 쪽: /api/site 의 order_view 가 참이다(관리자 셸이 「주문」 메뉴를 연다). */

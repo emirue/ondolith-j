@@ -96,6 +96,7 @@ class CmsOrdersModeTest {
 		JsonNode refunds = ok(g.loginAs("p3g-cms-orders@ondolith.test").get("/api/admin/shop/orders/" + no)).get("refunds");
 		assertThat(refunds).singleElement().satisfies(r -> assertThat(List.of(r.get("id").asString(), r.get("status").asString(),
 				r.get("done_via").asString(), r.get("amount").asString())).containsExactly(refund.toString(), "done", "pg", "400"));
+		RefundFixture.ledgerHolds(g, order);
 	}
 
 	/** 404 하나로는 부재가 증명되지 않는다 — 몸은 경로를 실으므로 각자의 경로를 바꾼 뒤 지어낸 경로의 몸과 견준다(GatingTest P3A1_2 꼴). */

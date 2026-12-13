@@ -763,6 +763,7 @@ class OrdersApiTest {
 		assertThat(names(refund)).containsExactlyInAnyOrderElementsOf(REFUND_VIEW);
 		assertThat(r.body()).doesNotContain("FAKE_CODE_P3G").doesNotContain("FAKE-RESP-P3G").doesNotContain("pg_code")
 			.doesNotContain("pg_response").doesNotContain("attempt").doesNotContain("sent_at");
+		RefundFixture.ledgerHolds(f, p.orderId());
 	}
 
 	/** 비회원 주문도 grant 로 열면 refunds 가 실리고, 3-F 가림은 그대로다(PF-8). */
@@ -777,6 +778,7 @@ class OrdersApiTest {
 			.containsExactly("010****5678", "010****5678", "p***@ondolith.test");
 		assertThat(List.of(d.get("postcode").isNull(), d.get("address2").isNull(), d.get("delivery_memo").isNull())).containsOnly(true);
 		assertThat(d.get("refunds")).singleElement().satisfies(x -> assertThat(x.get("status").asString()).isEqualTo("requested"));
+		RefundFixture.ledgerHolds(f, p.orderId());
 	}
 
 	/** FR-612: 영수증 화면의 출처는 주문 스냅샷이다 — 상품 이름·가격을 바꿔도 P-502 몸이 같다. */
@@ -788,6 +790,7 @@ class OrdersApiTest {
 		String before = ok(m.http().get(ORDERS + "/" + p.orderNo())).toString();
 		f.sql("UPDATE products SET name = '바뀐 이름', base_price = 9999");
 		assertThat(ok(m.http().get(ORDERS + "/" + p.orderNo())).toString()).isEqualTo(before).doesNotContain("바뀐 이름");
+		RefundFixture.ledgerHolds(f, p.orderId());
 	}
 
 	@Test
