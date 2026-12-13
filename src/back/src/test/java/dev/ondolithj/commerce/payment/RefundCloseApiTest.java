@@ -190,7 +190,7 @@ class RefundCloseApiTest {
 	}
 
 	static void sentAgo(UUID id, String ago) throws SQLException {
-		f.sql("UPDATE refunds SET sent_at = now() - ?::interval WHERE id = ?", ago, id);
+		f.sql("UPDATE refunds SET sent_at = now() - ?::interval, updated_at = now() - ?::interval WHERE id = ?", ago, ago, id);
 	}
 
 	static void settingsOff() throws SQLException {

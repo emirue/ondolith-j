@@ -50,7 +50,8 @@ import tools.jackson.databind.JsonNode;
 /**
  * 보내기 send(3-G 스펙 2.2, PG-2·4·5·6·15·16·18·19·20) — 관리 접수·전체 취소 뒤와 실행·다시 확인. 가짜 PG 는 결제마다 「PG 가 취소한 합」을 들고
  * 조회는 남은 금액 = 총액 − 그 합을, 취소는 그 합에 더한 뒤 같은 꼴을 돌려준다(적용됨). 바깥 취소·뒤늦은 적용은 시험이 그 합을 늘려 만든다. 시각은
- * SQL 로 sent_at(고칠 수 있는 칸)을 옮긴다. 돈을 쓰는 시험은 끝마다 ledgerHolds.
+ * SQL 로 sent_at·updated_at(고칠 수 있는 칸)을 함께 옮긴다(실제 시간이 흐른 것과 같다 — 14일은 sent_at, 냉각은 updated_at 기준). 돈을 쓰는
+ * 시험은 끝마다 ledgerHolds.
  */
 class RefundSendApiTest {
 
@@ -194,16 +195,16 @@ class RefundSendApiTest {
 		return num("SELECT count(*) FROM operation_logs WHERE action = ? AND target_id = ?", action, p.orderNo());
 	}
 
-	/** sent_at 을 지금보다 ago 앞으로(고칠 수 있는 칸). */
+	/** sent_at·updated_at 을 지금보다 ago 앞으로(고칠 수 있는 칸 — 그동안 아무것도 보내지 않고 시간이 흐른 것과 같다). */
 	static void sentAgo(UUID id, String ago) throws SQLException {
-		f.sql("UPDATE refunds SET sent_at = now() - ?::interval WHERE id = ?", ago, id);
+		f.sql("UPDATE refunds SET sent_at = now() - ?::interval, updated_at = now() - ?::interval WHERE id = ?", ago, ago, id);
 	}
 
 	/** SQL 로 만든 sent 부분 환불(created_at·sent_at 을 지난 시각으로 — created_at 은 고칠 수 없는 칸이라 INSERT 때 정한다). 장부도 맞춘다. */
 	static UUID sentRow(Placed p, int qty, long amount, String createdAgo, String sentAgo) throws SQLException {
 		UUID id = UUID.fromString(one("INSERT INTO refunds (order_id, payment_id, kind, status, requester, amount, request_key, sent_at, "
-				+ "created_at) VALUES (?, ?, 'partial', 'sent', 'admin', ?, ?, now() - ?::interval, now() - ?::interval) RETURNING id",
-				p.orderId(), p.paymentId(), amount, key(), sentAgo, createdAgo));
+				+ "updated_at, created_at) VALUES (?, ?, 'partial', 'sent', 'admin', ?, ?, now() - ?::interval, now() - ?::interval, "
+				+ "now() - ?::interval) RETURNING id", p.orderId(), p.paymentId(), amount, key(), sentAgo, sentAgo, createdAgo));
 		f.sql("INSERT INTO refund_items (refund_id, order_item_id, quantity, amount) VALUES (?, ?, ?, ?)", id, p.items().get(0), qty, amount);
 		f.sql("UPDATE order_items SET settled_quantity = settled_quantity + ? WHERE id = ?", qty, p.items().get(0));
 		f.sql("UPDATE payments SET refunded_amount = refunded_amount + ? WHERE id = ?", amount, p.paymentId());
@@ -531,6 +532,61 @@ class RefundSendApiTest {
 		result(json(held.get(30, TimeUnit.SECONDS), 200), "sent", "declined");
 		assertThat(FakeGateway.CANCEL_ARGS.stream().map(a -> a.get(3))).containsOnly(idem(id, 1));
 		assertThat(row(id)).isEqualTo("sent|1|NOT_CANCELABLE_PAYMENT|");
+		ledgerHolds(f, p.orderId());
+	}
+
+	/**
+	 * 최종 검토 I-2 남은 창: 같은 키 요청 둘이 겹쳐 뒤 요청의 거절 코드가 먼저 기록돼도, 냉각은 가장 최근 보냄·응답(updated_at)부터라 셋째 다시
+	 * 확인은 앞 요청이 나가 있는 채로 새 키를 열지 않는다(같은 키). 처음 보낸 지는 1시간이 넘었다.
+	 */
+	@Test
+	@Timeout(60)
+	void I2_같은_키_요청_둘이_겹친_뒤_셋째_다시_확인도_새_키를_열지_않는다() throws Exception {
+		Placed p = placed(f, "delivered", null, false, 0, new Line(10000, 2, 0));
+		pg(p);
+		FakeGateway.onCancel = k -> new Outcome.Declined("NOT_CANCELABLE_PAYMENT");
+		UUID id = id(json(refund(operator, ADMIN, p, key(), p.items().get(0), 1), 201));
+		CountDownLatch release = new CountDownLatch(1);
+		FakeGateway.cancelHold = release;
+		CompletableFuture<HttpResponse<String>> held;
+		JsonNode third;
+		try {
+			held = operator.postAsync(path(p, id, "recheck"), "", Duration.ofSeconds(40));
+			assertThat(FakeGateway.CANCEL_ENTERED.await(30, TimeUnit.SECONDS)).isTrue();
+			// 처음 보낸 지 1시간 1분 — 방금 다시 보낸 요청(updated_at)은 그대로 둔다
+			f.sql("UPDATE refunds SET sent_at = now() - interval '1 hour 1 minute' WHERE id = ?", id);
+			FakeGateway.cancelHold = null;
+			result(json(act(operator, p, id, "recheck"), 200), "sent", "declined");
+			third = json(act(operator, p, id, "recheck"), 200);
+		}
+		finally {
+			release.countDown();
+		}
+		result(third, "sent", "declined");
+		result(json(held.get(30, TimeUnit.SECONDS), 200), "sent", "declined");
+		assertThat(FakeGateway.CANCEL_ARGS.stream().map(a -> a.get(3))).containsOnly(idem(id, 1));
+		assertThat(row(id)).isEqualTo("sent|1|NOT_CANCELABLE_PAYMENT|");
+		ledgerHolds(f, p.orderId());
+	}
+
+	/** 14일이 지난 키는 다시 보내면 새 요청이다 — 방금 다시 보낸(또는 응답을 적은) 행은 냉각이 찰 때까지 보내지도 쓰지도 않는다. */
+	@Test
+	void I2_14일이_지났어도_방금_보낸_행은_냉각_전에_PG_취소_0_requeue_없음() throws Exception {
+		Placed p = placed(f, "delivered", null, false, 0, new Line(10000, 2, 0));
+		pg(p);
+		FakeGateway.onCancel = k -> new Outcome.Unknown("timeout");
+		UUID id = id(json(refund(operator, ADMIN, p, key(), p.items().get(0), 1), 201));
+		FakeGateway.onCancel = RefundSendApiTest::applied;
+		f.sql("UPDATE refunds SET sent_at = now() - interval '14 days 1 minute', updated_at = now() - interval '10 minutes' WHERE id = ?", id);
+		String touched = one("SELECT updated_at::text FROM refunds WHERE id = ?", id);
+		result(json(act(operator, p, id, "recheck"), 200), "sent", "sent");
+		assertThat(FakeGateway.CANCELS.get()).isEqualTo(1);
+		assertThat(row(id)).isEqualTo("sent|1|timeout|");
+		assertThat(one("SELECT updated_at::text FROM refunds WHERE id = ?", id)).isEqualTo(touched);
+		// 냉각이 차면 새 키 길
+		f.sql("UPDATE refunds SET updated_at = now() - interval '1 hour 1 minute' WHERE id = ?", id);
+		result(json(act(operator, p, id, "recheck"), 200), "requested", "requeued");
+		assertThat(FakeGateway.CANCELS.get()).isEqualTo(1);
 		ledgerHolds(f, p.orderId());
 	}
 

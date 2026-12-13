@@ -18,13 +18,13 @@ public final class OrderParts {
 	/** 같은 키로 다시 보내는 창(3-G 스펙 PG-4) — sent_at 기준. Refunds 와 A-505 가 같은 글자를 쓴다. */
 	public static final String REFUND_WINDOW = "14 days";
 
-	/** 명시 거절 뒤 새 키까지 기다리는 시간(PG-5, R-12 임의값). */
+	/** 새 키까지 기다리는 시간(PG-5, R-12 임의값) — 가장 최근 보냄·응답 기록(updated_at)부터(최종 검토 I-2). */
 	public static final String REFUND_COOL_DOWN = "1 hour";
 
 	// 다시 확인 기한은 보낸 적이 있으면, 새 키 가능 시각은 보내는 중일 때만(3-G 계획 해석 6)
 	private static final String REFUNDS = "SELECT id, kind, status, done_via, requester, amount, reason, reject_reason, created_at, done_at, "
 			+ "attempt, pg_code, sent_at, sent_at + ?::interval AS recheck_until, "
-			+ "CASE WHEN status = 'sent' THEN sent_at + ?::interval END AS retry_after FROM refunds WHERE order_id = ? ORDER BY created_at, id";
+			+ "CASE WHEN status = 'sent' THEN updated_at + ?::interval END AS retry_after FROM refunds WHERE order_id = ? ORDER BY created_at, id";
 
 	// 이름·옵션은 주문 품목 스냅샷(FR-612)
 	private static final String REFUND_ITEMS = "SELECT ri.refund_id, i.product_name, i.option_label, ri.quantity, ri.amount "

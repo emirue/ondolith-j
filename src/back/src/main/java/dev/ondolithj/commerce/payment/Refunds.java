@@ -95,10 +95,11 @@ class Refunds {
 	static final String LOCK_PAYMENT = "SELECT id, amount, refunded_amount FROM payments WHERE order_id = ? AND kind = 'order' "
 			+ "AND status = 'approved' FOR NO KEY UPDATE";
 
-	// 0 단계 읽기(잠금 없음). 14일·냉각은 DB 시계(Global 「SQL 글자」)
+	// 0 단계 읽기(잠금 없음). 14일·냉각은 DB 시계(Global 「SQL 글자」). 14일(키 유효)은 처음 보낸 sent_at, 냉각은 가장 최근 보냄·응답 기록
+	// updated_at 부터(최종 검토 I-2 — 같은 키 재전송은 sent_at 을 바꾸지 않아 sent_at 냉각은 첫 1시간 뒤로 아무것도 막지 못한다)
 	private static final String READ = "SELECT r.id, r.order_id, r.payment_id, r.kind, r.status, r.amount, r.attempt, r.pg_code, "
 			+ "coalesce(clock_timestamp() >= r.sent_at + ?::interval, false) AS expired, "
-			+ "coalesce(clock_timestamp() >= r.sent_at + ?::interval, false) AS cooled, o.status AS order_status, p.payment_key, "
+			+ "clock_timestamp() >= r.updated_at + ?::interval AS cooled, o.status AS order_status, p.payment_key, "
 			+ "p.amount AS paid, coalesce(jsonb_typeof(p.raw_response -> 'virtualAccount') = 'object', false) AS va "
 			+ "FROM refunds r JOIN orders o ON o.id = r.order_id JOIN payments p ON p.id = r.payment_id WHERE o.order_no = ? AND r.id = ?";
 
@@ -386,6 +387,10 @@ class Refunds {
 			if (taken != null) {
 				return taken;
 			}
+		}
+		else if (r.expired() && !r.cooled()) {
+			// 14일 지난 키로 다시 보내면 새 요청이다 — 냉각이 찰 때까지 보내지도 쓰지도 않는다
+			return r.as("sent");
 		}
 		else if (r.expired() || (declined(r.pgCode()) && r.cooled())) {
 			Result requeued = w.commit("UPDATE refunds SET status = 'requested', attempt = attempt + 1, pg_code = 'NOT_APPLIED', "

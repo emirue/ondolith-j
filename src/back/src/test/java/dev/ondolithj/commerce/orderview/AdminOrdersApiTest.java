@@ -316,7 +316,7 @@ class AdminOrdersApiTest {
 
 	/**
 	 * 3-G 해석 6: 관리 환불 행은 손님 칸 열하나 + 시도·마지막 PG 코드·보낸 시각·다시 확인 기한(sent_at + 14일)·새 키 가능 시각(sent 일 때만
-	 * sent_at + 1시간). PG 원문은 싣지 않는다.
+	 * 가장 최근 보냄·응답(updated_at) + 1시간 — 최종 검토 I-2, 서버의 냉각과 같은 기준). PG 원문은 싣지 않는다.
 	 */
 	@Test
 	void A505_refunds_에_attempt_pg_code_sent_at_recheck_until_retry_after() throws Exception {
@@ -324,8 +324,11 @@ class AdminOrdersApiTest {
 		UUID requested = RefundFixture.refund(f, p.orderId(), p.paymentId(), "requested", null, 100);
 		UUID sent = RefundFixture.refund(f, p.orderId(), p.paymentId(), "sent", null, 200);
 		UUID done = RefundFixture.refund(f, p.orderId(), p.paymentId(), "requested", null, 300);
+		// 처음 보낸 지 2시간, 마지막으로 다시 보낸 지 30분
 		f.sql("UPDATE refunds SET attempt = 2, pg_code = 'FAKE_DECLINE_P3G', sent_at = now() - interval '2 hours', "
-				+ "pg_response = '{\"m\":\"FAKE-RESP-P3G\"}'::jsonb WHERE id = ?", sent);
+				+ "updated_at = now() - interval '30 minutes', pg_response = '{\"m\":\"FAKE-RESP-P3G\"}'::jsonb WHERE id = ?", sent);
+		OffsetDateTime touched = OffsetDateTime.parse(one("SELECT to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') "
+				+ "FROM refunds WHERE id = ?", sent));
 		// 끝난 행은 고치지 못한다(refunds_final) — 보낸 시각과 함께 한 번에 닫는다
 		f.sql("UPDATE refunds SET status = 'done', done_via = 'pg', done_at = now(), sent_at = now() - interval '3 days' WHERE id = ?", done);
 		HttpResponse<String> r = operator.get(LIST + "/" + p.orderNo());
@@ -344,7 +347,7 @@ class AdminOrdersApiTest {
 		OffsetDateTime sentAt = OffsetDateTime.parse(s.get("sent_at").asString());
 		assertThat(List.of(s.get("attempt").asInt(), s.get("pg_code").asString())).containsExactly(2, "FAKE_DECLINE_P3G");
 		assertThat(OffsetDateTime.parse(s.get("recheck_until").asString()).toInstant()).isEqualTo(sentAt.plusDays(14).toInstant());
-		assertThat(OffsetDateTime.parse(s.get("retry_after").asString()).toInstant()).isEqualTo(sentAt.plusHours(1).toInstant());
+		assertThat(OffsetDateTime.parse(s.get("retry_after").asString()).toInstant()).isEqualTo(touched.plusHours(1).toInstant());
 		JsonNode d = list.get(2);
 		OffsetDateTime doneSent = OffsetDateTime.parse(d.get("sent_at").asString());
 		assertThat(OffsetDateTime.parse(d.get("recheck_until").asString()).toInstant()).isEqualTo(doneSent.plusDays(14).toInstant());
