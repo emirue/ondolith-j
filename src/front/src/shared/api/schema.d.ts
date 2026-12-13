@@ -1969,11 +1969,15 @@ export interface components {
             updated_at?: string;
         };
         AdminOrderList: {
+            /** Format: date */
+            from?: string | null;
             has_next?: boolean;
             items?: components["schemas"]["AdminOrderRow"][];
             /** Format: int32 */
             page?: number;
             status?: string | null;
+            /** Format: date */
+            to?: string | null;
         };
         AdminOrderPayment: {
             /** Format: int64 */
@@ -2504,11 +2508,15 @@ export interface components {
             target_type?: string;
         };
         OplogPage: {
+            /** Format: date */
+            from?: string | null;
             items?: components["schemas"]["OplogItem"][];
             /** Format: int32 */
             page?: number;
             /** Format: int32 */
             page_size?: number;
+            /** Format: date */
+            to?: string | null;
             /** Format: int64 */
             total?: number;
         };
@@ -3212,10 +3220,14 @@ export interface components {
             result?: string;
         };
         WebhookList: {
+            /** Format: date */
+            from?: string | null;
             has_next?: boolean;
             items?: components["schemas"]["WebhookRow"][];
             /** Format: int32 */
             page?: number;
+            /** Format: date */
+            to?: string | null;
         };
         WebhookRow: {
             /** Format: date-time */
@@ -4963,6 +4975,8 @@ export interface operations {
         parameters: {
             query?: {
                 page?: number;
+                from?: string;
+                to?: string;
             };
             header?: never;
             path?: never;
@@ -4970,7 +4984,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 한 쪽(100행). 끝을 넘으면 빈 items */
+            /** @description 한 쪽(100행). 끝을 넘으면 빈 items. 기간은 기록 시각, 서버 시간대의 하루(둘 다 포함), 기본·상한 없음 — total 도 기간 안 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5006,7 +5020,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description page 가 1 미만. errors.page */
+            /** @description page 가 1 미만(errors.page)·errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6463,6 +6477,8 @@ export interface operations {
         parameters: {
             query?: {
                 status?: string;
+                from?: string;
+                to?: string;
                 page?: string;
             };
             header?: never;
@@ -6471,7 +6487,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 주문 시각 내림차순, 쪽 20. 다음 쪽이 있는지만 알린다(합계 없음) */
+            /** @description 주문 시각 내림차순, 쪽 20. 다음 쪽이 있는지만 알린다(합계 없음). 기간은 주문 시각, 서버 시간대의 하루(둘 다 포함), 기본·상한 없음 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6498,7 +6514,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.status(16 코드가 아님)·errors.page(1 이상 정수가 아님) */
+            /** @description 입력 오류. errors.status(16 코드가 아님)·errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음)·errors.page(1 이상 정수가 아님) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7958,6 +7974,8 @@ export interface operations {
         parameters: {
             query?: {
                 page?: string;
+                from?: string;
+                to?: string;
             };
             header?: never;
             path?: never;
@@ -7965,7 +7983,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description received 가 먼저, 수신 시각 내림차순, 쪽 100. 원문은 앞 4,096자 */
+            /** @description received 가 먼저, 수신 시각 내림차순, 쪽 100. 원문은 앞 4,096자. 기간은 수신 시각, 서버 시간대의 하루(둘 다 포함), 기본·상한 없음 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7992,7 +8010,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description errors.page(0 이상 정수가 아님) */
+            /** @description errors.page(0 이상 정수가 아님)·errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음) */
             422: {
                 headers: {
                     [name: string]: unknown;

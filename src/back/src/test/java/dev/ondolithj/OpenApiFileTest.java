@@ -850,7 +850,7 @@ class OpenApiFileTest {
 		}
 		assertThat(fieldNames(written.at("/components/schemas/ResolveResult/properties"))).containsExactly("result");
 		assertThat(fieldNames(written.at("/components/schemas/WebhookList/properties"))).containsExactlyInAnyOrder("page", "has_next",
-				"items");
+				"items", "from", "to");
 		assertThat(fieldNames(written.at("/components/schemas/WebhookRow/properties"))).containsExactlyInAnyOrder("id", "pg",
 				"event_type", "order_no", "status", "outcome", "created_at", "payload_head", "payload_cut");
 		assertThat(written.at("/components/schemas/WebhookRow/properties/outcome/type").toString()).contains("null");
@@ -873,7 +873,7 @@ class OpenApiFileTest {
 		java.util.Map.of("~1api~1admin~1shop~1orders/get", "AdminOrderList", "~1api~1admin~1shop~1orders~1{orderNo}/get", "AdminOrder")
 			.forEach((path, schema) -> assertThat(written.at("/paths/" + path + "/responses/200/content/*~1*/schema/$ref").asString())
 				.as(path).isEqualTo("#/components/schemas/" + schema));
-		assertThat(fieldNames(written.at("/components/schemas/AdminOrderList/properties"))).containsExactlyInAnyOrder("status", "page",
+		assertThat(fieldNames(written.at("/components/schemas/AdminOrderList/properties"))).containsExactlyInAnyOrder("from", "to", "status", "page",
 				"has_next", "items");
 		assertThat(fieldNames(written.at("/components/schemas/AdminOrderRow/properties"))).containsExactlyInAnyOrder("order_no",
 				"status", "created_at", "total_amount", "receiver_name", "member", "first_item_name", "item_count");
@@ -888,7 +888,15 @@ class OpenApiFileTest {
 				"option_label", "unit_price", "quantity", "line_amount", "discount_amount");
 		assertThat(fieldNames(written.at("/components/schemas/ShipmentInfo/properties"))).containsExactlyInAnyOrder("carrier",
 				"carrier_name", "tracking_no", "tracking_url", "shipped_at");
-		for (String nullable : java.util.List.of("AdminOrderList/properties/status", "AdminOrder/properties/delivered_at",
+		// 기간 조회(3-F 스펙 PF-18) — A-504·A-601·A-603 은 받은 기간을 되싣는다(없으면 null)
+		assertThat(fieldNames(written.at("/components/schemas/OplogPage/properties"))).containsExactlyInAnyOrder("items", "page",
+				"page_size", "total", "from", "to");
+		for (String path : java.util.List.of("~1api~1admin~1shop~1orders/get", "~1api~1admin~1oplog/get", "~1api~1admin~1shop~1webhooks/get")) {
+			assertThat(written.at("/paths/" + path + "/responses/422/description").asString()).as(path).contains("errors.from", "errors.to");
+		}
+		for (String nullable : java.util.List.of("AdminOrderList/properties/from", "AdminOrderList/properties/to",
+				"OplogPage/properties/from", "OplogPage/properties/to", "WebhookList/properties/from", "WebhookList/properties/to",
+				"AdminOrderList/properties/status", "AdminOrder/properties/delivered_at",
 				"AdminOrderPayment/properties/approved_at", "ShipmentInfo/properties/tracking_url")) {
 			assertThat(written.at("/components/schemas/" + nullable + "/type").toString()).as(nullable).contains("null");
 		}

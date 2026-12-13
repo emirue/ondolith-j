@@ -7,7 +7,10 @@ import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.commerce.catalog.ProductsApiTest;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -17,6 +20,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.AopTestUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -121,7 +125,7 @@ class AdminOrdersApiTest {
 			made.add(order("paid", base.plusMinutes(i)));
 		}
 		JsonNode first = ok(operator.get(LIST));
-		assertThat(names(first)).containsExactlyInAnyOrder("status", "page", "has_next", "items");
+		assertThat(names(first)).containsExactlyInAnyOrder("from", "to", "status", "page", "has_next", "items");
 		assertThat(first.get("page").asInt()).isEqualTo(1);
 		assertThat(first.get("status").isNull()).isTrue();
 		assertThat(first.get("has_next").asBoolean()).isTrue();
@@ -281,5 +285,66 @@ class AdminOrdersApiTest {
 		JsonNode site = ok(f.http().get("/api/site"));
 		assertThat(site.get("type").asString()).isEqualTo("shop");
 		assertThat(site.get("order_view").asBoolean(false)).isTrue();
+	}
+
+	// ── 기간(3-F 스펙 PF-18, P3F-13·14) ─────────────────────────────────────────────
+
+	static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+
+	static OffsetDateTime kst(String local) {
+		return OffsetDateTime.parse(local + "+09:00");
+	}
+
+	/** 메서드 보안 프록시 안의 처리기(시계는 대상 객체의 칸이다). */
+	static AdminOrdersController controller() {
+		return AopTestUtils.getUltimateTargetObject(f.ctx.getBean(AdminOrdersController.class));
+	}
+
+	@Test
+	void GAP_34_기본_시계의_zone_은_시스템_시간대() {
+		assertThat(controller().clock.getZone()).isEqualTo(ZoneId.systemDefault());
+	}
+
+	@Test
+	void P3F_13_서울_시계면_하루는_그날_0시부터_다음_날_0시_전까지() throws Exception {
+		AdminOrdersController c = controller();
+		Clock saved = c.clock;
+		c.clock = Clock.fixed(Instant.parse("2026-12-20T03:00:00Z"), SEOUL);
+		try {
+			order("paid", kst("2026-12-12T23:59:59"));
+			String start = order("paid", kst("2026-12-13T00:00:00"));
+			String end = order("paid", kst("2026-12-13T23:59:59"));
+			order("paid", kst("2026-12-14T00:00:00"));
+			JsonNode day = ok(operator.get(LIST + "?from=2026-12-13&to=2026-12-13"));
+			assertThat(nos(day)).containsExactly(end, start);
+			assertThat(List.of(day.get("from").asString(), day.get("to").asString())).containsExactly("2026-12-13", "2026-12-13");
+			// 한쪽만 — 다른 쪽은 열림
+			assertThat(nos(ok(operator.get(LIST + "?from=2026-12-14")))).hasSize(1);
+			assertThat(nos(ok(operator.get(LIST + "?to=2026-12-12")))).hasSize(1);
+			JsonNode open = ok(operator.get(LIST));
+			assertThat(List.of(open.get("from").isNull(), open.get("to").isNull())).containsExactly(true, true);
+			assertThat(nos(open)).hasSize(4);
+		}
+		finally {
+			c.clock = saved;
+		}
+	}
+
+	@Test
+	void P3F_14_상태와_기간을_함께_걸면_다른_상태와_기간_밖이_빠진다() throws Exception {
+		String in = order("paid", kst("2026-12-01T10:00:00"));
+		order("preparing", kst("2026-12-01T11:00:00"));
+		order("paid", kst("2026-12-03T10:00:00"));
+		JsonNode r = ok(operator.get(LIST + "?status=paid&from=2026-12-01&to=2026-12-02"));
+		assertThat(nos(r)).containsExactly(in);
+		assertThat(r.get("status").asString()).isEqualTo("paid");
+		// 꼴 불량·시작 > 종료는 다른 칸 오류와 함께 422
+		HttpResponse<String> bad = operator.get(LIST + "?status=x&from=2026-13-01&to=20261213&page=0");
+		assertThat(bad.statusCode()).isEqualTo(422);
+		assertThat(names(JSON.readTree(bad.body()).get("errors"))).containsExactlyInAnyOrder("status", "from", "to", "page");
+		assertThat(JSON.readTree(bad.body()).at("/errors/from").asString()).isEqualTo("날짜 꼴이 아닙니다");
+		HttpResponse<String> reversed = operator.get(LIST + "?from=2026-12-02&to=2026-12-01");
+		assertThat(reversed.statusCode()).isEqualTo(422);
+		assertThat(JSON.readTree(reversed.body()).at("/errors/from").asString()).isEqualTo("시작일이 종료일보다 늦습니다");
 	}
 }

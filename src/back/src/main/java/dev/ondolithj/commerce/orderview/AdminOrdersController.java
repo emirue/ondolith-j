@@ -6,10 +6,13 @@ import dev.ondolithj.commerce.order.OrderStatus;
 import dev.ondolithj.commerce.orderview.OrderParts.OrderLine;
 import dev.ondolithj.commerce.orderview.OrderParts.ShipmentInfo;
 import dev.ondolithj.shared.FieldErrors;
+import dev.ondolithj.shared.Period;
 import dev.ondolithj.shared.Refused;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -55,7 +58,8 @@ class AdminOrdersController {
 			+ "o.user_id IS NOT NULL AS member, "
 			+ "(SELECT i.product_name FROM order_items i WHERE i.order_id = o.id ORDER BY i.created_at, i.id LIMIT 1) AS first_item_name, "
 			+ "(SELECT count(*) FROM order_items i WHERE i.order_id = o.id) AS item_count "
-			+ "FROM orders o WHERE (CAST(? AS text) IS NULL OR o.status = ?) ORDER BY o.created_at DESC, o.id DESC LIMIT " + (PAGE + 1)
+			+ "FROM orders o WHERE (CAST(? AS text) IS NULL OR o.status = ?) AND (?::timestamptz IS NULL OR o.created_at >= ?) "
+			+ "AND (?::timestamptz IS NULL OR o.created_at < ?) ORDER BY o.created_at DESC, o.id DESC LIMIT " + (PAGE + 1)
 			+ " OFFSET ?";
 
 	private static final String DETAIL = "SELECT order_no, status, created_at, updated_at, delivered_at, user_id IS NOT NULL AS member, "
@@ -71,8 +75,9 @@ class AdminOrdersController {
 			String firstItemName, long itemCount) {
 	}
 
-	/** status 는 받은 상태 거르기(없으면 null). 합계 없이 다음 쪽이 있는지만 알린다. */
-	record AdminOrderList(@Schema(nullable = true) String status, int page, boolean hasNext, List<AdminOrderRow> items) {
+	/** from·to·status 는 받은 거르기(없으면 null). 합계 없이 다음 쪽이 있는지만 알린다. */
+	record AdminOrderList(@Schema(nullable = true) LocalDate from, @Schema(nullable = true) LocalDate to,
+			@Schema(nullable = true) String status, int page, boolean hasNext, List<AdminOrderRow> items) {
 	}
 
 	/** keyHead 는 결제 키 앞 네 글자. */
@@ -95,6 +100,9 @@ class AdminOrdersController {
 	private static final List<CarrierOption> CARRIERS = Arrays.stream(Carrier.values()).map(c -> new CarrierOption(c.code(), c.label()))
 		.toList();
 
+	/** 하루 경계의 시간대(서버 — CQ22 (가)). 시험이 고정한다. */
+	volatile Clock clock = Clock.systemDefaultZone();
+
 	private final JdbcClient jdbc;
 
 	AdminOrdersController(JdbcClient jdbc) {
@@ -103,17 +111,19 @@ class AdminOrdersController {
 
 	@AdminPermission(Permission.ORDER_VIEW)
 	@GetMapping("/api/admin/shop/orders")
-	@ApiResponse(responseCode = "200", description = "주문 시각 내림차순, 쪽 20. 다음 쪽이 있는지만 알린다(합계 없음)")
+	@ApiResponse(responseCode = "200", description = "주문 시각 내림차순, 쪽 20. 다음 쪽이 있는지만 알린다(합계 없음). 기간은 주문 시각, 서버 시간대의 하루(둘 다 포함), 기본·상한 없음")
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "order.view 권한 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.status(16 코드가 아님)·errors.page(1 이상 정수가 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.status(16 코드가 아님)·errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음)·errors.page(1 이상 정수가 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	AdminOrderList list(@RequestParam(required = false) String status, @RequestParam(required = false) String page) {
+	AdminOrderList list(@RequestParam(required = false) String status, @RequestParam(required = false) String from,
+			@RequestParam(required = false) String to, @RequestParam(required = false) String page) {
 		Map<String, String> errors = new LinkedHashMap<>();
 		String s = status == null || status.isEmpty() ? null : status;
 		if (s != null && !STATUSES.contains(s)) {
 			errors.put("status", "상태가 올바르지 않습니다");
 		}
+		Period period = Period.read(from, to, clock.getZone(), errors);
 		int p = 1;
 		if (page != null) {
 			if (PAGE_NO.matcher(page).matches()) {
@@ -127,12 +137,12 @@ class AdminOrdersController {
 			throw new FieldErrors(errors);
 		}
 		List<AdminOrderRow> rows = jdbc.sql(LIST)
-			.params(s, s, (p - 1L) * PAGE) // int 곱은 큰 쪽 번호에서 넘친다
+			.params(s, s, period.start(), period.start(), period.end(), period.end(), (p - 1L) * PAGE) // int 곱은 큰 쪽 번호에서 넘친다
 			.query((rs, n) -> new AdminOrderRow(rs.getString("order_no"), rs.getString("status"),
 					rs.getObject("created_at", OffsetDateTime.class), rs.getLong("total_amount"), rs.getString("receiver_name"),
 					rs.getBoolean("member"), rs.getString("first_item_name"), rs.getLong("item_count")))
 			.list();
-		return new AdminOrderList(s, p, rows.size() > PAGE, rows.subList(0, Math.min(PAGE, rows.size())));
+		return new AdminOrderList(period.from(), period.to(), s, p, rows.size() > PAGE, rows.subList(0, Math.min(PAGE, rows.size())));
 	}
 
 	@AdminPermission(Permission.ORDER_VIEW)

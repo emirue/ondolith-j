@@ -12,6 +12,7 @@ import dev.ondolithj.shared.ApiErrors;
 import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.OperationLog;
+import dev.ondolithj.shared.Period;
 import dev.ondolithj.shared.Refused;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -93,6 +94,7 @@ class ReconcileController {
 	private static final String WEBHOOKS = "SELECT w.id, w.pg, w.event_type, o.order_no, w.status, w.outcome, w.created_at, "
 			+ "left(w.payload::text, " + HEAD + ") AS head, length(w.payload::text) > " + HEAD + " AS cut "
 			+ "FROM webhook_events w JOIN orders o ON o.id = w.order_id "
+			+ "WHERE (?::timestamptz IS NULL OR w.created_at >= ?) AND (?::timestamptz IS NULL OR w.created_at < ?) "
 			+ "ORDER BY (w.status = 'received') DESC, w.created_at DESC, w.id DESC LIMIT " + (WEBHOOK_PAGE + 1) + " OFFSET ?";
 
 	/** recordedStatus 는 저장 원문의 status, pgStatus 는 조회 원문의 status 글자(표시만 — 판정은 중립 PgState). keyHead 는 결제 키 앞 네 글자. */
@@ -112,7 +114,9 @@ class ReconcileController {
 			OffsetDateTime createdAt, String payloadHead, boolean payloadCut) {
 	}
 
-	record WebhookList(int page, boolean hasNext, List<WebhookRow> items) {
+	/** from·to 는 받은 기간(없으면 null — 3-F PF-18). */
+	record WebhookList(int page, boolean hasNext, List<WebhookRow> items, @Schema(nullable = true) LocalDate from,
+			@Schema(nullable = true) LocalDate to) {
 	}
 
 	private record Found(UUID id, String kind, String status, long amount, String paymentKey, OffsetDateTime createdAt, String recorded,
@@ -262,24 +266,27 @@ class ReconcileController {
 
 	@AdminPermission(Permission.PAYMENT_VIEW)
 	@GetMapping("/api/admin/shop/webhooks")
-	@ApiResponse(responseCode = "200", description = "received 가 먼저, 수신 시각 내림차순, 쪽 100. 원문은 앞 4,096자")
+	@ApiResponse(responseCode = "200", description = "received 가 먼저, 수신 시각 내림차순, 쪽 100. 원문은 앞 4,096자. 기간은 수신 시각, 서버 시간대의 하루(둘 다 포함), 기본·상한 없음")
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "payment.view 권한 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "errors.page(0 이상 정수가 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "errors.page(0 이상 정수가 아님)·errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	WebhookList webhooks(@RequestParam(required = false) String page) {
+	WebhookList webhooks(@RequestParam(required = false) String page, @RequestParam(required = false) String from,
+			@RequestParam(required = false) String to) {
 		Map<String, String> errors = new LinkedHashMap<>();
 		int p = page(page, errors);
+		Period period = Period.read(from, to, clock.getZone(), errors);
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
 		}
 		List<WebhookRow> rows = jdbc.sql(WEBHOOKS)
-			.param((long) p * WEBHOOK_PAGE)
+			.params(period.start(), period.start(), period.end(), period.end(), (long) p * WEBHOOK_PAGE)
 			.query((rs, n) -> new WebhookRow(rs.getObject("id", UUID.class), rs.getString("pg"), rs.getString("event_type"),
 					rs.getString("order_no"), rs.getString("status"), rs.getString("outcome"), rs.getObject("created_at", OffsetDateTime.class),
 					rs.getString("head"), rs.getBoolean("cut")))
 			.list();
-		return new WebhookList(p, rows.size() > WEBHOOK_PAGE, rows.subList(0, Math.min(WEBHOOK_PAGE, rows.size())));
+		return new WebhookList(p, rows.size() > WEBHOOK_PAGE, rows.subList(0, Math.min(WEBHOOK_PAGE, rows.size())), period.from(),
+				period.to());
 	}
 
 	/**
