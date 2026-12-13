@@ -683,7 +683,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["detail_5"];
+        get: operations["detail_6"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1099,7 +1099,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["detail_4"];
+        get: operations["detail_5"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1483,7 +1483,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["mine"];
+        get: operations["mine_1"];
         put?: never;
         post: operations["save"];
         delete?: never;
@@ -1739,9 +1739,57 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["mine"];
         put?: never;
         post: operations["create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/orders/guest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/orders/{orderNo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["detail_4"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/orders/{orderNo}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirm_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2242,6 +2290,13 @@ export interface components {
             effective?: boolean;
             key?: string;
         };
+        GuestFound: {
+            order_no?: string;
+        };
+        GuestLookup: {
+            contact?: string;
+            order_no?: string;
+        };
         Health: {
             state?: string;
             version?: string;
@@ -2390,6 +2445,49 @@ export interface components {
             custom_fields?: {
                 [key: string]: unknown;
             };
+        };
+        MyOrder: {
+            address1?: string;
+            address2?: string | null;
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: date-time */
+            delivered_at?: string | null;
+            delivery_memo?: string | null;
+            /** Format: int64 */
+            discount_amount?: number;
+            items?: components["schemas"]["OrderLine"][];
+            order_no?: string;
+            orderer_email?: string;
+            orderer_phone?: string;
+            postcode?: string | null;
+            receiver_name?: string;
+            receiver_phone?: string;
+            shipments?: components["schemas"]["ShipmentInfo"][];
+            /** Format: int64 */
+            shipping_fee?: number;
+            status?: string;
+            /** Format: int64 */
+            subtotal_amount?: number;
+            /** Format: int64 */
+            total_amount?: number;
+        };
+        MyOrderList: {
+            has_next?: boolean;
+            items?: components["schemas"]["MyOrderRow"][];
+            /** Format: int32 */
+            page?: number;
+        };
+        MyOrderRow: {
+            /** Format: date-time */
+            created_at?: string;
+            first_item_name?: string;
+            /** Format: int64 */
+            item_count?: number;
+            order_no?: string;
+            status?: string;
+            /** Format: int64 */
+            total_amount?: number;
         };
         OplogItem: {
             action?: string;
@@ -6416,7 +6514,7 @@ export interface operations {
             };
         };
     };
-    detail_5: {
+    detail_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -8789,7 +8887,7 @@ export interface operations {
             };
         };
     };
-    detail_4: {
+    detail_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -10350,7 +10448,7 @@ export interface operations {
             };
         };
     };
-    mine: {
+    mine_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -10976,6 +11074,46 @@ export interface operations {
             };
         };
     };
+    mine: {
+        parameters: {
+            query?: {
+                page?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 내 주문(회원 본인 것만 — 비회원 조회로 연 주문은 없다), 주문 시각 내림차순, 쪽 20. 다음 쪽이 있는지만 알린다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MyOrderList"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.page(1~100 정수가 아님) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     create: {
         parameters: {
             query?: never;
@@ -11045,6 +11183,144 @@ export interface operations {
             };
             /** @description 결제를 받지 않음(결제 설정이 사용 안 함·키 없음·열 수 없음) */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    lookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuestLookup"];
+            };
+        };
+        responses: {
+            /** @description 찾았다. 새 세션으로 옮기고 그 주문을 grant 에 더했다(최근 10개). 번호는 대문자로 맞춘 것 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["GuestFound"];
+                };
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 찾지 못함 — 없는 주문·연락처 다름·회원 주문·꼴이 아님·빈 칸이 같은 몸(errors 칸 없음). 세션을 만들지 않는다 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 조회가 너무 많음(IP 분당·주문번호 시간당). Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    detail_4: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 주문 상세(품목 스냅샷·배송 — P-505). 비회원 주문은 이름·연락처·주소를 가린다. 세션을 만들지 않는다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MyOrder"];
+                };
+            };
+            /** @description 주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호가 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    confirm_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 구매확정했다(배송완료 → 구매확정). 되돌릴 수 없다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호가 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 이미 구매확정된 주문·배송완료가 아닌 주문 */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

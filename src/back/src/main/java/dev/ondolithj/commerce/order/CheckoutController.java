@@ -267,8 +267,9 @@ class CheckoutController {
 	/**
 	 * 새 세션으로 옮기고 grant 에 이 주문을 더한다(3-D PD-12). changeSessionId 는 PRIMARY_ID 를 남겨, 같은 세션으로 동시에 돈 요청이 끝나며 옛 ID 를
 	 * 되썼다(3-C R-26 — 20회 중 19회). 옛 세션을 지우면 그 요청의 저장은 0행 갱신이라 되살아나지 않는다(3-D 실측 1). 속성은 지우기 전에 복사한다.
+	 * 비회원 조회(OrdersController)도 부른다 — 이미 든 id 는 맨 뒤로 옮긴다(3-F PF-4 — 같은 주문을 여러 번 조회해도 다른 주문을 밀어내지 않게).
 	 */
-	private static void moveSession(HttpServletRequest request, UUID orderId) {
+	static void moveSession(HttpServletRequest request, UUID orderId) {
 		Map<String, Object> copied = new LinkedHashMap<>();
 		HttpSession old = request.getSession(false);
 		if (old != null) {
@@ -287,6 +288,7 @@ class CheckoutController {
 				}
 			}
 		}
+		grant.remove(orderId);
 		grant.add(orderId);
 		fresh.setAttribute(ORDER_GRANT, new ArrayList<>(grant.subList(Math.max(0, grant.size() - MAX_GRANTS), grant.size())));
 	}
@@ -423,7 +425,7 @@ class CheckoutController {
 	}
 
 	/** 숫자와 - 만(국내 배송 — + 없음), 숫자 8~15개, 20자 이하(R-7). 저장은 숫자만이다 — 3-F 비회원 조회가 그대로 견준다(M-1). */
-	private static String phone(String raw, String field, Map<String, String> errors) {
+	static String phone(String raw, String field, Map<String, String> errors) {
 		String v = Options.nfc(raw);
 		long digits = v.chars().filter(ch -> ch != '-').count();
 		if (!PHONE_FORM.matcher(v).matches() || digits < 8 || digits > 15) {
