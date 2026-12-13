@@ -318,3 +318,113 @@ describe("주문 취소·부분 환불 요청·내역(P-506·P-507·P-508 — 3-
     expect(await screen.findByRole("link", { name: "주문서 보기" })).toHaveAttribute("href", `/orders/${NO}/receipt`);
   });
 });
+
+/** P-502 반품 행(ReturnView). */
+const ret = (over: Record<string, unknown> = {}) => ({
+  id: "5e700000-0000-4000-8000-000000000001", status: "requested", reason: "단순 변심", reject_reason: null, fault: null, fee_policy: null, fee_amount: null,
+  refund_amount: null, refund_id: null, created_at: "2026-12-13T12:00:00+09:00", items: [{ product_name: "시험 상품", option_label: "빨강 / S", quantity: 1 }], ...over,
+});
+
+describe("반품 요청·반품 내역(P-511·P-513 — 3-H1 5절)", () => {
+  it("반품_요청은_배송완료에서만", async () => {
+    for (const status of ["paid", "preparing", "in_transit", "confirmed", "return_requested", "return_collected", "refunded", "cancelled"]) {
+      renderOrder(() => json(200, order({ status })));
+      await screen.findByText(NO);
+      expect(screen.queryByRole("button", { name: "반품 요청" }), status).toBeNull();
+      reset();
+    }
+    renderOrder(() => json(200, order({ status: "delivered" })));
+    expect(await screen.findByRole("button", { name: "반품 요청" })).toBeInTheDocument();
+    // 반품이 없으면 내역 절이 없다
+    expect(screen.queryByRole("list", { name: "반품 내역" })).toBeNull();
+  });
+
+  it("반품_폼은_남은_수량까지만_빈_품목_사유는_묻기_전에_막고_확인_뒤_items_reason_만_보낸다", async () => {
+    const items = [line(ITEM, "머그", 3, 1), line(ITEM2, "컵", 2, 0), line(ITEM3, "접시", 1, 1)];
+    const { posts, gets } = renderOrder(() => json(200, order({ status: "delivered", items })), [json(201, { return_id: "5e700000-0000-4000-8000-000000000001" })]);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole("button", { name: "반품 요청" }));
+    const form = screen.getByRole("form", { name: "반품 요청" });
+    // 폼은 한 번에 하나 — 부분 환불 입구도 닫힌다
+    expect(screen.queryByRole("button", { name: "부분 환불 요청" })).toBeNull();
+    const mug = within(form).getByRole("spinbutton", { name: "머그 (남은 2개)" });
+    expect(mug).toHaveAttribute("max", "2");
+    expect(within(form).queryByRole("spinbutton", { name: /접시/ })).toBeNull();
+    expect(form).toHaveTextContent("접시 — 남은 수량이 없습니다");
+    const reason = within(form).getByRole("textbox", { name: "사유" });
+    // 빈 품목·빈 사유는 묻는 대화를 열지 않고 칸 옆에 서버와 같은 글자 — 그 대화는 422 에 닫히지 않는다
+    await u.click(within(form).getByRole("button", { name: "반품 요청" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(within(form).getByRole("group", { name: "반품할 수량" })).toHaveAccessibleDescription("환불할 품목을 고르세요");
+    expect(reason).toHaveAccessibleDescription("사유를 1~500자로 적어 주세요");
+    await u.clear(mug);
+    await u.type(mug, "9");
+    expect(mug).toHaveValue(2);
+    await u.type(reason, "   ");
+    await u.click(within(form).getByRole("button", { name: "반품 요청" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(reason).toHaveFocus();
+    expect(posts).toHaveLength(0);
+    await u.clear(reason);
+    await u.type(reason, "<b>사이즈가 안 맞아요</b>");
+    await u.click(within(form).getByRole("button", { name: "반품 요청" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "반품을 요청할까요?" });
+    expect(dialog).toHaveTextContent("수거를 확인한 뒤 환불합니다");
+    expect(posts).toHaveLength(0);
+    await u.click(within(dialog).getByRole("button", { name: "확인" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].startsWith(`/api/shop/orders/${NO}/returns{`)).toBe(true);
+    // 요청 키·금액·배송비 칸이 없다(PH-3)
+    expect(bodyOf(posts[0])).toEqual({ items: [{ order_item_id: ITEM, quantity: 2 }], reason: "<b>사이즈가 안 맞아요</b>" });
+    expect(await screen.findByTestId("notice")).toHaveTextContent("반품을 요청했습니다. 수거를 확인한 뒤 환불합니다");
+    await waitFor(() => expect(gets()).toBe(2));
+    expect(screen.queryByRole("form", { name: "반품 요청" })).toBeNull();
+  });
+
+  it("반품_409_문구를_그대로_보인다", async () => {
+    const texts = ["반품 기간(배송완료 후 7일)이 지났습니다", "구매확정된 주문은 반품할 수 없습니다"];
+    renderOrder(() => json(200, order({ status: "delivered" })), texts.map((detail) => json(409, { status: 409, detail })));
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole("button", { name: "반품 요청" }));
+    const form = screen.getByRole("form", { name: "반품 요청" });
+    await u.type(within(form).getByRole("spinbutton"), "1");
+    await u.type(within(form).getByRole("textbox", { name: "사유" }), "파손");
+    for (const text of texts) {
+      await u.click(within(form).getByRole("button", { name: "반품 요청" }));
+      await u.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "확인" }));
+      await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(text));
+    }
+  });
+
+  it("반품_내역은_상태_넷_품목_사유_거부_사유_배송비_줄과_환불_상태를_글자로", async () => {
+    const RID = "7d0c0000-0000-4000-8000-0000000000f1";
+    renderOrder(() => json(200, order({
+      status: "delivered",
+      returns: [
+        ret({ id: "t1", reason: "<b>마음이 바뀜</b>" }),
+        ret({ id: "t2", status: "collected", fault: "buyer", fee_policy: "deduct", fee_amount: 3000, refund_amount: 3667 }),
+        ret({ id: "t3", status: "collected", fault: "buyer", fee_policy: "separate", fee_amount: 3000, refund_amount: 6667 }),
+        // 판매자 귀책도 방식은 옮겨 적힌다 — 금액이 0 이라 줄이 없다
+        ret({ id: "t4", status: "collected", fault: "seller", fee_policy: "deduct", fee_amount: 0, refund_amount: 6667 }),
+        ret({ id: "t5", status: "settled", fault: "buyer", fee_policy: "deduct", fee_amount: 3000, refund_id: RID, items: [{ product_name: "머그", option_label: "", quantity: 2 }] }),
+        ret({ id: "t6", status: "rejected", reject_reason: "<i>사용 흔적이 있습니다</i>" }),
+      ],
+      refunds: [refund({ id: RID, kind: "return", status: "done", done_via: "direct", amount: 3667, requester: "admin" })],
+    })));
+    const history = await screen.findByRole("list", { name: "반품 내역" });
+    const rows = within(history).getAllByRole("listitem").filter((li) => li.parentElement === history);
+    expect(rows.map((r) => r.firstElementChild?.textContent?.split(" · ")[0])).toEqual(["접수", "수거 확인", "수거 확인", "수거 확인", "환불로 넘김", "거부"]);
+    expect(rows[0]).toHaveTextContent("시험 상품 빨강 / S × 1개");
+    expect(rows[0]).toHaveTextContent("사유: <b>마음이 바뀜</b>");
+    expect(rows[1]).toHaveTextContent("반품 배송비 3,000원을 빼고 환불합니다");
+    expect(rows[2]).toHaveTextContent("반품 배송비 3,000원은 따로 받습니다");
+    for (const i of [0, 3, 5]) expect(rows[i], String(i)).not.toHaveTextContent("반품 배송비");
+    expect(rows[4]).toHaveTextContent("머그 × 2개");
+    expect(rows[4]).toHaveTextContent("환불: 직접 송금으로 환불됨");
+    expect(rows[5]).toHaveTextContent("거부 사유: <i>사용 흔적이 있습니다</i>");
+    expect(document.querySelector("main b, main i")).toBeNull();
+    // 취소·환불 내역의 종류 이름
+    const refunds = screen.getByRole("list", { name: "취소·환불 내역" });
+    expect(within(refunds).getAllByRole("listitem")[0].firstElementChild).toHaveTextContent("반품 환불 · 직접 송금으로 환불됨");
+  });
+});

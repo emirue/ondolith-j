@@ -6,7 +6,7 @@ import { LoadError } from "@/shared/api/load";
 import type { components } from "@/shared/api/schema";
 import { SaveAlert, useSave } from "@/shared/api/useSave";
 import { linkHref } from "@/shared/lib/linkHref";
-import { orderStatusLabel, REFUND_KIND, refundLabel } from "@/shared/lib/orderStatus";
+import { orderStatusLabel, REFUND_KIND, refundLabel, RETURN_STATUS } from "@/shared/lib/orderStatus";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { won } from "@/shared/lib/won";
 import { Button } from "@/shared/ui/button";
@@ -16,7 +16,7 @@ import { Label } from "@/shared/ui/label";
 import { useNotice } from "@/shared/ui/notice";
 
 type MyOrder = components["schemas"]["MyOrder"];
-type RefundInput = components["schemas"]["RefundInput"];
+type ReturnInput = components["schemas"]["ReturnInput"];
 
 export const DL = "grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 [&_dd]:[overflow-wrap:anywhere]";
 export const at = (v?: string | null) => (v ? new Date(v).toLocaleString() : "");
@@ -62,12 +62,14 @@ export function OrderDetail() {
     success: "구매를 확정했습니다",
     onSuccess: reread,
   });
-  const [asking, setAsking] = useState(false);
+  // 폼은 한 번에 하나 — 배송완료에서는 부분 환불과 반품이 함께 열릴 수 있다
+  const [asking, setAsking] = useState<"refund" | "return" | null>(null);
   const heading = useFocusOnMount<HTMLHeadingElement>(order.data === null);
   const o = order.data;
   if (o === null) return <OrderNotFound heading={heading} />;
   const shipments = o?.shipments ?? [];
   const refunds = o?.refunds ?? [];
+  const returns = o?.returns ?? [];
   const status = o?.status ?? "";
   return (
     <main className="mx-auto max-w-3xl space-y-4 p-6">
@@ -127,6 +129,32 @@ export function OrderDetail() {
               </ul>
             </>
           )}
+          {returns.length > 0 && (
+            <>
+              <h2 className="text-lg font-semibold">반품 내역</h2>
+              <ul aria-label="반품 내역" className="divide-y">
+                {returns.map((t) => {
+                  const refund = refunds.find((r) => r.id === t.refund_id);
+                  const fee = t.fee_amount ?? 0;
+                  return (
+                    <li key={t.id} className="flex flex-col py-2 [overflow-wrap:anywhere]">
+                      <span className="font-medium">{RETURN_STATUS[t.status ?? ""] ?? t.status} · 요청 {at(t.created_at)}</span>
+                      <ul className="text-sm">
+                        {(t.items ?? []).map((it, i) => (
+                          <li key={i}>{[it.product_name, it.option_label].filter(Boolean).join(" ")} × {it.quantity}개</li>
+                        ))}
+                      </ul>
+                      <span className="text-sm">사유: {t.reason}</span>
+                      {t.reject_reason && <span className="text-sm">거부 사유: {t.reject_reason}</span>}
+                      {/* 판매자 귀책도 방식은 옮겨 적히고 금액만 0 이다 — 금액으로 가른다 */}
+                      {fee > 0 && <span className="text-sm">{t.fee_policy === "deduct" ? `반품 배송비 ${won(fee)}을 빼고 환불합니다` : `반품 배송비 ${won(fee)}은 따로 받습니다`}</span>}
+                      {refund && <span className="text-sm">환불: {refundLabel(refund.status ?? "", refund.done_via ?? null)}</span>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
           {refunds.length > 0 && (
             <>
               <h2 className="text-lg font-semibold">취소·환불 내역</h2>
@@ -154,15 +182,18 @@ export function OrderDetail() {
               <ConfirmButton label="구매확정" title="구매를 확정할까요?" description="확정하면 취소·반품을 할 수 없습니다" ask save={confirm} values={null} />
             )}
             {(status === "paid" || status === "preparing") && <CancelOrder orderNo={orderNo} onDone={reread} />}
-            {REFUNDABLE.includes(status) && !asking && <Button type="button" variant="outline" onClick={() => setAsking(true)}>부분 환불 요청</Button>}
+            {REFUNDABLE.includes(status) && !asking && <Button type="button" variant="outline" onClick={() => setAsking("refund")}>부분 환불 요청</Button>}
+            {/* 반품 기간은 서버가 409 로 알린다(스펙 12.3 미룸 3) */}
+            {status === "delivered" && !asking && <Button type="button" variant="outline" onClick={() => setAsking("return")}>반품 요청</Button>}
             <Link to={`/orders/${orderNo}/receipt`} className="underline">주문서 보기</Link>
           </div>
           {REFUNDABLE.includes(status) && asking && (
             <RefundForm
               order={o}
-              onClose={() => setAsking(false)}
+              kind={asking}
+              onClose={() => setAsking(null)}
               onDone={() => {
-                setAsking(false);
+                setAsking(null);
                 reread();
               }}
             />
@@ -192,39 +223,59 @@ function CancelOrder({ orderNo, onDone }: { orderNo: string; onDone: () => void 
   );
 }
 
+const FORMS = {
+  refund: { name: "부분 환불 요청", legend: "환불할 수량", reason: "사유(선택)", success: "환불을 요청했습니다. 관리자가 확인한 뒤 처리합니다" },
+  return: { name: "반품 요청", legend: "반품할 수량", reason: "사유", success: "반품을 요청했습니다. 수거를 확인한 뒤 환불합니다" },
+};
+
 /**
- * 부분 환불 요청(P-507). 키는 폼이 열릴 때 하나 — 같은 폼을 다시 보내면 같은 키(같은 건), 닫고 다시 열면 새 키(PG-3).
- * 품목마다 0~남은 수량(수량 − 정산 수량)이고 0개 품목은 싣지 않는다. 금액은 서버가 셈한다(PG-7).
+ * 부분 환불 요청(P-507)과 반품 요청(P-511 — 3-H1 계획 해석 8). 품목마다 0~남은 수량(수량 − 정산 수량)이고 0개 품목은 싣지 않는다. 금액은 서버가 셈한다(PG-7).
+ * 부분 환불: 키는 폼이 열릴 때 하나 — 같은 폼을 다시 보내면 같은 키(같은 건), 닫고 다시 열면 새 키(PG-3).
+ * 반품: 키 없음(주문 상태가 두 번째를 409 로 막는다), 사유 필수, 묻는 대화 뒤 보낸다. 그 대화는 422 칸 오류에 닫히지 않아(ConfirmButton)
+ * 빈 품목·빈 사유는 묻기 전에 서버와 같은 글자로 칸 옆에 보인다 — 보낼 수 있을 때만 묻는 단추를 그린다.
  */
-function RefundForm({ order, onClose, onDone }: { order: MyOrder; onClose: () => void; onDone: () => void }) {
+function RefundForm({ order, kind, onClose, onDone }: { order: MyOrder; kind: "refund" | "return"; onClose: () => void; onDone: () => void }) {
   const [requestKey] = useState(() => crypto.randomUUID());
   const [picked, setPicked] = useState<Record<string, number>>({});
   const [reason, setReason] = useState("");
-  const save = useSave<RefundInput>({
-    send: (body) => api.POST("/api/shop/orders/{orderNo}/refunds", { params: { path: { orderNo: order.order_no ?? "" } }, body }),
-    success: "환불을 요청했습니다. 관리자가 확인한 뒤 처리합니다",
+  const [checked, setChecked] = useState(false);
+  const text = FORMS[kind];
+  const save = useSave<ReturnInput>({
+    send: (body) => {
+      const path = { params: { path: { orderNo: order.order_no ?? "" } } };
+      return kind === "return"
+        ? api.POST("/api/shop/orders/{orderNo}/returns", { ...path, body })
+        : api.POST("/api/shop/orders/{orderNo}/refunds", { ...path, body: { request_key: requestKey, ...body } });
+    },
+    success: text.success,
     onSuccess: onDone,
     focus: (field) => document.getElementById(`refund-${field}`)?.focus(),
   });
-  const errors = save.fieldErrors;
   const lines = (order.items ?? []).map((l) => ({
     id: l.id ?? "",
     name: [l.product_name, l.option_label].filter(Boolean).join(" "),
     left: (l.quantity ?? 0) - (l.settled_quantity ?? 0),
   }));
+  const items = lines.filter((l) => (picked[l.id] ?? 0) > 0).map((l) => ({ order_item_id: l.id, quantity: picked[l.id] }));
+  // 서버처럼 앞뒤 공백을 뗀 코드 포인트 수(Refunds.CLOSE_REASON)
+  const size = [...reason.trim()].length;
+  const missing = { ...(items.length ? {} : { items: "환불할 품목을 고르세요" }), ...(size >= 1 && size <= 500 ? {} : { reason: "사유를 1~500자로 적어 주세요" }) };
+  const asks = kind === "return" && Object.keys(missing).length === 0;
+  const errors: Record<string, string> = { ...(kind === "return" && checked ? missing : {}), ...save.fieldErrors };
   return (
     <form
-      aria-label="부분 환불 요청"
+      aria-label={text.name}
       noValidate
       className="space-y-3 rounded-md border p-3"
       onSubmit={(e) => {
         e.preventDefault();
-        const items = lines.filter((l) => (picked[l.id] ?? 0) > 0).map((l) => ({ order_item_id: l.id, quantity: picked[l.id] }));
-        save.save({ request_key: requestKey, items, reason });
+        if (kind === "refund") return save.save({ items, reason });
+        setChecked(true);
+        document.getElementById(`refund-${items.length ? "reason" : "items"}`)?.focus();
       }}
     >
       <fieldset id="refund-items" tabIndex={-1} aria-describedby={errors.items ? "refund-items-error" : undefined} className="space-y-2">
-        <legend className="font-semibold">환불할 수량</legend>
+        <legend className="font-semibold">{text.legend}</legend>
         {lines.map((l) =>
           l.left > 0 ? (
             <div key={l.id} className="space-y-1">
@@ -247,7 +298,7 @@ function RefundForm({ order, onClose, onDone }: { order: MyOrder; onClose: () =>
         {errors.items && <p id="refund-items-error" className="text-sm text-destructive">{errors.items}</p>}
       </fieldset>
       <div className="space-y-1">
-        <Label htmlFor="refund-reason">사유(선택)</Label>
+        <Label htmlFor="refund-reason">{text.reason}</Label>
         <Input
           id="refund-reason"
           value={reason}
@@ -259,9 +310,14 @@ function RefundForm({ order, onClose, onDone }: { order: MyOrder; onClose: () =>
       </div>
       {/* 칸이 없는 오류(요청 키)도 폼 안에 보인다 */}
       {errors.request_key && <p id="refund-request_key" tabIndex={-1} className="text-sm text-destructive">{errors.request_key}</p>}
-      <SaveAlert failure={save.failure} />
+      {/* 묻는 단추는 자기 실패 알림을 그린다 — 알림이 둘이 되지 않게 */}
+      {!asks && <SaveAlert failure={save.failure} />}
       <div className="flex gap-2">
-        <Button type="submit" aria-disabled={save.pending || undefined}>{save.pending ? "처리 중…" : "환불 요청"}</Button>
+        {asks ? (
+          <ConfirmButton label="반품 요청" title="반품을 요청할까요?" description="수거를 확인한 뒤 환불합니다" ask save={save} values={{ items, reason }} />
+        ) : (
+          <Button type="submit" aria-disabled={save.pending || undefined}>{save.pending ? "처리 중…" : kind === "return" ? "반품 요청" : "환불 요청"}</Button>
+        )}
         <Button type="button" variant="outline" onClick={onClose}>닫기</Button>
       </div>
     </form>
