@@ -3,8 +3,10 @@ package dev.ondolithj.commerce.orderview;
 import dev.ondolithj.auth.AdminPermission;
 import dev.ondolithj.auth.Permission;
 import dev.ondolithj.commerce.order.OrderStatus;
+import dev.ondolithj.commerce.order.PolicyController;
 import dev.ondolithj.commerce.orderview.OrderParts.AdminRefundView;
 import dev.ondolithj.commerce.orderview.OrderParts.OrderLine;
+import dev.ondolithj.commerce.orderview.OrderParts.ReturnView;
 import dev.ondolithj.commerce.orderview.OrderParts.ShipmentInfo;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.Period;
@@ -93,12 +95,13 @@ class AdminOrdersController {
 	record CarrierOption(String code, String name) {
 	}
 
-	/** 가리지 않는다(PF-20). */
+	/** 가리지 않는다(PF-20). return_fee 는 A-512 의 지금 반품 배송비 — 수거 확인 대화가 보인다(3-H PH-6·I-3). */
 	record AdminOrder(String orderNo, String status, OffsetDateTime createdAt, OffsetDateTime updatedAt,
 			@Schema(nullable = true) OffsetDateTime deliveredAt, boolean member, long subtotalAmount, long discountAmount, long shippingFee,
 			long totalAmount, String ordererEmail, String ordererPhone, String receiverName, String receiverPhone, String postcode,
 			String address1, String address2, String deliveryMemo, List<OrderLine> items, List<AdminOrderPayment> payments,
-			List<ShipmentInfo> shipments, List<CarrierOption> carriers, List<AdminRefundView> refunds) {
+			List<ShipmentInfo> shipments, List<CarrierOption> carriers, List<AdminRefundView> refunds, List<ReturnView> returns,
+			PolicyController.ReturnFee returnFee) {
 	}
 
 	private static final List<CarrierOption> CARRIERS = Arrays.stream(Carrier.values()).map(c -> new CarrierOption(c.code(), c.label()))
@@ -156,7 +159,7 @@ class AdminOrdersController {
 
 	@AdminPermission(Permission.ORDER_VIEW)
 	@GetMapping("/api/admin/shop/orders/{orderNo}")
-	@ApiResponse(responseCode = "200", description = "주문 전체 칸(가리지 않음)·품목·결제 행(키 앞 네 글자, 원문 없음)·송장·택배사 선택지·취소·환불 내역(시도·PG 코드·다시 확인 기한, PG 원문 없음)")
+	@ApiResponse(responseCode = "200", description = "주문 전체 칸(가리지 않음)·품목·결제 행(키 앞 네 글자, 원문 없음)·송장·택배사 선택지·취소·환불 내역(시도·PG 코드·다시 확인 기한, PG 원문 없음)·반품 내역·지금의 반품 배송비 정책")
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "order.view 권한 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "없는 주문·주문번호 꼴이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
@@ -179,6 +182,8 @@ class AdminOrdersController {
 			.list();
 		List<ShipmentInfo> shipments = OrderParts.shipments(jdbc, id);
 		List<AdminRefundView> refunds = OrderParts.adminRefunds(jdbc, id);
+		List<ReturnView> returns = OrderParts.returns(jdbc, id);
+		PolicyController.ReturnFee returnFee = PolicyController.returnFee(jdbc);
 		return jdbc.sql(DETAIL)
 			.param(id)
 			.query((rs, n) -> new AdminOrder(rs.getString("order_no"), rs.getString("status"),
@@ -187,7 +192,7 @@ class AdminOrdersController {
 					rs.getLong("discount_amount"), rs.getLong("shipping_fee"), rs.getLong("total_amount"), rs.getString("orderer_email"),
 					rs.getString("orderer_phone"), rs.getString("receiver_name"), rs.getString("receiver_phone"), rs.getString("postcode"),
 					rs.getString("address1"), rs.getString("address2"), rs.getString("delivery_memo"), items, payments, shipments,
-					CARRIERS, refunds))
+					CARRIERS, refunds, returns, returnFee))
 			.single();
 	}
 }

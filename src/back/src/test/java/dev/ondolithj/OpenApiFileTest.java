@@ -880,7 +880,24 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/components/schemas/AdminOrder/properties"))).containsExactlyInAnyOrder("order_no", "status",
 				"created_at", "updated_at", "delivered_at", "member", "subtotal_amount", "discount_amount", "shipping_fee", "total_amount",
 				"orderer_email", "orderer_phone", "receiver_name", "receiver_phone", "postcode", "address1", "address2", "delivery_memo",
-				"items", "payments", "shipments", "carriers", "refunds");
+				"items", "payments", "shipments", "carriers", "refunds", "returns", "return_fee");
+		// 반품 내역(3-H PH-17) — 손님·관리가 같은 레코드, 관리에는 지금의 반품 배송비 정책(수거 확인 대화용)
+		assertThat(written.at("/components/schemas/AdminOrder/properties/returns/items/$ref").asString())
+			.isEqualTo("#/components/schemas/ReturnView");
+		assertThat(written.at("/components/schemas/AdminOrder/properties/return_fee/$ref").asString()).isEqualTo("#/components/schemas/ReturnFee");
+		assertThat(fieldNames(written.at("/components/schemas/ReturnFee/properties"))).containsExactlyInAnyOrder("policy", "amount");
+		assertThat(fieldNames(written.at("/components/schemas/ReturnView/properties"))).containsExactlyInAnyOrder("id", "status", "reason",
+				"reject_reason", "fault", "fee_policy", "fee_amount", "refund_amount", "refund_id", "created_at", "items");
+		for (String nullable : java.util.List.of("reject_reason", "fault", "fee_policy", "fee_amount", "refund_amount", "refund_id")) {
+			assertThat(written.at("/components/schemas/ReturnView/properties/" + nullable + "/type").toString()).as(nullable).contains("null");
+		}
+		assertThat(written.at("/components/schemas/ReturnView/properties/items/items/$ref").asString())
+			.isEqualTo("#/components/schemas/ReturnItemView");
+		assertThat(fieldNames(written.at("/components/schemas/ReturnItemView/properties"))).containsExactlyInAnyOrder("product_name",
+				"option_label", "quantity");
+		for (String schema : java.util.List.of("ReturnView", "ReturnItemView", "ReturnFee")) {
+			assertThat(written.at("/components/schemas/" + schema).toString()).as(schema).doesNotContain("\"example");
+		}
 		assertThat(fieldNames(written.at("/components/schemas/AdminOrderPayment/properties"))).containsExactlyInAnyOrder("kind",
 				"status", "amount", "key_head", "approved_at", "created_at");
 		assertThat(fieldNames(written.at("/components/schemas/CarrierOption/properties"))).containsExactlyInAnyOrder("code", "name");
@@ -967,7 +984,8 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/components/schemas/MyOrder/properties"))).containsExactlyInAnyOrder("order_no", "status",
 				"created_at", "delivered_at", "subtotal_amount", "discount_amount", "shipping_fee", "total_amount", "orderer_email",
 				"orderer_phone", "receiver_name", "receiver_phone", "postcode", "address1", "address2", "delivery_memo", "items", "shipments",
-				"refunds");
+				"refunds", "returns");
+		assertThat(written.at("/components/schemas/MyOrder/properties/returns/items/$ref").asString()).isEqualTo("#/components/schemas/ReturnView");
 		assertThat(fieldNames(written.at("/components/schemas/GuestLookup/properties"))).containsExactlyInAnyOrder("order_no", "contact");
 		assertThat(fieldNames(written.at("/components/schemas/GuestFound/properties"))).containsExactly("order_no");
 		for (String nullable : java.util.List.of("delivered_at", "postcode", "address2", "delivery_memo")) {

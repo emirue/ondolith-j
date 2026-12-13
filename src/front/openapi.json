@@ -90,6 +90,15 @@
             },
             "type" : "array"
           },
+          "return_fee" : {
+            "$ref" : "#/components/schemas/ReturnFee"
+          },
+          "returns" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ReturnView"
+            },
+            "type" : "array"
+          },
           "shipments" : {
             "items" : {
               "$ref" : "#/components/schemas/ShipmentInfo"
@@ -1565,6 +1574,12 @@
             },
             "type" : "array"
           },
+          "returns" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ReturnView"
+            },
+            "type" : "array"
+          },
           "shipments" : {
             "items" : {
               "$ref" : "#/components/schemas/ShipmentInfo"
@@ -3014,6 +3029,18 @@
         },
         "type" : "object"
       },
+      "ReturnFee" : {
+        "properties" : {
+          "amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "policy" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ReturnInput" : {
         "properties" : {
           "items" : {
@@ -3024,6 +3051,21 @@
           },
           "reason" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ReturnItemView" : {
+        "properties" : {
+          "option_label" : {
+            "type" : "string"
+          },
+          "product_name" : {
+            "type" : "string"
+          },
+          "quantity" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -3055,6 +3097,52 @@
           "return_id" : {
             "format" : "uuid",
             "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ReturnView" : {
+        "properties" : {
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "fault" : {
+            "type" : [ "string", "null" ]
+          },
+          "fee_amount" : {
+            "format" : "int64",
+            "type" : [ "integer", "null" ]
+          },
+          "fee_policy" : {
+            "type" : [ "string", "null" ]
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ReturnItemView"
+            },
+            "type" : "array"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "refund_amount" : {
+            "format" : "int64",
+            "type" : [ "integer", "null" ]
+          },
+          "refund_id" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
+          },
+          "reject_reason" : {
+            "type" : [ "string", "null" ]
           },
           "status" : {
             "type" : "string"
@@ -7683,7 +7771,7 @@
                 }
               }
             },
-            "description" : "주문 전체 칸(가리지 않음)·품목·결제 행(키 앞 네 글자, 원문 없음)·송장·택배사 선택지·취소·환불 내역(시도·PG 코드·다시 확인 기한, PG 원문 없음)"
+            "description" : "주문 전체 칸(가리지 않음)·품목·결제 행(키 앞 네 글자, 원문 없음)·송장·택배사 선택지·취소·환불 내역(시도·PG 코드·다시 확인 기한, PG 원문 없음)·반품 내역·지금의 반품 배송비 정책"
           },
           "401" : {
             "content" : {
@@ -14075,7 +14163,7 @@
                 }
               }
             },
-            "description" : "주문 상세(품목 스냅샷·배송 — P-505, 취소·환불 내역 — P-508). 비회원 주문은 이름·연락처·주소를 가린다. 세션을 만들지 않는다"
+            "description" : "주문 상세(품목 스냅샷·배송 — P-505, 취소·환불 내역 — P-508, 반품 내역 — P-513). 비회원 주문은 이름·연락처·주소를 가린다. 세션을 만들지 않는다"
           },
           "404" : {
             "content" : {

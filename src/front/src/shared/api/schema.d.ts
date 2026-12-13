@@ -2150,6 +2150,8 @@ export interface components {
             receiver_name?: string;
             receiver_phone?: string;
             refunds?: components["schemas"]["AdminRefundView"][];
+            return_fee?: components["schemas"]["ReturnFee"];
+            returns?: components["schemas"]["ReturnView"][];
             shipments?: components["schemas"]["ShipmentInfo"][];
             /** Format: int64 */
             shipping_fee?: number;
@@ -2700,6 +2702,7 @@ export interface components {
             receiver_name?: string;
             receiver_phone?: string;
             refunds?: components["schemas"]["RefundView"][];
+            returns?: components["schemas"]["ReturnView"][];
             shipments?: components["schemas"]["ShipmentInfo"][];
             /** Format: int64 */
             shipping_fee?: number;
@@ -3247,9 +3250,20 @@ export interface components {
             return_id?: string;
             status?: string;
         };
+        ReturnFee: {
+            /** Format: int64 */
+            amount?: number;
+            policy?: string;
+        };
         ReturnInput: {
             items?: components["schemas"]["RefundItemInput"][];
             reason?: string;
+        };
+        ReturnItemView: {
+            option_label?: string;
+            product_name?: string;
+            /** Format: int32 */
+            quantity?: number;
         };
         ReturnRefund: {
             /** Format: int64 */
@@ -3263,6 +3277,24 @@ export interface components {
             refund?: components["schemas"]["ReturnRefund"];
             /** Format: uuid */
             return_id?: string;
+            status?: string;
+        };
+        ReturnView: {
+            /** Format: date-time */
+            created_at?: string;
+            fault?: string | null;
+            /** Format: int64 */
+            fee_amount?: number | null;
+            fee_policy?: string | null;
+            /** Format: uuid */
+            id?: string;
+            items?: components["schemas"]["ReturnItemView"][];
+            reason?: string;
+            /** Format: int64 */
+            refund_amount?: number | null;
+            /** Format: uuid */
+            refund_id?: string | null;
+            reject_reason?: string | null;
             status?: string;
         };
         RoleRef: {
@@ -6889,7 +6921,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 주문 전체 칸(가리지 않음)·품목·결제 행(키 앞 네 글자, 원문 없음)·송장·택배사 선택지·취소·환불 내역(시도·PG 코드·다시 확인 기한, PG 원문 없음) */
+            /** @description 주문 전체 칸(가리지 않음)·품목·결제 행(키 앞 네 글자, 원문 없음)·송장·택배사 선택지·취소·환불 내역(시도·PG 코드·다시 확인 기한, PG 원문 없음)·반품 내역·지금의 반품 배송비 정책 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12457,7 +12489,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 주문 상세(품목 스냅샷·배송 — P-505, 취소·환불 내역 — P-508). 비회원 주문은 이름·연락처·주소를 가린다. 세션을 만들지 않는다 */
+            /** @description 주문 상세(품목 스냅샷·배송 — P-505, 취소·환불 내역 — P-508, 반품 내역 — P-513). 비회원 주문은 이름·연락처·주소를 가린다. 세션을 만들지 않는다 */
             200: {
                 headers: {
                     [name: string]: unknown;
