@@ -2694,6 +2694,20 @@
         },
         "type" : "object"
       },
+      "ShipmentInput" : {
+        "properties" : {
+          "carrier" : {
+            "type" : "string"
+          },
+          "from" : {
+            "type" : "string"
+          },
+          "tracking_no" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "SignupInput" : {
         "properties" : {
           "custom_fields" : {
@@ -2978,6 +2992,17 @@
       "TokenInput" : {
         "properties" : {
           "token" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TransitionInput" : {
+        "properties" : {
+          "from" : {
+            "type" : "string"
+          },
+          "to" : {
             "type" : "string"
           }
         },
@@ -7110,6 +7135,204 @@
           }
         },
         "tags" : [ "admin-orders-controller" ]
+      }
+    },
+    "/api/admin/shop/orders/{orderNo}/shipment" : {
+      "post" : {
+        "operationId" : "shipment",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ShipmentInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "from = preparing 이면 송장을 넣고 배송중으로, from = in_transit 이면 송장을 고친다(발송 시각 그대로). 같은 트랜잭션에 작업 로그(송장은 끝 4자만)"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "order.update 권한 없음·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 주문·주문번호 꼴이 아님"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "지금 상태가 from 과 다름(다른 관리자가 먼저 바꿈 — 앞사람 송장을 덮지 않는다)"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.from(preparing·in_transit 만)·errors.carrier(목록 밖)·errors.tracking_no(앞뒤 공백을 뗀 뒤 영문·숫자·- 1~64자)·errors.status(상태 칸이 실림)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "order-admin-controller" ]
+      }
+    },
+    "/api/admin/shop/orders/{orderNo}/transition" : {
+      "post" : {
+        "operationId" : "transition",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TransitionInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "전이했다(배송완료면 delivered_at 도). 같은 트랜잭션에 작업 로그"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "order.update 권한 없음·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 주문·주문번호 꼴이 아님"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "지금 상태가 from 과 다름(다른 관리자가 먼저 바꿈)"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "errors.to — 짝이 paid → preparing·in_transit → delivered 가 아님"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "order-admin-controller" ]
       }
     },
     "/api/admin/shop/payment" : {

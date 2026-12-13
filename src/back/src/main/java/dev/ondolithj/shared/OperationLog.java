@@ -52,7 +52,8 @@ public class OperationLog {
 		POST_HIDE("post.hide", "post"), POST_SHOW("post.show", "post"), POST_PIN("post.pin", "post"), POST_UNPIN("post.unpin", "post"),
 		POST_DELETE("post.delete", "post"), POST_MOVE("post.move", "post"), POST_DENIED("post.denied", "post"),
 		MAIL_FAILED("mail.failed", "user"),
-		PAYMENT_RESOLVE("payment.resolve", "payment");
+		PAYMENT_RESOLVE("payment.resolve", "payment"),
+		ORDER_TRANSITION("order.transition", "order"), ORDER_SHIPMENT("order.shipment", "order");
 
 		private final String key;
 
