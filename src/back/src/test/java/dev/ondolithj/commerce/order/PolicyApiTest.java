@@ -50,7 +50,7 @@ public class PolicyApiTest {
 
 	@AfterEach
 	void clear() throws SQLException {
-		f.sql("DELETE FROM settings WHERE key LIKE 'shipping.%' OR key = 'order.auto_confirm_days'");
+		f.sql("DELETE FROM settings WHERE key LIKE 'shipping.%' OR key = 'order.auto_confirm_days' OR key LIKE 'order.return_%'");
 	}
 
 	static String policy(String flat, String threshold) {
@@ -69,7 +69,8 @@ public class PolicyApiTest {
 		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
 		JsonNode n = json.readTree(r.body());
 		assertThat(n.properties().stream().map(java.util.Map.Entry::getKey).toList())
-			.containsExactlyInAnyOrder("shipping_flat_fee", "shipping_free_threshold", "order_auto_confirm_days");
+			.containsExactlyInAnyOrder("shipping_flat_fee", "shipping_free_threshold", "order_auto_confirm_days", "order_return_days",
+					"order_return_fee_policy", "order_return_fee_amount");
 		return n.get("shipping_flat_fee").asLong() + "|" + n.get("shipping_free_threshold").asLong();
 	}
 
@@ -168,7 +169,7 @@ public class PolicyApiTest {
 
 	// ── 3-F A-512 자동 확정 칸(스펙 PF-17, P3F-12) ─────────────────────────────────────
 
-	static final String AUTO_RANGE = "8 이상 90 이하의 정수";
+	static final String AUTO_RANGE = "1 이상 90 이하의 정수";
 
 	/** 배송 칸 둘(0·0)에 자동 확정 칸 값 글자(JSON 값 그대로)를 붙인 본문. */
 	static String withDays(String days) {
@@ -216,7 +217,8 @@ public class PolicyApiTest {
 			HttpResponse<String> r = admin.post(PATH, withDays(bad));
 			assertThat(r.statusCode()).as(bad + " " + r.body()).isEqualTo(422);
 			JsonNode errors = json.readTree(r.body()).get("errors");
-			assertThat(errors.get("order_auto_confirm_days").asString()).as(bad).isEqualTo(AUTO_RANGE);
+			// 3-H PH-15: 하한이 1 이 되어 7 은 범위 안이고, 반품 기간 기본 7 과의 교차 검사가 막는다
+			assertThat(errors.get("order_auto_confirm_days").asString()).as(bad).isEqualTo(bad.equals("7") ? CROSS : AUTO_RANGE);
 			assertThat(errors.properties()).as(bad).hasSize(1);
 		}
 		assertThat(settings()).isEmpty();
@@ -240,11 +242,152 @@ public class PolicyApiTest {
 
 	@Test
 	void P3F_12_깨진_값이면_GET_500() throws Exception {
-		for (String broken : List.of("x", "7", "91", "", "8.0")) {
+		// 3-H PH-15: 하한이 1 이라 범위 밖 아래 값은 0 이다(7 은 범위 안 — GET 은 교차 검사를 하지 않는다, P3H-12)
+		for (String broken : List.of("x", "0", "91", "", "8.0")) {
 			f.sql("INSERT INTO settings (key, value) VALUES ('order.auto_confirm_days', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
 					broken);
 			HttpResponse<String> r = admin.get(PATH);
 			assertThat(r.statusCode()).as(broken + " " + r.body()).isEqualTo(500);
+		}
+	}
+
+	// ── 3-H A-512 반품 칸 셋과 교차 검사(스펙 PH-15, P3H-12) ──────────────────────────
+
+	static final String CROSS = "구매확정 기간은 반품 기간보다 길어야 합니다";
+
+	static final String RETURN_RANGE = "1 이상 89 이하의 정수";
+
+	static final String POLICY = "차감·별도 중 하나를 고르세요";
+
+	/** 배송 칸 둘(0·0)에 칸 이름·값 글자(JSON 값 그대로) 짝을 붙인 본문. */
+	static String with(String... nameValue) {
+		StringBuilder b = new StringBuilder("{\"shipping_flat_fee\":0,\"shipping_free_threshold\":0");
+		for (int i = 0; i < nameValue.length; i += 2) {
+			b.append(",\"").append(nameValue[i]).append("\":").append(nameValue[i + 1]);
+		}
+		return b.append("}").toString();
+	}
+
+	/** GET 의 새 칸 넷 「자동 확정|반품 기간|방식|금액」. */
+	static String returns() throws Exception {
+		view();
+		JsonNode n = json.readTree(admin.get(PATH).body());
+		return n.get("order_auto_confirm_days").asInt() + "|" + n.get("order_return_days").asInt() + "|"
+				+ n.get("order_return_fee_policy").asString() + "|" + n.get("order_return_fee_amount").asLong();
+	}
+
+	static String stored() throws SQLException {
+		return ProductsApiTest.one(f, "SELECT coalesce(string_agg(key || '=' || value, ',' ORDER BY key), '') FROM settings "
+				+ "WHERE key LIKE 'order.%'");
+	}
+
+	static JsonNode errors(HttpResponse<String> r) {
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(422);
+		return json.readTree(r.body()).get("errors");
+	}
+
+	@Test
+	void P3H_12_설정이_없으면_GET_은_8_7_deduct_0() throws Exception {
+		assertThat(returns()).isEqualTo("8|7|deduct|0");
+		assertThat(stored()).isEmpty();
+	}
+
+	@Test
+	void P3H_12_반품_기간_0_90_소수_방식_x_금액_음수_소수는_422() throws Exception {
+		for (String bad : List.of("0", "90", "1.5", "-1", "1e400")) {
+			JsonNode e = errors(admin.post(PATH, with("order_return_days", bad, "order_auto_confirm_days", "90")));
+			assertThat(e.get("order_return_days").asString()).as(bad).isEqualTo(RETURN_RANGE);
+			assertThat(e.properties()).as(bad).hasSize(1);
+		}
+		for (String bad : List.of("\"x\"", "\"\"", "\"DEDUCT\"", "null")) {
+			HttpResponse<String> r = admin.post(PATH, with("order_return_fee_policy", bad));
+			if (bad.equals("null")) {
+				// 빠진 칸과 같다 — 그대로
+				noContent(r);
+				continue;
+			}
+			JsonNode e = errors(r);
+			assertThat(e.get("order_return_fee_policy").asString()).as(bad).isEqualTo(POLICY);
+			assertThat(e.properties()).as(bad).hasSize(1);
+		}
+		for (String[] bad : List.of(new String[] { "-1", RANGE }, new String[] { "1.5", "정수로 입력하세요" },
+				new String[] { "2000000001", RANGE })) {
+			JsonNode e = errors(admin.post(PATH, with("order_return_fee_amount", bad[0])));
+			assertThat(e.get("order_return_fee_amount").asString()).as(bad[0]).isEqualTo(bad[1]);
+			assertThat(e.properties()).as(bad[0]).hasSize(1);
+		}
+		assertThat(stored()).isEmpty();
+		// 경계: 반품 기간 1·89(자동 확정 90), 금액 0·20억, 방식 둘
+		noContent(admin.post(PATH, with("order_return_days", "89", "order_auto_confirm_days", "90", "order_return_fee_policy", "\"separate\"",
+				"order_return_fee_amount", "2000000000")));
+		assertThat(returns()).isEqualTo("90|89|separate|2000000000");
+		noContent(admin.post(PATH, with("order_return_days", "1", "order_return_fee_policy", "\"deduct\"", "order_return_fee_amount", "0")));
+		assertThat(returns()).isEqualTo("90|1|deduct|0");
+	}
+
+	@Test
+	void P3H_12_교차_검사는_저장될_값끼리_오류는_보낸_칸에() throws Exception {
+		// 자동 확정 7 만(반품 기간은 기본 7) → 자동 확정 칸
+		JsonNode a = errors(admin.post(PATH, with("order_auto_confirm_days", "7")));
+		assertThat(a.get("order_auto_confirm_days").asString()).isEqualTo(CROSS);
+		assertThat(a.properties()).hasSize(1);
+		// 반품 기간 10 만(자동 확정은 기본 8) → 반품 기간 칸
+		JsonNode b = errors(admin.post(PATH, with("order_return_days", "10")));
+		assertThat(b.get("order_return_days").asString()).isEqualTo(CROSS);
+		assertThat(b.properties()).hasSize(1);
+		// 둘 다 보내면 자동 확정 칸
+		JsonNode c = errors(admin.post(PATH, with("order_return_days", "6", "order_auto_confirm_days", "6")));
+		assertThat(c.get("order_auto_confirm_days").asString()).isEqualTo(CROSS);
+		assertThat(c.properties()).hasSize(1);
+		assertThat(stored()).isEmpty();
+		// 하한 1: 반품 5·자동 확정 6 은 받는다
+		noContent(admin.post(PATH, with("order_return_days", "5", "order_auto_confirm_days", "6")));
+		assertThat(returns()).isEqualTo("6|5|deduct|0");
+		// 저장된 값과 견준다: 반품 기간만 6(저장된 자동 확정 6) → 422, 자동 확정만 5(저장된 반품 기간 5) → 422, 행 그대로
+		assertThat(errors(admin.post(PATH, with("order_return_days", "6"))).get("order_return_days").asString()).isEqualTo(CROSS);
+		assertThat(errors(admin.post(PATH, with("order_auto_confirm_days", "5"))).get("order_auto_confirm_days").asString()).isEqualTo(CROSS);
+		assertThat(stored()).isEqualTo("order.auto_confirm_days=6,order.return_days=5");
+		// 범위 오류가 있으면 교차 검사를 하지 않는다(칸 오류만)
+		JsonNode d = errors(admin.post(PATH, with("order_return_days", "0", "order_auto_confirm_days", "91")));
+		assertThat(d.get("order_return_days").asString()).isEqualTo(RETURN_RANGE);
+		assertThat(d.get("order_auto_confirm_days").asString()).isEqualTo(AUTO_RANGE);
+		assertThat(d.properties()).hasSize(2);
+		assertThat(stored()).isEqualTo("order.auto_confirm_days=6,order.return_days=5");
+	}
+
+	@Test
+	void P3H_12_칸이_빠지면_그대로_바뀐_키만_기록() throws Exception {
+		noContent(admin.post(PATH, with("order_return_days", "3", "order_return_fee_policy", "\"separate\"", "order_return_fee_amount", "3000")));
+		int base = returnLogs().size();
+		noContent(admin.post(PATH, with("order_return_fee_amount", "3500")));
+		noContent(admin.post(PATH, policy("0", "0")));
+		noContent(admin.post(PATH, with("order_return_days", "3", "order_return_fee_policy", "\"separate\"", "order_return_fee_amount", "3500")));
+		assertThat(returns()).isEqualTo("8|3|separate|3500");
+		assertThat(returnLogs().subList(base, returnLogs().size())).containsExactly("order.return_fee_amount=3500");
+		noContent(admin.post(PATH, with("order_return_days", "4", "order_return_fee_policy", "\"deduct\"")));
+		assertThat(returnLogs().subList(base, returnLogs().size())).containsExactly("order.return_fee_amount=3500",
+				"order.return_days=4,order.return_fee_policy=deduct");
+		assertThat(returns()).isEqualTo("8|4|deduct|3500");
+	}
+
+	static List<String> returnLogs() throws SQLException {
+		String all = ProductsApiTest.one(f, "SELECT coalesce(string_agg(summary, ';' ORDER BY created_at, id), '') FROM operation_logs "
+				+ "WHERE action = 'settings.update' AND summary LIKE '%order.return_%'");
+		return all.isEmpty() ? List.of() : List.of(all.split(";"));
+	}
+
+	/** 검토 M-3: GET 은 교차 검사 없는 읽기다 — SQL 로 자동 확정 5·반품 7 을 넣어도 200. 범위가 깨진 반품 칸은 500. */
+	@Test
+	void P3H_12_SQL_로_교차_검사를_어긴_값도_GET_은_200() throws Exception {
+		f.sql("INSERT INTO settings (key, value) VALUES ('order.auto_confirm_days', '5'), ('order.return_days', '7')");
+		assertThat(returns()).isEqualTo("5|7|deduct|0");
+		for (String[] broken : List.of(new String[] { "order.return_days", "0" }, new String[] { "order.return_days", "90" },
+				new String[] { "order.return_days", "x" }, new String[] { "order.return_fee_policy", "free" },
+				new String[] { "order.return_fee_amount", "-1" }, new String[] { "order.return_fee_amount", "2000000001" })) {
+			f.sql("DELETE FROM settings WHERE key LIKE 'order.return_%'");
+			f.sql("INSERT INTO settings (key, value) VALUES (?, ?)", broken[0], broken[1]);
+			HttpResponse<String> r = admin.get(PATH);
+			assertThat(r.statusCode()).as(broken[0] + "=" + broken[1] + " " + r.body()).isEqualTo(500);
 		}
 	}
 }

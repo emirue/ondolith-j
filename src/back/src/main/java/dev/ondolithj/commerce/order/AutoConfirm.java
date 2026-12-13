@@ -51,6 +51,10 @@ class AutoConfirm implements DisposableBean {
 		List<UUID> ids;
 		try {
 			days = PolicyController.autoConfirmDays(jdbc);
+			// 3-H PH-15: 반품 기간 안에 확정하면 반품 길이 닫힌다 — 저장은 교차 검사가 막고, SQL 로 생긴 값은 깨진 설정과 같다(검토 M-3)
+			if (days <= PolicyController.returnDays(jdbc)) {
+				throw new IllegalStateException("구매확정 기간이 반품 기간 이하입니다");
+			}
 			ids = jdbc.sql(PICK).param(days).query(UUID.class).list();
 		}
 		catch (IllegalStateException e) {

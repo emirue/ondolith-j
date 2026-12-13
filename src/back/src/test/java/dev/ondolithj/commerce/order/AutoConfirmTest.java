@@ -59,7 +59,7 @@ class AutoConfirmTest {
 	@AfterEach
 	void clear() throws SQLException {
 		f.sql("TRUNCATE orders CASCADE");
-		f.sql("DELETE FROM settings WHERE key = 'order.auto_confirm_days'");
+		f.sql("DELETE FROM settings WHERE key = 'order.auto_confirm_days' OR key LIKE 'order.return_%'");
 	}
 
 	static String one(String sql, Object... params) throws SQLException {
@@ -235,6 +235,21 @@ class AutoConfirmTest {
 		assertThat(status(rows.get(0))).isEqualTo("delivered");
 		auto.sweep();
 		assertThat(one("SELECT count(*) FROM orders WHERE status = 'confirmed'")).isEqualTo("101");
+	}
+
+	/** 3-H PH-15(검토 M-3): 자동 확정 일수가 반품 기간 이하면(SQL 로만 생긴다) 회차를 통째로 건너뛴다 — 깨진 설정과 같은 WARN 한 줄. */
+	@Test
+	void P3H_12_자동_확정이_반품_기간_이하면_회차를_건너뛰고_WARN(CapturedOutput out) throws Exception {
+		Row past = delivered("100 days");
+		days("5");
+		f.sql("INSERT INTO settings (key, value) VALUES ('order.return_days', '7')");
+		int before = lines(out, SKIPPED).size();
+		auto.sweep();
+		assertThat(status(past)).isEqualTo("delivered");
+		assertThat(lines(out, SKIPPED).subList(before, lines(out, SKIPPED).size())).singleElement().asString().contains("WARN");
+		f.sql("UPDATE settings SET value = '4' WHERE key = 'order.return_days'");
+		auto.sweep();
+		assertThat(status(past)).isEqualTo("confirmed");
 	}
 
 	// ── P3G-18 열린 환불(3-G Ruling 1) ─────────────────────────────────────────────────

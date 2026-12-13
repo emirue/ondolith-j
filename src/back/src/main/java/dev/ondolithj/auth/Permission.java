@@ -111,7 +111,10 @@ public enum Permission {
 	ORDER_CANCEL("order.cancel", false, false, true),
 
 	/** 환불 접수·실행·다시 확인·거부·사람 확인(A-507, 3-G 스펙 PG-12·13·27). 쇼핑몰 전용. */
-	ORDER_REFUND("order.refund", false, false, true);
+	ORDER_REFUND("order.refund", false, false, true),
+
+	/** 반품 수거 확인·거부·정산(A-511, 3-H 스펙 PH-16). 정산은 order.refund 도 요구한다. 쇼핑몰 전용. */
+	ORDER_RETURN("order.return", false, false, true);
 
 	private final String key;
 

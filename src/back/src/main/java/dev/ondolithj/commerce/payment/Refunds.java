@@ -193,9 +193,7 @@ class Refunds {
 		Map<String, String> errors = new LinkedHashMap<>();
 		String key = key(in.requestKey(), errors);
 		List<RefundItemInput> items = in.items();
-		if (items == null || items.isEmpty() || items.stream().anyMatch(i -> i == null || i.orderItemId() == null
-				|| i.quantity() == null || i.quantity() < 1 || i.quantity() > 999)
-				|| new HashSet<>(items.stream().map(RefundItemInput::orderItemId).toList()).size() != items.size()) {
+		if (badItems(items)) {
 			errors.put("items", PICK);
 		}
 		String reason = reason(in.reason(), errors);
@@ -278,6 +276,13 @@ class Refunds {
 			log.error("환불을 접수하지 못했습니다: SQLState={} 제약={}", state, constraint);
 			throw new IllegalStateException("환불을 접수하지 못했습니다");
 		}
+	}
+
+	/** 품목 칸(P-507·P-511 이 같은 검사·글자) — 비었거나, id·수량이 없거나, 수량이 1~999 밖이거나, 같은 id 가 둘이면 참. */
+	static boolean badItems(List<RefundItemInput> items) {
+		return items == null || items.isEmpty() || items.stream().anyMatch(i -> i == null || i.orderItemId() == null
+				|| i.quantity() == null || i.quantity() < 1 || i.quantity() > 999)
+				|| new HashSet<>(items.stream().map(RefundItemInput::orderItemId).toList()).size() != items.size();
 	}
 
 	/** 전체 취소(2.3 ①~⑪). 남은 금액이 0 이면 환불 행 없이 옮기고 재고만(PG-10). */

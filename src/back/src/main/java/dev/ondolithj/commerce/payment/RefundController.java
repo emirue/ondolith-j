@@ -200,7 +200,7 @@ class RefundController {
 		return result(refunds.resolve(orderNo, refundId, in.reason(), Boolean.TRUE.equals(in.direct()), actor, ClientIp.of(request)));
 	}
 
-	private static Refunds.Owner owner(Actor actor, HttpServletRequest request) {
+	static Refunds.Owner owner(Actor actor, HttpServletRequest request) {
 		return new Refunds.Owner(PaymentController.me(actor), PaymentController.grant(request));
 	}
 
