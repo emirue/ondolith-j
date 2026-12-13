@@ -7115,7 +7115,7 @@ Minor(미룸):
 - **새 의존성이 없다** — `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 이 빈 값(확인).
 - **코어 변경은 칸·갈래만이다** — 코어 파일 셋(`SiteTypeController` 의 `OPEN_ORDERS` 한 문장 — 표 이름 `refunds` 글자뿐, `Permission` 둘, `OperationLog.Action` 둘)에 `import dev.ondolithj.commerce` 가 늘지 않았다(`git diff main HEAD` — 확인). commerce 쪽 고친 기존 파일은 `AutoConfirm`·`OrdersController`(열린 환불 술어·P-502 칸)·`AdminOrdersController`·`OrderParts`(환불 읽기 둘)·`PaymentController`(잠금 문장 셋 package-private — 계획 해석 5)·`PaymentGateway`·`TossGateway`(취소 결과·`balance`)·`ReconcileController`(승인 갈래)다. `OrderStatus` 는 고치지 않았다.
 - **바깥 망을 부르지 않았다** — 백엔드 시험은 가짜 PG(`fixture.payment`)와 `127.0.0.1:0` HttpServer 만, E2E 는 결제 설정이 꺼진 스택이라 환불이 결제사로 가지 않는다(취소 응답 `result: "disabled"` 를 단언). 실제 토스 키는 어디에도 없다(`FAKE` 가짜 값만).
-- **묶음 예산은 넷 중 둘(`shop`·`storefront`)이 넘고 `AdminGate` 가 0.06 kB 늘었다**(아래 표). 줄이기를 검토했지만 스펙 6절과 맞으면서 방문자가 받는 양을 줄이는 길이 없었다(아래 「묶음 크기 표」). 예산을 고치지 않았다 — 사용자 확인 전.
+- **묶음 예산은 넷 중 셋(`shop`·`storefront`·`AdminGate` — 예산 0 에 +0.06)이 넘었다**(아래 표). 줄이기를 검토했지만 스펙 6절과 맞으면서 방문자가 받는 양을 줄이는 길이 없었다(아래 「묶음 크기 표」). 예산을 고치지 않았다 — 사용자 확인 전.
 
 ### 사용자 확인 전 — 최종 보고 항목(스펙 13절 「최종 보고 항목」 + 구현 Ruling)
 
@@ -7131,7 +7131,7 @@ Minor(미룸):
   - 손님: 취소 뒤 `result = done` 이면 「주문을 취소했고 결제 금액을 돌려드렸습니다」, 환불 행이 있으면 「주문을 취소했습니다. 환불은 처리 중입니다 — 아래 내역에서 확인하세요」, 남은 금액 0 이라 행이 없으면 「주문을 취소했습니다」만(R-T6-1). 요청 뒤 「환불을 요청했습니다. 관리자가 확인한 뒤 처리합니다」
   - 이름표: 상태 「접수」·「처리 중」·「환불 완료」·「거부」, `done_via` 다섯이 글자 넷(`pg`·`lookup` 「환불 완료」, `manual` 「환불 완료(결제사 화면에서 처리)」, `direct` 「직접 송금으로 환불됨」, `zero` 「정산 완료(0원)」), 종류 「주문 취소」·「부분 환불」, 작업 로그 「주문 취소」·「환불」, A-508 세 문구(계획 해석 7 글자)
   - 서버: `CHANGED`·`CANCEL_PATH`·`NOT_PAID`·`DIRECT_ONLY`·`IN_FLIGHT`·422 칸 문구(계획 해석 7), 그 밖 새 글자 `NOT_REFUNDABLE` 「환불을 요청할 수 없는 주문입니다」(R-T1-4)
-- **묶음 예산 초과(R-T8-5)** — `shop` +10.57/+6, `storefront` +8.15/+6, `AdminGate` +0.06/0, `index` +0.09/+0.3 kB. 고를 길: (가) 이대로 받는다(스펙 6절 예산은 「추정 — 측정으로 확정」) (나) `Receipt` 를 storefront 안의 lazy chunk 로 떼어 storefront 를 +5.05 로 — 3-B B-15·CQ12 「storefront 는 chunk 하나」와 스펙 6절(「Receipt 는 storefront chunk」)을 바꾼다 (다) 관리 표의 설명 한 줄·「닫힌 길」 칸 같은 스펙 밖 덧붙임을 뺀다(수백 바이트 — 넘침을 메우지 못한다).
+- **묶음 예산 초과(R-T8-5)** — `shop` +10.57/+6, `storefront` +8.15/+6, `AdminGate` +0.06/0, `index` +0.09/+0.3 kB. 고를 길: (가) 이대로 받는다(스펙 6절 예산은 「추정 — 측정으로 확정」) (나) `Receipt` 를 storefront 안의 lazy chunk 로 떼어 storefront 를 예산 안으로(추정 — 재지 않음) — 3-B B-15·CQ12 「storefront 는 chunk 하나」와 스펙 6절(「Receipt 는 storefront chunk」)을 바꾼다 (다) 관리 표의 설명 한 줄·「닫힌 길」 칸 같은 스펙 밖 덧붙임을 뺀다(수백 바이트 — 넘침을 메우지 못한다).
 - 그 밖의 R-9·R-10 은 스펙 그대로이고, 13.4 미룸 여섯은 그대로 남는다(구현은 2.6 잠금 차례를 따랐다 — 미룸 1).
 
 ### Ruling 후보 — 구현이 정한 것
@@ -7272,7 +7272,7 @@ Minor(미룸):
 | 묶음 | 명령 | 결과 |
 |---|---|---|
 | 셸 | `nice -n 19 mise run test` 의 첫 줄(Task 8) | check-public 17·html-sinks 58·measure 259·pre-commit 4·summarize 17 — **355**, 실패 0(3-F 와 같다). 같은 명령의 첫 실행은 html-sinks 57/1(`Receipt.tsx` 주석의 `style=` — R-T8-1)로 멈췄고, 주석을 고친 뒤 처음부터 다시 돌린 결과다 |
-| 백엔드 | `mise run test` 의 `./mvnw -q -B test`(Task 8) | **121 클래스 1,953 통과, 실패·오류·건너뜀 0**(surefire 보고서로 셈). 3-F 의 1,809(117 클래스)에 +144·4 클래스(`RefundsTest`·`RefundRequestApiTest`·`RefundSendApiTest`·`RefundCloseApiTest`). Task 5 끝의 첫 전체 실행과 같은 수다(그 뒤 백엔드 코드 변경 없음). 알려진 불안정 후보(`MediaApiTest`·`InstallApiTest`·`PaymentApiTest` 경계·Testcontainers 08P01) 실패 없음 — 다시 돌린 클래스 없음. Testcontainers 잔여 0 |
+| 백엔드 | `mise run test` 의 `./mvnw -q -B test`(Task 8) | **121 클래스 1,953 통과, 실패·오류·건너뜀 0**(surefire 보고서로 셈). 3-F 의 1,809(117 클래스)에 +144·4 클래스(`RefundsTest`·`RefundRequestApiTest`·`RefundSendApiTest`·`RefundCloseApiTest`). Task 5 끝의 첫 전체 실행과 같은 수다(그 뒤 백엔드 본 코드 변경 없음 — 보정 `aae38d6` 은 시험 코드). 알려진 불안정 후보(`MediaApiTest`·`InstallApiTest`·`PaymentApiTest` 경계·Testcontainers 08P01) 실패 없음 — 다시 돌린 클래스 없음. Testcontainers 잔여 0 |
 | 프런트 | `mise run test` 의 `npm test && npm run typecheck`(Task 8) | **1,129 통과**(93 파일), typecheck 오류 0. 3-F 의 1,099(92 파일)에 새 30(Task 6 — 18: `OrderDetail.test` 8·`Receipt.test` 6·`orderStatus.test` 4, Task 7 — 12: `OrderPage.test` 10·`PaymentsPage.test` 1·`OplogPage.test` 1)·새 파일 하나(`Receipt.test`) |
 | E2E | `nice -n 19 mise run e2e`(jar 를 이 브랜치에서 다시 빌드 + `npx playwright test`, Task 8) | **95 실행, 95 통과**(14.3분, 재시도·불안정 0) — 3-F 의 94 + 새 `shop-refunds.spec` 하나(16.9초). 앞서 `shop-refunds.spec` 하나만 돈 실행도 1/1(17.0초). E2E 컨테이너 잔여 0, dangling 볼륨 11 은 모두 오늘 이전에 만든 것이라(가장 늦은 것 2026-12-09) 손대지 않았다 |
 
@@ -7289,16 +7289,16 @@ Minor(미룸):
 | `won`(storefront·shop 공유 chunk) | 0.61 kB | 1.02 kB(gzip 0.61) | +0.41 — 환불 이름표 셋과 `refundLabel`. 공개 `index.html` 의 modulepreload 밖(확인 — 목록은 `src`·`label`·`QueryClientProvider`·`lib`·`safeNext`·`useSave`) |
 | `useSave`·`confirm`·`pay`·`src-*` | 2.87·42.13·1.49·0.67 kB | 같음 | 0 |
 
-넘친 몫의 내역(산출물에서 함수마다 잰 바이트 — 확인): `shop` 은 환불 표 1.9k·행 동작 2.7k·환불 접수 폼 2.6k·`result` 문구 열하나와 `resultText` 약 1.1k·A-508 문구 셋 0.43k·「취소·환불」 구역과 전체 취소·품목 줄 약 1.8k, `storefront` 는 주문서 3.1k·부분 환불 폼 2.5k·취소 단추 0.6k·내역과 상세 덧붙임 약 1.9k. 한글은 UTF-8 로 한 글자 3바이트라 스펙이 요구하는 문구 자체가 크다.
+넘친 몫의 내역: 산출물에서 잰 바이트(확인) — `shop` 의 환불 표 1.9k·행 동작 2.7k·환불 접수 폼 2.6k·`result` 문구 열하나 0.87k·A-508 문구 셋 0.43k, `storefront` 의 주문서 3.1k·부분 환불 폼 2.5k·취소 단추 0.6k. 나머지(차이에서 셈 — 재지 않음)는 `shop` 약 2.0k(`resultText`·「취소·환불」 구역·전체 취소·품목 줄), `storefront` 약 1.9k(내역·상세 덧붙임). 한글은 UTF-8 로 한 글자 3바이트라 스펙이 요구하는 문구 자체가 크다.
 
 검토한 줄이기와 버린 까닭:
 
 - 두 수량 폼(손님 `RefundForm`·관리 `AcceptRefund`)을 공유 컴포넌트로 — 새 공유 chunk 로 옮겨질 뿐 두 쪽 방문자가 받는 양은 같다. 예산을 맞춘 것이 아니다.
-- `Receipt` 를 storefront 안의 lazy chunk 로 — storefront 방문자에게 실제로 약 3.1 kB 줄어 +5.05(예산 안)가 된다. 다만 3-B B-15·CQ12 「storefront 는 chunk 하나」와 스펙 6절을 바꾸는 일이라 혼자 하지 않고 「사용자 확인 전」 (나)로 둔다.
+- `Receipt` 를 storefront 안의 lazy chunk 로 — storefront 가 약 3 kB 줄어 예산 안(+5 안팎)에 들 것이다(추정 — 재지 않았다. lazy 껍데기가 붙고 `OrderDetail` 에서 가져오는 공유 import 는 남는다). 다만 3-B B-15·CQ12 「storefront 는 chunk 하나」와 스펙 6절을 바꾸는 일이라 혼자 하지 않고 「사용자 확인 전」 (나)로 둔다.
 - 문구 다듬기·스펙 밖 덧붙임(R-T7-6 의 설명 한 줄·「닫힌 길」 칸) 빼기 — 수백 바이트라 넘침을 메우지 못하고, 변이까지 확인한 커밋 코드를 다시 연다.
 - `AdminGate` +0.06 은 계획이 Task 7 에 둔 작업 로그 이름표 둘이다(빼면 작업 로그 화면이 코드를 그대로 보인다).
 
-「주문 취소」·`refundLabel` 글자는 `won-*.js`, 「직접 송금으로 환불됨」은 `won-*.js`, 「PG 밖에서 직접 송금한 것을 확인했습니다」·「새 키 가능 시각」은 `shop-*.js`, 「법정 영수증이 아닙니다」·「부분 환불 요청」은 `storefront-*.js`, `/orders/:orderNo/receipt` 라우트는 `index-*.js` 다(빌드 산출물 grep — 확인). html-sinks 예외 표는 늘지 않았다.
+환불 이름표 「직접 송금으로 환불됨」·「정산 완료(0원)」는 `won-*.js` 하나, 「주문 취소」는 `won-*.js`(종류 이름표)·`storefront-*.js`(단추)·`AdminGate-*.js`(작업 로그 이름표) 셋, 「PG 밖에서 직접 송금한 것을 확인했습니다」·「새 키 가능 시각」·`refund_unrecorded` 는 `shop-*.js`, 「법정 영수증이 아닙니다」·「부분 환불 요청」은 `storefront-*.js`, 「환불할 수량」은 `shop-*.js`·`storefront-*.js` 둘(두 수량 폼), `/orders/:orderNo/receipt` 라우트는 `index-*.js` 다(E2E 가 마지막 코드로 빌드한 `dist` 에 `grep -l` — 확인). html-sinks 예외 표는 늘지 않았다.
 
 ### 완료 기준 P3G-1~30 대조(스펙 8.1)
 
