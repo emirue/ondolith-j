@@ -47,7 +47,9 @@ class ReauthTargetsTest {
 			"POST /api/admin/shop/orders/{orderNo}/cancel", "POST /api/admin/shop/orders/{orderNo}/refunds",
 			// 3-G: 환불 실행·다시 확인(스펙 PG-13 — PG 취소를 부른다)
 			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/execute",
-			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/recheck");
+			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/recheck",
+			// 3-G: 사람이 닫는 환불(스펙 PG-31 — 돈이 나갔다고 적는다)
+			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/resolve");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -71,7 +73,9 @@ class ReauthTargetsTest {
 			// 3-E R-11: PG 결과로 반영은 결과를 PG 가 정한다(관리자가 고르지 못한다)
 			"POST /api/admin/shop/payments/{paymentId}/resolve",
 			// 3-F: 주문 전이·송장은 원문 15 5.3-1 재인증 표에 없다(스펙 PF-9)
-			"POST /api/admin/shop/orders/{orderNo}/transition", "POST /api/admin/shop/orders/{orderNo}/shipment");
+			"POST /api/admin/shop/orders/{orderNo}/transition", "POST /api/admin/shop/orders/{orderNo}/shipment",
+			// 3-G: 환불 거부는 돈이 나가지 않는다(스펙 PG-13)
+			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/reject");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -299,6 +303,16 @@ class ReauthTargetsTest {
 				String[] r = refundRow("sent");
 				yield new Call("/api/admin/shop/orders/" + r[0] + "/refunds/" + r[1] + "/recheck", "");
 			}
+			// 결제사 확인 — 재인증 줄이 빠지면 조회 결과가 200(lookup_failed)이라 재인증 403 단언이 잡는다
+			case "POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/resolve" -> {
+				String[] r = refundRow("requested");
+				yield new Call("/api/admin/shop/orders/" + r[0] + "/refunds/" + r[1] + "/resolve", "{\"reason\":\"시험\"}");
+			}
+			// 거부는 창이 닫혀도 204(살아 있는 주문의 requested)
+			case "POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/reject" -> {
+				String[] r = refundRow("requested");
+				yield new Call("/api/admin/shop/orders/" + r[0] + "/refunds/" + r[1] + "/reject", "{\"reason\":\"시험\"}");
+			}
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
@@ -370,17 +384,18 @@ class ReauthTargetsTest {
 		return new String[] { no, item };
 	}
 
-	/** paid() 주문의 환불 행 하나(SQL, 금액 1000). [주문번호, 환불 id]. */
+	/** paid() 주문의 환불 행 하나(SQL, 금액 1000 — 결제 선점액도 함께 올린다: 거부가 뺀다). [주문번호, 환불 id]. */
 	static String[] refundRow(String status) throws Exception {
 		String[] o = paid();
 		try (Connection c = f.db();
-				PreparedStatement s = c.prepareStatement("INSERT INTO refunds (order_id, payment_id, kind, status, requester, amount, "
-						+ "request_key, sent_at) SELECT o.id, p.id, 'partial', ?, 'admin', 1000, ?, CASE WHEN ? = 'sent' THEN now() END "
-						+ "FROM orders o JOIN payments p ON p.order_id = o.id WHERE o.order_no = ? RETURNING id")) {
-			s.setString(1, status);
-			s.setString(2, UUID.randomUUID().toString());
-			s.setString(3, status);
-			s.setString(4, o[0]);
+				PreparedStatement s = c.prepareStatement("WITH p AS (UPDATE payments p SET refunded_amount = 1000 FROM orders o "
+						+ "WHERE o.id = p.order_id AND o.order_no = ? RETURNING p.id, p.order_id) INSERT INTO refunds (order_id, payment_id, kind, "
+						+ "status, requester, amount, request_key, sent_at) SELECT p.order_id, p.id, 'partial', ?, 'admin', 1000, ?, "
+						+ "CASE WHEN ? = 'sent' THEN now() END FROM p RETURNING id")) {
+			s.setString(1, o[0]);
+			s.setString(2, status);
+			s.setString(3, UUID.randomUUID().toString());
+			s.setString(4, status);
 			try (ResultSet r = s.executeQuery()) {
 				r.next();
 				return new String[] { o[0], r.getString(1) };

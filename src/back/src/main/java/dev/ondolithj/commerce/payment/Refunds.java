@@ -73,6 +73,16 @@ class Refunds {
 
 	static final String RECORD_FAILED = "결제사 결과를 기록하지 못했습니다 — 「다시 확인」을 누르세요";
 
+	static final String NO_REJECT = "취소된 주문의 환불은 거부할 수 없습니다 — 다시 실행하거나, PG 밖에서 돌려줬으면 「직접 돌려줌」으로 닫으세요";
+
+	static final String NO_TRACE = "결제사에 이 환불의 흔적이 없습니다 — 돌려주지 않았으면 거부하세요";
+
+	static final String DIRECT_ONLY = "앱에서 결제사로 돌려줄 수 있는 결제입니다 — 돌려주지 않았으면 거부하세요";
+
+	static final String IN_FLIGHT = "결제사에 보낸 지 14일이 지나지 않았습니다 — 다시 확인하세요";
+
+	static final String CLOSE_REASON = "사유를 1~500자로 적어 주세요";
+
 	static final Pattern KEY = Pattern.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
 
 	/** 관리 경로의 잠금 — 손님은 PaymentController.LOCK_ORDER(소유권 술어, 해석 5). */
@@ -334,20 +344,16 @@ class Refunds {
 	 * 입구 셋이다 — PG-14 와 기록은 입구가 이미 했다. 아니면 이 호출의 첫 쓰기에 기록 한 줄(PG-26).
 	 */
 	Result send(String orderNo, UUID refundId, String expected, Actor admin, String ip) {
-		if (orderNo == null || !PaymentController.ORDER_NO.matcher(orderNo).matches()) {
-			throw new Refused(HttpStatus.NOT_FOUND, PaymentController.NOT_FOUND);
-		}
-		Row r = jdbc.sql(READ)
-			.params(OrderParts.REFUND_WINDOW, OrderParts.REFUND_COOL_DOWN, orderNo, refundId)
-			.query((rs, n) -> new Row(rs.getObject("id", UUID.class), rs.getObject("order_id", UUID.class),
-					rs.getObject("payment_id", UUID.class), rs.getString("kind"), rs.getString("status"), rs.getLong("amount"), rs.getInt("attempt"),
-					rs.getString("pg_code"), rs.getBoolean("expired"), rs.getBoolean("cooled"), rs.getString("order_status"),
-					rs.getString("payment_key"), rs.getLong("paid"), rs.getBoolean("va")))
-			.optional()
-			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, PaymentController.NOT_FOUND));
+		Row r = read(orderNo, refundId);
 		cancelPath(admin, r.orderStatus());
 		if (!r.status().equals(expected)) {
 			return r.as("changed");
+		}
+		String note = admin == null ? null
+				: (expected.equals("requested") ? "실행 #" + r.attempt() : "다시 확인") + " · " + r.id().toString().substring(0, 8);
+		// 0원(PG-30) — 조회·PG·설정·busy 없이 곧바로 닫는다. 돈이 움직이지 않아 PG 합 d 에도 닿지 않는다
+		if (r.amount() == 0) {
+			return new Write(r, 0, false, admin, note, ip, orderNo).done("zero", null);
 		}
 		long d = ours(r.paymentId());
 		if (busy(r)) {
@@ -361,9 +367,7 @@ class Refunds {
 		if (c == null) {
 			return r.as("lookup_failed");
 		}
-		String note = admin == null ? null
-				: (expected.equals("requested") ? "실행 #" + r.attempt() : "다시 확인") + " · " + r.id().toString().substring(0, 8);
-		Write w = new Write(r, d, admin, note, ip, orderNo);
+		Write w = new Write(r, d, true, admin, note, ip, orderNo);
 		if (c == d + r.amount()) {
 			return w.done("lookup", null);
 		}
@@ -409,6 +413,100 @@ class Refunds {
 		};
 	}
 
+	/** 거부(2.5) — 선점을 같은 트랜잭션에서 푼다. 잠금은 2.6 차례(품목 → 결제 → 환불, 13.4 미룸 1). 취소된 주문은 409(PG-13). */
+	void reject(String orderNo, UUID refundId, String reason, Actor admin, String ip) {
+		String why = closing(reason);
+		tx.executeWithoutResult(s -> {
+			Locked o = lock(orderNo, null);
+			String status = jdbc.sql("SELECT status FROM refunds WHERE id = ? AND order_id = ?")
+				.params(refundId, o.id())
+				.query(String.class)
+				.optional()
+				.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, PaymentController.NOT_FOUND));
+			cancelPath(admin, o.status());
+			if (o.status().equals("cancelled")) {
+				throw new Refused(HttpStatus.CONFLICT, NO_REJECT);
+			}
+			if (!status.equals("requested")) {
+				throw new Refused(HttpStatus.CONFLICT, CHANGED);
+			}
+			jdbc.sql("SELECT i.id FROM order_items i JOIN refund_items ri ON ri.order_item_id = i.id WHERE ri.refund_id = ? ORDER BY i.id "
+					+ "FOR NO KEY UPDATE OF i").param(refundId).query(UUID.class).list();
+			jdbc.sql("UPDATE order_items i SET settled_quantity = i.settled_quantity - ri.quantity FROM refund_items ri "
+					+ "WHERE ri.refund_id = ? AND ri.order_item_id = i.id").param(refundId).update();
+			jdbc.sql("UPDATE payments p SET refunded_amount = p.refunded_amount - r.amount FROM refunds r WHERE r.id = ? AND p.id = r.payment_id")
+				.param(refundId)
+				.update();
+			if (jdbc.sql("UPDATE refunds SET status = 'rejected', reject_reason = ?, updated_at = now() WHERE id = ? AND status = 'requested'")
+				.params(why, refundId)
+				.update() != 1) {
+				throw new IllegalStateException("잠근 주문의 환불을 거부하지 못했습니다");
+			}
+			operationLog.recordInTx(admin, OperationLog.Action.ORDER_REFUND, orderNo, "거부 · " + refundId.toString().substring(0, 8), ip);
+		});
+	}
+
+	/**
+	 * 사람이 닫는 길(PG-31). ⓐ 결제사 확인: 조회에 우리 밖 취소의 흔적(c ≠ d)이 있을 때만 done·manual — busy·d 를 send 처럼 두 번 본다. ⓑ 직접
+	 * 확인: 앱이 PG 로 돌려줄 수 없는 결제(가상계좌)·거부가 막힌 주문(cancelled)만, 행이 requested 이거나 14일 지난 sent. 0 단계 값으로 판정해도
+	 * 되는 까닭: 가상계좌·cancelled 는 되돌아가지 않고, 그사이의 선점·새 시도는 쓰기의 비교-교환(status·attempt)이 막는다.
+	 */
+	Result resolve(String orderNo, UUID refundId, String reason, boolean direct, Actor admin, String ip) {
+		String why = closing(reason);
+		Row r = read(orderNo, refundId);
+		cancelPath(admin, r.orderStatus());
+		if (!r.status().equals("requested") && !r.status().equals("sent")) {
+			throw new Refused(HttpStatus.CONFLICT, CHANGED);
+		}
+		String note = (direct ? "직접 환불 확인: " : "결제사 확인: ") + why + " · " + r.id().toString().substring(0, 8);
+		if (direct) {
+			if (!r.va() && !r.orderStatus().equals("cancelled")) {
+				throw new Refused(HttpStatus.CONFLICT, DIRECT_ONLY);
+			}
+			if (r.status().equals("sent") && !r.expired()) {
+				throw new Refused(HttpStatus.CONFLICT, IN_FLIGHT);
+			}
+			return closed(new Write(r, 0, false, admin, note, ip, orderNo), r, "direct");
+		}
+		long d = ours(r.paymentId());
+		if (busy(r)) {
+			return r.as("busy");
+		}
+		PaymentGateway gateway = settings.active().map(PaymentSettings.Active::gateway).orElse(null);
+		if (gateway == null) {
+			return r.as("disabled");
+		}
+		Long c = cancelled(gateway.lookup(r.paymentKey()), orderNo, r.paid());
+		if (c == null) {
+			return r.as("lookup_failed");
+		}
+		if (c == d) {
+			throw new Refused(HttpStatus.CONFLICT, NO_TRACE);
+		}
+		return closed(new Write(r, d, true, admin, note, ip, orderNo), r, "manual");
+	}
+
+	/** T(done·via) — PG 에 보내지 않은 닫기라 기록 실패는 그대로 예외(PG-16 의 원문 지키기가 없다). */
+	private static Result closed(Write w, Row r, String via) {
+		Result failed = w.commit("UPDATE refunds SET status = 'done', done_via = '" + via + "', done_at = now(), updated_at = now()", "done");
+		return failed != null ? failed : r.result("done", "done", r.pgCode(), via);
+	}
+
+	/** 0 단계 읽기(잠금 없음). 꼴이 아닌 번호·없는 환불·다른 주문의 환불은 같은 404. */
+	private Row read(String orderNo, UUID refundId) {
+		if (orderNo == null || !PaymentController.ORDER_NO.matcher(orderNo).matches()) {
+			throw new Refused(HttpStatus.NOT_FOUND, PaymentController.NOT_FOUND);
+		}
+		return jdbc.sql(READ)
+			.params(OrderParts.REFUND_WINDOW, OrderParts.REFUND_COOL_DOWN, orderNo, refundId)
+			.query((rs, n) -> new Row(rs.getObject("id", UUID.class), rs.getObject("order_id", UUID.class),
+					rs.getObject("payment_id", UUID.class), rs.getString("kind"), rs.getString("status"), rs.getLong("amount"), rs.getInt("attempt"),
+					rs.getString("pg_code"), rs.getBoolean("expired"), rs.getBoolean("cooled"), rs.getString("order_status"),
+					rs.getString("payment_key"), rs.getLong("paid"), rs.getBoolean("va")))
+			.optional()
+			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, PaymentController.NOT_FOUND));
+	}
+
 	/** 명시 거절 표(5절) 안의 코드인가 — Set.of 는 null 을 묻지 못한다(pg_code 없는 sent). */
 	private static boolean declined(String code) {
 		return code != null && TossGateway.CANCEL_DECLINED.contains(code);
@@ -438,6 +536,9 @@ class Refunds {
 
 		private final long d;
 
+		// PG 합 대조 길(보내기·조회·결제사 확인)이면 잠금 뒤 busy·d 를 다시 본다. 0원·직접 확인은 PG 합에 닿지 않는다(PG-6·30·31)
+		private final boolean matched;
+
 		private final Actor admin;
 
 		private final String ip;
@@ -449,9 +550,10 @@ class Refunds {
 		// 선점 뒤에는 sent — 이후 비교-교환은 sent 를 본다
 		private String status;
 
-		Write(Row r, long d, Actor admin, String note, String ip, String orderNo) {
+		Write(Row r, long d, boolean matched, Actor admin, String note, String ip, String orderNo) {
 			this.r = r;
 			this.d = d;
+			this.matched = matched;
 			this.admin = admin;
 			this.note = note;
 			this.ip = ip;
@@ -466,7 +568,7 @@ class Refunds {
 		Result commit(String set, String to, Object... params) {
 			Result failed = tx.execute(s -> {
 				jdbc.sql("SELECT id FROM orders WHERE id = ? FOR NO KEY UPDATE").param(r.orderId()).query(UUID.class).single();
-				if (busy(r)) {
+				if (matched && busy(r)) {
 					return r.result(status, "busy", r.pgCode(), null);
 				}
 				Object[] args = new Object[params.length + 3];
@@ -474,7 +576,7 @@ class Refunds {
 				args[params.length] = r.id();
 				args[params.length + 1] = status;
 				args[params.length + 2] = r.attempt();
-				if (ours(r.paymentId()) != d
+				if ((matched && ours(r.paymentId()) != d)
 						|| jdbc.sql(set + " WHERE id = ? AND status = ? AND attempt = ?").params(args).update() != 1) {
 					s.setRollbackOnly();
 					return r.result(status, "changed", r.pgCode(), null);
@@ -607,6 +709,16 @@ class Refunds {
 		String r = reason == null ? "" : reason.strip();
 		if (r.codePointCount(0, r.length()) > 500) {
 			errors.put("reason", LONG_REASON);
+		}
+		return r;
+	}
+
+	/** 거부·확인 사유는 strip() 뒤 1~500자(PG-13·31, Review Focus 2). */
+	private static String closing(String reason) {
+		String r = reason == null ? "" : reason.strip();
+		int n = r.codePointCount(0, r.length());
+		if (n < 1 || n > 500) {
+			throw new FieldErrors(Map.of("reason", CLOSE_REASON));
 		}
 		return r;
 	}

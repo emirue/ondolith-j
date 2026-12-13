@@ -40,6 +40,13 @@ class RefundController {
 	record CancelInput(String requestKey, String reason) {
 	}
 
+	record RejectInput(String reason) {
+	}
+
+	/** direct 가 참이면 「PG 밖에서 직접 돌려줌」(PG-31 ⓑ), 아니면 결제사 확인(ⓐ). */
+	record ResolveInput(String reason, Boolean direct) {
+	}
+
 	record RefundAccepted(UUID refundId, long amount, String status, @Schema(nullable = true) String result) {
 	}
 
@@ -158,6 +165,39 @@ class RefundController {
 			HttpServletRequest request) {
 		reauth.require(request);
 		return result(refunds.send(orderNo, refundId, "sent", actor, ClientIp.of(request)));
+	}
+
+	@AdminPermission(Permission.ORDER_REFUND)
+	@PostMapping("/api/admin/shop/orders/{orderNo}/refunds/{refundId}/reject")
+	@ApiResponse(responseCode = "204", description = "거부했다(선점 금액·수량을 같은 트랜잭션에서 되돌림). 같은 트랜잭션에 작업 로그. 돈이 나가지 않아 재인증이 없다", content = @Content)
+	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·칸의 형이 다름", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "order.refund 권한 없음·배송 전·취소된 주문인데 order.cancel 권한 없음·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "없는 주문·없는 환불·다른 주문의 환불", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "409", description = "취소된 주문의 환불(거부할 수 없음)·환불 상태가 이미 바뀜(requested 가 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "칸 오류 errors.reason(앞뒤 공백을 뗀 뒤 1~500자)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<Void> reject(@PathVariable String orderNo, @PathVariable UUID refundId, @RequestBody RejectInput in,
+			@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
+		refunds.reject(orderNo, refundId, in.reason(), actor, ClientIp.of(request));
+		return ResponseEntity.noContent().build();
+	}
+
+	@AdminPermission(Permission.ORDER_REFUND)
+	@PostMapping("/api/admin/shop/orders/{orderNo}/refunds/{refundId}/resolve")
+	@ApiResponse(responseCode = "200", description = "사람이 닫았다(done — 결제사 확인은 manual, 직접 돌려줌은 direct). 결제사 확인의 조회가 실패하면 쓰지 않고 result lookup_failed. 같은 트랜잭션에 작업 로그", content = @Content(schema = @Schema(implementation = RefundResult.class)))
+	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·칸의 형이 다름", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "order.refund 권한 없음·배송 전·취소된 주문인데 order.cancel 권한 없음·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "없는 주문·없는 환불·다른 주문의 환불", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "409", description = "환불 상태가 이미 바뀜(requested·sent 가 아님)·결제사에 흔적 없음·같은 결제의 다른 환불을 보내는 중·직접 돌려줌은 가상계좌·취소된 주문만·보낸 지 14일 전", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "칸 오류 errors.reason(앞뒤 공백을 뗀 뒤 1~500자)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "503", description = "결제 설정이 없음(결제사 확인만 — 직접 돌려줌은 설정과 무관)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	RefundResult resolve(@PathVariable String orderNo, @PathVariable UUID refundId, @RequestBody ResolveInput in,
+			@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
+		reauth.require(request);
+		return result(refunds.resolve(orderNo, refundId, in.reason(), Boolean.TRUE.equals(in.direct()), actor, ClientIp.of(request)));
 	}
 
 	private static Refunds.Owner owner(Actor actor, HttpServletRequest request) {
