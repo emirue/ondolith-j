@@ -81,7 +81,10 @@ class ReauthTargetsTest {
 			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/reject",
 			// 3-H: 수거 확인·반품 거부는 창고 담당의 일이고 돈이 나가지 않는다(스펙 PH-6·7)
 			"POST /api/admin/shop/orders/{orderNo}/returns/{returnId}/collect",
-			"POST /api/admin/shop/orders/{orderNo}/returns/{returnId}/reject");
+			"POST /api/admin/shop/orders/{orderNo}/returns/{returnId}/reject",
+			// 3-H2: 교환 수거 확인·거부도 돈이 나가지 않는다(스펙 PX-7·8·22)
+			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/collect",
+			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/reject");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -332,6 +335,14 @@ class ReauthTargetsTest {
 				String[] r = returnRow("collected");
 				yield new Call("/api/admin/shop/orders/" + r[0] + "/returns/" + r[1] + "/settle", "");
 			}
+			case "POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/collect" -> {
+				String[] r = exchangeRow();
+				yield new Call("/api/admin/shop/orders/" + r[0] + "/exchanges/" + r[1] + "/collect", "");
+			}
+			case "POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/reject" -> {
+				String[] r = exchangeRow();
+				yield new Call("/api/admin/shop/orders/" + r[0] + "/exchanges/" + r[1] + "/reject", "{\"reason\":\"시험\"}");
+			}
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
@@ -437,6 +448,26 @@ class ReauthTargetsTest {
 		UUID r = RefundFixture.returnRow(f, order, status, collected ? "buyer" : null, collected ? "deduct" : null, collected ? 0L : null,
 				UUID.fromString(o[1]), 1);
 		return new String[] { o[0], r.toString() };
+	}
+
+	/**
+	 * paid() 주문을 교환접수로(SQL — RefundFixture.exchangeRow). 새 조합은 품목 자신의 조합이다 — rt-prod 에 조합을 더하면 그 뒤 paid() 가
+	 * 조합 수만큼 품목·결제를 만든다. [주문번호, 교환 id].
+	 */
+	static String[] exchangeRow() throws Exception {
+		String[] o = paid();
+		UUID item = UUID.fromString(o[1]);
+		UUID order;
+		UUID variant;
+		try (Connection c = f.db(); PreparedStatement s = c.prepareStatement("SELECT order_id, variant_id FROM order_items WHERE id = ?")) {
+			s.setObject(1, item);
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				order = r.getObject(1, UUID.class);
+				variant = r.getObject(2, UUID.class);
+			}
+		}
+		return new String[] { o[0], RefundFixture.exchangeRow(f, order, "requested", item, 1, variant, 0).toString() };
 	}
 
 	/** payment_pending 주문과 결과 불명 주문결제(SQL). 그 결제 키의 가짜 조회는 같은 주문번호·금액의 DONE 이다. */
