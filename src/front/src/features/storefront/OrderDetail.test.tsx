@@ -336,7 +336,7 @@ describe("반품 요청·반품 내역(P-511·P-513 — 3-H1 5절)", () => {
     renderOrder(() => json(200, order({ status: "delivered" })));
     expect(await screen.findByRole("button", { name: "반품 요청" })).toBeInTheDocument();
     // 반품이 없으면 내역 절이 없다
-    expect(screen.queryByRole("list", { name: "반품 내역" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "반품·교환 내역" })).toBeNull();
   });
 
   it("반품_폼은_남은_수량까지만_빈_품목_사유는_묻기_전에_막고_확인_뒤_items_reason_만_보낸다", async () => {
@@ -411,7 +411,7 @@ describe("반품 요청·반품 내역(P-511·P-513 — 3-H1 5절)", () => {
       ],
       refunds: [refund({ id: RID, kind: "return", status: "done", done_via: "direct", amount: 3667, requester: "admin" })],
     })));
-    const history = await screen.findByRole("list", { name: "반품 내역" });
+    const history = await screen.findByRole("list", { name: "반품·교환 내역" });
     const rows = within(history).getAllByRole("listitem").filter((li) => li.parentElement === history);
     expect(rows.map((r) => r.firstElementChild?.textContent?.split(" · ")[0])).toEqual(["접수", "수거 확인", "수거 확인", "수거 확인", "환불로 넘김", "거부"]);
     expect(rows[0]).toHaveTextContent("시험 상품 빨강 / S × 1개");
@@ -426,5 +426,84 @@ describe("반품 요청·반품 내역(P-511·P-513 — 3-H1 5절)", () => {
     // 취소·환불 내역의 종류 이름
     const refunds = screen.getByRole("list", { name: "취소·환불 내역" });
     expect(within(refunds).getAllByRole("listitem")[0].firstElementChild).toHaveTextContent("반품 환불 · 직접 송금으로 환불됨");
+  });
+});
+
+describe("교환 요청·반품·교환 내역(P-512 — 3-H2 스펙 5절)", () => {
+  it("교환_요청은_배송완료에서만_폼이_열리고_다른_폼_입구는_닫힌다", async () => {
+    for (const status of ["paid", "preparing", "in_transit", "confirmed", "return_requested", "exchange_requested", "exchange_collected", "exchange_shipped", "refunded"]) {
+      renderOrder(() => json(200, order({ status })));
+      await screen.findByText(NO);
+      expect(screen.queryByRole("button", { name: "교환 요청" }), status).toBeNull();
+      reset();
+    }
+    renderOrder(() => json(200, order({ status: "delivered" })));
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole("button", { name: "교환 요청" }));
+    expect(screen.getByRole("form", { name: "교환 요청" })).toBeInTheDocument();
+    for (const name of ["부분 환불 요청", "반품 요청"]) expect(screen.queryByRole("button", { name }), name).toBeNull();
+    await u.click(within(screen.getByRole("form", { name: "교환 요청" })).getByRole("button", { name: "닫기" }));
+    expect(screen.queryByRole("form", { name: "교환 요청" })).toBeNull();
+    expect(screen.getByRole("button", { name: "반품 요청" })).toBeInTheDocument();
+  });
+
+  it("교환_행은_교환_이름표_옛_옵션_새_옵션_차액이고_반품_행은_그대로", async () => {
+    const RID = "7d0c0000-0000-4000-8000-0000000000f2";
+    const swap = (over: Record<string, unknown>) => ret({ kind: "exchange", new_option_label: "파랑 / S", price_difference: -2000, ...over });
+    renderOrder(() => json(200, order({
+      status: "exchange_shipped",
+      returns: [
+        swap({ id: "x1", status: "collected", refund_id: RID }),
+        swap({ id: "x2", status: "settled", new_option_label: "<b>빨강 / M</b>", price_difference: 0 }),
+        swap({ id: "x3", status: "rejected", reject_reason: "사용 흔적" }),
+        swap({ id: "x4", status: "requested", items: [{ product_name: "머그", option_label: "빨강 / S", quantity: 2 }] }),
+        ret({ id: "t1", kind: "return", status: "settled" }),
+      ],
+      refunds: [refund({ id: RID, kind: "exchange", status: "requested", amount: 2000, requester: "admin", items: [{ product_name: "시험 상품", option_label: "빨강 / S", quantity: 0, amount: 2000 }] })],
+    })));
+    const history = await screen.findByRole("list", { name: "반품·교환 내역" });
+    expect(screen.getByRole("heading", { level: 2, name: "반품·교환 내역" })).toBeInTheDocument();
+    const rows = within(history).getAllByRole("listitem").filter((li) => li.parentElement === history);
+    // collected 는 주문이 교환발송이라 「발송」
+    expect(rows.map((r) => r.firstElementChild?.textContent?.split(" · ")[0])).toEqual(["발송", "완료", "거부", "접수", "환불로 넘김"]);
+    expect(rows[0]).toHaveTextContent("시험 상품 빨강 / S → 파랑 / S × 1개");
+    expect(rows[0]).toHaveTextContent("차액 −2,000원");
+    expect(rows[0]).toHaveTextContent("환불: 접수");
+    expect(rows[1]).toHaveTextContent("시험 상품 빨강 / S → <b>빨강 / M</b> × 1개");
+    expect(rows[1]).toHaveTextContent("차액 없음");
+    expect(rows[2]).toHaveTextContent("거부 사유: 사용 흔적");
+    expect(rows[3]).toHaveTextContent("머그 빨강 / S → 파랑 / S × 2개");
+    // 반품 행은 3-H1 그대로 — 화살표·차액이 없다
+    expect(rows[4]).toHaveTextContent("시험 상품 빨강 / S × 1개");
+    expect(rows[4]).not.toHaveTextContent("→");
+    expect(rows[4]).not.toHaveTextContent("차액");
+    expect(document.querySelector("main b")).toBeNull();
+  });
+
+  it("송장_목록의_교환_행은_앞에_교환", async () => {
+    renderOrder(() => json(200, order({ status: "exchange_shipped", shipments: [ship({ kind: "initial" }), ship({ kind: "exchange", tracking_no: "5555-6666" })] })));
+    const shipping = await screen.findByRole("list", { name: "배송" });
+    const rows = within(shipping).getAllByRole("listitem");
+    expect(rows[0].firstElementChild).toHaveTextContent("CJ대한통운");
+    expect(rows[0]).not.toHaveTextContent("교환");
+    expect(rows[1].firstElementChild).toHaveTextContent(/^교환$/);
+    expect(rows[1]).toHaveTextContent("5555-6666");
+  });
+
+  it("Minor3_수량_0_품목_줄은_교환_차액이고_곱하기_0개가_없다", async () => {
+    renderOrder(() => json(200, order({
+      status: "delivered",
+      refunds: [
+        refund({ id: "r-x", kind: "exchange", status: "done", done_via: "direct", amount: 2000, items: [{ product_name: "시험 상품", option_label: "빨강 / S", quantity: 0, amount: 2000 }] }),
+        refund({ id: "r-p" }),
+      ],
+    })));
+    const history = await screen.findByRole("list", { name: "취소·환불 내역" });
+    const rows = within(history).getAllByRole("listitem").filter((li) => li.parentElement === history);
+    expect(rows[0].firstElementChild).toHaveTextContent("교환 차액 환불 · 직접 송금으로 환불됨");
+    expect(within(rows[0]).getByText("시험 상품 빨강 / S 교환 차액 = 2,000원")).toBeInTheDocument();
+    expect(rows[0]).not.toHaveTextContent("× 0개");
+    // 수량 ≥ 1 줄은 그대로
+    expect(rows[1]).toHaveTextContent("시험 상품 빨강 / S × 1개 = 1,000원");
   });
 });

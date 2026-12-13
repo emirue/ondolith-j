@@ -6,7 +6,7 @@ import { LoadError } from "@/shared/api/load";
 import type { components } from "@/shared/api/schema";
 import { SaveAlert, useSave } from "@/shared/api/useSave";
 import { linkHref } from "@/shared/lib/linkHref";
-import { orderStatusLabel, REFUND_KIND, refundLabel, RETURN_STATUS } from "@/shared/lib/orderStatus";
+import { exchangeLabel, orderStatusLabel, REFUND_KIND, refundLabel, RETURN_STATUS } from "@/shared/lib/orderStatus";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { won } from "@/shared/lib/won";
 import { Button } from "@/shared/ui/button";
@@ -14,6 +14,7 @@ import { ConfirmButton } from "@/shared/ui/confirm";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { useNotice } from "@/shared/ui/notice";
+import { difference, ExchangeForm } from "./ExchangeForm";
 
 type MyOrder = components["schemas"]["MyOrder"];
 type ReturnInput = components["schemas"]["ReturnInput"];
@@ -49,7 +50,7 @@ export function OrderNotFound({ heading }: { heading: RefObject<HTMLHeadingEleme
 }
 
 /**
- * /orders/:orderNo — 주문 상세(P-502, 배송 칸 P-505, 구매확정 P-510 — 3-F 5절, 취소·부분 환불 요청·내역 P-506~P-508 — 3-G 6절). 볼 수 있는지는 서버가 정한다(회원 본인·grant). 비회원 주문은 서버가 가린 값을 그대로 그린다.
+ * /orders/:orderNo — 주문 상세(P-502, 배송 칸 P-505, 구매확정 P-510 — 3-F 5절, 취소·부분 환불 요청·내역 P-506~P-508 — 3-G 6절, 교환 요청 P-512 — 3-H2 5절). 볼 수 있는지는 서버가 정한다(회원 본인·grant). 비회원 주문은 서버가 가린 값을 그대로 그린다.
  * 배송 조회 주소는 서버가 만든 것이고 linkHref 를 한 번 더 지날 때만 새 창 링크다. 「구매확정」은 배송완료일 때만, 확인 뒤 보낸다. 404 면 비회원 조회로 안내한다.
  */
 export function OrderDetail() {
@@ -62,8 +63,8 @@ export function OrderDetail() {
     success: "구매를 확정했습니다",
     onSuccess: reread,
   });
-  // 폼은 한 번에 하나 — 배송완료에서는 부분 환불과 반품이 함께 열릴 수 있다
-  const [asking, setAsking] = useState<"refund" | "return" | null>(null);
+  // 폼은 한 번에 하나 — 배송완료에서는 부분 환불·반품·교환이 함께 열릴 수 있다
+  const [asking, setAsking] = useState<"refund" | "return" | "exchange" | null>(null);
   const heading = useFocusOnMount<HTMLHeadingElement>(order.data === null);
   const o = order.data;
   if (o === null) return <OrderNotFound heading={heading} />;
@@ -120,6 +121,7 @@ export function OrderDetail() {
                   const href = s.tracking_url ? linkHref(s.tracking_url) : null;
                   return (
                     <li key={i} className="flex flex-wrap gap-x-3 py-2">
+                      {s.kind === "exchange" && <span>교환</span>}
                       <span>{s.carrier_name}</span>
                       <span className="break-all">{s.tracking_no}</span>
                       {href && <a href={href} target="_blank" rel="noopener noreferrer" className="underline">배송 조회</a>}
@@ -131,19 +133,22 @@ export function OrderDetail() {
           )}
           {returns.length > 0 && (
             <>
-              <h2 className="text-lg font-semibold">반품 내역</h2>
-              <ul aria-label="반품 내역" className="divide-y">
+              <h2 className="text-lg font-semibold">반품·교환 내역</h2>
+              <ul aria-label="반품·교환 내역" className="divide-y">
                 {returns.map((t) => {
                   const refund = refunds.find((r) => r.id === t.refund_id);
                   const fee = t.fee_amount ?? 0;
+                  // 교환 갈래는 kind 로만 가른다 — 칸이 없으면 3-H1 반품 그대로(3-H2a 계획 해석 8)
+                  const swap = t.kind === "exchange";
                   return (
                     <li key={t.id} className="flex flex-col py-2 [overflow-wrap:anywhere]">
-                      <span className="font-medium">{RETURN_STATUS[t.status ?? ""] ?? t.status} · 요청 {at(t.created_at)}</span>
+                      <span className="font-medium">{swap ? exchangeLabel(t.status ?? "", status) : (RETURN_STATUS[t.status ?? ""] ?? t.status)} · 요청 {at(t.created_at)}</span>
                       <ul className="text-sm">
                         {(t.items ?? []).map((it, i) => (
-                          <li key={i}>{[it.product_name, it.option_label].filter(Boolean).join(" ")} × {it.quantity}개</li>
+                          <li key={i}>{[it.product_name, swap ? `${it.option_label} → ${t.new_option_label}` : it.option_label].filter(Boolean).join(" ")} × {it.quantity}개</li>
                         ))}
                       </ul>
+                      {swap && <span className="text-sm">{t.price_difference ? `차액 ${difference(t.price_difference)}` : "차액 없음"}</span>}
                       <span className="text-sm">사유: {t.reason}</span>
                       {t.reject_reason && <span className="text-sm">거부 사유: {t.reject_reason}</span>}
                       {/* 판매자 귀책도 방식은 옮겨 적히고 금액만 0 이다 — 금액으로 가른다 */}
@@ -166,7 +171,8 @@ export function OrderDetail() {
                     {(r.items ?? []).length > 0 && (
                       <ul className="text-sm">
                         {(r.items ?? []).map((it, i) => (
-                          <li key={i}>{[it.product_name, it.option_label].filter(Boolean).join(" ")} × {it.quantity}개 = {won(it.amount ?? 0)}</li>
+                          // 수량 0 줄은 교환 차액 환불의 품목 행이다(Minor 3)
+                          <li key={i}>{[it.product_name, it.option_label].filter(Boolean).join(" ")} {it.quantity === 0 ? "교환 차액" : `× ${it.quantity}개`} = {won(it.amount ?? 0)}</li>
                         ))}
                       </ul>
                     )}
@@ -185,9 +191,20 @@ export function OrderDetail() {
             {REFUNDABLE.includes(status) && !asking && <Button type="button" variant="outline" onClick={() => setAsking("refund")}>부분 환불 요청</Button>}
             {/* 반품 기간은 서버가 409 로 알린다(스펙 12.3 미룸 3) */}
             {status === "delivered" && !asking && <Button type="button" variant="outline" onClick={() => setAsking("return")}>반품 요청</Button>}
+            {status === "delivered" && !asking && <Button type="button" variant="outline" onClick={() => setAsking("exchange")}>교환 요청</Button>}
             <Link to={`/orders/${orderNo}/receipt`} className="underline">주문서 보기</Link>
           </div>
-          {REFUNDABLE.includes(status) && asking && (
+          {status === "delivered" && asking === "exchange" && (
+            <ExchangeForm
+              order={o}
+              onClose={() => setAsking(null)}
+              onDone={() => {
+                setAsking(null);
+                reread();
+              }}
+            />
+          )}
+          {REFUNDABLE.includes(status) && (asking === "refund" || asking === "return") && (
             <RefundForm
               order={o}
               kind={asking}
