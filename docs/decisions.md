@@ -6784,3 +6784,18 @@ Minor(미룸 — 3-E 입력 또는 후속):
 - 토스가 오류 응답도 멱등키로 저장하는지, 조회 연속 요청 제한(`FORBIDDEN_CONSECUTIVE_REQUEST`)의 문턱
 - 바깥 망의 `api.tosspayments.com` 호출, 문서용 테스트 키 사용
 - 메모리 측정(Phase 3 끝에 한 번)
+
+### Phase 3-E 독립 최종 검토 (2026-12-14, fable, 읽기 전용)
+
+결론: Critical·Important 없음 → 고침 단계 없음. 검토는 코드·SQL 읽기만 했고 시험은 돌리지 않았다(전체 시험은 구현 쪽에서 통과: 백엔드 1,729·프런트 1,052·셸 355·E2E 93). 토스 공식 웹훅 문서(서명 헤더·5분 권장)가 스펙 인용과 같음을 다시 확인했다. 위조·재생, 전이 근거(조회로만), 락 순서, R-18 세 조건, 입금 만료·`expired` 접힘, 키·원문 누출, CSRF 예외 한 경로·GuardCheck 접두 하나·64 KiB 이중 검사, A-508 권한·한도·경합, V25·프런트(`<pre>` 텍스트만), 시험 단언 열 영역은 문제 없음으로 확인했다.
+
+Minor(미룸 — 사용자 확인 전 또는 후속):
+
+- M-1 R-18 가드가 손님 재확인으로 지워질 수 있다(`PaymentController.java:141-143`의 `coalesce(?::jsonb, raw_response)`, `:451-457`). 정하지 못함 판정에 코드가 있으면 `{"code":…}`가 저장 원문의 `status` 를 덮어 가드의 「원문에 status 없음」이 참이 된다. 기록 실패 꼴 + 시크릿 키를 다른 상점 것으로 교체 + 40분 경과 + 조회 `NotFound` 가 겹치면 실제 승인 건이 `failed` 가 되고 재고가 풀린다. 키 교체 뒤에는 계속 `NotFound` 라 `failed_but_done` 으로도 안 뜬다. R-18 잔여 위험의 확장이며 발생 조건이 관리자의 키 교체 한 번 + 기록 실패라 낮다. 후속에서 `FINISH` 가 기존 `status` 를 덮지 않게 한다.
+- M-2 같은 조건의 단순한 꼴(`PaymentLedger.java:92-95`): 승인·조회가 모두 timeout 이라 원문에 처음부터 `status` 가 없는데 PG 에서는 승인된 건 + 다른 상점 키 교체 → 반영이 `failed` 로 닫는다. 스펙 2.4·R-18 은 키 교체를 `awaiting_deposit`·원문 상태 있는 건만 다뤘다. 「`pg_not_found` 는 키를 바꾼 직후에는 누르지 말 것」 안내가 화면·문서에 없다. 운영 안내에 넣는다.
+- M-3 A-603 이력이 결제 키 전체를 보인다(`ReconcileController.java:93-94`, `PaymentController.java:564`). 가림이 `paymentkey`·`*key` 칸을 예외로 둬 `payload_head` 에 `paymentKey`·`lastTransactionKey` 가 실린다(A-508 은 앞 네 글자). `receipt.url`·`customerMobilePhone`(11자리)·환불 계좌 `holderName` 도 실릴 수 있다(추정 — Payment 객체 실물 미확인). 결제 키만으로는 시크릿 키 없이 취소·조회가 안 되고 열람은 관리자뿐이라 등급은 낮다.
+- M-4 넘친 `received` 를 다시 넣는 길이 재기동뿐이다(`WebhookController.java:279-288`·`:339-351`). PG 장애 뒤 재기동하면 기동 재투입이 큐 100 을 채우는 동안 온 새 웹훅은 200 을 받고 `received` 로 남는다(토스는 재전송하지 않고 재전송해도 `duplicate`). 카드 건은 A-508 수동 반영, 입금 건은 입금 기한(최대 24시간)까지 늦는다. `ponytail:` 주석과 R-19 에 기록된 한계의 한 꼴이다.
+- M-5 종료 중 마지막 시도가 `failed` 로 굳을 수 있다(`WebhookController.java:298-303`, 추정). 넷째 시도 조회 중 `shutdownNow` → `Unknown("interrupted")` 가 간격 분기를 건너뛰고 `failed/unknown` 을 적으면 V25 트리거로 되돌릴 수 없다. 「종료 시 행은 `received`」 주석과 다르다. 인터럽트 상태에서 JDBC 쓰기가 실제로 성공하는지는 확인하지 않았다. 돈 손실은 없고 A-508 로 반영된다.
+- M-6 `webhook_key_set` 이 열 수 없는 키도 「저장됨」으로 답한다(`PaymentSettingsController.java:154`, `containsKey`). 봉인 키가 바뀐 설치에서 화면은 「저장됨」인데 수신은 `no_key` 400 이 계속된다. 시크릿 키에는 `unreadable` 상태가 있는데 보안 키에는 없다(R-5 「판정 밖」의 부작용).
+
+겹침: CQ24 재고 묶임, R-4, R-7 멱등키, 재전송 시각 미확인, 실물 서명 미검증은 이미 기록돼 있어 새 결함으로 세지 않았다.
