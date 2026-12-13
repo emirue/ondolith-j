@@ -732,6 +732,14 @@
         },
         "type" : "object"
       },
+      "CollectInput" : {
+        "properties" : {
+          "fault" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Colors" : {
         "properties" : {
           "background" : {
@@ -2987,6 +2995,25 @@
         },
         "type" : "object"
       },
+      "ReturnCollected" : {
+        "properties" : {
+          "fee_amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "fee_policy" : {
+            "type" : "string"
+          },
+          "return_id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ReturnInput" : {
         "properties" : {
           "items" : {
@@ -2996,6 +3023,40 @@
             "type" : "array"
           },
           "reason" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ReturnRefund" : {
+        "properties" : {
+          "amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "result" : {
+            "type" : [ "string", "null" ]
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ReturnSettled" : {
+        "properties" : {
+          "refund" : {
+            "$ref" : "#/components/schemas/ReturnRefund"
+          },
+          "return_id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "status" : {
             "type" : "string"
           }
         },
@@ -8120,7 +8181,7 @@
     },
     "/api/admin/shop/orders/{orderNo}/refunds/{refundId}/reject" : {
       "post" : {
-        "operationId" : "reject",
+        "operationId" : "reject_1",
         "parameters" : [ {
           "in" : "path",
           "name" : "orderNo",
@@ -8347,6 +8408,331 @@
           }
         },
         "tags" : [ "refund-controller" ]
+      }
+    },
+    "/api/admin/shop/orders/{orderNo}/returns/{returnId}/collect" : {
+      "post" : {
+        "operationId" : "collect",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "returnId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CollectInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReturnCollected"
+                }
+              }
+            },
+            "description" : "수거를 확인했다(주문은 반품수거). 귀책과 지금의 반품 배송비 정책(판매자 귀책이면 0)을 반품에 옮겨 적는다 — 정산은 이 값만 읽는다. 같은 트랜잭션에 작업 로그"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "order.return 권한 없음·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 주문·없는 반품·다른 주문의 반품"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "반품 상태가 이미 바뀜(requested 가 아님)"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "칸 오류 errors.fault(buyer·seller), 또는 detail 문구: 차감할 반품 배송비가 환불 몫 이상"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "return-controller" ]
+      }
+    },
+    "/api/admin/shop/orders/{orderNo}/returns/{returnId}/reject" : {
+      "post" : {
+        "operationId" : "reject",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "returnId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RejectInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "반품을 거부했다(주문은 배송완료로, 배송완료 시각 그대로). 같은 트랜잭션에 작업 로그"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "order.return 권한 없음·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 주문·없는 반품·다른 주문의 반품"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "수거한 반품(거부할 수 없음)·반품 상태가 이미 바뀜"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "칸 오류 errors.reason(앞뒤 공백을 뗀 뒤 1~500자)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "return-controller" ]
+      }
+    },
+    "/api/admin/shop/orders/{orderNo}/returns/{returnId}/settle" : {
+      "post" : {
+        "operationId" : "settle",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "returnId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReturnSettled"
+                }
+              }
+            },
+            "description" : "정산했다 — 반품 환불 행을 만들고(주문은 배송완료로, 금액은 수거 때 옮겨 적은 배송비로 서버가 셈) 커밋 뒤 결제사로 보낸다(결과는 refund.result). 같은 트랜잭션에 작업 로그. 다 반품한 주문의 「환불」은 돈이 나간 기록(done)이 정한다"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "order.return 권한 없음·order.refund 권한 없음(환불 확정 권한이 없습니다)·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 주문·없는 반품·다른 주문의 반품"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "수거 확인 전(requested)·반품 상태가 이미 바뀜"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "detail 문구: 환불할 결제가 없음·환불 가능 금액을 넘음"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "결제사 결과를 기록하지 못함(정산은 커밋됨, 환불은 sent — 「다시 확인」)"
+          }
+        },
+        "tags" : [ "return-controller" ]
       }
     },
     "/api/admin/shop/orders/{orderNo}/shipment" : {

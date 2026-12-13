@@ -210,7 +210,7 @@ class RefundController {
 	}
 
 	/** 관리 입구는 기록 실패만 500(해석 4). */
-	private static Refunds.Result recorded(Refunds.Result r) {
+	static Refunds.Result recorded(Refunds.Result r) {
 		if (r != null && r.result().equals("record_failed")) {
 			throw new Refused(HttpStatus.INTERNAL_SERVER_ERROR, Refunds.RECORD_FAILED);
 		}

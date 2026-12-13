@@ -14,7 +14,8 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 3-G 시험 공통: SQL 로 만든 주문(품목·조합 재고 10·승인 주문결제)과 돈 장부 단언(스펙 4절 불변식 넷 + 품목마다 살아 있는 금액 합 ≤ net). 비회원
+ * 3-G 시험 공통: SQL 로 만든 주문(품목·조합 재고 10·승인 주문결제)과 돈 장부 단언(스펙 4절 불변식 넷 + 품목마다 살아 있는 금액 합 ≤ net,
+ * 3-H 반품 환불 둘). 비회원
  * 주문의 연락처는 {@link #PHONE}·{@link #EMAIL} 이다. 값은 누가 봐도 가짜다.
  */
 public final class RefundFixture {
@@ -120,7 +121,34 @@ public final class RefundFixture {
 					+ "ON ri.refund_id = r.id WHERE r.order_id = ? AND r.kind = 'partial' GROUP BY r.id, r.amount", orderId)) {
 				assertThat(((Number) r.get(1)).longValue()).as("부분 환불 금액 = 품목 금액 합 " + r.get(0)).isEqualTo(((Number) r.get(2)).longValue());
 			}
+			// 3-H 4절: 반품 환불 금액 = 품목 금액 합 − (deduct 이고 합 > 0 이면 배송비), 품목·수량은 그 반품의 품목과 같다
+			for (List<Object> r : rows(c, "SELECT r.id, r.amount, coalesce(sum(ri.amount), 0), t.fee_policy, t.fee_amount FROM refunds r "
+					+ "JOIN returns t ON t.id = r.return_id LEFT JOIN refund_items ri ON ri.refund_id = r.id WHERE r.order_id = ? AND r.kind = 'return' "
+					+ "GROUP BY r.id, r.amount, t.fee_policy, t.fee_amount", orderId)) {
+				long sum = ((Number) r.get(2)).longValue();
+				long fee = "deduct".equals(r.get(3)) && sum > 0 ? ((Number) r.get(4)).longValue() : 0;
+				assertThat(((Number) r.get(1)).longValue()).as("반품 환불 금액 = 품목 금액 합 − 차감 배송비 " + r.get(0)).isEqualTo(sum - fee);
+			}
+			for (List<Object> r : rows(c, "SELECT r.id, (SELECT coalesce(string_agg(ri.order_item_id || ':' || ri.quantity, ',' ORDER BY "
+					+ "ri.order_item_id), '') FROM refund_items ri WHERE ri.refund_id = r.id), (SELECT coalesce(string_agg(x.order_item_id || ':' "
+					+ "|| x.quantity, ',' ORDER BY x.order_item_id), '') FROM return_items x WHERE x.return_id = r.return_id) FROM refunds r "
+					+ "WHERE r.order_id = ? AND r.kind = 'return'", orderId)) {
+				assertThat(r.get(1)).as("반품 환불 품목 = 반품 품목 " + r.get(0)).isEqualTo(r.get(2));
+			}
 		}
+	}
+
+	/**
+	 * SQL 로 반품 한 행(품목 하나)과 주문 상태를 함께 만든다 — requested 면 주문 return_requested, collected 면 return_collected(스냅샷 셋을
+	 * 넘긴다). API 가 만들지 못하는 반품(배송비 ≥ 몫인 collected)과 반품 중 3-G 거부 시험만 쓴다(3-H 계획 Task 2).
+	 */
+	public static UUID returnRow(AuthFixture f, UUID orderId, String status, String fault, String feePolicy, Long feeAmount, UUID itemId,
+			int quantity) throws SQLException {
+		UUID id = UUID.fromString(ProductsApiTest.one(f, "INSERT INTO returns (order_id, status, reason, fault, fee_policy, fee_amount) "
+				+ "VALUES (?, ?, '시험 반품', ?, ?, ?::integer) RETURNING id", orderId, status, fault, feePolicy, feeAmount));
+		f.sql("INSERT INTO return_items (return_id, order_item_id, quantity) VALUES (?, ?, ?)", id, itemId, quantity);
+		f.sql("UPDATE orders SET status = ? WHERE id = ?", "return_" + status, orderId);
+		return id;
 	}
 
 	private static List<List<Object>> rows(Connection c, String sql, Object... params) throws SQLException {
