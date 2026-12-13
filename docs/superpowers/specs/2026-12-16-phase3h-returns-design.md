@@ -54,7 +54,7 @@
 | **PH-3** | **P-511 입력.** `{items: [{order_item_id, quantity}], reason}` — 품목 칸은 P-507 의 `RefundItemInput` 을 그대로 쓴다. 사유 1~500자 필수, 수량 1~(`quantity − settled_quantity`)(아니면 422 「남은 수량을 넘습니다」), 같은 id 둘 422, 이 주문 소속을 SQL 술어로(아니면 404). **받지 않는 칸**: 금액·배송비·귀책·상태·조합(실려 와도 읽지 않는다). 요청 키 없음 — 두 번째 제출은 주문 상태(`return_requested`)가 409 로 막는다. 201 `{return_id}`. 손님 동작이라 작업 로그 없음 | 원문 19:1446-1488, 3-G PG-26·3-F PF-21(손님 동작 기록 없음), 원문 50:248(배송비는 폼에서 받지 않는다) | 요청 키(3-G PG-3) — 주문 상태가 이미 한 번만 지나게 한다 |
 | **PH-4** | **기간과 상태.** 주문을 잠근 뒤 본다. `confirmed` 면 409 「구매확정된 주문은 반품할 수 없습니다」, 그 밖의 `delivered` 아닌 상태면 409 「배송 완료된 주문만 반품을 요청할 수 있습니다」. `clock_timestamp() > delivered_at + order.return_days 일`이면 409 「반품 기간(배송완료 후 n일)이 지났습니다」. `delivered_at` 이 NULL 이면 받는다 | 원문 86 5.17(서버가 배송완료 시각부터 잰다), 원문 `OpenReturn`(시각 없는 주문은 받는다, 확인), 3-F R-10·3-G PG-9(상태 불일치 409). `delivered_at` NULL 은 SQL 로 만든 행뿐이다(3-F PF-16) | 원문 422·400 — 이 저장소의 상태 불일치는 409 다(R-6). NULL 거부 — 그 주문은 반품할 길이 없다 |
 | **PH-5** | **반품 건의 상태 넷**: `requested → collected → settled`, `requested → rejected`. 영문 코드(CQ14). **`settled` 는 「환불 행을 만들었다」이지 「돈이 나갔다」가 아니다** — 돈의 결과는 그 환불 행의 `status`·`done_via` 다. `settled`·`rejected` 는 끝이다(트리거) | 원칙 「결과를 모르면 돈이 움직였다고 적지 않는다」. 원문 30:1227 은 주문 상태 이름(`반품접수·반품수거·환불·거부`)을 쓴다 — `환불` 은 PG 결과 전에도 「환불」로 읽힌다 | 원문 이름 그대로 |
-| **PH-6** | **수거 확인 `collect`** — `requested` 만(아니면 409), 본문 `{fault: buyer\|seller}`(아니면 422). 한 트랜잭션: 주문 잠금 → 반품 비교-교환 `requested → collected` → A-512 를 읽어 `fee_policy`·`fee_amount` 를 옮겨 적는다(`seller` 면 0) → `deduct` 이고 `gross > 0` 이고 `fee ≥ gross` 면 422 「반품 배송비가 환불 금액 이상입니다 — 거부하거나 정책을 확인하세요」(아무것도 쓰지 않는다) → 주문 `return_requested → return_collected` → `recordInTx`. `gross` 는 PH-8 과 같은 식이다. 권한 `order.return`, 재인증 없음 | 원문 50:248(수거 시점 스냅샷·폼에서 받지 않음·창고 담당이라 재인증 없음), 원문 `ConfirmPickup`(배송비 ≥ 몫이면 수거 전에 막는다 — 수거 뒤에는 정산 말고 나갈 길이 없다, 확인), 원문 13:457-458·489(판매자 귀책 0원) | 정산 때 A-512 를 읽기 — 개요 완료 기준 ④ 가 깨진다 |
+| **PH-6** | **수거 확인 `collect`** — `requested` 만(아니면 409), 본문 `{fault: buyer\|seller}`(아니면 422). 한 트랜잭션: 주문 잠금 → 반품 비교-교환 `requested → collected` → A-512 를 읽어 `fee_policy`·`fee_amount` 를 옮겨 적는다(`seller` 면 0) → `deduct` 이고 `gross > 0` 이고 `fee ≥ gross` 면 422 「반품 배송비가 환불 금액 이상입니다 — 귀책과 반품 배송비 정책을 확인하세요」(아무것도 쓰지 않는다) → 주문 `return_requested → return_collected` → `recordInTx`. `gross` 는 PH-8 과 같은 식이다. 권한 `order.return`, 재인증 없음. 화면은 고른 귀책과 뺄 배송비(A-505 의 `return_fee` — A-512 의 지금 값, `seller` 면 0)를 확인 대화에 보인 뒤 보낸다(검토 I-3). 귀책을 잘못 고르면 앱에서 고칠 수 없다(12.3) | 원문 50:248(수거 시점 스냅샷·폼에서 받지 않음·창고 담당이라 재인증 없음), 원문 `ConfirmPickup`(배송비 ≥ 몫이면 수거 전에 막는다 — 수거 뒤에는 정산 말고 나갈 길이 없다, 확인), 원문 13:457-458·489(판매자 귀책 0원) | 정산 때 A-512 를 읽기 — 개요 완료 기준 ④ 가 깨진다 |
 | **PH-7** | **거부 `reject`** — `requested` 만, 사유 1~500자. `collected` 는 409 「수거한 반품은 거부할 수 없습니다」. 반품 `→ rejected`·`reject_reason`, 주문 `return_requested → delivered`(`delivered_at` 그대로 — PH-14), `recordInTx`. 권한 `order.return`, 재인증 없음 | 원문 `RejectReturn`(수거한 반품은 거부하지 않는다, 확인), 원문 19:3757(조회·승인·거부·수거 확인은 `order.return` 만) | — |
 | **PH-8** | **정산 `settle`(A-511 환불 확정)** — `collected` 만(`requested` 는 409 「수거 확인 후에 환불할 수 있습니다」 — 개요 ①). `@AdminPermission(ORDER_RETURN)` + 처리기 첫머리 `Actor.covers(ORDER_REFUND)`(없으면 403 「환불 확정 권한이 없습니다」, 아무것도 쓰지 않는다) + 재인증. 차례는 2.4. 품목마다 `aᵢ = Refunds.amount(net, n, s, q, L)`(3-G PG-7 그대로), `gross = Σaᵢ`, `amount = gross − (fee_policy = deduct 이고 gross > 0 이면 fee_amount)`. 환불 행 `kind = return`·`return_id`·`requester = admin`·`request_key` = 반품 id(v4 — 3-G 꼴 CHECK 를 지난다)·`reason = ''`. **0원도 행을 만든다** — `send` 의 `zero` 로 곧바로 `done` 이 되어 PH-10 의 종료 판정을 지난다. 커밋 뒤 `Refunds.send(…, "requested")`. 200 `{return_id, status, refund: {id, status, amount, result}}` | 원문 `SettleReturn`(같은 한도 선점, 확인), 원문 19:3753-3759(환불 확정은 `order.return` + `order.refund`), 개요 3.1 재인증 행(353행 — A-511 환불 확정), 3-G PG-12(관리 접수는 곧바로 실행), PG-30(0원) | 원문처럼 0원이면 환불 행 없음 — 그러면 종료 판정이 돌 사건이 없어 다 반품한 주문이 `delivered` 에 남는다 |
 | **PH-9** | **반품 환불도 `refund_items` 를 만든다** — 품목마다 `aᵢ`(배송비를 빼기 전 몫). **원문 30:1202 「만들지 않는다」와 3-G 11절의 예고를 뒤집는다.** 배송비는 장부(`refund_items`)에 넣지 않고 환불액에서만 뺀다 — 그 단위는 다 정산됐다. 앱 불변식: `kind = return` 이면 `refunds.amount = Σ refund_items.amount − (deduct 면 fee_amount)` | 3-G 의 `L` 은 `refund_items` 만 센다(`Refunds.java:92`, 확인). 만들지 않으면 과다 환불: net 10,000·n 2 에서 1개 반품 5,000(`settled` 1, `L` 0) → 주문이 `delivered` 로 돌아와 남은 1개 P-507 = `floor(10000×2/2) − 0` = 10,000, 품목 하나에서 15,000. 다른 품목·배송비 몫이 있으면 결제액 CHECK 도 막지 못한다. 원문이 피한 `settled_quantity` 이중 계상은 여기서 생기지 않는다 — 정산이 한 번 더하고, 3-G 불변식 `settled = Σ 살아 있는 refund_items.quantity` 가 그대로 선다 | `return_items` 에 금액 칸 + `L` 질의에 둘째 합 — 같은 돈을 두 표에서 센다 |
@@ -63,9 +63,9 @@
 | **PH-12** | 토스 `cancelReason` 셋째 고정 글자 「반품 환불」(`Refunds.java:404` 의 두 갈래에 하나) | 3-G PG-20 | — |
 | **PH-13** | **재고는 건드리지 않는다.** 수거 확인·정산 모두. A-505 의 3-G 안내 줄 「환불된 수량의 재고는 자동으로 돌아가지 않습니다」가 반품에도 맞다 | 원문 50:245(파손품이 재고가 된다) | — |
 | **PH-14** | **`delivered_at` 은 반품 길(거부·부분 정산)에서 그대로다.** 돌아온 주문은 열린 환불이 없으면 자동 확정이 곧바로 고를 수 있다 — 그때는 반품 기간이 이미 지났다(자동 확정 > 반품 기간, PH-15) | 3-F PF-14 「다시 적으면 손님이 기한을 늘린다」, 3-F 10절이 3-H 에 넘김 | 돌아올 때 다시 적기 — 거부될 때마다 반품 기간이 다시 열린다 |
-| **PH-15** | **A-512 칸 셋**: `order.return_days`(정수 1~365, 기본 7 — 교차 검사와 자동 확정 상한 90 때문에 저장되는 값은 사실상 1~89), `order.return_fee_policy`(`deduct`\|`separate`, 기본 `deduct`), `order.return_fee_amount`(정수 0~`Money.MAX_AMOUNT`, 기본 0). `PolicyInput` 칸은 빠지면 그대로(PF-17 꼴). **교차 검사**: 저장될 값끼리(보낸 칸 + 저장된 칸) `auto_confirm_days > return_days`, 아니면 422 `errors.order_auto_confirm_days` 「구매확정 기간은 반품 기간보다 길어야 합니다」. **자동 확정 하한 `MIN_DAYS` 8 → 1**, 읽기 `autoConfirmDays(jdbc)` 도 `> returnDays(jdbc)` 가 아니면 던진다(회차 건너뜀 — PF-16 그대로). 읽기 `returnDays`·`returnFee` 는 깨진 값이면 던진다(`shipping` 꼴 — P-511·수거 확인은 500). 저장 기록은 3-C 꼴(바뀐 키만 `settings.update`) | 원문 19:3804-3807·13:466-467, 3-F PF-17 「하한 8 은 교차 검사의 대역 — 교차 검사는 3-H」(`PolicyController.java:46-47`, 확인) | 하한 8 그대로 — 반품 기간이 짧은 상점도 자동 확정을 8일 아래로 못 둔다(원문보다 좁다) |
+| **PH-15** | **A-512 칸 셋**: `order.return_days`(정수 1~89, 기본 7 — 자동 확정 상한 90 과 교차 검사가 89 위를 막는다, 검토 M-2), `order.return_fee_policy`(`deduct`\|`separate`, 기본 `deduct`), `order.return_fee_amount`(정수 0~`Money.MAX_AMOUNT`, 기본 0). `PolicyInput` 칸은 빠지면 그대로(PF-17 꼴). **교차 검사**: 저장될 값끼리(보낸 칸 + 저장된 칸) `auto_confirm_days > return_days`, 아니면 422 「구매확정 기간은 반품 기간보다 길어야 합니다」 — 오류 칸은 보낸 칸 가운데 고칠 수 있는 쪽(`order_auto_confirm_days` 를 보냈으면 그 칸, 아니면 `order_return_days` — 검토 M-2). **자동 확정 하한 `MIN_DAYS` 8 → 1, 행이 없을 때의 기본값은 8 그대로**(상수 `DEFAULT_DAYS` 로 하한과 가른다 — 검토 I-1). GET 과 `autoConfirmDays(jdbc)` 는 범위만 본다(교차 검사 없는 읽기 — 검토 M-3). `AutoConfirm` 회차만 `days ≤ returnDays(jdbc)` 면 회차를 건너뛰고 WARN(PF-16 의 「깨진 설정」과 같다). 읽기 `returnDays`·`returnFee` 는 깨진 값이면 던진다(`shipping` 꼴 — P-511·수거 확인은 500). 저장 기록은 3-C 꼴(바뀐 키만 `settings.update`) | 원문 19:3804-3807·13:466-467, 3-F PF-17 「하한 8 은 교차 검사의 대역 — 교차 검사는 3-H」(`PolicyController.java:46-47`, 확인) | 하한 8 그대로 — 반품 기간이 짧은 상점도 자동 확정을 8일 아래로 못 둔다(원문보다 좁다) |
 | **PH-16** | **권한·로그.** V28 이 `order.return`(「반품을 수거 확인·거부·정산한다」)을 operator 에 심는다. `Permission.ORDER_RETURN`(쇼핑몰 전용 표지), `OperationLog.Action.ORDER_RETURN`. 셋 다 같은 트랜잭션에서 `recordInTx`: 「수거 확인 buyer · deduct 3000」·「거부」·「정산 3667 (배송비 3000 차감) → 환불 #1a2b3c4d」, 대상 주문번호 + 반품 id 앞 8자. 정산 뒤 `send` 의 기록은 3-G 그대로(`order.refund` 「실행 #1」) | CQ13 (가)·CQ15 (가), 원문 13:452(전 작업이 작업 로그 대상) | — |
-| **PH-17** | **P-513·A-511 흡수, 반품 번호 없음.** P-502 응답에 `returns[]`(`id, status, reason, reject_reason, fault, fee_policy, fee_amount, refund_id, created_at, items[{product_name, option_label, quantity}]`), A-505 는 같은 칸. 화면은 반품 id 앞 8자로 부른다(3-G 환불과 같다). 3-F PF-8 의 비회원 가림이 그대로 든다 | 3-F PF-7(P-505)·3-G PG-25(P-508·509) 흡수 선례. 원문 `return_no` 의 쓰임은 사람이 부르는 번호와 3-H2 의 결제 `orderId` 후보다(10절 ⑤) | 경로 둘 — 같은 술어·행을 다시 읽는 처리기만 는다. `return_no` 생성기 — 3-H2 가 필요하면 그때 |
+| **PH-17** | **P-513·A-511 흡수, 반품 번호 없음.** P-502 응답에 `returns[]`(`id, status, reason, reject_reason, fault, fee_policy, fee_amount, refund_amount, refund_id, created_at, items[{product_name, option_label, quantity}]`), A-505 는 같은 칸 + 주문에 `return_fee {policy, amount}`(A-512 의 지금 값 — 수거 확인 대화용, PH-6). **`refund_amount` 는 `collected` 일 때만** 정산과 같은 함수로 셈한 값이고(수거 뒤 장부가 얼어 정산까지 변하지 않는다 — PH-11) 그 밖은 null 이다. 정산 확인 대화·재인증 대화에 보인다(검토 I-2). 화면은 반품 id 앞 8자로 부른다(3-G 환불과 같다). 3-F PF-8 의 비회원 가림이 그대로 든다 | 3-F PF-7(P-505)·3-G PG-25(P-508·509) 흡수 선례. 원문 `return_no` 의 쓰임은 사람이 부르는 번호와 3-H2 의 결제 `orderId` 후보다(10절 ⑤) | 경로 둘 — 같은 술어·행을 다시 읽는 처리기만 는다. `return_no` 생성기 — 3-H2 가 필요하면 그때 |
 
 ---
 
@@ -94,7 +94,7 @@
 
 ### 2.4 정산
 
-① 주문 잠금 ② 반품 비교-교환 `collected → settled`(0행이면 409 「반품 상태가 이미 바뀌었습니다」) ③ 반품 품목의 `order_items` id 순 `FOR NO KEY UPDATE` ④ 품목마다 `L` 을 읽고 `aᵢ` ⑤ `settled_quantity += q`(CHECK) ⑥ `amount < 0` 이면 `IllegalStateException`(수거 확인이 막았고, 수거 확인 뒤 장부가 얼어 있다 — P-507·다른 반품은 주문 상태가, 3-G 거부는 PH-11 이 막는다) ⑦ `LOCK_PAYMENT` 가 없으면 422 「환불할 결제가 없습니다」 ⑧ `refunded_amount += amount`(23514·22003 → 422 「환불 가능 금액을 넘었습니다」) ⑨ `refunds`·`refund_items` INSERT ⑩ `move(return_collected → delivered)` ⑪ `recordInTx` ⑫ 커밋 ⑬ `send` — 결과는 `refund.result`(3-G 3절과 같은 값). `busy`·`disabled`·`virtual_account` 면 환불 행은 `requested` 로 남아 A-505 의 3-G 단추로 다룬다.
+① 주문 잠금 ② 반품 비교-교환 `collected → settled`(0행이면 409 「반품 상태가 이미 바뀌었습니다」) ③ 반품 품목의 `order_items` id 순 `FOR NO KEY UPDATE` ④ 품목마다 `L` 을 읽고 `aᵢ` ⑤ `settled_quantity += q`(CHECK) ⑥ `gross > 0` 인데 `amount ≤ 0` 이면 `IllegalStateException` — 트랜잭션이 되돌아 반품은 `collected` 그대로(500. 수거 확인이 막았고, 수거 확인 뒤 장부가 얼어 있다 — P-507·다른 반품은 주문 상태가, 3-G 거부는 PH-11 이 막는다. 검토 M-4) ⑦ `LOCK_PAYMENT` 가 없으면 422 「환불할 결제가 없습니다」 ⑧ `refunded_amount += amount`(23514·22003 → 422 「환불 가능 금액을 넘었습니다」) ⑨ `refunds`·`refund_items` INSERT ⑩ `move(return_collected → delivered)` ⑪ `recordInTx(ORDER_RETURN, 주문번호, 「정산 <amount> (배송비 <fee> 차감) → 환불 #<환불 id 앞 8자> · <반품 id 앞 8자>」)` — `separate` 면 「(배송비 <fee> 별도)」, 0 이면 괄호 없음(검토 M-5) ⑫ 커밋 ⑬ `send` — 결과는 `refund.result`(3-G 3절과 같은 값). `busy`·`disabled`·`virtual_account` 면 환불 행은 `requested` 로 남아 A-505 의 3-G 단추로 다룬다.
 
 ### 2.5 잠금 순서
 
@@ -133,7 +133,7 @@
 | `POST …/returns/{returnId}/reject` | `ORDER_RETURN` | `{reason}` | 204, 404, 409, 422 |
 | `POST …/returns/{returnId}/settle` | `ORDER_RETURN` + `ORDER_REFUND` + 재인증 | 없음 | 200 `{return_id, status, refund: {id, status, amount, result}}`, 403, 404, 409, 422 |
 | `GET /api/shop/orders/{orderNo}`(P-502) | 그대로 | — | + `returns[]`(PH-17). `refunds[].kind` 에 `return` |
-| `GET /api/admin/shop/orders/{orderNo}`(A-505) | 그대로 | — | + `returns[]` |
+| `GET /api/admin/shop/orders/{orderNo}`(A-505) | 그대로 | — | + `returns[]`·`return_fee`(PH-17) |
 | `GET·POST /api/admin/shop/policy`(A-512) | 그대로 | + `order_return_days, order_return_fee_policy, order_return_fee_amount` | 칸 여섯 |
 
 반품 환불의 실행·다시 확인·결제사 확인·직접 돌려줌은 3-G 의 `…/refunds/{refundId}/…` 그대로다.
@@ -214,8 +214,8 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 ## 5. 화면
 
 - **쇼핑몰** `OrderDetail`: 「반품 요청」(`delivered` 일 때 — 기간은 서버가 409 로 알린다), 품목마다 0~남은 수량·사유 칸(필수), `ConfirmButton` 「반품을 요청할까요? 수거를 확인한 뒤 환불합니다」. 「반품 내역」(P-513): 상태 「접수」·「수거 확인」·「환불로 넘김」·「거부」, 품목, 거부 사유, `deduct` 면 「반품 배송비 n원을 빼고 환불합니다」, `separate` 면 「반품 배송비 n원은 따로 받습니다」, 같은 `refund_id` 의 환불 상태(3-G 문구). 3-G 「취소·환불 내역」의 종류 이름에 「반품 환불」.
-- **관리** `OrderPage` 「반품」 구역: 행(상태·품목·사유·귀책·배송비 스냅샷) + 단추 「수거 확인」(귀책 구매자/판매자 고르기)·「거부」(사유)·「환불 확정」(재인증 대화). 단추는 `/api/me` 의 `order.return`(확정은 `order.refund` 도)과 `site.type === "shop"` 일 때만. 3-G 환불 행 표에서 `kind = return` 은 「거부」를 숨기고 「직접 돌려줌」을 보인다.
-- **관리** `PolicyPage`: 칸 셋(반품 기간·배송비 방식·금액), 교차 검사 422 는 자동 확정 칸 아래.
+- **관리** `OrderPage` 「반품」 구역: 행(상태·품목·사유·귀책·배송비 스냅샷·`collected` 면 환불 예정액) + 단추 「수거 확인」(귀책 구매자/판매자 고르기 → 확인 대화 「귀책: 구매자 — 반품 배송비 3,000원을 환불에서 뺍니다」, 판매자면 「배송비 없음」, `separate` 면 「따로 받습니다」)·「거부」(사유)·「환불 확정」(확인·재인증 대화에 `refund_amount`). 단추는 `/api/me` 의 `order.return`(확정은 `order.refund` 도)과 `site.type === "shop"` 일 때만. 3-G 환불 행 표에서 `kind = return` 은 「거부」를 숨기고 「직접 돌려줌」을 보인다. **주문이 `return_requested`·`return_collected` 면 모든 환불 행의 「거부」를 숨긴다**(PH-11, 검토 I-4).
+- **관리** `PolicyPage`: 칸 셋(반품 기간·배송비 방식·금액), 교차 검사 422 는 서버가 고른 칸 아래(PH-15).
 - 상태 이름은 `shared/lib/orderStatus.ts` 에 이미 있다(반품접수·반품수거). **예산(추정)**: storefront +3 kB, shop +3 kB.
 
 ---
@@ -244,16 +244,16 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 - **P3H-1** (`MigrationTest` 「V28_…」) 판 목록 끝 `28`(`SystemApiTest` 도). 23514: `kind`·`status`·`fault`·`fee_policy` 셋째 값, 사유 0자·501자, `collected` 인데 스냅샷 없음, `requested` 인데 스냅샷 있음, `seller` 인데 배송비 > 0, `rejected` 인데 사유 없음, `return_items.quantity` 0, `refunds` 의 `kind = return` 인데 `return_id` 없음·`partial` 인데 있음, `cancel` 0원. 지나는 것: `return` 0원·`partial` 0원. 23505: 같은 주문의 열린 반품 둘(`settled`·`rejected` 둘은 지난다), 같은 반품의 환불 둘. P0001: 반품·품목 DELETE, 고정 칸 SET, `collected` 뒤 스냅샷 SET, `settled`·`rejected` UPDATE, `return_items` UPDATE, `refunds.return_id` SET. `order.return` 은 operator 에만.
 - **P3H-2** P-511: `delivered` 만(`confirmed` 은 문구가 다른 409, 그 밖 409). 기간: 설정 없음 → `delivered_at = now() − 7일 + 1분` 201, `− 7일 − 1분` 409. 설정 3 → 4일 전 409. `delivered_at` NULL → 201. 수량 = 남은 수량 201, + 1 은 422(P-507 로 1개 정산한 품목 포함), 다른 주문의 품목 id 404, 사유 없음 422. 주문 → `return_requested`, `delivered_at` 그대로. 남의 주문 404, 비회원 grant 201. 본문에 `amount`·`fee_amount`·`status` 를 실어도 행이 같다.
 - **P3H-3** (②) 같은 주문에 P-511 둘(다른 품목) — 원시 연결이 주문을 쥔 동안 둘이 기다림 → 하나 201·하나 409. SQL 로 열린 반품 둘째 INSERT → 23505.
-- **P3H-4** 수거 확인: `buyer` + 설정 `deduct 3000` → 스냅샷 `deduct 3000`, `seller` → 0, 설정 `separate 3000` → `separate 3000`. `deduct` 이고 배송비 ≥ 몫 → 422·반품·주문 그대로, 같은 값 `separate` → 200. `fault` 없음·`x` → 422. 주문 → `return_collected`. 작업 로그 한 행이 같은 트랜잭션(일이 실패하면 행 없음).
+- **P3H-4** 수거 확인: `buyer` + 설정 `deduct 3000` → 스냅샷 `deduct 3000`, `seller` → 0, 설정 `separate 3000` → `separate 3000`. `deduct` 이고 배송비 ≥ 몫 → 422·반품·주문 그대로, 같은 값 `separate` → 200. `fault` 없음·`x` → 422. 422 문구에 「거부」가 없다. 주문 → `return_collected`. 작업 로그 한 행이 같은 트랜잭션(일이 실패하면 행 없음).
 - **P3H-5** (④) 수거 확인 뒤 A-512 를 `deduct 9000` 으로 바꾸고 정산 → 환불액은 스냅샷(3000) 기준.
 - **P3H-6** (①) `requested` 에 settle → 409, 환불 행·선점·PG 호출 0. A-506 에 `{return_requested, refunded}`·`{return_collected, refunded}` → 422.
 - **P3H-7** 금액 손셈: 품목 하나 net 10,000·n 3. ⓐ P-507 1개(3,333) 뒤 반품 2개 → `aᵢ` 6,667, `deduct 3000` → 환불 3,667, `separate` → 6,667, `seller` → 6,667. ⓑ net 10,000·n 2 에서 반품 1개(5,000) → 정산 → 남은 1개 P-507 = 5,000(합 10,000 — PH-9 의 15,000 이 아니다). ⓒ 품목 둘(net 7,000·n 1 과 net 0·n 2) 반품 전부 → `refund_items` 둘(7,000·0), 환불 7,000. ⓓ net 0 품목만 → 0원 환불 행 → `zero`.
-- **P3H-8** 정산 → `send` → 가짜 PG `Done`: 남은 품목이 있으면 주문 `delivered` 그대로, 전 품목이면 `refunded`(PG-15). 가짜 PG 불명이면 주문 `delivered`·환불 `sent`(주문이 `refunded` 가 아니다 — V9). 가상계좌 결제 → `result = virtual_account`. 결제 설정 꺼짐 → `disabled`, 환불 `requested`.
+- **P3H-8** 정산 → `send` → 가짜 PG `Done`: 남은 품목이 있으면 주문 `delivered` 그대로, 전 품목이면 `refunded`(PG-15). 가짜 PG 불명이면 주문 `delivered`·환불 `sent`(주문이 `refunded` 가 아니다 — V9). 가상계좌 결제 → `result = virtual_account`. 결제 설정 꺼짐 → `disabled`, 환불 `requested`. SQL 로 배송비 ≥ 몫인 `collected` 반품을 만들고 settle → 500·반품 `collected`·환불 행 0·`settled_quantity`·`refunded_amount` 그대로(검토 M-4). 작업 로그 요약이 2.4 ⑪ 글자.
 - **P3H-9** 권한: `order.return` 만 → collect·reject 200·204, settle 403(쓴 것 없음). `order.refund` 만 → collect 403. 재인증 없이 settle 403. `ReauthTargetsTest` 대상 +1(settle), 대상 아님 +2(collect·reject).
 - **P3H-10** 반품 환불 `reject` → 409. 반품 전 P-507 `requested` 가 있는 주문을 `return_requested`·`return_collected` 로 두고 그 환불을 거부 → 409·장부 그대로, 정산 뒤(`delivered`) 거부 → 204. `resolve` 직접 확인: 카드 결제의 `requested` 반품 환불 → 200 `direct`, 14일 안 `sent` → 409 「14일이 지나지 않았습니다」.
 - **P3H-11** 거부: `requested` → `rejected`·주문 `delivered`·`delivered_at` 그대로·작업 로그. `collected` → 409. 사유 없음 422. 거부 뒤 같은 품목 P-511 → 201(기간 안).
-- **P3H-12** A-512: GET 기본 `7·deduct·0`. 반품 기간 0·366·1.5 → 422, 방식 `x` → 422, 금액 −1·1.5 → 422. 교차: 자동 확정 7(반품 기간 7) → 422, 반품 기간만 10 으로(저장된 자동 확정 8) → 422, 둘 다 `{5, 6}` → 200(하한 1). 칸이 빠지면 그대로. 바뀐 키만 기록. `AutoConfirm`: 저장된 자동 확정 ≤ 반품 기간(SQL) → 회차 건너뜀·WARN.
-- **P3H-13** P-502·A-505 `returns[]` 칸 집합, 다른 주문의 반품은 없다, `refunds[].kind = return`·`items` 가 반품 품목.
+- **P3H-12** A-512: 설정 없음 → GET `auto_confirm 8·7·deduct·0`, `AutoConfirm` 이 8일로 돈다(검토 I-1). 반품 기간 0·90·1.5 → 422, 방식 `x` → 422, 금액 −1·1.5 → 422. 교차: 자동 확정 7(반품 기간 7) → 422, 반품 기간만 10 으로(저장된 자동 확정 8) → 422, 둘 다 `{5, 6}` → 200(하한 1). 반품 기간만 보낸 교차 422 는 `errors.order_return_days`, 자동 확정을 보냈으면 `errors.order_auto_confirm_days`. 칸이 빠지면 그대로. 바뀐 키만 기록. 저장된 값이 교차 검사를 어겨도(SQL) GET 은 200(검토 M-3)이고 `AutoConfirm` 은 회차 건너뜀·WARN.
+- **P3H-13** P-502·A-505 `returns[]` 칸 집합, `collected` 의 `refund_amount` = 이어서 정산한 환불액(P3H-7 ⓐ 의 셋), `requested`·`settled`·`rejected` 는 null, A-505 `return_fee` 가 A-512 의 지금 값, 다른 주문의 반품은 없다, `refunds[].kind = return`·`items` 가 반품 품목.
 - **P3H-14** `.cancel(` 호출처가 여전히 정확히 둘(P3G-12 grep 그대로), 반품 환불의 `cancelReason` 「반품 환불」(가짜 PG 인자 기록).
 - **P3H-15** 새 POST 넷에 CSRF 토큰 없으면 403·상태 그대로.
 - **P3H-16** 프런트(`OrderDetail.test`·`OrderPage.test`·`PolicyPage.test`)와 E2E `shop-returns.spec`(3-G `shop-refunds.spec` 꼴): 손님 반품 요청 → 관리 수거 확인(구매자) → 환불 확정(재인증) → 손님 화면 「반품 환불」 완료·주문 상태.
@@ -357,7 +357,7 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 | **R-6** | 반품 기간은 DB 시계로 `>` 면 409, `delivered_at` NULL 은 받는다 | 422·400·NULL 거부 |
 | **R-7** | 자동 확정 하한 8 → 1(교차 검사가 대신 막는다) — 반품 기간 3일 상점은 자동 확정을 4일로 둘 수 있다 | 하한 8 유지 |
 | **R-8** | `return_no` 없음, P-513·A-511 을 주문 상세에 흡수 | 번호 생성기·화면 둘 |
-| **R-9** | 수거 확인은 `order.return` 만·재인증 없음, 배송비가 몫 이상이면 수거 확인이 422(원문 그대로 — 그런 반품은 거부만 남는다) | 배송비를 몫까지로 깎기(돈 정책) |
+| **R-9** | (돈) 수거 확인은 `order.return` 만·재인증 없음, 배송비가 몫 이상이면 수거 확인이 422(원문 그대로). 그런 반품은 앱 안에서 거부(`requested`)만 남는다 — 물건이 이미 와 있어도 | **0원 정산**: `amount = max(0, gross − fee)` 로 수거 확인을 받고 환불 0원(`zero`)으로 닫는다 — 상점이 배송비를 몫까지만 받는다(돈 정책) |
 
 ### 12.2 Ruling — 3-G·3-F 와 부딪힌 곳
 
@@ -373,13 +373,30 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 2. 반품품 재입고 — 3-I(A-514) 전까지 사람이 A-503 에서.
 3. P-502 에 반품 가능 기한을 싣지 않는다 — 단추는 `delivered` 면 보이고 기간은 409 문구로 안다.
 4. 반품 사유(`returns.reason`)는 grant 를 가진 사람에게도 보인다(3-G 13.4 4 와 같은 한계).
+5. **귀책 오입력은 앱에서 고칠 수 없다**(검토 I-3) — 스냅샷은 수거 확인에서 한 번 적고(트리거), `collected` 는 거부할 수 없다. 정산한 뒤 차이를 3-G 부분 환불(남은 품목이 있을 때)이나 앱 밖에서 맞춘다. 대화 상자가 귀책과 배송비를 먼저 보여 줄여 둔다.
+6. **배송비 ≥ 몫인 반품**(검토 I-3)은 수거 확인 422 라 거부만 남는다 — 물건이 와 있으면 A-512 를 바꾸거나 판매자 귀책으로 받는 것은 사람의 판단이다. 대안은 R-9.
 
 ---
+
+## 13. 독립 검토 반영(2026-12-13, Critical 0·Important 4·Minor 7 — 처분은 주 세션 결정)
+
+| # | 처분 |
+|---|---|
+| I-1 | 자동 확정 기본값 8 은 하한과 가른다(`DEFAULT_DAYS`). PH-15, P3H-12 |
+| I-2 | `collected` 의 `refund_amount`(같은 함수), 정산 확인·재인증 대화에 보인다. PH-17, 5절, P3H-13 |
+| I-3 | 원문 그대로(수거 확인 422), 문구에서 「거부」를 빼고 수거 확인 대화가 귀책·배송비를 보인다(A-505 `return_fee`). 한계는 12.3 5·6, 0원 정산 대안은 R-9 |
+| I-4 | 반품이 열린 주문에서는 모든 환불 행의 「거부」를 숨긴다. 5절 |
+| M-2 | 반품 기간 1~89, 교차 검사 오류 칸은 보낸 칸 가운데 고칠 수 있는 쪽. PH-15 |
+| M-3 | A-512 GET·`autoConfirmDays` 는 교차 검사 없는 읽기, `AutoConfirm` 회차만 건너뛴다. PH-15 |
+| M-4 | `gross > 0`·`amount ≤ 0` 정산은 되돌아 `collected` 그대로 — P3H-8 한 줄 |
+| M-5 | 2.4 ⑪ 에 작업 로그 요약 글자 |
+| M-1·M-7 | 그대로 |
+| M-6 | 그대로 — 손님 화면이 「`refund_items` 합 = 환불액」을 가정하는 코드가 있는지 계획 Task 4 가 확인한다 |
 
 ## 사용자 확인 전 — 최종 보고 항목
 
 - **나눔**: 3-H1 반품(V28)·3-H2 교환·차액(V29), 3-J 후보 V30.
-- **돈**: R-1(반품 환불 거부 불가), R-2(반품 환불의 `refund_items` — 원문과 반대), R-5(0원 행), R-9(배송비 ≥ 몫이면 수거 확인 422).
+- **돈**: R-1(반품 환불 거부 불가), R-2(반품 환불의 `refund_items` — 원문과 반대), R-5(0원 행), R-9(배송비 ≥ 몫이면 수거 확인 422 — 대안 0원 정산).
 - R-3(다 반품해도 환불 `done` 까지 배송완료), R-4(주문당 열린 반품 하나), R-6~R-8.
 - Ruling 1~4(3-G 거부·직접 확인·반품 중 거부 409·CHECK, 3-F 자동 확정 하한).
 - 3-H2 에 넘긴 돈 질문 셋(10절 ①~③)과 토스 `orderId` 미확인(⑤).
