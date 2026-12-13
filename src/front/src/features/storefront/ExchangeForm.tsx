@@ -4,7 +4,7 @@ import { api } from "@/shared/api/client";
 import { LoadError } from "@/shared/api/load";
 import type { components } from "@/shared/api/schema";
 import { SaveAlert, useSave } from "@/shared/api/useSave";
-import { won } from "@/shared/lib/won";
+import { difference, won } from "@/shared/lib/won";
 import { Button } from "@/shared/ui/button";
 import { ConfirmButton } from "@/shared/ui/confirm";
 import { Input } from "@/shared/ui/input";
@@ -15,9 +15,6 @@ type ExchangeInput = components["schemas"]["ExchangeInput"];
 
 /** I-2 — 서버 P-512 422 와 같은 글자. 3-H2b 가 이 막음과 글자를 지운다. */
 export const NOT_YET = "더 비싼 옵션으로의 교환은 아직 받지 않습니다";
-
-/** 「+1,000원」·「−2,000원」(U+2212)·「차액 없음」. */
-export const difference = (n: number) => (n > 0 ? `+${won(n)}` : n < 0 ? `−${won(-n)}` : "차액 없음");
 
 /**
  * 교환 요청(P-512 — 3-H2 스펙 5절). 품목 하나(남은 수량이 있는 것) → 바꿀 옵션(품목을 고른 뒤에만 GET) → 수량 1~남은 수량 → 사유 → 묻는 대화 뒤 보낸다.

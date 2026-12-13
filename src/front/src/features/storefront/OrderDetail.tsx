@@ -8,13 +8,13 @@ import { SaveAlert, useSave } from "@/shared/api/useSave";
 import { linkHref } from "@/shared/lib/linkHref";
 import { exchangeLabel, orderStatusLabel, REFUND_KIND, refundLabel, RETURN_STATUS } from "@/shared/lib/orderStatus";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
-import { won } from "@/shared/lib/won";
+import { difference, won } from "@/shared/lib/won";
 import { Button } from "@/shared/ui/button";
 import { ConfirmButton } from "@/shared/ui/confirm";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { useNotice } from "@/shared/ui/notice";
-import { difference, ExchangeForm } from "./ExchangeForm";
+import { ExchangeForm } from "./ExchangeForm";
 
 type MyOrder = components["schemas"]["MyOrder"];
 type ReturnInput = components["schemas"]["ReturnInput"];

@@ -628,3 +628,144 @@ describe("반품 구역(A-505 — 3-H1 5절)", () => {
     expect(rowButtons(old)).toEqual(["다시 확인", "결제사에서 확인함", "직접 돌려줌"]);
   });
 });
+
+const XID = "5e700000-0000-4000-8000-00000000000c";
+/** A-505 교환 행(ReturnView, kind exchange). */
+const exchangeRow = (over: Record<string, unknown> = {}) =>
+  returnRow({ id: XID, kind: "exchange", status: "requested", new_option_label: "파랑 / S", price_difference: -2000, ...over });
+const INITIAL = { kind: "initial", carrier: "hanjin", carrier_name: "한진택배", tracking_no: "999", tracking_url: null, shipped_at: "2026-12-13T11:00:00+09:00" };
+const SWAP = { kind: "exchange", carrier: "cj", carrier_name: "CJ대한통운", tracking_no: "777", tracking_url: null, shipped_at: "2026-12-16T11:00:00+09:00" };
+const EXCHANGE_CONTROLS = () => ["수거 확인", "거부", "교환 완료", "교환 송장 넣기", "송장 고치기", "배송 완료로"].filter((name) => screen.queryByRole("button", { name }));
+
+describe("교환(A-505·A-506·A-510 — 3-H2 스펙 5절)", () => {
+  it("구역_이름은_반품·교환_교환_행은_exchangeLabel_옛_새_차액_동작은_ExchangeActions_반품_행은_그대로", async () => {
+    renderOrder([order({
+      status: "exchange_requested",
+      return_fee: FEE,
+      returns: [
+        exchangeRow(),
+        exchangeRow({ id: "x2", status: "rejected", price_difference: 0, reject_reason: "재고 없음" }),
+        exchangeRow({ id: "x3", status: "settled", price_difference: -1000 }),
+        returnRow({ id: "t4", status: "settled", fault: "buyer", fee_policy: "deduct", fee_amount: 3000, refund_id: RID }),
+      ],
+    })], { can: RETURNER });
+    const rows = await returnRows();
+    const section = screen.getByRole("region", { name: "반품·교환" });
+    expect(within(section).getByRole("heading")).toHaveTextContent(/^반품·교환$/);
+    expect(rows.map((r) => r.firstElementChild?.textContent?.split(" · ")[0])).toEqual(["접수", "거부", "완료", "환불로 넘김"]);
+    expect(rows[0]).toHaveTextContent("시험 상품 빨강 / S → 파랑 / S × 1개");
+    expect(rows[0]).toHaveTextContent("차액 −2,000원");
+    expect(rows[1]).toHaveTextContent("차액 없음");
+    expect(rows[1]).toHaveTextContent("거부 사유: 재고 없음");
+    expect(rows[2]).toHaveTextContent("차액 −1,000원");
+    // 반품 행은 3-H1 그대로 — 화살표·차액이 없다
+    expect(rows[3]).toHaveTextContent("시험 상품 빨강 / S × 1개");
+    expect(rows[3]).not.toHaveTextContent("→");
+    expect(rows[3]).not.toHaveTextContent("차액");
+    expect(rows[3]).toHaveTextContent("귀책: 구매자 · 반품 배송비 3,000원(환불에서 뺌)");
+    // 교환 행의 동작은 ExchangeActions — 귀책 칸이 없다
+    expect(["수거 확인", "거부"].filter((name) => within(rows[0]).queryByRole("button", { name }))).toEqual(["수거 확인", "거부"]);
+    expect(within(rows[0]).queryByRole("combobox", { name: "귀책" })).toBeNull();
+    document.body.replaceChildren();
+    vi.unstubAllGlobals();
+
+    // 수거한 교환은 주문 상태로 더 나눈다(교환발송이면 「발송」)
+    renderOrder([order({ status: "exchange_shipped", shipments: [INITIAL], returns: [exchangeRow({ status: "collected" })] })], { can: RETURNER });
+    const [shipped] = await returnRows();
+    expect(shipped.firstElementChild?.textContent?.split(" · ")[0]).toBe("발송");
+  });
+
+  it("교환발송이면_송장_폼이_교환_송장으로_채워지고_없으면_빈_칸에_교환_송장_넣기_from_은_exchange_shipped", async () => {
+    const { posts } = renderOrder([order({ status: "exchange_shipped", shipments: [INITIAL], returns: [exchangeRow({ status: "collected" })] })]);
+    const u = userEvent.setup();
+    const carrier = await screen.findByRole("combobox", { name: "택배사" });
+    // 최초 송장 값이 채워지지 않는다
+    expect(carrier).toHaveValue("");
+    const tracking = screen.getByRole("textbox", { name: "송장번호" });
+    expect(tracking).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "송장 고치기" })).toBeNull();
+    await u.selectOptions(carrier, "epost");
+    await u.type(tracking, "555");
+    await u.click(screen.getByRole("button", { name: "교환 송장 넣기" }));
+    await waitFor(() => expect(posts).toEqual([[`/api/admin/shop/orders/${NO}/shipment`, { from: "exchange_shipped", carrier: "epost", tracking_no: "555" }]]));
+    document.body.replaceChildren();
+    vi.unstubAllGlobals();
+
+    const again = renderOrder([order({ status: "exchange_shipped", shipments: [INITIAL, SWAP], returns: [exchangeRow({ status: "collected" })] })]);
+    expect(await screen.findByRole("combobox", { name: "택배사" })).toHaveValue("cj");
+    expect(screen.getByRole("textbox", { name: "송장번호" })).toHaveValue("777");
+    expect(screen.queryByRole("button", { name: "교환 송장 넣기" })).toBeNull();
+    await u.click(screen.getByRole("button", { name: "송장 고치기" }));
+    await waitFor(() => expect(again.posts).toEqual([[`/api/admin/shop/orders/${NO}/shipment`, { from: "exchange_shipped", carrier: "cj", tracking_no: "777" }]]));
+  });
+
+  it("교환발송의_배송_완료로는_from_exchange_shipped_이고_409_글자를_보인다", async () => {
+    const NO_SHIPMENT = "교환품 송장을 먼저 넣으세요";
+    const view = order({ status: "exchange_shipped", shipments: [INITIAL], returns: [exchangeRow({ status: "collected" })] });
+    const { posts, gets } = renderOrder([view, view], { answers: [json(409, { status: 409, detail: NO_SHIPMENT })] });
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole("button", { name: "배송 완료로" }));
+    await u.click(within(await screen.findByRole("alertdialog", { name: "배송 완료로 바꿀까요?" })).getByRole("button", { name: "확인" }));
+    await waitFor(() => expect(posts).toEqual([[`/api/admin/shop/orders/${NO}/transition`, { from: "exchange_shipped", to: "delivered" }]]));
+    await waitFor(() => expect(gets()).toBe(2));
+    expect(await screen.findByRole("alert")).toHaveTextContent(NO_SHIPMENT);
+  });
+
+  it("배송중_송장_폼은_교환_송장이_앞에_있어도_교환_송장이_아닌_송장으로_채워진다", async () => {
+    renderOrder([order({ status: "in_transit", shipments: [SWAP, INITIAL] })]);
+    expect(await screen.findByRole("combobox", { name: "택배사" })).toHaveValue("hanjin");
+    expect(screen.getByRole("textbox", { name: "송장번호" })).toHaveValue("999");
+    expect(screen.getByRole("button", { name: "송장 고치기" })).toBeInTheDocument();
+  });
+
+  it("교환_차액_환불_행은_거부가_없고_확인란_뒤_직접_돌려줌_수량_0_품목_줄은_교환_차액", async () => {
+    const zero = [{ product_name: "시험 상품", option_label: "빨강 / S", quantity: 0, amount: 2000 }];
+    renderOrder([order({ status: "exchange_shipped", shipments: [INITIAL], refunds: [
+      refundRow({ kind: "exchange", requester: "admin", reason: "", amount: 2000, items: zero }),
+      sentRow(15 * DAY, { id: "r2", kind: "exchange", amount: 2000, items: zero }),
+      // 교환 중에도 다른 환불의 거부는 그대로다(스펙 2.6 — 3-H1 PH-11 을 넓히지 않는다)
+      refundRow({ id: "r3" }),
+    ] })], { can: REFUNDER });
+    const u = userEvent.setup();
+    const [requested, old, partial] = [await rowOf(0), await rowOf(1), await rowOf(2)];
+    const cells = within(requested).getAllByRole("cell");
+    expect(cells[0]).toHaveTextContent(/^교환 차액 환불$/);
+    expect(cells[4]).toHaveTextContent(/^시험 상품 빨강 \/ S 교환 차액 = 2,000원$/);
+    expect(within(partial).getAllByRole("cell")[4]).toHaveTextContent(/^시험 상품 빨강 \/ S × 1개 = 15,000원$/);
+    expect(rowButtons(requested)).toEqual(["실행", "결제사에서 확인함"]);
+    expect(rowButtons(old)).toEqual(["다시 확인", "결제사에서 확인함"]);
+    expect(rowButtons(partial)).toEqual(["실행", "거부", "결제사에서 확인함"]);
+    expect(within(partial).queryByRole("checkbox", { name: DIRECT })).toBeNull();
+    await u.click(within(requested).getByRole("checkbox", { name: DIRECT }));
+    expect(rowButtons(requested)).toEqual(["실행", "결제사에서 확인함", "직접 돌려줌"]);
+    await u.click(within(old).getByRole("checkbox", { name: DIRECT }));
+    expect(rowButtons(old)).toEqual(["다시 확인", "결제사에서 확인함", "직접 돌려줌"]);
+  });
+
+  it("교환_단추는_order_return_과_type_shop_일_때만_음수_차액_완료는_order_refund_도_송장·도착은_order_update", async () => {
+    const RETURN_ONLY = { ...ALL, "order.return": true };
+    const cases: [string, Record<string, boolean>, string, string, number, string[]][] = [
+      // [사이트 유형, 권한, 주문 상태, 교환 상태, 차액, 보이는 단추]
+      ["shop", RETURNER, "exchange_requested", "requested", -2000, ["수거 확인", "거부"]],
+      ["shop", RETURNER, "exchange_collected", "collected", -2000, ["교환 완료"]],
+      ["shop", RETURN_ONLY, "exchange_collected", "collected", -2000, []],
+      ["shop", RETURN_ONLY, "exchange_collected", "collected", 0, ["교환 완료"]],
+      ["shop", { ...ALL, "order.refund": true }, "exchange_requested", "requested", -2000, []],
+      ["shop", { ...ALL, "order.refund": true }, "exchange_collected", "collected", 0, []],
+      ["cms", RETURNER, "exchange_requested", "requested", -2000, []],
+      ["cms", RETURNER, "exchange_collected", "collected", 0, []],
+      ["shop", RETURNER, "exchange_shipped", "collected", -2000, ["교환 송장 넣기", "배송 완료로"]],
+      ["shop", { "order.view": true, "order.return": true, "order.refund": true }, "exchange_shipped", "collected", -2000, []],
+      ["cms", RETURNER, "exchange_shipped", "collected", -2000, []],
+    ];
+    for (const [type, can, status, exchange, diff, expected] of cases) {
+      const label = `${type} ${Object.keys(can).join(",")} ${status} ${diff}`;
+      renderOrder([order({ status, shipments: [INITIAL], returns: [exchangeRow({ status: exchange, price_difference: diff })] })], { can, type });
+      await returnRows();
+      await settle();
+      expect(EXCHANGE_CONTROLS(), label).toEqual(expected);
+      document.body.replaceChildren();
+      vi.unstubAllGlobals();
+    }
+  });
+});

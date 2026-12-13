@@ -7,14 +7,15 @@ import { api } from "@/shared/api/client";
 import { LoadError, LoadFailure } from "@/shared/api/load";
 import type { components } from "@/shared/api/schema";
 import { SaveAlert, useSave, type Save } from "@/shared/api/useSave";
-import { orderStatusLabel, REFUND_KIND, refundLabel, RETURN_STATUS } from "@/shared/lib/orderStatus";
+import { exchangeLabel, orderStatusLabel, REFUND_KIND, refundLabel, RETURN_STATUS } from "@/shared/lib/orderStatus";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
-import { won } from "@/shared/lib/won";
+import { difference, won } from "@/shared/lib/won";
 import { Button } from "@/shared/ui/button";
 import { ConfirmButton } from "@/shared/ui/confirm";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { useNotice } from "@/shared/ui/notice";
+import { ExchangeActions } from "./ExchangeActions";
 import { RETURN_FEE_POLICY } from "./PolicyPage";
 
 type Order = components["schemas"]["AdminOrder"];
@@ -24,7 +25,7 @@ type Shipment = components["schemas"]["ShipmentInput"];
 type Refund = components["schemas"]["AdminRefundView"];
 type RefundResult = components["schemas"]["RefundResult"];
 type ResolveInput = components["schemas"]["ResolveInput"];
-type Settled = <T extends { response: Response }>(sent: Promise<T>) => Promise<T>;
+export type Settled = <T extends { response: Response }>(sent: Promise<T>) => Promise<T>;
 
 const DL = "grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 [&_dd]:[overflow-wrap:anywhere]";
 const at = (v?: string | null) => (v ? new Date(v).toLocaleString() : "");
@@ -49,11 +50,12 @@ const RESULT: Record<string, string> = {
   changed: "환불 상태가 이미 바뀌었습니다. 새로 고친 뒤 다시 확인하세요",
   record_failed: "결제사 결과를 기록하지 못했습니다 — 「다시 확인」을 누르세요",
 };
-const resultText = (result?: string | null, code?: string | null) =>
+export const resultText = (result?: string | null, code?: string | null) =>
   result === "declined" ? `결제사가 거절했습니다${code ? `(${code})` : ""} — 1시간 뒤 「다시 확인」에서 새로 보낼 수 있습니다` : (RESULT[result ?? ""] ?? result ?? "");
 
 /**
- * /admin/shop/orders/:orderNo — 주문 상세(A-505)와 단추(3-F 2.4): 결제완료 「배송 준비로」, 배송준비 송장 칸 + 「발송 처리」, 배송중 송장 칸 + 「송장 고치기」·「배송 완료로」.
+ * /admin/shop/orders/:orderNo — 주문 상세(A-505)와 단추(3-F 2.4): 결제완료 「배송 준비로」, 배송준비 송장 칸 + 「발송 처리」, 배송중 송장 칸 + 「송장 고치기」·「배송 완료로」,
+ * 교환발송 교환 송장 칸 + 「교환 송장 넣기」(고칠 때 「송장 고치기」)·「배송 완료로」(3-H2 5절).
  * 단추·칸은 shop 이고 order.update 가 있을 때만(cms + 주문 있음은 읽기만 — 서버에 그 경로가 없다). 막는 것은 서버다. 보내는 from 은 화면이 본 상태다.
  * 409(다른 관리자가 먼저 바꿈)면 상세를 다시 읽는다 — 상태가 바뀌어 단추가 사라져도 문구는 쪽에 남는다(Review Focus 4).
  * 「취소·환불」 구역(3-G 6절): 전체 취소는 order.cancel, 환불 접수·행 동작은 order.refund(배송 전·취소 주문은 order.cancel 도 — PG-14), 둘 다 shop 일 때만.
@@ -125,7 +127,7 @@ export function OrderPage() {
 
   const o = order.data;
   const actions = shop && can?.["order.update"] === true && o ? o.status : null;
-  const moveShown = actions === "paid" || actions === "in_transit";
+  const moveShown = actions === "paid" || actions === "in_transit" || actions === "exchange_shipped";
   const status = o?.status ?? "";
   const canCancel = shop && can?.["order.cancel"] === true;
   const canRefund = shop && can?.["order.refund"] === true && (!CANCEL_PATH.includes(status) || canCancel);
@@ -150,9 +152,9 @@ export function OrderPage() {
               <ConfirmButton label="배송 준비로" title="배송 준비로 바꿀까요?" ask save={move} values={{ from: "paid", to: "preparing" }} />
             </div>
           )}
-          {(actions === "preparing" || actions === "in_transit") && <ShipmentForm key={actions} order={o} save={ship} />}
-          {actions === "in_transit" && (
-            <ConfirmButton label="배송 완료로" title="배송 완료로 바꿀까요?" ask save={move} values={{ from: "in_transit", to: "delivered" }} />
+          {(actions === "preparing" || actions === "in_transit" || actions === "exchange_shipped") && <ShipmentForm key={actions} order={o} save={ship} />}
+          {(actions === "in_transit" || actions === "exchange_shipped") && (
+            <ConfirmButton label="배송 완료로" title="배송 완료로 바꿀까요?" ask save={move} values={{ from: actions, to: "delivered" }} />
           )}
           <ReturnSection order={o} actions={canReturn} refundable={can?.["order.refund"] === true} settled={settled} />
           <section aria-label="취소·환불" className="space-y-2">
@@ -257,10 +259,15 @@ function OrderView({ order: o }: { order: Order }) {
   );
 }
 
-/** A-510 송장 칸. 배송준비면 빈 칸과 「발송 처리」(첫 입력), 배송중이면 지금 송장과 「송장 고치기」. 택배사 선택지는 응답의 carriers 그대로다(화면이 목록을 두지 않는다). */
+/**
+ * A-510 송장 칸. 배송준비면 빈 칸과 「발송 처리」(첫 입력), 배송중이면 지금 송장과 「송장 고치기」, 교환발송이면 교환 송장(없으면 빈 칸과 「교환 송장 넣기」).
+ * 택배사 선택지는 응답의 carriers 그대로다(화면이 목록을 두지 않는다).
+ */
 function ShipmentForm({ order, save }: { order: Order; save: Save<Shipment> }) {
   const first = order.status === "preparing";
-  const now = first ? undefined : order.shipments?.[0];
+  const swap = order.status === "exchange_shipped";
+  // 교환 송장은 kind 로만 가른다 — kind 가 없으면 최초 송장이다(3-H2a 계획 해석 8)
+  const now = first ? undefined : order.shipments?.find((s) => (s.kind === "exchange") === swap);
   const [carrier, setCarrier] = useState(now?.carrier ?? "");
   const [trackingNo, setTrackingNo] = useState(now?.tracking_no ?? "");
   const errors = save.fieldErrors;
@@ -297,7 +304,7 @@ function ShipmentForm({ order, save }: { order: Order; save: Save<Shipment> }) {
         <Input id="order-tracking_no" value={trackingNo} onChange={(e) => setTrackingNo(e.target.value)} autoComplete="off" {...described("tracking_no")} />
         {errorLine("tracking_no")}
       </div>
-      <Button type="submit" aria-disabled={save.pending || undefined}>{save.pending ? "처리 중…" : first ? "발송 처리" : "송장 고치기"}</Button>
+      <Button type="submit" aria-disabled={save.pending || undefined}>{save.pending ? "처리 중…" : first ? "발송 처리" : swap && !now ? "교환 송장 넣기" : "송장 고치기"}</Button>
     </form>
   );
 }
@@ -306,29 +313,42 @@ function ShipmentForm({ order, save }: { order: Order; save: Save<Shipment> }) {
 const feeText = (policy?: string | null, amount?: number | null) => ((amount ?? 0) > 0 ? `${won(amount ?? 0)}(${RETURN_FEE_POLICY[policy ?? ""] ?? policy})` : "없음");
 
 /**
- * 「반품」 구역(A-511 을 A-505 에 흡수 — 3-H1 5절, PH-17). 행: 상태·품목·사유·거부 사유·귀책과 배송비 스냅샷·collected 의 환불 예정액(정산과 같은 함수 — 검토 I-2).
- * 동작은 order.return 이고 shop 일 때만(「환불 확정」은 order.refund 도). 막는 것은 서버다.
+ * 「반품·교환」 구역(A-511 을 A-505 에 흡수 — 3-H1 5절, PH-17, 3-H2 5절). 반품 행: 상태·품목·사유·거부 사유·귀책과 배송비 스냅샷·collected 의 환불 예정액(정산과 같은 함수 — 검토 I-2).
+ * 교환 행: 교환 상태(수거 뒤는 주문 상태로 나눔)·「옛 옵션 → 새 옵션」·차액·사유·거부 사유.
+ * 동작은 order.return 이고 shop 일 때만(「환불 확정」·음수 차액 「교환 완료」는 order.refund 도). 막는 것은 서버다.
  */
 function ReturnSection({ order, actions, refundable, settled }: { order: Order; actions: boolean; refundable: boolean; settled: Settled }) {
   const returns = order.returns ?? [];
   if (returns.length === 0) return null;
   return (
-    <section aria-label="반품" className="space-y-2">
-      <h3 className="font-semibold">반품</h3>
+    <section aria-label="반품·교환" className="space-y-2">
+      <h3 className="font-semibold">반품·교환</h3>
       <ul aria-label="반품 건" className="divide-y">
-        {returns.map((t) => (
-          <li key={t.id} className="flex flex-col gap-1 py-2 [overflow-wrap:anywhere]">
-            <span className="font-medium">{RETURN_STATUS[t.status ?? ""] ?? t.status} · 요청 {at(t.created_at)}</span>
-            <ul className="text-sm">
-              {(t.items ?? []).map((it, i) => <li key={i}>{[it.product_name, it.option_label].filter(Boolean).join(" ")} × {it.quantity}개</li>)}
-            </ul>
-            <span className="text-sm">사유: {t.reason}</span>
-            {t.reject_reason && <span className="text-sm">거부 사유: {t.reject_reason}</span>}
-            {t.fault && <span className="text-sm">귀책: {FAULT[t.fault] ?? t.fault} · 반품 배송비 {feeText(t.fee_policy, t.fee_amount)}</span>}
-            {t.refund_amount != null && <span className="text-sm">환불 예정 {won(t.refund_amount)}</span>}
-            {actions && <ReturnActions orderNo={order.order_no ?? ""} fee={order.return_fee} ret={t} refundable={refundable} settled={settled} />}
-          </li>
-        ))}
+        {returns.map((t) => {
+          // 교환 갈래는 kind 로만 가른다 — 칸이 없으면 3-H1 반품 그대로(3-H2a 계획 해석 8)
+          const swap = t.kind === "exchange";
+          return (
+            <li key={t.id} className="flex flex-col gap-1 py-2 [overflow-wrap:anywhere]">
+              <span className="font-medium">{swap ? exchangeLabel(t.status ?? "", order.status ?? "") : (RETURN_STATUS[t.status ?? ""] ?? t.status)} · 요청 {at(t.created_at)}</span>
+              <ul className="text-sm">
+                {(t.items ?? []).map((it, i) => (
+                  <li key={i}>{[it.product_name, swap ? `${it.option_label} → ${t.new_option_label}` : it.option_label].filter(Boolean).join(" ")} × {it.quantity}개</li>
+                ))}
+              </ul>
+              {swap && <span className="text-sm">{t.price_difference ? `차액 ${difference(t.price_difference)}` : "차액 없음"}</span>}
+              <span className="text-sm">사유: {t.reason}</span>
+              {t.reject_reason && <span className="text-sm">거부 사유: {t.reject_reason}</span>}
+              {t.fault && <span className="text-sm">귀책: {FAULT[t.fault] ?? t.fault} · 반품 배송비 {feeText(t.fee_policy, t.fee_amount)}</span>}
+              {t.refund_amount != null && <span className="text-sm">환불 예정 {won(t.refund_amount)}</span>}
+              {actions &&
+                (swap ? (
+                  <ExchangeActions orderNo={order.order_no ?? ""} ret={t} orderStatus={order.status ?? ""} refundable={refundable} settled={settled} />
+                ) : (
+                  <ReturnActions orderNo={order.order_no ?? ""} fee={order.return_fee} ret={t} refundable={refundable} settled={settled} />
+                ))}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
@@ -431,7 +451,8 @@ function RefundTable({ order, actions, settled }: { order: Order; actions: boole
                 <td>{refundLabel(r.status ?? "", r.done_via ?? null)}</td>
                 <td>{r.done_via}</td>
                 <td>{won(r.amount ?? 0)}</td>
-                <td>{(r.items ?? []).map((it, i) => <div key={i}>{[it.product_name, it.option_label].filter(Boolean).join(" ")} × {it.quantity}개 = {won(it.amount ?? 0)}</div>)}</td>
+                {/* 수량 0 줄은 교환 차액 환불의 품목 행이다(Minor 3) */}
+                <td>{(r.items ?? []).map((it, i) => <div key={i}>{[it.product_name, it.option_label].filter(Boolean).join(" ")} {it.quantity === 0 ? "교환 차액" : `× ${it.quantity}개`} = {won(it.amount ?? 0)}</div>)}</td>
                 <td>{r.requester === "admin" ? "관리자" : r.requester === "customer" ? "손님" : r.requester}</td>
                 <td className="[overflow-wrap:anywhere]">{[r.reason, r.reject_reason && `거부: ${r.reject_reason}`].filter(Boolean).join(" · ")}</td>
                 <td>{r.attempt}</td>
@@ -451,7 +472,8 @@ function RefundTable({ order, actions, settled }: { order: Order; actions: boole
 
 /**
  * 환불 한 줄의 동작(PG-13·31). 단추마다 useSave 하나(ConfirmButton). 사유 칸은 거부·결제사에서 확인함·직접 돌려줌이 함께 쓰고, 그 셋은 묻지 않고 보낸다 — 422 가 사유 칸 옆에 보이게.
- * 거부는 취소된 주문·반품이 열린 주문·반품 환불에서 없다(PG-13, 3-H1 PH-11·검토 I-4). 직접 돌려줌은 취소된 주문과 반품 환불의 requested·14일 지난 sent 에서 확인란을 고른 뒤에만이다.
+ * 거부는 취소된 주문·반품이 열린 주문·반품 환불·교환 차액 환불에서 없다(PG-13, 3-H1 PH-11·검토 I-4, 3-H2 5절 — 교환을 마쳤다).
+ * 직접 돌려줌은 취소된 주문과 반품·교환 차액 환불의 requested·14일 지난 sent 에서 확인란을 고른 뒤에만이다.
  * 다시 읽어 단추가 사라져도 그 실패 문구는 남긴다(Review Focus 4).
  * ponytail: 가상계좌 결제의 직접 돌려줌 단추는 없다 — A-505 응답에 가상계좌 표지가 없다(서버는 받는다). 카드 결제창만 쓰는 동안은 생기지 않는다(3-D R-2). 가상계좌를 열면 결제 칸에 표지를 더한다.
  */
@@ -492,11 +514,11 @@ function RefundActions({ orderNo, cancelled, returning, refund: r, settled }: { 
   });
   const open = r.status === "requested" || r.status === "sent";
   // 14일 안의 sent 는 진행 중인 PG 시도일 수 있다(PG-31 ⓑ)
-  const directable = open && (cancelled || r.kind === "return") && (r.status === "requested" || (r.recheck_until != null && Date.parse(r.recheck_until) <= Date.now()));
+  const directable = open && (cancelled || r.kind === "return" || r.kind === "exchange") && (r.status === "requested" || (r.recheck_until != null && Date.parse(r.recheck_until) <= Date.now()));
   const buttons: [Save<never>, boolean][] = [
     [execute, r.status === "requested"],
     [recheck, r.status === "sent"],
-    [reject, r.status === "requested" && !cancelled && !returning && r.kind !== "return"],
+    [reject, r.status === "requested" && !cancelled && !returning && r.kind !== "return" && r.kind !== "exchange"],
     [manual, open],
     [direct, directable && sure],
   ];
