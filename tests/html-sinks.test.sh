@@ -14,6 +14,7 @@ EXCEPTIONS=(
   "features/site/SiteMenu.tsx|href={|1|linkHref 가 통과시킨 외부 주소만(1-C4 스펙 6절)"
   "shared/ui/CustomFieldValue.tsx|href={|1|linkHref 가 통과시킨 url 필드 값만(2-C 스펙 4.4)"
   "features/boards/PostView.tsx|href={|1|validId 를 지난 서버 첨부 id 로 만든 /api/attachments/<id> 만(2-E2 해석 19)"
+  "features/storefront/OrderDetail.tsx|href={|1|서버 Carrier 상수 틀 + 인코딩한 송장번호를 linkHref 가 한 번 더 통과시킨 배송 조회 주소만(3-F PF-12)"
   "features/site/applyTheme.ts|setProperty|1|색 일곱 키를 도는 for 안 한 줄, 값은 ^#[0-9a-f]{6}\$ 만(1-D 스펙 8.3)"
   "pay/main.ts|createElement(|1|결제 준비 GET 200 뒤 상수 주소 https://js.tosspayments.com/v2/standard 스크립트 하나만(3-D PD-3)"
 )
