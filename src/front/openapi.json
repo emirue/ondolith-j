@@ -3402,6 +3402,10 @@
           "kind" : {
             "type" : "string"
           },
+          "return_id" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
+          },
           "shipped_at" : {
             "format" : "date-time",
             "type" : "string"

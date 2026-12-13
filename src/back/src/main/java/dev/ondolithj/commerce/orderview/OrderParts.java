@@ -47,9 +47,12 @@ public final class OrderParts {
 			long discountAmount, int settledQuantity) {
 	}
 
-	/** 이름·조회 주소는 서버가 Carrier 로 만든다(PF-12). 목록 밖·기타면 주소가 없다. kind 는 initial(최초)·exchange(교환품 — 3-H2 PX-14). */
+	/**
+	 * 이름·조회 주소는 서버가 Carrier 로 만든다(PF-12). 목록 밖·기타면 주소가 없다. kind 는 initial(최초)·exchange(교환품 — 3-H2 PX-14), return_id 는
+	 * 교환 송장의 교환 행(최초는 null — 관리 화면이 열린 교환의 송장을 고른다).
+	 */
 	public record ShipmentInfo(String carrier, String carrierName, String trackingNo, @Schema(nullable = true) String trackingUrl,
-			OffsetDateTime shippedAt, String kind) {
+			OffsetDateTime shippedAt, String kind, @Schema(nullable = true) UUID returnId) {
 	}
 
 	public record RefundItemView(String productName, String optionLabel, int quantity, long amount) {
@@ -94,13 +97,13 @@ public final class OrderParts {
 	}
 
 	public static List<ShipmentInfo> shipments(JdbcClient jdbc, UUID orderId) {
-		return jdbc.sql("SELECT carrier, tracking_no, shipped_at, kind FROM shipments WHERE order_id = ? ORDER BY created_at, id")
+		return jdbc.sql("SELECT carrier, tracking_no, shipped_at, kind, return_id FROM shipments WHERE order_id = ? ORDER BY created_at, id")
 			.param(orderId)
 			.query((rs, n) -> {
 				String carrier = rs.getString("carrier");
 				String no = rs.getString("tracking_no");
 				return new ShipmentInfo(carrier, Carrier.label(carrier), no, Carrier.url(carrier, no),
-						rs.getObject("shipped_at", OffsetDateTime.class), rs.getString("kind"));
+						rs.getObject("shipped_at", OffsetDateTime.class), rs.getString("kind"), rs.getObject("return_id", UUID.class));
 			})
 			.list();
 	}

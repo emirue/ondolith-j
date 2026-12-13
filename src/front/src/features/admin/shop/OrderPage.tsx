@@ -266,8 +266,9 @@ function OrderView({ order: o }: { order: Order }) {
 function ShipmentForm({ order, save }: { order: Order; save: Save<Shipment> }) {
   const first = order.status === "preparing";
   const swap = order.status === "exchange_shipped";
-  // 교환 송장은 kind 로만 가른다 — kind 가 없으면 최초 송장이다(3-H2a 계획 해석 8)
-  const now = first ? undefined : order.shipments?.find((s) => (s.kind === "exchange") === swap);
+  // 교환발송이면 열린(수거한) 교환 행의 송장만 — 앞서 마친 교환의 송장을 집지 않는다(3-H2a 최종 검토 I-1). 그 밖은 kind 가 exchange 가 아닌 최초 송장
+  const open = swap ? order.returns?.find((r) => r.kind === "exchange" && r.status === "collected")?.id : undefined;
+  const now = first ? undefined : order.shipments?.find((s) => (swap ? open != null && s.return_id === open : s.kind !== "exchange"));
   const [carrier, setCarrier] = useState(now?.carrier ?? "");
   const [trackingNo, setTrackingNo] = useState(now?.tracking_no ?? "");
   const errors = save.fieldErrors;

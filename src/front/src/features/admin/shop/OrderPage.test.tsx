@@ -633,8 +633,8 @@ const XID = "5e700000-0000-4000-8000-00000000000c";
 /** A-505 교환 행(ReturnView, kind exchange). */
 const exchangeRow = (over: Record<string, unknown> = {}) =>
   returnRow({ id: XID, kind: "exchange", status: "requested", new_option_label: "파랑 / S", price_difference: -2000, ...over });
-const INITIAL = { kind: "initial", carrier: "hanjin", carrier_name: "한진택배", tracking_no: "999", tracking_url: null, shipped_at: "2026-12-13T11:00:00+09:00" };
-const SWAP = { kind: "exchange", carrier: "cj", carrier_name: "CJ대한통운", tracking_no: "777", tracking_url: null, shipped_at: "2026-12-16T11:00:00+09:00" };
+const INITIAL = { kind: "initial", return_id: null, carrier: "hanjin", carrier_name: "한진택배", tracking_no: "999", tracking_url: null, shipped_at: "2026-12-13T11:00:00+09:00" };
+const SWAP = { kind: "exchange", return_id: XID, carrier: "cj", carrier_name: "CJ대한통운", tracking_no: "777", tracking_url: null, shipped_at: "2026-12-16T11:00:00+09:00" };
 const EXCHANGE_CONTROLS = () => ["수거 확인", "거부", "교환 완료", "교환 송장 넣기", "송장 고치기", "배송 완료로"].filter((name) => screen.queryByRole("button", { name }));
 
 describe("교환(A-505·A-506·A-510 — 3-H2 스펙 5절)", () => {
@@ -697,6 +697,20 @@ describe("교환(A-505·A-506·A-510 — 3-H2 스펙 5절)", () => {
     expect(screen.queryByRole("button", { name: "교환 송장 넣기" })).toBeNull();
     await u.click(screen.getByRole("button", { name: "송장 고치기" }));
     await waitFor(() => expect(again.posts).toEqual([[`/api/admin/shop/orders/${NO}/shipment`, { from: "exchange_shipped", carrier: "cj", tracking_no: "777" }]]));
+  });
+
+  it("교환발송의_송장_폼은_열린_교환의_송장만_채우고_앞서_마친_교환의_송장은_집지_않는다", async () => {
+    // 앞 교환은 도착까지 마쳐 송장이 있고, 지금 교환발송인 뒤 교환은 송장이 아직 없다(3-H2a 최종 검토 I-1)
+    const DONE = "5e700000-0000-4000-8000-00000000000d";
+    renderOrder([order({
+      status: "exchange_shipped",
+      shipments: [INITIAL, { ...SWAP, return_id: DONE }],
+      returns: [exchangeRow({ id: DONE, status: "settled" }), exchangeRow({ status: "collected" })],
+    })]);
+    expect(await screen.findByRole("combobox", { name: "택배사" })).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: "송장번호" })).toHaveValue("");
+    expect(screen.getByRole("button", { name: "교환 송장 넣기" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "송장 고치기" })).toBeNull();
   });
 
   it("교환발송의_배송_완료로는_from_exchange_shipped_이고_409_글자를_보인다", async () => {

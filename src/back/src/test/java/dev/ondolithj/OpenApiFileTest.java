@@ -920,7 +920,7 @@ class OpenApiFileTest {
 			assertThat(written.at("/components/schemas/" + nullable + "/type").toString()).as(nullable).contains("null");
 		}
 		assertThat(fieldNames(written.at("/components/schemas/ShipmentInfo/properties"))).containsExactlyInAnyOrder("carrier",
-				"carrier_name", "tracking_no", "tracking_url", "shipped_at", "kind");
+				"carrier_name", "tracking_no", "tracking_url", "shipped_at", "kind", "return_id");
 		// 기간 조회(3-F 스펙 PF-18) — A-504·A-601·A-603 은 받은 기간을 되싣는다(없으면 null)
 		assertThat(fieldNames(written.at("/components/schemas/OplogPage/properties"))).containsExactlyInAnyOrder("items", "page",
 				"page_size", "total", "from", "to");
@@ -930,7 +930,7 @@ class OpenApiFileTest {
 		for (String nullable : java.util.List.of("AdminOrderList/properties/from", "AdminOrderList/properties/to",
 				"OplogPage/properties/from", "OplogPage/properties/to", "WebhookList/properties/from", "WebhookList/properties/to",
 				"AdminOrderList/properties/status", "AdminOrder/properties/delivered_at",
-				"AdminOrderPayment/properties/approved_at", "ShipmentInfo/properties/tracking_url")) {
+				"AdminOrderPayment/properties/approved_at", "ShipmentInfo/properties/tracking_url", "ShipmentInfo/properties/return_id")) {
 			assertThat(written.at("/components/schemas/" + nullable + "/type").toString()).as(nullable).contains("null");
 		}
 		for (String schema : java.util.List.of("AdminOrderList", "AdminOrderRow", "AdminOrder", "AdminOrderPayment", "CarrierOption",

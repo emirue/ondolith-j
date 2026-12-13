@@ -276,9 +276,14 @@ class AdminOrdersApiTest {
 		// 송장: 이름·링크는 서버가 만든다. 목록 밖 코드는 코드 글자·링크 없음, etc 는 링크 없음
 		JsonNode s = o.get("shipments");
 		assertThat(s).hasSize(3);
-		assertThat(names(s.get(0))).containsExactlyInAnyOrder("carrier", "carrier_name", "tracking_no", "tracking_url", "shipped_at", "kind");
+		assertThat(names(s.get(0))).containsExactlyInAnyOrder("carrier", "carrier_name", "tracking_no", "tracking_url", "shipped_at", "kind",
+				"return_id");
 		assertThat(List.of(s.get(0).get("kind").asString(), s.get(1).get("kind").asString(), s.get(2).get("kind").asString()))
 			.containsExactly("initial", "exchange", "exchange");
+		// 교환 송장은 그 교환 행 id 를 싣는다 — 화면이 열린 교환의 송장을 고른다(3-H2a 최종 검토 I-1). 최초 송장은 null
+		assertThat(s.get(0).get("return_id").isNull()).isTrue();
+		assertThat(List.of(s.get(1).get("return_id").asString(), s.get(2).get("return_id").asString())).containsExactly(x1.toString(),
+				x2.toString());
 		assertThat(List.of(s.get(0).get("carrier").asString(), s.get(0).get("carrier_name").asString(),
 				s.get(0).get("tracking_no").asString(), s.get(0).get("tracking_url").asString())).containsExactly("cj", "CJ대한통운",
 						"1234-5678-9012", "https://trace.cjlogistics.com/next/tracking.html?wblNo=1234-5678-9012");

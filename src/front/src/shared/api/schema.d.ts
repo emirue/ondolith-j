@@ -3470,6 +3470,8 @@ export interface components {
             carrier?: string;
             carrier_name?: string;
             kind?: string;
+            /** Format: uuid */
+            return_id?: string | null;
             /** Format: date-time */
             shipped_at?: string;
             tracking_no?: string;
