@@ -154,6 +154,18 @@ describe("PublicShell", () => {
     expect(failed.querySelector("dl")).toBeNull();
   });
 
+  it("P3F_18_바닥글의_비회원_주문_조회_링크는_shop_사이트에만", async () => {
+    mockApi((req) => (new URL(req.url).pathname === "/api/site" ? json(200, { name: "내 가게", type: "shop" }) : ok(req)));
+    const { unmount } = renderShell("/login");
+    expect(await within(await screen.findByRole("contentinfo")).findByRole("link", { name: "비회원 주문 조회" })).toHaveAttribute("href", "/orders/guest");
+    unmount();
+    mockApi(ok);
+    renderShell("/login");
+    const footer = await screen.findByRole("contentinfo");
+    await waitFor(() => expect(footer.querySelector("p")?.textContent).toBe("내 사이트"));
+    expect(within(footer).queryByRole("link")).toBeNull();
+  });
+
   it("사이트_정보를_기다리는_동안에도_바닥글에_p_가_없다", async () => {
     mockApi((req) => (new URL(req.url).pathname === "/api/site" ? new Promise<Response>(() => {}) : ok(req)));
     renderShell("/login");

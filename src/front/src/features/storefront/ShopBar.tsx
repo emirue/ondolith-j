@@ -39,7 +39,7 @@ function Branch({ items, parent }: { items: Category[]; parent: string | null })
   );
 }
 
-/** 쇼핑몰 화면 위의 띠(3-B 5.1): 카테고리 트리, 상품 검색(/shop?q= — 쪽은 1), 「장바구니 (n)」. 공개 머리글(index 묶음)은 바꾸지 않는다. */
+/** 쇼핑몰 화면 위의 띠(3-B 5.1): 카테고리 트리, 상품 검색(/shop?q= — 쪽은 1), 「장바구니 (n)」, 「주문 조회」(3-F PF-26). 공개 머리글(index 묶음)은 바꾸지 않는다. */
 export function ShopBar() {
   const navigate = useNavigate();
   const categories = useQuery({
@@ -67,6 +67,7 @@ export function ShopBar() {
         <Button type="submit" variant="outline">검색</Button>
       </form>
       <Link to="/cart" className="underline">{count === undefined ? "장바구니" : `장바구니 (${count})`}</Link>
+      <Link to="/orders" className="underline">주문 조회</Link>
     </nav>
   );
 }

@@ -146,4 +146,9 @@ describe("상품 목록(P-301·302·305)", () => {
     expect(within(clothes.closest("li")!).getByRole("list")).toContainElement(screen.getByRole("link", { name: "셔츠" }));
     expect(await screen.findByRole("link", { name: "장바구니 (2)" })).toHaveAttribute("href", "/cart");
   });
+
+  it("P3F_18_띠에_주문_조회_링크", async () => {
+    renderShop("/shop");
+    expect(within(await screen.findByRole("navigation", { name: "쇼핑몰" })).getByRole("link", { name: "주문 조회" })).toHaveAttribute("href", "/orders");
+  });
 });

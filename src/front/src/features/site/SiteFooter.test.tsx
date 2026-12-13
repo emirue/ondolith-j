@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import { SiteFooter } from "./SiteFooter";
 
@@ -43,6 +44,19 @@ describe("SiteFooter", () => {
     for (const business of [{ name: "", owner: "", email: "" }, {}, undefined]) {
       render(<SiteFooter name="내 사이트" business={business} />);
       expect(screen.getByRole("contentinfo").querySelector("dl"), JSON.stringify(business)).toBeNull();
+      document.body.replaceChildren();
+    }
+  });
+
+  it("P3F_18_shop_이면_비회원_주문_조회_링크", () => {
+    render(<MemoryRouter><SiteFooter name="내 가게" shop /></MemoryRouter>);
+    expect(screen.getByRole("link", { name: "비회원 주문 조회" })).toHaveAttribute("href", "/orders/guest");
+  });
+
+  it("P3F_18_cms_면_링크가_없다", () => {
+    for (const shop of [false, undefined]) {
+      render(<MemoryRouter><SiteFooter name="내 사이트" shop={shop} /></MemoryRouter>);
+      expect(screen.queryByRole("link"), String(shop)).toBeNull();
       document.body.replaceChildren();
     }
   });
