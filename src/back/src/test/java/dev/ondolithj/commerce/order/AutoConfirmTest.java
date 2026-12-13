@@ -2,6 +2,7 @@ package dev.ondolithj.commerce.order;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.commerce.catalog.ProductsApiTest;
 import java.sql.Connection;
@@ -120,6 +121,20 @@ class AutoConfirmTest {
 		assertThat(List.of(status(past), status(before))).containsExactly("confirmed", "delivered");
 		// 구매확정은 배송완료 시각을 건드리지 않는다
 		assertThat(one("SELECT '' || (delivered_at < now() - interval '8 days') FROM orders WHERE id = ?", past.id())).isEqualTo("true");
+	}
+
+	/** 배송완료 시각은 A-506 이 적는다(PF-14) — 그 시각을 9일 앞으로 당기면 확정된다(V14: 시각이 없으면 고르지 않는다). */
+	@Test
+	void P3F_11_A506_으로_배송완료한_주문은_그_시각부터_센다() throws Exception {
+		f.user("p3f-auto-op@ondolith.test", "operator");
+		TestHttp operator = f.loginAs("p3f-auto-op@ondolith.test");
+		Row r = delivered(null);
+		f.sql("UPDATE orders SET status = 'in_transit' WHERE id = ?", r.id());
+		assertThat(operator.post("/api/admin/shop/orders/" + r.no() + "/transition", "{\"from\":\"in_transit\",\"to\":\"delivered\"}")
+			.statusCode()).isEqualTo(204);
+		f.sql("UPDATE orders SET delivered_at = delivered_at - interval '9 days' WHERE id = ?", r.id());
+		auto.sweep();
+		assertThat(status(r)).isEqualTo("confirmed");
 	}
 
 	@Test

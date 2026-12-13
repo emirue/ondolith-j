@@ -335,9 +335,17 @@ class AdminOrdersApiTest {
 		String in = order("paid", kst("2026-12-01T10:00:00"));
 		order("preparing", kst("2026-12-01T11:00:00"));
 		order("paid", kst("2026-12-03T10:00:00"));
-		JsonNode r = ok(operator.get(LIST + "?status=paid&from=2026-12-01&to=2026-12-02"));
-		assertThat(nos(r)).containsExactly(in);
-		assertThat(r.get("status").asString()).isEqualTo("paid");
+		AdminOrdersController c = controller();
+		Clock saved = c.clock;
+		c.clock = Clock.fixed(Instant.parse("2026-12-20T03:00:00Z"), SEOUL);
+		try {
+			JsonNode r = ok(operator.get(LIST + "?status=paid&from=2026-12-01&to=2026-12-02"));
+			assertThat(nos(r)).containsExactly(in);
+			assertThat(r.get("status").asString()).isEqualTo("paid");
+		}
+		finally {
+			c.clock = saved;
+		}
 		// 꼴 불량·시작 > 종료는 다른 칸 오류와 함께 422
 		HttpResponse<String> bad = operator.get(LIST + "?status=x&from=2026-13-01&to=20261213&page=0");
 		assertThat(bad.statusCode()).isEqualTo(422);
