@@ -74,7 +74,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28");
 	}
 
 	@Test
@@ -143,7 +143,7 @@ class MigrationTest {
 		List<String> pagePerms = List.of("page.view", "page.create", "page.update", "page.delete", "page.publish");
 		assertThat(rows("SELECT key FROM permissions WHERE key LIKE 'page.%'")).containsExactlyInAnyOrderElementsOf(pagePerms);
 		// V7 의 menu.manage, V8 의 theme.view·theme.activate, V10 의 theme.upload, V11 의 user.reset_password, V13 의 게시판 여덟까지 28
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("35");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("36");
 		for (String role : List.of("editor", "operator")) {
 			assertThat(rows(permsOf(role) + " AND p.key LIKE 'page.%'")).as(role).containsExactlyInAnyOrderElementsOf(pagePerms);
 		}
@@ -212,7 +212,7 @@ class MigrationTest {
 
 		assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
 				+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = 'menu.manage'")).containsExactly("operator");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("35");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("36");
 	}
 
 	/** 1-D 스펙 4절: definition 은 객체·4096 B 이하, 키는 소문자 형식. 선언의 의미는 DB 가 아니라 ThemeSpec 이 검사한다. */
@@ -240,7 +240,7 @@ class MigrationTest {
 			assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
 					+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = '" + perm + "'")).as(perm).containsExactly("operator");
 		}
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("35");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("36");
 	}
 
 	/** 1-D 스펙 4절: theme.upload 는 어떤 내장 역할에도 없다(admin 은 superuser 라 행이 없다). 내장 키는 표에 둘 수 없다(M-2). */
@@ -252,7 +252,7 @@ class MigrationTest {
 		assertThat(rows("SELECT key FROM permissions WHERE key = 'theme.upload'")).containsExactly("theme.upload");
 		assertThat(rows("SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
 				+ "WHERE p.key = 'theme.upload'")).containsExactly("0");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("35");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("36");
 		for (String key : List.of("default", "dark")) {
 			assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES (?, '{}'::jsonb)", key)).as(key)
 				.isInstanceOf(SQLException.class);
@@ -271,7 +271,7 @@ class MigrationTest {
 		exec("INSERT INTO themes (key, definition) VALUES ('dark', '{}'::jsonb)");
 		flyway("classpath:db/migration").migrate();
 		assertThat(rows("SELECT key FROM themes")).containsExactly("dark");
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("27");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("28");
 		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('default', '{}'::jsonb)"))
 			.isInstanceOf(SQLException.class);
 	}
@@ -298,7 +298,7 @@ class MigrationTest {
 		assertThat(rows("SELECT key FROM permissions WHERE key = 'user.reset_password'")).containsExactly("user.reset_password");
 		assertThat(rows("SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
 				+ "WHERE p.key = 'user.reset_password'")).containsExactly("0");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("35");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("36");
 	}
 
 	/** 1-E 스펙 7.1: 확인 표는 재설정 표와 모양이 같다. 백필은 인증 시각이 빈 행(비활성 포함)만 채운다 — 업그레이드 로그인이 403 으로 잠기지 않게. */
@@ -330,7 +330,7 @@ class MigrationTest {
 		assertThat(rows("SELECT indexname FROM pg_indexes WHERE indexname IN "
 				+ "('email_verification_tokens_user_id_idx', 'users_created_at_id_idx') ORDER BY indexname"))
 			.containsExactly("email_verification_tokens_user_id_idx", "users_created_at_id_idx");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("35");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("36");
 	}
 
 	/**
@@ -410,7 +410,7 @@ class MigrationTest {
 		assertThat(rows("SELECT indexdef FROM pg_indexes WHERE indexname = 'role_permissions_board_id_idx'")).singleElement()
 			.asString().endsWith("WHERE (board_id IS NOT NULL)");
 
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("35");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("36");
 		assertThat(rows(permsOf("editor"))).containsExactlyInAnyOrder("admin.access", "page.view", "page.create",
 				"page.update", "page.delete", "page.publish", "board.view", "post.read", "post.write", "post.moderate",
 				"post.read_secret", "comment.write", "comment.moderate");
@@ -1312,10 +1312,10 @@ class MigrationTest {
 		Flyway f = flyway("classpath:db/migration");
 		f.clean();
 		f.migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("27");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("28");
 		assertThat(rows("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'refunds'"))
 			.containsExactlyInAnyOrder("id", "order_id", "payment_id", "kind", "status", "requester", "amount", "reason", "reject_reason",
-					"request_key", "attempt", "sent_at", "pg_code", "pg_response", "done_via", "done_at", "created_at", "updated_at");
+					"request_key", "attempt", "sent_at", "pg_code", "pg_response", "done_via", "done_at", "created_at", "updated_at", "return_id");
 		assertThat(rows("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' "
 				+ "AND table_name = 'refund_items'")).containsExactlyInAnyOrder("refund_id", "order_item_id", "quantity", "amount", "created_at");
 		assertThat(rows("SELECT indexdef FROM pg_indexes WHERE indexname IN ('refunds_payment_sent_key', 'refunds_order_idx', "
@@ -1349,7 +1349,8 @@ class MigrationTest {
 
 		// refunds CHECK(칸마다 제약 이름까지)
 		Object[] r = refund(o, p, key(1));
-		violates("23514", "refunds_kind_check", REFUND, with(r, 2, "return"));
+		// return 은 V28 이 받는다(return_id 짝 CHECK 는 V28 시험) — 목록 밖 값으로 종류 CHECK 를 본다
+		violates("23514", "refunds_kind_check", REFUND, with(r, 2, "exchange"));
 		violates("23514", "refunds_status_check", REFUND, with(r, 3, "approved"));
 		violates("23514", "refunds_requester_check", REFUND, with(r, 4, "system"));
 		violates("23514", "refunds_amount_check", REFUND, with(r, 5, -1));
@@ -1430,5 +1431,140 @@ class MigrationTest {
 		// 시험 정리 길: TRUNCATE orders CASCADE 가 환불·품목도 비운다(행 트리거를 부르지 않는다)
 		exec("TRUNCATE orders, order_items, order_agreements, terms CASCADE");
 		assertThat(rows("SELECT (SELECT count(*) FROM refunds) + (SELECT count(*) FROM refund_items)")).containsExactly("0");
+	}
+
+	static final String RETURN = "INSERT INTO returns (order_id, kind, status, reason, reject_reason, fault, fee_policy, fee_amount) "
+			+ "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+
+	/** 칸 여덟을 채운 접수 반품(스냅샷 없음). */
+	static Object[] ret(UUID orderId) {
+		return new Object[] { orderId, "return", "requested", "사이즈가 맞지 않음", null, null, null, null };
+	}
+
+	/** 수거 확인한 반품(구매자 귀책·deduct 3,000). */
+	static Object[] collected(UUID orderId) {
+		return with(ret(orderId), 2, "collected", 5, "buyer", 6, "deduct", 7, 3000);
+	}
+
+	static final String REFUND_RET = "INSERT INTO refunds (order_id, payment_id, kind, requester, amount, request_key, return_id) "
+			+ "VALUES (?, ?, ?, 'admin', ?, ?, ?)";
+
+	UUID returned(Object[] row) throws SQLException {
+		try (Connection c = DriverManager.getConnection(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
+				PreparedStatement s = c.prepareStatement(RETURN + " RETURNING id")) {
+			for (int i = 0; i < row.length; i++) {
+				s.setObject(i + 1, row[i]);
+			}
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				return r.getObject(1, UUID.class);
+			}
+		}
+	}
+
+	/**
+	 * 3-H 스펙 4절(V28), P3H-1: returns·return_items 의 CHECK(제약 이름까지)·주문당 열린 반품 하나·반품당 환불 하나, refunds 의 return 종류·짝·0원,
+	 * 지우기·정해진 칸(같은 값도)·수거 뒤 스냅샷·끝난 반품 고치기·반품 품목 고치기·refunds.return_id 고치기는 거부. order.return 은 operator 에만.
+	 */
+	@Test
+	void V28_반품_표_CHECK_트리거_권한() throws SQLException {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("28");
+		assertThat(rows("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'returns'"))
+			.containsExactlyInAnyOrder("id", "order_id", "kind", "status", "reason", "reject_reason", "fault", "fee_policy", "fee_amount",
+					"created_at", "updated_at");
+		assertThat(rows("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'return_items'"))
+			.containsExactlyInAnyOrder("return_id", "order_item_id", "quantity");
+		assertThat(rows("SELECT indexdef FROM pg_indexes WHERE indexname IN ('returns_order_open_key', 'returns_order_idx', "
+				+ "'refunds_return_key')"))
+			.containsExactlyInAnyOrder(
+					"CREATE UNIQUE INDEX returns_order_open_key ON public.returns USING btree (order_id) "
+							+ "WHERE (status = ANY (ARRAY['requested'::text, 'collected'::text]))",
+					"CREATE INDEX returns_order_idx ON public.returns USING btree (order_id)",
+					"CREATE UNIQUE INDEX refunds_return_key ON public.refunds USING btree (return_id) WHERE (return_id IS NOT NULL)");
+
+		UUID o = orderId("MIG-RET1");
+		exec(PAY, with(pay(o, "k-ret1"), 2, "approved", 7, "2026-12-13 00:00:00+00"));
+		UUID p = UUID.fromString(rows("SELECT id FROM payments WHERE payment_key = 'k-ret1'").get(0));
+		UUID prod = UUID.fromString(rows("INSERT INTO products (slug, name, base_price) VALUES ('mig-ret', '시험 상품', 1000) RETURNING id").get(0));
+		UUID variant = UUID.fromString(rows("INSERT INTO product_variants (product_id, option_values) VALUES ('" + prod
+				+ "', '{}') RETURNING id").get(0));
+		UUID item = UUID.fromString(rows("INSERT INTO order_items (order_id, product_id, variant_id, product_name, option_label, unit_price, "
+				+ "quantity, discount_amount) VALUES ('" + o + "', '" + prod + "', '" + variant + "', '시험 상품', '', 1000, 2, 0) RETURNING id").get(0));
+
+		// 23514 열넷(제약 이름까지) — 줄마다 어기는 CHECK 는 하나다
+		Object[] r = ret(o);
+		violates("23514", "returns_kind_check", RETURN, with(r, 1, "swap"));
+		violates("23514", "returns_status_check", RETURN, with(r, 2, "done"));
+		violates("23514", "returns_fault_check", RETURN, with(collected(o), 5, "both"));
+		violates("23514", "returns_fee_policy_check", RETURN, with(collected(o), 6, "free"));
+		violates("23514", "returns_reason_check", RETURN, with(r, 3, ""));
+		violates("23514", "returns_reason_check", RETURN, with(r, 3, "가".repeat(501)));
+		violates("23514", "returns_snapshot_check", RETURN, with(r, 2, "collected"));
+		violates("23514", "returns_snapshot_check", RETURN, with(r, 5, "buyer", 6, "deduct", 7, 3000));
+		violates("23514", "returns_seller_fee_check", RETURN, with(collected(o), 5, "seller"));
+		violates("23514", "returns_rejected_check", RETURN, with(r, 2, "rejected"));
+		UUID open = returned(r);
+		violates("23514", "return_items_quantity_check", "INSERT INTO return_items (return_id, order_item_id, quantity) VALUES (?, ?, 0)",
+				open, item);
+		violates("23514", "refunds_return_pair_check", REFUND_RET, o, p, "return", 1000, key(1), null);
+		violates("23514", "refunds_return_pair_check", REFUND_RET, o, p, "partial", 1000, key(2), open);
+		violates("23514", "refunds_cancel_amount_check", REFUND_RET, o, p, "cancel", 0, key(3), null);
+		// 지나는 것: return 0원·partial 0원
+		exec(REFUND_RET, o, p, "return", 0, key(4), open);
+		exec(REFUND_RET, o, p, "partial", 0, key(5), null);
+
+		// 23505: 같은 주문의 열린 반품 둘(requested·collected), 같은 반품의 환불 둘. 끝난 반품(settled·rejected)은 몇이든 지난다(판매자 귀책
+		// 0원 스냅샷·사유 500자도)
+		violates("23505", "returns_order_open_key", RETURN, r);
+		violates("23505", "returns_order_open_key", RETURN, collected(o));
+		violates("23505", "refunds_return_key", REFUND_RET, o, p, "return", 100, key(6), open);
+		for (int i = 0; i < 2; i++) {
+			exec(RETURN, with(r, 2, "rejected", 4, "수거 기사가 빈 상자를 받음"));
+			exec(RETURN, with(collected(o), 2, "settled", 5, "seller", 7, 0, 3, "가".repeat(500)));
+		}
+		exec("INSERT INTO return_items (return_id, order_item_id, quantity) VALUES (?, ?, 2)", open, item);
+		violates("23505", "return_items_pkey", "INSERT INTO return_items (return_id, order_item_id, quantity) VALUES (?, ?, 1)", open, item);
+		violates("23503", "return_items_item_fkey", "INSERT INTO return_items (return_id, order_item_id, quantity) VALUES (?, ?, 1)", open,
+				UUID.randomUUID());
+		violates("23503", "returns_order_fkey", RETURN, with(r, 0, UUID.randomUUID()));
+
+		// 트리거: 지우기, 정해진 칸 다섯(같은 값도), 반품 품목 고치기, refunds.return_id 고치기
+		violates("P0001", null, "DELETE FROM returns WHERE id = ?", open);
+		violates("P0001", null, "DELETE FROM return_items WHERE return_id = ?", open);
+		violates("P0001", null, "UPDATE return_items SET quantity = quantity WHERE return_id = ?", open);
+		for (String col : List.of("id", "order_id", "kind", "reason", "created_at")) {
+			violates("P0001", null, "UPDATE returns SET " + col + " = " + col + " WHERE id = ?", open);
+		}
+		violates("P0001", null, "UPDATE refunds SET return_id = return_id WHERE request_key = ?", key(4));
+		// 지나는 것: requested → collected(스냅샷 한 번에) → 스냅샷 칸 밖 SET(status)는 되고 스냅샷 칸은 같은 값도 거부 → settled
+		exec("UPDATE returns SET status = 'collected', fault = 'buyer', fee_policy = 'deduct', fee_amount = 3000, updated_at = now() "
+				+ "WHERE id = ?", open);
+		for (String col : List.of("fault", "fee_policy", "fee_amount")) {
+			violates("P0001", null, "UPDATE returns SET " + col + " = " + col + " WHERE id = ?", open);
+		}
+		exec("UPDATE returns SET status = 'settled', updated_at = now() WHERE id = ?", open);
+		// 끝난 반품(settled·rejected)은 같은 값도 거부
+		for (String status : List.of("settled", "rejected")) {
+			UUID done = UUID.fromString(rows("SELECT id FROM returns WHERE status = '" + status + "' LIMIT 1").get(0));
+			violates("P0001", null, "UPDATE returns SET updated_at = updated_at WHERE id = ?", done);
+			violates("P0001", null, "UPDATE returns SET status = status WHERE id = ?", done);
+		}
+		// requested → rejected(사유와 함께)는 지난다
+		UUID again = returned(r);
+		exec("UPDATE returns SET status = 'rejected', reject_reason = '사진과 다른 물건', updated_at = now() WHERE id = ?", again);
+		assertThat(rows("SELECT status || '|' || reject_reason FROM returns WHERE id = '" + again + "'")).containsExactly("rejected|사진과 다른 물건");
+
+		// order.return 은 operator 에만(원문 D15 2.5, CQ15 (가))
+		assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
+				+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = 'order.return'")).containsExactly("operator");
+		assertThat(rows("SELECT description FROM permissions WHERE key = 'order.return'")).containsExactly("반품을 수거 확인·거부·정산한다");
+
+		// 시험 정리 길: TRUNCATE orders CASCADE 가 반품·반품 품목·환불도 비운다(행 트리거를 부르지 않는다)
+		exec("TRUNCATE orders, order_items, order_agreements, terms CASCADE");
+		assertThat(rows("SELECT (SELECT count(*) FROM returns) + (SELECT count(*) FROM return_items) + (SELECT count(*) FROM refunds)"))
+			.containsExactly("0");
 	}
 }

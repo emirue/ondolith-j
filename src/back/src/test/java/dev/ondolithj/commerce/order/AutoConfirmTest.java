@@ -59,7 +59,7 @@ class AutoConfirmTest {
 	@AfterEach
 	void clear() throws SQLException {
 		f.sql("TRUNCATE orders CASCADE");
-		f.sql("DELETE FROM settings WHERE key = 'order.auto_confirm_days'");
+		f.sql("DELETE FROM settings WHERE key = 'order.auto_confirm_days' OR key LIKE 'order.return_%'");
 	}
 
 	static String one(String sql, Object... params) throws SQLException {
@@ -237,6 +237,21 @@ class AutoConfirmTest {
 		assertThat(one("SELECT count(*) FROM orders WHERE status = 'confirmed'")).isEqualTo("101");
 	}
 
+	/** 3-H PH-15(검토 M-3): 자동 확정 일수가 반품 기간 이하면(SQL 로만 생긴다) 회차를 통째로 건너뛴다 — 깨진 설정과 같은 WARN 한 줄. */
+	@Test
+	void P3H_12_자동_확정이_반품_기간_이하면_회차를_건너뛰고_WARN(CapturedOutput out) throws Exception {
+		Row past = delivered("100 days");
+		days("5");
+		f.sql("INSERT INTO settings (key, value) VALUES ('order.return_days', '7')");
+		int before = lines(out, SKIPPED).size();
+		auto.sweep();
+		assertThat(status(past)).isEqualTo("delivered");
+		assertThat(lines(out, SKIPPED).subList(before, lines(out, SKIPPED).size())).singleElement().asString().contains("WARN");
+		f.sql("UPDATE settings SET value = '4' WHERE key = 'order.return_days'");
+		auto.sweep();
+		assertThat(status(past)).isEqualTo("confirmed");
+	}
+
 	// ── P3G-18 열린 환불(3-G Ruling 1) ─────────────────────────────────────────────────
 
 	/** 그 주문의 승인 결제(1000). */
@@ -272,6 +287,58 @@ class AutoConfirmTest {
 			run(h, "INSERT INTO refunds (order_id, payment_id, kind, requester, amount, request_key) VALUES (?, ?, 'cancel', 'customer', 500, "
 					+ "gen_random_uuid()::text)", r.id(), p);
 			run(h, "UPDATE payments SET refunded_amount = 500 WHERE id = ?", p);
+			sweep = CompletableFuture.runAsync(auto::sweep);
+			f.awaitLockWaiters(1);
+			h.commit();
+		}
+		sweep.get(30, TimeUnit.SECONDS);
+		assertThat(status(r)).isEqualTo("delivered");
+	}
+
+	// ── I-1 닫힌 지 얼마 안 된 반품(3-H1 최종 검토) ──────────────────────────────
+
+	/** ago 만큼 전에 닫힌 반품. status 는 rejected·settled. */
+	static UUID closedReturn(Row r, String status, String ago) throws SQLException {
+		return UUID.fromString(one("INSERT INTO returns (order_id, status, reason, reject_reason, fault, fee_policy, fee_amount, updated_at) "
+				+ "VALUES (?, ?, '시험', CASE WHEN ? = 'rejected' THEN '시험' END, CASE WHEN ? = 'settled' THEN 'seller' END, "
+				+ "CASE WHEN ? = 'settled' THEN 'deduct' END, CASE WHEN ? = 'settled' THEN 0 END, now() - ?::interval) RETURNING id", r.id(),
+				status, status, status, status, status, ago));
+	}
+
+	/** ago 만큼 전에 done 이 된 반품 환불. */
+	static void returnRefund(Row r, UUID returnId, String ago) throws SQLException {
+		f.sql("INSERT INTO refunds (order_id, payment_id, kind, status, requester, amount, request_key, done_via, done_at, return_id) "
+				+ "VALUES (?, ?, 'return', 'done', 'admin', 500, gen_random_uuid()::text, 'direct', now() - ?::interval, ?)", r.id(), pay(r), ago,
+				returnId);
+	}
+
+	/** 거부·정산 직후에 확정하면 반품 중에 막혔던 부분 환불을 접수할 틈이 없다. */
+	@Test
+	void I1_반품이_닫힌_지_하루_안이면_확정하지_않고_지나면_확정() throws Exception {
+		Row rejectedNow = delivered("10 days");
+		Row rejectedOld = delivered("10 days");
+		Row settledNow = delivered("10 days");
+		Row doneNow = delivered("10 days");
+		Row doneOld = delivered("10 days");
+		closedReturn(rejectedNow, "rejected", "23 hours 59 minutes");
+		closedReturn(rejectedOld, "rejected", "1 day 1 minute");
+		closedReturn(settledNow, "settled", "0 seconds");
+		// 환불이 늦게 끝난 주문 — 정산은 이틀 전이다
+		returnRefund(doneNow, closedReturn(doneNow, "settled", "2 days"), "0 seconds");
+		returnRefund(doneOld, closedReturn(doneOld, "settled", "2 days"), "1 day 1 minute");
+		auto.sweep();
+		assertThat(List.of(status(rejectedNow), status(rejectedOld), status(settledNow), status(doneNow), status(doneOld)))
+			.containsExactly("delivered", "confirmed", "delivered", "delivered", "confirmed");
+	}
+
+	/** 고른 뒤 잠그기 전에 거부가 커밋되면, 잠금 뒤의 새 문장이 그 반품을 본다. */
+	@Test
+	@Timeout(60)
+	void I1_sweep_이_기다리는_동안_거부된_반품도_본다() throws Exception {
+		Row r = delivered("10 days");
+		CompletableFuture<Void> sweep;
+		try (Connection h = hold(r)) {
+			run(h, "INSERT INTO returns (order_id, status, reason, reject_reason) VALUES (?, 'rejected', '시험', '시험')", r.id());
 			sweep = CompletableFuture.runAsync(auto::sweep);
 			f.awaitLockWaiters(1);
 			h.commit();

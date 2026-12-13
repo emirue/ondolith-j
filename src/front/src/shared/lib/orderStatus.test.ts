@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ORDER_STATUS, orderStatusLabel, REFUND_KIND, REFUND_STATUS, refundLabel } from "./orderStatus";
+import { ORDER_STATUS, orderStatusLabel, REFUND_KIND, REFUND_STATUS, refundLabel, RETURN_STATUS } from "./orderStatus";
 
 describe("주문 상태 이름(스펙 5절)", () => {
   it("열여섯_코드가_서버_OrderStatus_차례대로_원문_이름이다", () => {
@@ -30,9 +30,14 @@ describe("주문 상태 이름(스펙 5절)", () => {
 });
 
 describe("환불 이름표(3-G 계획 해석 7, PG-25)", () => {
-  it("상태_넷과_종류_둘", () => {
+  it("상태_넷과_종류_셋", () => {
     expect(Object.entries(REFUND_STATUS)).toEqual([["requested", "접수"], ["sent", "처리 중"], ["done", "환불 완료"], ["rejected", "거부"]]);
-    expect(Object.entries(REFUND_KIND)).toEqual([["cancel", "주문 취소"], ["partial", "부분 환불"]]);
+    expect(Object.entries(REFUND_KIND)).toEqual([["cancel", "주문 취소"], ["partial", "부분 환불"], ["return", "반품 환불"]]);
+  });
+
+  // settled 는 환불 행을 만들었다는 뜻이지 돈이 나갔다는 뜻이 아니다(3-H1 PH-5)
+  it("반품_상태_넷", () => {
+    expect(Object.entries(RETURN_STATUS)).toEqual([["requested", "접수"], ["collected", "수거 확인"], ["settled", "환불로 넘김"], ["rejected", "거부"]]);
   });
 
   it("done_이면_done_via_다섯이_글자_넷이고_pg_와_lookup_은_같다", () => {

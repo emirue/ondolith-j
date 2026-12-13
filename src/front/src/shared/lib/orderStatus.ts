@@ -23,9 +23,11 @@ export function orderStatusLabel(code: string): string {
   return Object.hasOwn(ORDER_STATUS, code) ? ORDER_STATUS[code] : code;
 }
 
-/** 환불 상태 넷·종류 둘의 이름(3-G 계획 해석 7). */
+/** 환불 상태 넷·종류 셋의 이름(3-G 계획 해석 7, 3-H1 「반품 환불」). */
 export const REFUND_STATUS: Record<string, string> = { requested: "접수", sent: "처리 중", done: "환불 완료", rejected: "거부" };
-export const REFUND_KIND: Record<string, string> = { cancel: "주문 취소", partial: "부분 환불" };
+export const REFUND_KIND: Record<string, string> = { cancel: "주문 취소", partial: "부분 환불", return: "반품 환불" };
+/** 반품 건 상태 넷(3-H1 PH-5). settled 는 환불 행을 만들었다는 뜻이라 「환불로 넘김」 — 돈의 결과는 그 환불 행이 말한다. */
+export const RETURN_STATUS: Record<string, string> = { requested: "접수", collected: "수거 확인", settled: "환불로 넘김", rejected: "거부" };
 
 /** 닫힌 길(PG-25) — pg·lookup 은 손님에게 같은 「환불 완료」다. */
 const DONE_VIA: Record<string, string> = {

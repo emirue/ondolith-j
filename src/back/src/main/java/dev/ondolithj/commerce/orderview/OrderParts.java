@@ -1,5 +1,6 @@
 package dev.ondolithj.commerce.orderview;
 
+import dev.ondolithj.commerce.payment.ReturnController;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -30,6 +31,13 @@ public final class OrderParts {
 	private static final String REFUND_ITEMS = "SELECT ri.refund_id, i.product_name, i.option_label, ri.quantity, ri.amount "
 			+ "FROM refund_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.refund_id = ANY(?) ORDER BY i.created_at, i.id";
 
+	// 반품 내역(3-H PH-17). refund_id 는 그 반품의 환불 행(정산 뒤에만 — refunds_return_key 로 하나)
+	private static final String RETURNS = "SELECT t.id, t.status, t.reason, t.reject_reason, t.fault, t.fee_policy, t.fee_amount, t.created_at, "
+			+ "r.id AS refund_id FROM returns t LEFT JOIN refunds r ON r.return_id = t.id WHERE t.order_id = ? ORDER BY t.created_at, t.id";
+
+	private static final String RETURN_ITEMS = "SELECT x.return_id, i.product_name, i.option_label, x.quantity "
+			+ "FROM return_items x JOIN order_items i ON i.id = x.order_item_id WHERE x.return_id = ANY(?) ORDER BY i.created_at, i.id";
+
 	private OrderParts() {
 	}
 
@@ -57,6 +65,19 @@ public final class OrderParts {
 			String reason, @Schema(nullable = true) String rejectReason, OffsetDateTime createdAt, @Schema(nullable = true) OffsetDateTime doneAt,
 			List<RefundItemView> items, int attempt, @Schema(nullable = true) String pgCode, @Schema(nullable = true) OffsetDateTime sentAt,
 			@Schema(nullable = true) OffsetDateTime recheckUntil, @Schema(nullable = true) OffsetDateTime retryAfter) {
+	}
+
+	public record ReturnItemView(String productName, String optionLabel, int quantity) {
+	}
+
+	/**
+	 * 반품 내역(P-513·A-511 흡수 — 3-H PH-17). 손님·관리가 같은 레코드. refund_amount 는 collected 일 때만 정산과 같은 함수로 셈한 환불 예정액이고
+	 * (수거 뒤 장부가 얼어 정산까지 변하지 않는다 — PH-11) 그 밖은 null. 돈의 결과는 refund_id 의 환불 행이다.
+	 */
+	public record ReturnView(UUID id, String status, String reason, @Schema(nullable = true) String rejectReason,
+			@Schema(nullable = true) String fault, @Schema(nullable = true) String feePolicy, @Schema(nullable = true) Long feeAmount,
+			@Schema(nullable = true) Long refundAmount, @Schema(nullable = true) UUID refundId, OffsetDateTime createdAt,
+			List<ReturnItemView> items) {
 	}
 
 	public static List<OrderLine> lines(JdbcClient jdbc, UUID orderId) {
@@ -107,5 +128,28 @@ public final class OrderParts {
 			});
 		}
 		return rows;
+	}
+
+	/** 행 질의 하나 + 품목 질의 하나(반품이 없으면 품목은 읽지 않는다). 행 읽기 안에서 다른 질의를 열지 않는다 — 예정액은 읽은 뒤에 셈한다. */
+	public static List<ReturnView> returns(JdbcClient jdbc, UUID orderId) {
+		Map<UUID, List<ReturnItemView>> items = new LinkedHashMap<>();
+		List<ReturnView> rows = jdbc.sql(RETURNS).param(orderId).query((rs, n) -> {
+			List<ReturnItemView> mine = new ArrayList<>();
+			items.put(rs.getObject("id", UUID.class), mine);
+			return new ReturnView(rs.getObject("id", UUID.class), rs.getString("status"), rs.getString("reason"), rs.getString("reject_reason"),
+					rs.getString("fault"), rs.getString("fee_policy"), rs.getObject("fee_amount") == null ? null : rs.getLong("fee_amount"), null,
+					rs.getObject("refund_id", UUID.class), rs.getObject("created_at", OffsetDateTime.class), mine);
+		}).list();
+		if (!items.isEmpty()) {
+			jdbc.sql(RETURN_ITEMS).param(items.keySet().toArray(UUID[]::new)).query(rs -> {
+				items.get(rs.getObject("return_id", UUID.class))
+					.add(new ReturnItemView(rs.getString("product_name"), rs.getString("option_label"), rs.getInt("quantity")));
+			});
+		}
+		return rows.stream()
+			.map(r -> !r.status().equals("collected") ? r
+					: new ReturnView(r.id(), r.status(), r.reason(), r.rejectReason(), r.fault(), r.feePolicy(), r.feeAmount(),
+							ReturnController.settlement(jdbc, r.id(), r.feePolicy(), r.feeAmount()).amount(), r.refundId(), r.createdAt(), r.items()))
+			.toList();
 	}
 }

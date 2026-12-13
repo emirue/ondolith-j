@@ -83,6 +83,11 @@ class Refunds {
 
 	static final String CLOSE_REASON = "사유를 1~500자로 적어 주세요";
 
+	// 3-H PH-11: 반품이 열린 동안은 장부(s·L)를 얼린다 — 수거 확인이 본 몫과 정산의 몫이 같아야 한다
+	static final String RETURN_OPEN = "반품을 처리하는 동안에는 환불을 거부할 수 없습니다 — 반품을 정산·거부한 뒤 다시 하세요";
+
+	static final String NO_REJECT_RETURN = "반품 환불은 거부할 수 없습니다 — 물건을 받았습니다. 다시 실행하거나, PG 밖에서 돌려줬으면 「직접 돌려줌」으로 닫으세요";
+
 	static final Pattern KEY = Pattern.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
 
 	/** 관리 경로의 잠금 — 손님은 PaymentController.LOCK_ORDER(소유권 술어, 해석 5). */
@@ -193,9 +198,7 @@ class Refunds {
 		Map<String, String> errors = new LinkedHashMap<>();
 		String key = key(in.requestKey(), errors);
 		List<RefundItemInput> items = in.items();
-		if (items == null || items.isEmpty() || items.stream().anyMatch(i -> i == null || i.orderItemId() == null
-				|| i.quantity() == null || i.quantity() < 1 || i.quantity() > 999)
-				|| new HashSet<>(items.stream().map(RefundItemInput::orderItemId).toList()).size() != items.size()) {
+		if (badItems(items)) {
 			errors.put("items", PICK);
 		}
 		String reason = reason(in.reason(), errors);
@@ -278,6 +281,13 @@ class Refunds {
 			log.error("환불을 접수하지 못했습니다: SQLState={} 제약={}", state, constraint);
 			throw new IllegalStateException("환불을 접수하지 못했습니다");
 		}
+	}
+
+	/** 품목 칸(P-507·P-511 이 같은 검사·글자) — 비었거나, id·수량이 없거나, 수량이 1~999 밖이거나, 같은 id 가 둘이면 참. */
+	static boolean badItems(List<RefundItemInput> items) {
+		return items == null || items.isEmpty() || items.stream().anyMatch(i -> i == null || i.orderItemId() == null
+				|| i.quantity() == null || i.quantity() < 1 || i.quantity() > 999)
+				|| new HashSet<>(items.stream().map(RefundItemInput::orderItemId).toList()).size() != items.size();
 	}
 
 	/** 전체 취소(2.3 ①~⑪). 남은 금액이 0 이면 환불 행 없이 옮기고 재고만(PG-10). */
@@ -401,7 +411,11 @@ class Refunds {
 			return r.as("changed");
 		}
 		// 4 — 트랜잭션 밖. 키는 행·시도마다 하나(14일 안 다시 확인은 같은 키)
-		Outcome o = gateway.cancel(r.paymentKey(), r.kind().equals("cancel") ? "주문 취소" : "부분 환불", r.amount(),
+		Outcome o = gateway.cancel(r.paymentKey(), switch (r.kind()) {
+			case "cancel" -> "주문 취소";
+			case "return" -> "반품 환불";
+			default -> "부분 환불";
+		}, r.amount(),
 				"refund-" + r.id() + "-" + r.attempt());
 		if (o instanceof Outcome.Done x && orderNo.equals(x.payment().orderNo()) && r.paymentKey().equals(x.payment().paymentKey())) {
 			PgPayment p = x.payment();
@@ -425,19 +439,29 @@ class Refunds {
 		};
 	}
 
-	/** 거부(2.5) — 선점을 같은 트랜잭션에서 푼다. 잠금은 2.6 차례(품목 → 결제 → 환불, 13.4 미룸 1). 취소된 주문은 409(PG-13). */
+	/**
+	 * 거부(2.5) — 선점을 같은 트랜잭션에서 푼다. 잠금은 2.6 차례(품목 → 결제 → 환불, 13.4 미룸 1). 취소된 주문·반품이 열린 주문·반품 환불은
+	 * 409(PG-13, 3-H PH-11).
+	 */
 	void reject(String orderNo, UUID refundId, String reason, Actor admin, String ip) {
 		String why = closing(reason);
 		tx.executeWithoutResult(s -> {
 			Locked o = lock(orderNo, null);
-			String status = jdbc.sql("SELECT status FROM refunds WHERE id = ? AND order_id = ?")
+			String[] row = jdbc.sql("SELECT status, kind FROM refunds WHERE id = ? AND order_id = ?")
 				.params(refundId, o.id())
-				.query(String.class)
+				.query((rs, n) -> new String[] { rs.getString("status"), rs.getString("kind") })
 				.optional()
 				.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, PaymentController.NOT_FOUND));
+			String status = row[0];
 			cancelPath(admin, o.status());
 			if (o.status().equals("cancelled")) {
 				throw new Refused(HttpStatus.CONFLICT, NO_REJECT);
+			}
+			if (o.status().equals("return_requested") || o.status().equals("return_collected")) {
+				throw new Refused(HttpStatus.CONFLICT, RETURN_OPEN);
+			}
+			if (row[1].equals("return")) {
+				throw new Refused(HttpStatus.CONFLICT, NO_REJECT_RETURN);
 			}
 			if (!status.equals("requested")) {
 				throw new Refused(HttpStatus.CONFLICT, CHANGED);
@@ -460,8 +484,9 @@ class Refunds {
 
 	/**
 	 * 사람이 닫는 길(PG-31). ⓐ 결제사 확인: 조회에 우리 밖 취소의 흔적(c ≠ d)이 있을 때만 done·manual — busy·d 를 send 처럼 두 번 본다. ⓑ 직접
-	 * 확인: 앱이 PG 로 돌려줄 수 없는 결제(가상계좌)·거부가 막힌 주문(cancelled)만, 행이 requested 이거나 14일 지난 sent. 0 단계 값으로 판정해도
-	 * 되는 까닭: 가상계좌·cancelled 는 되돌아가지 않고, 그사이의 선점·새 시도는 쓰기의 비교-교환(status·attempt)이 막는다.
+	 * 확인: 앱이 PG 로 돌려줄 수 없는 결제(가상계좌)·거부가 막힌 환불(cancelled 주문·반품 환불 — 3-H PH-11)만, 행이 requested 이거나 14일 지난
+	 * sent. 0 단계 값으로 판정해도 되는 까닭: 가상계좌·cancelled·kind 는 되돌아가지 않고, 그사이의 선점·새 시도는 쓰기의 비교-교환(status·attempt)이
+	 * 막는다.
 	 */
 	Result resolve(String orderNo, UUID refundId, String reason, boolean direct, Actor admin, String ip) {
 		String why = closing(reason);
@@ -472,7 +497,7 @@ class Refunds {
 		}
 		String note = (direct ? "직접 환불 확인: " : "결제사 확인: ") + why + " · " + r.id().toString().substring(0, 8);
 		if (direct) {
-			if (!r.va() && !r.orderStatus().equals("cancelled")) {
+			if (!r.va() && !r.orderStatus().equals("cancelled") && !r.kind().equals("return")) {
 				throw new Refused(HttpStatus.CONFLICT, DIRECT_ONLY);
 			}
 			if (r.status().equals("sent") && !r.expired()) {
@@ -726,7 +751,7 @@ class Refunds {
 	}
 
 	/** 거부·확인 사유는 strip() 뒤 1~500자(PG-13·31, Review Focus 2). */
-	private static String closing(String reason) {
+	static String closing(String reason) {
 		String r = reason == null ? "" : reason.strip();
 		int n = r.codePointCount(0, r.length());
 		if (n < 1 || n > 500) {

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.account.PasswordReset;
 import dev.ondolithj.commerce.payment.PaymentGateway;
+import dev.ondolithj.commerce.payment.RefundFixture;
 import fixture.payment.FakeGateway;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -49,7 +50,9 @@ class ReauthTargetsTest {
 			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/execute",
 			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/recheck",
 			// 3-G: 사람이 닫는 환불(스펙 PG-31 — 돈이 나갔다고 적는다)
-			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/resolve");
+			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/resolve",
+			// 3-H: 반품 정산은 환불 확정이다(스펙 PH-8, 개요 3.1 재인증 행 A-511)
+			"POST /api/admin/shop/orders/{orderNo}/returns/{returnId}/settle");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -75,7 +78,10 @@ class ReauthTargetsTest {
 			// 3-F: 주문 전이·송장은 원문 15 5.3-1 재인증 표에 없다(스펙 PF-9)
 			"POST /api/admin/shop/orders/{orderNo}/transition", "POST /api/admin/shop/orders/{orderNo}/shipment",
 			// 3-G: 환불 거부는 돈이 나가지 않는다(스펙 PG-13)
-			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/reject");
+			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/reject",
+			// 3-H: 수거 확인·반품 거부는 창고 담당의 일이고 돈이 나가지 않는다(스펙 PH-6·7)
+			"POST /api/admin/shop/orders/{orderNo}/returns/{returnId}/collect",
+			"POST /api/admin/shop/orders/{orderNo}/returns/{returnId}/reject");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -313,6 +319,19 @@ class ReauthTargetsTest {
 				String[] r = refundRow("requested");
 				yield new Call("/api/admin/shop/orders/" + r[0] + "/refunds/" + r[1] + "/reject", "{\"reason\":\"시험\"}");
 			}
+			// 반품: 수거 확인·거부는 requested, 정산은 collected 반품 — 재인증 줄이 빠지면 환불 행과 작업 로그가 생겨 state 가 바뀐다
+			case "POST /api/admin/shop/orders/{orderNo}/returns/{returnId}/collect" -> {
+				String[] r = returnRow("requested");
+				yield new Call("/api/admin/shop/orders/" + r[0] + "/returns/" + r[1] + "/collect", "{\"fault\":\"buyer\"}");
+			}
+			case "POST /api/admin/shop/orders/{orderNo}/returns/{returnId}/reject" -> {
+				String[] r = returnRow("requested");
+				yield new Call("/api/admin/shop/orders/" + r[0] + "/returns/" + r[1] + "/reject", "{\"reason\":\"시험\"}");
+			}
+			case "POST /api/admin/shop/orders/{orderNo}/returns/{returnId}/settle" -> {
+				String[] r = returnRow("collected");
+				yield new Call("/api/admin/shop/orders/" + r[0] + "/returns/" + r[1] + "/settle", "");
+			}
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
@@ -401,6 +420,23 @@ class ReauthTargetsTest {
 				return new String[] { o[0], r.getString(1) };
 			}
 		}
+	}
+
+	/** paid() 주문을 반품 상태로(SQL — RefundFixture.returnRow, collected 면 구매자 귀책·deduct 0). [주문번호, 반품 id]. */
+	static String[] returnRow(String status) throws Exception {
+		String[] o = paid();
+		boolean collected = status.equals("collected");
+		UUID order;
+		try (Connection c = f.db(); PreparedStatement s = c.prepareStatement("SELECT id FROM orders WHERE order_no = ?")) {
+			s.setString(1, o[0]);
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				order = r.getObject(1, UUID.class);
+			}
+		}
+		UUID r = RefundFixture.returnRow(f, order, status, collected ? "buyer" : null, collected ? "deduct" : null, collected ? 0L : null,
+				UUID.fromString(o[1]), 1);
+		return new String[] { o[0], r.toString() };
 	}
 
 	/** payment_pending 주문과 결과 불명 주문결제(SQL). 그 결제 키의 가짜 조회는 같은 주문번호·금액의 DONE 이다. */

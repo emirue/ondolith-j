@@ -232,7 +232,8 @@ class AdminOrdersApiTest {
 		JsonNode o = ok(operator.get(LIST + "/" + no));
 		assertThat(names(o)).containsExactlyInAnyOrder("order_no", "status", "created_at", "updated_at", "delivered_at", "member",
 				"subtotal_amount", "discount_amount", "shipping_fee", "total_amount", "orderer_email", "orderer_phone", "receiver_name",
-				"receiver_phone", "postcode", "address1", "address2", "delivery_memo", "items", "payments", "shipments", "carriers", "refunds");
+				"receiver_phone", "postcode", "address1", "address2", "delivery_memo", "items", "payments", "shipments", "carriers", "refunds",
+				"returns", "return_fee");
 		assertThat(o.get("order_no").asString()).isEqualTo(no);
 		assertThat(o.get("status").asString()).isEqualTo("in_transit");
 		OffsetDateTime.parse(o.get("created_at").asString());
@@ -431,5 +432,28 @@ class AdminOrdersApiTest {
 		HttpResponse<String> reversed = operator.get(LIST + "?from=2026-12-02&to=2026-12-01");
 		assertThat(reversed.statusCode()).isEqualTo(422);
 		assertThat(JSON.readTree(reversed.body()).at("/errors/from").asString()).isEqualTo("시작일이 종료일보다 늦습니다");
+	}
+
+	/** 3-H PH-17·I-3: 수거 확인 대화가 보일 반품 배송비 — A-512 의 지금 값(행이 없으면 deduct 0). 반품이 없으면 returns 는 빈 배열. */
+	@Test
+	void P3H_13_A505_return_fee_는_A512_지금_값() throws Exception {
+		String no = order("delivered", OffsetDateTime.now());
+		JsonNode o = ok(operator.get(LIST + "/" + no));
+		assertThat(o.get("returns")).isEmpty();
+		assertThat(names(o.get("return_fee"))).containsExactlyInAnyOrder("policy", "amount");
+		assertThat(List.of(o.at("/return_fee/policy").asString(), o.at("/return_fee/amount").asString())).containsExactly("deduct", "0");
+		TestHttp admin = login("admin");
+		try {
+			HttpResponse<String> saved = admin.post("/api/admin/shop/policy",
+					"{\"shipping_flat_fee\":0,\"shipping_free_threshold\":0,\"order_return_fee_policy\":\"separate\","
+							+ "\"order_return_fee_amount\":2500}");
+			assertThat(saved.statusCode()).as(saved.body()).isEqualTo(204);
+			JsonNode again = ok(operator.get(LIST + "/" + no));
+			assertThat(List.of(again.at("/return_fee/policy").asString(), again.at("/return_fee/amount").asString()))
+				.containsExactly("separate", "2500");
+		}
+		finally {
+			f.sql("DELETE FROM settings WHERE key LIKE 'order.%' OR key LIKE 'shipping.%'");
+		}
 	}
 }

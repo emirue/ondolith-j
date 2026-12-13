@@ -75,6 +75,7 @@ const ACTIONS: Record<string, string> = {
   "order.shipment": "송장",
   "order.cancel": "주문 취소",
   "order.refund": "환불",
+  "order.return": "반품",
 };
 
 function actor(item: OplogItem) {

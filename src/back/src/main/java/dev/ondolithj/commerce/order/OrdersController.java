@@ -8,6 +8,7 @@ import dev.ondolithj.auth.SignedIn;
 import dev.ondolithj.commerce.orderview.OrderParts;
 import dev.ondolithj.commerce.orderview.OrderParts.OrderLine;
 import dev.ondolithj.commerce.orderview.OrderParts.RefundView;
+import dev.ondolithj.commerce.orderview.OrderParts.ReturnView;
 import dev.ondolithj.commerce.orderview.OrderParts.ShipmentInfo;
 import dev.ondolithj.shared.ApiErrors;
 import dev.ondolithj.shared.ClientIp;
@@ -104,12 +105,15 @@ class OrdersController {
 	record MyOrderList(int page, boolean hasNext, List<MyOrderRow> items) {
 	}
 
-	/** 비회원 주문은 가린다(PF-8 — postcode·address2·delivery_memo 는 null). 결제 행·PG 원문은 싣지 않는다. refunds 는 취소·환불 내역(3-G PG-25). */
+	/**
+	 * 비회원 주문은 가린다(PF-8 — postcode·address2·delivery_memo 는 null). 결제 행·PG 원문은 싣지 않는다. refunds 는 취소·환불 내역(3-G PG-25),
+	 * returns 는 반품 내역(3-H PH-17).
+	 */
 	record MyOrder(String orderNo, String status, OffsetDateTime createdAt, @Schema(nullable = true) OffsetDateTime deliveredAt,
 			long subtotalAmount, long discountAmount, long shippingFee, long totalAmount, String ordererEmail, String ordererPhone,
 			String receiverName, String receiverPhone, @Schema(nullable = true) String postcode, String address1,
 			@Schema(nullable = true) String address2, @Schema(nullable = true) String deliveryMemo, List<OrderLine> items,
-			List<ShipmentInfo> shipments, List<RefundView> refunds) {
+			List<ShipmentInfo> shipments, List<RefundView> refunds, List<ReturnView> returns) {
 	}
 
 	/** 연락처는 한 칸 — @ 가 있으면 이메일, 없으면 전화(PF-2). */
@@ -170,7 +174,7 @@ class OrdersController {
 
 	@PublicApi
 	@GetMapping("/api/shop/orders/{orderNo}")
-	@ApiResponse(responseCode = "200", description = "주문 상세(품목 스냅샷·배송 — P-505, 취소·환불 내역 — P-508). 비회원 주문은 이름·연락처·주소를 가린다. 세션을 만들지 않는다")
+	@ApiResponse(responseCode = "200", description = "주문 상세(품목 스냅샷·배송 — P-505, 취소·환불 내역 — P-508, 반품 내역 — P-513). 비회원 주문은 이름·연락처·주소를 가린다. 세션을 만들지 않는다")
 	@ApiResponse(responseCode = "404", description = "주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호가 같은 몸)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	MyOrder detail(@PathVariable String orderNo, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		if (!ORDER_NO.matcher(orderNo).matches()) {
@@ -185,6 +189,7 @@ class OrdersController {
 		List<OrderLine> items = OrderParts.lines(jdbc, id);
 		List<ShipmentInfo> shipments = OrderParts.shipments(jdbc, id);
 		List<RefundView> refunds = OrderParts.refunds(jdbc, id);
+		List<ReturnView> returns = OrderParts.returns(jdbc, id);
 		return jdbc.sql(DETAIL).param(id).query((rs, n) -> {
 			boolean g = rs.getBoolean("guest");
 			return new MyOrder(rs.getString("order_no"), rs.getString("status"), rs.getObject("created_at", OffsetDateTime.class),
@@ -194,7 +199,7 @@ class OrdersController {
 					g ? maskName(rs.getString("receiver_name")) : rs.getString("receiver_name"),
 					g ? maskPhone(rs.getString("receiver_phone")) : rs.getString("receiver_phone"), g ? null : rs.getString("postcode"),
 					g ? maskAddress(rs.getString("address1")) : rs.getString("address1"), g ? null : rs.getString("address2"),
-					g ? null : rs.getString("delivery_memo"), items, shipments, refunds);
+					g ? null : rs.getString("delivery_memo"), items, shipments, refunds, returns);
 		}).single();
 	}
 

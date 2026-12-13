@@ -765,7 +765,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["reject"];
+        post: operations["reject_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -782,6 +782,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["resolve_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/shop/orders/{orderNo}/returns/{returnId}/collect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["collect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/shop/orders/{orderNo}/returns/{returnId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/shop/orders/{orderNo}/returns/{returnId}/settle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["settle"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1940,6 +1988,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shop/orders/{orderNo}/returns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shop/payments/confirm": {
         parameters: {
             query?: never;
@@ -2086,6 +2150,8 @@ export interface components {
             receiver_name?: string;
             receiver_phone?: string;
             refunds?: components["schemas"]["AdminRefundView"][];
+            return_fee?: components["schemas"]["ReturnFee"];
+            returns?: components["schemas"]["ReturnView"][];
             shipments?: components["schemas"]["ShipmentInfo"][];
             /** Format: int64 */
             shipping_fee?: number;
@@ -2335,6 +2401,9 @@ export interface components {
             terms?: components["schemas"]["TermsChoice"][];
             /** Format: int64 */
             total_amount?: number;
+        };
+        CollectInput: {
+            fault?: string;
         };
         Colors: {
             background?: string;
@@ -2633,6 +2702,7 @@ export interface components {
             receiver_name?: string;
             receiver_phone?: string;
             refunds?: components["schemas"]["RefundView"][];
+            returns?: components["schemas"]["ReturnView"][];
             shipments?: components["schemas"]["ShipmentInfo"][];
             /** Format: int64 */
             shipping_fee?: number;
@@ -2843,6 +2913,11 @@ export interface components {
             /** Format: int32 */
             order_auto_confirm_days?: number;
             /** Format: int32 */
+            order_return_days?: number;
+            /** Format: int32 */
+            order_return_fee_amount?: number;
+            order_return_fee_policy?: string;
+            /** Format: int32 */
             shipping_flat_fee?: number;
             /** Format: int32 */
             shipping_free_threshold?: number;
@@ -2850,6 +2925,11 @@ export interface components {
         PolicyView: {
             /** Format: int32 */
             order_auto_confirm_days?: number;
+            /** Format: int32 */
+            order_return_days?: number;
+            /** Format: int64 */
+            order_return_fee_amount?: number;
+            order_return_fee_policy?: string;
             /** Format: int64 */
             shipping_flat_fee?: number;
             /** Format: int64 */
@@ -3157,6 +3237,65 @@ export interface components {
         };
         ResolveResult: {
             result?: string;
+        };
+        ReturnAccepted: {
+            /** Format: uuid */
+            return_id?: string;
+        };
+        ReturnCollected: {
+            /** Format: int64 */
+            fee_amount?: number;
+            fee_policy?: string;
+            /** Format: uuid */
+            return_id?: string;
+            status?: string;
+        };
+        ReturnFee: {
+            /** Format: int64 */
+            amount?: number;
+            policy?: string;
+        };
+        ReturnInput: {
+            items?: components["schemas"]["RefundItemInput"][];
+            reason?: string;
+        };
+        ReturnItemView: {
+            option_label?: string;
+            product_name?: string;
+            /** Format: int32 */
+            quantity?: number;
+        };
+        ReturnRefund: {
+            /** Format: int64 */
+            amount?: number;
+            /** Format: uuid */
+            id?: string;
+            result?: string | null;
+            status?: string;
+        };
+        ReturnSettled: {
+            refund?: components["schemas"]["ReturnRefund"];
+            /** Format: uuid */
+            return_id?: string;
+            status?: string;
+        };
+        ReturnView: {
+            /** Format: date-time */
+            created_at?: string;
+            fault?: string | null;
+            /** Format: int64 */
+            fee_amount?: number | null;
+            fee_policy?: string | null;
+            /** Format: uuid */
+            id?: string;
+            items?: components["schemas"]["ReturnItemView"][];
+            reason?: string;
+            /** Format: int64 */
+            refund_amount?: number | null;
+            /** Format: uuid */
+            refund_id?: string | null;
+            reject_reason?: string | null;
+            status?: string;
         };
         RoleRef: {
             /** Format: uuid */
@@ -6782,7 +6921,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 주문 전체 칸(가리지 않음)·품목·결제 행(키 앞 네 글자, 원문 없음)·송장·택배사 선택지·취소·환불 내역(시도·PG 코드·다시 확인 기한, PG 원문 없음) */
+            /** @description 주문 전체 칸(가리지 않음)·품목·결제 행(키 앞 네 글자, 원문 없음)·송장·택배사 선택지·취소·환불 내역(시도·PG 코드·다시 확인 기한, PG 원문 없음)·반품 내역·지금의 반품 배송비 정책 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7206,7 +7345,7 @@ export interface operations {
             };
         };
     };
-    reject: {
+    reject_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -7384,6 +7523,270 @@ export interface operations {
             };
             /** @description 결제 설정이 없음(결제사 확인만 — 직접 돌려줌은 설정과 무관) */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    collect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+                returnId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollectInput"];
+            };
+        };
+        responses: {
+            /** @description 수거를 확인했다(주문은 반품수거). 귀책과 지금의 반품 배송비 정책(판매자 귀책이면 0)을 반품에 옮겨 적는다 — 정산은 이 값만 읽는다. 같은 트랜잭션에 작업 로그 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ReturnCollected"];
+                };
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description order.return 권한 없음·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 주문·없는 반품·다른 주문의 반품 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 반품 상태가 이미 바뀜(requested 가 아님) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 칸 오류 errors.fault(buyer·seller), 또는 detail 문구: 차감할 반품 배송비가 환불 몫 이상 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    reject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+                returnId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectInput"];
+            };
+        };
+        responses: {
+            /** @description 반품을 거부했다(주문은 배송완료로, 배송완료 시각 그대로). 같은 트랜잭션에 작업 로그 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description order.return 권한 없음·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 주문·없는 반품·다른 주문의 반품 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 수거한 반품(거부할 수 없음)·반품 상태가 이미 바뀜 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 칸 오류 errors.reason(앞뒤 공백을 뗀 뒤 1~500자) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    settle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+                returnId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 정산했다 — 반품 환불 행을 만들고(주문은 배송완료로, 금액은 수거 때 옮겨 적은 배송비로 서버가 셈) 커밋 뒤 결제사로 보낸다(결과는 refund.result). 같은 트랜잭션에 작업 로그. 다 반품한 주문의 「환불」은 돈이 나간 기록(done)이 정한다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ReturnSettled"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description order.return 권한 없음·order.refund 권한 없음(환불 확정 권한이 없습니다)·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 주문·없는 반품·다른 주문의 반품 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 수거 확인 전(requested)·반품 상태가 이미 바뀜 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description detail 문구: 환불할 결제가 없음·환불 가능 금액을 넘음 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제사 결과를 기록하지 못함(정산은 커밋됨, 환불은 sent — 「다시 확인」) */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7901,7 +8304,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 배송 칸 둘(행이 없으면 0)·자동 구매확정 일수(행이 없으면 8) */
+            /** @description 배송 칸 둘(행이 없으면 0)·자동 구매확정 일수(행이 없으면 8)·반품 기간(행이 없으면 7)·반품 배송비 방식(deduct·separate, 행이 없으면 deduct)·금액(행이 없으면 0). 교차 검사는 하지 않는다(저장에서만) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7986,7 +8389,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.shipping_flat_fee·errors.shipping_free_threshold(필수, 정수 0~2,000,000,000)·errors.order_auto_confirm_days(정수 8~90, 빠지면 그대로) */
+            /** @description 입력 오류. errors.shipping_flat_fee·errors.shipping_free_threshold(필수, 정수 0~2,000,000,000)·errors.order_auto_confirm_days(정수 1~90)·errors.order_return_days(정수 1~89)·errors.order_return_fee_policy(deduct·separate)·errors.order_return_fee_amount(정수 0~2,000,000,000) — 넷은 빠지면 그대로. 교차 검사(저장될 자동 확정 > 반품 기간)는 자동 확정 칸을 보냈으면 그 칸, 아니면 errors.order_return_days */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -12086,7 +12489,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 주문 상세(품목 스냅샷·배송 — P-505, 취소·환불 내역 — P-508). 비회원 주문은 이름·연락처·주소를 가린다. 세션을 만들지 않는다 */
+            /** @description 주문 상세(품목 스냅샷·배송 — P-505, 취소·환불 내역 — P-508, 반품 내역 — P-513). 비회원 주문은 이름·연락처·주소를 가린다. 세션을 만들지 않는다 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12343,6 +12746,77 @@ export interface operations {
                 };
             };
             /** @description 칸 오류(errors.request_key·errors.items·errors.reason), 또는 detail 문구: 환불 가능 금액을 넘음·환불할 결제가 없음 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReturnInput"];
+            };
+        };
+        responses: {
+            /** @description 반품 요청을 접수했다(주문은 반품접수). 환불은 관리자가 수거를 확인한 뒤 정산할 때 서버가 셈한다 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ReturnAccepted"];
+                };
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름(품목 id 가 UUID 꼴이 아님 등) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호·다른 주문의 품목이 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 배송 완료된 주문이 아님(구매확정은 다른 문구)·반품 기간이 지남·이미 처리 중인 반품이 있음 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 칸 오류(errors.items — 남은 수량을 넘음 포함, errors.reason — 앞뒤 공백을 뗀 뒤 1~500자) */
             422: {
                 headers: {
                     [name: string]: unknown;

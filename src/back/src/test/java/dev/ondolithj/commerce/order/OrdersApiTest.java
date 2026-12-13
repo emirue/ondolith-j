@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -102,6 +103,7 @@ class OrdersApiTest {
 	@AfterEach
 	void clear() throws SQLException {
 		f.sql("TRUNCATE orders, products CASCADE");
+		f.sql("DELETE FROM settings WHERE key LIKE 'order.return_%'");
 	}
 
 	/** 처리기와 같은 창·키 상한의 새 인스턴스. 한도 값은 설정(AuthFixture 는 100000)에서 온다. */
@@ -802,6 +804,137 @@ class OrdersApiTest {
 		JsonNode r = ok(m.http().get(ORDERS + "/" + p.orderNo())).get("refunds").get(0);
 		assertThat(List.of(r.get("status").asString(), r.get("reject_reason").asString())).containsExactly("rejected", "사용한 흔적이 있습니다");
 		RefundFixture.ledgerHolds(f, p.orderId());
+	}
+
+	// ── P3H-13 반품 내역(P-513·A-511 흡수 — 3-H PH-17) ───────────────────────────────
+
+	static final List<String> RETURN_VIEW = List.of("id", "status", "reason", "reject_reason", "fault", "fee_policy", "fee_amount",
+			"refund_amount", "refund_id", "created_at", "items");
+
+	/** 손님 반품 요청(P-511) → 201, 반품 id. itemQty 는 품목 id·수량 짝. */
+	static UUID requestReturn(TestHttp http, RefundFixture.Placed p, Object... itemQty) throws Exception {
+		List<Map<String, Object>> items = new ArrayList<>();
+		for (int i = 0; i < itemQty.length; i += 2) {
+			items.add(Map.of("order_item_id", itemQty[i].toString(), "quantity", itemQty[i + 1]));
+		}
+		HttpResponse<String> r = http.post(ORDERS + "/" + p.orderNo() + "/returns",
+				JSON.writeValueAsString(Map.of("items", items, "reason", "사이즈가 맞지 않음")));
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(201);
+		return UUID.fromString(JSON.readTree(r.body()).get("return_id").asString());
+	}
+
+	/** 반품 관리 동작(수거 확인·거부·정산) → 2xx. 본문이 있으면 그 JSON. */
+	static JsonNode returnAction(TestHttp op, RefundFixture.Placed p, UUID ret, String action, String body) throws Exception {
+		HttpResponse<String> r = op.post(A505 + p.orderNo() + "/returns/" + ret + "/" + action, body);
+		assertThat(r.statusCode()).as(r.body()).isBetween(200, 204);
+		return r.body().isEmpty() ? null : JSON.readTree(r.body());
+	}
+
+	@Test
+	void P3H_13_P502_와_A505_returns_칸_집합_비회원_가림_PF8_그대로() throws Exception {
+		RefundFixture.Placed p = RefundFixture.placed(f, "delivered", null, false, 0, new RefundFixture.Line(1000, 2, 0));
+		TestHttp anon = f.http();
+		assertThat(lookup(anon, p.orderNo(), RefundFixture.PHONE).statusCode()).isEqualTo(200);
+		assertThat(ok(anon.get(ORDERS + "/" + p.orderNo())).get("returns")).isEmpty();
+		UUID ret = requestReturn(anon, p, p.items().get(0), 2);
+		JsonNode d = ok(anon.get(ORDERS + "/" + p.orderNo()));
+		assertThat(List.of(d.get("orderer_phone").asString(), d.get("receiver_phone").asString(), d.get("orderer_email").asString()))
+			.containsExactly("010****5678", "010****5678", "p***@ondolith.test");
+		assertThat(List.of(d.get("postcode").isNull(), d.get("address2").isNull(), d.get("delivery_memo").isNull())).containsOnly(true);
+		assertThat(d.get("returns")).hasSize(1);
+		JsonNode r = d.get("returns").get(0);
+		assertThat(names(r)).containsExactlyInAnyOrderElementsOf(RETURN_VIEW);
+		assertThat(List.of(r.get("id").asString(), r.get("status").asString(), r.get("reason").asString())).containsExactly(ret.toString(),
+				"requested", "사이즈가 맞지 않음");
+		for (String n : List.of("reject_reason", "fault", "fee_policy", "fee_amount", "refund_amount", "refund_id")) {
+			assertThat(r.get(n).isNull()).as(n).isTrue();
+		}
+		OffsetDateTime.parse(r.get("created_at").asString());
+		assertThat(r.get("items")).hasSize(1);
+		JsonNode item = r.get("items").get(0);
+		assertThat(names(item)).containsExactlyInAnyOrder("product_name", "option_label", "quantity");
+		assertThat(List.of(item.get("product_name").asString(), item.get("option_label").asString(), item.get("quantity").asString()))
+			.containsExactly("시험 상품", "", "2");
+		// A-505 도 같은 칸·같은 값(PH-17 — 같은 레코드)
+		assertThat(ok(operator().get(A505 + p.orderNo())).get("returns").toString()).isEqualTo(d.get("returns").toString());
+		RefundFixture.ledgerHolds(f, p.orderId());
+	}
+
+	@Test
+	void P3H_13_collected_의_refund_amount_는_이어서_정산한_환불액() throws Exception {
+		Member m = member();
+		TestHttp op = operator();
+		// 3-H P3H-7 ⓐ: net 10,000·n 3, P-507 1개(3,333 requested) 뒤 반품 2개 — 결제 설정이 없어 정산 환불은 requested(disabled)
+		Map<String, Long> want = new LinkedHashMap<>();
+		want.put("deduct|buyer", 3667L);
+		want.put("separate|buyer", 6667L);
+		want.put("deduct|seller", 6667L);
+		for (Map.Entry<String, Long> e : want.entrySet()) {
+			String[] k = e.getKey().split("\\|");
+			f.sql("INSERT INTO settings (key, value) VALUES ('order.return_fee_policy', ?), ('order.return_fee_amount', '3000') "
+					+ "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", k[0]);
+			RefundFixture.Placed p = RefundFixture.placed(f, "delivered", m.id(), false, 0, new RefundFixture.Line(3334, 3, 2));
+			requestRefund(m.http(), p, p.items().get(0));
+			UUID ret = requestReturn(m.http(), p, p.items().get(0), 2);
+			returnAction(op, p, ret, "collect", "{\"fault\":\"" + k[1] + "\"}");
+			long mine = ok(m.http().get(ORDERS + "/" + p.orderNo())).get("returns").get(0).get("refund_amount").asLong();
+			long admin = ok(op.get(A505 + p.orderNo())).get("returns").get(0).get("refund_amount").asLong();
+			JsonNode s = returnAction(op, p, ret, "settle", "");
+			assertThat(List.of(mine, admin, s.get("refund").get("amount").asLong())).as(e.getKey()).containsOnly(e.getValue());
+			RefundFixture.ledgerHolds(f, p.orderId());
+		}
+	}
+
+	@Test
+	void P3H_13_requested_settled_rejected_는_refund_amount_null() throws Exception {
+		Member m = member();
+		TestHttp op = operator();
+		RefundFixture.Placed p = RefundFixture.placed(f, "delivered", m.id(), false, 0, new RefundFixture.Line(1000, 3, 0));
+		UUID item = p.items().get(0);
+		UUID rejected = requestReturn(m.http(), p, item, 1);
+		returnAction(op, p, rejected, "reject", "{\"reason\":\"사진과 다름\"}");
+		UUID settled = requestReturn(m.http(), p, item, 1);
+		returnAction(op, p, settled, "collect", "{\"fault\":\"seller\"}");
+		UUID refund = UUID.fromString(returnAction(op, p, settled, "settle", "").get("refund").get("id").asString());
+		UUID open = requestReturn(m.http(), p, item, 1);
+		List<String> rows = new ArrayList<>();
+		ok(m.http().get(ORDERS + "/" + p.orderNo())).get("returns").forEach(r -> rows.add(r.get("id").asString() + "|"
+				+ r.get("status").asString() + "|" + text(r.get("reject_reason")) + "|" + text(r.get("fault")) + "|" + text(r.get("fee_policy"))
+				+ "|" + text(r.get("fee_amount")) + "|" + text(r.get("refund_amount")) + "|" + text(r.get("refund_id"))));
+		assertThat(rows).containsExactly(rejected + "|rejected|사진과 다름|||||", settled + "|settled||seller|deduct|0||" + refund,
+				open + "|requested||||||");
+		RefundFixture.ledgerHolds(f, p.orderId());
+	}
+
+	@Test
+	void P3H_13_다른_주문의_반품은_없다_refunds_kind_return_의_items_는_반품_품목() throws Exception {
+		Member m = member();
+		TestHttp op = operator();
+		RefundFixture.Placed p = RefundFixture.placed(f, "delivered", m.id(), false, 0, new RefundFixture.Line(2000, 2, 0),
+				new RefundFixture.Line(500, 1, 0));
+		RefundFixture.Placed other = RefundFixture.placed(f, "delivered", m.id(), false, 0, new RefundFixture.Line(1000, 1, 0));
+		UUID elsewhere = requestReturn(m.http(), other, other.items().get(0), 1);
+		UUID ret = requestReturn(m.http(), p, p.items().get(0), 1, p.items().get(1), 1);
+		returnAction(op, p, ret, "collect", "{\"fault\":\"buyer\"}");
+		String refund = returnAction(op, p, ret, "settle", "").get("refund").get("id").asString();
+		JsonNode d = ok(m.http().get(ORDERS + "/" + p.orderNo()));
+		assertThat(d.get("returns")).hasSize(1);
+		assertThat(d.get("returns").get(0).get("id").asString()).isEqualTo(ret.toString());
+		assertThat(d.toString()).doesNotContain(elsewhere.toString());
+		assertThat(d.get("refunds")).hasSize(1);
+		JsonNode r = d.get("refunds").get(0);
+		assertThat(List.of(r.get("id").asString(), r.get("kind").asString(), r.get("amount").asString())).containsExactly(refund, "return",
+				"2500");
+		List<String> refunded = new ArrayList<>();
+		r.get("items").forEach(i -> refunded.add(i.get("product_name").asString() + "|" + i.get("quantity").asInt() + "|" + i.get("amount").asLong()));
+		List<String> returned = new ArrayList<>();
+		d.get("returns").get(0).get("items").forEach(i -> returned.add(i.get("product_name").asString() + "|" + i.get("quantity").asInt()));
+		assertThat(refunded).containsExactly("시험 상품|1|2000", "시험 상품|1|500");
+		assertThat(returned).containsExactly("시험 상품|1", "시험 상품|1");
+		assertThat(ok(op.get(A505 + other.orderNo())).get("returns")).singleElement()
+			.satisfies(x -> assertThat(x.get("id").asString()).isEqualTo(elsewhere.toString()));
+		RefundFixture.ledgerHolds(f, p.orderId());
+		RefundFixture.ledgerHolds(f, other.orderId());
 	}
 
 	// ── P3F-17 N+1 ───────────────────────────────────────────────────────────────────

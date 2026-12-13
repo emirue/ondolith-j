@@ -634,7 +634,7 @@ class RolesApiTest {
 				"user.view", "role.view", "page.view", "page.create", "page.update", "page.delete", "page.publish",
 				"menu.manage", "theme.view", "theme.activate", "board.view", "board.manage", "post.read", "post.write",
 				"post.moderate", "post.read_secret", "comment.write", "comment.moderate", "product.manage", "product.view",
-				"payment.view", "order.update", "order.view", "order.cancel", "order.refund");
+				"payment.view", "order.update", "order.view", "order.cancel", "order.refund", "order.return");
 		List<String> editorPerms = new ArrayList<>();
 		roleIn(list, "editor").get("permissions").forEach(p -> editorPerms.add(p.get("key").asString()));
 		assertThat(editorPerms).doesNotContain("theme.view", "theme.activate", "theme.upload");
