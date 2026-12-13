@@ -44,7 +44,10 @@ class ReauthTargetsTest {
 			"POST /api/admin/mail", "POST /api/admin/users/{id}/reset-password", "POST /api/admin/boards/{id}/delete",
 			"POST /api/admin/site-type", "POST /api/admin/shop/payment",
 			// 3-G: 돈이 나가는 전체 취소·환불 접수(스펙 PG-10·12, 원문 15 5.3-1)
-			"POST /api/admin/shop/orders/{orderNo}/cancel", "POST /api/admin/shop/orders/{orderNo}/refunds");
+			"POST /api/admin/shop/orders/{orderNo}/cancel", "POST /api/admin/shop/orders/{orderNo}/refunds",
+			// 3-G: 환불 실행·다시 확인(스펙 PG-13 — PG 취소를 부른다)
+			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/execute",
+			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/recheck");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -287,6 +290,15 @@ class ReauthTargetsTest {
 				yield new Call("/api/admin/shop/orders/" + o[0] + "/refunds", "{\"request_key\":\"" + UUID.randomUUID()
 						+ "\",\"items\":[{\"order_item_id\":\"" + o[1] + "\",\"quantity\":1}]}");
 			}
+			// 실행은 requested, 다시 확인은 sent 환불 행 — 재인증 줄이 빠지면 결제 설정이 없어 503 이라 재인증 403 단언이 잡는다
+			case "POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/execute" -> {
+				String[] r = refundRow("requested");
+				yield new Call("/api/admin/shop/orders/" + r[0] + "/refunds/" + r[1] + "/execute", "");
+			}
+			case "POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/recheck" -> {
+				String[] r = refundRow("sent");
+				yield new Call("/api/admin/shop/orders/" + r[0] + "/refunds/" + r[1] + "/recheck", "");
+			}
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
@@ -356,6 +368,24 @@ class ReauthTargetsTest {
 			}
 		}
 		return new String[] { no, item };
+	}
+
+	/** paid() 주문의 환불 행 하나(SQL, 금액 1000). [주문번호, 환불 id]. */
+	static String[] refundRow(String status) throws Exception {
+		String[] o = paid();
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement("INSERT INTO refunds (order_id, payment_id, kind, status, requester, amount, "
+						+ "request_key, sent_at) SELECT o.id, p.id, 'partial', ?, 'admin', 1000, ?, CASE WHEN ? = 'sent' THEN now() END "
+						+ "FROM orders o JOIN payments p ON p.order_id = o.id WHERE o.order_no = ? RETURNING id")) {
+			s.setString(1, status);
+			s.setString(2, UUID.randomUUID().toString());
+			s.setString(3, status);
+			s.setString(4, o[0]);
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				return new String[] { o[0], r.getString(1) };
+			}
+		}
 	}
 
 	/** payment_pending 주문과 결과 불명 주문결제(SQL). 그 결제 키의 가짜 조회는 같은 주문번호·금액의 DONE 이다. */

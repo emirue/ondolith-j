@@ -6,6 +6,7 @@ import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.PublicApi;
 import dev.ondolithj.auth.Reauth;
 import dev.ondolithj.shared.ClientIp;
+import dev.ondolithj.shared.Refused;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -48,6 +49,10 @@ class RefundController {
 	record CancelResult(String orderStatus, @Schema(nullable = true) RefundBrief refund, @Schema(nullable = true) String result) {
 	}
 
+	record RefundResult(UUID refundId, String status, String result, @Schema(nullable = true) String pgCode,
+			@Schema(nullable = true) String doneVia) {
+	}
+
 	private final Refunds refunds;
 
 	private final Reauth reauth;
@@ -59,7 +64,7 @@ class RefundController {
 
 	@PublicApi
 	@PostMapping("/api/shop/orders/{orderNo}/cancel")
-	@ApiResponse(responseCode = "200", description = "주문을 취소했다(재고 전부 복원). 남은 결제액이 있으면 취소 환불 행(refund). 같은 키의 두 번째 요청은 처리하지 않고 첫 건", content = @Content(schema = @Schema(implementation = CancelResult.class)))
+	@ApiResponse(responseCode = "200", description = "주문을 취소했다(재고 전부 복원). 남은 결제액이 있으면 취소 환불 행(refund)을 커밋 뒤 결제사로 보낸다(결과는 result — 기록 실패도 200). 같은 키의 두 번째 요청은 처리하지 않고 첫 건(result 없음)", content = @Content(schema = @Schema(implementation = CancelResult.class)))
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·칸의 형이 다름", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호가 같은 몸)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
@@ -67,7 +72,9 @@ class RefundController {
 	@ApiResponse(responseCode = "422", description = "칸 오류(errors.request_key·errors.reason), 또는 detail 문구: 환불할 결제가 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	CancelResult customerCancel(@PathVariable String orderNo, @RequestBody CancelInput in, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
-		return cancelled(refunds.cancel(orderNo, owner(actor, request), null, ClientIp.of(request), in));
+		Refunds.Cancelled c = refunds.cancel(orderNo, owner(actor, request), null, ClientIp.of(request), in);
+		// 손님은 기록 실패도 200 — 취소는 커밋됐고 환불은 sent(PG-16)
+		return cancelled(c, sent(orderNo, c.created() ? c.refundId() : null, request));
 	}
 
 	@PublicApi
@@ -81,12 +88,12 @@ class RefundController {
 	@ApiResponse(responseCode = "422", description = "칸 오류(errors.request_key·errors.items·errors.reason), 또는 detail 문구: 환불 가능 금액을 넘음·환불할 결제가 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<RefundAccepted> customerRefund(@PathVariable String orderNo, @RequestBody RefundInput in,
 			@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
-		return accepted(refunds.request(orderNo, owner(actor, request), null, ClientIp.of(request), in));
+		return accepted(refunds.request(orderNo, owner(actor, request), null, ClientIp.of(request), in), null);
 	}
 
 	@AdminPermission(Permission.ORDER_CANCEL)
 	@PostMapping("/api/admin/shop/orders/{orderNo}/cancel")
-	@ApiResponse(responseCode = "200", description = "주문을 취소했다(재고 전부 복원). 남은 결제액이 있으면 취소 환불 행(refund). 같은 트랜잭션에 작업 로그. 같은 키의 두 번째 요청은 처리하지 않고 첫 건", content = @Content(schema = @Schema(implementation = CancelResult.class)))
+	@ApiResponse(responseCode = "200", description = "주문을 취소했다(재고 전부 복원). 남은 결제액이 있으면 취소 환불 행(refund)을 커밋 뒤 결제사로 보낸다(결과는 result). 같은 트랜잭션에 작업 로그. 같은 키의 두 번째 요청은 처리하지 않고 첫 건(result 없음)", content = @Content(schema = @Schema(implementation = CancelResult.class)))
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·칸의 형이 다름", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "order.cancel 권한 없음·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
@@ -98,12 +105,13 @@ class RefundController {
 	CancelResult adminCancel(@PathVariable String orderNo, @RequestBody CancelInput in, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
 		reauth.require(request);
-		return cancelled(refunds.cancel(orderNo, null, actor, ClientIp.of(request), in));
+		Refunds.Cancelled c = refunds.cancel(orderNo, null, actor, ClientIp.of(request), in);
+		return cancelled(c, recorded(sent(orderNo, c.created() ? c.refundId() : null, request)));
 	}
 
 	@AdminPermission(Permission.ORDER_REFUND)
 	@PostMapping("/api/admin/shop/orders/{orderNo}/refunds")
-	@ApiResponse(responseCode = "201", description = "부분 환불을 접수했다. 같은 트랜잭션에 작업 로그", content = @Content(schema = @Schema(implementation = RefundAccepted.class)))
+	@ApiResponse(responseCode = "201", description = "부분 환불을 접수했다. 같은 트랜잭션에 작업 로그. 커밋 뒤 결제사로 보낸다(결과는 result)", content = @Content(schema = @Schema(implementation = RefundAccepted.class)))
 	@ApiResponse(responseCode = "200", description = "같은 키의 두 번째 요청 — 처리하지 않고 첫 건", content = @Content(schema = @Schema(implementation = RefundAccepted.class)))
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·칸의 형이 다름(품목 id 가 UUID 꼴이 아님 등)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
@@ -116,19 +124,80 @@ class RefundController {
 	ResponseEntity<RefundAccepted> adminRefund(@PathVariable String orderNo, @RequestBody RefundInput in, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
 		reauth.require(request);
-		return accepted(refunds.request(orderNo, null, actor, ClientIp.of(request), in));
+		Refunds.Accepted a = refunds.request(orderNo, null, actor, ClientIp.of(request), in);
+		return accepted(a, recorded(sent(orderNo, a.created() ? a.refundId() : null, request)));
+	}
+
+	@AdminPermission(Permission.ORDER_REFUND)
+	@PostMapping("/api/admin/shop/orders/{orderNo}/refunds/{refundId}/execute")
+	@ApiResponse(responseCode = "200", description = "조회 뒤 보냈거나(결과는 result) 보내지 않고 닫았다(done)·멈췄다(mismatch·virtual_account·lookup_failed). 같은 트랜잭션에 작업 로그", content = @Content(schema = @Schema(implementation = RefundResult.class)))
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "order.refund 권한 없음·배송 전·취소된 주문인데 order.cancel 권한 없음·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "없는 주문·없는 환불·다른 주문의 환불", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "409", description = "환불 상태가 이미 바뀜(requested 가 아님)·같은 결제의 다른 환불을 보내는 중", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "500", description = "결제사 결과를 기록하지 못함(환불은 sent — 「다시 확인」)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "503", description = "결제 설정이 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	RefundResult execute(@PathVariable String orderNo, @PathVariable UUID refundId, @AuthenticationPrincipal Actor actor,
+			HttpServletRequest request) {
+		reauth.require(request);
+		return result(refunds.send(orderNo, refundId, "requested", actor, ClientIp.of(request)));
+	}
+
+	@AdminPermission(Permission.ORDER_REFUND)
+	@PostMapping("/api/admin/shop/orders/{orderNo}/refunds/{refundId}/recheck")
+	@ApiResponse(responseCode = "200", description = "조회 뒤 닫았거나(done)·새 키로 되돌렸거나(requeued)·같은 키로 다시 보냈다(결과는 result). 쓴 것이 있으면 같은 트랜잭션에 작업 로그", content = @Content(schema = @Schema(implementation = RefundResult.class)))
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "order.refund 권한 없음·배송 전·취소된 주문인데 order.cancel 권한 없음·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "없는 주문·없는 환불·다른 주문의 환불", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "409", description = "환불 상태가 이미 바뀜(sent 가 아님)·같은 결제의 다른 환불을 보내는 중", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "500", description = "결제사 결과를 기록하지 못함(환불은 sent — 「다시 확인」)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "503", description = "결제 설정이 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	RefundResult recheck(@PathVariable String orderNo, @PathVariable UUID refundId, @AuthenticationPrincipal Actor actor,
+			HttpServletRequest request) {
+		reauth.require(request);
+		return result(refunds.send(orderNo, refundId, "sent", actor, ClientIp.of(request)));
 	}
 
 	private static Refunds.Owner owner(Actor actor, HttpServletRequest request) {
 		return new Refunds.Owner(PaymentController.me(actor), PaymentController.grant(request));
 	}
 
-	private static CancelResult cancelled(Refunds.Cancelled c) {
-		return new CancelResult(c.orderStatus(), c.refundId() == null ? null : new RefundBrief(c.refundId(), c.status(), c.amount()), null);
+	/** 입구 셋: 커밋 뒤 새로 만든 행만 보낸다(같은 키의 두 번째는 보내지 않는다). PG-14·기록은 입구가 했다 — admin 없이. */
+	private Refunds.Result sent(String orderNo, UUID created, HttpServletRequest request) {
+		return created == null ? null : refunds.send(orderNo, created, "requested", null, ClientIp.of(request));
 	}
 
-	private static ResponseEntity<RefundAccepted> accepted(Refunds.Accepted a) {
+	/** 관리 입구는 기록 실패만 500(해석 4). */
+	private static Refunds.Result recorded(Refunds.Result r) {
+		if (r != null && r.result().equals("record_failed")) {
+			throw new Refused(HttpStatus.INTERNAL_SERVER_ERROR, Refunds.RECORD_FAILED);
+		}
+		return r;
+	}
+
+	/** 실행·다시 확인은 이 요청에서 커밋한 것이 없을 때 4xx·5xx(해석 4). */
+	private static RefundResult result(Refunds.Result r) {
+		switch (r.result()) {
+			case "busy" -> throw new Refused(HttpStatus.CONFLICT, Refunds.BUSY);
+			case "changed" -> throw new Refused(HttpStatus.CONFLICT, Refunds.CHANGED);
+			case "disabled" -> throw new Refused(HttpStatus.SERVICE_UNAVAILABLE, Refunds.DISABLED);
+			case "record_failed" -> throw new Refused(HttpStatus.INTERNAL_SERVER_ERROR, Refunds.RECORD_FAILED);
+			default -> {
+			}
+		}
+		return new RefundResult(r.refundId(), r.status(), r.result(), r.pgCode(), r.doneVia());
+	}
+
+	private static CancelResult cancelled(Refunds.Cancelled c, Refunds.Result r) {
+		return new CancelResult(c.orderStatus(),
+				c.refundId() == null ? null : new RefundBrief(c.refundId(), r == null ? c.status() : r.status(), c.amount()),
+				r == null ? null : r.result());
+	}
+
+	private static ResponseEntity<RefundAccepted> accepted(Refunds.Accepted a, Refunds.Result r) {
 		return ResponseEntity.status(a.created() ? HttpStatus.CREATED : HttpStatus.OK)
-			.body(new RefundAccepted(a.refundId(), a.amount(), a.status(), null));
+			.body(new RefundAccepted(a.refundId(), a.amount(), r == null ? a.status() : r.status(), r == null ? null : r.result()));
 	}
 }

@@ -12,6 +12,12 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  */
 public final class OrderParts {
 
+	/** 같은 키로 다시 보내는 창(3-G 스펙 PG-4) — sent_at 기준. Refunds 와 A-505 가 같은 글자를 쓴다. */
+	public static final String REFUND_WINDOW = "14 days";
+
+	/** 명시 거절 뒤 새 키까지 기다리는 시간(PG-5, R-12 임의값). */
+	public static final String REFUND_COOL_DOWN = "1 hour";
+
 	private OrderParts() {
 	}
 

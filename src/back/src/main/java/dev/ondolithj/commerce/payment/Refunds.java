@@ -3,6 +3,9 @@ package dev.ondolithj.commerce.payment;
 import dev.ondolithj.auth.Actor;
 import dev.ondolithj.auth.Permission;
 import dev.ondolithj.commerce.order.OrderStatus;
+import dev.ondolithj.commerce.orderview.OrderParts;
+import dev.ondolithj.commerce.payment.PaymentGateway.Outcome;
+import dev.ondolithj.commerce.payment.PaymentGateway.PgPayment;
 import dev.ondolithj.commerce.payment.RefundController.CancelInput;
 import dev.ondolithj.commerce.payment.RefundController.RefundInput;
 import dev.ondolithj.commerce.payment.RefundController.RefundItemInput;
@@ -30,7 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * 취소·환불(3-G 스펙 2.3·2.4, PG-3·7~11·14·17). 모든 쓰기는 주문 행을 먼저 잡는다 — 잠금 순서 orders → products → product_variants →
  * order_items → payments → refunds(2.6). 선점 두 칸(refunded_amount·settled_quantity)은 더하고 빼기만 하고, 넘침은 DB CHECK 가 둑이다(PG-8).
- * PG 를 부르는 send 는 Task 2 가 붙인다 — 여기 쓰기는 모두 PG 호출 전에 커밋된다.
+ * PG 를 부르는 곳은 send 하나다(PG-2) — 조회·취소는 트랜잭션 밖이고, 결과는 주문 잠금 뒤 비교-교환으로 적는다(2.2 T).
  */
 @Component
 class Refunds {
@@ -62,6 +65,14 @@ class Refunds {
 
 	static final String LONG_REASON = "사유는 500자까지";
 
+	static final String BUSY = "다른 환불을 보내고 있습니다";
+
+	static final String CHANGED = "환불 상태가 이미 바뀌었습니다. 새로 고친 뒤 다시 확인하세요";
+
+	static final String DISABLED = "결제 설정을 확인하세요";
+
+	static final String RECORD_FAILED = "결제사 결과를 기록하지 못했습니다 — 「다시 확인」을 누르세요";
+
 	static final Pattern KEY = Pattern.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
 
 	/** 관리 경로의 잠금 — 손님은 PaymentController.LOCK_ORDER(소유권 술어, 해석 5). */
@@ -73,6 +84,28 @@ class Refunds {
 
 	static final String LOCK_PAYMENT = "SELECT id, amount, refunded_amount FROM payments WHERE order_id = ? AND kind = 'order' "
 			+ "AND status = 'approved' FOR NO KEY UPDATE";
+
+	// 0 단계 읽기(잠금 없음). 14일·냉각은 DB 시계(Global 「SQL 글자」)
+	private static final String READ = "SELECT r.id, r.order_id, r.payment_id, r.kind, r.status, r.amount, r.attempt, r.pg_code, "
+			+ "coalesce(clock_timestamp() >= r.sent_at + ?::interval, false) AS expired, "
+			+ "coalesce(clock_timestamp() >= r.sent_at + ?::interval, false) AS cooled, o.status AS order_status, p.payment_key, "
+			+ "p.amount AS paid, coalesce(jsonb_typeof(p.raw_response -> 'virtualAccount') = 'object', false) AS va "
+			+ "FROM refunds r JOIN orders o ON o.id = r.order_id JOIN payments p ON p.id = r.payment_id WHERE o.order_no = ? AND r.id = ?";
+
+	// 우리 합 d — PG 를 지난 done(direct 는 PG 밖 돈)
+	private static final String OURS = "SELECT coalesce(sum(amount), 0) FROM refunds WHERE payment_id = ? AND status = 'done' "
+			+ "AND done_via <> 'direct'";
+
+	private static final String BUSY_SQL = "SELECT EXISTS (SELECT 1 FROM refunds WHERE payment_id = ? AND status = 'sent' AND id <> ?)";
+
+	// PG-15: 배송 뒤 · 열린 환불 없음 · 모든 품목 정산
+	private static final String CLOSABLE = "SELECT o.status FROM orders o WHERE o.id = ? AND o.status IN ('in_transit', 'delivered') "
+			+ "AND NOT EXISTS (SELECT 1 FROM refunds r WHERE r.order_id = o.id AND r.status IN ('requested', 'sent')) "
+			+ "AND NOT EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.settled_quantity < i.quantity)";
+
+	// sent 그대로의 쓰기(잠금 없는 한 줄). 원문이 없으면(결과 불명) 앞의 원문을 둔다
+	private static final String STAY = "UPDATE refunds SET pg_code = ?, pg_response = coalesce(?::jsonb, pg_response), updated_at = now() "
+			+ "WHERE id = ? AND status = 'sent' AND attempt = ?";
 
 	private static final Set<String> REQUESTABLE = Set.of("paid", "preparing", "in_transit", "delivered");
 
@@ -91,7 +124,24 @@ class Refunds {
 	record Cancelled(String orderStatus, UUID refundId, String status, long amount, boolean created) {
 	}
 
+	/** 보내기의 끝(2.2). result 는 done·sent·declined·requeued·mismatch·virtual_account·disabled·lookup_failed·busy·changed·record_failed. */
+	record Result(UUID refundId, String status, String result, String pgCode, String doneVia) {
+	}
+
 	private record Locked(UUID id, String status) {
+	}
+
+	/** 0 단계에서 읽은 행. */
+	private record Row(UUID id, UUID orderId, UUID paymentId, String kind, String status, long amount, int attempt, String pgCode,
+			boolean expired, boolean cooled, String orderStatus, String paymentKey, long paid, boolean va) {
+
+		Result result(String status, String result, String pgCode, String doneVia) {
+			return new Result(id, status, result, pgCode, doneVia);
+		}
+
+		Result as(String result) {
+			return result(status, result, pgCode, null);
+		}
 	}
 
 	private record Line(UUID id, int quantity, int settled, long net) {
@@ -104,7 +154,6 @@ class Refunds {
 
 	private final TransactionTemplate tx;
 
-	// json·settings 는 send(Task 2)가 쓴다 — 결제 원문 가림·설정 확인
 	private final JsonMapper json;
 
 	private final PaymentSettings settings;
@@ -278,6 +327,236 @@ class Refunds {
 			}
 			return new Cancelled(OrderStatus.CANCELLED.code(), id, id == null ? null : "requested", remaining, true);
 		});
+	}
+
+	/**
+	 * 보내기(2.2) — 0 읽기 → 1 설정 → 2 조회 → 3 판정 → 4 취소. expected 는 requested(실행·입구 셋) 또는 sent(다시 확인). admin 이 null 이면
+	 * 입구 셋이다 — PG-14 와 기록은 입구가 이미 했다. 아니면 이 호출의 첫 쓰기에 기록 한 줄(PG-26).
+	 */
+	Result send(String orderNo, UUID refundId, String expected, Actor admin, String ip) {
+		if (orderNo == null || !PaymentController.ORDER_NO.matcher(orderNo).matches()) {
+			throw new Refused(HttpStatus.NOT_FOUND, PaymentController.NOT_FOUND);
+		}
+		Row r = jdbc.sql(READ)
+			.params(OrderParts.REFUND_WINDOW, OrderParts.REFUND_COOL_DOWN, orderNo, refundId)
+			.query((rs, n) -> new Row(rs.getObject("id", UUID.class), rs.getObject("order_id", UUID.class),
+					rs.getObject("payment_id", UUID.class), rs.getString("kind"), rs.getString("status"), rs.getLong("amount"), rs.getInt("attempt"),
+					rs.getString("pg_code"), rs.getBoolean("expired"), rs.getBoolean("cooled"), rs.getString("order_status"),
+					rs.getString("payment_key"), rs.getLong("paid"), rs.getBoolean("va")))
+			.optional()
+			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, PaymentController.NOT_FOUND));
+		cancelPath(admin, r.orderStatus());
+		if (!r.status().equals(expected)) {
+			return r.as("changed");
+		}
+		long d = ours(r.paymentId());
+		if (busy(r)) {
+			return r.as("busy");
+		}
+		PaymentGateway gateway = settings.active().map(PaymentSettings.Active::gateway).orElse(null);
+		if (gateway == null) {
+			return r.as("disabled");
+		}
+		Long c = cancelled(gateway.lookup(r.paymentKey()), orderNo, r.paid());
+		if (c == null) {
+			return r.as("lookup_failed");
+		}
+		String note = admin == null ? null
+				: (expected.equals("requested") ? "실행 #" + r.attempt() : "다시 확인") + " · " + r.id().toString().substring(0, 8);
+		Write w = new Write(r, d, admin, note, ip, orderNo);
+		if (c == d + r.amount()) {
+			return w.done("lookup", null);
+		}
+		if (c != d) {
+			return r.as("mismatch");
+		}
+		if (r.status().equals("requested")) {
+			if (r.va()) {
+				return r.as("virtual_account");
+			}
+			Result taken = w.commit("UPDATE refunds SET status = 'sent', sent_at = now(), updated_at = now()", "sent");
+			if (taken != null) {
+				return taken;
+			}
+		}
+		else if (r.expired() || (declined(r.pgCode()) && r.cooled())) {
+			Result requeued = w.commit("UPDATE refunds SET status = 'requested', attempt = attempt + 1, pg_code = 'NOT_APPLIED', "
+					+ "updated_at = now()", "requested");
+			return requeued != null ? requeued : r.result("requested", "requeued", "NOT_APPLIED", null);
+		}
+		// 4 — 트랜잭션 밖. 키는 행·시도마다 하나(14일 안 다시 확인은 같은 키)
+		Outcome o = gateway.cancel(r.paymentKey(), r.kind().equals("cancel") ? "주문 취소" : "부분 환불", r.amount(),
+				"refund-" + r.id() + "-" + r.attempt());
+		if (o instanceof Outcome.Done x && orderNo.equals(x.payment().orderNo()) && r.paymentKey().equals(x.payment().paymentKey())) {
+			PgPayment p = x.payment();
+			String raw = PaymentController.mask(json, p.raw());
+			Long after = p.balance() == null ? null : p.totalAmount() - p.balance();
+			if (after != null && after == d) {
+				return w.stay("NO_TRACE", raw, "sent");
+			}
+			if (after == null || after != d + r.amount()) {
+				log.error("결제사 취소 응답의 남은 금액이 기록과 맞지 않습니다(done 으로 적음): 환불={}", r.id());
+			}
+			return w.done("pg", raw);
+		}
+		return switch (o) {
+			case Outcome.Declined x when declined(x.code()) -> w.stay(x.code(), null, "declined");
+			case Outcome.Declined x -> w.stay(x.code(), null, "sent");
+			case Outcome.BadKey x -> w.stay(x.code(), null, "sent");
+			case Outcome.Unknown x -> w.stay(x.reason(), null, "sent");
+			case Outcome.NotFound x -> w.stay("NOT_FOUND", null, "sent");
+			case Outcome.Done x -> w.stay("OTHER_ORDER", null, "sent");
+		};
+	}
+
+	/** 명시 거절 표(5절) 안의 코드인가 — Set.of 는 null 을 묻지 못한다(pg_code 없는 sent). */
+	private static boolean declined(String code) {
+		return code != null && TossGateway.CANCEL_DECLINED.contains(code);
+	}
+
+	/** 2: Done·같은 주문번호·총액 = 결제 금액·0 ≤ balance ≤ 총액이면 PG 가 취소한 합 c, 아니면 null(lookup_failed). */
+	private static Long cancelled(Outcome o, String orderNo, long paid) {
+		if (o instanceof Outcome.Done x && orderNo.equals(x.payment().orderNo()) && x.payment().totalAmount() == paid
+				&& x.payment().balance() != null && x.payment().balance() >= 0 && x.payment().balance() <= paid) {
+			return paid - x.payment().balance();
+		}
+		return null;
+	}
+
+	private long ours(UUID paymentId) {
+		return jdbc.sql(OURS).param(paymentId).query(Long.class).single();
+	}
+
+	private boolean busy(Row r) {
+		return jdbc.sql(BUSY_SQL).params(r.paymentId(), r.id()).query(Boolean.class).single();
+	}
+
+	/** 한 번의 send 가 적는 쓰기들. 기록(note)은 처음 커밋된 쓰기에만 싣는다. */
+	private final class Write {
+
+		private final Row r;
+
+		private final long d;
+
+		private final Actor admin;
+
+		private final String ip;
+
+		private final String orderNo;
+
+		private String note;
+
+		// 선점 뒤에는 sent — 이후 비교-교환은 sent 를 본다
+		private String status;
+
+		Write(Row r, long d, Actor admin, String note, String ip, String orderNo) {
+			this.r = r;
+			this.d = d;
+			this.admin = admin;
+			this.note = note;
+			this.ip = ip;
+			this.orderNo = orderNo;
+			this.status = r.status();
+		}
+
+		/**
+		 * T(…) — 주문 잠금 → busy → d 다시 읽기 → 행 비교-교환(status·attempt) → (done) 종료 → 기록. null 이면 커밋했고 행은 to 다. busy·d 를
+		 * 비교-교환 앞에 둔다(같은 잠금 안이라 결과는 같다 — 선점 UPDATE 가 refunds_payment_sent_key 위반으로 먼저 터지지 않게).
+		 */
+		Result commit(String set, String to, Object... params) {
+			Result failed = tx.execute(s -> {
+				jdbc.sql("SELECT id FROM orders WHERE id = ? FOR NO KEY UPDATE").param(r.orderId()).query(UUID.class).single();
+				if (busy(r)) {
+					return r.result(status, "busy", r.pgCode(), null);
+				}
+				Object[] args = new Object[params.length + 3];
+				System.arraycopy(params, 0, args, 0, params.length);
+				args[params.length] = r.id();
+				args[params.length + 1] = status;
+				args[params.length + 2] = r.attempt();
+				if (ours(r.paymentId()) != d
+						|| jdbc.sql(set + " WHERE id = ? AND status = ? AND attempt = ?").params(args).update() != 1) {
+					s.setRollbackOnly();
+					return r.result(status, "changed", r.pgCode(), null);
+				}
+				if (to.equals("done")) {
+					close(r.orderId());
+				}
+				if (note != null) {
+					operationLog.recordInTx(admin, OperationLog.Action.ORDER_REFUND, orderNo, note, ip);
+				}
+				return null;
+			});
+			if (failed == null) {
+				note = null;
+				status = to;
+			}
+			return failed;
+		}
+
+		/** T(done·via). PG 에 보낸 뒤(sent 행)에 적지 못하면 원문만 남기고 record_failed(PG-16). */
+		Result done(String via, String raw) {
+			Result failed;
+			try {
+				failed = commit("UPDATE refunds SET status = 'done', done_via = ?, done_at = now(), "
+						+ "pg_response = coalesce(?::jsonb, pg_response), updated_at = now()", "done", via, raw);
+			}
+			catch (RuntimeException e) {
+				if (!status.equals("sent")) {
+					throw e;
+				}
+				log.error("환불 결과를 기록하지 못했습니다: 환불={} SQLState={}", r.id(), state(e));
+				try {
+					jdbc.sql("UPDATE refunds SET pg_response = coalesce(?::jsonb, pg_response), updated_at = now() "
+							+ "WHERE id = ? AND status = 'sent' AND attempt = ?").params(raw, r.id(), r.attempt()).update();
+				}
+				catch (DataAccessException again) {
+					log.error("환불 결제사 원문도 남기지 못했습니다: 환불={} SQLState={}", r.id(), state(again));
+				}
+				return r.result("sent", "record_failed", r.pgCode(), null);
+			}
+			return failed != null ? failed : r.result("done", "done", r.pgCode(), via);
+		}
+
+		/** sent 그대로 — pg_code 를 적는다(빈 사유는 null, 100자까지). 기록이 아직이면 같은 트랜잭션에. */
+		Result stay(String code, String raw, String result) {
+			String c = code == null || code.isBlank() ? null : code.length() > 100 ? code.substring(0, 100) : code;
+			boolean wrote;
+			try {
+				wrote = tx.execute(s -> {
+					// 그새 다른 호출이 행을 닫았으면 이 결과는 쓰지 않는다(2.7 #7)
+					if (jdbc.sql(STAY).params(c, raw, r.id(), r.attempt()).update() != 1) {
+						return false;
+					}
+					if (note != null) {
+						operationLog.recordInTx(admin, OperationLog.Action.ORDER_REFUND, orderNo, note, ip);
+					}
+					return true;
+				});
+			}
+			catch (RuntimeException e) {
+				log.error("환불 결과를 기록하지 못했습니다: 환불={} SQLState={}", r.id(), state(e));
+				return r.result("sent", "record_failed", r.pgCode(), null);
+			}
+			if (!wrote) {
+				return r.result("sent", "changed", r.pgCode(), null);
+			}
+			note = null;
+			return r.result("sent", result, c, null);
+		}
+	}
+
+	/** PG-15 — 잠근 주문이 배송 뒤이고 열린 환불이 없고 모든 품목이 정산됐으면 refunded. 배송 전은 닫지 않는다. */
+	private void close(UUID orderId) {
+		jdbc.sql(CLOSABLE).param(orderId).query(String.class).optional().ifPresent(s -> {
+			if (!OrderStatus.move(jdbc, orderId, OrderStatus.valueOf(s.toUpperCase(Locale.ROOT)), OrderStatus.REFUNDED)) {
+				throw new IllegalStateException("잠근 주문의 전이가 실패했습니다");
+			}
+		});
+	}
+
+	private static String state(RuntimeException e) {
+		return e instanceof DataAccessException x && x.getMostSpecificCause() instanceof PSQLException p ? p.getSQLState() : null;
 	}
 
 	/** ① 주문 행 잠금. 손님은 소유권 술어, 관리는 번호만. 꼴이 아니거나 없으면 같은 404. */

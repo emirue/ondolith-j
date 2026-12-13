@@ -2,6 +2,12 @@ package dev.ondolithj.commerce.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -30,6 +36,25 @@ class RefundsTest {
 	@MethodSource("rows")
 	void P3G_2_금액_식(long[] r) {
 		assertThat(Refunds.amount(r[0], (int) r[1], (int) r[2], (int) r[3], r[4])).isEqualTo(r[5]);
+	}
+
+	@Test
+	void P3G_12_PG_취소_호출처는_Refunds_와_DepositExpiry_뿐() throws Exception {
+		// 계획 해석 9: `.cancel(` 뒤가 `true)` 가 아닌 곳(HttpClient 의 f.cancel(true) 는 PG 취소가 아니다). 정의(`Outcome cancel(`)는 점이 없다.
+		// 받는 쪽이 refunds 인 호출(RefundController 의 refunds.cancel — 주문 전체 취소 메서드)은 PG 호출이 아니라 뺀다
+		Pattern call = Pattern.compile("(?<!refunds)\\.cancel\\((?!true\\))");
+		List<String> found;
+		try (Stream<Path> files = Files.walk(Path.of("src/main/java/dev/ondolithj/commerce"))) {
+			found = files.filter(p -> p.toString().endsWith(".java")).filter(p -> {
+				try {
+					return call.matcher(Files.readString(p)).find();
+				}
+				catch (IOException e) {
+					throw new UncheckedIOException(e);
+				}
+			}).map(p -> p.getParent().getFileName() + "/" + p.getFileName()).sorted().toList();
+		}
+		assertThat(found).containsExactly("payment/DepositExpiry.java", "payment/Refunds.java");
 	}
 
 	@Test
