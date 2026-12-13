@@ -73,6 +73,8 @@ const ACTIONS: Record<string, string> = {
   "payment.resolve": "PG 결과로 반영",
   "order.transition": "주문 상태 변경",
   "order.shipment": "송장",
+  "order.cancel": "주문 취소",
+  "order.refund": "환불",
 };
 
 function actor(item: OplogItem) {

@@ -5,9 +5,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, mockApi, renderWithQuery } from "@/test-api";
 import { OrderPage } from "./OrderPage";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 const NO = "20261213-ACDEFGHJK3";
+const ITEM = "0b8c3b8e-1111-4c1a-9a7e-000000000001";
 const CHANGED = "주문 상태가 이미 바뀌었습니다. 새로 고친 뒤 다시 확인하세요";
 const CARRIERS = [
   { code: "cj", name: "CJ대한통운" }, { code: "epost", name: "우체국택배" }, { code: "hanjin", name: "한진택배" },
@@ -18,9 +22,9 @@ const order = (over: Record<string, unknown> = {}) => ({
   subtotal_amount: 30000, discount_amount: 0, shipping_fee: 3000, total_amount: 33000,
   orderer_email: "guest@ondolith.test", orderer_phone: "01012345678", receiver_name: "홍길동", receiver_phone: "01012345678",
   postcode: "12345", address1: "시험시 시험구 시험로 1", address2: "101호", delivery_memo: "문 앞",
-  items: [{ product_name: "시험 상품", option_label: "빨강 / S", unit_price: 15000, quantity: 2, line_amount: 30000, discount_amount: 0 }],
+  items: [{ id: ITEM, product_name: "시험 상품", option_label: "빨강 / S", unit_price: 15000, quantity: 2, line_amount: 30000, discount_amount: 0, settled_quantity: 0 }],
   payments: [{ kind: "initial", status: "approved", amount: 33000, key_head: "tgen", approved_at: "2026-12-13T10:01:00+09:00", created_at: "2026-12-13T10:00:30+09:00" }],
-  shipments: [], carriers: CARRIERS, ...over,
+  shipments: [], refunds: [], carriers: CARRIERS, ...over,
 });
 const ALL = { "order.view": true, "order.update": true, "payment.view": true };
 
@@ -164,5 +168,287 @@ describe("주문 상세(A-505·A-506·A-510)", () => {
   it("없는_주문은_찾을_수_없음", async () => {
     renderOrder([json(404, { status: 404, detail: "찾을 수 없습니다" })]);
     expect(await screen.findByText("주문을 찾을 수 없습니다")).toBeInTheDocument();
+  });
+});
+
+const RID = "7d0c0000-0000-4000-8000-00000000000a";
+const REFUNDER = { ...ALL, "order.refund": true, "order.cancel": true };
+const DAY = 86_400_000;
+const iso = (ms: number) => new Date(ms).toISOString();
+/** A-505 환불 행(AdminRefundView). */
+const refundRow = (over: Record<string, unknown> = {}) => ({
+  id: RID, kind: "partial", status: "requested", done_via: null, requester: "customer", amount: 15000, reason: "깨져서 왔어요", reject_reason: null,
+  created_at: "2026-12-13T11:00:00+09:00", done_at: null, items: [{ product_name: "시험 상품", option_label: "빨강 / S", quantity: 1, amount: 15000 }],
+  attempt: 1, pg_code: null, sent_at: null, recheck_until: null, retry_after: null, ...over,
+});
+const sentRow = (sentAgo: number, over: Record<string, unknown> = {}) =>
+  refundRow({ status: "sent", sent_at: iso(Date.now() - sentAgo), recheck_until: iso(Date.now() - sentAgo + 14 * DAY), retry_after: iso(Date.now() - sentAgo + 3_600_000), ...over });
+const ROW_BUTTONS = ["실행", "다시 확인", "거부", "결제사에서 확인함", "직접 돌려줌"];
+const DIRECT = "PG 밖에서 직접 송금한 것을 확인했습니다";
+const refundTable = () => screen.findByRole("table", { name: "환불" });
+const rowOf = async (index = 0) => within(await refundTable()).getAllByRole("row")[index + 1];
+const rowButtons = (row: HTMLElement) => ROW_BUTTONS.filter((name) => within(row).queryByRole("button", { name }));
+const REAUTH = () => json(403, { type: "urn:ondolithj:problem:reauth-required", status: 403, detail: "비밀번호를 다시 확인하세요" });
+
+describe("취소·환불 구역(A-505·A-507 — 3-G 6절)", () => {
+  it("품목_표에_환불_n_남은_m_과_재고_안내_한_줄", async () => {
+    renderOrder([order({ status: "delivered", items: [{ id: ITEM, product_name: "시험 상품", option_label: "빨강 / S", unit_price: 15000, quantity: 3, line_amount: 45000, discount_amount: 0, settled_quantity: 1 }] })]);
+    const items = await screen.findByRole("list", { name: "상품" });
+    expect(within(items).getByRole("listitem")).toHaveTextContent("환불 1 · 남은 2");
+    expect(screen.getAllByText("환불된 수량의 재고는 자동으로 돌아가지 않습니다 — 주문이 취소되면 전부 돌아갑니다")).toHaveLength(1);
+  });
+
+  it("환불_행_표와_상태별_단추", async () => {
+    const second = sentRow(DAY, { id: "r2", requester: "admin", attempt: 2, pg_code: "NOT_CANCELABLE_PAYMENT", kind: "partial", amount: 7000, items: [] });
+    renderOrder([order({ status: "delivered", refunds: [
+      refundRow({ requester: "customer" }),
+      second,
+      refundRow({ id: "r3", status: "done", done_via: "lookup", done_at: "2026-12-14T10:00:00+09:00" }),
+      refundRow({ id: "r4", status: "rejected", reject_reason: "사용 흔적" }),
+    ] })], { can: REFUNDER });
+    const table = await refundTable();
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
+      "종류", "상태", "닫힌 길", "금액", "품목", "요청자", "사유", "시도", "결제사 코드", "다시 확인 기한", "새 키 가능 시각", "동작",
+    ]);
+    const cells = (row: HTMLElement) => within(row).getAllByRole("cell").slice(0, 11).map((c) => c.textContent);
+    expect(cells(await rowOf(0))).toEqual(["부분 환불", "접수", "", "15,000원", "시험 상품 빨강 / S × 1개 = 15,000원", "손님", "깨져서 왔어요", "1", "", "", ""]);
+    const sent = cells(await rowOf(1));
+    expect(sent.slice(0, 9)).toEqual(["부분 환불", "처리 중", "", "7,000원", "", "관리자", "깨져서 왔어요", "2", "NOT_CANCELABLE_PAYMENT"]);
+    expect(sent.slice(9)).toEqual([new Date(String(second.recheck_until)).toLocaleString(), new Date(String(second.retry_after)).toLocaleString()]);
+    expect(cells(await rowOf(2)).slice(1, 3)).toEqual(["환불 완료", "lookup"]);
+    expect(cells(await rowOf(3))[6]).toBe("깨져서 왔어요 · 거부: 사용 흔적");
+    expect(rowButtons(await rowOf(0))).toEqual(["실행", "거부", "결제사에서 확인함"]);
+    expect(rowButtons(await rowOf(1))).toEqual(["다시 확인", "결제사에서 확인함"]);
+    expect(rowButtons(await rowOf(2))).toEqual([]);
+    expect(rowButtons(await rowOf(3))).toEqual([]);
+    // 살아 있는 카드 주문에는 직접 돌려줌이 없다(PG-31 ⓑ)
+    expect(screen.queryByRole("checkbox", { name: DIRECT })).toBeNull();
+    expect(screen.getByText(/새 키 가능 시각: 결제사가 명시 거절한 건만/)).toBeInTheDocument();
+    document.body.replaceChildren();
+    vi.unstubAllGlobals();
+
+    // 취소된 주문: 거부가 없고, 직접 돌려줌은 requested·14일 지난 sent 에만(확인란을 골라야 단추)
+    renderOrder([order({ status: "cancelled", refunds: [
+      refundRow({ kind: "cancel" }),
+      sentRow(15 * DAY, { id: "r2" }),
+      sentRow(13 * DAY, { id: "r3" }),
+    ] })], { can: REFUNDER });
+    const u = userEvent.setup();
+    const [requested, old, fresh] = [await rowOf(0), await rowOf(1), await rowOf(2)];
+    expect(rowButtons(requested)).toEqual(["실행", "결제사에서 확인함"]);
+    expect(rowButtons(old)).toEqual(["다시 확인", "결제사에서 확인함"]);
+    expect(rowButtons(fresh)).toEqual(["다시 확인", "결제사에서 확인함"]);
+    expect(within(fresh).queryByRole("checkbox", { name: DIRECT })).toBeNull();
+    await u.click(within(requested).getByRole("checkbox", { name: DIRECT }));
+    expect(rowButtons(requested)).toEqual(["실행", "결제사에서 확인함", "직접 돌려줌"]);
+    await u.click(within(old).getByRole("checkbox", { name: DIRECT }));
+    expect(rowButtons(old)).toEqual(["다시 확인", "결제사에서 확인함", "직접 돌려줌"]);
+  });
+
+  it("result_열하나는_각자_문구", async () => {
+    const ok = (result: string, over: Record<string, unknown> = {}) => json(200, { refund_id: RID, status: "sent", result, pg_code: null, done_via: null, ...over });
+    const problem = (status: number, detail: string) => json(status, { status, detail });
+    const cases: [string, "실행" | "다시 확인", Response, "notice" | "alert", string][] = [
+      ["done", "실행", ok("done", { status: "done", done_via: "pg" }), "notice", "환불했습니다"],
+      ["sent", "실행", ok("sent", { pg_code: "timeout" }), "notice", "결제사 응답을 받지 못했습니다 — 잠시 뒤 「다시 확인」을 누르세요"],
+      ["declined", "실행", ok("declined", { pg_code: "NOT_CANCELABLE_PAYMENT" }), "notice", "결제사가 거절했습니다(NOT_CANCELABLE_PAYMENT) — 1시간 뒤 「다시 확인」에서 새로 보낼 수 있습니다"],
+      ["requeued", "다시 확인", ok("requeued", { status: "requested", pg_code: "NOT_APPLIED" }), "notice", "결제사에 적용되지 않았음을 확인했습니다 — 「실행」으로 다시 보내세요"],
+      ["mismatch", "실행", ok("mismatch", { status: "requested" }), "notice", "결제사 취소 금액이 기록과 다릅니다 — 상점관리자에서 확인한 뒤 「결제사에서 확인함」으로 닫으세요"],
+      ["virtual_account", "실행", ok("virtual_account", { status: "requested" }), "notice", "가상계좌 결제는 상점관리자에서 환불한 뒤 다시 실행하세요"],
+      ["lookup_failed", "다시 확인", ok("lookup_failed"), "notice", "결제사 조회에 실패했습니다 — 잠시 뒤 다시 시도하세요"],
+      // 실행·다시 확인은 커밋한 것이 없을 때 상태 코드다(해석 4) — 서버 detail 이 같은 글자다
+      ["busy", "실행", problem(409, "다른 환불을 보내고 있습니다"), "alert", "다른 환불을 보내고 있습니다"],
+      ["changed", "다시 확인", problem(409, "환불 상태가 이미 바뀌었습니다. 새로 고친 뒤 다시 확인하세요"), "alert", "환불 상태가 이미 바뀌었습니다. 새로 고친 뒤 다시 확인하세요"],
+      ["disabled", "실행", problem(503, "결제 설정을 확인하세요"), "alert", "결제 설정을 확인하세요"],
+      ["record_failed", "다시 확인", problem(500, "결제사 결과를 기록하지 못했습니다 — 「다시 확인」을 누르세요"), "alert", "결제사 결과를 기록하지 못했습니다 — 「다시 확인」을 누르세요"],
+    ];
+    expect(new Set(cases.map((c) => c[0])).size).toBe(11);
+    for (const [result, button, answer, where, text] of cases) {
+      const row = button === "실행" ? refundRow() : sentRow(DAY);
+      const { posts, gets } = renderOrder([order({ status: "delivered", refunds: [row] })], { can: REFUNDER, answers: [answer] });
+      const u = userEvent.setup();
+      await u.click(within(await rowOf(0)).getByRole("button", { name: button }));
+      if (button === "실행") await u.click(within(await screen.findByRole("alertdialog", { name: "환불을 실행할까요?" })).getByRole("button", { name: "확인" }));
+      await waitFor(() => expect(posts, result).toHaveLength(1));
+      expect(posts[0][0]).toBe(`/api/admin/shop/orders/${NO}/refunds/${RID}/${button === "실행" ? "execute" : "recheck"}`);
+      if (where === "notice") await waitFor(() => expect(screen.getByTestId("notice"), result).toHaveTextContent(new RegExp(`^${text.replace(/[()]/g, "\\$&")}$`)));
+      else expect(await screen.findByRole("alert"), result).toHaveTextContent(text);
+      // 응답마다 다시 읽는다 — 500(기록 실패)도 이미 커밋된 상태다
+      await waitFor(() => expect(gets(), result).toBe(2));
+      document.body.replaceChildren();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("입구_둘은_몸의_result_를_접수_문구_뒤에_싣는다", async () => {
+    const { posts } = renderOrder([order({ status: "paid" })], { can: REFUNDER, answers: [json(200, { order_status: "cancelled", refund: { id: RID, status: "requested", amount: 33000 }, result: "disabled" })] });
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole("button", { name: "전체 취소" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "주문 전체를 취소할까요?" });
+    await u.click(within(dialog).getByRole("button", { name: "확인" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0][0]).toBe(`/api/admin/shop/orders/${NO}/cancel`);
+    expect(Object.keys(posts[0][1] as object)).toEqual(["request_key"]);
+    await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent(/^주문을 취소했습니다 — 결제 설정을 확인하세요$/));
+    document.body.replaceChildren();
+    vi.unstubAllGlobals();
+
+    const accepted = renderOrder([order({ status: "delivered" })], { can: REFUNDER, answers: [json(201, { refund_id: RID, amount: 15000, status: "requested", result: "busy" })] });
+    await u.click(await screen.findByRole("button", { name: "환불 접수" }));
+    const form = screen.getByRole("form", { name: "환불 접수" });
+    await u.type(within(form).getByRole("spinbutton", { name: "시험 상품 빨강 / S (남은 2개)" }), "1");
+    await u.click(within(form).getByRole("button", { name: "접수" }));
+    await waitFor(() => expect(accepted.posts).toHaveLength(1));
+    await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent(/^환불을 접수했습니다 — 다른 환불을 보내고 있습니다$/));
+  });
+
+  it("환불_접수는_남은_수량까지만_0개_품목은_싣지_않고_다시_보내면_같은_키_닫고_열면_새_키", async () => {
+    const uuid = vi.spyOn(crypto, "randomUUID");
+    const items = [
+      { id: ITEM, product_name: "머그", option_label: "", unit_price: 1000, quantity: 3, line_amount: 3000, discount_amount: 0, settled_quantity: 1 },
+      { id: "i2", product_name: "컵", option_label: "", unit_price: 1000, quantity: 1, line_amount: 1000, discount_amount: 0, settled_quantity: 1 },
+      { id: "i3", product_name: "접시", option_label: "", unit_price: 1000, quantity: 2, line_amount: 2000, discount_amount: 0, settled_quantity: 0 },
+    ];
+    const { posts } = renderOrder([order({ status: "in_transit", items })], { can: REFUNDER, answers: [json(422, { status: 422, errors: { items: "남은 수량을 넘습니다" } })] });
+    const u = userEvent.setup();
+    const before = uuid.mock.calls.length;
+    await u.click(await screen.findByRole("button", { name: "환불 접수" }));
+    let form = screen.getByRole("form", { name: "환불 접수" });
+    expect(within(form).queryByRole("spinbutton", { name: /컵/ })).toBeNull();
+    expect(form).toHaveTextContent("컵 — 남은 수량이 없습니다");
+    const mug = within(form).getByRole("spinbutton", { name: "머그 (남은 2개)" });
+    await u.clear(mug);
+    await u.type(mug, "7");
+    expect(mug).toHaveValue(2);
+    await u.type(within(form).getByRole("textbox", { name: "사유(선택)" }), "파손");
+    await u.click(within(form).getByRole("button", { name: "접수" }));
+    await waitFor(() => expect(within(form).getByRole("group", { name: "환불할 수량" })).toHaveAccessibleDescription("남은 수량을 넘습니다"));
+    await u.click(within(form).getByRole("button", { name: "접수" }));
+    await waitFor(() => expect(posts).toHaveLength(2));
+    const [first, second] = posts.map((p) => p[1] as { request_key: string });
+    expect(posts[0][0]).toBe(`/api/admin/shop/orders/${NO}/refunds`);
+    expect(first).toEqual({ request_key: first.request_key, items: [{ order_item_id: ITEM, quantity: 2 }], reason: "파손" });
+    expect(second.request_key).toBe(first.request_key);
+    expect(uuid.mock.calls.length - before).toBe(1);
+    await u.click(within(form).getByRole("button", { name: "닫기" }));
+    await u.click(screen.getByRole("button", { name: "환불 접수" }));
+    form = screen.getByRole("form", { name: "환불 접수" });
+    await u.type(within(form).getByRole("spinbutton", { name: "접시 (남은 2개)" }), "1");
+    await u.click(within(form).getByRole("button", { name: "접수" }));
+    await waitFor(() => expect(posts).toHaveLength(3));
+    expect((posts[2][1] as { request_key: string }).request_key).not.toBe(first.request_key);
+    expect(uuid.mock.calls.length - before).toBe(2);
+  });
+
+  it("단추는_권한_PG_14_와_type_shop_일_때만", async () => {
+    const ENTRY = ["전체 취소", "환불 접수"];
+    const entries = () => ENTRY.filter((name) => screen.queryByRole("button", { name }));
+    const cases: [string, Record<string, boolean>, string, string[], string[]][] = [
+      // [사이트 유형, 권한, 주문 상태, 입구 단추, 첫 환불 행 단추]
+      ["shop", REFUNDER, "paid", ["전체 취소", "환불 접수"], ["실행", "거부", "결제사에서 확인함"]],
+      ["shop", REFUNDER, "delivered", ["환불 접수"], ["실행", "거부", "결제사에서 확인함"]],
+      ["cms", REFUNDER, "paid", [], []],
+      ["cms", REFUNDER, "delivered", [], []],
+      // order.refund 만: 배송 전·취소 주문은 취소 경로라 아무것도 없다(PG-14), 배송 뒤는 접수·행 동작
+      ["shop", { ...ALL, "order.refund": true }, "paid", [], []],
+      ["shop", { ...ALL, "order.refund": true }, "cancelled", [], []],
+      ["shop", { ...ALL, "order.refund": true }, "delivered", ["환불 접수"], ["실행", "거부", "결제사에서 확인함"]],
+      // order.cancel 만: 전체 취소만
+      ["shop", { ...ALL, "order.cancel": true }, "preparing", ["전체 취소"], []],
+      ["shop", { ...ALL, "order.cancel": true }, "delivered", [], []],
+      ["shop", ALL, "paid", [], []],
+    ];
+    for (const [type, can, status, entry, row] of cases) {
+      const label = `${type} ${Object.keys(can).join(",")} ${status}`;
+      renderOrder([order({ status, refunds: [refundRow()] })], { can, type });
+      await refundTable();
+      await settle();
+      expect(entries(), label).toEqual(entry);
+      expect(rowButtons(await rowOf(0)), label).toEqual(row);
+      document.body.replaceChildren();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("재인증_403_이면_비밀번호_대화", async () => {
+    const { posts } = renderOrder([order({ status: "delivered", refunds: [sentRow(DAY)] })], { can: REFUNDER, answers: [REAUTH(), new Response(null, { status: 204 }), json(200, { refund_id: RID, status: "done", result: "done", pg_code: null, done_via: "lookup" })] });
+    const u = userEvent.setup();
+    await u.click(within(await rowOf(0)).getByRole("button", { name: "다시 확인" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const password = within(dialog).getByLabelText("관리자 비밀번호 재확인");
+    await u.type(password, "reauth-pass-fake-3g");
+    await u.click(within(dialog).getByRole("button", { name: "확인" }));
+    await waitFor(() => expect(posts.map((p) => p[0])).toEqual([
+      `/api/admin/shop/orders/${NO}/refunds/${RID}/recheck`, "/api/admin/reauth", `/api/admin/shop/orders/${NO}/refunds/${RID}/recheck`,
+    ]));
+    await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("환불했습니다"));
+  });
+
+  it("거부·결제사에서_확인함·직접_돌려줌은_사유를_싣고_422_는_사유_칸_옆", async () => {
+    const { posts } = renderOrder([order({ status: "cancelled", refunds: [refundRow({ kind: "cancel" })] })], {
+      can: REFUNDER,
+      answers: [json(422, { status: 422, errors: { reason: "사유를 1~500자로 적어 주세요" } }), json(200, { refund_id: RID, status: "done", result: "done", pg_code: null, done_via: "direct" })],
+    });
+    const u = userEvent.setup();
+    const row = await rowOf(0);
+    await u.click(within(row).getByRole("checkbox", { name: DIRECT }));
+    // 사유 칸이 있는 동작은 묻지 않고 보낸다(UserDetailPage 「부여」 꼴) — 422 가 사유 칸 옆에 보이게. 직접 돌려줌은 확인란이 묻는 몫이다
+    await u.click(within(row).getByRole("button", { name: "직접 돌려줌" }));
+    const reason = within(row).getByRole("textbox", { name: "사유" });
+    await waitFor(() => expect(reason).toHaveAccessibleDescription("사유를 1~500자로 적어 주세요"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(within(row).getByRole("button", { name: "직접 돌려줌" })).toHaveAccessibleDescription("사유를 1~500자로 적어 주세요");
+    await u.type(reason, "계좌 이체로 돌려줌");
+    await u.click(within(row).getByRole("button", { name: "직접 돌려줌" }));
+    await waitFor(() => expect(posts).toHaveLength(2));
+    await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("환불했습니다"));
+    expect(posts[0]).toEqual([`/api/admin/shop/orders/${NO}/refunds/${RID}/resolve`, { reason: "", direct: true }]);
+    expect(posts[1]).toEqual([`/api/admin/shop/orders/${NO}/refunds/${RID}/resolve`, { reason: "계좌 이체로 돌려줌", direct: true }]);
+    document.body.replaceChildren();
+    vi.unstubAllGlobals();
+
+    const live = renderOrder([order({ status: "delivered", refunds: [refundRow()] })], { can: REFUNDER });
+    const r = await rowOf(0);
+    await u.type(within(r).getByRole("textbox", { name: "사유" }), "사용 흔적");
+    await u.click(within(r).getByRole("button", { name: "거부" }));
+    await waitFor(() => expect(live.posts).toHaveLength(1));
+    await u.click(within(r).getByRole("button", { name: "결제사에서 확인함" }));
+    await waitFor(() => expect(live.posts).toEqual([
+      [`/api/admin/shop/orders/${NO}/refunds/${RID}/reject`, { reason: "사용 흔적" }],
+      [`/api/admin/shop/orders/${NO}/refunds/${RID}/resolve`, { reason: "사용 흔적", direct: false }],
+    ]));
+  });
+
+  it("배송_전_남은_품목이_없으면_전체_취소_안내", async () => {
+    const NOTE = "남은 품목 없음 — 전체 취소로 배송비를 돌려주고 닫으세요";
+    const all = [{ id: ITEM, product_name: "시험 상품", option_label: "", unit_price: 15000, quantity: 2, line_amount: 30000, discount_amount: 0, settled_quantity: 2 }];
+    for (const [status, items, shown] of [["paid", all, true], ["preparing", all, true], ["delivered", all, false], ["paid", undefined, false]] as const) {
+      renderOrder([order({ status, ...(items ? { items } : {}) })], { can: REFUNDER });
+      await screen.findByText(NO);
+      expect(!!screen.queryByText(NOTE), `${status} ${!!items}`).toBe(shown);
+      document.body.replaceChildren();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("환불_409_뒤에는_문구를_보이고_다시_읽어_단추가_바뀐다", async () => {
+    const CHANGED_REFUND = "환불 상태가 이미 바뀌었습니다. 새로 고친 뒤 다시 확인하세요";
+    const { gets } = renderOrder([order({ status: "delivered", refunds: [refundRow()] }), order({ status: "delivered", refunds: [sentRow(0)] })], { can: REFUNDER, answers: [json(409, { status: 409, detail: CHANGED_REFUND })] });
+    const u = userEvent.setup();
+    await u.click(within(await rowOf(0)).getByRole("button", { name: "실행" }));
+    await u.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "확인" }));
+    await waitFor(() => expect(gets()).toBe(2));
+    await waitFor(async () => expect(rowButtons(await rowOf(0))).toEqual(["다시 확인", "결제사에서 확인함"]));
+    expect(screen.getByRole("alert")).toHaveTextContent(CHANGED_REFUND);
+    document.body.replaceChildren();
+    vi.unstubAllGlobals();
+
+    // 손님이 먼저 취소한 주문의 전체 취소 — 단추가 사라져도 문구가 남는다
+    const again = renderOrder([order({ status: "paid" }), order({ status: "cancelled" })], { can: REFUNDER, answers: [json(409, { status: 409, detail: "이미 취소된 주문입니다" })] });
+    await u.click(await screen.findByRole("button", { name: "전체 취소" }));
+    await u.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "확인" }));
+    await waitFor(() => expect(again.gets()).toBe(2));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "전체 취소" })).toBeNull());
+    expect(screen.getByRole("alert")).toHaveTextContent("이미 취소된 주문입니다");
   });
 });

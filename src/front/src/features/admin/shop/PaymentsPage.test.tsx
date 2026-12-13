@@ -103,6 +103,20 @@ describe("결제 목록(A-508)", () => {
     expect((await cellsOf(NO(1)))[DIFF]).not.toContain("웹훅 처리 실패");
   });
 
+  it("refund_세_문구", async () => {
+    renderPayments({
+      list: () =>
+        json(200, list([
+          row(1, { status: "approved", pg_status: "PARTIAL_CANCELED", diff: "refund_sent", resolvable: false }),
+          row(2, { status: "approved", pg_status: "PARTIAL_CANCELED", diff: "refund_unrecorded", resolvable: false }),
+          row(3, { status: "approved", pg_status: "CANCELED", diff: "refund_mismatch", resolvable: false }),
+        ])),
+    });
+    expect((await cellsOf(NO(1)))[DIFF]).toBe("우리 환불을 결제사에 보내고 결과를 기다리는 중입니다 — 주문 상세에서 다시 확인하세요");
+    expect((await cellsOf(NO(2)))[DIFF]).toBe("결제사에서는 환불됐지만 우리 기록이 아직입니다 — 주문 상세에서 다시 확인하세요");
+    expect((await cellsOf(NO(3)))[DIFF]).toBe("결제사 취소 금액이 우리 환불 기록과 다릅니다 — 상점관리자와 주문 상세를 확인하세요");
+  });
+
   it("P3E_13_not_checked_는_일치로_그리지_않는다", async () => {
     renderPayments({ list: () => json(200, list([row(1, { diff: "not_checked", pg_status: null, pg_amount: null, resolvable: false }), row(2, { status: "approved", diff: "match", resolvable: false })])) });
     const unchecked = (await cellsOf(NO(1)))[DIFF];
