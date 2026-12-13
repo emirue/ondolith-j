@@ -54,14 +54,17 @@ class AdminOrdersController {
 	private static final Set<String> STATUSES = Arrays.stream(OrderStatus.values()).map(OrderStatus::code)
 		.collect(Collectors.toUnmodifiableSet());
 
+	// 열린 환불(requested·sent) — SiteTypeController.OPEN_ORDERS 와 같은 상태 술어. refunds_order_idx(V27)
+	private static final String OPEN_REFUND = "EXISTS (SELECT 1 FROM refunds r WHERE r.order_id = o.id AND r.status IN ('requested', 'sent'))";
+
 	// 첫 품목 이름·품목 수는 상관 부질의(한 문장 — N+1 없음). 상태가 있으면 orders_status_created_idx, 없으면 orders_created_idx(V26)
 	private static final String LIST = "SELECT o.order_no, o.status, o.created_at, o.total_amount, o.receiver_name, "
 			+ "o.user_id IS NOT NULL AS member, "
 			+ "(SELECT i.product_name FROM order_items i WHERE i.order_id = o.id ORDER BY i.created_at, i.id LIMIT 1) AS first_item_name, "
-			+ "(SELECT count(*) FROM order_items i WHERE i.order_id = o.id) AS item_count "
+			+ "(SELECT count(*) FROM order_items i WHERE i.order_id = o.id) AS item_count, " + OPEN_REFUND + " AS open_refund "
 			+ "FROM orders o WHERE (CAST(? AS text) IS NULL OR o.status = ?) AND (?::timestamptz IS NULL OR o.created_at >= ?) "
-			+ "AND (?::timestamptz IS NULL OR o.created_at < ?) ORDER BY o.created_at DESC, o.id DESC LIMIT " + (PAGE + 1)
-			+ " OFFSET ?";
+			+ "AND (?::timestamptz IS NULL OR o.created_at < ?) AND (NOT ?::boolean OR " + OPEN_REFUND + ") "
+			+ "ORDER BY o.created_at DESC, o.id DESC LIMIT " + (PAGE + 1) + " OFFSET ?";
 
 	private static final String DETAIL = "SELECT order_no, status, created_at, updated_at, delivered_at, user_id IS NOT NULL AS member, "
 			+ "subtotal_amount, discount_amount, shipping_fee, total_amount, orderer_email, orderer_phone, receiver_name, receiver_phone, "
@@ -71,9 +74,9 @@ class AdminOrdersController {
 	private static final String PAYMENTS = "SELECT kind, status, amount, left(payment_key, 4) AS key_head, approved_at, created_at "
 			+ "FROM payments WHERE order_id = ? ORDER BY created_at, id";
 
-	/** 연락처·주소는 싣지 않는다(PF-19). member 는 회원 주문인가. */
+	/** 연락처·주소는 싣지 않는다(PF-19). member 는 회원 주문인가. openRefund 는 처리 중인 취소·환불(requested·sent)이 있는가(3-G 최종 검토 I-1). */
 	record AdminOrderRow(String orderNo, String status, OffsetDateTime createdAt, long totalAmount, String receiverName, boolean member,
-			String firstItemName, long itemCount) {
+			String firstItemName, long itemCount, boolean openRefund) {
 	}
 
 	/** from·to·status 는 받은 거르기(없으면 null). 합계 없이 다음 쪽이 있는지만 알린다. */
@@ -112,17 +115,22 @@ class AdminOrdersController {
 
 	@AdminPermission(Permission.ORDER_VIEW)
 	@GetMapping("/api/admin/shop/orders")
-	@ApiResponse(responseCode = "200", description = "주문 시각 내림차순, 쪽 20. 다음 쪽이 있는지만 알린다(합계 없음). 기간은 주문 시각, 서버 시간대의 하루(둘 다 포함), 기본·상한 없음")
+	@ApiResponse(responseCode = "200", description = "주문 시각 내림차순, 쪽 20. 다음 쪽이 있는지만 알린다(합계 없음). 기간은 주문 시각, 서버 시간대의 하루(둘 다 포함), 기본·상한 없음. refund=open 이면 처리 중인 취소·환불이 있는 주문만")
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "order.view 권한 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.status(16 코드가 아님)·errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음)·errors.page(1 이상 정수가 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.status(16 코드가 아님)·errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음)·errors.page(1 이상 정수가 아님)·errors.refund(open 이 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	AdminOrderList list(@RequestParam(required = false) String status, @RequestParam(required = false) String from,
-			@RequestParam(required = false) String to, @RequestParam(required = false) String page) {
+			@RequestParam(required = false) String to, @RequestParam(required = false) String page,
+			@RequestParam(required = false) String refund) {
 		Map<String, String> errors = new LinkedHashMap<>();
 		String s = status == null || status.isEmpty() ? null : status;
 		if (s != null && !STATUSES.contains(s)) {
 			errors.put("status", "상태가 올바르지 않습니다");
+		}
+		boolean open = "open".equals(refund);
+		if (!open && refund != null && !refund.isEmpty()) {
+			errors.put("refund", "환불 거르기가 올바르지 않습니다");
 		}
 		Period period = Period.read(from, to, clock.getZone(), errors);
 		int p = 1;
@@ -138,10 +146,10 @@ class AdminOrdersController {
 			throw new FieldErrors(errors);
 		}
 		List<AdminOrderRow> rows = jdbc.sql(LIST)
-			.params(s, s, period.start(), period.start(), period.end(), period.end(), (p - 1L) * PAGE) // int 곱은 큰 쪽 번호에서 넘친다
+			.params(s, s, period.start(), period.start(), period.end(), period.end(), open, (p - 1L) * PAGE) // int 곱은 큰 쪽 번호에서 넘친다
 			.query((rs, n) -> new AdminOrderRow(rs.getString("order_no"), rs.getString("status"),
 					rs.getObject("created_at", OffsetDateTime.class), rs.getLong("total_amount"), rs.getString("receiver_name"),
-					rs.getBoolean("member"), rs.getString("first_item_name"), rs.getLong("item_count")))
+					rs.getBoolean("member"), rs.getString("first_item_name"), rs.getLong("item_count"), rs.getBoolean("open_refund")))
 			.list();
 		return new AdminOrderList(period.from(), period.to(), s, p, rows.size() > PAGE, rows.subList(0, Math.min(PAGE, rows.size())));
 	}

@@ -876,7 +876,7 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/components/schemas/AdminOrderList/properties"))).containsExactlyInAnyOrder("from", "to", "status", "page",
 				"has_next", "items");
 		assertThat(fieldNames(written.at("/components/schemas/AdminOrderRow/properties"))).containsExactlyInAnyOrder("order_no",
-				"status", "created_at", "total_amount", "receiver_name", "member", "first_item_name", "item_count");
+				"status", "created_at", "total_amount", "receiver_name", "member", "first_item_name", "item_count", "open_refund");
 		assertThat(fieldNames(written.at("/components/schemas/AdminOrder/properties"))).containsExactlyInAnyOrder("order_no", "status",
 				"created_at", "updated_at", "delivered_at", "member", "subtotal_amount", "discount_amount", "shipping_fee", "total_amount",
 				"orderer_email", "orderer_phone", "receiver_name", "receiver_phone", "postcode", "address1", "address2", "delivery_memo",

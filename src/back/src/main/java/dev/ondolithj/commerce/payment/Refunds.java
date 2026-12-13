@@ -117,6 +117,10 @@ class Refunds {
 	private static final String STAY = "UPDATE refunds SET pg_code = ?, pg_response = coalesce(?::jsonb, pg_response), updated_at = now() "
 			+ "WHERE id = ? AND status = 'sent' AND attempt = ?";
 
+	// 같은 키 재전송 앞(최종 검토 I-2) — pg_code 는 가장 최근에 보낸 요청의 응답이거나 비어 있다. 앞 응답의 거절 코드가 남으면
+	// 이 요청이 나가 있는 동안(또는 응답을 잃은 뒤) 냉각이 지나 새 키가 열린다
+	private static final String RESEND = "UPDATE refunds SET pg_code = NULL, updated_at = now() WHERE id = ? AND status = 'sent' AND attempt = ?";
+
 	private static final Set<String> REQUESTABLE = Set.of("paid", "preparing", "in_transit", "delivered");
 
 	private static final Set<String> CANCELLABLE = Set.of("paid", "preparing");
@@ -378,7 +382,7 @@ class Refunds {
 			if (r.va()) {
 				return r.as("virtual_account");
 			}
-			Result taken = w.commit("UPDATE refunds SET status = 'sent', sent_at = now(), updated_at = now()", "sent");
+			Result taken = w.commit("UPDATE refunds SET status = 'sent', sent_at = now(), pg_code = NULL, updated_at = now()", "sent");
 			if (taken != null) {
 				return taken;
 			}
@@ -387,6 +391,9 @@ class Refunds {
 			Result requeued = w.commit("UPDATE refunds SET status = 'requested', attempt = attempt + 1, pg_code = 'NOT_APPLIED', "
 					+ "updated_at = now()", "requested");
 			return requeued != null ? requeued : r.result("requested", "requeued", "NOT_APPLIED", null);
+		}
+		else if (jdbc.sql(RESEND).params(r.id(), r.attempt()).update() != 1) {
+			return r.as("changed");
 		}
 		// 4 — 트랜잭션 밖. 키는 행·시도마다 하나(14일 안 다시 확인은 같은 키)
 		Outcome o = gateway.cancel(r.paymentKey(), r.kind().equals("cancel") ? "주문 취소" : "부분 환불", r.amount(),

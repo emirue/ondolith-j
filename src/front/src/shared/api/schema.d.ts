@@ -2126,6 +2126,7 @@ export interface components {
             /** Format: int64 */
             item_count?: number;
             member?: boolean;
+            open_refund?: boolean;
             order_no?: string;
             receiver_name?: string;
             status?: string;
@@ -6715,6 +6716,7 @@ export interface operations {
                 from?: string;
                 to?: string;
                 page?: string;
+                refund?: string;
             };
             header?: never;
             path?: never;
@@ -6722,7 +6724,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 주문 시각 내림차순, 쪽 20. 다음 쪽이 있는지만 알린다(합계 없음). 기간은 주문 시각, 서버 시간대의 하루(둘 다 포함), 기본·상한 없음 */
+            /** @description 주문 시각 내림차순, 쪽 20. 다음 쪽이 있는지만 알린다(합계 없음). 기간은 주문 시각, 서버 시간대의 하루(둘 다 포함), 기본·상한 없음. refund=open 이면 처리 중인 취소·환불이 있는 주문만 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6749,7 +6751,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.status(16 코드가 아님)·errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음)·errors.page(1 이상 정수가 아님) */
+            /** @description 입력 오류. errors.status(16 코드가 아님)·errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음)·errors.page(1 이상 정수가 아님)·errors.refund(open 이 아님) */
             422: {
                 headers: {
                     [name: string]: unknown;

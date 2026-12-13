@@ -133,7 +133,7 @@ class AdminOrdersApiTest {
 		// 새것부터 — 가장 오래된 것(made[0])이 둘째 쪽이다
 		assertThat(nos(first)).containsExactlyElementsOf(made.subList(1, 21).reversed());
 		assertThat(names(first.get("items").get(0))).containsExactlyInAnyOrder("order_no", "status", "created_at", "total_amount",
-				"receiver_name", "member", "first_item_name", "item_count");
+				"receiver_name", "member", "first_item_name", "item_count", "open_refund");
 		JsonNode second = ok(operator.get(LIST + "?page=2"));
 		assertThat(second.get("page").asInt()).isEqualTo(2);
 		assertThat(second.get("has_next").asBoolean()).isFalse();
@@ -167,6 +167,40 @@ class AdminOrdersApiTest {
 			assertThat(r.statusCode()).as(bad).isEqualTo(422);
 			assertThat(JSON.readTree(r.body()).at("/errors/page").asString()).as(bad).isEqualTo("1 이상의 정수");
 		}
+	}
+
+	/** 3-G 최종 검토 I-1: 열린 환불(requested·sent)이 있는 주문을 목록에서 찾는다 — 끝난·거부된 환불은 열린 것이 아니다. */
+	@Test
+	void I1_open_refund_칸과_refund_open_거르기() throws Exception {
+		OffsetDateTime now = OffsetDateTime.now();
+		String none = order("delivered", now.minusMinutes(5));
+		String requested = refunded(order("delivered", now.minusMinutes(4)), "requested");
+		String sent = refunded(order("paid", now.minusMinutes(3)), "sent");
+		String done = refunded(order("delivered", now.minusMinutes(2)), "done");
+		String rejected = refunded(order("delivered", now.minusMinutes(1)), "rejected");
+		JsonNode all = ok(operator.get(LIST));
+		List<String> open = new ArrayList<>();
+		all.get("items").forEach(i -> open.add(i.get("order_no").asString() + "|" + i.get("open_refund").asBoolean()));
+		assertThat(open).containsExactly(rejected + "|false", done + "|false", sent + "|true", requested + "|true", none + "|false");
+		assertThat(nos(ok(operator.get(LIST + "?refund=open")))).containsExactly(sent, requested);
+		// 다른 거르기와 함께 건다. 빈 값은 거르지 않는다
+		assertThat(nos(ok(operator.get(LIST + "?refund=open&status=delivered")))).containsExactly(requested);
+		assertThat(nos(ok(operator.get(LIST + "?refund=")))).hasSize(5);
+		for (String bad : List.of("OPEN", "x", "closed", "open%20")) {
+			HttpResponse<String> r = operator.get(LIST + "?refund=" + bad);
+			assertThat(r.statusCode()).as(bad).isEqualTo(422);
+			assertThat(JSON.readTree(r.body()).at("/errors/refund").asString()).as(bad).isEqualTo("환불 거르기가 올바르지 않습니다");
+		}
+	}
+
+	/** 주문에 승인 결제와 환불 행 하나(1,000원 중 100원). 번호를 그대로 돌려준다. */
+	static String refunded(String no, String status) throws SQLException {
+		UUID order = UUID.fromString(one("SELECT id FROM orders WHERE order_no = ?", no));
+		UUID payment = UUID.fromString(one("INSERT INTO payments (order_id, kind, status, pg, payment_key, amount, approved_at) "
+				+ "VALUES (?, 'order', 'approved', 'toss', ?, 1000, now()) RETURNING id", order, "tpay-FAKE-" + no));
+		RefundFixture.refund(f, order, payment, status, status.equals("done") ? "pg" : null, 100);
+		RefundFixture.ledgerHolds(f, order);
+		return no;
 	}
 
 	@Test

@@ -426,7 +426,8 @@ class RefundSendApiTest {
 			release.countDown();
 		}
 		expect(r.get(30, TimeUnit.SECONDS), 409, CHANGED);
-		assertThat(row(id)).isEqualTo("done|1|timeout|lookup");
+		// 같은 키 재전송 앞에 지난 코드를 지웠다(최종 검토 I-2 — pg_code 는 가장 최근에 보낸 요청의 응답이거나 비어 있다)
+		assertThat(row(id)).isEqualTo("done|1||lookup");
 		assertThat(logs(p, "order.refund")).isEqualTo(logs);
 		ledgerHolds(f, p.orderId());
 	}
@@ -500,6 +501,61 @@ class RefundSendApiTest {
 		result(json(act(operator, p, id, "recheck"), 200), "done", "done");
 		assertThat(row(id)).isEqualTo("done|1|NOT_CANCELABLE_PAYMENT|lookup");
 		assertThat(FakeGateway.CANCELS.get()).isEqualTo(1);
+		ledgerHolds(f, p.orderId());
+	}
+
+	/** 최종 검토 I-2 ①: 같은 키 재전송이 PG 에 나가 있는 동안 냉각이 지나도, 다른 다시 확인이 앞 응답의 거절 코드로 새 키를 열지 않는다. */
+	@Test
+	@Timeout(60)
+	void I2_같은_키_재전송이_나가_있는_동안_냉각이_지나도_새_키를_열지_않는다() throws Exception {
+		Placed p = placed(f, "delivered", null, false, 0, new Line(10000, 2, 0));
+		pg(p);
+		FakeGateway.onCancel = k -> new Outcome.Declined("NOT_CANCELABLE_PAYMENT");
+		UUID id = id(json(refund(operator, ADMIN, p, key(), p.items().get(0), 1), 201));
+		CountDownLatch release = new CountDownLatch(1);
+		FakeGateway.cancelHold = release;
+		CompletableFuture<HttpResponse<String>> held;
+		JsonNode second;
+		try {
+			// 냉각 전 다시 확인 — 같은 키로 다시 보내고 PG 에서 붙잡힌다
+			held = operator.postAsync(path(p, id, "recheck"), "", Duration.ofSeconds(40));
+			assertThat(FakeGateway.CANCEL_ENTERED.await(30, TimeUnit.SECONDS)).isTrue();
+			sentAgo(id, "1 hour 1 minute");
+			FakeGateway.cancelHold = null;
+			second = json(act(operator, p, id, "recheck"), 200);
+		}
+		finally {
+			release.countDown();
+		}
+		result(second, "sent", "declined");
+		result(json(held.get(30, TimeUnit.SECONDS), 200), "sent", "declined");
+		assertThat(FakeGateway.CANCEL_ARGS.stream().map(a -> a.get(3))).containsOnly(idem(id, 1));
+		assertThat(row(id)).isEqualTo("sent|1|NOT_CANCELABLE_PAYMENT|");
+		ledgerHolds(f, p.orderId());
+	}
+
+	/** 최종 검토 I-2 ②: 새 시도의 선점 뒤 응답 없이 끝나면(프로세스가 죽은 것과 같다) 앞 시도의 거절 코드로 냉각 뒤 새 키가 열리지 않는다. */
+	@Test
+	void I2_새_시도의_선점_뒤_응답이_없으면_앞_시도의_코드로_새_키를_열지_않는다() throws Exception {
+		Placed p = placed(f, "delivered", null, false, 0, new Line(10000, 2, 0));
+		pg(p);
+		FakeGateway.onCancel = k -> new Outcome.Declined("NOT_CANCELABLE_PAYMENT");
+		UUID id = id(json(refund(operator, ADMIN, p, key(), p.items().get(0), 1), 201));
+		sentAgo(id, "1 hour 1 minute");
+		result(json(act(operator, p, id, "recheck"), 200), "requested", "requeued");
+		// 지금의 재대기는 코드를 NOT_APPLIED 로 덮는다 — 앞 시도의 거절 코드가 남은 requested 행을 SQL 로 만든다
+		f.sql("UPDATE refunds SET pg_code = 'NOT_CANCELABLE_PAYMENT' WHERE id = ?", id);
+		FakeGateway.onCancel = k -> {
+			throw new IllegalStateException("응답 없음(시험)");
+		};
+		assertThat(act(operator, p, id, "execute").statusCode()).isEqualTo(500);
+		assertThat(row(id)).isEqualTo("sent|2||");
+		sentAgo(id, "1 hour 1 minute");
+		FakeGateway.onCancel = RefundSendApiTest::applied;
+		result(json(act(operator, p, id, "recheck"), 200), "done", "done");
+		// 같은 키(attempt 2)로 다시 보냈다 — 새 키(attempt 3)를 열지 않는다
+		assertThat(FakeGateway.CANCEL_ARGS.getLast().get(3)).isEqualTo(idem(id, 2));
+		assertThat(row(id)).isEqualTo("done|2||pg");
 		ledgerHolds(f, p.orderId());
 	}
 
