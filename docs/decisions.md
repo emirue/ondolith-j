@@ -7358,3 +7358,181 @@ Minor(고치지 않음 — 이유/결과):
 - M-7 가상계좌 주문의 부분 환불은 관리 화면에 「직접 돌려줌」이 없다(A-505 응답에 가상계좌 표지가 없다 — R-T7-2). 서버는 받는다. 우리 결제창은 카드만이라(3-D R-2) 정상 흐름에서는 생기지 않는다. **가상계좌를 열기 전에 반드시 고칠 것.**
 
 시험 숫자(보정 뒤): `nice -n 19 mise run test`(`1fe6c13` 뒤) — 셸 355(실패 0)·백엔드 **121 클래스 1,958 통과, 실패·오류·건너뜀 0**(surefire 보고서로 셈 — Task 8 의 1,953 에 I-2 넷·I-1 하나)·프런트 **1,131 통과**(93 파일 — Task 8 의 1,129 에 `OrdersPage.test` 둘)·typecheck 오류 0. E2E: `b5594f7` 뒤 `nice -n 19 mise run e2e` **95 실행, 95 통과**(13.9분, 재시도·불안정 0), 실행 앞뒤 컨테이너·dangling 볼륨 수 같음. `1fe6c13`(냉각 기준)은 화면 코드를 바꾸지 않아 E2E 를 다시 돌리지 않았다 — CI 에 맡긴다. 묶음 크기는 위 표(`b5594f7` 뒤 다시 잼 — `shop` +0.39 kB, `1fe6c13` 은 프런트 변경 없음).
+
+## Phase 3-H1 구현 결과 (2026-12-14)
+
+스펙 `docs/superpowers/specs/2026-12-16-phase3h-returns-design.md`, 계획 `docs/superpowers/plans/2026-12-16-phase3h-returns.md`(Task 여섯). 브랜치 `feat/phase3h-returns`(main `1ae7c23` 위 — 3-G PR #40 머지 뒤, 스펙·계획 커밋 `fe75a78`·`4e877f1`·`aeb2321`·`f1376dd`·`52a63ec`)의 구현 커밋은 다음과 같다.
+
+- Task 1 `cfa4a0b`: V28(`returns`·`return_items`·`refunds.return_id`·`kind = return`·트리거·`order.return` 시드), A-512 반품 칸 셋과 교차 검사(자동 확정 하한 1·기본 8), P-511 반품 요청, 스펙 8절 실측(임시 시험 — 결과를 적은 뒤 지움)
+- Task 2 `208c74c`: 수거 확인(귀책·배송비 스냅샷, 배송비 ≥ 몫이면 422)·거부·정산(3-G 금액 식과 품목 몫, 늘 `delivered` 로), 반품 환불과 반품 중의 3-G 거부 409·반품 환불 직접 돌려줌, `ledgerHolds` 넷째·다섯째 질의
+- Task 3 `bf2a2a8`: P-502·A-505 의 `returns[]`(수거 확인한 건의 `refund_amount` 는 정산과 같은 함수)·A-505 `return_fee`, 백엔드 전체
+- Task 4 `c625b4f`: 쇼핑몰 주문 상세의 반품 요청(3-G 부분 환불 폼을 넓힘)·반품 내역, 「반품 환불」 이름표
+- Task 5 `131c7c0`: 관리 주문 상세의 「반품」 구역(수거 확인·거부·환불 확정), 반품 중·반품 환불의 거부 숨김, A-512 반품 칸 셋, 작업 로그 이름표
+- Task 6: E2E `shop-returns.spec`, 이 절과 스펙 결과 줄·부록 A·B·개요 결과 줄
+
+「Ruling 후보」는 계획·스펙이 말하지 않았거나 계획과 달리한 곳을 가장 작은 쪽으로 정한 것이고 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 메모리 측정은 하지 않았다(Phase 3 끝에 한 번).
+
+- **마이그레이션은 `V28__returns.sql` 하나다** — `ls src/back/src/main/resources/db/migration | sort -V | tail -1` 이 `V28__returns.sql`(확인). V28 은 스펙 4절 SQL 과 글자까지 같다(Task 6 에서 python 으로 대조 — 확인).
+- **새 의존성이 없다** — `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 이 빈 값(확인).
+- **코어 변경은 칸뿐이다** — 코어 파일 둘(`Permission` 에 `ORDER_RETURN`, `OperationLog.Action` 에 `ORDER_RETURN`)에 `import dev.ondolithj.commerce` 가 늘지 않았다(`git diff main HEAD` — 확인). commerce 쪽 고친 기존 파일은 `AutoConfirm`(교차 검사 회차 건너뜀)·`OrdersController`·`AdminOrdersController`·`OrderParts`(반품 읽기)·`PolicyController`(반품 칸·교차 검사)·`RefundController`·`Refunds`(반품 환불 갈래·여는 접근)다. `OrderStatus` 는 고치지 않았다(25쌍 그대로 — 스펙 Ruling 5).
+- **바깥 망을 부르지 않았다** — 백엔드 시험은 가짜 PG 와 `127.0.0.1:0` 뿐, E2E 는 결제 설정이 꺼진 스택이라 반품 환불이 결제사로 가지 않는다(환불 확정 알림 「환불을 확정했습니다 — 결제 설정을 확인하세요」를 단언). 실제 토스 키는 어디에도 없다(`FAKE` 가짜 값만).
+- **묶음 예산은 `shop` 하나가 넘었다**(+5.14/+3 kB — 아래 표). 줄일 수 있는 것을 찾았지만 문구 다듬기(수백 바이트)뿐이라 넘침을 메우지 못했다. 예산을 고치지 않았다 — 사용자 확인 전.
+
+### 사용자 확인 전 — 최종 보고 항목(스펙 「최종 보고 항목」 + 계획 해석 2·5·9 + 구현 Ruling)
+
+- **나눔** — 3-H1 반품(V28, 이 PR)·3-H2 교환·차액(V29), 3-J 후보 V30(스펙 0.1).
+- **돈 — R-1 반품 환불은 거부할 수 없다**. 실행이 안 되면 다시 확인·결제사 확인·직접 돌려줌으로 닫는다. 관리 화면은 반품 환불 행에 「거부」 대신 「직접 돌려줌」을, 반품이 열린 주문의 모든 환불 행에서 「거부」를 숨긴다(I-4).
+- **돈 — R-2 반품 환불도 `refund_items` 를 만든다**(원문과 반대). 품목 몫은 3-G 금액 식이고 배송비는 환불액에서만 뺀다 — `deduct` 반품 환불은 품목 금액 합이 환불액보다 배송비만큼 크고, 손님 화면은 반품 내역의 배송비 줄로 설명한다(계획 해석 7).
+- **돈 — R-5 0원 반품도 환불 행을 만들어 PG 없이 닫는다**(`zero`). **R-9 배송비 ≥ 몫이면 수거 확인이 422** — 그런 반품은 거부만 남는다(대안 0원 정산).
+- R-3 다 반품해도 반품 환불이 `done` 이 될 때까지 「배송완료」(반품 내역은 「환불로 넘김」). R-4 주문당 열린 반품 하나. R-6 기간은 DB 시계, `delivered_at` NULL 은 받는다. R-7 자동 확정 하한 8 → 1. R-8 반품 번호 없음, P-513·A-511 은 주문 상세에 흡수.
+- 스펙 Ruling 1~4(3-G 거부·직접 확인·반품 중 거부 409·CHECK, 3-F 자동 확정 하한).
+- **계획 해석 2 — 여는 접근 넷**: `PolicyController`·`ReturnController` 를 `public class` 로, 그 public 멤버, `RefundController.owner`. 「정산과 같은 함수」(I-2)를 `orderview`(A-505·P-502)와 `payment`(정산)가 함께 불러 `orderview → payment` import 가 새로 생겼다(`payment → orderview` 는 이미 있었다).
+- **계획 해석 5 — 정산 뒤 `send` 에 `admin` 을 넘긴다**(3-G 입구 셋은 `null`). 작업 로그는 읽은 대로 `Done` 이면 둘(`order.return` 정산·`order.refund` 「실행 #1」), `disabled` 면 정산 한 줄(확인 — `P3H_8_작업_로그는_정산_요약과_send_실행_1`, E2E 의 `order.%` 세 줄).
+- **계획 해석 9 — V11 글자**: 스펙의 「`>=` 로」는 같은 순간을 시험으로 만들 수 없어 「비교를 지움 / `days + 1`」 로 걸었다(둘 다 Red).
+- **묶음 예산 초과(R-T6-1)** — `shop` +5.14 kB(gzip +0.82)/예산 +3. 고를 길: (가) 이대로 받는다(예산은 계획의 추정) (나) 「반품」 구역을 `shop` 안의 lazy chunk 로 뗀다 — 「관리 커머스는 chunk 하나」 관례를 바꾸고, 반품이 있는 주문을 연 관리자는 같은 양을 받는다(추정 — 재지 않았다) (다) 문구를 줄인다(수백 바이트 — 넘침을 메우지 못한다). 계획 Task 6 Step 2 는 「넘으면 멈추고 보고」였고, 주 세션 지시(원인 확인 → 줄일 것만 줄임 → 남는 초과 보고)를 따랐다.
+- 3-H2 에 넘긴 돈 질문 셋(스펙 10절 ①~③)과 토스 `orderId` 미확인(⑤)은 그대로다.
+
+### Ruling 후보 — 구현이 정한 것
+
+| # | 내용 |
+|---|---|
+| R-T1-1 | `CmsOrdersModeTest` 의 GuardCheck INFO 권한 목록 끝에 `order.return`(**표 밖** — 3-G R-T1-3 과 같은 이름 갱신) |
+| R-T1-2 | `PolicyApiTest` 「P3F_12_깨진_값이면_GET_500」 의 깨진 값 `"7"` → `"0"`(**표 밖** — 하한이 1 이 되어 7 은 깨진 값이 아니다) |
+| R-T1-3 | 기간 판정 SQL 을 `coalesce(…, false)` 로 감쌌다 — `delivered_at` NULL 은 받는다(R-6) |
+| R-T1-4 | 품목 입력 검사를 `Refunds.badItems` 로 뽑아 P-507·P-511 이 같이 쓴다 |
+| R-T1-5 | A-512 교차 검사는 트랜잭션 밖에서 저장 값을 읽는다 — 동시 저장 둘이 각각 지나면 어길 수 있다. `AutoConfirm` 이 회차를 건너뛰어 받친다(M-3). 고치지 않았다 |
+| R-T1-6 | 커밋 `cfa4a0b` 하나만 놓고 보면 `LauncherTest` 「P3A1_9_shop_기동은_WARN_도_INFO_줄도_없다」 가 Red 다 — `order.return` 을 쓰는 처리기가 Task 2 에 있고, `Permission` 은 V28 시드와 같이 있어야 기동한다(`GuardCheck`). `208c74c` 에서 Green(확인) |
+| R-T2-1 | 정산 작업 로그 요약의 괄호는 실제로 뺀 금액(gross − amount)이다 — `deduct` 라도 몫이 0 이면 괄호가 없다 |
+| R-T2-2 | 정산 뒤 `send` 가 `record_failed` 면 3-G 관리 입구처럼 500(`RefundController.recorded` 를 package-private 로). `Refunds.closing` 도 package-private(반품 거부가 같은 검사) |
+| R-T3-1 | A-505 가 `PolicyController.returnFee` 를 읽으므로 반품 배송비 설정이 깨지면 A-505 도 500(배송비 설정과 같은 꼴 — 계획 그대로) |
+| R-T4-1 | 반품 폼은 보낼 수 있을 때(품목 하나 이상·사유 앞뒤를 뗀 1~500자)만 묻는 대화(「반품을 요청할까요?」)를 쓰고, 아니면 같은 이름의 제출 단추가 서버와 같은 글자로 칸 오류를 보인다 — 공유 `ConfirmButton` 의 대화가 422 칸 오류에서 닫히지 않아서다. 남는 422(그새 바뀐 남은 수량)는 대화가 열린 채 알림을 보인다 |
+| R-T4-2 | 손님 반품 내역의 배송비 줄은 `fee_amount > 0` 으로 가른다 — 판매자 귀책도 `fee_policy` 가 채워진다(`ReturnController.collect` 확인) |
+| R-T4-3 | 범례 「반품할 수량」, 내역 줄 「사유: …」·「거부 사유: …」·「환불: <환불 상태>」. 손님 화면에 수거 확인한 건의 `refund_amount` 는 그리지 않는다(스펙 5절 쇼핑몰 줄에 없다) |
+| R-T5-1 | 쿼리 키는 계획 글자가 아니라 기존 `["admin","shop","order",번호]`(3-G R-T7-1 과 같다). 반품 동작 셋은 기존 응답 뒤 다시 읽기 래퍼를 지난다 |
+| R-T5-2 | 「수거 확인」 단추는 귀책을 고른 뒤에만 보인다(`errors.fault` 가 화면에서 생기지 않는다). 구매자라도 A-512 금액이 0 이면 대화가 「반품 배송비 없음」 |
+| R-T5-3 | 「거부」는 묻지 않고 보낸다(3-G R-T7-4 꼴), 칸 이름 「거부 사유」, 422 는 칸 옆 |
+| R-T5-4 | 환불 확정 대화 설명 「환불 예정 n원 — 관리자 비밀번호를 다시 확인한 뒤 결제사로 보냅니다」, 성공 알림 「환불을 확정했습니다 — <3-G result 문구>」 |
+| R-T5-5 | 행 글자 「귀책: 구매자 · 반품 배송비 3,000원(환불에서 뺌)」, 금액 0 이면 「없음」. 방식 이름 「환불에서 뺌」·「따로 받음」은 `PolicyPage` 가 내보내고 `OrderPage` 가 쓴다(같은 `shop` chunk). 목록 이름 「반품 건」 |
+| R-T6-1 | 묶음 `shop` 초과 — 위 「사용자 확인 전」 |
+| R-T6-2 | E2E 는 결제 설정이 꺼진 스택이라 반품 환불이 `disabled`·「접수」로 남고 「직접 돌려줌」으로 닫는다(3-G R-T8-2 꼴). 배송완료 주문과 승인 결제는 SQL 로 넣는다(계획 그대로) |
+
+### 스펙 승인 전 해석 R-1~R-9 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| R-1 | 「P3H_10_반품_환불_거부는_409」(V10 Red)·「P3H_10_카드_반품_환불_requested_직접_돌려줌_200_direct_…」, 화면 「I4_…」, E2E(반품 환불 행에 「거부」 없음 → 직접 돌려줌). 사용자 확인 전 |
+| R-2 | 「P3H_7_b_반품_1개_정산_뒤_남은_1개_P507_은_5000_합_10000」(V4 Red), `ledgerHolds` 다섯째 질의, E2E SQL(`refund_items` 1개·12,000원, 환불 9,000원). 사용자 확인 전 |
+| R-3 | 「P3H_8_Done_이면_…」·「P3H_8_불명이면_delivered_와_sent」(V9 Red), E2E(정산 뒤 「배송완료」, 직접 돌려줌 뒤 「환불」). 사용자 확인 전 |
+| R-4 | 「P3H_3_같은_주문의_P511_둘은_하나만_201」(V3 Red), `MigrationTest` 23505. 사용자 확인 전 |
+| R-5 | 「P3H_7_d_net_0_만이면_0원_환불_행이_zero_로_done」. 사용자 확인 전 |
+| R-6 | 「P3H_2_기간은_DB_시계_7일_앞뒤_1분_설정_3_이면_4일_전_409」(V11 Red)·「P3H_2_delivered_at_NULL_은_받는다」. 사용자 확인 전 |
+| R-7 | 「P3H_12_교차_검사는_저장될_값끼리_오류는_보낸_칸에」(V12 Red)·「P3H_12_설정이_없으면_GET_은_8_7_deduct_0」, `PolicyPage.test` 「P3F_18_…_1_90_…」. 사용자 확인 전 |
+| R-8 | 시험 없음(설계상) — 반품은 `returns[].id` 로만 가리킨다(「P3H_13_…」). 사용자 확인 전 |
+| R-9 | 「P3H_4_deduct_배송비가_몫_이상이면_422_반품_주문_그대로_separate_는_200」(V7 Red), 수거 확인은 `order.return` 만·재인증 없음(「P3H_9_order_return_만이면_…」). 사용자 확인 전 |
+
+### 실측 결과(스펙 8절)
+
+항목마다 스펙 8절의 「결과(3-H1)」 줄에 옮겼다. 요약: 1 행이 있는 `refunds`(`cancel`·`partial` 셋)에 V28 — `relfilenode` 그대로(재작성 없음)·기존 행이 새 CHECK 를 지나 `return_id` NULL, 2 `collected` 행의 `SET fee_amount = fee_amount` 는 P0001·`SET status = 'settled'` 는 지남, 3 주문·품목 `FOR NO KEY UPDATE` 를 쥔 동안 `returns`·`return_items` INSERT 가 기다리지 않음(반대 차례도 — 교착 없음). 모두 스펙의 추정대로였다.
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff --numstat main HEAD` 에서 삭제 줄이 있는 시험 파일은 아래 표가 전부다(Task 6 커밋 전에 확인). `OrdersApiTest`, 프런트 `OrderDetail.test`·`OrderPage.test`·`OplogPage.test`, **기존 E2E** 는 더하기만 했다. `GuardCheckTest` 는 고칠 것이 없었다. `AutoConfirmTest` 의 「설정 `"7"`」·「설정이 없으면 8일」은 고치지 않고 Green 이다(계획 해석 1).
+
+| 시험 | 바꿈 | 근거 |
+|---|---|---|
+| `MigrationTest` | 판 목록·마지막 판 `"28"`(두 곳), 권한 수 일곱 곳 35 → 36, 「V27_…」 의 `refunds` 칸 목록 + `return_id`·`kind` 셋째 값 `return` → `exchange`(`return` 이 허용 값이 됨), 새 시험 「V28_…」 | 해석 1 |
+| `admin/SystemApiTest` | 판 목록 `"28"` | 해석 1 |
+| `auth/MeTest` | `hasSize(35)` → 36 둘, operator 권한 목록 | 해석 1 |
+| `admin/RolesApiTest` | operator 권한 목록 끝 `order.return` | 해석 1 |
+| `LauncherTest` 「P3A1_9_cms_…」 | INFO 줄 끝 `order.return` | 해석 1 |
+| `CmsOrdersModeTest` | INFO 줄 끝 `order.return` | **표 밖** — R-T1-1 |
+| `auth/ReauthTargetsTest` | 대상 +1(settle)·대상 아님 +2(collect·reject)·경로별 `case` 셋(collect·reject·settle — 계획 글자는 settle 하나) | 해석 1 |
+| `OpenApiFileTest`·`openapi.json`·`schema.d.ts` | 경로 목록, A-505·P-502 칸 + `returns`(A-505 `return_fee`), A-512 칸 여섯·교차 검사 오류 칸, 새 시험 | 해석 1 |
+| `commerce/order/PolicyApiTest` | 지우는 설정 키에 반품 셋, GET 칸 여섯, 범위 문구 「1 이상 90 이하의 정수」, 「P3F_12_깨진_값이면_GET_500」 의 `"7"` → `"0"`, 새 시험 | 해석 1 + **표 밖** R-T1-2 |
+| `commerce/order/AutoConfirmTest` | 시험 뒤 지우는 설정 키에 `order.return_%`(정리 줄 — 단언 아님), 새 시험 하나 | 해석 1 |
+| `commerce/orderview/AdminOrdersApiTest` | 응답 칸 집합 + `returns`·`return_fee`, 새 시험 | 해석 1 |
+| `commerce/payment/RefundFixture` | `ledgerHolds` 넷째·다섯째 질의와 문서 주석 | 해석 1·3 |
+| 프런트 `orderStatus.test` | 「상태_넷과_종류_둘」 → 「…_셋」(`REFUND_KIND` + 「반품 환불」), import 줄, 새 시험 | 해석 1 |
+| 프런트 `PolicyPage.test` | 고정값·본문에 반품 칸 셋, 「P3F_18_…_8_90_…」 → 「…_1_90_…」(입력 `"7"` → `"0"`, 글자 「1 이상 90 이하」), 서버 422 글자, 새 시험 둘 | 해석 1 |
+
+### 변이 결과
+
+모든 변이는 원본 사본과 `cmp` 로 되돌림을 확인했다(`git checkout`·`git restore` 를 쓰지 않았다).
+
+| # | Task | 변이 | 결과 |
+|---|---|---|---|
+| V1 | 2 | settle 의 `collected` 검사를 지우고 비교-교환이 `requested` 도 받게 | Red — 409 대신 500(둑 `returns_snapshot_check`) |
+| V2 | 2 | settle 이 A-512 를 다시 읽음 | Red — 환불액 7,000 → 1,000 |
+| V3 | 1 | P-511 상태 검사 + `returns_order_open_key` 삭제 | Red — 둘째 201·500 |
+| V4 | 2 | 반품 환불이 `refund_items` 를 만들지 않음 | Red — `refund_items` 빈칸 |
+| V5a·V5b | 2 | `separate` 도 뺌 / `deduct` 를 안 뺌 | Red — 6,667 → 3,667 / 3,667 → 6,667 |
+| V6 | 2 | `seller` 인데 설정 배송비를 옮김 | Red — 200 대신 500(DB 23514) |
+| V7 | 2 | 수거 확인의 배송비 ≥ 몫 검사 삭제 | Red — 422 대신 200 |
+| V8 | 2 | `covers(ORDER_REFUND)` 삭제 | Red — 403 대신 200 |
+| V9 | 2 | 전 품목이면 정산에서 곧바로 `refunded` | Red — `delivered` 대신 `refunded` |
+| V10 | 2 | 반품 환불 `reject` 허용 | Red — 409 대신 204 |
+| V11 | 1 | 기간 비교 삭제 / `days + 1` | Red — 둘 다(기간 시험) |
+| V12 | 1 | 교차 검사 삭제 | Red(「P3H_12_교차_…」) |
+| V13 | 2 | 반품 중 3-G 거부 허용(`RETURN_OPEN` 삭제) | Red — 409 대신 204 |
+
+- **열세 번호(열네 꼴) 모두 기대대로 Red** 였다. 원복 뒤 다시 Green.
+- 확인 변이(계획 표 밖, vitest): Task 4 — 묻기 전 검사 삭제(늘 묻는 대화) 1/19, 배송비 줄을 `fee_policy` 로만 1/19. Task 5(`OrderPage.test`) — 반품 중 거부 숨김(`!returning`) 삭제 1/25, 반품 환불 거부 숨김(`r.kind !== "return"`) 삭제 1/25, 환불 확정의 `order.refund` 검사 삭제 1/25, 직접 돌려줌의 반품 환불 갈래 삭제 1/25.
+
+### 시험 숫자(실행 직후 출력)
+
+| 묶음 | 명령 | 결과 |
+|---|---|---|
+| 셸 | `nice -n 19 mise run test` 의 첫 줄(Task 6) | check-public 17·html-sinks 58·measure 259·pre-commit 4·summarize 17 — **355**, 실패 0(3-G 와 같다) |
+| 백엔드 | 같은 명령의 `./mvnw -q -B test`(Task 6) | **123 클래스 2,008 실행 — 실패 0·오류 1·건너뜀 0**(surefire 보고서로 셈). 오류는 알려진 불안정 후보 `InstallApiTest` 「로그에_비밀번호가_없다」(`IOException: HTTP/1.1 header parser received no bytes` — 시험 HTTP 클라이언트가 응답 머리를 받지 못함) 하나다. 그 클래스만 다시 돌려(`./mvnw -q -B test -Dtest=InstallApiTest`) **26/26 통과**. 이 PR 은 설치 코드를 고치지 않았다. 기준선 1,958(121 클래스)에 +50·2 클래스(`ReturnRequestApiTest`·`ReturnSettleApiTest`) — Task 3 끝의 첫 전체 실행 2,008/2,008 과 같은 수(그 뒤 백엔드 변경 없음) |
+| 프런트 | `npm test && npm run typecheck`(Task 6) | **1,145 통과**(93 파일), typecheck 오류 0. `mise run test` 가 백엔드 오류에서 멈춰 프런트 몫은 같은 두 명령을 따로 돌렸다. 기준선 1,131 에 새 14(Task 4 — 5: `orderStatus.test` 1·`OrderDetail.test` 4, Task 5 — 9: `OrderPage.test` 6·`PolicyPage.test` 2·`OplogPage.test` 1), 새 파일 없음 |
+| E2E | `nice -n 19 mise run e2e`(jar 를 이 브랜치에서 다시 빌드 + `npx playwright test`, Task 6) | **96 실행, 96 통과**(14.1분, 재시도·불안정 0) — 3-G 의 95 + 새 `shop-returns.spec` 하나(14.8초). 앞서 `shop-returns.spec` 하나만 돈 실행도 1/1(15.1초). 실행 앞뒤 컨테이너 17·dangling 볼륨 11 이 같다(E2E 잔여 0 — 남의 것은 건드리지 않았다) |
+
+### 묶음 크기 표
+
+`cd src/front && nice -n 19 npm run build`(Task 6, 마지막 코드), 「larger than 500 kB」 0줄. 3-G 값(위 「Phase 3-G 구현 결과」 의 묶음 크기 표 — 보정 뒤)과 견준다. 예산은 계획 Task 6 Step 2(추정 — 스펙 5절 + 계획).
+
+| 묶음 | 3-G | 3-H1 | 차이 · 예산 |
+|---|---|---|---|
+| `index`(공개) | 318.81 kB(gzip 102.15) | 318.81 kB(gzip 102.15) | 0 — 예산 0 안 |
+| `AdminGate` | 100.55 kB(gzip 25.81) | 100.57 kB(gzip 25.82) | +0.02 — 작업 로그 이름표 하나(예산 +0.05 안) |
+| `shop`(관리 커머스 chunk) | 68.11 kB(gzip 18.04) | 73.25 kB(gzip 18.86) | **+5.14(gzip +0.82) — 예산 +3 을 2.14 넘음** |
+| `storefront`(공개 쇼핑몰 chunk) | 38.53 kB(gzip 9.95) | 40.70 kB(gzip 10.47) | +2.17 — 예산 +3 안 |
+| `won`(storefront·shop 공유 chunk) | 1.02 kB(gzip 0.61) | 1.14 kB(gzip 0.64) | +0.12 — 반품 상태 넷·「반품 환불」(예산 +0.3 안) |
+| `useSave`·`confirm`·`pay`·`src-*` | 2.87·42.13·1.49·0.67 kB | 같음 | 0 |
+
+넘친 몫의 내역: 산출물에서 잰 바이트(확인) — `shop` 의 「반품」 구역(`feeText`·`ReturnSection`·`ReturnActions` — 수거 확인·거부·환불 확정과 대화 글자) **3,908 바이트**. 나머지 약 1.2 kB 는 A-512 칸 셋(`select` 포함)·방식 이름표·`RefundActions` 의 반품 갈래다(차이에서 셈 — 재지 않음). 한글은 UTF-8 로 한 글자 3바이트라 스펙이 요구하는 대화·행 글자 자체가 크다.
+
+검토한 줄이기와 버린 까닭:
+
+- 문구 다듬기 — 수십~수백 바이트라 2.14 kB 를 메우지 못하고, 변이까지 확인한 커밋 코드를 다시 연다.
+- 「반품」 구역을 lazy chunk 로 — `shop` 은 줄겠지만(추정 — 재지 않았다) 「관리 커머스는 chunk 하나」 관례를 바꾸는 일이라 혼자 하지 않고 「사용자 확인 전」 (나)로 둔다. 관리 화면만의 몫이라 공개 방문자가 받는 양(`index`·`storefront`)과는 관계없다.
+
+### 완료 기준 P3H-1~16 대조(스펙 7.1)
+
+시험 이름 전체는 스펙 7.1 의 「결과(3-H1)」 줄에 있다. 개요 완료 기준 ①=P3H-6, ②=P3H-3, ④=P3H-5 다. ③·⑤·⑥ 은 3-H2.
+
+| 기준 | 시험 |
+|---|---|
+| P3H-1 | `MigrationTest` 「V28_…」, `SystemApiTest` 판 목록 |
+| P3H-2·3 (②)·15(P-511) | `ReturnRequestApiTest` 「P3H_2_…」 일곱·「P3H_3_…」·「P3H_15_P511_…」 |
+| P3H-4·5 (④)·6 (①)·7·8·9·10·11·14·15 | `ReturnSettleApiTest` 의 같은 번호 시험(스물아홉), `ReauthTargetsTest` |
+| P3H-12 | `PolicyApiTest` 「P3H_12_…」 다섯, `AutoConfirmTest` 「P3H_12_…」, `PolicyPage.test` 둘 |
+| P3H-13 | `OrdersApiTest`·`AdminOrdersApiTest` 「P3H_13_…」 다섯 |
+| P3H-16 | vitest 새 열넷, E2E `shop-returns.spec` |
+| 예산(스펙 5절) | **넘음** — 위 묶음 크기 표(R-T6-1) |
+
+### 계획 Review Focus 다섯의 시험
+
+1. 금액 함수 하나: 「P3H_13_collected_의_refund_amount_는_이어서_정산한_환불액」
+2. 장부 동결: 「P3H_10_반품_중_P507_거부는_409_장부_그대로_정산_뒤는_204」(V13)
+3. 돈이 움직였다고 적지 않음: 「P3H_8_불명이면_delivered_와_sent」(V9), 화면 글자 「환불로 넘김」(`orderStatus.test`·E2E)
+4. 권한 분리·재인증: 「P3H_9_…」 셋(V8), `ReauthTargetsTest`
+5. 거부 단추: `OrderPage.test` 「I4_반품이_열린_주문은_모든_환불_행에_거부가_없고_반품_환불은_거부_대신_직접_돌려줌」, 「P3H_10_…」, E2E
+
+### 미실행
+
+다음은 이 PR 어디에서도 실행하지 않았다.
+
+- **실제 토스 취소 왕복** — 반품 환불은 3-G 와 같은 `Refunds.send` 라 3-G 스펙 8.4 ①~⑦ 의 미실행이 그대로 든다. 바깥 호출 금지. 시험은 가짜 PG 와 루프백뿐이다.
+- **E2E 의 실제 PG 경로** — E2E 는 결제 설정이 꺼진 스택이라 반품 환불이 `disabled` 로 남고 「직접 돌려줌」으로 닫는다(R-T6-2). 정산 뒤 실행·다시 확인의 PG 왕복은 백엔드 시험(가짜 PG)만 본다.
+- **메모리 측정** — Phase 3 끝에 한 번.
