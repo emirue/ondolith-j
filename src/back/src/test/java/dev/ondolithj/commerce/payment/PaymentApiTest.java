@@ -857,6 +857,16 @@ class PaymentApiTest {
 	}
 
 	@Test
+	void P3D_9_발송_단계로_넘어간_주문의_다시_확인은_200_이고_PG_호출_0_회() throws Exception {
+		Member m = member();
+		for (String status : List.of("preparing", "in_transit", "delivered", "confirmed")) {
+			Order o = sqlOrder(m.id(), 1000, status, "1 hour");
+			result(check(m.http(), o), o, status);
+		}
+		assertThat(calls()).isZero();
+	}
+
+	@Test
 	void P3D_10_DONE_이면_paid_approved_approved_at_secret_원문_가림() throws Exception {
 		Member m = member();
 		Order o = apiOrder(m.http(), 1000);
