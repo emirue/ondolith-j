@@ -57,7 +57,7 @@
   - `public record ReturnFee(String policy, long amount)`
   - 나머지(`shipping`·`autoConfirmDays`·처리기)는 그대로 둔다.
 - `RefundController.owner(Actor, HttpServletRequest)`: `private` → package-private. 몸은 그대로다.
-- `ReturnController` 의 public 셋
+- `ReturnController` → `public class`(이 저장소의 처리기 클래스는 package-private 이 관례다 — 클래스가 닫혀 있으면 `orderview.OrderParts` 가 아래를 부르지 못한다). public 셋
   - `public static Settlement settlement(JdbcClient jdbc, UUID returnId, String feePolicy, long feeAmount)`
   - `public record Settlement(List<SettleLine> lines, long gross, long amount)`
   - `public record SettleLine(UUID orderItemId, int quantity, long amount)`
@@ -128,7 +128,7 @@
    | `PolicyPage.test`(칸 셋 → 여섯, 「8 이상」 → 1) | 5 | PH-15 |
 
    `AutoConfirmTest` 의 「설정 `"7"`」·「설정이 없으면 8일」은 **바꾸지 않고 Green 이어야 한다**. 앞의 것은 해석 4, 뒤의 것은 I-1 의 회귀 둑이다.
-2. **패키지 접근**: 「여는 접근」 셋은 PH-1 이 말하지 않은 것이다.
+2. **패키지 접근**: 「여는 접근」 넷(`PolicyController`·`ReturnController` 클래스 공개, 그 public 멤버, `RefundController.owner`)은 PH-1 이 말하지 않은 것이다.
    - I-2 가 「정산과 같은 함수」를 요구하고, 그 함수를 `orderview`(A-505·P-502)와 `payment`(정산)가 함께 부른다.
    - 그래서 `orderview → payment` import 가 새로 생긴다. `payment → orderview` 는 `Refunds` 가 이미 부른다(확인). 순환은 `order ↔ payment` 에도 이미 있고(`CheckoutController`·`Refunds`), ArchUnit 같은 검사는 없다(확인).
    - 「스펙과 달라진 곳」으로 보고한다.
@@ -426,7 +426,7 @@
   - 손님 「반품 요청」 → 「반품 내역」에 「접수」·주문 「반품접수」가 보인다.
   - 관리자 「수거 확인」(구매자) → 대화 문구를 거쳐 「환불 예정」이 보인다.
   - 「환불 확정」(재인증) → `disabled` 문구와 환불 행 「접수」가 보인다. 「거부」 단추는 없다.
-  - 「직접 돌려줌」(확인란·사유·재인증) → 손님 화면에 「반품 환불 · 직접 송금으로 환불됨」·「환불로 넘김」·주문 「환불」이 보인다(전 품목 — PG-15).
+  - 「직접 돌려줌」(확인란·사유·재인증) → 손님 화면에 「반품 환불 · 직접 송금으로 환불됨」·「환불로 넘김」·주문 「환불」이 보인다(전 품목 — PG-15. ⓑ 도 `Write.commit` 이 `done` 이면 `close` 를 부른다 — `Refunds.java:596-597`, 확인).
   - 320px 에서 넘침이 없다.
   - jar 를 먼저 빌드하고 그 spec 만 돌린다 → Green.
 - [ ] **Step 2: 빌드 예산** — `cd src/front && nice -n 19 npm run build`, 「larger than 500 kB」 0줄을 확인한다.
@@ -496,7 +496,7 @@
 3. **바뀌는 기존 시험**: 해석 1 표뿐이다. 표 밖이 깨지면 멈춘다.
 4. **Review Focus**: 다섯 모두 소유 Task 의 시험 이름이 있다.
 5. **스펙과 달라진 곳**(보고 대상)
-   - 해석 2: 여는 접근 셋과 `orderview → payment` import.
+   - 해석 2: 여는 접근 넷과 `orderview → payment` import.
    - 해석 3: `ledgerHolds` 를 Task 2 에서 넓힌다.
    - 해석 5: 정산 뒤 `send` 에 admin 을 넘긴다.
    - 해석 9: V11 글자.
