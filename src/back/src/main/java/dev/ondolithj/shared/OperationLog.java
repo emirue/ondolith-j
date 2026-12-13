@@ -53,7 +53,8 @@ public class OperationLog {
 		POST_DELETE("post.delete", "post"), POST_MOVE("post.move", "post"), POST_DENIED("post.denied", "post"),
 		MAIL_FAILED("mail.failed", "user"),
 		PAYMENT_RESOLVE("payment.resolve", "payment"),
-		ORDER_TRANSITION("order.transition", "order"), ORDER_SHIPMENT("order.shipment", "order");
+		ORDER_TRANSITION("order.transition", "order"), ORDER_SHIPMENT("order.shipment", "order"),
+		ORDER_CANCEL("order.cancel", "order"), ORDER_REFUND("order.refund", "order");
 
 		private final String key;
 

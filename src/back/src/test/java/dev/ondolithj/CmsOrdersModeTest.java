@@ -69,7 +69,7 @@ class CmsOrdersModeTest {
 		assertThat(startLog).contains("Started");
 		assertThat(UNUSED.matcher(startLog).results()).isEmpty();
 		assertThat(startLog.lines().filter(l -> l.contains(LauncherTest.SHOP_INFO))).singleElement().asString()
-			.endsWith(LauncherTest.SHOP_INFO + "product.manage, product.view, payment.view, order.update").contains("INFO");
+			.endsWith(LauncherTest.SHOP_INFO + "product.manage, product.view, payment.view, order.update, order.cancel, order.refund").contains("INFO");
 	}
 
 	@Test

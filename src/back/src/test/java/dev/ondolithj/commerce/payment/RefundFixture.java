@@ -1,0 +1,130 @@
+package dev.ondolithj.commerce.payment;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.commerce.catalog.ProductsApiTest;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * 3-G 시험 공통: SQL 로 만든 주문(품목·조합 재고 10·승인 주문결제)과 돈 장부 단언(스펙 4절 불변식 넷 + 품목마다 살아 있는 금액 합 ≤ net). 비회원
+ * 주문의 연락처는 {@link #PHONE}·{@link #EMAIL} 이다. 값은 누가 봐도 가짜다.
+ */
+public final class RefundFixture {
+
+	public static final String PHONE = "01012345678";
+
+	public static final String EMAIL = "p3g-guest@ondolith.test";
+
+	public static final int STOCK = 10;
+
+	static final String ALPHABET = "34679ACDEFGHJKMNPQRTUVWXY";
+
+	static final AtomicInteger SEQ = new AtomicInteger();
+
+	private RefundFixture() {
+	}
+
+	/** 품목 한 줄: 단가·수량·배분 할인. */
+	public record Line(long unitPrice, int quantity, long discount) {
+	}
+
+	/** items 는 줄 차례의 order_items.id, total 은 주문 합계 = 결제 금액. */
+	public record Placed(UUID orderId, String orderNo, UUID paymentId, String paymentKey, List<UUID> items, long total) {
+	}
+
+	/** 주문번호 꼴(20261215-P3G + 일곱 자)의 주문을 상태 status 로 넣는다. userId 가 null 이면 비회원. 결제 원문은 가상계좌면 virtualAccount 객체다. */
+	public static Placed placed(AuthFixture f, String status, UUID userId, boolean virtualAccount, long shippingFee, Line... lines)
+			throws SQLException {
+		StringBuilder no = new StringBuilder("20261215-P3G");
+		long n = SEQ.incrementAndGet();
+		for (int i = 0; i < 7; i++) {
+			no.append(ALPHABET.charAt((int) (n % 25)));
+			n /= 25;
+		}
+		long subtotal = 0;
+		long discount = 0;
+		for (Line l : lines) {
+			subtotal += l.unitPrice() * l.quantity();
+			discount += l.discount();
+		}
+		long total = subtotal - discount + shippingFee;
+		UUID order = UUID.fromString(ProductsApiTest.one(f, "INSERT INTO orders (order_no, user_id, status, subtotal_amount, discount_amount, "
+				+ "shipping_fee, total_amount, orderer_email, orderer_phone, receiver_name, receiver_phone, postcode, address1) VALUES "
+				+ "(?, ?::uuid, ?, ?, ?, ?, ?, ?, ?, '시험 손님', ?, '01234', '시험시 시험로 1') RETURNING id", no.toString(),
+				userId == null ? null : userId.toString(), status, subtotal, discount, shippingFee, total, EMAIL, PHONE, PHONE));
+		List<UUID> items = new ArrayList<>();
+		for (Line l : lines) {
+			UUID p = ProductsApiTest.product(f, "p3g-" + SEQ.incrementAndGet(), (int) l.unitPrice(), true);
+			f.sql("UPDATE product_variants SET stock = ? WHERE product_id = ?", STOCK, p);
+			items.add(UUID.fromString(ProductsApiTest.one(f, "INSERT INTO order_items (order_id, product_id, variant_id, product_name, "
+					+ "option_label, unit_price, quantity, discount_amount) SELECT ?, ?, v.id, '시험 상품', '', ?, ?, ? FROM product_variants v "
+					+ "WHERE v.product_id = ? RETURNING id", order, p, l.unitPrice(), l.quantity(), l.discount(), p)));
+		}
+		String key = "tpay-FAKE-p3g" + SEQ.incrementAndGet();
+		String raw = virtualAccount ? "{\"virtualAccount\":{\"accountNumber\":\"X0000000000\"}}" : "{\"method\":\"카드\"}";
+		UUID payment = UUID.fromString(ProductsApiTest.one(f, "INSERT INTO payments (order_id, kind, status, pg, payment_key, amount, "
+				+ "raw_response, approved_at) VALUES (?, 'order', 'approved', 'toss', ?, ?, ?::jsonb, now()) RETURNING id", order, key, total, raw));
+		return new Placed(order, no.toString(), payment, key, List.copyOf(items), total);
+	}
+
+	/**
+	 * 스펙 4절 애플리케이션 불변식: 결제 refunded_amount = 살아 있는(requested·sent·done) 환불 합, 취소되지 않은 주문의 settled_quantity = 살아 있는
+	 * 품목 수량 합, 취소된 주문의 settled_quantity = quantity, 부분 환불 금액 = 품목 금액 합. 그리고 품목마다 살아 있는 금액 합 ≤ net.
+	 */
+	public static void ledgerHolds(AuthFixture f, UUID orderId) throws SQLException {
+		try (Connection c = f.db()) {
+			for (List<Object> r : rows(c, "SELECT p.refunded_amount, coalesce((SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = p.id "
+					+ "AND r.status <> 'rejected'), 0), p.amount FROM payments p WHERE p.order_id = ? AND p.kind = 'order' AND p.status = 'approved'",
+					orderId)) {
+				assertThat(((Number) r.get(0)).longValue()).as("refunded_amount = 살아 있는 환불 합").isEqualTo(((Number) r.get(1)).longValue());
+				assertThat(((Number) r.get(0)).longValue()).as("refunded_amount ≤ amount").isLessThanOrEqualTo(((Number) r.get(2)).longValue());
+			}
+			for (List<Object> r : rows(c, "SELECT i.id, i.settled_quantity, i.quantity, o.status = 'cancelled', "
+					+ "coalesce((SELECT sum(ri.quantity) FROM refund_items ri JOIN refunds x ON x.id = ri.refund_id WHERE ri.order_item_id = i.id "
+					+ "AND x.status <> 'rejected'), 0), coalesce((SELECT sum(ri.amount) FROM refund_items ri JOIN refunds x ON x.id = ri.refund_id "
+					+ "WHERE ri.order_item_id = i.id AND x.status <> 'rejected'), 0), i.line_amount - i.discount_amount "
+					+ "FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.order_id = ?", orderId)) {
+				long settled = ((Number) r.get(1)).longValue();
+				if ((Boolean) r.get(3)) {
+					assertThat(settled).as("취소된 주문 settled = quantity " + r.get(0)).isEqualTo(((Number) r.get(2)).longValue());
+				}
+				else {
+					assertThat(settled).as("settled = 살아 있는 수량 합 " + r.get(0)).isEqualTo(((Number) r.get(4)).longValue());
+				}
+				assertThat(((Number) r.get(5)).longValue()).as("살아 있는 금액 합 ≤ net " + r.get(0)).isLessThanOrEqualTo(((Number) r.get(6)).longValue());
+			}
+			for (List<Object> r : rows(c, "SELECT r.id, r.amount, coalesce(sum(ri.amount), 0) FROM refunds r LEFT JOIN refund_items ri "
+					+ "ON ri.refund_id = r.id WHERE r.order_id = ? AND r.kind = 'partial' GROUP BY r.id, r.amount", orderId)) {
+				assertThat(((Number) r.get(1)).longValue()).as("부분 환불 금액 = 품목 금액 합 " + r.get(0)).isEqualTo(((Number) r.get(2)).longValue());
+			}
+		}
+	}
+
+	private static List<List<Object>> rows(Connection c, String sql, Object... params) throws SQLException {
+		try (PreparedStatement s = c.prepareStatement(sql)) {
+			for (int i = 0; i < params.length; i++) {
+				s.setObject(i + 1, params[i]);
+			}
+			List<List<Object>> out = new ArrayList<>();
+			try (ResultSet r = s.executeQuery()) {
+				int n = r.getMetaData().getColumnCount();
+				while (r.next()) {
+					List<Object> row = new ArrayList<>();
+					for (int i = 1; i <= n; i++) {
+						row.add(r.getObject(i));
+					}
+					out.add(row);
+				}
+			}
+			return out;
+		}
+	}
+}

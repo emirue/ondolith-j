@@ -42,7 +42,9 @@ class ReauthTargetsTest {
 			"POST /api/admin/roles/{id}/permissions", "POST /api/admin/roles/{id}/permissions/revoke",
 			"POST /api/admin/users/{id}/roles", "POST /api/admin/users/{id}/roles/revoke", "POST /api/admin/themes",
 			"POST /api/admin/mail", "POST /api/admin/users/{id}/reset-password", "POST /api/admin/boards/{id}/delete",
-			"POST /api/admin/site-type", "POST /api/admin/shop/payment");
+			"POST /api/admin/site-type", "POST /api/admin/shop/payment",
+			// 3-G: 돈이 나가는 전체 취소·환불 접수(스펙 PG-10·12, 원문 15 5.3-1)
+			"POST /api/admin/shop/orders/{orderNo}/cancel", "POST /api/admin/shop/orders/{orderNo}/refunds");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -277,6 +279,14 @@ class ReauthTargetsTest {
 					"{\"from\":\"paid\",\"to\":\"preparing\"}");
 			case "POST /api/admin/shop/orders/{orderNo}/shipment" -> new Call("/api/admin/shop/orders/" + order("preparing") + "/shipment",
 					"{\"from\":\"preparing\",\"carrier\":\"cj\",\"tracking_no\":\"1234\"}");
+			// 전체 취소·환불 접수는 대상이다(3-G 스펙 PG-10·12). 승인 결제가 있는 paid 주문을 매번 새로 — 재인증 줄이 빠지면 작업 로그가 는다
+			case "POST /api/admin/shop/orders/{orderNo}/cancel" -> new Call("/api/admin/shop/orders/" + paid()[0] + "/cancel",
+					"{\"request_key\":\"" + UUID.randomUUID() + "\"}");
+			case "POST /api/admin/shop/orders/{orderNo}/refunds" -> {
+				String[] o = paid();
+				yield new Call("/api/admin/shop/orders/" + o[0] + "/refunds", "{\"request_key\":\"" + UUID.randomUUID()
+						+ "\",\"items\":[{\"order_item_id\":\"" + o[1] + "\",\"quantity\":1}]}");
+			}
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
@@ -326,6 +336,26 @@ class ReauthTargetsTest {
 				+ "orderer_phone, receiver_name, receiver_phone, postcode, address1) VALUES (?, ?, 1000, 0, 0, 1000, 'rt-order@ondolith.test', "
 				+ "'01000000000', '시험 손님', '01000000000', '01234', '시험시 시험로 1')", no.toString(), status);
 		return no.toString();
+	}
+
+	/** paid 주문(rt-prod 조합 품목 1개)과 승인 주문결제(SQL). [주문번호, 품목 id]. */
+	static String[] paid() throws Exception {
+		String no = order("paid");
+		String item;
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement("WITH i AS (INSERT INTO order_items (order_id, product_id, variant_id, product_name, "
+						+ "option_label, unit_price, quantity, discount_amount) SELECT o.id, v.product_id, v.id, '시험', '', 1000, 1, 0 FROM orders o, "
+						+ "product_variants v JOIN products p ON p.id = v.product_id WHERE o.order_no = ? AND p.slug = 'rt-prod' RETURNING id, order_id), "
+						+ "y AS (INSERT INTO payments (order_id, kind, status, pg, payment_key, amount, approved_at) SELECT order_id, 'order', "
+						+ "'approved', 'toss', ?, 1000, now() FROM i) SELECT id FROM i")) {
+			s.setString(1, no);
+			s.setString(2, "tpay-FAKE-rt" + SEQ.incrementAndGet());
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				item = r.getString(1);
+			}
+		}
+		return new String[] { no, item };
 	}
 
 	/** payment_pending 주문과 결과 불명 주문결제(SQL). 그 결제 키의 가짜 조회는 같은 주문번호·금액의 DONE 이다. */

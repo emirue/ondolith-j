@@ -439,6 +439,35 @@
         },
         "type" : "object"
       },
+      "CancelInput" : {
+        "properties" : {
+          "reason" : {
+            "type" : "string"
+          },
+          "request_key" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CancelResult" : {
+        "properties" : {
+          "order_status" : {
+            "type" : "string"
+          },
+          "refund" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/RefundBrief"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "result" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "type" : "object"
+      },
       "CarrierOption" : {
         "properties" : {
           "code" : {
@@ -2661,6 +2690,71 @@
           }
         },
         "required" : [ "password" ],
+        "type" : "object"
+      },
+      "RefundAccepted" : {
+        "properties" : {
+          "amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "refund_id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "result" : {
+            "type" : [ "string", "null" ]
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RefundBrief" : {
+        "properties" : {
+          "amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RefundInput" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RefundItemInput"
+            },
+            "type" : "array"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "request_key" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RefundItemInput" : {
+        "properties" : {
+          "order_item_id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "quantity" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
         "type" : "object"
       },
       "ResolveResult" : {
@@ -7329,6 +7423,248 @@
           }
         },
         "tags" : [ "admin-orders-controller" ]
+      }
+    },
+    "/api/admin/shop/orders/{orderNo}/cancel" : {
+      "post" : {
+        "operationId" : "adminCancel",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CancelInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CancelResult"
+                }
+              }
+            },
+            "description" : "주문을 취소했다(재고 전부 복원). 남은 결제액이 있으면 취소 환불 행(refund). 같은 트랜잭션에 작업 로그. 같은 키의 두 번째 요청은 처리하지 않고 첫 건"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "order.cancel 권한 없음·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 주문·주문번호 꼴이 아님"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "이미 취소된 주문·결제가 끝나지 않은 주문·배송이 시작된 주문"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "칸 오류(errors.request_key·errors.reason), 또는 detail 문구: 환불할 결제가 없음"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "결제사 결과를 기록하지 못함(취소는 커밋됨, 환불은 sent — 「다시 확인」)"
+          }
+        },
+        "tags" : [ "refund-controller" ]
+      }
+    },
+    "/api/admin/shop/orders/{orderNo}/refunds" : {
+      "post" : {
+        "operationId" : "adminRefund",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RefundInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RefundAccepted"
+                }
+              }
+            },
+            "description" : "같은 키의 두 번째 요청 — 처리하지 않고 첫 건"
+          },
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RefundAccepted"
+                }
+              }
+            },
+            "description" : "부분 환불을 접수했다. 같은 트랜잭션에 작업 로그"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름(품목 id 가 UUID 꼴이 아님 등)"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "order.refund 권한 없음·배송 전 주문인데 order.cancel 권한 없음·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 주문·주문번호 꼴이 아님·다른 주문의 품목"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "환불을 받을 수 없는 주문 상태"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "칸 오류(errors.request_key·errors.items·errors.reason), 또는 detail 문구: 환불 가능 금액을 넘음·환불할 결제가 없음"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "결제사 결과를 기록하지 못함(접수는 커밋됨, 환불은 sent — 「다시 확인」)"
+          }
+        },
+        "tags" : [ "refund-controller" ]
       }
     },
     "/api/admin/shop/orders/{orderNo}/shipment" : {
@@ -12687,6 +13023,92 @@
         "tags" : [ "orders-controller" ]
       }
     },
+    "/api/shop/orders/{orderNo}/cancel" : {
+      "post" : {
+        "operationId" : "customerCancel",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CancelInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CancelResult"
+                }
+              }
+            },
+            "description" : "주문을 취소했다(재고 전부 복원). 남은 결제액이 있으면 취소 환불 행(refund). 같은 키의 두 번째 요청은 처리하지 않고 첫 건"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호가 같은 몸)"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "이미 취소된 주문·결제가 끝나지 않은 주문·배송이 시작된 주문"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "칸 오류(errors.request_key·errors.reason), 또는 detail 문구: 환불할 결제가 없음"
+          }
+        },
+        "tags" : [ "refund-controller" ]
+      }
+    },
     "/api/shop/orders/{orderNo}/confirm" : {
       "post" : {
         "operationId" : "confirm_1",
@@ -12790,6 +13212,102 @@
           }
         },
         "tags" : [ "payment-controller" ]
+      }
+    },
+    "/api/shop/orders/{orderNo}/refunds" : {
+      "post" : {
+        "operationId" : "customerRefund",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RefundInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RefundAccepted"
+                }
+              }
+            },
+            "description" : "같은 키의 두 번째 요청 — 처리하지 않고 첫 건"
+          },
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RefundAccepted"
+                }
+              }
+            },
+            "description" : "부분 환불 요청을 접수했다(행만 — 관리자가 실행한다). 금액은 서버가 셈한다"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 다름(품목 id 가 UUID 꼴이 아님 등)"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호·다른 주문의 품목이 같은 몸)"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "환불을 요청할 수 없는 주문 상태"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "칸 오류(errors.request_key·errors.items·errors.reason), 또는 detail 문구: 환불 가능 금액을 넘음·환불할 결제가 없음"
+          }
+        },
+        "tags" : [ "refund-controller" ]
       }
     },
     "/api/shop/payments/confirm" : {
