@@ -207,6 +207,41 @@ class GatingTest {
 		}
 	}
 
+	/** 3-E P3E-12: 결제 대사 경로 셋(GET 둘·CSRF 를 실은 POST 반영). cms 에는 처리기가 없어 처음부터 Green — 회귀 방지. */
+	@Test
+	void P3E_12_cms_에서_대사_경로_셋은_지어낸_경로와_같은_404_몸() throws Exception {
+		TestHttp anon = cms.http();
+		for (String path : List.of("/api/admin/shop/payments", "/api/admin/shop/webhooks")) {
+			HttpResponse<String> real = anon.get(path);
+			HttpResponse<String> made = anon.get("/api/shop/nope-3e");
+			assertThat(real.statusCode()).as(path).isEqualTo(404);
+			assertThat(made.statusCode()).isEqualTo(404);
+			assertThat(real.body().replace(path.substring(5), "{p}")).as(path)
+				.isEqualTo(made.body().replace("shop/nope-3e", "{p}"));
+		}
+		String resolve = "/api/admin/shop/payments/" + java.util.UUID.randomUUID() + "/resolve";
+		HttpResponse<String> real = anon.post(resolve, "{}");
+		HttpResponse<String> made = anon.post("/api/shop/nope-3e", "{}");
+		assertThat(real.statusCode()).isEqualTo(404);
+		assertThat(made.statusCode()).isEqualTo(404);
+		assertThat(real.body().replace(resolve.substring(5), "{p}")).isEqualTo(made.body().replace("shop/nope-3e", "{p}"));
+	}
+
+	/**
+	 * 3-E P3E-12: cms 에도 CSRF 제외(코어)는 걸리므로 토큰 없는 웹훅 POST 는 404 다. 지어낸 경로는 토큰 없이 보내면 403 이라 견줄 대상은 토큰을 실은
+	 * POST 다(경로 치환 뒤 같은 몸).
+	 */
+	@Test
+	void P3E_12_cms_에서_토큰_없는_웹훅_POST_의_404_몸은_토큰을_실은_지어낸_경로_POST_와_같다() throws Exception {
+		TestHttp anon = cms.http();
+		String hook = "/api/webhooks/payment/toss";
+		HttpResponse<String> real = anon.postRaw(hook, "{}");
+		HttpResponse<String> made = anon.post("/api/shop/nope-3e", "{}");
+		assertThat(real.statusCode()).as(real.body()).isEqualTo(404);
+		assertThat(made.statusCode()).isEqualTo(404);
+		assertThat(real.body().replace(hook.substring(5), "{p}")).isEqualTo(made.body().replace("shop/nope-3e", "{p}"));
+	}
+
 	@Test
 	void P3B_18_shop_에서는_공개_목록이_200() throws Exception {
 		HttpResponse<String> r = shop.http().get("/api/shop/products");

@@ -24,7 +24,10 @@ public final class PaymentSettings {
 	/** 봉인 AAD 도 이 이름이다. */
 	public static final String SECRET_KEY = "payment.secret_key";
 
-	public static final List<String> KEYS = List.of(PROVIDER, CLIENT_KEY, SECRET_KEY);
+	/** 웹훅 보안 키(3-E PE-3). 봉인 AAD 도 이 이름이다. 결제 판정(state) 밖이다 — 웹훅 경로만 막는다(R-5). */
+	public static final String WEBHOOK_KEY = "payment.webhook_key";
+
+	public static final List<String> KEYS = List.of(PROVIDER, CLIENT_KEY, SECRET_KEY, WEBHOOK_KEY);
 
 	/** 「사용 안 함」·키 없음·열 수 없음의 503 문구(주문서·주문 생성·결제 준비·승인). */
 	public static final String OFF = "지금은 결제를 받지 않습니다";
@@ -53,10 +56,11 @@ public final class PaymentSettings {
 		this.factory = factories.getIfAvailable(() -> TossGateway.FACTORY);
 	}
 
-	/** 세 키를 질의 하나로 읽는다. 행이 없는 키는 지도에 없다. */
+	/** 네 키를 질의 하나로 읽는다. 행이 없는 키는 지도에 없다. */
 	public Map<String, String> read() {
 		Map<String, String> values = new HashMap<>();
-		jdbc.sql("SELECT key, value FROM settings WHERE key IN ('payment.provider', 'payment.client_key', 'payment.secret_key')")
+		jdbc.sql("SELECT key, value FROM settings WHERE key IN ('payment.provider', 'payment.client_key', 'payment.secret_key', "
+				+ "'payment.webhook_key')")
 			.query(rs -> {
 				values.put(rs.getString(1), rs.getString(2));
 			});
@@ -84,11 +88,21 @@ public final class PaymentSettings {
 	}
 
 	public Optional<Active> active() {
-		Map<String, String> values = read();
+		return active(read());
+	}
+
+	/** 이미 읽은 값으로(웹훅 수신은 read() 한 번으로 판정과 보안 키를 함께 본다 — 3-E 스펙 2.1). */
+	public Optional<Active> active(Map<String, String> values) {
 		if (state(values, seal) != State.CONFIGURED) {
 			return Optional.empty();
 		}
 		return Optional.of(new Active(factory.create(seal.open(SECRET_KEY, values.get(SECRET_KEY)).orElseThrow()),
 				values.get(CLIENT_KEY)));
+	}
+
+	/** 저장된 보안 키. 행이 없거나 열 수 없으면 빈 값. */
+	public Optional<String> webhookKey(Map<String, String> values) {
+		String sealed = values.get(WEBHOOK_KEY);
+		return sealed == null ? Optional.empty() : seal.open(WEBHOOK_KEY, sealed);
 	}
 }

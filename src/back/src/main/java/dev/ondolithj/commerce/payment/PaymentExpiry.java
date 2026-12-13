@@ -35,13 +35,13 @@ class PaymentExpiry implements DisposableBean {
 	private static final String BUSY = "SELECT EXISTS (SELECT 1 FROM payments WHERE order_id = ? AND kind = 'order' AND status = 'pending')";
 
 	// 상품을 먼저 — 상품 지우기(상품 FOR UPDATE → CASCADE 조합)와 상품 행에서 줄을 선다(14절 M-1)
-	private static final String LOCK_PRODUCTS = "SELECT p.id FROM products p WHERE p.id IN (SELECT product_id FROM order_items "
+	static final String LOCK_PRODUCTS = "SELECT p.id FROM products p WHERE p.id IN (SELECT product_id FROM order_items "
 			+ "WHERE order_id = ?) ORDER BY p.id FOR KEY SHARE";
 
-	private static final String LOCK_VARIANTS = "SELECT v.id FROM product_variants v WHERE v.id IN (SELECT variant_id FROM order_items "
+	static final String LOCK_VARIANTS = "SELECT v.id FROM product_variants v WHERE v.id IN (SELECT variant_id FROM order_items "
 			+ "WHERE order_id = ?) ORDER BY v.id FOR NO KEY UPDATE";
 
-	private static final String RESTORE = "UPDATE product_variants v SET stock = v.stock + i.q FROM (SELECT variant_id, "
+	static final String RESTORE = "UPDATE product_variants v SET stock = v.stock + i.q FROM (SELECT variant_id, "
 			+ "sum(quantity)::int AS q FROM order_items WHERE order_id = ? GROUP BY variant_id) i WHERE v.id = i.variant_id";
 
 	private final JdbcClient jdbc;

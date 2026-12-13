@@ -17,6 +17,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -65,6 +66,11 @@ class PaymentSettingsApiTest {
 
 	static final String LIVE_SECRET = "live_sk_FAKE00000000000000";
 
+	/** 웹훅 보안 키(64자 hex — 가짜 반복 무늬). */
+	static final String HOOK_KEY = FakeGateway.WEBHOOK_KEY;
+
+	static final String HOOK_ERROR = "보안 키는 64자 16진수입니다";
+
 	static final AtomicInteger SEQ = new AtomicInteger();
 
 	static final JsonMapper JSON = JsonMapper.builder().build();
@@ -107,6 +113,21 @@ class PaymentSettingsApiTest {
 		m.put("client_key", client);
 		m.put("secret_key", secret);
 		return JSON.writeValueAsString(m);
+	}
+
+	/** 보안 키 칸까지(3-E PE-3). */
+	static HttpResponse<String> save(TestHttp http, String provider, String client, String secret, String webhook) throws Exception {
+		Map<String, Object> m = new HashMap<>();
+		m.put("provider", provider);
+		m.put("client_key", client);
+		m.put("secret_key", secret);
+		m.put("webhook_key", webhook);
+		return http.post(PATH, JSON.writeValueAsString(m));
+	}
+
+	static void saved(TestHttp http, String provider, String client, String secret, String webhook) throws Exception {
+		HttpResponse<String> r = save(http, provider, client, secret, webhook);
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(204);
 	}
 
 	static HttpResponse<String> save(TestHttp http, String provider, String client, String secret) throws Exception {
@@ -172,7 +193,7 @@ class PaymentSettingsApiTest {
 	void P3D_4_기본은_disabled_이고_시크릿이_없다() throws Exception {
 		JsonNode v = view(as(f, "admin").http());
 		assertThat(v.propertyStream().map(Map.Entry::getKey).toList()).containsExactlyInAnyOrder("provider", "client_key",
-				"secret_key_set", "mode", "state", "can_manage");
+				"secret_key_set", "mode", "state", "can_manage", "webhook_key_set");
 		assertThat(v.get("provider").asString()).isEmpty();
 		assertThat(v.get("client_key").asString()).isEmpty();
 		assertThat(v.get("secret_key_set").asBoolean()).isFalse();
@@ -382,6 +403,81 @@ class PaymentSettingsApiTest {
 		}
 		assertThat(rows(f)).isEqualTo(before);
 		assertThat(String.join("\n", logs(admin.id()))).doesNotContain(SECRET, LIVE_SECRET, CLIENT, "_sk_", "toss");
+	}
+
+	/** 3-E PE-3·P3E-10: 보안 키는 시크릿과 같은 장치(봉인·다시 보이지 않음·같은 트랜잭션 기록)다. */
+	@Test
+	void P3E_10_보안_키_저장은_봉인되고_GET_은_webhook_key_set_뿐이다() throws Exception {
+		Who admin = as(f, "admin");
+		assertThat(view(admin.http()).get("webhook_key_set").asBoolean()).isFalse();
+		saved(admin.http(), "toss", CLIENT, SECRET, HOOK_KEY);
+		String sealed = rows(f).get("payment.webhook_key");
+		assertThat(sealed).startsWith("v1:").doesNotContain(HOOK_KEY);
+		assertThat(f.ctx.getBean(Seal.class).open("payment.webhook_key", sealed)).hasValue(HOOK_KEY);
+		PaymentSettings settings = f.ctx.getBean(PaymentSettings.class);
+		assertThat(settings.webhookKey(settings.read())).hasValue(HOOK_KEY);
+		HttpResponse<String> r = admin.http().get(PATH);
+		assertThat(r.body()).doesNotContain(HOOK_KEY, "fa4e", sealed);
+		assertThat(JSON.readTree(r.body()).get("webhook_key_set").asBoolean()).isTrue();
+		// 요약은 바뀐 키 이름뿐이다
+		assertThat(logs(admin.id())).containsExactly(
+				"settings.update settings null payment.provider,payment.client_key,payment.secret_key,payment.webhook_key");
+		saved(admin.http(), "toss", CLIENT, "", "0b".repeat(32));
+		assertThat(logs(admin.id())).last().isEqualTo("settings.update settings null payment.webhook_key");
+		assertThat(String.join("\n", logs(admin.id()))).doesNotContain(HOOK_KEY, "0b0b");
+	}
+
+	@Test
+	void P3E_10_보안_키_빈_칸은_그대로() throws Exception {
+		TestHttp admin = as(f, "admin").http();
+		saved(admin, "toss", CLIENT, SECRET, HOOK_KEY);
+		String sealed = rows(f).get("payment.webhook_key");
+		saved(admin, "toss", CLIENT, "", "");
+		saved(admin, "toss", CLIENT, "", null);
+		saved(admin, "toss", CLIENT, "");
+		assertThat(rows(f).get("payment.webhook_key")).isEqualTo(sealed);
+		assertThat(view(admin).get("webhook_key_set").asBoolean()).isTrue();
+	}
+
+	@Test
+	void P3E_10_63자_65자_hex_아닌_글자는_422_webhook_key() throws Exception {
+		TestHttp admin = as(f, "admin").http();
+		for (String bad : List.of("a".repeat(63), "a".repeat(65), "g".repeat(64), "0x" + "a".repeat(62), " " + "a".repeat(63),
+				"a".repeat(64) + "\n", "가".repeat(64))) {
+			fieldError(save(admin, "toss", CLIENT, SECRET, bad), "webhook_key", HOOK_ERROR);
+		}
+		assertThat(rows(f)).isEmpty();
+	}
+
+	/** Review Focus 5(서버 쪽): 대문자로 붙여 넣어도 저장된다(서명의 hex 해석은 대소문자가 같다 — TossGatewayTest). */
+	@Test
+	void 보안_키는_대문자_16진수도_저장된다() throws Exception {
+		TestHttp admin = as(f, "admin").http();
+		String upper = HOOK_KEY.toUpperCase(Locale.ROOT);
+		saved(admin, "toss", CLIENT, SECRET, upper);
+		assertThat(f.ctx.getBean(Seal.class).open("payment.webhook_key", rows(f).get("payment.webhook_key"))).hasValue(upper);
+	}
+
+	/** R-5: 보안 키는 결제 판정 밖이다 — 없어도 configured 이고 결제가 열린다(웹훅 경로만 막는다). */
+	@Test
+	void P3E_10_보안_키가_없어도_state_는_configured() throws Exception {
+		TestHttp admin = as(f, "admin").http();
+		saved(admin, "toss", CLIENT, SECRET);
+		assertThat(rows(f)).doesNotContainKey("payment.webhook_key");
+		JsonNode v = view(admin);
+		assertThat(v.get("state").asString()).isEqualTo("configured");
+		assertThat(v.get("webhook_key_set").asBoolean()).isFalse();
+		assertThat(f.ctx.getBean(PaymentSettings.class).active()).isPresent();
+	}
+
+	@Test
+	void P3E_10_운영자는_403_settings_denied() throws Exception {
+		Who op = as(f, "operator");
+		HttpResponse<String> r = save(op.http(), "toss", CLIENT, SECRET, HOOK_KEY);
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(403);
+		assertThat(JSON.readTree(r.body()).get("detail").asString()).isEqualTo(SUPERUSER_ONLY);
+		assertThat(logs(op.id())).containsExactly("settings.denied settings null settings.update superuser_only");
+		assertThat(rows(f)).isEmpty();
 	}
 
 	@Test

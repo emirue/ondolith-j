@@ -36,10 +36,12 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -1004,9 +1006,9 @@ class PaymentApiTest {
 			assertThat(one("SELECT status FROM payments WHERE order_id = ?", o.id())).isEqualTo("pending");
 			assertThat(orderStatus(o)).isEqualTo("payment_pending");
 		}
-		// 조회가 다른 주문번호의 DONE 이어도 정하지 못한다
+		// 조회가 다른 결제 키·다른 주문번호의 DONE 이어도 정하지 못한다(같은 키는 3-E M-1 — P3E_11_…)
 		Order o = apiOrder(m.http(), 1000);
-		FakeGateway.onLookup = k -> FakeGateway.done(k, "20261212-3467934679", o.total(), PgState.APPROVED);
+		FakeGateway.onLookup = k -> FakeGateway.done(k + "-other", "20261212-3467934679", o.total(), PgState.APPROVED);
 		refused(confirm(m.http(), o, key()), 502, UNKNOWN);
 		assertThat(one("SELECT status FROM payments WHERE order_id = ?", o.id())).isEqualTo("pending");
 	}
@@ -1136,12 +1138,13 @@ class PaymentApiTest {
 	}
 
 	@Test
-	void P3D_12_Unknown_뒤_조회가_IN_PROGRESS_NotFound_Unknown_다른_주문번호면_502_pending_준비_409() throws Exception {
+	void P3D_12_Unknown_뒤_조회가_IN_PROGRESS_NotFound_Unknown_이면_502_pending_준비_409() throws Exception {
 		Member m = member();
 		FakeGateway.onConfirm = (k, amount) -> new Outcome.Unknown("timeout");
+		// 같은 결제 키·다른 주문번호는 3-E M-1 로 failed 다(P3E_11_… 이 본다)
 		List<Function<Order, Function<String, Outcome>>> lookups = List.of(o -> k -> done(o, k, PgState.PENDING),
 				o -> k -> new Outcome.NotFound(), o -> k -> new Outcome.Unknown("io"), o -> k -> new Outcome.BadKey("UNAUTHORIZED_KEY"),
-				o -> k -> FakeGateway.done(k, "20261212-3467934679", o.total(), PgState.APPROVED), o -> k -> done(o, k, PgState.CANCELLED));
+				o -> k -> done(o, k, PgState.CANCELLED));
 		for (Function<Order, Function<String, Outcome>> lookup : lookups) {
 			Order o = apiOrder(m.http(), 1000);
 			FakeGateway.onLookup = lookup.apply(o);
@@ -1153,6 +1156,130 @@ class PaymentApiTest {
 		}
 		assertThat(FakeGateway.CONFIRMS.get()).isEqualTo(lookups.size());
 		assertThat(FakeGateway.LOOKUPS.get()).isEqualTo(lookups.size());
+	}
+
+	/** 결제 행의 「상태|원문 code|원문 칸 수」. */
+	static String failedRaw(String paymentKey) throws SQLException {
+		return one("SELECT status || '|' || coalesce(raw_response->>'code', '-') || '|' || "
+				+ "(SELECT count(*) FROM jsonb_object_keys(raw_response)) FROM payments WHERE payment_key = ?", paymentKey);
+	}
+
+	/** 3-E PE-12(M-1): 조회가 같은 결제 키·다른 주문번호를 답하면 failed·원문 {"code":"OTHER_ORDER"}·422 — 거절 뒤 조회와 키 없는 확인 두 갈래. */
+	@Test
+	void P3E_11_조회가_같은_키_다른_주문번호면_failed_OTHER_ORDER_422_이고_새_키로_다시_승인하면_200() throws Exception {
+		Member m = member();
+		// 거절 뒤 조회 갈래
+		Order a = apiOrder(m.http(), 1000);
+		FakeGateway.onConfirm = (k, amount) -> new Outcome.Declined("REJECT_CARD_PAYMENT");
+		FakeGateway.onLookup = k -> FakeGateway.done(k, "20261212-3467934679", a.total(), PgState.APPROVED);
+		String first = key();
+		refused(confirm(m.http(), a, first), 422, DECLINED);
+		assertThat(failedRaw(first)).isEqualTo("failed|OTHER_ORDER|1");
+		assertThat(orderStatus(a)).isEqualTo("payment_pending");
+		FakeGateway.onConfirm = null;
+		String second = key();
+		result(confirm(m.http(), a, second), a, "paid");
+		assertThat(payments(a)).isEqualTo("failed:" + first + ",approved:" + second);
+
+		// 키 없는 확인 갈래: 승인이 결과 불명 → 「다시 확인」의 조회가 같은 키·다른 주문번호
+		Order b = apiOrder(m.http(), 1000);
+		FakeGateway.onConfirm = (k, amount) -> new Outcome.Unknown("timeout");
+		FakeGateway.onLookup = k -> new Outcome.Unknown("io");
+		String third = key();
+		refused(confirm(m.http(), b, third), 502, UNKNOWN);
+		FakeGateway.onLookup = k -> FakeGateway.done(k, "20261212-3467934679", b.total(), PgState.APPROVED);
+		refused(check(m.http(), b), 422, DECLINED);
+		assertThat(failedRaw(third)).isEqualTo("failed|OTHER_ORDER|1");
+		assertThat(orderStatus(b)).isEqualTo("payment_pending");
+		FakeGateway.onConfirm = null;
+		String fourth = key();
+		result(confirm(m.http(), b, fourth), b, "paid");
+		assertThat(payments(b)).isEqualTo("failed:" + third + ",approved:" + fourth);
+	}
+
+	/** M-1 은 결제 키가 같을 때만이다 — 조회가 다른 키(다른 주문번호)를 답하면 3-D 그대로 결과 불명이다. */
+	@Test
+	void P3E_11_조회가_다른_키를_답하면_그대로_502_pending() throws Exception {
+		Member m = member();
+		for (Outcome first : List.of(new Outcome.Declined("REJECT_CARD_PAYMENT"), new Outcome.Unknown("timeout"))) {
+			Order o = apiOrder(m.http(), 1000);
+			FakeGateway.onConfirm = (k, amount) -> first;
+			FakeGateway.onLookup = k -> FakeGateway.done(k + "-other", "20261212-3467934679", o.total(), PgState.APPROVED);
+			String k = key();
+			refused(confirm(m.http(), o, k), 502, UNKNOWN);
+			refused(check(m.http(), o), 502, UNKNOWN);
+			assertThat(payments(o)).isEqualTo("pending:" + k);
+			assertThat(orderStatus(o)).isEqualTo("payment_pending");
+		}
+	}
+
+	/**
+	 * 3-E PE-13(M-2): 승인 뒤 기록 트랜잭션이 연결을 얻지 못한다(CannotCreateTransactionException — TransactionException). Task 1 실측 5 에서
+	 * 지연 제약 트리거의 커밋 실패는 JpaSystemException(DataAccessException)이라 풀 고갈 꼴로 본다. 이 클래스만 풀 둘·연결 시한 250ms 로 띄운다.
+	 * 밖의 시험 도우미가 정적 f 를 쓰므로 이 클래스 동안만 f 를 바꿔 둔다.
+	 */
+	@Nested
+	class 기록_연결_실패 {
+
+		static AuthFixture outer;
+
+		@BeforeAll
+		static void small() throws Exception {
+			outer = f;
+			f = new AuthFixture().startShop(false, "--spring.datasource.hikari.maximum-pool-size=2",
+					"--spring.datasource.hikari.connection-timeout=250");
+		}
+
+		@AfterAll
+		static void back() {
+			f.close();
+			f = outer;
+		}
+
+		@Test
+		@ExtendWith(OutputCaptureExtension.class)
+		void P3E_11_승인_기록이_TransactionException_이면_500_RECORD_이고_pending_과_ERROR_한_줄(CapturedOutput out) throws Exception {
+			Member m = member();
+			Order o = apiOrder(m.http(), 1000);
+			String k = key();
+			FakeGateway.hold = new CountDownLatch(1);
+			List<Connection> held = new ArrayList<>();
+			CompletableFuture<HttpResponse<String>> r;
+			try {
+				r = m.http().postAsync(CONFIRM, confirmBody(o.no(), k, Long.toString(o.total())), Duration.ofSeconds(60));
+				assertThat(FakeGateway.ENTERED.await(30, TimeUnit.SECONDS)).isTrue();
+				// 승인이 PG 에 머무는 동안(트랜잭션·연결 밖) 풀을 더 얻지 못할 때까지 쥔다
+				DataSource ds = f.ctx.getBean(DataSource.class);
+				while (true) {
+					try {
+						held.add(ds.getConnection());
+					}
+					catch (SQLException e) {
+						break;
+					}
+				}
+				FakeGateway.hold.countDown();
+				// ERROR 줄이 찍히면 곧바로 놓는다 — 응답 끝의 세션 저장이 같은 풀을 쓴다
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+				while (System.nanoTime() < deadline
+						&& out.getAll().lines().noneMatch(l -> l.contains("ERROR") && l.contains(o.id().toString()))) {
+					Thread.sleep(5);
+				}
+			}
+			finally {
+				FakeGateway.hold.countDown();
+				for (Connection c : held) {
+					c.close();
+				}
+			}
+			assertThat(held).hasSize(2);
+			refused(r.get(30, TimeUnit.SECONDS), 500, RECORD);
+			assertThat(payments(o)).isEqualTo("pending:" + k);
+			assertThat(orderStatus(o)).isEqualTo("payment_pending");
+			assertThat(FakeGateway.CONFIRMS.get()).isEqualTo(1);
+			assertThat(out.getAll().lines().filter(l -> l.contains("ERROR") && l.contains(o.id().toString())).toList()).singleElement()
+				.asString().contains("SQLState=");
+		}
 	}
 
 	@Test

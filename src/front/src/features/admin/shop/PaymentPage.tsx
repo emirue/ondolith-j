@@ -20,10 +20,16 @@ const STATE_TEXT: Record<string, string> = { disabled: "사용 안 함", missing
 const VERIFY_TEXT: Record<string, string> = { accepted: "연결되었습니다", rejected: "키가 거부되었습니다", unreachable: "토스에 닿지 못했습니다" };
 // 서버 PaymentSettingsController.WIDGET 과 같은 글자. 위젯(주문서형·결제창형) 키는 이 결제창이 받지 않는다(3-D PD-2) — 그 밖의 꼴은 서버 422 가 칸 옆에 보인다
 const WIDGET = "결제창(구버전)·API 개별 연동 키(…_ck_…/…_sk_…)를 넣으세요";
+// 서버 PaymentSettingsController.WEBHOOK_ERROR 와 같은 글자(3-E PE-3)
+const WEBHOOK = "보안 키는 64자 16진수입니다";
+// 3-E 스펙 2.6 문구와 7절 「보안 키 유출」 처분(재발급 안내)
+const WEBHOOK_GUIDE =
+  "개발자센터 API 키 메뉴의 보안 키. 웹훅 서명 검증에만 쓰고, 연결 확인으로는 확인하지 못합니다. 비워 두면 웹훅을 받지 않습니다(결제는 됩니다). 재발급하면 여기에도 새 키를 넣으세요.";
 const schema = z.object({
   provider: z.string(),
   client_key: z.string().refine((v) => !/^(test|live)_gck_/.test(v), WIDGET),
   secret_key: z.string().refine((v) => !/^(test|live)_gsk_/.test(v), WIDGET),
+  webhook_key: z.string().refine((v) => v === "" || /^[0-9a-fA-F]{64}$/.test(v), WEBHOOK),
 });
 type Values = z.infer<typeof schema>;
 
@@ -59,20 +65,22 @@ export function PaymentPage() {
   );
 }
 
-/** 데이터가 온 뒤에 마운트한다 — defaultValues 는 첫 그리기 값만 쓴다. 시크릿 칸은 늘 빈 값이다(응답에 시크릿이 없다). */
+/** 데이터가 온 뒤에 마운트한다 — defaultValues 는 첫 그리기 값만 쓴다. 시크릿·보안 키 칸은 늘 빈 값이다(응답에 둘 다 없다). */
 function PaymentForm({ view }: { view: View }) {
   const queries = useQueryClient();
   const form = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { provider: view.provider ?? "", client_key: view.client_key ?? "", secret_key: "" },
+    defaultValues: { provider: view.provider ?? "", client_key: view.client_key ?? "", secret_key: "", webhook_key: "" },
   });
   // useSave 는 useMutation 을 쓰지 않는다 — 시크릿이 변경 캐시에 남지 않는다
   const save = useSave<Values>({
-    send: (body) => api.POST("/api/admin/shop/payment", { body }),
+    // 보안 키는 넣었을 때만 싣는다 — 없으면 서버가 빈 칸과 같이 「그대로」로 읽는다(orEmpty)
+    send: ({ webhook_key, ...body }) => api.POST("/api/admin/shop/payment", { body: webhook_key ? { ...body, webhook_key } : body }),
     success: "결제 설정을 저장했습니다",
     offline: "서버에 연결하지 못했습니다",
     onSuccess: () => {
-      form.setValue("secret_key", ""); // 저장한 시크릿은 칸에 남기지 않는다
+      form.setValue("secret_key", ""); // 저장한 시크릿·보안 키는 칸에 남기지 않는다
+      form.setValue("webhook_key", "");
       void queries.invalidateQueries({ queryKey: KEY });
     },
     focus: (name) => form.setFocus(name as FieldPath<Values>),
@@ -108,6 +116,12 @@ function PaymentForm({ view }: { view: View }) {
           <Input id="secret_key" type="password" autoComplete="new-password" {...describe("secret_key", secretHint)} {...form.register("secret_key")} />
           {secretHint && <p id="secret_key-hint" className="text-sm text-muted-foreground">{secretHint}</p>}
           {errorLine("secret_key")}
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="webhook_key">웹훅 보안 키</Label>
+          <Input id="webhook_key" type="password" autoComplete="new-password" {...describe("webhook_key", WEBHOOK_GUIDE)} {...form.register("webhook_key")} />
+          <p id="webhook_key-hint" className="text-sm text-muted-foreground">{view.webhook_key_set && "저장됨 — 바꿀 때만 입력. "}{WEBHOOK_GUIDE}</p>
+          {errorLine("webhook_key")}
         </div>
         <ConfirmButton submit label="저장" title="결제 설정을 저장할까요?" description="관리자 비밀번호를 다시 확인한 뒤 저장합니다" save={save} />
       </fieldset>

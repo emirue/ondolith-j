@@ -6495,3 +6495,307 @@ Minor(미룸 — 3-E 입력 또는 후속):
 - M-4 결제 CSP 는 `connect-src https://*.tosspayments.com`·`script-src` 호스트 전체로 실측한 네 호스트보다 넓다(Ruling 22). 실제 결제창 CSP 위반은 미실행(CQ2 (나) — 사용자 몫).
 
 정보: 원문 가림은 문자열의 13~19자리 숫자만 가린다(토스가 카드번호를 문자열·마스킹으로 주는 한 문제없음 — 추정). 승인 POST 가 닿기 전에 새로고침하면 결제 키를 잃어 409 「확인할 결제가 없습니다」(청구 없음, 다시 결제). 「사용 안 함」 저장 때 클라이언트 키 칸이 비면 그 행을 지운다(화면은 현재 값을 채워 보내 영향 없음). `awaiting_deposit` 주문은 키·금액을 보지 않고 200 — 가상계좌 재고 묶기(I-8·R-9)로 3-E 와 함께 낸다.
+
+## Phase 3-E 구현 결과 (2026-12-13)
+
+스펙 `docs/superpowers/specs/2026-12-14-phase3e-webhook-reconciliation-design.md`, 계획 `docs/superpowers/plans/2026-12-14-phase3e-webhook-reconciliation.md`(Task 여덟, 묶음 셋). 브랜치 `feat/phase3e-webhook-recon`(3-D 끝 `c680e5b` 위 — 3-D PR #37 머지 전)의 커밋은 다음과 같다.
+
+- Task 1 `ec0ba76`: V25 웹훅 수신 이력(권한 시드는 Task 5 로 — 아래 R-A1-1), 작업 로그 `payment.resolve`, 스펙 9절 실측(임시 시험 — 결과를 적은 뒤 지움)
+- Task 2 `2acfed5`: `verifyWebhook` 구현(서명·발송 시각·꼴)·`PgPayment.depositExpired`·`PARTIAL_CANCELED` → 정하지 못함, 가짜 PG 확장, 3-D 고침 M-1·M-2·가림 키 둘
+- Task 3 `6ea26f6`: A-209 웹훅 보안 키 칸, 코어 셋(CSRF 제외 한 줄·웹훅 접두 64 KiB·결제 대사 한도 칸)
+- Task 4 `6259462`: `PaymentLedger`(조회 결과를 장부에 적는 한 곳)·`DepositExpiry`(입금 기한)
+- Task 5 `8259320`: A-508 결제 목록·PG 결과로 반영, A-603 웹훅 이력, 권한 묶음(V25 시드·`Permission` 둘)
+- Task 6 `975202b`: 웹훅 수신·처리 큐(재시도·기동 재투입), 기동 점검의 커머스 경로 접두, 셸 + 백엔드 전체. 보정 `1b6e7b0`: 그 점검의 거부 문구에 웹훅 접두
+- Task 7 `d18ce36`: 관리 「결제 목록」·「웹훅 이력」, 결제 설정의 보안 키 칸, 입금 대기 성공 문구
+- Task 8: E2E `shop-reconcile.spec`, 이 절과 스펙 결과 줄·예산 고침·부록 A·B
+
+「Ruling 후보」는 계획·스펙이 말하지 않은 곳을 가장 작은 쪽으로 정한 것이고 **모두 사용자 확인 전**이다 — 아래의 「승인」은 주 세션의 승인이지 사용자 확인이 아니다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 메모리 측정은 하지 않았다(Phase 3 끝에 한 번).
+
+- **마이그레이션은 `V25__webhooks.sql` 하나다** — `ls src/back/src/main/resources/db/migration | sort -V | tail -1` 이 `V25__webhooks.sql`(확인). 최종 V25 는 스펙 4절 SQL 과 글자까지 같다(Task 5 에서 python 으로 대조).
+- **새 의존성이 없다** — `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 이 빈 값(확인). 서명은 JDK `javax.crypto.Mac`·`MessageDigest.isEqual`·`HexFormat` 이다.
+- **코어 변경은 여섯이다**(경로 글자와 칸만, 코어는 commerce 를 import 하지 않는다 — `GatingTest`): `SecurityConfig`(CSRF 제외 `POST /api/webhooks/payment/{pg}` 한 줄), `RequestSizeLimit`(`/api/webhooks/payment/` 접두 POST 64 KiB 갈래), `RateLimitProperties`(`paymentReconcile` 칸 하나), `Permission`(`payment.view`·`order.update`), `OperationLog.Action`(`payment.resolve`), `GuardCheck`(커머스 경로에 `/api/webhooks/payment` 접두 하나와 거부 문구 — 여섯째, 주 세션 결정).
+- **실제 토스 키를 어디에도 쓰지 않았다** — 결제 키는 `FAKE` 가 든 가짜 값뿐이고 `git diff c680e5b...HEAD | grep -nE '(test|live)_g?(ck|sk)_[0-9A-Za-z]{8,}' | grep -v FAKE` 가 빈 값(확인). 웹훅 보안 키는 64자 hex 라 `FAKE` 를 넣을 수 없어 시험 값은 `"fa4e".repeat(16)`·`"0b".repeat(32)`(·대문자 `"FA4E".repeat(16)`) 식뿐이고, 이 브랜치가 더한 줄에는 64자 hex 글자 그대로가 없다(`git diff c680e5b...HEAD | grep -E '^\+.*[0-9a-fA-F]{64}'` 0건 — 확인). 바깥 망의 `api.tosspayments.com` 을 부르지 않았고 웹훅을 밖에서 받지 않았다.
+- **서명 판정의 시험은 시험이 `Mac` 으로 만든 서명과 구현 판정이 맞는지만 본다.** 공식 예제 값이 없고(스펙 부록 A·B) 실물과 견주지 않았다.
+- **주 세션이 승인·결정한 것**(2026-12-13)
+  - Ruling R-A1-1~8, R-A2-1·2·5·6·8·10~14, R-B-1~7 승인. R-A2-6(MigrationTest 권한 수 30 → 32 일곱 곳·「V23_…」 23판 비교)은 사후 승인 — V25 가 권한 둘을 심는 이상 피할 수 없는 변경.
+  - **웹훅 경로 응답의 `XSRF-TOKEN` 쿠키는 받아들인다**(Task 3 실측 — 스펙 9절 1 의 추정과 다름). CSRF 설정을 직접 손보지 않는다. 스펙 2.1·P3E-3 ⑤·9절 1 을 「`SESSION` 쿠키 없음·세션 행 수 그대로」로 좁혔다.
+  - **기동 점검 `GuardCheck` 의 커머스 경로에 `/api/webhooks/payment` 접두 하나**(Task 6 에서 막힘 — 3-A1 A1-3 「커머스 경로 ⇔ commerce 패키지」 점검이 웹훅 처리기를 막았다. 코어 변경 여섯째). 거부 문구도 그 접두를 싣게 고쳤다(`1b6e7b0` — `GuardCheckTest` 기존 단언 한 줄이 함께 바뀜, 해석 1 표 밖).
+  - **V10 은 Green 을 정직히 적고, V11 은 다른 시험 Red 로 인정한다**(아래 「변이 결과」).
+  - **`shop` 묶음 예산을 +8 kB → +10 kB 로 고쳤다**(R-B-8 — 아래). 문구를 억지로 줄이거나 chunk 를 쪼개지 않는다.
+
+### 사용자 확인 전 — 최종 보고 항목(스펙 13.2)
+
+- **CQ4 재결정(R-1)** — 원문·개요의 「토스 웹훅에 서명이 없다」는 공식 문서와 다르다(「모든 웹훅 이벤트에는 서명 헤더가 있습니다」). 구현은 **서명 검증(보안 키) + 상태는 조회 API 로만**(이중 방어)이고 보안 키가 없으면 웹훅을 받지 않는다(400). 요청서 3.6·FR-610 「서명·출처 검증」을 글자대로 지킨다. 사용자가 확인 전으로 둔 CQ4 의 전제가 바뀌었다.
+- **CQ24 입금 기한** — 코어 상한 **24시간**, 기한 = min(결제 행 생성 + 24시간, 저장 원문의 PG `dueDate`)(첫 판 추천 168시간에서 바뀜, `DepositExpiry.CAP_HOURS` `ponytail:`). 회원·IP 당 결제대기 주문을 쌓아 재고를 묶는 위험이 남는다(스펙 7절). 가상계좌를 켜는 때 다시 본다.
+- **R-19 웹훅 재시도·기동 재투입 — CQ8 (가) 「자동 재처리 없음」을 좁힌다.** 결과 불명·오류인 일감은 같은 스레드에서 세 번까지 다시 시도(`2s,10s,60s` — 임의값, 설정)한 뒤에만 끝 상태를 적고, 기동 때 생성 1분 지난 `received` 를 큐 용량까지 다시 넣는다. 시도 수는 메모리에만 있어 재기동마다 새로 생긴다(`ponytail:`). 끝내 `failed` 는 A-603 강조·A-508 `webhook_failed` 표지.
+- **R-4 보안 키 바이트 해석은 둘 다 받는다**(hex 를 푼 32바이트와 글자 그대로의 64바이트) — 공식 문서에 없다(미확인). 실물로 본 뒤 하나로 좁힐지는 사용자 몫.
+- **R-6 다른 주문번호 응답은 `failed`(3-D 동작 변경)** — 조회가 물은 결제 키와 같은 키·다른 주문번호를 답하면 결제 `failed`·원문 `{"code":"OTHER_ORDER"}`·P-408 422(3-D 는 `pending`·502). **R-9 부분 취소 접기 변경** — `PARTIAL_CANCELED` 는 CANCELLED 가 아니라 정하지 못함(PENDING, 3-D PD-7 접기 변경 — 3-D 응답은 같다). 전액 취소됨은 A-508 반영에서만 `failed` 로 닫고 웹훅은 닫지 않는다. 부분 취소는 어느 경로도 닫지 않고 사람에게(`pg_pending`).
+- **R-7 `cancel` 의 첫 호출을 3-E 로 당겼다** — 입금 기한의 입금 전 가상계좌 전액 취소 하나(환불 계좌·부분 취소 없음), 멱등키 `deposit-expire-<결제 id>-<서버 시간대 yyyyMMdd>`. 토스가 오류 응답도 멱등키로 저장하는지는 미확인.
+- **R-10** `order.update` 를 3-E 가 심는다(A-508 반영에만 — A-506 의 뜻은 3-F). **R-11** 반영은 재인증하지 않는다(결과를 PG 가 정한다).
+- **R-18 조회 「없음」의 `failed` 닫기는 A-508 반영에서만, 결제 행 생성 40분 뒤, 주문 `payment_pending`·저장 원문 `status` 없음일 때만이다.** `awaiting_deposit` 이거나 원문에 상태가 있으면 409(시크릿 키를 다른 상점 것으로 바꾼 경우 — 그 계좌·승인은 살아 있다). 웹훅·입금 기한·P-408 은 그대로 정하지 못함. 40분 = 공식 결제창 30분 + 인증 10분, 그 뒤의 진짜 결제는 최소한 `EXPIRED` 로 조회된다는 것은 추정이다.
+- 이 스펙의 다른 추천: **R-2** 400/200 규칙, **R-8** `expired` 는 입금 기한의 우리 취소 뒤 재조회에서만, **R-17** 앱이 고치지 못하는 두 꼴(`failed_but_done`·입금 오류 뒤 `paid`)은 사람 몫, R-3·R-5·R-12~R-16.
+- **운영에 내기 전 필수 조건**(3-D R-9 에 더한다 — 이 PR 로 3-D R-9 ① 「3-D 와 3-E 를 함께 낸다」의 나머지 절반이 채워진다. **3-D·3-E 를 함께 낸다**)
+  - **CQ2 (나)·(다) 수동 실측 — 모두 미실행, 사용자 몫**: 실제 토스 웹훅 수신, 서명 실물 검증, 보안 키 hex 해석(R-4), 가상계좌 `virtualAccount.expired` 가 참이 되는 시점, 재전송 본문이 바이트까지 같은지. 3-D 의 수동 실측(실제 결제창·CSP·거절 뒤 조회)도 그대로 남는다.
+  - 8.5 ② 상점관리자 개발자센터에 웹훅 주소를 등록(`PAYMENT_STATUS_CHANGED`·`DEPOSIT_CALLBACK` 둘 다)하고 A-209 에 보안 키를 넣은 뒤, 첫 실결제 하나가 A-603 에 `done` 행을 남기는지 본다. 남지 않고 토스가 실패 메일을 보내면 키 해석(R-4)이나 시계 차이(5분)를 의심한다.
+  - 8.5 ③ **운영 첫 주에 개발자센터 「다시 시도」 한 번과 자연 재전송이 400 이 되지 않는지 본다.** 재전송 때 `tosspayments-webhook-transmission-time` 이 새로 찍히는지는 공식 문서에 없다(미확인) — 원래 시각을 그대로 쓰면 5분 검사 때문에 16분 재전송부터 모두 400 이다(돈은 움직이지 않고 A-508·입금 기한이 닫는다). 400 이면 5분 검사를 다시 정한다(사용자 확인).
+- **코어 변경 여섯**(위 기본 사실) — 다섯은 스펙대로, `GuardCheck` 접두는 구현 중 주 세션 결정.
+- **V25 의 권한 시드를 Task 5 로 옮겼다(R-A1-1)** — 기동 점검 `GuardCheck.checkDb` 가 enum 과 DB 권한 키의 일치를 요구해 Task 1 커밋에 시드를 넣을 수 없었다. 대가: **Task 1~4 커밋으로 마이그레이션한 영속 개발 DB(`mise run db`)는 Task 5 뒤 V25 의 Flyway checksum 이 맞지 않는다.** 그런 로컬 DB 는 `docker rm -f ondolith-dev-db` 뒤 `mise run db` 로 다시 만든다(시험·E2E 는 늘 새 컨테이너라 보지 못한다). V26 으로 나누는 길은 스펙 「V25 하나」와 영구로 어긋나 버렸다.
+- **웹훅 응답의 `XSRF-TOKEN` 쿠키**(주 세션 결정 — 스펙 정정): 제외 경로에도 Spring Security `CsrfFilter` 가 토큰 쿠키를 심는다(7.1.2 javap — 처리기 `handle` 이 제외 매처 검사보다 먼저). 토스는 쿠키를 쓰지 않고 세션은 생기지 않는다.
+- **`shop` 묶음 예산 완화(R-B-8 — 주 세션 결정 (가))**: 스펙 6절의 `shop` +8 kB 는 추정이었고 실측 +10.01 kB(gzip +2.57)가 넘었다. 예산을 「+10 kB 이하(실측 +10.01, gzip +2.57 — 3-E 가 화면 셋을 더함)」로 고쳤다. 관리 화면 전용 lazy chunk 라 공개 방문자 로드에 영향이 없다.
+
+내용·근거·바꾸면은 스펙 13.2 표 그대로이고 구현은 그 해석대로다.
+
+### Ruling 후보 — 구현이 정한 것
+
+백엔드 — 묶음 A1(Task 1~3, R-A1-1~8 — 주 세션 승인)
+1. R-A1-1 권한 묶음(V25 끝 INSERT 둘·`Permission` 둘·권한 목록 시험 셋)을 Task 5 로 옮겼다 — 위 「사용자 확인 전」(checksum). 최종 V25 = 스펙 4절(Task 5).
+2. R-A1-2 `PaymentApiTest` 「P3D_10_Declined_인데_조회가_Unknown_이면_502_pending」 의 끝 갈래(거절 뒤 조회가 같은 결제 키·다른 주문번호의 DONE → 502)가 M-1 뒤 422 로 깨졌다 — 스펙 PE-12 가 `afterConfirm` 의 거절 뒤 조회에 같은 규칙을 넣으라고 한 동작이고 8.3·해석 1 표가 빠뜨렸다. 단언(502·`pending`) 그대로, 입력만 다른 결제 키로(같은 키 갈래는 새 「P3E_11_…」 이 본다).
+3. R-A1-3 UTF-8 BOM 으로 시작하는 본문은 `shape`(Jackson 3 `readTree(byte[])` 가 BOM 을 건너뛰어 Verified 였다).
+4. R-A1-4 `WebhookEvent.toString` 은 이벤트 키도 싣지 않는다(결제 상태 알림의 이벤트 키에 결제 키 전체가 든다 — 계획보다 엄격).
+5. R-A1-5 `failed(…)` 인자형은 `NestedRuntimeException`, 서명 헤더 조각은 `,` 로 나눈 뒤 앞뒤 빈칸을 뗀다, 빈 시각·서명 헤더 값은 `no_header`, 오프셋 없는 시각은 `time`. 기존 「P3D_2_toString_…」 은 `WebhookEvent` 생성 줄만 일곱 칸으로(단언 그대로). `PaymentGateway.cancel` 주석의 「첫 호출은 3-G」를 뗐다(R-7).
+6. R-A1-6 시험 이름의 동그라미 번호(①~⑥)는 Java 식별자에 쓸 수 없어 `_1_`·`_2_`… 로 적었다.
+7. R-A1-7 `PaymentSettingsApiTest` 「P3D_4_기본은_disabled_이고_시크릿이_없다」 의 GET 칸 집합에 `webhook_key_set`(새 칸 — 다른 단언 그대로).
+8. R-A1-8 `OpenApiFileTest` 의 `PaymentView`·`PaymentInput` 칸 집합에 칸 하나씩(해석 1 표의 「A-209 칸 둘」).
+
+백엔드 — 묶음 A2(Task 4~6, R-A2-1~14)
+9. R-A2-1 `PaymentController.FINISH` 의 `private` 을 뗐다(장부가 같은 문장 한 벌을 쓴다 — `PaymentExpiry` 세 문장과 같은 처분). 승인.
+10. R-A2-2 V35 자리는 계획의 `:458-460` 이 아니라 `:465-467`(M-1·M-2 로 줄이 밀림). 승인.
+11. R-A2-3 입금 기한 보류 WARN 낱말 `lookup`(처음 조회가 정하지 못함·불명·금액 다름)·`cancel`(취소 뒤 재조회도)·`pending`(마지막 조회가 PG 진행 중·부분 취소). 행 예외 WARN 「입금 기한 만료 실패: {클래스}」. 장부 DB 오류 ERROR 「결제 결과를 장부에 적지 못했습니다: 결제 {} SQLState={}」, 금액 다름 ERROR 는 `settle`(주문 id·두 금액·키 앞 네 글자). **확인 전.**
+12. R-A2-4 계획 밖 시험 「P3E_5_awaiting_deposit_에_DONE_이면_paid_로_옮긴다」(입금 확인 move 의 출발 상태가 잠근 주문 상태인지). `record` 의 PAID 는 `payment_pending`·`awaiting_deposit` 둘 다에서 move. **확인 전.**
+13. R-A2-5 `ReauthTargetsTest` 는 NOT_TARGETS 한 줄로 끝나지 않는다 — 「대상_아님은_창이_닫혀도…」가 모든 대상 아님 경로를 2xx 로 부르므로 `call()` 에 반영 분기와 도우미 `unresolved()`(payment_pending 주문 + 결과 불명 결제를 SQL 로 새로, 그 키의 가짜 조회만 DONE)를 더했다(단언 그대로). 승인.
+14. R-A2-6 `MigrationTest` 권한 수 단언 일곱 곳 30 → 32, 「V23_이_주문_표의_제약과_고치기_거부_트리거를_건다」는 23판까지만 올려 견준 뒤 끝판으로(뜻 그대로 — V23 은 권한을 심지 않는다). 해석 1 표 밖 — 주 세션 사후 승인.
+15. R-A2-7 A-508 `diff` 의 금액 비교는 결제 행 `amount`(교환차액이 오면 그 결제 금액이 맞다), `page` 는 `^[0-9]{1,9}$`, 날짜는 `^[0-9]{4}-[0-9]{2}-[0-9]{2}$` + `LocalDate.parse`(없는 날은 같은 칸 오류), 여러 칸 오류는 한 422 에, 상태 거르기는 `(CAST(? AS text) IS NULL OR p.status = ?)`. **확인 전.**
+16. R-A2-8 처리기 빈은 메서드 보안 프록시라 시험이 `AopTestUtils.getUltimateTargetObject` 로 대상의 `clock`·`budget` 을 바꾼다. 승인.
+17. R-A2-9 「P3E_7_한도_2…」 는 메서드 안 별도 기동(`payment-reconcile=2`, 분 창이 바뀐 실패만 한 번 다시)이고 반영도 같은 한도에 센다. A-603 의 `secret` 가림 시험은 수신이 쓸 `PaymentController.mask` 로 넣은 행을 본다. **확인 전.**
+18. R-A2-10 `GuardCheck.commercePath` 에 `/api/webhooks/payment`(코어 변경 여섯째 — 주 세션 결정 (가), 아래 변이 「넓히기」 Red). `/api/webhooks` 전체는 열지 않는다. 문구 보정 `1b6e7b0`.
+19. R-A2-11 **처리기는 `@RequestBody byte[]` 대신 `request.getInputStream().readNBytes(65_536 + 1)` 로 읽는다**(계획 해석 4 와 다름) — 바이트 변환기는 chunked 초과를 `HttpMessageNotReadableException` 으로 감싸 400 이 되는데 스펙 P3E-3 ⑤·2.8 #20 은 chunked 도 413 이다. 세는 스트림의 `RequestSizeLimit.TooLarge` 를 413 으로 바꾼다. 승인.
+20. R-A2-12 메인 `WebhookApiTest` 를 `retry-delays=0s,0s,0s` 로 띄워 계획의 중첩 「재시도_간격_0」을 합쳤다(기본 간격이면 한 일감이 단일 워커를 72초 붙잡는다). 중첩은 「용량_1」 하나. `@AfterEach` 는 큐가 빌 때까지(10초 상한) 기다린 뒤 TRUNCATE. 승인.
+21. R-A2-13 거부 로그 — 창이 지난 첫 거부가 「웹훅 거부: 사유 {} pg {} 크기 {}」 뒤에 「웹훅 거부 {}건을 줄였습니다」(0 이면 없음). 사유 낱말 `order_no`·`no_order`·`no_secret`·`secret`(400), `unknown_key`·`duplicate`(200 DEBUG). 기록 DB 오류는 ERROR 「웹훅을 기록하지 못했습니다: SQLState={}」 뒤 500. `enqueue` 는 boolean(거짓 = 넘침)이라 기동 재투입이 첫 넘침에서 멈춘다(WARN 한 줄). 승인.
+22. R-A2-14 P3E-16 은 고유 가짜 보안 키 `"0b".repeat(32)` 를 A-209 로 저장해 진짜 판정으로 맞음 200·틀림 400·처리 `done`/`paid` 를 지난 뒤 응답 넷·서버 출력·`operation_logs`·`webhook_events.payload`·`openapi.json` 에 0회임을 본다. 작업 로그 요약은 `payment.webhook_key` 이름. 승인.
+
+프런트·E2E(묶음 B, R-B-1~8 — 주 세션 승인)
+23. R-B-1 쿼리 키는 `["admin","shop","payments",from,to,status,page]`·`["admin","shop","webhooks",page]` — 계획 글자 `["shop","admin",…]` 은 관리자 데이터는 `["admin",…]` 아래라는 관례와 어긋난다(3-D Ruling 28 과 같은 처분).
+24. R-B-2 결제 설정 저장 본문의 `webhook_key` 는 넣었을 때만 싣는다(서버 `orEmpty` — 없음과 빈 글자가 같이 「그대로」). 그래서 `PaymentPage.test` 기존 본문 `toEqual` 두 줄이 무수정 통과.
+25. R-B-3 스펙이 글자를 정하지 않은 차이 문구 일곱: `match` 「일치」, `paid_not_recorded` 「PG 는 승인했는데 우리 기록은 결과 불명입니다 — 반영하세요」, `pg_failed` 「PG 에서 실패한 결제입니다 — 반영하면 결제실패로 닫습니다」, `pg_waiting` 「PG 가 입금을 기다립니다 — 반영하면 입금대기로 바꿉니다」, `pg_not_found` 「PG 에 이 결제가 없습니다」, `lookup_failed` 「PG 조회에 실패했습니다 — 잠시 뒤 다시 조회하세요」, `bad_key` 「결제사가 키를 거부했습니다 — 결제 설정을 확인하세요」. 우리 상태 칸은 낱말 그대로(`pending · payment_pending`).
+26. R-B-4 「`paid_not_recorded` 행은 맨 위 강조」를 글자대로 — 쪽 안에서 맨 위로(안정 정렬)·강조. 서버 차례는 그대로.
+27. R-B-5 날짜 칸 둘·상태 고르기·「1주일」(오늘−7일 — 서버 기본과 같다)·「1개월」(오늘−30일 — 상한 31일 안)은 칸만 채우고 「조회」를 누를 때만 보낸다(한 번 읽을 때마다 PG 조회 최대 20·관리자 한도). 같은 조건으로 다시 누르면 다시 읽는다. 날짜는 브라우저 시간대의 연·월·일(`toISOString` 금지). 쪽은 화면 상태(0부터 — 서버와 같다). 이 쿼리만 `refetchOnWindowFocus: false`. 422 는 칸 옆 오류 + 첫 오류 칸으로 초점. 429 「조회가 너무 잦습니다. 잠시 뒤 다시 조회하세요」. 빈 쪽 「이 기간에 결제가 없습니다」.
+28. R-B-6 반영은 줄마다 `useSave` + `ConfirmButton`(대화 「PG 결과로 반영할까요?」). 성공 알림(role="status")은 「PG 결과로 반영했습니다 — 결제 완료|입금 대기|결제 실패」. 반영 뒤 다시 읽고 초점이 body 면 제목으로(MenusPage 꼴). **반영 502·503·500 은 공용 문구 「저장하지 못했습니다」**(useSave `DETAILED` 에 없다 — 3-D Ruling 25 선례, 공용 훅 무수정). 단추는 방금 조회한 `resolvable` 행에만 보이므로 502 는 조회와 반영 사이 PG 가 흔들릴 때뿐이다.
+29. R-B-7 웹훅 이력은 목록이고 원문은 `<pre>`(줄바꿈 — 4,096자 한 줄이 320px 에서 넘치지 않게)에 글자로만. 빈 쪽 「받은 웹훅이 없습니다」. 보안 키 칸 설명은 스펙 2.6 문구 + 7절 「재발급하면 여기에도 새 키를 넣으세요」(저장돼 있으면 앞에 「저장됨 — 바꿀 때만 입력.」), 칸 검사 `^$|^[0-9a-fA-F]{64}$`·서버와 같은 문구, 저장 뒤 칸을 비운다.
+30. R-B-8 **`shop` 예산을 +10 kB 이하로 고쳤다**(주 세션 결정 (가) — 위 「사용자 확인 전」). 스펙 6절·계획 Task 8 글자도 고쳤다.
+31. 계획 밖 시험 셋(단언을 더한 쪽): `PaymentsPage.test` 「P3E_13_order_update_가_없으면_반영_단추가_없다」, `WebhooksPage.test` 「빈_쪽이면_받은_웹훅이_없다는_문구」, E2E 의 메뉴 차례 단언(결제 설정 → 결제 목록 → 웹훅 이력).
+
+### 계획 「스펙 해석」 1~12 — 실제 결과
+
+1. 바뀐 기존 시험 — 아래 표. 표 밖은 R-A1-2·R-A1-5(생성 줄)·R-A1-7·R-A2-5·R-A2-6·`1b6e7b0` 의 `GuardCheckTest` 한 줄이다. 계획이 「Task 1」 로 둔 권한 목록 시험 셋은 Task 5 에서 바뀌었다(R-A1-1).
+2. 가짜 PG 확장 — 그대로(`FakeGateway` — `WEBHOOK_KEY`·`configureWebhookKey`·`Verify`·`onVerify`·`VERIFY_KEYS`·`onCancel`·`CANCEL_ARGS`·`lookupHold`·`LOOKUP_ENTERED`·`done` 여섯 칸).
+3. `PaymentLedger` — 그대로 + R-A2-1·3·4.
+4. 웹훅 수신의 자리 — 차례 그대로, 본문 읽기만 R-A2-11.
+5. `PaymentSettings` 의 둘 — 그대로.
+6. 처리 큐 — 그대로 + R-A2-12·13.
+7. A-508 차이·반영 가능 — 그대로(`other_order` 는 결제 키가 같을 때만, 키까지 다르면 `lookup_failed`).
+8. 칸 문구 — 그대로(A-209 「보안 키는 64자 16진수입니다」, 작업 로그 이름표 「PG 결과로 반영」, A-508·A-603 422 문구) + R-A2-7.
+9. 반영의 응답 가르기 — 그대로.
+10. A-603 의 429 — 그대로(OpenAPI 에 적음).
+11. 프런트 경로 — 그대로, 쿼리 키만 R-B-1.
+12. 9절 실측의 자리 — 그대로(Task 1 이 1·3~10·11, Task 6 Step 1 이 2·9 끝).
+
+### 스펙 승인 전 해석 R-1~R-19·CQ24 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| R-1 | 서명 + 조회(`TossGatewayTest` 「P3E_2_…」, `WebhookApiTest` 「P3E_4_본문_status_DONE_인_입금_알림인데_조회_WAITING_이면_paid_가_아니다」 — V4 Red), 보안 키 없음 400(「P3E_3_2_보안_키_없음_400」). 사용자 확인 전 |
+| R-2 | 400/200 규칙(「P3E_3_2_…」 다섯, V7·V23 Red) |
+| R-3 | 이벤트 키에 상태(「P3E_2_결제_상태_알림은_…」·「P3E_2_입금_알림은_…」, 「P3E_3_1_…」 — V3 Red) |
+| R-4 | 키 해석 둘(「P3E_2_hex_를_푼_32바이트와_글자_그대로_키의_서명이_모두_통과하고_다른_키는_signature」). 실물 미실행 |
+| R-5 | 보안 키는 판정 밖(「P3E_10_보안_키가_없어도_state_는_configured」, V21 Red) |
+| R-6 | M-1(「P3E_11_조회가_같은_키_다른_주문번호면_…」, V17 Red) |
+| R-7 | `cancel` 첫 호출(`DepositExpiryTest`, 날짜 멱등키 V34 Red) |
+| R-8 | `depositExpired` 는 입금 기한의 취소 뒤 재조회에서만(「P3E_6_처음_만료_칸도_…」, 「P3E_4_WAITING_더하기_만료_칸은_…」, 「P3E_8_WAITING_더하기_만료_칸은_409_…」 — V20·V28 Red) |
+| R-9 | 부분 취소 → PENDING(「P3D_2_상태_여덟과_모르는_값의_접기」 바뀜, 「P3E_6_재조회_PARTIAL_CANCELED_는_그대로」, 「P3E_8_전액_CANCELED_는_200_failed_부분_취소와_IN_PROGRESS_는_409」, 「P3E_4_전액_CANCELED_는_그대로_unknown」 — V24·V32 Red) |
+| R-10 | `order.update` 시드(V25, `MeTest`·`RolesApiTest`·`LauncherTest`), 반영 애너테이션(「P3E_8_order_update_없으면_403_조회_0」 — V12 Red) |
+| R-11 | 반영 재인증 없음(`ReauthTargetsTest` NOT_TARGETS) |
+| R-12 | A-603 기간 조회 없음(3-F) |
+| R-13 | 웹훅 행 수 상한 없음(V25) |
+| R-14 | 성공 화면 문구 한 줄(`PaymentResult.test` 「P3E_13_awaiting_deposit_은_입금_기한_안내」) |
+| R-15 | cms 의 64 KiB~1 MiB 웹훅 경로 413 흔적을 받아들임(`RequestSizeLimit` 은 사이트 유형을 모른다 — `RequestSizeLimitTest` 단위) |
+| R-16 | 분당 10·예산 20초·쪽 20(「P3E_7_한도_2_…」·「P3E_7_예산을_넘으면_…」·「P3E_7_45행은_…」 — V14·V15 Red) |
+| R-17 | 사람 몫 두 꼴의 문구(`PaymentsPage.test` 「P3E_13_diff_문구_…」) |
+| R-18 | 반영만·40분·한정(「P3E_8_NotFound_41분_…」·「P3E_8_awaiting_deposit_과_원문_DONE_의_NotFound_41분은_409_그대로」 — V26·V27 Red). 사용자 확인 전 |
+| R-19 | 재시도 셋·기동 재투입(「P3E_4_Unknown_둘_뒤_DONE_은_paid_조회_셋」·「P3E_4_늘_Unknown_이면_…」·「P3E_4_requeue_는_…」 — V30·V31 Red). 사용자 확인 전 |
+| CQ24 | `CAP_HOURS = 24`(`ponytail:`), PG 기한은 줄이는 쪽만(「P3E_6_PG_기한이_상한보다_이르면_…」 — V33 Red). 사용자 확인 전 |
+
+### 실측 결과(스펙 9절)
+
+항목마다 스펙 9절의 「결과(3-E)」 줄에 옮겼다. 요약:
+
+- 1 CSRF 제외 한 줄은 `c.spa().ignoringRequestMatchers(PathPatternRequestMatcher.pathPattern(POST, …))`(7.1.2 — `spa()` 가 `CsrfConfigurer` 를 돌려준다). **제외 경로 응답에도 `XSRF-TOKEN` 이 실린다**(추정과 다름 — 주 세션 결정으로 받아들임).
+- 2 `@RequestBody byte[]` 는 바이트 그대로지만 **chunked 초과가 400** 이라 요청 스트림을 직접 읽는다(R-A2-11).
+- 3 SunJCE HmacSHA256, `HexFormat` 대문자 됨, 64 KiB 두 해석 한 쌍 평균 52µs(이 맥 한 번). 4 주문 행 잠금 중 웹훅 INSERT 는 기다리지 않음(4ms).
+- 5 **커밋 실패는 `JpaSystemException`(DataAccessException)** — M-2 시험은 연결 얻기 실패 꼴(추정과 다름).
+- 6 오프셋 없는 시각은 `DateTimeParseException`. 7 `left` 는 글자 단위. 8 `make_interval` 정수 그대로. 10 PG 기한 가드는 꼴 불량 아홉 행에서 오류 없음·계획 모드 셋 같음.
+- 9 퍼센트 인코딩 경로는 처리기에 닿고 CSRF 제외도 걸린다 — 64 KiB + 1 은 처리기 첫 줄의 413(V29 Red 대상 있음).
+- 11(계획이 더함) `--ondolithj.webhook.retry-delays=0s,0s,0s` 는 `Duration[]` [PT0S×3](`MailQueue` 와 같은 꼴).
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff c680e5b HEAD --numstat` 에서 삭제 줄이 있는 시험 파일은 `LauncherTest`·`MigrationTest`·`OpenApiFileTest`·`admin/RolesApiTest`·`admin/SystemApiTest`·`auth/AuthFixture`·`auth/GuardCheckTest`·`auth/MeTest`·`auth/RateLimiterTest`·`auth/ReauthTargetsTest`·`commerce/payment/PaymentApiTest`·`commerce/payment/PaymentSettingsApiTest`·`commerce/payment/TossGatewayTest`·`fixture/payment/FakeGateway` 가 전부다(Task 8 커밋 전 작업 트리로 확인). `GatingTest`·`RequestSizeLimitTest`·`PaymentMaskTest` 와 프런트 넷(`AdminLayout.test`·`OplogPage.test`·`PaymentPage.test`·`PaymentResult.test`)은 더하기만 했고, `WebhookApiTest`·`ReconcileApiTest`·`PaymentLedgerTest`·`DepositExpiryTest`·`PaymentsPage.test`·`WebhooksPage.test`·`e2e/shop-reconcile.spec.ts` 는 새 파일이다. **기존 E2E·`AdminGate.test`·`PaymentExpiryTest`·`CheckoutApiTest`(「P3C_20_…」 포함)는 바뀌지 않았다.**
+
+| 시험 | 바꿈 | 근거 |
+|---|---|---|
+| `MigrationTest` | 판 목록·마지막 판 `"25"`, 새 시험 「V25_…」 | 해석 1 |
+| `MigrationTest` 권한 수 일곱 곳·「V23_…」 | `count(*) FROM permissions` 30 → 32, 「V23_…」 은 23판까지만 올려 견준 뒤 끝판으로(뜻 그대로) | **표 밖** — R-A2-6, 주 세션 사후 승인 |
+| `admin/SystemApiTest` | 판 목록에 `"25"` | 해석 1 |
+| `auth/MeTest` | `hasSize(30)` → 32 둘, `can` 키 둘 | 해석 1(Task 5 — R-A1-1) |
+| `admin/RolesApiTest` | operator 권한에 키 둘 | 해석 1(Task 5) |
+| `LauncherTest` 「P3A1_9_cms_…」 | INFO 줄 끝 `payment.view, order.update` | 해석 1(Task 5). 「P3A1_9_shop_…」 은 무수정 Green(Task 5 부터) |
+| `commerce/payment/TossGatewayTest` | 「P3D_2_verifyWebhook_은_UnsupportedOperationException」 지움, `:313` `PARTIAL_CANCELED` → PENDING | 해석 1 |
+| 〃 「P3D_2_toString_…」 | `WebhookEvent` 생성 줄만 일곱 칸으로(단언 그대로) | **표 밖** — R-A1-5(타입이 바뀌어 피할 수 없음) |
+| `commerce/payment/PaymentApiTest` 「P3D_12_…」 | 「다른 주문번호」 갈래를 떼고 이름에서 뺌(나머지 셋 그대로), 같은 키 갈래는 새 「P3E_11_…」 | 해석 1 |
+| 〃 「P3D_10_Declined_인데_조회가_Unknown_이면_502_pending」 | 끝 갈래 입력을 다른 결제 키로(단언 502·`pending` 그대로) | **표 밖** — R-A1-2(PE-12 동작) |
+| `commerce/payment/PaymentSettingsApiTest` 「P3D_4_기본은_disabled_…」 | GET 칸 집합에 `webhook_key_set` | **표 밖** — R-A1-7(새 칸) |
+| `fixture/payment/FakeGateway` | 해석 2 | 해석 1 |
+| `auth/RateLimitProperties`(본 코드)·`auth/RateLimiterTest:104` | 생성자 끝에 `10`(단언 그대로) | 해석 1 |
+| `auth/AuthFixture` | 기본 인자 `payment-reconcile=100000` | 해석 1 |
+| `auth/ReauthTargetsTest` | NOT_TARGETS 에 반영 경로, `call()` 의 반영 분기·`unresolved()`(단언 그대로) | 해석 1(+ **표 밖** R-A2-5) |
+| `OpenApiFileTest` | 경로 넷, A-209 칸 둘·422 설명 | 해석 1(+ R-A1-8) |
+| `auth/GuardCheckTest` | 새 시험 셋 + 거부 문구 단언 한 줄(`/api/webhooks/payment` 를 문구에) | **표 밖** — 주 세션 결정 (가)의 문구 보정(`1b6e7b0`) |
+| 프런트 `PaymentPage.test` | 새 시험 둘(기존 단언 그대로 — R-B-2) | 해석 1 |
+| 프런트 `AdminLayout.test`·`OplogPage.test`·`PaymentResult.test` | 새 시험만(`PaymentResult.test:94` 의 부분 일치는 그대로 지남) | 해석 1 |
+
+### 변이 결과
+
+| Task | 변이 | 결과 |
+|---|---|---|
+| 1 | V16(`webhook_events_final` 빼기 — 「V25_…」 `done → received` 가 지남) | 1/1 Red |
+| 2 | V1(서명 늘 참 — 「P3E_2_본문_한_바이트…」 등 다섯)·V2(시각 5분 — 「P3E_2_시각은…」)·V17(M-1 — 「P3E_11_조회가_같은_키…」 422 자리 502)·V18(M-2 — 「P3E_11_승인_기록이…」 500 몸이 일반 문구) | 4/4 Red |
+| 3 | V5(CSRF 제외 `/api/**` — 「P3E_3_4_토큰_없는…」 + 소스 grep)·V6(64 KiB 갈래 — 「P3E_3_5_…64KiB_더하기_1…」 둘 + 단위)·V21(보안 키를 판정에 — 「P3E_10_보안_키가_없어도…」 + 기존 `PaymentApiTest` 57개 503) | 3/3 Red |
+| 4 | V8·V9·V19·V20·V33·V34·V35 | 7/7 지정 시험 Red |
+| 4 | **V11**(`settle` 의 잠금 + 비교-교환 술어 빼기) | **지정 시험 「P3E_5_awaiting_deposit_에_ABORTED…」 Green, 「P3E_5_원시_연결이_주문을_쥐고_paid_로…」 Red**(unchanged 자리 error — 낡은 판의 FINISH 가 `payments_final` P0001). 두 `settle` 이 `OrderStatus.move` 에서 줄을 서고 진 쪽 0행이라 재고는 한 번이다. 다른 시험 Red 로 인정(주 세션) |
+| 4 | **V10**(`release` 의 주문 행 잠금·상태 술어 빼기) | **Green — `DepositExpiryTest` 13개 모두.** `OrderStatus.move` 의 `UPDATE … WHERE status = 'awaiting_deposit'` 가 원시 연결이 쥔 행에서 기다렸다가 새 판(`paid`)으로 0행 → 되돌림(재고 문장은 move 뒤), 결제 비교-교환도 0행이면 되돌린다(스펙 2.3·2.7 — 겹이 셋). 그 잠금의 몫(결제 `pending` 확인을 최신 판으로 읽기)은 관찰 결과로 잡히지 않는다. 시험·변이를 바꾸지 않았다(주 세션 결정 — 사실로 적음) |
+| 5 | V12·V13·V14·V15·V24(부분 취소 → CANCELLED — 「P3E_8_전액_CANCELED…」·「P3E_7_pg_pending…」·`TossGatewayTest:313`)·V26·V27·V28·V32 | 9/9 Red |
+| 6 | V3(UNIQUE·ON CONFLICT 빼기 — 두 파일)·V4·V7·V22·V23·V25·V29·V30·V31 | 9/9 Red. V22 는 처리의 `pending` 검사와 `settle` 1단계의 것을 함께 뺀 꼴이다 — 하나만 빼면 다른 겹이 조회 0 을 지킨다는 것은 **코드 읽기이고 돌려 보지 않았다** |
+| 6 | `GuardCheck` 접두를 `/api/webhooks` 로 넓히기(계획 표 밖 — R-A2-10 의 보안 시험) | 1/1 Red(「checkCommerce_는_패키지_안의_다른_웹훅_경로를_문제로_낸다」) |
+| 7·8 | 없음(화면 — 막는 것은 서버) | — |
+
+- **서른다섯 행 가운데 서른셋은 지정 시험이 Red, V11 은 다른 시험이 Red, V10 은 Green(근거 위).** 모든 변이는 원본 사본과 `cmp` 로 되돌림을 확인했다(`git checkout`·`git restore` 를 쓰지 않았다).
+- 처음부터 Green 인 보안 시험: 「P3E_12_…」 둘(회귀 방지 — 계획대로), 「P3E_11_조회가_다른_키를_답하면_그대로_502_pending」(3-D 동작을 지킴), 「P3E_10_운영자는_403_settings_denied」·「P3E_3_5_정확히_64KiB_는_413_이_아니다」(기존 동작), `GuardCheckTest` 「…패키지_안의_다른_웹훅_경로를_문제로_낸다」(넓히기 변이로 Red 를 봤다).
+
+### 시험 숫자(실행 직후 출력)
+
+| 묶음 | 명령 | 결과 |
+|---|---|---|
+| 셸 | `nice -n 19 mise run test` 의 첫 줄(Task 8) | check-public 17·html-sinks 58·measure 259·pre-commit 4·summarize 17 — **355**, 실패 0(3-D 와 같다) |
+| 백엔드 | `mise run test` 의 `./mvnw -q -B test`(Task 8 — `1b6e7b0` 이 Task 6 전체 실행 뒤 `src/back` 을 바꿔 다시 돌렸다) | **111 클래스 1,729 통과, 실패·오류·건너뜀 0**(surefire 보고서로 셈). 3-D 의 1,573(107 클래스)에 +156·4 클래스. Task 6 Step 8 의 첫 전체 실행은 1,729 가운데 실패 1(`account/SignupLimitTest` 「확인_API_는_로그인_버킷을_공유한다_…」 401 자리 429 — 그 클래스만 다시 2/2 통과, 이 브랜치는 account·RateLimiter 를 바꾸지 않았다, 원인 미확인 — 알려진 불안정 목록 밖의 새 후보)였고 이번 실행에서는 실패하지 않았다. Testcontainers 잔여 0 |
+| 프런트 | `mise run test` 의 `npm test && npm run typecheck`(Task 8) | **1,052 통과**(85 파일), typecheck 오류 0. 3-D 의 1,035(83 파일)에 새 17(Task 7 — `PaymentsPage.test` 8·`WebhooksPage.test` 4·`PaymentPage.test` 2·`PaymentResult.test` 1·`AdminLayout.test` 1·`OplogPage.test` 1). 바뀐 기존 시험 없음 |
+| E2E | `nice -n 19 mise run e2e`(jar 를 이 브랜치에서 다시 빌드 + `npx playwright test`, Task 8) | **93 실행, 93 통과**(14.6분, 재시도·불안정 0) — 3-D 의 91 + 새 `shop-reconcile.spec` 둘. 앞서 `shop-reconcile`·`shop-payment`·`shop-gating` 셋만 돈 실행도 5/5(1.2분). E2E 컨테이너 잔여 0, dangling 볼륨 8 → 8 |
+
+### 묶음 크기 표
+
+`cd src/front && nice -n 19 npm run build`(Task 8, 마지막 코드), 「larger than 500 kB」 0줄. 3-D 값과 견준다(이 브랜치의 Task 7 직전 소스로 다시 빌드한 값도 3-D 와 같았다 — shop 36.83 kB). 예산은 스펙 6절(R-B-8 로 고침).
+
+| 묶음 | 3-D | 3-E | 차이 · 예산 |
+|---|---|---|---|
+| `index`(공개) | 318.36 kB | 318.36 kB(gzip 102.07) | 0(예산 +0.5 kB 안) |
+| `useSave`(공용 chunk) | 2.86 kB | 2.87 kB | +0.01 |
+| `AdminGate` | 98.08 kB | 98.37 kB(gzip 25.01) | +0.29 kB — 메뉴 두 행·작업 로그 이름표 하나(예산 +0.5 kB 안) |
+| `shop`(관리 커머스 chunk) | 36.83 kB | 46.84 kB(gzip 12.88) | **+10.01 kB(gzip +2.57)** — 결제 목록 약 +7.11·웹훅 이력 약 +2.02·보안 키 칸 약 +0.88(화면 하나씩 빼고 잰 값). **첫 예산 +8 kB 를 넘어 +10 kB 로 고쳤다(R-B-8, 주 세션 결정 (가) — 사용자 확인 전)** |
+| `storefront`(공개 쇼핑몰 chunk) | 22.47 kB | 22.54 kB(gzip 6.97) | +0.07 kB — 성공 화면 문구(예산 +0.5 kB 안) |
+| `pay`(결제 문서 입구) | 1.49 kB | 1.49 kB | 0 |
+| `won`·두 입구 공유 `src-*.js` | 0.08·0.67 kB | 0.08·0.67 kB | 0 |
+
+확인 대화(`ConfirmButton`·Radix)는 공용 `confirm` chunk(42.13 kB)에 있어 `shop` 에 들지 않는다. `api/admin/shop/payments`·`api/admin/shop/webhooks`·「웹훅 보안 키」는 `shop-*.js` 하나, 「입금 기한 안에 입금하지 않으면」은 `storefront-*.js` 하나, 「PG 결과로 반영」은 `shop-*.js` 와 `AdminGate-*.js`(작업 로그 이름표)다. html-sinks 예외 표는 그대로(58/0).
+
+### 완료 기준 P3E-1~16 대조(스펙 8.1)
+
+시험 이름 전체는 스펙 8.1 의 「결과(3-E)」 줄에 있다.
+
+| 기준 | 시험 |
+|---|---|
+| P3E-1 | `MigrationTest` 「V25_…」, `SystemApiTest` 판 목록 |
+| P3E-2 | `TossGatewayTest`(P3E_2 열넷 + 대문자·BOM 둘, 바뀐 「P3D_2_상태_여덟…」) |
+| P3E-3 | `WebhookApiTest`(P3E_3 스물 — ⑥ 포함), `RequestSizeLimitTest` 「P3E_3_…」 |
+| P3E-4 | `WebhookApiTest`(P3E_4 열셋 — 중첩 「용량_1」 포함) |
+| P3E-5 | `PaymentLedgerTest`(P3E_5 아홉) |
+| P3E-6 | `DepositExpiryTest`(P3E_6 열셋) |
+| P3E-7·8·9 | `ReconcileApiTest`(P3E_7 열넷 — 차이 표 매개변수 36행 포함·P3E_8 열셋·P3E_9 넷 + Review Focus 둘) |
+| P3E-10 | `PaymentSettingsApiTest`(P3E_10 다섯 + 대문자 하나) |
+| P3E-11 | `PaymentApiTest`(P3E_11 셋), `PaymentMaskTest`(P3E_11 하나) |
+| P3E-12 | `GatingTest` 「P3E_12_…」 둘, `OpenApiFileTest`, `schema.d.ts`(`gen:api`·`typecheck`), `GuardCheckTest` 셋 |
+| P3E-13 | `PaymentsPage.test` 여덟·`WebhooksPage.test` 넷·`PaymentPage.test` 둘·`PaymentResult.test` 하나·`AdminLayout.test` 하나·`OplogPage.test` 하나 |
+| P3E-14 | E2E `shop-reconcile.spec` 둘 |
+| P3E-15 | 위 「묶음 크기 표」, html-sinks 58/0 |
+| P3E-16 | `WebhookApiTest` 「P3E_16_…」, `GatingTest` 「P3D_24_…」 |
+
+### 계획 Review Focus 다섯의 시험
+
+1. 반영을 빠르게 두 번: `PaymentsPage.test` 「반영_중에는_단추가_꺼지고_POST_는_한_번」(단추 `aria-disabled`·POST 1회), 서버는 `ReconcileApiTest` 「P3E_8_두_관리자_동시는_하나만_전이와_작업_로그」
+2. 같은 날·미래 날짜: `ReconcileApiTest` 「같은_날_from_to_는_그날_하루이고_미래_날짜도_200」
+3. 서명이 맞은 JSON 배열·BOM: `TossGatewayTest` 「서명이_맞은_JSON_배열과_BOM_은_shape」
+4. 쪽 번호 손으로 고침: `ReconcileApiTest` 「쪽_번호가_넘치면_빈_목록이고_음수와_글자는_422」(A-508·A-603)
+5. 대문자 16진수 보안 키: `TossGatewayTest` 「대문자_hex_보안_키도_hex_해석_서명이_통과」, `PaymentSettingsApiTest` 「보안_키는_대문자_16진수도_저장된다」, `PaymentPage.test` 「P3E_13_보안_키_64자_hex_가_아니면_…」(대문자는 그대로 보냄)
+
+### D86 대조 — 3-E 에 닿는 행(스펙 7절)
+
+| 행 | 3-E |
+|---|---|
+| 5.8 웹훅 멱등·64 KiB·A-603 앞 4,096자·`secret` 상수 시간·본문 불신 | ✓ `(pg, event_id)` UNIQUE(「P3E_3_1_…」, V3 Red), 64 KiB 413(길이·chunked·인코딩 경로 — V6·V29 Red), `left(…, 4096)`(「P3E_9_원문_5000자…」), `MessageDigest.isEqual`(「P3E_2_비교는_MessageDigest_isEqual_이다」·「P3E_3_2_입금_알림의_secret…」, V7 Red), 처리는 조회만(V4 Red) — **서명 검증을 더했다**(V1·V2 Red) |
+| 5.15 서명 실패 400 | ✓ 400 = 확인할 수 없거나 설정 어긋남, 진짜지만 무관은 200(「P3E_3_2_…」, V23 Red) |
+| 5.19 입금 확인이 조회한 결제의 주문번호를 대조 | ✓ 3-D 판정 + M-1(「P3E_4_…」·「P3E_11_…」, V17 Red) |
+| 5.20 기한 지난 가상계좌 → 결제실패·재고, A-508 실패 반영도 같은 정리 | ✓ `release` 한 곳을 입금 기한·`settle` 이 함께 쓴다(「P3E_6_…」·「P3E_8_awaiting_ABORTED_는_failed_와_재고」, V8·V9·V20 Red, V10 Green 근거 위) |
+| 2.6 소유권·4.8 본문 상한·5.10 시크릿 | ✓ 보안 키 봉인·응답·로그·작업 로그·OpenAPI·`webhook_events` 에 없음(「P3E_10_…」·「P3E_16_…」), 화면 칸은 늘 빈 값(`PaymentPage.test`) |
+
+### 스펙 2.8 경쟁·위조 28행의 시험
+
+| # | 시험 |
+|---|---|
+| 1 위조 | 「P3E_3_2_Rejected_는_400_빈_본문_행_0_조회_0」, `TossGatewayTest` 서명 시험(V1) |
+| 2·6 재전송·동시 같은 이벤트 | 「P3E_3_1_같은_본문_두_번은_…」·「P3E_3_1_원시_연결이_INSERT_를_쥔_동안_…」(V3) |
+| 3 5분 뒤·시각 헤더만 | 「P3E_2_시각은_4분59초_…」·「P3E_2_본문_한_바이트나_시각_한_자를_바꾸면_signature」(V2) |
+| 4 보안 키 유출 | 시험 없음(스펙대로 — 상태는 조회가 정한다, R-13) |
+| 5 순서 뒤바뀜 | 「P3E_4_본문_status_DONE_인_입금_알림인데_조회_WAITING_이면_paid_가_아니다」·「P3E_4_이미_approved_면_조회_0_unchanged」 |
+| 7 다른 이벤트 둘 | 「P3E_4_상태_알림과_입금_알림은_행_둘_조회_한_번」 |
+| 8 처리 ↔ 승인 트랜잭션 2 | 「P3E_5_원시_연결이_주문을_쥐고_paid_로_바꾸면_…」(V11 — 이 시험이 Red) |
+| 9 처리 ↔ 결제대기 만료 | 「P3E_5_settle_이_failed_로_내린_뒤_결제대기_만료가_재고를_한_번_푼다」 |
+| 10 처리 ↔ 입금 기한 | 「P3E_6_원시_연결이_주문을_쥐고_paid_로_바꾸면_release_는_0행_재고_그대로」(V10 Green — 근거 위) |
+| 11·12 취소 사이 입금·취소 불명 | 「P3E_6_cancel_Declined_뒤_DONE_이면_paid」·「P3E_6_cancel_Unknown_뒤_WAITING_이면_…」(V8·V19·V34) |
+| 13 반영 ↔ 처리·두 관리자 | 「P3E_5_awaiting_deposit_에_ABORTED_를_웹훅과_반영이_함께_…」·「P3E_8_두_관리자_동시는_…」 |
+| 14 기록 실패 | 「P3E_7_기록_실패_꼴은_paid_not_recorded_resolvable」·「P3E_4_pending_결제의_DONE_은_…」 |
+| 15 `failed` 인데 `DONE` | 「P3E_7_차이_표의_칸마다」(`failed_but_done`), `PaymentsPage.test` 문구 |
+| 16 다른 주문의 결제 키 | 「P3E_11_조회가_같은_키_다른_주문번호면_…」·「P3E_8_Unknown_502_같은_키_다른_번호는_200_failed」(V17) |
+| 17 입금 오류 뒤 | 「P3E_7_차이_표의_칸마다」(`approved_not_done`) |
+| 18 상품 지우기 ↔ `release` | 「P3E_6_상품_지우기가_상품과_조합을_쥔_동안_…_40P01_이_없다」 |
+| 19 거부 폭주 | 「P3E_3_거부_30번은_WARN_한_줄과_삼킨_수_한_줄이고_…」 |
+| 20 큰 본문 | 「P3E_3_5_…」 여섯(V6) |
+| 21 넘침·죽음·일시 오류 | 「P3E_4_처리를_붙잡은_채_둘을_더하면_…」·「P3E_4_Unknown_둘_뒤_…」·「P3E_4_requeue_…」·「P3E_7_재시도까지_실패한_웹훅이_있으면_webhook_failed」(V30·V31) |
+| 22 키 해석이 틀림 | 미실행(8.5 — 사용자 몫) |
+| 23 조회 「없음」 | 「P3E_8_NotFound_41분_…」·「P3E_8_awaiting_deposit_과_원문_DONE_의_…」·「P3E_7_pg_not_found_의_resolvable_은_…」(V26·V27) |
+| 24 웹훅 먼저 → 승인 요청 | 「P3E_5_settle_먼저_paid_뒤_승인_요청은_200_paid_confirm_1회」(V35) |
+| 25 부분 취소 | 「P3D_2_상태_여덟…」·「P3E_6_재조회_PARTIAL_CANCELED_는_그대로」·「P3E_8_전액_CANCELED_는_…_부분_취소와_IN_PROGRESS_는_409」(V24) |
+| 26 금액 다름 | 「P3E_4_금액이_다르면_그대로_mismatch_…」·「P3E_7_차이_표의_칸마다」(`amount_mismatch`)·「P3E_8_전액_CANCELED_는_200_failed_…」(V32) |
+| 27 인코딩 경로 | 「P3E_3_5_인코딩_경로의_64KiB_더하기_1_은_413_행_0_verify_0」(V29) |
+| 28 입금 대기 + 만료 | 「P3E_4_WAITING_더하기_만료_칸은_…」·「P3E_6_처음_만료_칸도_…」·「P3E_8_WAITING_더하기_만료_칸은_409_…」(V20·V28) |
+
+### 미실행(CQ2 (나)·(다) — 사용자 몫)
+
+다음은 이 PR 어디에서도 실행하지 않았다. 결과 줄은 모두 「미실행(CQ2 (나)·(다) — 사용자 몫)」이다. 자동 시험은 가짜 어댑터(`fixture.payment`)·루프백 `HttpServer`·시험이 `Mac` 으로 만든 서명으로만 돌았다.
+
+- 실제 토스 웹훅 수신, **서명 실물 검증과 보안 키 바이트 해석(R-4)**, 재전송 본문이 바이트까지 같은지, **재전송 때 `transmission-time` 이 새로 찍히는지**
+- 실제 가상계좌(발급·입금·입금 전 취소·`virtualAccount.expired` 시점·`dueDate` 의 실제 꼴), 입금 오류(`DONE → WAITING`) 알림
+- 토스가 오류 응답도 멱등키로 저장하는지, 조회 연속 요청 제한(`FORBIDDEN_CONSECUTIVE_REQUEST`)의 문턱
+- 바깥 망의 `api.tosspayments.com` 호출, 문서용 테스트 키 사용
+- 메모리 측정(Phase 3 끝에 한 번)
+
+### Phase 3-E 독립 최종 검토 (2026-12-14, fable, 읽기 전용)
+
+결론: Critical·Important 없음 → 고침 단계 없음. 검토는 코드·SQL 읽기만 했고 시험은 돌리지 않았다(전체 시험은 구현 쪽에서 통과: 백엔드 1,729·프런트 1,052·셸 355·E2E 93). 토스 공식 웹훅 문서(서명 헤더·5분 권장)가 스펙 인용과 같음을 다시 확인했다. 위조·재생, 전이 근거(조회로만), 락 순서, R-18 세 조건, 입금 만료·`expired` 접힘, 키·원문 누출, CSRF 예외 한 경로·GuardCheck 접두 하나·64 KiB 이중 검사, A-508 권한·한도·경합, V25·프런트(`<pre>` 텍스트만), 시험 단언 열 영역은 문제 없음으로 확인했다.
+
+Minor(미룸 — 사용자 확인 전 또는 후속):
+
+- M-1 R-18 가드가 손님 재확인으로 지워질 수 있다(`PaymentController.java:141-143`의 `coalesce(?::jsonb, raw_response)`, `:451-457`). 정하지 못함 판정에 코드가 있으면 `{"code":…}`가 저장 원문의 `status` 를 덮어 가드의 「원문에 status 없음」이 참이 된다. 기록 실패 꼴 + 시크릿 키를 다른 상점 것으로 교체 + 40분 경과 + 조회 `NotFound` 가 겹치면 실제 승인 건이 `failed` 가 되고 재고가 풀린다. 키 교체 뒤에는 계속 `NotFound` 라 `failed_but_done` 으로도 안 뜬다. R-18 잔여 위험의 확장이며 발생 조건이 관리자의 키 교체 한 번 + 기록 실패라 낮다. 후속에서 `FINISH` 가 기존 `status` 를 덮지 않게 한다.
+- M-2 같은 조건의 단순한 꼴(`PaymentLedger.java:92-95`): 승인·조회가 모두 timeout 이라 원문에 처음부터 `status` 가 없는데 PG 에서는 승인된 건 + 다른 상점 키 교체 → 반영이 `failed` 로 닫는다. 스펙 2.4·R-18 은 키 교체를 `awaiting_deposit`·원문 상태 있는 건만 다뤘다. 「`pg_not_found` 는 키를 바꾼 직후에는 누르지 말 것」 안내가 화면·문서에 없다. 운영 안내에 넣는다.
+- M-3 A-603 이력이 결제 키 전체를 보인다(`ReconcileController.java:93-94`, `PaymentController.java:564`). 가림이 `paymentkey`·`*key` 칸을 예외로 둬 `payload_head` 에 `paymentKey`·`lastTransactionKey` 가 실린다(A-508 은 앞 네 글자). `receipt.url`·`customerMobilePhone`(11자리)·환불 계좌 `holderName` 도 실릴 수 있다(추정 — Payment 객체 실물 미확인). 결제 키만으로는 시크릿 키 없이 취소·조회가 안 되고 열람은 관리자뿐이라 등급은 낮다.
+- M-4 넘친 `received` 를 다시 넣는 길이 재기동뿐이다(`WebhookController.java:279-288`·`:339-351`). PG 장애 뒤 재기동하면 기동 재투입이 큐 100 을 채우는 동안 온 새 웹훅은 200 을 받고 `received` 로 남는다(토스는 재전송하지 않고 재전송해도 `duplicate`). 카드 건은 A-508 수동 반영, 입금 건은 입금 기한(최대 24시간)까지 늦는다. `ponytail:` 주석과 R-19 에 기록된 한계의 한 꼴이다.
+- M-5 종료 중 마지막 시도가 `failed` 로 굳을 수 있다(`WebhookController.java:298-303`, 추정). 넷째 시도 조회 중 `shutdownNow` → `Unknown("interrupted")` 가 간격 분기를 건너뛰고 `failed/unknown` 을 적으면 V25 트리거로 되돌릴 수 없다. 「종료 시 행은 `received`」 주석과 다르다. 인터럽트 상태에서 JDBC 쓰기가 실제로 성공하는지는 확인하지 않았다. 돈 손실은 없고 A-508 로 반영된다.
+- M-6 `webhook_key_set` 이 열 수 없는 키도 「저장됨」으로 답한다(`PaymentSettingsController.java:154`, `containsKey`). 봉인 키가 바뀐 설치에서 화면은 「저장됨」인데 수신은 `no_key` 400 이 계속된다. 시크릿 키에는 `unreadable` 상태가 있는데 보안 키에는 없다(R-5 「판정 밖」의 부작용).
+
+겹침: CQ24 재고 묶임, R-4, R-7 멱등키, 재전송 시각 미확인, 실물 서명 미검증은 이미 기록돼 있어 새 결함으로 세지 않았다.

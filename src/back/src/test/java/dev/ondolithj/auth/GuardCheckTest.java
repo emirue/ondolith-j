@@ -371,7 +371,7 @@ class GuardCheckTest {
 		HandlerMethod h = new HandlerMethod(new PlainProbe(), PlainProbe.class.getMethod("m"));
 		for (String p : List.of("/api/x", "/api/shopping")) {
 			assertThat(GuardCheck.checkCommerce(Map.of(RequestMappingInfo.paths(p).build(), h), false)).as(p).singleElement()
-				.asString().contains("commerce 패키지의 처리기는 /api/shop·/api/admin/shop 아래에만 둔다");
+				.asString().contains("commerce 패키지의 처리기는 /api/shop·/api/admin/shop·/api/webhooks/payment 아래에만 둔다");
 		}
 		for (String p : List.of("/api/shop/x", "/api/admin/shop/y")) {
 			assertThat(GuardCheck.checkCommerce(Map.of(RequestMappingInfo.paths(p).build(), h), false)).as(p).isEmpty();
@@ -383,6 +383,36 @@ class GuardCheckTest {
 		HandlerMethod h = new HandlerMethod(new ClassLevel(), ClassLevel.class.getMethod("m"));
 		for (String p : List.of("/api/shopping", "/api/admin/shopping")) {
 			assertThat(GuardCheck.checkCommerce(Map.of(RequestMappingInfo.paths(p).build(), h), false)).as(p).isEmpty();
+		}
+	}
+
+	/** 3-E PE-26(코어 변경 여섯째): PG 웹훅 접두 하나만 커머스 경로다 — commerce 처리기는 그 아래에서 뜬다. */
+	@Test
+	void checkCommerce_는_패키지_안의_PG_웹훅_경로를_통과시킨다() throws Exception {
+		HandlerMethod h = new HandlerMethod(new PlainProbe(), PlainProbe.class.getMethod("m"));
+		for (String p : List.of("/api/webhooks/payment/{pg}", "/api/webhooks/payment/toss")) {
+			assertThat(GuardCheck.checkCommerce(Map.of(RequestMappingInfo.paths(p).build(), h), false)).as(p).isEmpty();
+		}
+	}
+
+	@Test
+	void checkCommerce_는_패키지_밖의_PG_웹훅_경로를_문제로_낸다() throws Exception {
+		HandlerMethod h = new HandlerMethod(new ClassLevel(), ClassLevel.class.getMethod("m"));
+		assertThat(GuardCheck.checkCommerce(Map.of(RequestMappingInfo.paths("/api/webhooks/payment/{pg}").build(), h), false))
+			.singleElement().asString().contains("커머스 경로는 dev.ondolithj.commerce 안에만 둔다");
+	}
+
+	/** 접두는 정확히 /api/webhooks/payment 다 — /api/webhooks 전체를 열지 않는다. */
+	@Test
+	void checkCommerce_는_패키지_안의_다른_웹훅_경로를_문제로_낸다() throws Exception {
+		HandlerMethod h = new HandlerMethod(new PlainProbe(), PlainProbe.class.getMethod("m"));
+		for (String p : List.of("/api/webhooks", "/api/webhooks/other", "/api/webhooks/paymentx", "/api/webhooks/{x}/payment")) {
+			assertThat(GuardCheck.checkCommerce(Map.of(RequestMappingInfo.paths(p).build(), h), false)).as(p).singleElement()
+				.asString().contains("commerce 패키지의 처리기는");
+		}
+		HandlerMethod outside = new HandlerMethod(new ClassLevel(), ClassLevel.class.getMethod("m"));
+		for (String p : List.of("/api/webhooks/other", "/api/webhooks/paymentx")) {
+			assertThat(GuardCheck.checkCommerce(Map.of(RequestMappingInfo.paths(p).build(), outside), false)).as(p).isEmpty();
 		}
 	}
 

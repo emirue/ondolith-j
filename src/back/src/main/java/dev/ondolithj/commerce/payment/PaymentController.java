@@ -30,12 +30,14 @@ import java.util.regex.Pattern;
 import org.postgresql.util.PSQLException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedRuntimeException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -106,7 +108,7 @@ class PaymentController {
 
 	/** 값을 통째로 가리는 키 이름(소문자 비교). */
 	private static final Set<String> CARD_KEYS = Set.of("cardnumber", "number", "pan", "cvc", "cvv", "expirydate", "expyear",
-			"expmonth", "secret");
+			"expmonth", "secret", "accountnumber", "customername");
 
 	/** 앞뒤가 숫자가 아닌 숫자 13~19자(14절 M-4 — 주문번호·16진 키의 숫자 줄을 건드리지 않게 좁혔다). */
 	private static final Pattern DIGITS = Pattern.compile("(?<![0-9])[0-9]{13,19}(?![0-9])");
@@ -136,7 +138,7 @@ class PaymentController {
 	private static final String LOCK_STATUS = "SELECT status FROM orders WHERE id = ? FOR NO KEY UPDATE";
 
 	// 2.2 9 — 비교-교환. 원문·secret 은 새 값이 없으면 그대로 둔다(앞서 남긴 원문을 지우지 않는다)
-	private static final String FINISH = "UPDATE payments SET status = ?, raw_response = coalesce(?::jsonb, raw_response), "
+	static final String FINISH = "UPDATE payments SET status = ?, raw_response = coalesce(?::jsonb, raw_response), "
 			+ "secret = coalesce(?, secret), approved_at = CASE WHEN ? = 'approved' THEN now() END, updated_at = now() "
 			+ "WHERE id = ? AND status = 'pending'";
 
@@ -296,7 +298,7 @@ class PaymentController {
 		try {
 			claim = tx.execute(status -> claim(status, orderNo, me, grant, paymentKey, amount));
 		}
-		catch (DataAccessException e) {
+		catch (DataAccessException | TransactionException e) {
 			PSQLException x = e.getMostSpecificCause() instanceof PSQLException p ? p : null;
 			// 실패로 내린 결제의 키를 다시 보냈다 — 그 키는 다시 선점되지 않는다(PD-15)
 			if (x != null && "23505".equals(x.getSQLState()) && x.getServerErrorMessage() != null
@@ -313,11 +315,11 @@ class PaymentController {
 			case Finished f -> ResponseEntity.ok(new ConfirmResult(orderNo, f.status(), f.total()));
 			case Limited l -> ApiErrors.tooMany(l.retryAfter());
 			// 같은 키·키 없음 — 승인이 아니라 저장된 키로 조회 한 번(새로고침·응답 유실·첫 요청의 결과 불명)
-			case LookupOnly l -> record(afterLookup(gateway.lookup(l.paymentKey()), orderNo, l.total()), l.payment(), l.order(), orderNo,
-					l.total(), l.paymentKey());
+			case LookupOnly l -> record(afterLookup(gateway.lookup(l.paymentKey()), l.paymentKey(), orderNo, l.total()), l.payment(),
+					l.order(), orderNo, l.total(), l.paymentKey());
 			// 트랜잭션·DB 연결 밖. 멱등키는 결제 행 id 다. 다시 부르지 않는다(R-8)
 			case Call c -> record(afterConfirm(gateway.confirm(paymentKey, orderNo, c.total(), c.payment().toString()),
-					() -> gateway.lookup(paymentKey), orderNo, c.total()), c.payment(), c.order(), orderNo, c.total(), paymentKey);
+					() -> gateway.lookup(paymentKey), paymentKey, orderNo, c.total()), c.payment(), c.order(), orderNo, c.total(), paymentKey);
 		};
 	}
 
@@ -389,7 +391,7 @@ class PaymentController {
 	 * 승인 결과의 판정(2.2 8). Declined 도 조회 한 번 — DONE·입금 대기가 아닐 때만 실패다(I-3). BadKey 는 조회 없이(인증 단계 거부). Unknown 은
 	 * 조회가 정한다. 승인 API 를 다시 부르지 않는다.
 	 */
-	static Verdict afterConfirm(Outcome confirm, Supplier<Outcome> lookup, String orderNo, long total) {
+	static Verdict afterConfirm(Outcome confirm, Supplier<Outcome> lookup, String paymentKey, String orderNo, long total) {
 		return switch (confirm) {
 			// 승인 응답의 주문번호가 다르면 「승인인데 다름」(502, ERROR)이다
 			case Outcome.Done d -> orderNo.equals(d.payment().orderNo()) ? judge(d.payment(), total)
@@ -398,6 +400,7 @@ class PaymentController {
 			case Outcome.Declined x -> switch (lookup.get()) {
 				case Outcome.Done d when orderNo.equals(d.payment().orderNo()) -> d.payment().state() == PgState.APPROVED
 						|| d.payment().state() == PgState.WAITING ? judge(d.payment(), total) : new Verdict(Kind.FAILED, d.payment(), x.code());
+				case Outcome.Done d when paymentKey.equals(d.payment().paymentKey()) -> new Verdict(Kind.FAILED, null, "OTHER_ORDER");
 				case Outcome.Done d -> new Verdict(Kind.UNKNOWN, d.payment(), x.code());
 				case Outcome.NotFound n -> new Verdict(Kind.FAILED, null, x.code());
 				case Outcome.Unknown u -> new Verdict(Kind.UNKNOWN, null, x.code());
@@ -405,16 +408,20 @@ class PaymentController {
 				case Outcome.Declined y -> new Verdict(Kind.UNKNOWN, null, x.code());
 			};
 			// confirm 이 NotFound 를 줄 일은 없다(조회 전용) — 모르는 것으로 같이 다룬다
-			case Outcome.Unknown u -> withCode(afterLookup(lookup.get(), orderNo, total), u.reason());
-			case Outcome.NotFound n -> afterLookup(lookup.get(), orderNo, total);
+			case Outcome.Unknown u -> withCode(afterLookup(lookup.get(), paymentKey, orderNo, total), u.reason());
+			case Outcome.NotFound n -> afterLookup(lookup.get(), paymentKey, orderNo, total);
 		};
 	}
 
-	/** 조회 결과의 판정. Done 은 주문번호가 같을 때만 쓴다 — 그 밖(다른 번호·NotFound·Unknown·BadKey)은 정하지 못함이다. */
-	static Verdict afterLookup(Outcome lookup, String orderNo, long total) {
+	/**
+	 * 조회 결과의 판정. Done 은 주문번호가 같을 때만 쓴다. 물은 결제 키가 다른 주문번호의 결제면 그 키는 이 주문의 결제가 될 수 없어 실패다 — 원문에
+	 * 남의 주문의 것을 싣지 않는다(3-E PE-12, M-1). 그 밖(다른 키·NotFound·Unknown·BadKey)은 정하지 못함이다.
+	 */
+	static Verdict afterLookup(Outcome lookup, String paymentKey, String orderNo, long total) {
 		return switch (lookup) {
 			case Outcome.Done d -> orderNo.equals(d.payment().orderNo()) ? judge(d.payment(), total)
-					: new Verdict(Kind.UNKNOWN, d.payment(), null);
+					: paymentKey.equals(d.payment().paymentKey()) ? new Verdict(Kind.FAILED, null, "OTHER_ORDER")
+							: new Verdict(Kind.UNKNOWN, d.payment(), null);
 			case Outcome.BadKey b -> new Verdict(Kind.UNKNOWN, null, b.code());
 			case Outcome.Unknown u -> new Verdict(Kind.UNKNOWN, null, u.reason());
 			case Outcome.NotFound n -> new Verdict(Kind.UNKNOWN, null, null);
@@ -467,7 +474,8 @@ class PaymentController {
 				return target == null && rows == 0 ? "" : null;
 			});
 		}
-		catch (DataAccessException e) {
+		catch (DataAccessException | TransactionException e) {
+			// 연결을 얻지 못함·커밋 실패도 같다(3-E PE-13, M-2)
 			return failed(e, raw, payment, order);
 		}
 		if (done == null) {
@@ -498,7 +506,7 @@ class PaymentController {
 	}
 
 	/** 트랜잭션 3 — 원문만 pending 행에 남기고 ERROR 한 줄(주문 id·SQLState) 뒤 500. 결제는 pending 이라 3-E 대사가 띄운다. */
-	private ResponseEntity<?> failed(DataAccessException e, String raw, UUID payment, UUID order) {
+	private ResponseEntity<?> failed(NestedRuntimeException e, String raw, UUID payment, UUID order) {
 		String state = e != null && e.getMostSpecificCause() instanceof PSQLException x ? x.getSQLState() : "-";
 		try {
 			jdbc.sql(RAW_ONLY).params(raw, payment).update();

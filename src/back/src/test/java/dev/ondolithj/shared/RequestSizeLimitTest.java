@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.tomcat.TomcatWebServer;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.multipart.MultipartResolver;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -288,6 +289,22 @@ class RequestSizeLimitTest {
 			assertThat(anon.headersOnly("POST", p, "Content-Type: image/png", LEN_2MIB)).as(p).isEqualTo(413);
 		}
 		assertThat(anon.headersOnly("GET", PRODUCT_IMAGES, "Content-Type: image/png", LEN_2MIB)).isEqualTo(413);
+	}
+
+	/**
+	 * 3-E PE-26: /api/webhooks/payment/ 로 시작하는 POST 는 64 KiB 다 — 내리는 쪽이라 접두로 넓힌다(끝 / 변형도 64 KiB). 원본 getRequestURI() 로
+	 * 가르므로 퍼센트 인코딩 변형은 1 MiB 다(Task 1 실측 9 — 처리기 첫 줄이 64 KiB 를 다시 본다).
+	 */
+	@Test
+	void P3E_3_웹훅_접두_POST_는_64KiB_이고_인코딩_변형은_1MiB() {
+		for (String p : List.of("/api/webhooks/payment/toss", "/api/webhooks/payment/toss/", "/api/webhooks/payment/paypal")) {
+			assertThat(RequestSizeLimit.limit(new MockHttpServletRequest("POST", p))).as(p).isEqualTo(65_536);
+		}
+		assertThat(RequestSizeLimit.limit(new MockHttpServletRequest("GET", "/api/webhooks/payment/toss"))).isEqualTo(MAX);
+		MockHttpServletRequest encoded = new MockHttpServletRequest("POST", "/api/webhook%73/payment/toss");
+		encoded.setServletPath("/api/webhooks/payment/toss");
+		assertThat(RequestSizeLimit.limit(encoded)).isEqualTo(MAX);
+		assertThat(RequestSizeLimit.limit(new MockHttpServletRequest("POST", "/api/webhooks/payments/toss"))).isEqualTo(MAX);
 	}
 
 	@Test

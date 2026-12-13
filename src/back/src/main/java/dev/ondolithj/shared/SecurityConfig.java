@@ -8,6 +8,7 @@ import dev.ondolithj.auth.AdminRateLimitFilter;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -18,6 +19,7 @@ import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.savedrequest.NullRequestCache;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import tools.jackson.databind.json.JsonMapper;
 
 /** 두 컨텍스트 공통 보안(Phase 0 스펙 3절, Phase 1-A 스펙 5·6절). */
@@ -49,8 +51,10 @@ public class SecurityConfig {
 			}
 		});
 		http
-			// 프런트가 XSRF-TOKEN 쿠키를 X-XSRF-TOKEN 헤더로 돌려보낸다(Spring Security 7.1 SPA 설정)
-			.csrf(c -> c.spa())
+			// 프런트가 XSRF-TOKEN 쿠키를 X-XSRF-TOKEN 헤더로 돌려보낸다(Spring Security 7.1 SPA 설정).
+			// 제외는 PG 웹훅 수신 경로 하나뿐이다 — 접두로 넓히지 않는다(3-E PE-26, 개요 4.5-5. 웹훅은 서명으로 출처를 본다)
+			.csrf(c -> c.spa()
+				.ignoringRequestMatchers(PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/webhooks/payment/{pg}")))
 			// 기본 /logout 을 끈다 — 로그아웃은 POST /api/auth/logout(1-A 스펙 3.2)
 			.logout(l -> l.disable())
 			// 401 때 원래 요청을 세션에 저장하지 않는다 — 익명 요청마다 세션 행이 생기면 안 된다(1-A 스펙 3.3)

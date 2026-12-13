@@ -129,6 +129,54 @@ describe("결제 설정(A-209)", () => {
     expect(posts.map((p) => p.path)).toEqual([verify, verify, verify]);
   });
 
+  it("P3E_13_보안_키_칸은_늘_비고_저장됨이면_바꿀_때만_입력_문구", async () => {
+    const GUIDE = "개발자센터 API 키 메뉴의 보안 키. 웹훅 서명 검증에만 쓰고, 연결 확인으로는 확인하지 못합니다. 비워 두면 웹훅을 받지 않습니다(결제는 됩니다).";
+    // 응답에는 보안 키가 없다. 혹시 칸이 실려 와도 그리지 않는다
+    const LEAK = "0b".repeat(32);
+    const { posts, gets } = renderPayment({ ...VIEW, webhook_key_set: true, webhook_key: LEAK });
+    const key = (await screen.findByLabelText("웹훅 보안 키")) as HTMLInputElement;
+    expect(key).toHaveAttribute("type", "password");
+    expect(key).toHaveAttribute("autocomplete", "new-password");
+    expect(key).toHaveValue("");
+    expect(key).toHaveAccessibleDescription(expect.stringContaining("저장됨 — 바꿀 때만 입력"));
+    expect(key).toHaveAccessibleDescription(expect.stringContaining(GUIDE));
+    expect(document.body.textContent).not.toContain(LEAK);
+    const u = userEvent.setup();
+    await put(u, "웹훅 보안 키", "fa4e".repeat(16));
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(JSON.parse(posts[0]!.body)).toEqual({ provider: "toss", client_key: CLIENT, secret_key: "", webhook_key: "fa4e".repeat(16) });
+    await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("결제 설정을 저장했습니다"));
+    expect(field("웹훅 보안 키")).toHaveValue("");
+    await waitFor(() => expect(gets()).toBe(2));
+    cleanup();
+    vi.unstubAllGlobals();
+    // 저장되지 않았으면 「저장됨」이 없다
+    renderPayment({ ...VIEW, webhook_key_set: false });
+    const empty = await screen.findByLabelText("웹훅 보안 키");
+    expect(empty).toHaveAccessibleDescription(expect.stringContaining(GUIDE));
+    expect(empty).not.toHaveAccessibleDescription(expect.stringContaining("저장됨"));
+  });
+
+  it("P3E_13_보안_키_64자_hex_가_아니면_칸_오류이고_보내지_않는다", async () => {
+    const { posts } = renderPayment();
+    await screen.findByLabelText("웹훅 보안 키");
+    const u = userEvent.setup();
+    for (const bad of ["0b".repeat(31) + "0", "0b".repeat(32) + "0", "zz".repeat(32)]) {
+      await put(u, "웹훅 보안 키", bad);
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(field("웹훅 보안 키")).toHaveAccessibleDescription(expect.stringContaining("보안 키는 64자 16진수입니다")));
+      expect(field("웹훅 보안 키")).toHaveFocus();
+    }
+    await settle();
+    expect(posts).toEqual([]);
+    // 대문자 16진수는 그대로 보낸다(Review Focus 5)
+    await put(u, "웹훅 보안 키", "FA4E".repeat(16));
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(JSON.parse(posts[0]!.body).webhook_key).toBe("FA4E".repeat(16));
+  });
+
   it("연결_확인은_저장된_키로_한다는_문구이고_요청_본문이_없다", async () => {
     // Review Focus 5: 키를 고친 뒤 저장하지 않고 누른다 — 폼 값을 보내지 않는다
     const { posts } = renderPayment(VIEW, {

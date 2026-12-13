@@ -7,7 +7,7 @@ import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 
 type OplogItem = components["schemas"]["OplogItem"];
 
-/** 동작 이름표(1-B1 스펙 6절, 1-B2 스펙 8절, 1-C1 스펙 7절, 1-D 스펙 7.1, 1-E 스펙 3.6, 1-E2 포함, Phase 2 스펙 1.8, 3-A1 스펙 5.3, 3-A2 스펙 6절). 모르는 키는 그대로 보인다. */
+/** 동작 이름표(1-B1 스펙 6절, 1-B2 스펙 8절, 1-C1 스펙 7절, 1-D 스펙 7.1, 1-E 스펙 3.6, 1-E2 포함, Phase 2 스펙 1.8, 3-A1 스펙 5.3, 3-A2 스펙 6절, 3-E 스펙 PE-19). 모르는 키는 그대로 보인다. */
 const ACTIONS: Record<string, string> = {
   "auth.login": "로그인",
   "settings.update": "사이트 설정 변경",
@@ -69,6 +69,7 @@ const ACTIONS: Record<string, string> = {
   "post.delete": "글 삭제",
   "post.move": "글 이동",
   "post.denied": "글 조정 거절",
+  "payment.resolve": "PG 결과로 반영",
 };
 
 function actor(item: OplogItem) {

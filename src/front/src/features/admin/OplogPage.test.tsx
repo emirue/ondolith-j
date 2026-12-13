@@ -129,6 +129,13 @@ describe("작업 로그", () => {
     expect(cells).toEqual(Object.values(labels));
   });
 
+  it("결제_반영_동작의_이름표", async () => {
+    renderOplog(() => json(200, { items: [row({ action: "payment.resolve", target_type: "payment", summary: "DONE → paid" })], page: 1, page_size: 100, total: 1 }));
+    const table = await screen.findByRole("table", { name: "작업 로그" });
+    const cells = within(table).getAllByRole("row").slice(1).map((tr) => within(tr).getAllByRole("cell")[2]!.textContent);
+    expect(cells).toEqual(["PG 결과로 반영"]);
+  });
+
   it("약관_추가_이름표", async () => {
     renderOplog(() => json(200, { items: [row({ action: "terms.create", target_type: "terms" })], page: 1, page_size: 100, total: 1 }));
     const table = await screen.findByRole("table", { name: "작업 로그" });

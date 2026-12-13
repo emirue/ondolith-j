@@ -51,7 +51,7 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | P-407 | 결제창 호출 | 그대로 | 3-D 구현 결제 문서 `/pay.html?order=<주문번호>`(Vite 둘째 입구, React 없음, 자기 결제 CSP)와 `GET /api/shop/orders/{orderNo}/payment`(`@PublicApi`, 세션을 만들지 않음, 주인 술어 — 남의 주문·없는 번호·꼴 아님은 같은 404, 처리됨·결과 확인 중·창 지남 409, 사용 안 함 503). 200 뒤에만 토스 SDK 스크립트 하나를 붙이고 load 뒤 「결제하기」가 결제창(구버전)을 연다(`method: "CARD"`, `windowTarget: "self"`, `customerKey` `ANONYMOUS`, 금액·주소는 응답 값). 주문서 접수 패널의 「결제하기」와 10분 안내. 실제 결제창은 미실행(CQ2 (나) — 사용자 몫). 시험: `PaymentApiTest` 「P3D_7_…」, `main.test`, `CheckoutPage.test`, E2E `shop-payment.spec` |
 | P-408 | 결제 승인 (successUrl) | 그대로 | 3-D 구현 `/checkout/success`(`PaymentResult`, storefront chunk): 주소의 `paymentKey`·`orderId`·`amount` 를 읽고 곧바로 주소를 `?order=<주문번호>` 로 바꾼 뒤 승인을 한 번 보낸다(본문 키 셋). 주소에 `order` 만 있으면 키 없는 확인. 200 은 결과, 502 는 「다시 확인」(같은 본문), 그 밖은 서버 문구와 「장바구니로」. 서버 동작은 FR-606. 시험: `PaymentResult.test`, `PaymentApiTest`, E2E `shop-payment.spec` |
 | P-409 | 결제 실패 (failUrl) | 그대로 | 3-D 구현 `/checkout/fail`(`PaymentFail`): `code` 만 우리 문구(`PAY_PROCESS_CANCELED` 「결제를 취소했습니다」, `PAY_PROCESS_ABORTED`·`REJECT_CARD_COMPANY` 「결제가 승인되지 않았습니다. 다른 카드로 다시 시도해 주세요」, 그 밖 「결제를 마치지 못했습니다」), `message` 는 읽지 않는다. 「다시 결제하기」는 `orderId` 가 주문번호 꼴일 때만(결제 문서로 전체 이동). 쓰는 것이 없다. 시험: `PaymentResult.test`, E2E `shop-payment.spec` |
-| P-410 | 주문 완료 | 그대로 | 3-D 구현: `/checkout/success` 가 겸한다 — 「결제를 마쳤습니다」(입금 대기면 「입금을 기다리고 있습니다」)·주문번호·결제 금액. 결제 키를 그리지 않는다. 주문 상세·내 주문은 3-F. 시험: `PaymentResult.test` |
+| P-410 | 주문 완료 | 그대로 | 3-D 구현: `/checkout/success` 가 겸한다 — 「결제를 마쳤습니다」(입금 대기면 「입금을 기다리고 있습니다」 — 3-E 가 「입금을 기다리고 있습니다. 입금 기한 안에 입금하지 않으면 주문이 취소됩니다」로 바꿨다, PE-24)·주문번호·결제 금액. 결제 키를 그리지 않는다. 주문 상세·내 주문은 3-F. 시험: `PaymentResult.test` |
 | P-411 | 약관 보기 | 그대로 | 3-C 구현 `/shop/terms/:id`(`TermsView`)·`GET /api/shop/terms/{id}` — 시행 중·지난·폐기된 버전은 200, 시행 전·없음·UUID 아님은 같은 404. 제목은 「종류 (버전)」, 본문은 글자. 시험: `TermsApiTest` 「P3C_19_P_411_…」, `TermsView.test` |
 | P-501 | 내 주문 목록 | 그대로 |  |
 | P-502 | 주문 상세 | 그대로 |  |
@@ -71,7 +71,7 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | P-902 | robots.txt | 재설계 | SPA 화면이 아니라 서버 엔드포인트 |
 | P-903 | 404 오류 | 재설계 | SPA 화면이 아니라 서버 엔드포인트 |
 | P-904 | 500 오류 | 재설계 | SPA 화면이 아니라 서버 엔드포인트 |
-| P-905 | 결제 웹훅 수신 | 재설계 | SPA 화면이 아니라 서버 엔드포인트 |
+| P-905 | 결제 웹훅 수신 | 재설계 | SPA 화면이 아니라 서버 엔드포인트. 3-E 구현 `POST /api/webhooks/payment/{pg}`(`WebhookController`, 커머스 패키지 — cms 에는 매핑이 없다): 크기 413 → `{pg}`·결제 설정 404 → 보안 키 없음 400 → 서명·발송 시각 5분 → 주문번호 꼴 → 기록 전 대조(주문 없음 400·모르는 결제 키 200·입금 `secret` 상수 시간) → `INSERT … ON CONFLICT (pg, event_id) DO NOTHING` → 200 빈 본문 → 처리 큐(조회로만 전이, 재시도 셋, 기동 재투입). `SESSION` 쿠키·세션 행이 생기지 않는다(`XSRF-TOKEN` 쿠키는 실릴 수 있다 — 주 세션 결정). CQ4 재결정(서명 + 조회 — R-1)은 사용자 확인 전. 실제 수신은 미실행(CQ2 (나)·(다)). 시험: `WebhookApiTest`, `TossGatewayTest`, `GatingTest` 「P3E_12_…」 |
 | P-906 | 테마 정적 자산 | 재설계 | SPA 화면이 아니라 서버 엔드포인트 |
 | P-907 | 헬스체크 | 재설계 | SPA 화면이 아니라 서버 엔드포인트 |
 | A-101 | 대시보드 | 그대로 |  |
@@ -83,7 +83,7 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | A-205 | 메일 발송 설정 | 그대로 | 1-E1: `/admin/mail`(관리자 메뉴 아홉째 「메일 설정」). `settings.update` 로 보고, 저장·시험 발송은 superuser 만 한다(아니면 읽기 전용 목록과 안내). 원문과 다른 곳(1-E 스펙 16.2): 메일 링크 기준 주소(`site.url`)를 읽기 전용으로 보인다, 원문 화면 대신 관리자 메뉴 항목이다, 시험 발송 실패는 200 의 분류와 SMTP 응답 코드만 준다(원문 「SMTP 오류 요약」 대신), 비밀번호 칸은 「빈 칸 = 유지」에 더해 사용자를 비우면 지우고 호스트·포트·보안 연결·사용자를 바꾸면 다시 받는다. 시험: `MailApiTest`, `MailPage.test`, E2E `mail.spec` |
 | A-206 | 소셜 로그인 설정 | 그대로 |  |
 | A-207 | 약관 관리 | 그대로 | 3-C 구현 `/admin/shop/terms`(`TermsPage`, 관리 shop chunk, `settings.update`, 재인증 없음 — R-13): 목록(종류·버전·시행 시각·필수·「시행 중」·「폐기」 표지, 본문은 `details` 안의 글자), 추가 폼(시행 시각을 비우면 지금, 확인 「추가한 약관은 고치거나 지울 수 없습니다. 추가할까요?」). 고치기·지우기·폐기 단추는 없다(폐기는 SQL 로만 — R-11). 시행 중인 필수 약관이 없으면 경고한다. 작업 로그 `terms.create`. 시험: `TermsApiTest`, `TermsPage.test`, `OplogPage.test` |
-| A-209 | 결제 설정 | 그대로 | 3-D 구현 `/admin/shop/payment`(`PaymentPage`, 관리 shop chunk, 메뉴는 `settings.update`·약관 앞)·`GET`/`POST /api/admin/shop/payment`·`POST /api/admin/shop/payment/verify`: 결제사(사용 안 함·토스페이먼츠), 클라이언트 키(`test_ck_`/`live_ck_`), 시크릿 키(`test_sk_`/`live_sk_`, 봉인 저장·다시 보이지 않음 — 칸은 늘 비고 빈 칸 저장은 그대로). 위젯 키(`gck`/`gsk`)·test/live 섞임·꼴 밖(198자 이하)은 422. 저장은 최고 관리자 + 재인증이고 같은 트랜잭션 작업 로그(바뀐 키 이름만). 상태 표지 넷(사용 안 함·키 없음·열 수 없음·사용 중)과 「테스트 키」, 사용 중이 아니면 주문서·주문 생성·결제 경로 503. 「사용 안 함」 저장은 저장된 시크릿을 열 수 없어도 204(Ruling). 연결 확인은 저장된 시크릿으로 탐침 키를 조회한다(「연결되었습니다」·「키가 거부되었습니다」·「토스에 닿지 못했습니다」, 운영자도, 관리자마다 시간당 5회). 시험: `PaymentSettingsApiTest`, `ReauthTargetsTest`, `PaymentPage.test`, `AdminLayout.test` |
+| A-209 | 결제 설정 | 그대로 | 3-D 구현 `/admin/shop/payment`(`PaymentPage`, 관리 shop chunk, 메뉴는 `settings.update`·약관 앞)·`GET`/`POST /api/admin/shop/payment`·`POST /api/admin/shop/payment/verify`: 결제사(사용 안 함·토스페이먼츠), 클라이언트 키(`test_ck_`/`live_ck_`), 시크릿 키(`test_sk_`/`live_sk_`, 봉인 저장·다시 보이지 않음 — 칸은 늘 비고 빈 칸 저장은 그대로). 위젯 키(`gck`/`gsk`)·test/live 섞임·꼴 밖(198자 이하)은 422. 저장은 최고 관리자 + 재인증이고 같은 트랜잭션 작업 로그(바뀐 키 이름만). 상태 표지 넷(사용 안 함·키 없음·열 수 없음·사용 중)과 「테스트 키」, 사용 중이 아니면 주문서·주문 생성·결제 경로 503. 「사용 안 함」 저장은 저장된 시크릿을 열 수 없어도 204(Ruling). 연결 확인은 저장된 시크릿으로 탐침 키를 조회한다(「연결되었습니다」·「키가 거부되었습니다」·「토스에 닿지 못했습니다」, 운영자도, 관리자마다 시간당 5회). 시험: `PaymentSettingsApiTest`, `ReauthTargetsTest`, `PaymentPage.test`, `AdminLayout.test` **3-E**: 웹훅 보안 키 칸 `webhook_key`(64자 16진수·봉인·다시 보이지 않음 — 응답은 `webhook_key_set` 뿐, 결제 판정 밖이라 없어도 카드 결제는 된다 — R-5, 「연결 확인」으로는 확인하지 못한다는 문구와 재발급 안내). 시험 `PaymentSettingsApiTest` 「P3E_10_…」, `PaymentPage.test` 「P3E_13_보안_키_…」 |
 | A-210 | 파일 저장소 설정 | 그대로 |  |
 | A-211 | 검색 노출 | 그대로 |  |
 | A-212 | 테마 화면 | 재설계 | D-1 (가) 런타임 토큰·레이아웃으로 결정. 후속(U1) |
@@ -110,7 +110,7 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | A-505 | 주문 상세 | 그대로 |  |
 | A-506 | 주문 상태 변경 | 그대로 |  |
 | A-507 | 취소·환불 처리 | 그대로 |  |
-| A-508 | 결제 목록 | 그대로 |  |
+| A-508 | 결제 목록 | 그대로 | 3-E 구현 `/admin/shop/payments`(`PaymentsPage`, 관리 shop chunk, 메뉴 「결제 목록」은 `payment.view`·결제 설정 뒤)·`GET /api/admin/shop/payments?from&to&status&page`(`payment.view`): 기간 기본 1주·상한 31일(서버 시간대 하루 경계), 결과 불명(`pending`)이 기간과 무관하게 맨 앞, 쪽 20(「다음 쪽」만 — 자름 없음), 행마다 PG 조회(예산 20초·`BadKey` 에서 멈춤·결제 사용 안 함이면 조회 0 — 조회하지 않은 행은 `not_checked`, 「일치」로 그리지 않는다), 관리자마다 분당 10쪽(반영과 함께). 차이 열넷(2.5 표 전 칸)·저장 원문 상태·PG 상태 글자·`webhook_failed` 표지, 결제 키는 앞 네 글자. 「PG 결과로 반영」 `POST …/{paymentId}/resolve`(`order.update` + 처리기 안 `payment.view`, 재인증 없음 — R-11, 본문 없음): 조회 → 장부, `paid`·`awaiting_deposit`·`failed` 는 200 과 같은 트랜잭션 작업 로그 `payment.resolve`, 반영에서만 전액 취소와 조건부 「없음」(주문 `payment_pending`·원문 상태 없음·40분 — R-18)을 `failed` 로 닫는다. 화면은 「1주일」·「1개월」 단추가 날짜만 채우고 「조회」가 보낸다, 반영은 확인 대화 뒤. 시험: `ReconcileApiTest`, `PaymentLedgerTest`, `PaymentsPage.test`, E2E `shop-reconcile.spec` |
 | A-509 | 상품 카테고리 관리 | 그대로 | 3-A1 구현 `/admin/shop/categories`(`CategoriesPage` — 관리자 커머스 chunk 하나 `features/admin/shop/`, 메뉴 「카테고리」는 「테마」 뒤, `product.manage`, 사이트 유형이 쇼핑몰일 때만 라우트·메뉴 — cms 면 「찾을 수 없습니다」이고 chunk 를 받지 않는다): 부모 사슬로 들여쓴 트리(DB 고리에서도 멈춤), 만들기(이름·주소·상위·순서), 고치기(이름·상위·순서 — 주소는 글자로만), 삭제(확인, 하위가 있으면 서버 409 문구). 원문의 라우트 다섯은 고치기 하나로(R-14). 시험: `CategoriesApiTest`, `CategoriesPage.test`, `AdminGate.test`·`AdminLayout.test`, E2E `shop-gating.spec` |
 | A-510 | 배송 정보·송장 입력 | 그대로 |  |
 | A-511 | 반품·교환 처리 | 그대로 |  |
@@ -122,5 +122,5 @@ ondolith `docs/11-screens.md` 의 P-·A- 행을 기계적으로 뽑았다. 경�
 | A-517 | 재고 | 그대로 |  |
 | A-601 | 작업 로그 | 그대로 |  |
 | A-602 | 시스템 정보 | 그대로 |  |
-| A-603 | 웹훅 수신 이력 | 그대로 |  |
+| A-603 | 웹훅 수신 이력 | 그대로 | 3-E 구현 `/admin/shop/webhooks`(`WebhooksPage`, 관리 shop chunk, 메뉴 「웹훅 이력」은 `payment.view`)·`GET /api/admin/shop/webhooks?page`(`payment.view`): `received` 먼저·수신 시각 내림차순·쪽 100, 원문은 앞 4,096자(`left(payload::text, 4096)`, 저장 전 가림)와 잘림 표지 「앞 4,096자」, 글자로만 그린다. `received`·`failed` 행은 강조와 「결제 목록에서 PG 결과로 반영하세요」 안내, 재처리 단추 없음. 기간 조회(FR-712)는 3-F(R-12). 시험: `ReconcileApiTest` 「P3E_9_…」, `WebhooksPage.test`, E2E `shop-reconcile.spec` |
 | A-604 | 백업 내려받기 | 그대로 |  |

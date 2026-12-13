@@ -51,7 +51,8 @@ public class OperationLog {
 		ATTACHMENT_DELETE("attachment.delete", "attachment"), ATTACHMENT_DENIED("attachment.denied", "attachment"),
 		POST_HIDE("post.hide", "post"), POST_SHOW("post.show", "post"), POST_PIN("post.pin", "post"), POST_UNPIN("post.unpin", "post"),
 		POST_DELETE("post.delete", "post"), POST_MOVE("post.move", "post"), POST_DENIED("post.denied", "post"),
-		MAIL_FAILED("mail.failed", "user");
+		MAIL_FAILED("mail.failed", "user"),
+		PAYMENT_RESOLVE("payment.resolve", "payment");
 
 		private final String key;
 

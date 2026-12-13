@@ -692,6 +692,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/shop/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["payments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/shop/payments/{paymentId}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resolve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/shop/policy": {
         parameters: {
             query?: never;
@@ -814,6 +846,22 @@ export interface paths {
         get: operations["list_4"];
         put?: never;
         post: operations["create_5"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/shop/webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["webhooks"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1748,6 +1796,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/webhooks/payment/{pg}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["receive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2296,6 +2360,37 @@ export interface components {
             client_key?: string;
             provider?: string;
             secret_key?: string;
+            webhook_key?: string;
+        };
+        PaymentList: {
+            /** Format: date */
+            from?: string;
+            has_next?: boolean;
+            items?: components["schemas"]["PaymentRow"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: date */
+            to?: string;
+        };
+        PaymentRow: {
+            /** Format: int64 */
+            amount?: number;
+            /** Format: date-time */
+            created_at?: string;
+            diff?: string;
+            key_head?: string;
+            kind?: string;
+            order_no?: string;
+            order_status?: string;
+            /** Format: uuid */
+            payment_id?: string;
+            /** Format: int64 */
+            pg_amount?: number | null;
+            pg_status?: string | null;
+            recorded_status?: string | null;
+            resolvable?: boolean;
+            status?: string;
+            webhook_failed?: boolean;
         };
         PaymentStart: {
             /** Format: int64 */
@@ -2313,6 +2408,7 @@ export interface components {
             provider?: string;
             secret_key_set?: boolean;
             state?: string;
+            webhook_key_set?: boolean;
         };
         PermissionRequest: {
             /** Format: uuid */
@@ -2570,6 +2666,9 @@ export interface components {
         };
         ReauthRequest: {
             password: string;
+        };
+        ResolveResult: {
+            result?: string;
         };
         RoleRef: {
             /** Format: uuid */
@@ -2849,6 +2948,25 @@ export interface components {
         };
         VerifyResult: {
             result?: string;
+        };
+        WebhookList: {
+            has_next?: boolean;
+            items?: components["schemas"]["WebhookRow"][];
+            /** Format: int32 */
+            page?: number;
+        };
+        WebhookRow: {
+            /** Format: date-time */
+            created_at?: string;
+            event_type?: string;
+            /** Format: uuid */
+            id?: string;
+            order_no?: string;
+            outcome?: string | null;
+            payload_cut?: boolean;
+            payload_head?: string;
+            pg?: string;
+            status?: string;
         };
     };
     responses: never;
@@ -6088,7 +6206,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 결제사·클라이언트 키·상태. 시크릿은 secret_key_set 뿐. mode 는 클라이언트 키 접두사(test·live, 없으면 null). can_manage 는 저장할 수 있는가(최고 관리자) */
+            /** @description 결제사·클라이언트 키·상태. 시크릿은 secret_key_set 뿐, 웹훅 보안 키는 webhook_key_set 뿐(상태 판정 밖). mode 는 클라이언트 키 접두사(test·live, 없으면 null). can_manage 는 저장할 수 있는가(최고 관리자) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6173,7 +6291,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.provider·errors.client_key·errors.secret_key(키 꼴·위젯 키·테스트와 라이브 섞임·열 수 없는 저장된 시크릿) */
+            /** @description 입력 오류. errors.provider·errors.client_key·errors.secret_key(키 꼴·위젯 키·테스트와 라이브 섞임·열 수 없는 저장된 시크릿)·errors.webhook_key(64자 16진수가 아님) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6240,6 +6358,161 @@ export interface operations {
             };
             /** @description 연결 확인이 너무 많음(관리자마다 시간당)·관리자 경로 요청이 너무 많음. Retry-After */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    payments: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                status?: string;
+                page?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 결과 불명(pending)이 기간과 무관하게 맨 앞, 쪽 20. 행마다 PG 조회 — 조회하지 않은 행은 diff not_checked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PaymentList"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description payment.view 권한 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음·31일 초과)·errors.status·errors.page */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음·결제 대사 한도(관리자마다 분당). Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    resolve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paymentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PG 조회 결과로 반영했다(paid·awaiting_deposit·failed). 같은 트랜잭션에 작업 로그 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResolveResult"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description order.update·payment.view 권한 없음·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 결제·UUID 가 아닌 경로 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 반영할 것이 없음(결과 불명 주문결제가 아님·PG 가 입금 대기·정하지 못함·조건 밖의 없음·다른 경로가 먼저 닫음) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음·결제 대사 한도(관리자마다 분당). Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 기록하지 못함(되돌렸다) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제사 조회에 실패함·금액이 주문과 다름 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제를 받지 않음(결제 설정) */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7109,6 +7382,64 @@ export interface operations {
                 };
             };
             /** @description 입력 오류. errors.kind(50자)·errors.version(20자)·errors.body(20,000자, 탭·줄바꿈 밖 제어 문자)·errors.effective_at(지금 이전)·errors.is_required(필수) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    webhooks: {
+        parameters: {
+            query?: {
+                page?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description received 가 먼저, 수신 시각 내림차순, 쪽 100. 원문은 앞 4,096자 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["WebhookList"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description payment.view 권한 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description errors.page(0 이상 정수가 아님) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -10567,6 +10898,60 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ProfileFieldList"];
+                };
+            };
+        };
+    };
+    receive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pg: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 받았다(같은 이벤트 포함)·토스가 보냈지만 우리와 무관(처리하지 않는 종류·우리 주문의 모르는 결제 키). 응답 본문이 없다, 400 사유를 알리지 않는다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 확인할 수 없거나 설정이 어긋남(보안 키 없음·서명·발송 시각·꼴·우리 주문번호 없음·입금 알림 secret) — 재전송이 뜻이 있다. 본문 없음 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description pg 가 toss 가 아님·결제 설정이 사용 중이 아님(경로가 없는 것과 같다) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 본문 64 KiB 초과 */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 기록하지 못함(재전송이 뜻이 있다) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
         };

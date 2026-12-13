@@ -1,24 +1,35 @@
 package dev.ondolithj.commerce.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpServer;
 import dev.ondolithj.commerce.payment.PaymentGateway.Outcome;
 import dev.ondolithj.commerce.payment.PaymentGateway.PgPayment;
 import dev.ondolithj.commerce.payment.PaymentGateway.PgState;
+import dev.ondolithj.commerce.payment.PaymentGateway.WebhookCheck;
+import dev.ondolithj.commerce.payment.PaymentGateway.WebhookEvent;
+import dev.ondolithj.commerce.payment.PaymentGateway.WebhookKind;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Base64;
+import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -182,12 +193,6 @@ class TossGatewayTest {
 				"/v1/payments/a%2Fb%3Fc%23d%25e%5Cf%2Eg%20", "/v1/payments/%2E%2E/cancel");
 	}
 
-	@Test
-	void P3D_2_verifyWebhook_은_UnsupportedOperationException() {
-		assertThatThrownBy(() -> gateway.verifyWebhook(Map.of(), new byte[0])).isInstanceOf(UnsupportedOperationException.class);
-		assertThat(seen).isEmpty();
-	}
-
 	/** 스펙 2.3 승인 오류 표 49행을 글자 그대로 옮겼다(Declined 37·BadKey 3·Unknown 9). */
 	@ParameterizedTest
 	@CsvSource({
@@ -310,7 +315,8 @@ class TossGatewayTest {
 		assertThat(TossGateway.state("ABORTED")).isEqualTo(PgState.FAILED);
 		assertThat(TossGateway.state("EXPIRED")).isEqualTo(PgState.FAILED);
 		assertThat(TossGateway.state("CANCELED")).isEqualTo(PgState.CANCELLED);
-		assertThat(TossGateway.state("PARTIAL_CANCELED")).isEqualTo(PgState.CANCELLED);
+		// 3-E 14절 I-3: 부분 취소는 남은 돈이 있어 정하지 못함이다
+		assertThat(TossGateway.state("PARTIAL_CANCELED")).isEqualTo(PgState.PENDING);
 		assertThat(TossGateway.state("READY")).isEqualTo(PgState.PENDING);
 		assertThat(TossGateway.state("IN_PROGRESS")).isEqualTo(PgState.PENDING);
 		assertThat(TossGateway.state("WHATEVER")).isEqualTo(PgState.PENDING);
@@ -415,8 +421,8 @@ class TossGatewayTest {
 			respond(x, 200, "{}");
 		};
 		Outcome late = gateway.confirm(key, "20261212-3467934679", 5500, "idem-12");
-		PaymentGateway.WebhookEvent event = new PaymentGateway.WebhookEvent("evt-1", "PAYMENT_STATUS_CHANGED", "20261212-3467934679",
-				key, "fake-secret-0001");
+		PaymentGateway.WebhookEvent event = new PaymentGateway.WebhookEvent("evt-1", "PAYMENT_STATUS_CHANGED", WebhookKind.PAYMENT,
+				"20261212-3467934679", key, "fake-secret-0001", "{}");
 		String all = String.join("\n", String.valueOf(gateway), String.valueOf(TossGateway.FACTORY.create(SECRET)),
 				String.valueOf(done), String.valueOf(((Outcome.Done) done).payment()), String.valueOf(unknown),
 				String.valueOf(badKey), String.valueOf(late), String.valueOf(event), output.getAll());
@@ -424,5 +430,277 @@ class TossGatewayTest {
 		assertThat(String.valueOf(((Outcome.Done) done).payment())).contains("tpay");
 		// 결과 불명·키 거부는 한 줄씩 남는다 — 동작·HTTP 상태·코드·결제 키 앞 네 글자
 		assertThat(output.getAll()).contains("confirm", "500 UNKNOWN_PAYMENT_ERROR", "lookup", "401 UNAUTHORIZED_KEY", "timeout", "tpay");
+	}
+
+	// 3-E 웹훅 서명(PE-4·5·7, 5절, P3E-2). 앱 없이 verify 를 바로 부른다. 보안 키는 시험이 만든 가짜 hex 이고 서명은 시험이 Mac 으로 만든다
+	// (공식 예제 값이 없다 — 구현의 판정이 시험의 계산과 맞는지만 본다)
+
+	static final String WKEY = "0b".repeat(32);
+
+	static final String SENT = "2024-09-05T12:19:21+09:00";
+
+	static final Instant AT = OffsetDateTime.parse(SENT).toInstant();
+
+	static final WebhookCheck SHAPE = new WebhookCheck.Rejected("shape");
+
+	static final WebhookCheck SIGNATURE = new WebhookCheck.Rejected("signature");
+
+	/** "v1:" + base64(HMAC-SHA256(key, body ‖ ":" ‖ time)). */
+	static String sign(byte[] key, byte[] body, String time) throws Exception {
+		Mac mac = Mac.getInstance("HmacSHA256");
+		mac.init(new SecretKeySpec(key, "HmacSHA256"));
+		mac.update(body);
+		mac.update((":" + time).getBytes(StandardCharsets.UTF_8));
+		return "v1:" + Base64.getEncoder().encodeToString(mac.doFinal());
+	}
+
+	static byte[] hex(String key) {
+		return HexFormat.of().parseHex(key);
+	}
+
+	/** 소문자 이름 지도. null 이면 넣지 않는다. */
+	static Map<String, String> headers(String time, String signature) {
+		Map<String, String> h = new HashMap<>();
+		if (time != null) {
+			h.put(TossGateway.TIME_HEADER, time);
+		}
+		if (signature != null) {
+			h.put(TossGateway.SIGNATURE_HEADER, signature);
+		}
+		return h;
+	}
+
+	static WebhookCheck check(byte[] body, String time, String signature, Instant now) {
+		return TossGateway.verify(WKEY, headers(time, signature), body, now);
+	}
+
+	/** 맞는 서명·시각으로 본 결과(꼴 판정만 남는다). */
+	static WebhookCheck signed(byte[] body) throws Exception {
+		return check(body, SENT, sign(hex(WKEY), body, SENT), AT);
+	}
+
+	static WebhookEvent event(WebhookCheck c) {
+		assertThat(c).isInstanceOf(WebhookCheck.Verified.class);
+		return ((WebhookCheck.Verified) c).event();
+	}
+
+	static byte[] utf8(String s) {
+		return s.getBytes(StandardCharsets.UTF_8);
+	}
+
+	/** 결제 상태 알림(공식 예시 꼴 — 값은 가짜). */
+	static byte[] payment(String key, String orderNo, String status) {
+		return utf8("{\"eventType\":\"PAYMENT_STATUS_CHANGED\",\"createdAt\":\"2024-09-05T12:19:21.000000\",\"data\":{\"mId\":\"fake-mid\","
+				+ "\"paymentKey\":\"" + key + "\",\"orderId\":\"" + orderNo + "\",\"status\":\"" + status + "\",\"totalAmount\":5500,"
+				+ "\"secret\":\"fake-secret-0001\"}}");
+	}
+
+	/** 입금 알림(DEPOSIT_CALLBACK — eventType 이 없다). */
+	static byte[] deposit(String orderNo, String transactionKey, String status) {
+		return utf8("{\"createdAt\":\"2024-09-05T12:19:21.000\",\"secret\":\"fake-secret-0002\",\"status\":\"" + status
+				+ "\",\"transactionKey\":\"" + transactionKey + "\",\"orderId\":\"" + orderNo + "\"}");
+	}
+
+	static final byte[] BODY = payment("tpay-FAKE-0001", "20261212-3467934679", "DONE");
+
+	@Test
+	void P3E_2_서명_하나_통과_둘_가운데_둘째만_맞아도_통과() throws Exception {
+		String good = sign(hex(WKEY), BODY, SENT);
+		String bad = sign(hex("0c".repeat(32)), BODY, SENT);
+		assertThat(check(BODY, SENT, good, AT)).isInstanceOf(WebhookCheck.Verified.class);
+		assertThat(check(BODY, SENT, bad + "," + good, AT)).isInstanceOf(WebhookCheck.Verified.class);
+		assertThat(check(BODY, SENT, bad, AT)).isEqualTo(SIGNATURE);
+		assertThat(seen).isEmpty();
+	}
+
+	@Test
+	void P3E_2_v2_만_base64_아님_빈_헤더는_signature_또는_no_header() throws Exception {
+		String good = sign(hex(WKEY), BODY, SENT);
+		assertThat(check(BODY, SENT, "v2:" + good.substring(3), AT)).isEqualTo(SIGNATURE);
+		assertThat(check(BODY, SENT, "v1:@@not-base64@@", AT)).isEqualTo(SIGNATURE);
+		assertThat(check(BODY, SENT, "v1:", AT)).isEqualTo(SIGNATURE);
+		assertThat(check(BODY, SENT, "", AT)).isEqualTo(new WebhookCheck.Rejected("no_header"));
+		assertThat(check(BODY, "", good, AT)).isEqualTo(new WebhookCheck.Rejected("no_header"));
+	}
+
+	@Test
+	void P3E_2_본문_한_바이트나_시각_한_자를_바꾸면_signature() throws Exception {
+		String good = sign(hex(WKEY), BODY, SENT);
+		byte[] oneByte = payment("tpay-FAKE-0002", "20261212-3467934679", "DONE");
+		assertThat(oneByte).hasSameSizeAs(BODY);
+		assertThat(check(oneByte, SENT, good, AT)).isEqualTo(SIGNATURE);
+		String later = "2024-09-05T12:19:22+09:00";
+		assertThat(check(BODY, later, good, AT)).isEqualTo(SIGNATURE);
+		assertThat(check(BODY, later, sign(hex(WKEY), BODY, later), AT)).isInstanceOf(WebhookCheck.Verified.class);
+	}
+
+	@Test
+	void P3E_2_시각은_4분59초_통과_5분1초는_앞뒤_모두_time() throws Exception {
+		String good = sign(hex(WKEY), BODY, SENT);
+		for (Duration d : List.of(Duration.ofSeconds(299), Duration.ofSeconds(-299))) {
+			assertThat(check(BODY, SENT, good, AT.plus(d))).as(d.toString()).isInstanceOf(WebhookCheck.Verified.class);
+		}
+		for (Duration d : List.of(Duration.ofSeconds(301), Duration.ofSeconds(-301))) {
+			assertThat(check(BODY, SENT, good, AT.plus(d))).as(d.toString()).isEqualTo(new WebhookCheck.Rejected("time"));
+		}
+	}
+
+	@Test
+	void P3E_2_오프셋_없는_시각과_헤더_없음은_Rejected() throws Exception {
+		for (String time : List.of("2024-09-05T12:19:21", "2024-09-05 12:19:21+09:00", "not a time")) {
+			assertThat(check(BODY, time, sign(hex(WKEY), BODY, time), AT)).as(time).isEqualTo(new WebhookCheck.Rejected("time"));
+		}
+		String good = sign(hex(WKEY), BODY, SENT);
+		assertThat(check(BODY, null, good, AT)).isEqualTo(new WebhookCheck.Rejected("no_header"));
+		assertThat(check(BODY, SENT, null, AT)).isEqualTo(new WebhookCheck.Rejected("no_header"));
+		assertThat(TossGateway.verify(WKEY, Map.of(), BODY, AT)).isEqualTo(new WebhookCheck.Rejected("no_header"));
+	}
+
+	/** R-4: 키 바이트 해석은 공식 문서에 없다 — hex 를 푼 32바이트와 글자 그대로의 64바이트를 모두 받는다. */
+	@Test
+	void P3E_2_hex_를_푼_32바이트와_글자_그대로_키의_서명이_모두_통과하고_다른_키는_signature() throws Exception {
+		assertThat(check(BODY, SENT, sign(hex(WKEY), BODY, SENT), AT)).isInstanceOf(WebhookCheck.Verified.class);
+		assertThat(check(BODY, SENT, sign(utf8(WKEY), BODY, SENT), AT)).isInstanceOf(WebhookCheck.Verified.class);
+		String other = "0c".repeat(32);
+		assertThat(check(BODY, SENT, sign(hex(other), BODY, SENT), AT)).isEqualTo(SIGNATURE);
+		assertThat(check(BODY, SENT, sign(utf8(other), BODY, SENT), AT)).isEqualTo(SIGNATURE);
+	}
+
+	/** Review Focus 5: 관리자가 대문자 16진수로 붙여 넣어도 hex 해석은 같은 바이트다. */
+	@Test
+	void 대문자_hex_보안_키도_hex_해석_서명이_통과() throws Exception {
+		String upper = WKEY.toUpperCase(Locale.ROOT);
+		assertThat(upper).isNotEqualTo(WKEY);
+		assertThat(TossGateway.verify(upper, headers(SENT, sign(hex(WKEY), BODY, SENT)), BODY, AT))
+			.isInstanceOf(WebhookCheck.Verified.class);
+	}
+
+	@Test
+	void P3E_2_서명이_틀린_본문이_JSON_이_아니어도_사유는_signature() throws Exception {
+		byte[] junk = utf8("not json {");
+		assertThat(check(junk, SENT, sign(hex("0c".repeat(32)), junk, SENT), AT)).isEqualTo(SIGNATURE);
+		assertThat(signed(junk)).isEqualTo(SHAPE);
+	}
+
+	/** Review Focus 3: 서명이 맞아도 객체가 아닌 본문은 400(shape)이지 500 이 아니다. */
+	@Test
+	void 서명이_맞은_JSON_배열과_BOM_은_shape() throws Exception {
+		assertThat(signed(utf8("[1,2]"))).isEqualTo(SHAPE);
+		byte[] bom = new byte[BODY.length + 3];
+		bom[0] = (byte) 0xEF;
+		bom[1] = (byte) 0xBB;
+		bom[2] = (byte) 0xBF;
+		System.arraycopy(BODY, 0, bom, 3, BODY.length);
+		assertThat(signed(bom)).isEqualTo(SHAPE);
+		assertThat(signed(new byte[0])).isEqualTo(SHAPE);
+		assertThat(signed(utf8("null"))).isEqualTo(SHAPE);
+	}
+
+	@Test
+	void P3E_2_결제_상태_알림은_PAYMENT_이고_이벤트_키에_결제_키와_상태() throws Exception {
+		WebhookEvent e = event(signed(BODY));
+		assertThat(e.eventKey()).isEqualTo("PAYMENT_STATUS_CHANGED:tpay-FAKE-0001:DONE");
+		assertThat(e.type()).isEqualTo("PAYMENT_STATUS_CHANGED");
+		assertThat(e.kind()).isEqualTo(WebhookKind.PAYMENT);
+		assertThat(e.orderNo()).isEqualTo("20261212-3467934679");
+		assertThat(e.paymentKey()).isEqualTo("tpay-FAKE-0001");
+		assertThat(e.secret()).isEqualTo("fake-secret-0001");
+		assertThat(e.raw()).isEqualTo(new String(BODY, StandardCharsets.UTF_8));
+		// 카드 결제 알림에는 secret 이 없을 수 있다
+		WebhookEvent noSecret = event(signed(utf8("{\"eventType\":\"PAYMENT_STATUS_CHANGED\",\"data\":{\"paymentKey\":\"tpay-FAKE-0001\","
+				+ "\"orderId\":\"20261212-3467934679\",\"status\":\"WAITING_FOR_DEPOSIT\"}}")));
+		assertThat(noSecret.secret()).isNull();
+		assertThat(noSecret.eventKey()).isEqualTo("PAYMENT_STATUS_CHANGED:tpay-FAKE-0001:WAITING_FOR_DEPOSIT");
+	}
+
+	@Test
+	void P3E_2_입금_알림은_DEPOSIT_이고_이벤트_키에_주문번호_거래_키_상태() throws Exception {
+		byte[] body = deposit("20261212-3467934679", "fake-tx-0001", "DONE");
+		WebhookEvent e = event(signed(body));
+		assertThat(e.eventKey()).isEqualTo("DEPOSIT_CALLBACK:20261212-3467934679:fake-tx-0001:DONE");
+		assertThat(e.type()).isEqualTo("DEPOSIT_CALLBACK");
+		assertThat(e.kind()).isEqualTo(WebhookKind.DEPOSIT);
+		assertThat(e.orderNo()).isEqualTo("20261212-3467934679");
+		assertThat(e.paymentKey()).isNull();
+		assertThat(e.secret()).isEqualTo("fake-secret-0002");
+		assertThat(e.raw()).isEqualTo(new String(body, StandardCharsets.UTF_8));
+	}
+
+	@Test
+	void P3E_2_CANCEL_STATUS_CHANGED_와_BILLING_DELETED_는_Ignored() throws Exception {
+		for (String type : List.of("CANCEL_STATUS_CHANGED", "BILLING_DELETED")) {
+			assertThat(signed(utf8("{\"eventType\":\"" + type + "\",\"data\":{}}"))).isEqualTo(new WebhookCheck.Ignored(type));
+		}
+	}
+
+	@Test
+	void P3E_2_orderId_5자_65자_슬래시와_모르는_status_와_301자_키는_shape() throws Exception {
+		for (String orderNo : List.of("abcde", "a".repeat(65), "abc/def12", "주문번호여섯자")) {
+			assertThat(signed(payment("tpay-FAKE-0001", orderNo, "DONE"))).as(orderNo).isEqualTo(SHAPE);
+			assertThat(signed(deposit(orderNo, "fake-tx-0001", "DONE"))).as(orderNo).isEqualTo(SHAPE);
+		}
+		assertThat(event(signed(payment("tpay-FAKE-0001", "ab_=-1", "DONE"))).orderNo()).isEqualTo("ab_=-1");
+		assertThat(event(signed(payment("tpay-FAKE-0001", "a".repeat(64), "DONE"))).orderNo()).hasSize(64);
+		for (String status : List.of("WHATEVER", "done", "")) {
+			assertThat(signed(payment("tpay-FAKE-0001", "20261212-3467934679", status))).as(status).isEqualTo(SHAPE);
+			assertThat(signed(deposit("20261212-3467934679", "fake-tx-0001", status))).as(status).isEqualTo(SHAPE);
+		}
+		assertThat(signed(payment("k".repeat(201), "20261212-3467934679", "DONE"))).isEqualTo(SHAPE);
+		assertThat(event(signed(payment("k".repeat(200), "20261212-3467934679", "DONE"))).paymentKey()).hasSize(200);
+		assertThat(signed(payment("tpay FAKE", "20261212-3467934679", "DONE"))).isEqualTo(SHAPE);
+		assertThat(signed(deposit("20261212-3467934679", "t".repeat(201), "DONE"))).isEqualTo(SHAPE);
+		// 이벤트 키 300자: 입금 알림 「DEPOSIT_CALLBACK:」 17 + 주문번호 64 + 1 + 거래 키 + 1 + 상태 19
+		assertThat(event(signed(deposit("a".repeat(64), "t".repeat(198), "WAITING_FOR_DEPOSIT"))).eventKey()).hasSize(300);
+		assertThat(signed(deposit("a".repeat(64), "t".repeat(199), "WAITING_FOR_DEPOSIT"))).isEqualTo(SHAPE);
+		// 칸 없음·형이 다름
+		assertThat(signed(utf8("{\"eventType\":\"PAYMENT_STATUS_CHANGED\"}"))).isEqualTo(SHAPE);
+		assertThat(signed(utf8("{\"eventType\":\"PAYMENT_STATUS_CHANGED\",\"data\":{\"paymentKey\":1,"
+				+ "\"orderId\":\"20261212-3467934679\",\"status\":\"DONE\"}}"))).isEqualTo(SHAPE);
+		assertThat(signed(utf8("{\"transactionKey\":\"fake-tx-0001\",\"orderId\":\"20261212-3467934679\",\"status\":\"DONE\"}")))
+			.isEqualTo(SHAPE);
+		assertThat(signed(utf8("{\"eventType\":7}"))).isEqualTo(SHAPE);
+		assertThat(signed(utf8("{}"))).isEqualTo(SHAPE);
+	}
+
+	/** 14절 I-2: 만료 칸은 상태가 입금 대기일 때만 참이고 상태 접기는 그대로 WAITING 이다. */
+	@Test
+	void P3E_2_입금_대기_더하기_expired_참만_depositExpired_이고_상태는_WAITING() {
+		record Case(String status, String extra, PgState state, boolean expired) {
+		}
+		for (Case c : List.of(new Case("WAITING_FOR_DEPOSIT", ",\"virtualAccount\":{\"expired\":true}", PgState.WAITING, true),
+				new Case("WAITING_FOR_DEPOSIT", ",\"virtualAccount\":{\"expired\":false}", PgState.WAITING, false),
+				new Case("WAITING_FOR_DEPOSIT", ",\"virtualAccount\":{}", PgState.WAITING, false),
+				new Case("WAITING_FOR_DEPOSIT", "", PgState.WAITING, false),
+				new Case("WAITING_FOR_DEPOSIT", ",\"virtualAccount\":{\"expired\":\"true\"}", PgState.WAITING, false),
+				new Case("DONE", ",\"virtualAccount\":{\"expired\":true}", PgState.APPROVED, false))) {
+			answer(200, "{\"paymentKey\":\"tpay-FAKE-0008\",\"orderId\":\"20261212-3467934679\",\"totalAmount\":5500,\"status\":\""
+					+ c.status() + "\"" + c.extra() + "}");
+			PgPayment p = ((Outcome.Done) gateway.lookup("tpay-FAKE-0008")).payment();
+			assertThat(p.state()).as(c.toString()).isEqualTo(c.state());
+			assertThat(p.depositExpired()).as(c.toString()).isEqualTo(c.expired());
+		}
+		// 여섯 칸 생성자는 거짓이다(3-D 호출처·가짜 어댑터 그대로)
+		assertThat(new PgPayment("tpay-FAKE-0009", "20261212-3467934679", PgState.WAITING, 1, null, "{}").depositExpired()).isFalse();
+	}
+
+	@Test
+	void P3E_2_WebhookEvent_와_PgPayment_의_toString_에_secret_과_결제_키_전체가_없다() {
+		String key = "tpay-FAKE-WHOLEKEY-7c1d";
+		String raw = "{\"virtualAccount\":{\"accountNumber\":\"X6000000\"}}";
+		String e = new WebhookEvent("PAYMENT_STATUS_CHANGED:" + key + ":DONE", "PAYMENT_STATUS_CHANGED", WebhookKind.PAYMENT,
+				"20261212-3467934679", key, "fake-secret-0001", raw).toString();
+		String p = new PgPayment(key, "20261212-3467934679", PgState.WAITING, 5500, "fake-secret-0001", raw, true).toString();
+		for (String s : List.of(e, p)) {
+			assertThat(s).doesNotContain(key, "WHOLEKEY", "fake-secret-0001", "X6000000").contains("tpay");
+		}
+		assertThat(p).contains("depositExpired=true");
+		assertThat(e).contains("PAYMENT");
+	}
+
+	/** PE-5 ⑤: 서명 바이트는 상수 시간 비교 하나로 견준다. */
+	@Test
+	void P3E_2_비교는_MessageDigest_isEqual_이다() throws Exception {
+		String src = Files.readString(Path.of("src/main/java/dev/ondolithj/commerce/payment/TossGateway.java"));
+		assertThat(src).contains("MessageDigest.isEqual(").doesNotContain("Arrays.equals(");
 	}
 }

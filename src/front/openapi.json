@@ -1459,6 +1459,86 @@
           },
           "secret_key" : {
             "type" : "string"
+          },
+          "webhook_key" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PaymentList" : {
+        "properties" : {
+          "from" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "has_next" : {
+            "type" : "boolean"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PaymentRow"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "to" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PaymentRow" : {
+        "properties" : {
+          "amount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "diff" : {
+            "type" : "string"
+          },
+          "key_head" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "order_no" : {
+            "type" : "string"
+          },
+          "order_status" : {
+            "type" : "string"
+          },
+          "payment_id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "pg_amount" : {
+            "format" : "int64",
+            "type" : [ "integer", "null" ]
+          },
+          "pg_status" : {
+            "type" : [ "string", "null" ]
+          },
+          "recorded_status" : {
+            "type" : [ "string", "null" ]
+          },
+          "resolvable" : {
+            "type" : "boolean"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "webhook_failed" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -1506,6 +1586,9 @@
           },
           "state" : {
             "type" : "string"
+          },
+          "webhook_key_set" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -2213,6 +2296,14 @@
           }
         },
         "required" : [ "password" ],
+        "type" : "object"
+      },
+      "ResolveResult" : {
+        "properties" : {
+          "result" : {
+            "type" : "string"
+          }
+        },
         "type" : "object"
       },
       "RoleRef" : {
@@ -2981,6 +3072,58 @@
       "VerifyResult" : {
         "properties" : {
           "result" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "WebhookList" : {
+        "properties" : {
+          "has_next" : {
+            "type" : "boolean"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/WebhookRow"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "WebhookRow" : {
+        "properties" : {
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "event_type" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "order_no" : {
+            "type" : "string"
+          },
+          "outcome" : {
+            "type" : [ "string", "null" ]
+          },
+          "payload_cut" : {
+            "type" : "boolean"
+          },
+          "payload_head" : {
+            "type" : "string"
+          },
+          "pg" : {
+            "type" : "string"
+          },
+          "status" : {
             "type" : "string"
           }
         },
@@ -6611,7 +6754,7 @@
                 }
               }
             },
-            "description" : "결제사·클라이언트 키·상태. 시크릿은 secret_key_set 뿐. mode 는 클라이언트 키 접두사(test·live, 없으면 null). can_manage 는 저장할 수 있는가(최고 관리자)"
+            "description" : "결제사·클라이언트 키·상태. 시크릿은 secret_key_set 뿐, 웹훅 보안 키는 webhook_key_set 뿐(상태 판정 밖). mode 는 클라이언트 키 접두사(test·live, 없으면 null). can_manage 는 저장할 수 있는가(최고 관리자)"
           },
           "401" : {
             "content" : {
@@ -6700,7 +6843,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.provider·errors.client_key·errors.secret_key(키 꼴·위젯 키·테스트와 라이브 섞임·열 수 없는 저장된 시크릿)"
+            "description" : "입력 오류. errors.provider·errors.client_key·errors.secret_key(키 꼴·위젯 키·테스트와 라이브 섞임·열 수 없는 저장된 시크릿)·errors.webhook_key(64자 16진수가 아님)"
           },
           "429" : {
             "content" : {
@@ -6772,6 +6915,200 @@
           }
         },
         "tags" : [ "payment-settings-controller" ]
+      }
+    },
+    "/api/admin/shop/payments" : {
+      "get" : {
+        "operationId" : "payments",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaymentList"
+                }
+              }
+            },
+            "description" : "결과 불명(pending)이 기간과 무관하게 맨 앞, 쪽 20. 행마다 PG 조회 — 조회하지 않은 행은 diff not_checked"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "payment.view 권한 없음"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음·31일 초과)·errors.status·errors.page"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음·결제 대사 한도(관리자마다 분당). Retry-After"
+          }
+        },
+        "tags" : [ "reconcile-controller" ]
+      }
+    },
+    "/api/admin/shop/payments/{paymentId}/resolve" : {
+      "post" : {
+        "operationId" : "resolve",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "paymentId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResolveResult"
+                }
+              }
+            },
+            "description" : "PG 조회 결과로 반영했다(paid·awaiting_deposit·failed). 같은 트랜잭션에 작업 로그"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "order.update·payment.view 권한 없음·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 결제·UUID 가 아닌 경로"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "반영할 것이 없음(결과 불명 주문결제가 아님·PG 가 입금 대기·정하지 못함·조건 밖의 없음·다른 경로가 먼저 닫음)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음·결제 대사 한도(관리자마다 분당). Retry-After"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "기록하지 못함(되돌렸다)"
+          },
+          "502" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "결제사 조회에 실패함·금액이 주문과 다름"
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "결제를 받지 않음(결제 설정)"
+          }
+        },
+        "tags" : [ "reconcile-controller" ]
       }
     },
     "/api/admin/shop/policy" : {
@@ -7774,6 +8111,72 @@
           }
         },
         "tags" : [ "terms-controller" ]
+      }
+    },
+    "/api/admin/shop/webhooks" : {
+      "get" : {
+        "operationId" : "webhooks",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WebhookList"
+                }
+              }
+            },
+            "description" : "received 가 먼저, 수신 시각 내림차순, 쪽 100. 원문은 앞 4,096자"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "payment.view 권한 없음"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "errors.page(0 이상 정수가 아님)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "reconcile-controller" ]
       }
     },
     "/api/admin/site-type" : {
@@ -11683,6 +12086,58 @@
           }
         },
         "tags" : [ "profile-fields-controller" ]
+      }
+    },
+    "/api/webhooks/payment/{pg}" : {
+      "post" : {
+        "operationId" : "receive",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "pg",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "받았다(같은 이벤트 포함)·토스가 보냈지만 우리와 무관(처리하지 않는 종류·우리 주문의 모르는 결제 키). 응답 본문이 없다, 400 사유를 알리지 않는다"
+          },
+          "400" : {
+            "description" : "확인할 수 없거나 설정이 어긋남(보안 키 없음·서명·발송 시각·꼴·우리 주문번호 없음·입금 알림 secret) — 재전송이 뜻이 있다. 본문 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "pg 가 toss 가 아님·결제 설정이 사용 중이 아님(경로가 없는 것과 같다)"
+          },
+          "413" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문 64 KiB 초과"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "기록하지 못함(재전송이 뜻이 있다)"
+          }
+        },
+        "tags" : [ "webhook-controller" ]
       }
     }
   }
