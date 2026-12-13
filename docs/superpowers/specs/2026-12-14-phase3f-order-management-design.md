@@ -299,6 +299,7 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 | `storefront` | +9 kB 이하 | 화면 셋·상태 이름·가림 표시 |
 
 - **이 숫자는 화면 크기를 견준 추정이다.** 마지막 Task 가 `npm run build` 로 재고, 넘으면 3-E R-B-8 처럼 주 세션이 「예산을 고친다 / 줄인다」를 정한다(문구를 억지로 줄이거나 chunk 를 쪼개지 않는다).
+- **결과(3-F Task 8 `npm run build`)**: 「larger than 500 kB」 0줄, **네 묶음 모두 예산 안** — `index` 318.72 kB(+0.36, gzip 102.14), `AdminGate` 100.49 kB(+2.12, gzip 25.78 — `PeriodFilter`·메뉴 두 행·`order_view` 표지·이름표 둘이 여기 들었다, 12.4 질문 5), `shop` 57.15 kB(+10.31, gzip 15.19), `storefront` 30.38 kB(+7.84, gzip 8.41). 상태 이름 16(`orderStatus`)은 storefront·shop 이 함께 쓰는 공유 chunk `won` 에 들었다(0.08 → 0.61 kB — 공개 `index.html` 의 modulepreload 에 없다). 예산을 고치지 않았다
 
 ---
 
@@ -338,43 +339,63 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 **데이터**
 
 - **P3F-1** (`MigrationTest` 「V26_…」) 판 목록 끝 `26`(`SystemApiTest` 도). `orders.delivered_at` 칸, `UPDATE orders SET delivered_at = …` 는 지난다(트리거 목록 밖). `shipments` — 23514: `kind` 셋째 값, `carrier` 대문자·33자·빈 값, `tracking_no` 0자·65자·공백·`/`. 23505: 같은 주문의 `initial` 둘(`exchange` 는 지난다 — 3-H 전에도 값은 받는다). 23503: 없는 주문. 트리거 P0001: DELETE, `id`·`order_id`·`kind`·`shipped_at`·`created_at` 을 하나씩 같은 값으로 SET. 지나는 것: `carrier`·`tracking_no`·`updated_at` 고치기. 색인 넷(`orders_delivered_idx` 의 술어 `status = 'delivered'`, `orders_created_idx`, `shipments_order_initial_key` 의 술어, `shipments_order_idx`). `order.view` 가 operator 에만 있고, `order.update` 행은 하나이며 설명이 바뀌었다.
+  - 결과(3-F): `MigrationTest` 「V26_송장_표와_배송완료_칸과_색인과_권한이_스펙_그대로다」(판 목록 끝 `26`, 23514·23505·23503·P0001·지나는 것·색인 넷·`order.view` 는 operator 에만·`order.update` 한 행과 새 설명), 판 목록은 `SystemApiTest` 도 `26`. 최종 V26 은 4절 SQL 과 글자까지 같다(Task 8 python 대조). 바뀐 기존: `MigrationTest` 의 권한 수 32 → 33 일곱 곳과 「V23_…」 의 `orders` 칸 목록에 `delivered_at`(계획 해석 1 표가 판 목록만 적었다 — 구현 Ruling R-T1-1)
 
 **손님 쪽(`OrdersApiTest`)**
 
 - **P3F-2** (①) 회원 A 의 주문을 회원 B·익명·grant 없는 세션으로 P-502 → 모두 404 이고 몸이 없는 번호(꼴은 맞음)·꼴 불량 번호(`20261213-OOOOOOOOOO`, 소문자, 9자리)와 바이트까지 같다. P-510 도 같다(상태 그대로). grant 가 있는 세션의 비회원 주문 → 200.
+  - 결과(3-F): `OrdersApiTest` 「P3F_2_남의_없는_꼴_불량_grant_없는_주문은_P502_와_P510_이_같은_404」(몸 바이트까지 같음·P-510 뒤 상태 그대로·grant 있는 세션 200). 변이 V1·V25 Red
 - **P3F-3** (②) 비회원 주문 둘(X·Y), X 의 grant 만 가진 세션: X 200, Y 404. 같은 세션의 회원이 P-501 → 자기 주문만(X 가 없다). 회원 C 의 P-501 은 C 의 주문만, 익명 P-501 은 401. **21번째**: 회원 주문 21개 → 1쪽 20·`has_next` 참, 2쪽 1개·거짓.
+  - 결과(3-F): `OrdersApiTest` 「P3F_3_grant_는_그_주문만이고_P501_에_닿지_않는다」·「P3F_3_익명_P501_은_401」·「P3F_3_회원_목록_21번째는_2쪽」, Review Focus 5 「회원이_비회원_조회에_성공해도_로그인이_남고_목록에는_없다」. 변이 V8 Red
 - **P3F-4** (③) 성공: 비회원 주문(전화 `010-1234-5678` 로 만든 주문)에 `{order_no: 소문자로 친 번호, contact: "01012345678"}` → 200 `{order_no: 대문자}`·`Set-Cookie` 의 세션 id 가 요청의 것과 다르다·그 세션으로 P-502 200. 이메일(대문자로 친 주소)로도 200. **실패 다섯이 같은 응답**(상태·몸 바이트·세션 쿠키 없음 — 헤더 집합 전체는 견주지 않는다: `XSRF-TOKEN` 쿠키가 경로·차례에 따라 실렸다 말았다 한다, 3-E 9절 1 결과): 없는 번호, 전화 다름, 회원 주문 + 그 회원의 전화, 꼴 불량 번호, 빈 연락처 — 모두 404 이고 `Set-Cookie` 에 세션 쿠키가 없다(익명 요청 기준). **한도**: 같은 IP 로 서로 다른 번호 다섯 → 여섯째 429·`Retry-After`. 같은 번호 셋(틀린 연락처) → 넷째 429(IP 셈은 4 — 분당 5 안). 시간 창 제한기를 키 상한 1 로 바꾼 뒤 꼴 불량 번호 하나 → 꼴 맞는 번호 하나가 429 가 아니라 404 다(V5). 같은 세션에서 같은 주문을 두 번 조회 → grant 안에 그 id 가 하나다. grant 10개가 찬 세션에서 새 주문 조회 → 가장 오래된 하나가 빠진다.
+  - 결과(3-F): `OrdersApiTest` 「P3F_4_비회원_조회_성공은_새_세션_id_와_grant」(첫 조회로 세션을 만든 뒤 둘째 조회에서 id 가 바뀌고 옛 행이 없어짐 — 구현 Ruling R-T3-6)·「P3F_4_실패_다섯은_상태와_몸이_같고_세션_쿠키가_없다」(본문 `{}`·null 칸·이메일 다름을 더함 — R-T3-5)·「P3F_4_같은_주문_두_번이면_grant_에_하나」·「P3F_4_grant_10개가_차면_가장_오래된_것이_빠진다」·「P3F_4_꼴_불량은_번호_한도_키를_쓰지_않는다」·「P3F_4_한도_IP_분당_5_번호_시간당_3」, Review Focus 1·2 「비회원_조회는_소문자와_앞뒤_공백을_맞추고_하이픈이_없으면_같은_404」·「비회원_조회의_전화는_하이픈을_떼고_공백은_꼴_불량」. 변이 V2~V7 Red
 - **P3F-5** 가림: 비회원 주문의 P-502 — 이름 「홍길동」 → 「홍**」, 전화 `01012345678` → `010****5678`, 8자리 `12345678` → `123*5678`, 이메일 `guest@ondolith.test` → `g***@ondolith.test`, 주소 「시험시 시험구 시험로 1」 → 「시험시 시험구 ***」, `postcode`·`address2`·`delivery_memo` null. 회원 본인 주문 P-502 는 원값, A-505 는 비회원 주문도 원값. 송장번호는 가리지 않는다. 가림 함수 단위 시험: 한 글자 이름, 두 낱말 주소, 이모지(서로게이트 쌍 — 코드 포인트로 센다).
+  - 결과(3-F): `OrdersApiTest` 「P3F_5_비회원_주문은_가리고_회원과_A505_는_원값」·「가림_넷은_코드_포인트로_센다」(가림 넷은 package-private `static` — R-T3-1). 변이 V9 Red
 - **P3F-10** P-510: `delivered` → 204·`confirmed`. 다시 → 409 「이미 구매확정된 주문입니다」. `paid`·`preparing`·`in_transit`·`payment_failed` → 409 「배송이 완료된 주문만…」·상태 그대로. grant 로 비회원 주문 확정 204. 토큰 없는 POST 403(CSRF). **경쟁**: 원시 연결이 주문 행을 쥔 채 `confirmed` 로 바꿔 둠 → P-510 `awaitLockWaiters(1)` → 커밋 → 409.
+  - 결과(3-F): `OrdersApiTest` 「P3F_10_delivered_만_확정」(`delivered_at` 그대로)·「P3F_10_이미_확정이면_409_ALREADY_다른_상태는_NOT_DELIVERED」·「P3F_10_grant_로_비회원_확정_204」·「P3F_10_토큰_없으면_403」(CSRF 필터가 처리기 앞이라 처음부터 Green — 상태 그대로까지 단언)·「P3F_10_원시_연결이_confirmed_로_바꿔_두면_기다린_뒤_409」. 변이 V24 Red(V25 는 P3F-2 가 Red)
 - **P3F-17** N+1: P-501·A-504 의 질의 수가 1행과 20행에서 같다(`OrderApiTest.reads(String like)`(`:310-320`)와 그 컨테이너 설정 `shared_preload_libraries=pg_stat_statements` + `CREATE EXTENSION pg_stat_statements`(`:86-89`) 꼴 — 확인).
+  - 결과(3-F): `OrdersApiTest` 「P3F_17_P501_과_A504_의_질의_수는_1행과_20행이_같다」 — like 패턴은 `'%first_item_name%'`·`'%FROM order_items%'` 둘(계획의 `'%FROM orders%'` 는 배경 회차가 섞이고 N+1 을 잡지 못한다 — 구현 Ruling R-T3-2), 1행에서 [1,1,1,1] 을 못 박아 공허하지 않음을 본다
 
 **관리 쓰기(`OrderAdminApiTest`)**
 
 - **P3F-6** (④) **경쟁**: 원시 연결이 `paid` 주문 행을 `FOR NO KEY UPDATE` 로 쥔 채 A-506 `{paid, preparing}` → `awaitLockWaiters(1)` → 원시 연결이 `preparing` 으로 바꾸고 커밋 → 요청은 409·작업 로그 0. 두 요청을 동시에(래치) → 204 하나·409 하나·`order.transition` 기록 하나·상태 `preparing`.
+  - 결과(3-F): `OrderAdminApiTest` 「P3F_6_원시_연결이_paid_행을_쥔_동안_preparing_으로_바뀌면_409_기록_0」·「P3F_6_동시_둘은_204_하나_409_하나_기록_하나」. 변이 V10 Red
 - **P3F-7** A-506 표: `{paid, preparing}`·`{in_transit, delivered}` 204 + 기록(요약 `paid → preparing`, `target_id` 주문번호, 같은 트랜잭션 — 기록 실패(시험 트리거)면 상태 그대로 500). 짝 밖 422 `errors.to`: `{preparing, in_transit}`, `{delivered, confirmed}`, `{paid, cancelled}`, `{in_transit, refunded}`, `{in_transit, preparing}`, `{paid, "PAID"}`, `{paid, "x"}` — 모두 질의 전(존재하지 않는 번호여도 422). `from` 불일치(`{paid, preparing}` 을 `in_transit` 주문에) 409. 없는 번호 404. `order.update` 없는 관리자 403. `order.view` 만 있는 관리자 403.
+  - 결과(3-F): `OrderAdminApiTest` 「P3F_7_허용_짝_둘은_204_와_기록」·「P3F_7_짝_밖_일곱은_질의_전_422」·「P3F_7_from_불일치_409_없는_번호_404」·「P3F_7_기록_실패면_상태_그대로_500」·「P3F_7_order_update_없거나_order_view_만_있으면_403」. 변이 V11 Red(첫 짝 `{preparing, in_transit}` 이 paid 주문에서 409 — 스펙이 적은 `{paid, cancelled}` 보다 앞 사례에서 걸림)
 - **P3F-8** (⑤) A-510: `preparing` 주문에 `{preparing, cj, "1234-5678-9012"}` → 204·상태 `in_transit`·`shipments` 한 행(`initial`, `shipped_at` 이 서버 시각)·기록 요약 「`cj ****9012 (preparing → in_transit)`」(송장 전체가 기록 어디에도 없다 — V22). **그 주문의 P-502·A-505 배송 칸**: `carrier_name` 「CJ대한통운」, `tracking_no` 친 그대로, `tracking_url` 이 2.3 의 틀 + 인코딩한 번호. 수정 `{in_transit, hanjin, "999"}` → 204·같은 행이 바뀜·`shipped_at` 그대로·기록 「… 수정」. `etc` → `tracking_url` null. A-505 의 `carriers` 가 `Carrier.values()` 와 같은 차례·같은 코드·이름이다(화면이 목록을 따로 두지 않는다). 거부: `paid` 주문에 `{preparing, …}` 409, `{paid, …}` 422 `errors.from`, `delivered` 주문 수정 `{in_transit, …}` 409, 택배사 `fedex` 422, 송장 `""`·65자·`12 34`·`<b>` 422, 본문에 `"status": "in_transit"` 422 `errors.status`(상태·송장 그대로). **동시 첫 입력**: 둘을 래치로 → 204 하나·409 하나·송장 한 행(이긴 쪽 값). DB 에서 목록 밖 코드(`zz`)로 넣은 행 → P-502 `carrier_name` 「zz」·`tracking_url` null.
+  - 결과(3-F): `OrderAdminApiTest` 「P3F_8_preparing_에_첫_송장이면_in_transit_과_송장_행과_끝_4자_기록」·「P3F_8_in_transit_수정은_같은_행을_바꾸고_shipped_at_그대로」·「P3F_8_거부들」·「P3F_8_동시_첫_입력은_204_하나_409_하나_송장_한_행」·「P3F_8_동시_수정은_둘_다_204_뒤엣것」(PG 튜플 잠금의 대기 차례에 기댄다 — R-T2-5), Review Focus 3 「송장의_앞뒤_공백은_떼고_가운데_공백은_422」, P-502 쪽 `OrdersApiTest` 「P3F_8_P502_배송_칸은_A505_와_같다」. 변이 V12·V13·V22 Red
 - **P3F-9** `{in_transit, delivered}` → `delivered_at` 이 그 트랜잭션의 `updated_at` 과 같다. 다른 상태 전이(A-506 `paid → preparing`·A-510·P-510)는 `delivered_at` 을 바꾸지 않는다.
+  - 결과(3-F): `OrderAdminApiTest` 「P3F_9_in_transit_에서_delivered_면_delivered_at_이_updated_at_과_같고_다른_전이는_건드리지_않는다」, P-510 쪽 `OrdersApiTest` 「P3F_10_delivered_만_확정」. 변이 V14 Red(P3F-11 쪽은 보정 `e457ba2` 의 「P3F_11_A506_으로_배송완료한_주문은_그_시각부터_센다」 도 Red)
 
 **자동 확정·정책(`AutoConfirmTest`·`PolicyApiTest`)**
 
 - **P3F-11** `sweep()` 을 바로 부른다. 설정 없음(8일): `delivered_at = now() − 8일 − 1분` → `confirmed`, `now() − 8일 + 1분` → 그대로(경계는 DB 시계). 설정 9 → 8일 반 지난 주문 그대로(V16). 설정 `"x"`·`"7"`(범위 밖) → 회차 통째 건너뜀·WARN 한 줄·상태 그대로. `delivered_at` NULL 인 `delivered` 행은 고르지 않는다. **경쟁**: 원시 연결이 주문 행을 쥔 채 `delivered_at` 을 `now()` 로 바꿔 둠 → `sweep()` 이 기다림 하나 → 커밋 → 확정하지 않는다(V15). 원시 연결이 `confirmed` 로 바꿔 둠 → 0행·예외 없음. 한 행이 예외(시험 트리거) → 나머지는 확정되고 WARN 한 줄. 101건 → 한 회차 100, 다음 회차 1.
+  - 결과(3-F): `AutoConfirmTest` 「P3F_11_설정이_없으면_8일_경계는_DB_시계_앞뒤_1분」·「P3F_11_설정_9_면_8일_반은_그대로_9일_넘으면_확정」·「P3F_11_깨진_설정이면_회차를_통째로_건너뛰고_WARN_한_줄」·「P3F_11_delivered_at_이_NULL_인_배송완료는_고르지_않는다」·「P3F_11_원시_연결이_delivered_at_을_now_로_바꿔_두면_기다린_뒤_확정하지_않는다」·「P3F_11_원시_연결이_confirmed_로_바꿔_두면_0행이고_WARN_없음」·「P3F_11_한_주문의_예외는_삼키고_나머지는_확정하며_WARN_한_줄」·「P3F_11_101건은_한_회차에_100_다음_회차에_1」·「P3F_11_A506_으로_배송완료한_주문은_그_시각부터_센다」(보정 `e457ba2`). 회차의 DB 오류도 「실패」 WARN 하고 돌아간다(R-T4-3). 변이 V15·V16·V14 Red
 - **P3F-12** A-512: GET 칸 셋, 설정 없으면 `order_auto_confirm_days` 8. POST 8·90 저장·기록 `order.auto_confirm_days=9`. 7·91·0·`1.5`·`"8"`(문자열) → 422 `errors.order_auto_confirm_days`. 칸이 빠진 본문(기존 두 칸만) → 204·자동 확정 값 그대로·기존 두 칸 저장. DB 에 깨진 값 → GET 500(배송 칸과 같다).
+  - 결과(3-F): `PolicyApiTest` 「P3F_12_GET_은_칸_셋이고_기본_8」·「P3F_12_8_과_90_은_저장하고_바뀐_키만_기록」·「P3F_12_범위_밖_소수는_422_문자열_숫자는_배송_칸처럼_받는다」·「P3F_12_칸이_빠지거나_null_이면_그대로」·「P3F_12_깨진_값이면_GET_500」. **위 글자의 `"8"`(문자열) → 422 를 따르지 않았다**: 칸이 배송 칸과 같은 `BigDecimal` 이고 Jackson 3 기본값이 JSON 문자열 숫자를 받는다(3-A2 R-1 — PF-17 「배송 칸과 같은 숫자 꼴 규칙」) — `"9"` → 204·저장 9, `"x"` → 400(구현 Ruling R-T4-1, 사용자 확인 전). 변이 V23 Red
 
 **기간(`PeriodTest`·각 처리기 시험)**
 
 - **P3F-13** (⑥) `PeriodTest`(앱 없이): 서울 zone 에서 `from = to = 2026-12-13` → `[2026-12-13T00:00+09:00, 2026-12-14T00:00+09:00)`, 같은 날짜를 UTC zone 으로 → 9시간 다른 구간(zone 을 정말 쓴다 — V17). 한쪽만 → 다른 쪽 null. 둘 다 없음 → 둘 다 null. `2026-13-01`·`20261213`·`""` → errors. 시작 > 종료 → `errors.from`. 처리기 셋(A-504·A-601·A-603)을 서울 고정 시계로 바꾸고 `created_at` 이 `2026-12-12T23:59:59+09:00`·`2026-12-13T00:00:00+09:00`·`2026-12-13T23:59:59+09:00`·`2026-12-14T00:00:00+09:00` 인 행 넷 → `from = to = 2026-12-13` 은 가운데 둘. **배선(GAP-34)**: 처리기 셋의 기본 시계(바꾸기 전) zone 이 `ZoneId.systemDefault()` 와 같다.
+  - 결과(3-F): `PeriodTest` 다섯(「P3F_13_서울의_하루는_…」·「P3F_13_같은_날짜를_UTC_로_읽으면_9시간_다른_구간」·「P3F_13_한쪽만_오면_…」·「P3F_13_날짜_꼴이_아니면_그_칸_오류」·「P3F_13_시작이_종료보다_늦으면_from_오류_같은_날은_된다」 — 네 자리 연도 꼴 검사를 더함, R-T5-3), 처리기 셋 `AdminOrdersApiTest` 「P3F_13_서울_시계면_하루는_그날_0시부터_다음_날_0시_전까지」·`OplogApiTest` 「P3F_13_서울_시계면_하루_경계는_가운데_둘이고_total_도_그_둘」·`ReconcileApiTest` 「P3F_13_A603_서울_하루_경계는_가운데_둘」. **A-601 경계 날짜는 2026-12-13 이 아니라 2026-11-13** — 시험 날이 12-13 이고 작업 로그는 지울 수 없어 같은 클래스의 행이 그 창에 섞인다(R-T5-1). 배선(GAP-34) 「GAP_34_기본_시계의_zone_은_시스템_시간대」 셋은 **이 기계에서 가르지 못한다** — 시험 JVM 의 시스템 시간대가 Asia/Seoul 이라 서울을 박아 넣은 처리기도 통과한다(R-T5-4, 고치지 않고 기록). 변이 V17 Red
 - **P3F-14** (⑦) A-504: 주문 21개 → 1쪽 20·`has_next` 참, 2쪽에 21번째(가장 오래된 것)·거짓(V18). 상태 + 기간 함께(다른 상태·기간 밖 행이 빠진다). `status=PAID`·`status=x` 422, `page=0`·`page=a` 422. A-601·A-603 도 기간 + 쪽이 함께 돈다(기존 쪽 크기 100 그대로). A-601 의 `total` 은 기간 안의 행 수다(기간 밖 행이 있는 DB 에서 — V27).
+  - 결과(3-F): `AdminOrdersApiTest` 「P3F_14_주문_21개면_1쪽_20_다음_참_2쪽에_21번째」·「P3F_14_상태와_기간을_함께_걸면_다른_상태와_기간_밖이_빠진다」(서울 고정 시계 — 보정 `e457ba2`)·「상태_필터와_꼴_불량_status_page_는_422」(기간 오류도 한 422 에 — R-T5-5), `OplogApiTest` 「기간을_걸면_total_은_기간_안의_행_수이고_쪽은_그_안에서_나눈다」(100행을 넘기지 않는다 — R-T5-2), `ReconcileApiTest` 「P3F_14_A603_기간과_쪽이_함께_돈다」. 변이 V18·V27 Red
 
 **모드·권한(`CmsOrdersModeTest`·`SiteModeTest`·`GuardCheckTest`)**
 
 - **P3F-15** `SiteModeTest`(새 DB): ① `site.type = 'shop'` + `orders` 표 없음(Flyway V22 까지) → SHOP(V19). ② cms + `orders` 없음 → CMS. ③ cms + 빈 `orders` → CMS. ④ cms + 주문 한 행 → CMS_ORDERS. ⑤ `CMS_ORDERS.key()` = `cms`. `CmsOrdersModeTest`: 주문이 있는 DB 를 cms 로 띄운다 → `siteMode` 빈 CMS_ORDERS, 기동 로그에 「어느 API 도 쓰지 않는 권한」 WARN 0·INFO 한 줄(`order.view` 없음), A-504·A-505 200(`order.view`), A-506·A-510·A-512·A-508·P-501·P-502·P-504·P-510·`/api/shop/cart` 404(지어낸 경로와 같은 몸 — V21), `/api/site` `{type: cms, order_view: true}`, `CommerceModule` 빈 없음·`OrderViewModule` 빈 있음. cms(주문 없음) 의 `order_view` 거짓·A-504 404. shop 의 `order_view` 참. `GuardCheckTest`: `checkOrderView` 가 `commerce.order` 의 GET 처리기·`commerce.orderview` 의 POST 처리기·**`commerce.orderview` 의 메서드 없는 `@RequestMapping`**·`commerce.orderview.x` 하위 패키지 처리기를 각각 문제로 내고, `commerce.orderview` 의 GET 은 통과(V20·V26). 기존 `checkCommerce` 시험 여덟은 무수정 통과.
+  - 결과(3-F): `SiteModeTest` 「P3F_15_shop_이고_orders_표가_없으면_SHOP」·「P3F_15_cms_에서_orders_가_없으면_CMS_빈_표도_CMS_행이_있으면_CMS_ORDERS」·「P3F_15_CMS_ORDERS_의_key_는_cms」, `CmsOrdersModeTest` 「P3F_15_주문_있는_cms_는_CMS_ORDERS_로_뜨고_orderview_만_더하며_기동_로그는_INFO_한_줄」·「P3F_15_A504_A505_는_order_view_로_200」·「P3F_15_상태를_바꾸는_경로와_쇼핑몰_경로와_웹훅은_지어낸_경로와_같은_404」·「P3F_15_api_site_는_type_cms_와_order_view_참」·「P3F_15_주문_없는_cms_는_order_view_거짓이고_A504_는_404」, `GuardCheckTest` 「checkOrderView_는_orderview_의_GET_만_통과시킨다」(메서드 없는 매핑·GET+POST 섞인 매핑·`commerce.order` GET·orderview POST·하위 패키지)·「cms_주문_있음에_CommerceModule_을_소스로_더하면_운영_기동이_멈춘다」(V20 을 호출 줄에 걸려고 더함 — R-T1-3), shop 의 `order_view` 참은 `AdminOrdersApiTest` 「shop_의_api_site_는_order_view_참」(R-T1-5). 기존 `checkCommerce` 여덟 무수정 통과. 변이 V19·V20·V21·V26 Red(V21 의 Red 는 404 단언이 아니라 기동 점검이 기동을 멈춤 — 겹 방어. V26 은 GET+POST 섞인 사례가 Red — 7.2 정정)
 - **P3F-16** 권한: `order.view` 없는 관리자(operator 에서 뺀 역할) A-504·A-505 403. operator 200. editor 403. `/api/me` 의 `can` 에 `order.view`. shop 기동 WARN 0(`LauncherTest` P3A1_9 그대로).
+  - 결과(3-F): `AdminOrdersApiTest` 「P3F_16_order_view_없는_관리자와_editor_는_403_operator_200」, 바뀐 기존 `MeTest`(`can` 33·`order.view`)·`RolesApiTest`(operator 권한)·`LauncherTest` 「P3A1_9_cms_…」(INFO 줄 끝 `order.view`), 「P3A1_9_shop_…」 무수정 Green
 
 **화면·E2E**
 
 - **P3F-18** 프런트 단위: `OrderList.test`(목록·다음 쪽·로그인 전 링크), `OrderDetail.test`(가린 값 그대로 그림, 배송 링크는 `linkHref` 통과만·`javascript:` 주소면 링크 없음, `delivered` 에서만 「구매확정」·확인 대화·204 뒤 다시 읽기, 409 문구), `GuestLookup.test`(성공 이동·404·429 문구), 관리 `OrdersPage.test`(상태·기간·1쪽으로·다음), `OrderPage.test`(2.4 표의 단추 넷, 택배사 고르기의 선택지가 응답의 `carriers` 그대로, cms(`type: cms`)면 단추 없음, 409 뒤 다시 읽기), `PolicyPage.test`(셋째 칸), `PeriodFilter.test`(빠른 단추의 날짜 — 고정 시각), `SiteFooter.test`(shop 일 때만 링크), `AdminLayout.test`(`order_view` 로 「주문」 메뉴·라우트).
+  - 결과(3-F): vitest(새 47) — 쇼핑몰(Task 6): `orderStatus.test` 「열여섯_코드가_서버_OrderStatus_차례대로_원문_이름이다」·「모르는_코드는_그대로」(`constructor`·`__proto__` 포함), `OrderList.test` 「P3F_18_줄마다_번호_링크_날짜_상태_이름_합계_첫_품목_외_N건」·「P3F_18_다음_쪽과_이전_쪽은_주소에_남는다」·「주소의_쪽이_100_을_넘거나_꼴이_아니면_고쳐_읽는다」·「P3F_18_로그인_전이면_로그인과_비회원_주문_조회_링크」(로그인 전은 목록 응답 401 로 가른다 — R-T6-1)·「주문이_없으면_글자로_알리고_실패는_고정_문구」, `OrderDetail.test` 「P3F_18_가린_값을_받은_그대로_글자로_그리고_null_칸은_그리지_않는다」·「P3F_18_배송_조회_링크는_linkHref_를_지날_때만_새_창이고_noopener」·「P3F_18_구매확정은_배송완료에서만」·「P3F_18_구매확정은_확인_대화_뒤_보내고_204_면_다시_읽는다」·「P3F_18_409_면_서버_문구를_보인다」·「P3F_18_404_면_찾을_수_없습니다와_비회원_주문_조회_링크」·「그_밖의_실패는_고정_문구」, `GuestLookup.test` 「P3F_18_칸은_둘이고_친_그대로_보내며_성공하면_그_주문_상세로」·「P3F_18_404_는_서버_문구를_그대로」·「P3F_18_429_는_재시도_안내」, `SiteFooter.test` 「P3F_18_shop_이면_비회원_주문_조회_링크」·「P3F_18_cms_면_링크가_없다」, `PublicShell.test` 「P3F_18_바닥글의_비회원_주문_조회_링크는_shop_사이트에만」, `ProductList.test` 「P3F_18_띠에_주문_조회_링크」. 관리(Task 7): `OrdersPage.test` 「P3F_18_표는_번호_링크_날짜_상태_이름_합계_받는_사람_회원_여부_품목」·「P3F_18_상태를_고르면_1쪽부터_다시_읽고_주소에_남는다」·「P3F_18_기간을_고르면_1쪽부터_다시_읽고_상태는_남는다」·「P3F_18_다음_쪽은_거르기를_싣고_이전_쪽도_있다」·「주문이_없으면_글자로_알리고_403_은_권한_없음」, `OrderPage.test` 「P3F_18_전체_칸과_결제_행과_송장을_원값으로_그린다」·「P3F_18_상태마다_단추는_스펙_2_4_표대로」·「P3F_18_배송_준비로는_확인_뒤_from_to_를_보내고_다시_읽는다_결제_목록_링크는_payment_view_일_때만」·「P3F_18_택배사_선택지는_응답의_carriers_그대로이고_발송_처리는_from_preparing」·「P3F_18_배송중이면_지금_송장을_채워_두고_송장_고치기와_배송_완료로」·「P3F_18_cms_면_단추와_칸이_없다」·「P3F_18_order_update_가_없으면_단추가_없다」·Review Focus 4 「409_뒤에는_문구를_보이고_다시_읽어_단추가_바뀐다」·「없는_주문은_찾을_수_없음」, `PeriodFilter.test` 「P3F_18_빠른_단추_셋은_브라우저_날짜로_7_30_90일_전부터_오늘까지」(가짜 Date 2026-12-13 00:30 — 브라우저 날짜)·「P3F_18_빈_칸은_onChange_에_싣지_않는다」·「시작일이_종료일보다_늦으면_보내지_않고_서버와_같은_문구」·「밖에서_기간이_바뀌면_칸도_따른다」, `PolicyPage.test` 「P3F_18_자동_구매확정_칸은_8_90_정수이고_저장_본문의_셋째_칸」·「P3F_18_서버_422_의_자동_구매확정_문구는_칸_옆」(+ 바뀐 기존 「P3C_21_소수와_지수는…」 의 응답·저장 본문에 셋째 칸), `AdminLayout.test` 「P3F_18_주문_메뉴는_order_view_이고_order_view_권한일_때_테마_뒤」·「P3F_18_cms_와_order_view_면_주문_라우트는_있고_상품_라우트는_없다」(+ `adminRoutes(site)` 호출 여섯 곳), `AdminGate.test` 「P3F_18_cms_와_order_view_면_주문_라우트와_메뉴만_뜬다」, `OplogPage.test` 「주문_동작_둘의_이름표」·「P3F_18_기간을_고르면_주소와_요청에_싣고_1쪽부터_쪽_링크도_기간을_싣는다」(기존 `?page=2` 단언 그대로), `WebhooksPage.test` 「P3F_18_기간을_고르면_요청에_싣고_0쪽부터」(기존 쪽 단언 그대로). html-sinks 예외 표에 `OrderDetail.tsx` 의 `href={` 한 줄(배송 조회 링크 — 보정 `eedf373`, 구현 Ruling R-T8-1)
 - **P3F-19** E2E `shop-orders.spec`: 비회원 주문·결제(가짜 PG) → 다른 브라우저 문맥에서 바닥글 「비회원 주문 조회」 → 번호·전화 → 상세(가린 이름) → 관리자 「배송 준비로」 → 송장 `cj` → 손님 상세에 배송 링크 → 「배송 완료로」 → 손님 「구매확정」. cms 로 돌린 뒤(종료 상태만 남김) 관리자 메뉴에 「주문」이 있고 상세에 단추가 없으며 `/orders/guest` 는 찾을 수 없음.
+  - 결과(3-F): `shop-orders.spec` 「비회원 주문을 바닥글의 비회원 주문 조회로 열면 가린 이름이 보이고, 관리자가 배송 준비·발송(cj)·배송 완료로 옮기면 손님 상세에 배송 조회 링크가 생기고 구매확정되며, cms 로 돌린 뒤에도 관리자 주문 메뉴는 남고 단추는 없고 비회원 조회는 찾을 수 없다」 하나에 흐름 둘을 잇는다(E2E 는 시험마다 새 스택이라 cms 흐름의 종료 상태 주문이 첫 흐름의 구매확정 주문 — 구현 Ruling R-T8-3). 결제완료는 바깥 PG 승인 없이 SQL `UPDATE orders SET status = 'paid'`(R-T8-2). 소문자 주문번호·`010-1234-5678` 로 조회(Review Focus 1·2), 가린 이름·전화·주소, 「배송 조회」 링크는 `href`·`target`·`rel` 만 단언(열지 않음), SQL 로 주문 `confirmed`·송장 `cj`·작업 로그 셋, cms 전환 뒤 `/api/site` 의 `order_view: true`·메뉴 「주문」 있음·「상품」 없음·상세 단추와 택배사 칸 없음·`/orders/guest` 「찾을 수 없습니다」·바닥글 링크 없음, 320px 넘침 0(손님 상세·관리 목록·상세). `mise run e2e` 94/94(13.8분)
 - **P3F-20** OpenAPI 파일이 새 경로·칸과 같다(`OpenApiFileTest`).
+  - 결과(3-F): `OpenApiFileTest`(Task 1~5 가 경로 여덟·칸을 커밋마다 맞춤), `npm run gen:api` 뒤 `git diff --exit-code -- openapi.json src/shared/api/schema.d.ts` 빈 값(Task 6 시작 때 — 확인), `npm run typecheck` 오류 0
 
 ### 7.2 변이 — 소유권·열거·전이·모드·기간에만
 
@@ -407,7 +428,7 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 | V23 | A-512 하한 1 | P3F-12 |
 | V24 | P-510 이 상태를 보지 않고 `move(지금 상태, confirmed)` | P3F-10(500 — 409 가 아니다) |
 | V25 | P-510 잠금 술어를 `order_no = ?` 만으로 | P3F-2(남의 주문 확정이 204) |
-| V26 | `checkOrderView` 가 메서드 집합에 GET 이 **들어 있으면** 통과(`contains`) | P3F-15(메서드 없는 매핑이 통과) |
+| V26 | `checkOrderView` 가 메서드 집합에 GET 이 **들어 있으면** 통과(`contains`) | P3F-15(GET+POST 섞인 매핑이 통과). **정정(구현 Task 1)**: 메서드 없는 매핑은 `contains` 변이에서도 문제로 잡혀 Red 가 나지 않는다(`Set.of().contains(GET)` 이 거짓) — 그 사례는 「정확히 {GET}」 판정의 시험으로 남고, V26 의 Red 는 GET+POST 섞인 매핑 사례로 봤다 |
 | V27 | A-601 `total` 이 기간 술어 없이 전체를 센다 | P3F-14 |
 
 ### 7.3 바뀌는 기존 시험(스펙 변경 — 단언 완화가 아니다)
@@ -441,6 +462,7 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 - **프록시 뒤 클라이언트 IP**(D86 1.12) — Phase 4 배포 전 필수(3-C R-6 과 같다).
 - **메모리 측정** — Phase 3 끝에 한 번(개요 6절).
 - 3-F 는 PG·택배사·메일을 부르지 않는다.
+- **결과(3-F)**: 위 넷 모두 미실행 그대로 — 택배사 주소 다섯은 「미실행(외부 호출 금지 — 운영 전 사람이 연다)」(E2E 는 CJ 주소의 `href` 글자만 단언), 프록시 IP·메모리 측정은 Phase 4·Phase 3 끝. 덧붙여 E2E 의 결제완료는 SQL 로 만들었다(PG 승인 아님 — 결정 문서 R-T8-2), GAP-34 배선 시험은 시스템 시간대가 서울인 이 기계에서 가르지 못했다(R-T5-4)
 
 ---
 
@@ -449,14 +471,23 @@ SELECT r.id, p.id FROM roles r, permissions p WHERE r.key = 'operator' AND p.key
 임시 시험으로 재고 결과를 실행 기록에 적은 뒤 지운다. 마지막 Task 가 각 항목 아래 「결과(3-F)」 줄로 옮긴다. 추정과 다르면 그 결정의 처분을 다시 정하고, 사용자 확인 전 항목이면 보고한다. 판·API 는 context7 로 확인한다.
 
 1. **스캔 겹침**: shop 에서 `CommerceModule`(`@ComponentScan("dev.ondolithj.commerce")`)이 `OrderViewModule`(`@Configuration` + 같은 하위 패키지 `@ComponentScan`)을 찾을 때 같은 처리기 빈이 두 번 등록되거나 `ConflictingBeanDefinitionException` 이 나지 않는가(추정: 같은 클래스의 같은 이름이라 「호환」으로 건너뛴다). 나면 `CommerceModule` 스캔에서 `OrderViewModule` 을 뺀다(`excludeFilters` 한 줄).
+   - **결과(3-F Task 1)**: shop 에서 `CommerceModule` + `OrderViewModule` — 기동 성공, 임시 probe 처리기의 빈 이름 하나(`measureProbe`)·`OrderViewModule` 빈 하나, `ConflictingBeanDefinitionException` 없음, probe GET 200. `excludeFilters` 불필요(추정대로 — 12.4 질문 2 는 생기지 않았다)
 2. **기존 시험의 모드**: 주문 행을 넣은 뒤 cms 컨텍스트를 새로 띄우거나 재기동하는 백엔드 시험이 있는가 — `grep -l "INSERT INTO orders\|OrderStatusTest.order\|TestShop" src/back/src/test` 와 `restart\|startRunning\|startCms` 의 교집합을 읽는다. (E2E 는 시험마다 새 스택이라 해당이 없다 — 7.4, 확인.)
+   - **결과(3-F Task 1)**: 교집합은 `SiteTypeApiTest`·`AuthFixture`·`ReauthTargetsTest`·`OpenApiFileTest`·`TestShop`. `SiteTypeApiTest` 는 빈 DB 로 cms 를 띄운 뒤 주문을 넣고 재기동은 가짜, `ReauthTargetsTest` 의 site-type{cms} 는 창을 닫은 루프에서만(403 — DB 그대로), `OpenApiFileTest` 는 `TestShop.mark` 뒤 shop. **주문이 있는 DB 로 cms 를 띄우는 기존 시험은 없다** → 7.3 표에 행이 없다(12.4 질문 3 은 생기지 않았다). `MigrationTest` 업그레이드 시험은 V11 DB 로 띄워 둘째 질의의 42P01 길을 탄다
 3. **`? * interval '1 day'`** 에 `setInt` 정수가 그대로 들어가는가(3-E 9절 8 의 `make_interval` 과 같은 물음).
+   - **결과(3-F Task 1)**: `SELECT (? * interval '1 day')::text` + `setInt(8)` = `8 days`(추정대로)
 4. **권한 설명 UPDATE** 가 `permissions` 의 트리거·제약에 걸리지 않는가(V3 의 권한 표 트리거 유무).
+   - **결과(3-F Task 1)**: `permissions` 표에 사용자 트리거가 없고 `UPDATE … WHERE key='order.update'` 1행(롤백으로 확인)
 5. **배경 회차와 시험의 겹침**: `PaymentExpiryTest` 의 방식(7.4).
+   - **결과(3-F 계획 해석 8 — 코드 확인)**: `PaymentExpiryTest` 는 기동 뒤 `expiry.destroy()` 로 타이머를 멈추고 `sweep()` 을 바로 부른다 — `AutoConfirmTest` 같은 꼴. 백엔드 전체(Task 5·8)에서 배경 회차로 깨진 시험 없음
 6. **`URLEncoder.encode`** 가 `[0-9A-Za-z-]` 를 바꾸지 않는가(`-` 포함).
+   - **결과(3-F Task 1)**: `1234-5678-9012`·`AbZ09-` 그대로(추정대로)
 7. **쪽 읽기 규칙**: `StorefrontController` 의 꼴 불량·100 초과 `page` 응답(422 인지 1쪽인지) — P-501 이 같게 한다.
+   - **결과(3-F 계획 해석 8 — 코드 확인)**: `StorefrontController` 는 꼴 불량·100 초과를 422 `errors.page` 「1 이상 100 이하의 정수」로 낸다 — P-501 같은 꼴, 화면은 주소의 쪽을 1~100 으로 고쳐 읽는다
 8. **빠진 레코드 칸**: Jackson 이 본문에 없는 `order_auto_confirm_days` 를 `null` 로 두는가(3-C `agreed_terms` 의 「빠지거나 null 이면 빈 목록」과 같은 물음 — 추정: null).
+   - **결과(3-F Task 1)**: 앱 `JsonMapper` 로 `{"shipping_flat_fee":1}` → `orderAutoConfirmDays = null`(추정대로). 덧붙여 칸이 `BigDecimal` 이라 JSON 문자열 `"9"` 도 숫자로 받는다(P3F-12 결과 — 구현 Ruling R-T4-1)
 9. **`EXISTS (SELECT 1 FROM orders)`** 가 Flyway 전 연결(`Launcher.java:101`)에서 42P01 을 내고 `SiteMode.read` 의 기존 잡기가 그것을 CMS 로 접는가 — 두 단계로 나눈 둘째 질의에만 걸리는지.
+   - **결과(3-F Task 1)**: Flyway 전 빈 DB 의 `SELECT EXISTS (SELECT 1 FROM orders)` 는 SQLState 42P01 이고 둘째 질의에서만 걸려 CMS 로 접힌다(`SiteModeTest` 「P3F_15_shop_이고_orders_표가_없으면_SHOP」 — V19 Red)
 
 ---
 
