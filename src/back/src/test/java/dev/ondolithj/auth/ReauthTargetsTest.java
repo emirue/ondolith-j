@@ -52,7 +52,9 @@ class ReauthTargetsTest {
 			// 3-G: 사람이 닫는 환불(스펙 PG-31 — 돈이 나갔다고 적는다)
 			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/resolve",
 			// 3-H: 반품 정산은 환불 확정이다(스펙 PH-8, 개요 3.1 재인증 행 A-511)
-			"POST /api/admin/shop/orders/{orderNo}/returns/{returnId}/settle");
+			"POST /api/admin/shop/orders/{orderNo}/returns/{returnId}/settle",
+			// 3-H2: 음수 차액 교환 완료는 환불 확정이다(스펙 PX-9 — Δ < 0 이면 order.refund + 재인증)
+			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/complete");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -336,12 +338,17 @@ class ReauthTargetsTest {
 				yield new Call("/api/admin/shop/orders/" + r[0] + "/returns/" + r[1] + "/settle", "");
 			}
 			case "POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/collect" -> {
-				String[] r = exchangeRow();
+				String[] r = exchangeRow("requested", 0);
 				yield new Call("/api/admin/shop/orders/" + r[0] + "/exchanges/" + r[1] + "/collect", "");
 			}
 			case "POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/reject" -> {
-				String[] r = exchangeRow();
+				String[] r = exchangeRow("requested", 0);
 				yield new Call("/api/admin/shop/orders/" + r[0] + "/exchanges/" + r[1] + "/reject", "{\"reason\":\"시험\"}");
+			}
+			// 완료는 수거한 음수 차액 교환(몫 1000) — 재인증 줄이 빠지면 환불 행과 작업 로그가 생겨 state 가 바뀐다
+			case "POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/complete" -> {
+				String[] r = exchangeRow("collected", -1000);
+				yield new Call("/api/admin/shop/orders/" + r[0] + "/exchanges/" + r[1] + "/complete", "");
 			}
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
@@ -451,10 +458,10 @@ class ReauthTargetsTest {
 	}
 
 	/**
-	 * paid() 주문을 교환접수로(SQL — RefundFixture.exchangeRow). 새 조합은 품목 자신의 조합이다 — rt-prod 에 조합을 더하면 그 뒤 paid() 가
-	 * 조합 수만큼 품목·결제를 만든다. [주문번호, 교환 id].
+	 * paid() 주문을 교환 status(차액 diff)로(SQL — RefundFixture.exchangeRow). 새 조합은 품목 자신의 조합이다 — rt-prod 에 조합을 더하면 그 뒤
+	 * paid() 가 조합 수만큼 품목·결제를 만든다. [주문번호, 교환 id].
 	 */
-	static String[] exchangeRow() throws Exception {
+	static String[] exchangeRow(String status, long diff) throws Exception {
 		String[] o = paid();
 		UUID item = UUID.fromString(o[1]);
 		UUID order;
@@ -467,7 +474,7 @@ class ReauthTargetsTest {
 				variant = r.getObject(2, UUID.class);
 			}
 		}
-		return new String[] { o[0], RefundFixture.exchangeRow(f, order, "requested", item, 1, variant, 0).toString() };
+		return new String[] { o[0], RefundFixture.exchangeRow(f, order, status, item, 1, variant, diff).toString() };
 	}
 
 	/** payment_pending 주문과 결과 불명 주문결제(SQL). 그 결제 키의 가짜 조회는 같은 주문번호·금액의 DONE 이다. */
