@@ -68,7 +68,7 @@ class OpenApiFileTest {
 		Files.writeString(OUT, json.writeValueAsString(sorted(merged)) + "\n");
 
 		JsonNode written = json.readTree(Files.readString(OUT));
-		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/account/password/complete", "/api/account/password/forgot", "/api/account/password/token", "/api/account/signup", "/api/account/verify", "/api/admin", "/api/admin/attachments", "/api/admin/attachments/{id}/delete", "/api/admin/boards", "/api/admin/boards/{id}", "/api/admin/boards/{id}/delete", "/api/admin/boards/{id}/fields", "/api/admin/boards/{id}/fields/{fieldId}", "/api/admin/boards/{id}/fields/{fieldId}/delete", "/api/admin/comments", "/api/admin/comments/delete", "/api/admin/comments/{id}", "/api/admin/mail", "/api/admin/mail/test", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/media", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/posts", "/api/admin/posts/action", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/shop/categories", "/api/admin/shop/categories/{id}", "/api/admin/shop/categories/{id}/delete", "/api/admin/shop/images/{id}/delete", "/api/admin/shop/images/{id}/thumb", "/api/admin/shop/orders", "/api/admin/shop/orders/{orderNo}", "/api/admin/shop/orders/{orderNo}/shipment", "/api/admin/shop/orders/{orderNo}/transition", "/api/admin/shop/payment", "/api/admin/shop/payment/verify", "/api/admin/shop/payments", "/api/admin/shop/payments/{paymentId}/resolve", "/api/admin/shop/policy", "/api/admin/shop/products", "/api/admin/shop/products/{id}", "/api/admin/shop/products/{id}/delete", "/api/admin/shop/products/{id}/images", "/api/admin/shop/products/{id}/options", "/api/admin/shop/products/{id}/variants", "/api/admin/shop/terms", "/api/admin/shop/webhooks", "/api/admin/site-type", "/api/admin/system", "/api/admin/themes", "/api/admin/themes/active", "/api/admin/themes/{key}", "/api/admin/themes/{key}/delete", "/api/admin/user-fields", "/api/admin/user-fields/{id}", "/api/admin/user-fields/{id}/delete", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/display-name", "/api/admin/users/{id}/reset-password", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/attachments/{id}", "/api/attachments/{id}/delete", "/api/auth/login", "/api/auth/logout", "/api/boards/{slug}", "/api/boards/{slug}/media", "/api/boards/{slug}/posts", "/api/boards/{slug}/posts/{id}", "/api/boards/{slug}/posts/{id}/attachments", "/api/boards/{slug}/posts/{id}/comments", "/api/boards/{slug}/posts/{id}/delete", "/api/comments/{id}", "/api/comments/{id}/delete", "/api/health", "/api/install", "/api/me", "/api/me/display-name", "/api/me/fields", "/api/me/password", "/api/media/{id}", "/api/media/{id}/thumb", "/api/menus", "/api/pages/{slug}", "/api/search", "/api/shop/cart", "/api/shop/cart/clear", "/api/shop/cart/items", "/api/shop/cart/items/{id}", "/api/shop/cart/items/{id}/delete", "/api/shop/categories", "/api/shop/checkout", "/api/shop/images/{id}", "/api/shop/images/{id}/thumb", "/api/shop/orders", "/api/shop/orders/guest", "/api/shop/orders/{orderNo}", "/api/shop/orders/{orderNo}/confirm", "/api/shop/orders/{orderNo}/payment", "/api/shop/payments/confirm", "/api/shop/products", "/api/shop/products/{slug}", "/api/shop/terms/{id}", "/api/site", "/api/user-fields", "/api/webhooks/payment/{pg}");
+		assertThat(fieldNames(written.get("paths"))).containsExactly("/api/account/password/complete", "/api/account/password/forgot", "/api/account/password/token", "/api/account/signup", "/api/account/verify", "/api/admin", "/api/admin/attachments", "/api/admin/attachments/{id}/delete", "/api/admin/boards", "/api/admin/boards/{id}", "/api/admin/boards/{id}/delete", "/api/admin/boards/{id}/fields", "/api/admin/boards/{id}/fields/{fieldId}", "/api/admin/boards/{id}/fields/{fieldId}/delete", "/api/admin/comments", "/api/admin/comments/delete", "/api/admin/comments/{id}", "/api/admin/mail", "/api/admin/mail/test", "/api/admin/menus", "/api/admin/menus/{id}", "/api/admin/menus/{id}/delete", "/api/admin/oplog", "/api/admin/pages", "/api/admin/pages/media", "/api/admin/pages/{id}", "/api/admin/pages/{id}/delete", "/api/admin/pages/{id}/publish", "/api/admin/pages/{id}/unpublish", "/api/admin/posts", "/api/admin/posts/action", "/api/admin/reauth", "/api/admin/roles", "/api/admin/roles/{id}/permissions", "/api/admin/roles/{id}/permissions/revoke", "/api/admin/settings", "/api/admin/shop/categories", "/api/admin/shop/categories/{id}", "/api/admin/shop/categories/{id}/delete", "/api/admin/shop/images/{id}/delete", "/api/admin/shop/images/{id}/thumb", "/api/admin/shop/orders", "/api/admin/shop/orders/{orderNo}", "/api/admin/shop/orders/{orderNo}/cancel", "/api/admin/shop/orders/{orderNo}/refunds", "/api/admin/shop/orders/{orderNo}/refunds/{refundId}/execute", "/api/admin/shop/orders/{orderNo}/refunds/{refundId}/recheck", "/api/admin/shop/orders/{orderNo}/refunds/{refundId}/reject", "/api/admin/shop/orders/{orderNo}/refunds/{refundId}/resolve", "/api/admin/shop/orders/{orderNo}/shipment", "/api/admin/shop/orders/{orderNo}/transition", "/api/admin/shop/payment", "/api/admin/shop/payment/verify", "/api/admin/shop/payments", "/api/admin/shop/payments/{paymentId}/resolve", "/api/admin/shop/policy", "/api/admin/shop/products", "/api/admin/shop/products/{id}", "/api/admin/shop/products/{id}/delete", "/api/admin/shop/products/{id}/images", "/api/admin/shop/products/{id}/options", "/api/admin/shop/products/{id}/variants", "/api/admin/shop/terms", "/api/admin/shop/webhooks", "/api/admin/site-type", "/api/admin/system", "/api/admin/themes", "/api/admin/themes/active", "/api/admin/themes/{key}", "/api/admin/themes/{key}/delete", "/api/admin/user-fields", "/api/admin/user-fields/{id}", "/api/admin/user-fields/{id}/delete", "/api/admin/users", "/api/admin/users/{id}", "/api/admin/users/{id}/activate", "/api/admin/users/{id}/deactivate", "/api/admin/users/{id}/display-name", "/api/admin/users/{id}/reset-password", "/api/admin/users/{id}/roles", "/api/admin/users/{id}/roles/revoke", "/api/attachments/{id}", "/api/attachments/{id}/delete", "/api/auth/login", "/api/auth/logout", "/api/boards/{slug}", "/api/boards/{slug}/media", "/api/boards/{slug}/posts", "/api/boards/{slug}/posts/{id}", "/api/boards/{slug}/posts/{id}/attachments", "/api/boards/{slug}/posts/{id}/comments", "/api/boards/{slug}/posts/{id}/delete", "/api/comments/{id}", "/api/comments/{id}/delete", "/api/health", "/api/install", "/api/me", "/api/me/display-name", "/api/me/fields", "/api/me/password", "/api/media/{id}", "/api/media/{id}/thumb", "/api/menus", "/api/pages/{slug}", "/api/search", "/api/shop/cart", "/api/shop/cart/clear", "/api/shop/cart/items", "/api/shop/cart/items/{id}", "/api/shop/cart/items/{id}/delete", "/api/shop/categories", "/api/shop/checkout", "/api/shop/images/{id}", "/api/shop/images/{id}/thumb", "/api/shop/orders", "/api/shop/orders/guest", "/api/shop/orders/{orderNo}", "/api/shop/orders/{orderNo}/cancel", "/api/shop/orders/{orderNo}/confirm", "/api/shop/orders/{orderNo}/payment", "/api/shop/orders/{orderNo}/refunds", "/api/shop/payments/confirm", "/api/shop/products", "/api/shop/products/{slug}", "/api/shop/terms/{id}", "/api/site", "/api/user-fields", "/api/webhooks/payment/{pg}");
 		assertThat(fieldNames(written.at("/components/schemas/InstallRequest/properties"))).contains("db_host",
 				"admin_password_confirm");
 		// 프런트가 응답을 캐스팅하지 않게, 실제로 내는 상태 코드와 Problem Details 본문을 문서에 담는다
@@ -876,16 +876,30 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/components/schemas/AdminOrderList/properties"))).containsExactlyInAnyOrder("from", "to", "status", "page",
 				"has_next", "items");
 		assertThat(fieldNames(written.at("/components/schemas/AdminOrderRow/properties"))).containsExactlyInAnyOrder("order_no",
-				"status", "created_at", "total_amount", "receiver_name", "member", "first_item_name", "item_count");
+				"status", "created_at", "total_amount", "receiver_name", "member", "first_item_name", "item_count", "open_refund");
 		assertThat(fieldNames(written.at("/components/schemas/AdminOrder/properties"))).containsExactlyInAnyOrder("order_no", "status",
 				"created_at", "updated_at", "delivered_at", "member", "subtotal_amount", "discount_amount", "shipping_fee", "total_amount",
 				"orderer_email", "orderer_phone", "receiver_name", "receiver_phone", "postcode", "address1", "address2", "delivery_memo",
-				"items", "payments", "shipments", "carriers");
+				"items", "payments", "shipments", "carriers", "refunds");
 		assertThat(fieldNames(written.at("/components/schemas/AdminOrderPayment/properties"))).containsExactlyInAnyOrder("kind",
 				"status", "amount", "key_head", "approved_at", "created_at");
 		assertThat(fieldNames(written.at("/components/schemas/CarrierOption/properties"))).containsExactlyInAnyOrder("code", "name");
-		assertThat(fieldNames(written.at("/components/schemas/OrderLine/properties"))).containsExactlyInAnyOrder("product_name",
-				"option_label", "unit_price", "quantity", "line_amount", "discount_amount");
+		assertThat(fieldNames(written.at("/components/schemas/OrderLine/properties"))).containsExactlyInAnyOrder("id", "product_name",
+				"option_label", "unit_price", "quantity", "line_amount", "discount_amount", "settled_quantity");
+		// 취소·환불 내역(3-G PG-25·해석 6) — 손님 칸 열하나, 관리는 시도·PG 코드·시각 셋을 더한다. PG 원문은 어느 쪽에도 없다
+		assertThat(fieldNames(written.at("/components/schemas/RefundView/properties"))).containsExactlyInAnyOrder("id", "kind", "status",
+				"done_via", "requester", "amount", "reason", "reject_reason", "created_at", "done_at", "items");
+		assertThat(fieldNames(written.at("/components/schemas/AdminRefundView/properties"))).containsExactlyInAnyOrder("id", "kind",
+				"status", "done_via", "requester", "amount", "reason", "reject_reason", "created_at", "done_at", "items", "attempt", "pg_code",
+				"sent_at", "recheck_until", "retry_after");
+		assertThat(fieldNames(written.at("/components/schemas/RefundItemView/properties"))).containsExactlyInAnyOrder("product_name",
+				"option_label", "quantity", "amount");
+		for (String nullable : java.util.List.of("RefundView/properties/done_via", "RefundView/properties/reject_reason",
+				"RefundView/properties/done_at", "AdminRefundView/properties/done_via", "AdminRefundView/properties/reject_reason",
+				"AdminRefundView/properties/done_at", "AdminRefundView/properties/pg_code", "AdminRefundView/properties/sent_at",
+				"AdminRefundView/properties/recheck_until", "AdminRefundView/properties/retry_after")) {
+			assertThat(written.at("/components/schemas/" + nullable + "/type").toString()).as(nullable).contains("null");
+		}
 		assertThat(fieldNames(written.at("/components/schemas/ShipmentInfo/properties"))).containsExactlyInAnyOrder("carrier",
 				"carrier_name", "tracking_no", "tracking_url", "shipped_at");
 		// 기간 조회(3-F 스펙 PF-18) — A-504·A-601·A-603 은 받은 기간을 되싣는다(없으면 null)
@@ -901,7 +915,7 @@ class OpenApiFileTest {
 			assertThat(written.at("/components/schemas/" + nullable + "/type").toString()).as(nullable).contains("null");
 		}
 		for (String schema : java.util.List.of("AdminOrderList", "AdminOrderRow", "AdminOrder", "AdminOrderPayment", "CarrierOption",
-				"OrderLine", "ShipmentInfo")) {
+				"OrderLine", "ShipmentInfo", "RefundView", "AdminRefundView", "RefundItemView")) {
 			assertThat(written.at("/components/schemas/" + schema).toString()).as(schema).doesNotContain("\"example");
 		}
 		// 주문 전이 A-506·송장 A-510(3-F 스펙 3절). 204 는 본문이 없고, 송장 입력에 상태 칸은 문서에 없다(실리면 422)
@@ -952,13 +966,91 @@ class OpenApiFileTest {
 				"created_at", "total_amount", "first_item_name", "item_count");
 		assertThat(fieldNames(written.at("/components/schemas/MyOrder/properties"))).containsExactlyInAnyOrder("order_no", "status",
 				"created_at", "delivered_at", "subtotal_amount", "discount_amount", "shipping_fee", "total_amount", "orderer_email",
-				"orderer_phone", "receiver_name", "receiver_phone", "postcode", "address1", "address2", "delivery_memo", "items", "shipments");
+				"orderer_phone", "receiver_name", "receiver_phone", "postcode", "address1", "address2", "delivery_memo", "items", "shipments",
+				"refunds");
 		assertThat(fieldNames(written.at("/components/schemas/GuestLookup/properties"))).containsExactlyInAnyOrder("order_no", "contact");
 		assertThat(fieldNames(written.at("/components/schemas/GuestFound/properties"))).containsExactly("order_no");
 		for (String nullable : java.util.List.of("delivered_at", "postcode", "address2", "delivery_memo")) {
 			assertThat(written.at("/components/schemas/MyOrder/properties/" + nullable + "/type").toString()).as(nullable).contains("null");
 		}
 		for (String schema : java.util.List.of("MyOrderList", "MyOrderRow", "MyOrder", "GuestLookup", "GuestFound")) {
+			assertThat(written.at("/components/schemas/" + schema).toString()).as(schema).doesNotContain("\"example");
+		}
+		// 취소·환불 입구 넷(3-G 스펙 3절). 금액은 서버가 셈하므로 입력에 금액·상태 칸이 없다. 커밋 뒤의 PG 결과는 상태 코드가 아니라 result 칸
+		java.util.Map<String, java.util.List<String>> refund = java.util.Map.of("~1api~1shop~1orders~1{orderNo}~1cancel",
+				java.util.List.of("200", "400", "403", "404", "409", "422"), "~1api~1shop~1orders~1{orderNo}~1refunds",
+				java.util.List.of("201", "200", "400", "403", "404", "409", "422"), "~1api~1admin~1shop~1orders~1{orderNo}~1cancel",
+				java.util.List.of("200", "400", "401", "403", "404", "409", "422", "429", "500"),
+				"~1api~1admin~1shop~1orders~1{orderNo}~1refunds",
+				java.util.List.of("201", "200", "400", "401", "403", "404", "409", "422", "429", "500"));
+		refund.forEach((path, codes) -> {
+			JsonNode r = written.at("/paths/" + path + "/post/responses");
+			assertThat(fieldNames(r)).as(path).containsExactlyInAnyOrderElementsOf(codes);
+			String schema = path.endsWith("cancel") ? "CancelResult" : "RefundAccepted";
+			for (String code : codes) {
+				assertThat(r.at("/" + code + "/content/" + (code.startsWith("2") ? "*~1*" : "application~1problem+json") + "/schema/$ref")
+					.asString()).as(path + " " + code).isEqualTo("#/components/schemas/" + (code.startsWith("2") ? schema : "ProblemDetail"));
+			}
+			assertThat(written.at("/paths/" + path + "/post/requestBody/content/application~1json/schema/$ref").asString()).as(path)
+				.isEqualTo("#/components/schemas/" + (path.endsWith("cancel") ? "CancelInput" : "RefundInput"));
+			assertThat(written.at("/paths/" + path).toString()).as(path).doesNotContain("\"example");
+		});
+		// 실행·다시 확인(3-G 스펙 3절). 본문이 없고, 커밋 뒤의 PG 결과는 result 칸. busy·changed 409, 설정 꺼짐 503, 기록 실패 500
+		for (String action : java.util.List.of("execute", "recheck")) {
+			String path = "~1api~1admin~1shop~1orders~1{orderNo}~1refunds~1{refundId}~1" + action;
+			JsonNode r = written.at("/paths/" + path + "/post/responses");
+			assertThat(fieldNames(r)).as(path).containsExactlyInAnyOrder("200", "401", "403", "404", "409", "429", "500", "503");
+			assertThat(r.at("/200/content/*~1*/schema/$ref").asString()).as(path).isEqualTo("#/components/schemas/RefundResult");
+			for (String code : java.util.List.of("401", "403", "404", "409", "429", "500", "503")) {
+				assertThat(r.at("/" + code + "/content/application~1problem+json/schema/$ref").asString()).as(path + " " + code)
+					.isEqualTo("#/components/schemas/ProblemDetail");
+			}
+			assertThat(written.at("/paths/" + path + "/post/requestBody").isMissingNode()).as(path).isTrue();
+			assertThat(written.at("/paths/" + path).toString()).as(path).doesNotContain("\"example");
+		}
+		// 거부(204 — 재인증 없음)·사람 확인(결제사 확인은 조회하므로 설정 꺼짐 503). 사유는 몸에
+		String reject = "~1api~1admin~1shop~1orders~1{orderNo}~1refunds~1{refundId}~1reject";
+		String resolve = "~1api~1admin~1shop~1orders~1{orderNo}~1refunds~1{refundId}~1resolve";
+		assertThat(fieldNames(written.at("/paths/" + reject + "/post/responses"))).containsExactlyInAnyOrder("204", "400", "401", "403", "404",
+				"409", "422", "429");
+		assertThat(written.at("/paths/" + reject + "/post/responses/204/content").isMissingNode()).isTrue();
+		assertThat(fieldNames(written.at("/paths/" + resolve + "/post/responses"))).containsExactlyInAnyOrder("200", "400", "401", "403", "404",
+				"409", "422", "429", "503");
+		assertThat(written.at("/paths/" + resolve + "/post/responses/200/content/*~1*/schema/$ref").asString())
+			.isEqualTo("#/components/schemas/RefundResult");
+		for (String path : java.util.List.of(reject, resolve)) {
+			JsonNode r = written.at("/paths/" + path + "/post/responses");
+			for (String code : java.util.List.of("400", "401", "403", "404", "409", "422", "429")) {
+				assertThat(r.at("/" + code + "/content/application~1problem+json/schema/$ref").asString()).as(path + " " + code)
+					.isEqualTo("#/components/schemas/ProblemDetail");
+			}
+			assertThat(written.at("/paths/" + path + "/post/requestBody/content/application~1json/schema/$ref").asString()).as(path)
+				.isEqualTo("#/components/schemas/" + (path.equals(reject) ? "RejectInput" : "ResolveInput"));
+			assertThat(written.at("/paths/" + path).toString()).as(path).doesNotContain("\"example");
+		}
+		assertThat(fieldNames(written.at("/components/schemas/RejectInput/properties"))).containsExactly("reason");
+		assertThat(fieldNames(written.at("/components/schemas/ResolveInput/properties"))).containsExactlyInAnyOrder("reason", "direct");
+		assertThat(fieldNames(written.at("/components/schemas/RefundResult/properties"))).containsExactlyInAnyOrder("refund_id", "status",
+				"result", "pg_code", "done_via");
+		for (String nullable : java.util.List.of("pg_code", "done_via")) {
+			assertThat(written.at("/components/schemas/RefundResult/properties/" + nullable + "/type").toString()).as(nullable).contains("null");
+		}
+		assertThat(written.at("/components/schemas/RefundResult").toString()).doesNotContain("\"example");
+		assertThat(fieldNames(written.at("/components/schemas/RefundInput/properties"))).containsExactlyInAnyOrder("request_key", "items",
+				"reason");
+		assertThat(fieldNames(written.at("/components/schemas/RefundItemInput/properties"))).containsExactlyInAnyOrder("order_item_id",
+				"quantity");
+		assertThat(fieldNames(written.at("/components/schemas/CancelInput/properties"))).containsExactlyInAnyOrder("request_key", "reason");
+		assertThat(fieldNames(written.at("/components/schemas/RefundAccepted/properties"))).containsExactlyInAnyOrder("refund_id", "amount",
+				"status", "result");
+		assertThat(fieldNames(written.at("/components/schemas/CancelResult/properties"))).containsExactlyInAnyOrder("order_status", "refund",
+				"result");
+		assertThat(fieldNames(written.at("/components/schemas/RefundBrief/properties"))).containsExactlyInAnyOrder("id", "status", "amount");
+		for (String nullable : java.util.List.of("RefundAccepted/properties/result", "CancelResult/properties/result")) {
+			assertThat(written.at("/components/schemas/" + nullable + "/type").toString()).as(nullable).contains("null");
+		}
+		for (String schema : java.util.List.of("RefundInput", "RefundItemInput", "CancelInput", "RefundAccepted", "CancelResult",
+				"RefundBrief")) {
 			assertThat(written.at("/components/schemas/" + schema).toString()).as(schema).doesNotContain("\"example");
 		}
 		// 웹훅 수신 P-905(3-E 스펙 3절·PE-6). 200·400 은 빈 본문이고 400 사유를 알리지 않는다

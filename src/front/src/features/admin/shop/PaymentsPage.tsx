@@ -31,6 +31,10 @@ const DIFF: Record<string, string> = {
   lookup_failed: "PG 조회에 실패했습니다 — 잠시 뒤 다시 조회하세요",
   bad_key: "결제사가 키를 거부했습니다 — 결제 설정을 확인하세요",
   not_checked: "조회하지 않았습니다 — 기간을 줄이거나 다음 쪽에서 다시 보세요",
+  // 승인 결제를 잔액으로 판정한 셋(3-G PG-23 — 글자는 계획 해석 7)
+  refund_sent: "우리 환불을 결제사에 보내고 결과를 기다리는 중입니다 — 주문 상세에서 다시 확인하세요",
+  refund_unrecorded: "결제사에서는 환불됐지만 우리 기록이 아직입니다 — 주문 상세에서 다시 확인하세요",
+  refund_mismatch: "결제사 취소 금액이 우리 환불 기록과 다릅니다 — 상점관리자와 주문 상세를 확인하세요",
 };
 const RESULT: Record<string, string> = { paid: "결제 완료", awaiting_deposit: "입금 대기", failed: "결제 실패" };
 

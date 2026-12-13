@@ -9,6 +9,7 @@ import dev.ondolithj.auth.Actor;
 import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.auth.Reauth;
 import dev.ondolithj.commerce.order.OrderStatus;
+import dev.ondolithj.commerce.payment.RefundFixture;
 import dev.ondolithj.shared.OperationLog;
 import dev.ondolithj.shared.Restart;
 import dev.ondolithj.shared.SiteMode;
@@ -292,6 +293,30 @@ class SiteTypeApiTest {
 			HttpResponse<String> r = change(admin.http(), "{\"type\":\"cms\"}");
 			// cms 로 뜬 컨텍스트라 같은 유형 갈래다 — 재기동이 없다(스펙 8.4)
 			assertThat(r.statusCode()).as(r.body()).isEqualTo(204);
+			assertThat(siteType()).isEqualTo("cms");
+			stillRunning();
+		}
+		finally {
+			restore();
+		}
+	}
+
+	/** 3-G Ruling 2(PG-22): 종료 상태여도 열린 환불이 있으면 미완결이다 — cms 에는 그 환불을 닫을 길(A-507 POST)이 없다. */
+	@Test
+	void P3G_19_모두_cancelled_여도_열린_환불이_있으면_cms_409_닫히면_전환() throws Exception {
+		try {
+			f.sql("UPDATE settings SET value = 'shop' WHERE key = 'site.type'");
+			RefundFixture.Placed p = RefundFixture.placed(f, "cancelled", null, false, 0, new RefundFixture.Line(1000, 1, 0));
+			UUID open = RefundFixture.refund(f, p.orderId(), p.paymentId(), "sent", null, 1000);
+			order("cancelled");
+			Login admin = login("admin");
+			HttpResponse<String> r = change(admin.http(), "{\"type\":\"cms\"}");
+			assertThat(r.statusCode()).as(r.body()).isEqualTo(409);
+			assertThat(json.readTree(r.body()).get("detail").asString()).isEqualTo(OPEN);
+			assertThat(siteType()).isEqualTo("shop");
+			f.sql("UPDATE refunds SET status = 'done', done_via = 'pg', done_at = now() WHERE id = ?", open);
+			HttpResponse<String> after = change(admin.http(), "{\"type\":\"cms\"}");
+			assertThat(after.statusCode()).as(after.body()).isEqualTo(204);
 			assertThat(siteType()).isEqualTo("cms");
 			stillRunning();
 		}

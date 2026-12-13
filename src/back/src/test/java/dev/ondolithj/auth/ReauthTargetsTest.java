@@ -42,7 +42,14 @@ class ReauthTargetsTest {
 			"POST /api/admin/roles/{id}/permissions", "POST /api/admin/roles/{id}/permissions/revoke",
 			"POST /api/admin/users/{id}/roles", "POST /api/admin/users/{id}/roles/revoke", "POST /api/admin/themes",
 			"POST /api/admin/mail", "POST /api/admin/users/{id}/reset-password", "POST /api/admin/boards/{id}/delete",
-			"POST /api/admin/site-type", "POST /api/admin/shop/payment");
+			"POST /api/admin/site-type", "POST /api/admin/shop/payment",
+			// 3-G: 돈이 나가는 전체 취소·환불 접수(스펙 PG-10·12, 원문 15 5.3-1)
+			"POST /api/admin/shop/orders/{orderNo}/cancel", "POST /api/admin/shop/orders/{orderNo}/refunds",
+			// 3-G: 환불 실행·다시 확인(스펙 PG-13 — PG 취소를 부른다)
+			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/execute",
+			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/recheck",
+			// 3-G: 사람이 닫는 환불(스펙 PG-31 — 돈이 나갔다고 적는다)
+			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/resolve");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -66,7 +73,9 @@ class ReauthTargetsTest {
 			// 3-E R-11: PG 결과로 반영은 결과를 PG 가 정한다(관리자가 고르지 못한다)
 			"POST /api/admin/shop/payments/{paymentId}/resolve",
 			// 3-F: 주문 전이·송장은 원문 15 5.3-1 재인증 표에 없다(스펙 PF-9)
-			"POST /api/admin/shop/orders/{orderNo}/transition", "POST /api/admin/shop/orders/{orderNo}/shipment");
+			"POST /api/admin/shop/orders/{orderNo}/transition", "POST /api/admin/shop/orders/{orderNo}/shipment",
+			// 3-G: 환불 거부는 돈이 나가지 않는다(스펙 PG-13)
+			"POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/reject");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -277,6 +286,33 @@ class ReauthTargetsTest {
 					"{\"from\":\"paid\",\"to\":\"preparing\"}");
 			case "POST /api/admin/shop/orders/{orderNo}/shipment" -> new Call("/api/admin/shop/orders/" + order("preparing") + "/shipment",
 					"{\"from\":\"preparing\",\"carrier\":\"cj\",\"tracking_no\":\"1234\"}");
+			// 전체 취소·환불 접수는 대상이다(3-G 스펙 PG-10·12). 승인 결제가 있는 paid 주문을 매번 새로 — 재인증 줄이 빠지면 작업 로그가 는다
+			case "POST /api/admin/shop/orders/{orderNo}/cancel" -> new Call("/api/admin/shop/orders/" + paid()[0] + "/cancel",
+					"{\"request_key\":\"" + UUID.randomUUID() + "\"}");
+			case "POST /api/admin/shop/orders/{orderNo}/refunds" -> {
+				String[] o = paid();
+				yield new Call("/api/admin/shop/orders/" + o[0] + "/refunds", "{\"request_key\":\"" + UUID.randomUUID()
+						+ "\",\"items\":[{\"order_item_id\":\"" + o[1] + "\",\"quantity\":1}]}");
+			}
+			// 실행은 requested, 다시 확인은 sent 환불 행 — 재인증 줄이 빠지면 결제 설정이 없어 503 이라 재인증 403 단언이 잡는다
+			case "POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/execute" -> {
+				String[] r = refundRow("requested");
+				yield new Call("/api/admin/shop/orders/" + r[0] + "/refunds/" + r[1] + "/execute", "");
+			}
+			case "POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/recheck" -> {
+				String[] r = refundRow("sent");
+				yield new Call("/api/admin/shop/orders/" + r[0] + "/refunds/" + r[1] + "/recheck", "");
+			}
+			// 결제사 확인 — 재인증 줄이 빠지면 조회 결과가 200(lookup_failed)이라 재인증 403 단언이 잡는다
+			case "POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/resolve" -> {
+				String[] r = refundRow("requested");
+				yield new Call("/api/admin/shop/orders/" + r[0] + "/refunds/" + r[1] + "/resolve", "{\"reason\":\"시험\"}");
+			}
+			// 거부는 창이 닫혀도 204(살아 있는 주문의 requested)
+			case "POST /api/admin/shop/orders/{orderNo}/refunds/{refundId}/reject" -> {
+				String[] r = refundRow("requested");
+				yield new Call("/api/admin/shop/orders/" + r[0] + "/refunds/" + r[1] + "/reject", "{\"reason\":\"시험\"}");
+			}
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
@@ -326,6 +362,45 @@ class ReauthTargetsTest {
 				+ "orderer_phone, receiver_name, receiver_phone, postcode, address1) VALUES (?, ?, 1000, 0, 0, 1000, 'rt-order@ondolith.test', "
 				+ "'01000000000', '시험 손님', '01000000000', '01234', '시험시 시험로 1')", no.toString(), status);
 		return no.toString();
+	}
+
+	/** paid 주문(rt-prod 조합 품목 1개)과 승인 주문결제(SQL). [주문번호, 품목 id]. */
+	static String[] paid() throws Exception {
+		String no = order("paid");
+		String item;
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement("WITH i AS (INSERT INTO order_items (order_id, product_id, variant_id, product_name, "
+						+ "option_label, unit_price, quantity, discount_amount) SELECT o.id, v.product_id, v.id, '시험', '', 1000, 1, 0 FROM orders o, "
+						+ "product_variants v JOIN products p ON p.id = v.product_id WHERE o.order_no = ? AND p.slug = 'rt-prod' RETURNING id, order_id), "
+						+ "y AS (INSERT INTO payments (order_id, kind, status, pg, payment_key, amount, approved_at) SELECT order_id, 'order', "
+						+ "'approved', 'toss', ?, 1000, now() FROM i) SELECT id FROM i")) {
+			s.setString(1, no);
+			s.setString(2, "tpay-FAKE-rt" + SEQ.incrementAndGet());
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				item = r.getString(1);
+			}
+		}
+		return new String[] { no, item };
+	}
+
+	/** paid() 주문의 환불 행 하나(SQL, 금액 1000 — 결제 선점액도 함께 올린다: 거부가 뺀다). [주문번호, 환불 id]. */
+	static String[] refundRow(String status) throws Exception {
+		String[] o = paid();
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement("WITH p AS (UPDATE payments p SET refunded_amount = 1000 FROM orders o "
+						+ "WHERE o.id = p.order_id AND o.order_no = ? RETURNING p.id, p.order_id) INSERT INTO refunds (order_id, payment_id, kind, "
+						+ "status, requester, amount, request_key, sent_at) SELECT p.order_id, p.id, 'partial', ?, 'admin', 1000, ?, "
+						+ "CASE WHEN ? = 'sent' THEN now() END FROM p RETURNING id")) {
+			s.setString(1, o[0]);
+			s.setString(2, status);
+			s.setString(3, UUID.randomUUID().toString());
+			s.setString(4, status);
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				return new String[] { o[0], r.getString(1) };
+			}
+		}
 	}
 
 	/** payment_pending 주문과 결과 불명 주문결제(SQL). 그 결제 키의 가짜 조회는 같은 주문번호·금액의 DONE 이다. */

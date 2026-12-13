@@ -74,6 +74,11 @@ public final class FakeGateway implements PaymentGateway {
 
 	public static volatile CountDownLatch LOOKUP_ENTERED = new CountDownLatch(1);
 
+	/** null 이 아니면 cancel 이 CANCEL_ENTERED 를 내린 뒤 이것을 30초까지 기다린다(hold 와 같은 꼴, 3-G 계획 해석 3). */
+	public static volatile CountDownLatch cancelHold;
+
+	public static volatile CountDownLatch CANCEL_ENTERED = new CountDownLatch(1);
+
 	public static void reset() {
 		CONFIRMS.set(0);
 		LOOKUPS.set(0);
@@ -92,6 +97,18 @@ public final class FakeGateway implements PaymentGateway {
 		ENTERED = new CountDownLatch(1);
 		lookupHold = null;
 		LOOKUP_ENTERED = new CountDownLatch(1);
+		cancelHold = null;
+		CANCEL_ENTERED = new CountDownLatch(1);
+	}
+
+	/**
+	 * 남은 금액(balanceAmount)을 실은 Done(3-G 계획 해석 3). 상태는 남은 금액이 총액이면 DONE, 0 이면 CANCELED, 그 밖은 PARTIAL_CANCELED 다.
+	 */
+	public static Outcome.Done balance(String paymentKey, String orderNo, long total, long balance) {
+		PgState state = balance == total ? PgState.APPROVED : balance == 0 ? PgState.CANCELLED : PgState.PENDING;
+		String status = balance == total ? "DONE" : balance == 0 ? "CANCELED" : "PARTIAL_CANCELED";
+		return new Outcome.Done(new PgPayment(paymentKey, orderNo, state, total, "fake-secret-0001",
+				raw(paymentKey, orderNo, status, total, ",\"balanceAmount\":" + balance), false, balance));
 	}
 
 	/** 가짜 원문과 secret 을 실은 Done. 상태 글자는 토스 status 로 옮긴다. */
@@ -158,6 +175,16 @@ public final class FakeGateway implements PaymentGateway {
 	public Outcome cancel(String paymentKey, String reason, Long amount, String idempotencyKey) {
 		CANCELS.incrementAndGet();
 		CANCEL_ARGS.add(Arrays.asList(paymentKey, reason, amount, idempotencyKey));
+		CountDownLatch h = cancelHold;
+		if (h != null) {
+			CANCEL_ENTERED.countDown();
+			try {
+				h.await(30, TimeUnit.SECONDS);
+			}
+			catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+		}
 		return onCancel.apply(paymentKey);
 	}
 

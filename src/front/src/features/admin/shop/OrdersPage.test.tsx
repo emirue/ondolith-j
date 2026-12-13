@@ -75,6 +75,36 @@ describe("주문 목록(A-504)", () => {
     expect(screen.queryByRole("link", { name: "다음" })).toBeNull();
   });
 
+  it("I1_열린_환불만을_켜면_1쪽부터_다시_읽고_주소에_남고_다른_거르기와_쪽_이동에도_실린다", async () => {
+    const urls = renderOrders("/admin/shop/orders?status=paid&page=2", (u) => json(200, { page: Number(u.searchParams.get("page")), has_next: true, items: [row(3)] }));
+    const u = userEvent.setup();
+    const open = await screen.findByRole("checkbox", { name: "열린 환불만" });
+    expect(open).not.toBeChecked();
+    await u.click(open);
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/admin\/shop\/orders\?status=paid&refund=open$/);
+    await waitFor(() => expect(query(urls.at(-1)!)).toEqual({ status: "paid", refund: "open", page: "1" }));
+    expect(screen.getByRole("checkbox", { name: "열린 환불만" })).toBeChecked();
+    expect(await screen.findByRole("link", { name: "다음" })).toHaveAttribute("href", "/admin/shop/orders?status=paid&refund=open&page=2");
+    await u.selectOptions(screen.getByRole("combobox", { name: "상태" }), "배송준비");
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/admin\/shop\/orders\?status=preparing&refund=open$/);
+    fireEvent.change(screen.getByLabelText("시작일"), { target: { value: "2026-12-01" } });
+    fireEvent.change(screen.getByLabelText("종료일"), { target: { value: "2026-12-13" } });
+    await u.click(screen.getByRole("button", { name: "조회" }));
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/admin\/shop\/orders\?status=preparing&from=2026-12-01&to=2026-12-13&refund=open$/);
+    await waitFor(() => expect(query(urls.at(-1)!)).toEqual({ status: "preparing", from: "2026-12-01", to: "2026-12-13", refund: "open", page: "1" }));
+    // 끄면 빠진다
+    await u.click(screen.getByRole("checkbox", { name: "열린 환불만" }));
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/admin\/shop\/orders\?status=preparing&from=2026-12-01&to=2026-12-13$/);
+  });
+
+  it("I1_열린_환불이_있는_행은_상태_칸에_환불_대기", async () => {
+    renderOrders("/admin/shop/orders", () => json(200, { page: 1, has_next: false, items: [row(3, { open_refund: true }), row(4, { open_refund: false })] }));
+    const table = await screen.findByRole("table", { name: "주문 목록" });
+    const status = (no: string) => within(within(table).getByRole("link", { name: no }).closest("tr")!).getAllByRole("cell")[2].textContent;
+    expect(status(NO(3))).toBe("결제완료 · 환불 대기");
+    expect(status(NO(4))).toBe("결제완료");
+  });
+
   it("주문이_없으면_글자로_알리고_403_은_권한_없음", async () => {
     renderOrders("/admin/shop/orders", () => json(200, { page: 1, has_next: false, items: [] }));
     expect(await screen.findByText("주문이 없습니다")).toBeInTheDocument();

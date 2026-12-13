@@ -7,6 +7,7 @@ import dev.ondolithj.TestShop;
 import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.commerce.catalog.ProductsApiTest;
+import dev.ondolithj.commerce.payment.RefundFixture;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -15,6 +16,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -621,6 +623,185 @@ class OrdersApiTest {
 		}
 		expect(a.get(30, TimeUnit.SECONDS), 409, ALREADY);
 		assertThat(status(r)).isEqualTo("confirmed");
+	}
+
+	// ── P3G-18 열린 환불(3-G Ruling 1) ─────────────────────────────────────────────────
+
+	static final String REFUND_OPEN = "처리 중인 취소·환불이 있어 확정할 수 없습니다";
+
+	/** 회원의 배송완료 주문(품목 하나·승인 결제 1000). */
+	static RefundFixture.Placed delivered(Member m) throws SQLException {
+		return RefundFixture.placed(f, "delivered", m.id(), false, 0, new RefundFixture.Line(1000, 1, 0));
+	}
+
+	@Test
+	void P3G_18_열린_환불이_있는_delivered_는_P510_409_REFUND_OPEN_상태_그대로() throws Exception {
+		Member m = member();
+		for (String open : List.of("requested", "sent")) {
+			RefundFixture.Placed p = delivered(m);
+			RefundFixture.refund(f, p.orderId(), p.paymentId(), open, null, 500);
+			Row r = new Row(p.orderId(), p.orderNo());
+			expect(confirm(m.http(), r), 409, REFUND_OPEN);
+			assertThat(status(r)).as(open).isEqualTo("delivered");
+		}
+	}
+
+	@Test
+	void P3G_18_done_rejected_면_확정() throws Exception {
+		Member m = member();
+		RefundFixture.Placed p = delivered(m);
+		RefundFixture.refund(f, p.orderId(), p.paymentId(), "done", "pg", 300);
+		RefundFixture.refund(f, p.orderId(), p.paymentId(), "rejected", null, 500);
+		Row r = new Row(p.orderId(), p.orderNo());
+		assertThat(confirm(m.http(), r).statusCode()).isEqualTo(204);
+		assertThat(status(r)).isEqualTo("confirmed");
+	}
+
+	/** 환불 접수가 주문을 쥔 채 행을 넣으면 확정은 기다린 뒤 그 행을 본다 — 열린 환불 검사는 잠금 뒤 문장이다. */
+	@Test
+	@Timeout(60)
+	void P3G_18_환불_접수가_주문을_쥔_동안_확정은_기다린_뒤_409() throws Exception {
+		Member m = member();
+		RefundFixture.Placed p = delivered(m);
+		Row r = new Row(p.orderId(), p.orderNo());
+		CompletableFuture<HttpResponse<String>> a;
+		try (Connection h = f.db()) {
+			h.createStatement().execute("SET lock_timeout = '20s'");
+			h.setAutoCommit(false);
+			run(h, "SELECT 1 FROM orders WHERE id = ? FOR NO KEY UPDATE", r.id());
+			run(h, "INSERT INTO refunds (order_id, payment_id, kind, requester, amount, request_key) VALUES (?, ?, 'cancel', 'customer', 500, "
+					+ "gen_random_uuid()::text)", p.orderId(), p.paymentId());
+			run(h, "UPDATE payments SET refunded_amount = 500 WHERE id = ?", p.paymentId());
+			a = m.http().postAsync(ORDERS + "/" + r.no() + "/confirm", "", Duration.ofSeconds(40));
+			f.awaitLockWaiters(1);
+			h.commit();
+		}
+		expect(a.get(30, TimeUnit.SECONDS), 409, REFUND_OPEN);
+		assertThat(status(r)).isEqualTo("delivered");
+	}
+
+	// ── P3G-21 취소·환불 내역(P-508 흡수 — 3-G PG-25) ───────────────────────────────────
+
+	static final List<String> REFUND_VIEW = List.of("id", "kind", "status", "done_via", "requester", "amount", "reason", "reject_reason",
+			"created_at", "done_at", "items");
+
+	static List<String> names(JsonNode n) {
+		List<String> out = new ArrayList<>();
+		n.propertyNames().forEach(out::add);
+		return out;
+	}
+
+	/** null 이면 빈 글자. */
+	static String text(JsonNode n) {
+		return n.isNull() ? "" : n.asString();
+	}
+
+	/** 손님 부분 환불 접수(품목 하나·수량 1) → 201, 환불 id. 손님 접수는 보내지 않아 requested 로 남는다. */
+	static UUID requestRefund(TestHttp http, RefundFixture.Placed p, UUID item) throws Exception {
+		HttpResponse<String> r = http.post(ORDERS + "/" + p.orderNo() + "/refunds", JSON.writeValueAsString(Map.of("request_key",
+				UUID.randomUUID().toString(), "items", List.of(Map.of("order_item_id", item.toString(), "quantity", 1)))));
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(201);
+		return UUID.fromString(JSON.readTree(r.body()).get("refund_id").asString());
+	}
+
+	static void reject(TestHttp operator, RefundFixture.Placed p, UUID refund, String reason) throws Exception {
+		HttpResponse<String> r = operator.post(A505 + p.orderNo() + "/refunds/" + refund + "/reject",
+				JSON.writeValueAsString(Map.of("reason", reason)));
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(204);
+	}
+
+	@Test
+	void P3G_21_P502_의_refunds_와_품목_id_settled_quantity() throws Exception {
+		Member m = member();
+		RefundFixture.Placed p = RefundFixture.placed(f, "delivered", m.id(), false, 0, new RefundFixture.Line(3000, 2, 0),
+				new RefundFixture.Line(1000, 1, 0), new RefundFixture.Line(0, 1, 0));
+		UUID manual = requestRefund(m.http(), p, p.items().get(0));
+		UUID rejected = requestRefund(m.http(), p, p.items().get(1));
+		UUID zero = requestRefund(m.http(), p, p.items().get(2));
+		TestHttp op = operator();
+		reject(op, p, rejected, "재고가 없습니다");
+		// 손님 접수는 보내지 않는다 — 0원도 관리 실행이 닫는다(PG 없이 zero)
+		HttpResponse<String> x = op.post(A505 + p.orderNo() + "/refunds/" + zero + "/execute", "");
+		assertThat(ok(x).get("result").asString()).isEqualTo("done");
+		f.sql("UPDATE refunds SET status = 'done', done_via = 'manual', done_at = now() WHERE id = ?", manual);
+		JsonNode d = ok(m.http().get(ORDERS + "/" + p.orderNo()));
+		JsonNode lines = d.get("items");
+		assertThat(names(lines.get(0))).containsExactlyInAnyOrder("id", "product_name", "option_label", "unit_price", "quantity", "line_amount",
+				"discount_amount", "settled_quantity");
+		List<String> got = new ArrayList<>();
+		lines.forEach(l -> got.add(l.get("id").asString() + "=" + l.get("settled_quantity").asInt()));
+		assertThat(got).containsExactly(p.items().get(0) + "=1", p.items().get(1) + "=0", p.items().get(2) + "=1");
+		JsonNode refunds = d.get("refunds");
+		assertThat(refunds).hasSize(3);
+		List<String> rows = new ArrayList<>();
+		refunds.forEach(r -> {
+			assertThat(names(r)).containsExactlyInAnyOrderElementsOf(REFUND_VIEW);
+			rows.add(r.get("id").asString() + "|" + r.get("kind").asString() + "|" + r.get("status").asString() + "|"
+					+ text(r.get("done_via")) + "|" + r.get("requester").asString() + "|" + r.get("amount").asLong() + "|"
+					+ r.get("reason").asString() + "|" + text(r.get("reject_reason")) + "|" + r.get("done_at").isNull());
+		});
+		assertThat(rows).containsExactly(manual + "|partial|done|manual|customer|3000|||false",
+				rejected + "|partial|rejected||customer|1000||재고가 없습니다|true", zero + "|partial|done|zero|customer|0|||false");
+		JsonNode item = refunds.get(0).get("items").get(0);
+		assertThat(names(item)).containsExactlyInAnyOrder("product_name", "option_label", "quantity", "amount");
+		assertThat(List.of(item.get("product_name").asString(), item.get("option_label").asString(), item.get("quantity").asString(),
+				item.get("amount").asString())).containsExactly("시험 상품", "", "1", "3000");
+		OffsetDateTime.parse(refunds.get(0).get("created_at").asString());
+		OffsetDateTime.parse(refunds.get(0).get("done_at").asString());
+		RefundFixture.ledgerHolds(f, p.orderId());
+	}
+
+	/** 손님에게는 시도·PG 코드·원문·보낸 시각을 싣지 않는다(관리 A-505 만). */
+	@Test
+	void P3G_21_P502_에_pg_code_attempt_pg_response_가_없다() throws Exception {
+		Member m = member();
+		RefundFixture.Placed p = delivered(m);
+		UUID sent = RefundFixture.refund(f, p.orderId(), p.paymentId(), "sent", null, 500);
+		f.sql("UPDATE refunds SET attempt = 2, pg_code = 'FAKE_CODE_P3G', pg_response = '{\"m\":\"FAKE-RESP-P3G\"}'::jsonb WHERE id = ?", sent);
+		HttpResponse<String> r = m.http().get(ORDERS + "/" + p.orderNo());
+		JsonNode refund = ok(r).get("refunds").get(0);
+		assertThat(names(refund)).containsExactlyInAnyOrderElementsOf(REFUND_VIEW);
+		assertThat(r.body()).doesNotContain("FAKE_CODE_P3G").doesNotContain("FAKE-RESP-P3G").doesNotContain("pg_code")
+			.doesNotContain("pg_response").doesNotContain("attempt").doesNotContain("sent_at");
+		RefundFixture.ledgerHolds(f, p.orderId());
+	}
+
+	/** 비회원 주문도 grant 로 열면 refunds 가 실리고, 3-F 가림은 그대로다(PF-8). */
+	@Test
+	void P3G_21_비회원_가림은_그대로() throws Exception {
+		RefundFixture.Placed p = RefundFixture.placed(f, "delivered", null, false, 0, new RefundFixture.Line(1000, 1, 0));
+		RefundFixture.refund(f, p.orderId(), p.paymentId(), "requested", null, 500);
+		TestHttp anon = f.http();
+		assertThat(lookup(anon, p.orderNo(), RefundFixture.PHONE).statusCode()).isEqualTo(200);
+		JsonNode d = ok(anon.get(ORDERS + "/" + p.orderNo()));
+		assertThat(List.of(d.get("orderer_phone").asString(), d.get("receiver_phone").asString(), d.get("orderer_email").asString()))
+			.containsExactly("010****5678", "010****5678", "p***@ondolith.test");
+		assertThat(List.of(d.get("postcode").isNull(), d.get("address2").isNull(), d.get("delivery_memo").isNull())).containsOnly(true);
+		assertThat(d.get("refunds")).singleElement().satisfies(x -> assertThat(x.get("status").asString()).isEqualTo("requested"));
+		RefundFixture.ledgerHolds(f, p.orderId());
+	}
+
+	/** FR-612: 영수증 화면의 출처는 주문 스냅샷이다 — 상품 이름·가격을 바꿔도 P-502 몸이 같다. */
+	@Test
+	void P3G_21_상품_이름_가격을_바꿔도_P502_가_같다() throws Exception {
+		Member m = member();
+		RefundFixture.Placed p = delivered(m);
+		requestRefund(m.http(), p, p.items().get(0));
+		String before = ok(m.http().get(ORDERS + "/" + p.orderNo())).toString();
+		f.sql("UPDATE products SET name = '바뀐 이름', base_price = 9999");
+		assertThat(ok(m.http().get(ORDERS + "/" + p.orderNo())).toString()).isEqualTo(before).doesNotContain("바뀐 이름");
+		RefundFixture.ledgerHolds(f, p.orderId());
+	}
+
+	@Test
+	void P3G_16_손님이_거부_사유를_읽는다() throws Exception {
+		Member m = member();
+		RefundFixture.Placed p = delivered(m);
+		UUID refund = requestRefund(m.http(), p, p.items().get(0));
+		reject(operator(), p, refund, "사용한 흔적이 있습니다");
+		JsonNode r = ok(m.http().get(ORDERS + "/" + p.orderNo())).get("refunds").get(0);
+		assertThat(List.of(r.get("status").asString(), r.get("reject_reason").asString())).containsExactly("rejected", "사용한 흔적이 있습니다");
+		RefundFixture.ledgerHolds(f, p.orderId());
 	}
 
 	// ── P3F-17 N+1 ───────────────────────────────────────────────────────────────────

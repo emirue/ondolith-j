@@ -106,6 +106,7 @@ function Running() {
           <Route path="/orders" element={<ShopRoute screen="orders" />} />
           <Route path="/orders/guest" element={<ShopRoute screen="guest" />} />
           <Route path="/orders/:orderNo" element={<ShopRoute screen="order" />} />
+          <Route path="/orders/:orderNo/receipt" element={<ShopRoute screen="receipt" />} />
           <Route path="/:slug" element={<PageView />} />
           <Route path="*" element={<NotFound />} />
         </Route>

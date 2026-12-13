@@ -692,6 +692,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/shop/orders/{orderNo}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["adminCancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/shop/orders/{orderNo}/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["adminRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/shop/orders/{orderNo}/refunds/{refundId}/execute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["execute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/shop/orders/{orderNo}/refunds/{refundId}/recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/shop/orders/{orderNo}/refunds/{refundId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/shop/orders/{orderNo}/refunds/{refundId}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resolve_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/shop/orders/{orderNo}/shipment": {
         parameters: {
             query?: never;
@@ -1780,6 +1876,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shop/orders/{orderNo}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["customerCancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shop/orders/{orderNo}/confirm": {
         parameters: {
             query?: never;
@@ -1806,6 +1918,22 @@ export interface paths {
         get: operations["start"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/orders/{orderNo}/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["customerRefund"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1957,6 +2085,7 @@ export interface components {
             postcode?: string;
             receiver_name?: string;
             receiver_phone?: string;
+            refunds?: components["schemas"]["AdminRefundView"][];
             shipments?: components["schemas"]["ShipmentInfo"][];
             /** Format: int64 */
             shipping_fee?: number;
@@ -1997,11 +2126,38 @@ export interface components {
             /** Format: int64 */
             item_count?: number;
             member?: boolean;
+            open_refund?: boolean;
             order_no?: string;
             receiver_name?: string;
             status?: string;
             /** Format: int64 */
             total_amount?: number;
+        };
+        AdminRefundView: {
+            /** Format: int64 */
+            amount?: number;
+            /** Format: int32 */
+            attempt?: number;
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: date-time */
+            done_at?: string | null;
+            done_via?: string | null;
+            /** Format: uuid */
+            id?: string;
+            items?: components["schemas"]["RefundItemView"][];
+            kind?: string;
+            pg_code?: string | null;
+            reason?: string;
+            /** Format: date-time */
+            recheck_until?: string | null;
+            reject_reason?: string | null;
+            requester?: string;
+            /** Format: date-time */
+            retry_after?: string | null;
+            /** Format: date-time */
+            sent_at?: string | null;
+            status?: string;
         };
         AttachmentItem: {
             /** Format: uuid */
@@ -2094,6 +2250,15 @@ export interface components {
             privacy_on?: string;
             reg_no?: string;
             sales_no?: string;
+        };
+        CancelInput: {
+            reason?: string;
+            request_key?: string;
+        };
+        CancelResult: {
+            order_status?: string;
+            refund?: components["schemas"]["RefundBrief"] | null;
+            result?: string | null;
         };
         CarrierOption: {
             code?: string;
@@ -2467,6 +2632,7 @@ export interface components {
             postcode?: string | null;
             receiver_name?: string;
             receiver_phone?: string;
+            refunds?: components["schemas"]["RefundView"][];
             shipments?: components["schemas"]["ShipmentInfo"][];
             /** Format: int64 */
             shipping_fee?: number;
@@ -2554,12 +2720,16 @@ export interface components {
         OrderLine: {
             /** Format: int64 */
             discount_amount?: number;
+            /** Format: uuid */
+            id?: string;
             /** Format: int64 */
             line_amount?: number;
             option_label?: string;
             product_name?: string;
             /** Format: int32 */
             quantity?: number;
+            /** Format: int32 */
+            settled_quantity?: number;
             /** Format: int64 */
             unit_price?: number;
         };
@@ -2918,6 +3088,72 @@ export interface components {
         };
         ReauthRequest: {
             password: string;
+        };
+        RefundAccepted: {
+            /** Format: int64 */
+            amount?: number;
+            /** Format: uuid */
+            refund_id?: string;
+            result?: string | null;
+            status?: string;
+        };
+        RefundBrief: {
+            /** Format: int64 */
+            amount?: number;
+            /** Format: uuid */
+            id?: string;
+            status?: string;
+        };
+        RefundInput: {
+            items?: components["schemas"]["RefundItemInput"][];
+            reason?: string;
+            request_key?: string;
+        };
+        RefundItemInput: {
+            /** Format: uuid */
+            order_item_id?: string;
+            /** Format: int32 */
+            quantity?: number;
+        };
+        RefundItemView: {
+            /** Format: int64 */
+            amount?: number;
+            option_label?: string;
+            product_name?: string;
+            /** Format: int32 */
+            quantity?: number;
+        };
+        RefundResult: {
+            done_via?: string | null;
+            pg_code?: string | null;
+            /** Format: uuid */
+            refund_id?: string;
+            result?: string;
+            status?: string;
+        };
+        RefundView: {
+            /** Format: int64 */
+            amount?: number;
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: date-time */
+            done_at?: string | null;
+            done_via?: string | null;
+            /** Format: uuid */
+            id?: string;
+            items?: components["schemas"]["RefundItemView"][];
+            kind?: string;
+            reason?: string;
+            reject_reason?: string | null;
+            requester?: string;
+            status?: string;
+        };
+        RejectInput: {
+            reason?: string;
+        };
+        ResolveInput: {
+            direct?: boolean;
+            reason?: string;
         };
         ResolveResult: {
             result?: string;
@@ -6480,6 +6716,7 @@ export interface operations {
                 from?: string;
                 to?: string;
                 page?: string;
+                refund?: string;
             };
             header?: never;
             path?: never;
@@ -6487,7 +6724,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 주문 시각 내림차순, 쪽 20. 다음 쪽이 있는지만 알린다(합계 없음). 기간은 주문 시각, 서버 시간대의 하루(둘 다 포함), 기본·상한 없음 */
+            /** @description 주문 시각 내림차순, 쪽 20. 다음 쪽이 있는지만 알린다(합계 없음). 기간은 주문 시각, 서버 시간대의 하루(둘 다 포함), 기본·상한 없음. refund=open 이면 처리 중인 취소·환불이 있는 주문만 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6514,7 +6751,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.status(16 코드가 아님)·errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음)·errors.page(1 이상 정수가 아님) */
+            /** @description 입력 오류. errors.status(16 코드가 아님)·errors.from·errors.to(날짜 꼴·시작이 종료보다 늦음)·errors.page(1 이상 정수가 아님)·errors.refund(open 이 아님) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6545,7 +6782,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 주문 전체 칸(가리지 않음)·품목·결제 행(키 앞 네 글자, 원문 없음)·송장·택배사 선택지 */
+            /** @description 주문 전체 칸(가리지 않음)·품목·결제 행(키 앞 네 글자, 원문 없음)·송장·택배사 선택지·취소·환불 내역(시도·PG 코드·다시 확인 기한, PG 원문 없음) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6583,6 +6820,570 @@ export interface operations {
             };
             /** @description 관리자 경로 요청이 너무 많음. Retry-After */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    adminCancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelInput"];
+            };
+        };
+        responses: {
+            /** @description 주문을 취소했다(재고 전부 복원). 남은 결제액이 있으면 취소 환불 행(refund)을 커밋 뒤 결제사로 보낸다(결과는 result). 같은 트랜잭션에 작업 로그. 같은 키의 두 번째 요청은 처리하지 않고 첫 건(result 없음) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CancelResult"];
+                };
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description order.cancel 권한 없음·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 주문·주문번호 꼴이 아님 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 이미 취소된 주문·결제가 끝나지 않은 주문·배송이 시작된 주문 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 칸 오류(errors.request_key·errors.reason), 또는 detail 문구: 환불할 결제가 없음 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제사 결과를 기록하지 못함(취소는 커밋됨, 환불은 sent — 「다시 확인」) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    adminRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundInput"];
+            };
+        };
+        responses: {
+            /** @description 같은 키의 두 번째 요청 — 처리하지 않고 첫 건 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["RefundAccepted"];
+                };
+            };
+            /** @description 부분 환불을 접수했다. 같은 트랜잭션에 작업 로그. 커밋 뒤 결제사로 보낸다(결과는 result) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["RefundAccepted"];
+                };
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름(품목 id 가 UUID 꼴이 아님 등) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description order.refund 권한 없음·배송 전 주문인데 order.cancel 권한 없음·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 주문·주문번호 꼴이 아님·다른 주문의 품목 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 환불을 받을 수 없는 주문 상태 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 칸 오류(errors.request_key·errors.items·errors.reason), 또는 detail 문구: 환불 가능 금액을 넘음·환불할 결제가 없음 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제사 결과를 기록하지 못함(접수는 커밋됨, 환불은 sent — 「다시 확인」) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    execute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+                refundId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 조회 뒤 보냈거나(결과는 result) 보내지 않고 닫았다(done)·멈췄다(mismatch·virtual_account·lookup_failed). 같은 트랜잭션에 작업 로그 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["RefundResult"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description order.refund 권한 없음·배송 전·취소된 주문인데 order.cancel 권한 없음·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 주문·없는 환불·다른 주문의 환불 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 환불 상태가 이미 바뀜(requested 가 아님)·같은 결제의 다른 환불을 보내는 중 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제사 결과를 기록하지 못함(환불은 sent — 「다시 확인」) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제 설정이 없음 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    recheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+                refundId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 조회 뒤 닫았거나(done)·새 키로 되돌렸거나(requeued)·같은 키로 다시 보냈다(결과는 result). 쓴 것이 있으면 같은 트랜잭션에 작업 로그 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["RefundResult"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description order.refund 권한 없음·배송 전·취소된 주문인데 order.cancel 권한 없음·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 주문·없는 환불·다른 주문의 환불 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 환불 상태가 이미 바뀜(sent 가 아님)·같은 결제의 다른 환불을 보내는 중 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제사 결과를 기록하지 못함(환불은 sent — 「다시 확인」) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제 설정이 없음 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    reject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+                refundId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectInput"];
+            };
+        };
+        responses: {
+            /** @description 거부했다(선점 금액·수량을 같은 트랜잭션에서 되돌림). 같은 트랜잭션에 작업 로그. 돈이 나가지 않아 재인증이 없다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description order.refund 권한 없음·배송 전·취소된 주문인데 order.cancel 권한 없음·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 주문·없는 환불·다른 주문의 환불 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 취소된 주문의 환불(거부할 수 없음)·환불 상태가 이미 바뀜(requested 가 아님) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 칸 오류 errors.reason(앞뒤 공백을 뗀 뒤 1~500자) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    resolve_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+                refundId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveInput"];
+            };
+        };
+        responses: {
+            /** @description 사람이 닫았다(done — 결제사 확인은 manual, 직접 돌려줌은 direct). 결제사 확인의 조회가 실패하면 쓰지 않고 result lookup_failed. 같은 트랜잭션에 작업 로그 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["RefundResult"];
+                };
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description order.refund 권한 없음·배송 전·취소된 주문인데 order.cancel 권한 없음·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 주문·없는 환불·다른 주문의 환불 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 환불 상태가 이미 바뀜(requested·sent 가 아님)·결제사에 흔적 없음·같은 결제의 다른 환불을 보내는 중·직접 돌려줌은 가상계좌·취소된 주문만·보낸 지 14일 전 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 칸 오류 errors.reason(앞뒤 공백을 뗀 뒤 1~500자) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제 설정이 없음(결제사 확인만 — 직접 돌려줌은 설정과 무관) */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11285,7 +12086,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 주문 상세(품목 스냅샷·배송 — P-505). 비회원 주문은 이름·연락처·주소를 가린다. 세션을 만들지 않는다 */
+            /** @description 주문 상세(품목 스냅샷·배송 — P-505, 취소·환불 내역 — P-508). 비회원 주문은 이름·연락처·주소를 가린다. 세션을 만들지 않는다 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11296,6 +12097,77 @@ export interface operations {
             };
             /** @description 주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호가 같은 몸) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    customerCancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelInput"];
+            };
+        };
+        responses: {
+            /** @description 주문을 취소했다(재고 전부 복원). 남은 결제액이 있으면 취소 환불 행(refund)을 커밋 뒤 결제사로 보낸다(결과는 result — 기록 실패도 200). 같은 키의 두 번째 요청은 처리하지 않고 첫 건(result 없음) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CancelResult"];
+                };
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호가 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 이미 취소된 주문·결제가 끝나지 않은 주문·배송이 시작된 주문 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 칸 오류(errors.request_key·errors.reason), 또는 detail 문구: 환불할 결제가 없음 */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11341,7 +12213,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 이미 구매확정된 주문·배송완료가 아닌 주문 */
+            /** @description 이미 구매확정된 주문·배송완료가 아닌 주문·처리 중인 취소·환불이 있음 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11392,6 +12264,86 @@ export interface operations {
             };
             /** @description 결제를 받지 않음(결제 설정이 사용 안 함·키 없음·열 수 없음) */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    customerRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundInput"];
+            };
+        };
+        responses: {
+            /** @description 같은 키의 두 번째 요청 — 처리하지 않고 첫 건 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["RefundAccepted"];
+                };
+            };
+            /** @description 부분 환불 요청을 접수했다(행만 — 관리자가 실행한다). 금액은 서버가 셈한다 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["RefundAccepted"];
+                };
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름(품목 id 가 UUID 꼴이 아님 등) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호·다른 주문의 품목이 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 환불을 요청할 수 없는 주문 상태 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 칸 오류(errors.request_key·errors.items·errors.reason), 또는 detail 문구: 환불 가능 금액을 넘음·환불할 결제가 없음 */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

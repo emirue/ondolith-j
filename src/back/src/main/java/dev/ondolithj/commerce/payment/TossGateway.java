@@ -64,6 +64,14 @@ final class TossGateway implements PaymentGateway {
 			"EXCEED_MAX_AUTH_COUNT", "EXCEED_MAX_ONE_DAY_AMOUNT", "NOT_AVAILABLE_BANK", "INVALID_PASSWORD", "FDS_ERROR",
 			"NOT_FOUND_PAYMENT", "NOT_FOUND_PAYMENT_SESSION");
 
+	/**
+	 * 취소의 명시 거절(3-G 스펙 5절 — 400 둘·403 다섯). 그 결제·그 요청을 PG 가 처리하지 않겠다는 코드만이다. 표 밖 4xx 는 결과 불명이다(이미 됐을
+	 * 수 있다 — 다시 확인의 조회가 닫는다). 새 멱등키 조건의 하나이기도 하다(Refunds).
+	 */
+	static final Set<String> CANCEL_DECLINED = Set.of("REFUND_REJECTED", "EXCEED_CANCEL_AMOUNT_DISCOUNT_AMOUNT", "NOT_CANCELABLE_PAYMENT",
+			"NOT_ALLOWED_PARTIAL_REFUND", "NOT_ALLOWED_PARTIAL_REFUND_WAITING_DEPOSIT", "EXCEED_MAX_REFUND_DUE",
+			"NOT_CANCELABLE_PAYMENT_FOR_DORMANT_USER");
+
 	/** 인증 단계 거부(2.3 — 승인·조회 어느 쪽이든 같다). */
 	static final Set<String> BAD_KEY = Set.of("INVALID_API_KEY", "UNAUTHORIZED_KEY", "INCORRECT_BASIC_AUTH_FORMAT");
 
@@ -327,6 +335,9 @@ final class TossGateway implements PaymentGateway {
 			if (action.equals("confirm") && DECLINED.contains(code)) {
 				return new Outcome.Declined(code);
 			}
+			if (action.equals("cancel") && CANCEL_DECLINED.contains(code)) {
+				return new Outcome.Declined(code);
+			}
 			if (action.equals("lookup") && status == 404 && NOT_FOUND.contains(code)) {
 				return new Outcome.NotFound();
 			}
@@ -339,7 +350,7 @@ final class TossGateway implements PaymentGateway {
 		return new Outcome.Unknown(reason);
 	}
 
-	/** 200 본문의 칸 넷이 꼴대로 있을 때만 값이다. raw 는 받은 글자 그대로다. */
+	/** 200 본문의 칸 넷이 꼴대로 있을 때만 값이다. raw 는 받은 글자 그대로다. balanceAmount 는 long 정수일 때만 읽는다(3-G 스펙 5절). */
 	private static Optional<PgPayment> done(byte[] body) {
 		JsonNode n;
 		try {
@@ -356,7 +367,9 @@ final class TossGateway implements PaymentGateway {
 		return Optional.of(new PgPayment(n.get("paymentKey").stringValue(), n.get("orderId").stringValue(), state(status),
 				n.get("totalAmount").longValue(), string(n, "secret") ? n.get("secret").stringValue() : null,
 				new String(body, StandardCharsets.UTF_8),
-				status.equals("WAITING_FOR_DEPOSIT") && BooleanNode.TRUE.equals(n.path("virtualAccount").path("expired"))));
+				status.equals("WAITING_FOR_DEPOSIT") && BooleanNode.TRUE.equals(n.path("virtualAccount").path("expired")),
+				n.path("balanceAmount").isIntegralNumber() && n.path("balanceAmount").canConvertToLong() ? n.get("balanceAmount").longValue()
+						: null));
 	}
 
 	private static boolean string(JsonNode n, String field) {

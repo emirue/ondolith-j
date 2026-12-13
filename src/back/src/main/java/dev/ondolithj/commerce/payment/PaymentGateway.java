@@ -27,13 +27,19 @@ public interface PaymentGateway {
 
 	/**
 	 * toString 은 secret·raw 를 싣지 않고 결제 키는 앞 네 글자다. raw 는 가리기 전 원문이다 — 저장하는 쪽이 가린다(PD-20). depositExpired 는 입금
-	 * 대기이고 가상계좌가 만료됐다고 PG 가 답했을 때만 참이다(3-E PE-16 — 상태 접기와 따로 둔다).
+	 * 대기이고 가상계좌가 만료됐다고 PG 가 답했을 때만 참이다(3-E PE-16 — 상태 접기와 따로 둔다). balance 는 PG 의 남은 금액(토스
+	 * balanceAmount)이고 정수가 아니면 null 이다 — 환불의 조회 대조만 쓴다(3-G 스펙 5절, 승인·조회 판정은 쓰지 않는다).
 	 */
 	record PgPayment(String paymentKey, String orderNo, PgState state, long totalAmount, String secret, String raw,
-			boolean depositExpired) {
+			boolean depositExpired, Long balance) {
 
 		public PgPayment(String paymentKey, String orderNo, PgState state, long totalAmount, String secret, String raw) {
-			this(paymentKey, orderNo, state, totalAmount, secret, raw, false);
+			this(paymentKey, orderNo, state, totalAmount, secret, raw, false, null);
+		}
+
+		public PgPayment(String paymentKey, String orderNo, PgState state, long totalAmount, String secret, String raw,
+				boolean depositExpired) {
+			this(paymentKey, orderNo, state, totalAmount, secret, raw, depositExpired, null);
 		}
 
 		@Override

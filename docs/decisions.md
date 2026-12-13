@@ -7095,3 +7095,266 @@ Minor(미룸):
 - M-6 로그아웃 뒤 grant 주문이 404 인지 보는 3-F 시험이 없다(코드는 1-A 세션 무효화에 기댄다).
 
 확인 못 함(검토자): 극단 날짜(`from=0000-01-01`·`to=9999-12-31`)가 DB 에서 500 이 되는지는 실행하지 않았다.
+
+## Phase 3-G 구현 결과 (2026-12-13)
+
+스펙 `docs/superpowers/specs/2026-12-15-phase3g-refunds-design.md`, 계획 `docs/superpowers/plans/2026-12-15-phase3g-refunds.md`(Task 여덟). 브랜치 `feat/phase3g-refunds`(main `8b57d18` 위 — 3-F PR #39 머지 뒤)의 커밋은 다음과 같다.
+
+- Task 1 `1af4d14`: V27(`refunds`·`refund_items`·선점 칸 `payments.refunded_amount`·`order_items.settled_quantity`·트리거·`order.cancel`/`order.refund` 시드), 금액 식(PG-7), 부분 환불 접수(손님·관리)와 배송 전 전체 취소(PG 없이), 스펙 9절 실측(임시 시험 — 결과를 적은 뒤 지움)
+- Task 2 `c931300`: PG 취소 한 함수 `Refunds.send`(조회 먼저·결제당 `sent` 하나·같은 키 14일·새 키 세 조건·가상계좌는 보내지 않음), 실행·다시 확인, 토스 취소 명시 거절 표·`balanceAmount`
+- Task 3 `a153b81`: 거부, 결제사 확인(ⓐ)·직접 돌려줌(ⓑ), 0원은 PG 없이 수량만, 취소 주문의 열린 환불이 빠져나가는 길
+- Task 4 `dc20a77`: Ruling 1~3(열린 환불이면 구매확정·자동 확정·cms 전환을 막음, A-508 이 승인 결제를 잔액으로 판정), 승인 결제의 부분 취소 웹훅은 그대로
+- Task 5 `997659e`: P-502·A-505 의 `refunds`·품목 `id`·`settled_quantity`, 백엔드 전체. 보정 `aae38d6`: 환불 행을 만드는 새 시험 다섯 끝에도 `ledgerHolds`
+- Task 6 `d1ca50c`: 쇼핑몰 주문 상세의 주문 취소·부분 환불 요청·취소·환불 내역, 주문서(영수증) 화면과 인쇄
+- Task 7 `1c911f0`: 관리 주문 상세의 「취소·환불」 구역(전체 취소·환불 접수·행 동작 다섯), A-508 문구 셋, 작업 로그 이름표 둘
+- Task 8: E2E `shop-refunds.spec`, `Receipt.tsx` 주석 글자(R-T8-1), 이 절과 스펙 결과 줄·부록 A·B·개요 결과 줄
+
+「Ruling 후보」는 계획·스펙이 말하지 않았거나 계획과 달리한 곳을 가장 작은 쪽으로 정한 것이고 **모두 사용자 확인 전**이다. 「확인」은 시험·빌드·코드를 직접 본 사실, 「추정」은 보지 못한 판단이다. 메모리 측정은 하지 않았다(Phase 3 끝에 한 번).
+
+- **마이그레이션은 `V27__refunds.sql` 하나다** — `ls src/back/src/main/resources/db/migration | sort -V | tail -1` 이 `V27__refunds.sql`(확인). 최종 V27 은 스펙 4절 SQL 과 글자까지 같다(Task 8 에서 python 으로 대조 — 확인).
+- **새 의존성이 없다** — `git diff main -- src/back/pom.xml src/front/package.json src/front/package-lock.json` 이 빈 값(확인).
+- **코어 변경은 칸·갈래만이다** — 코어 파일 셋(`SiteTypeController` 의 `OPEN_ORDERS` 한 문장 — 표 이름 `refunds` 글자뿐, `Permission` 둘, `OperationLog.Action` 둘)에 `import dev.ondolithj.commerce` 가 늘지 않았다(`git diff main HEAD` — 확인). commerce 쪽 고친 기존 파일은 `AutoConfirm`·`OrdersController`(열린 환불 술어·P-502 칸)·`AdminOrdersController`·`OrderParts`(환불 읽기 둘)·`PaymentController`(잠금 문장 셋 package-private — 계획 해석 5)·`PaymentGateway`·`TossGateway`(취소 결과·`balance`)·`ReconcileController`(승인 갈래)다. `OrderStatus` 는 고치지 않았다.
+- **바깥 망을 부르지 않았다** — 백엔드 시험은 가짜 PG(`fixture.payment`)와 `127.0.0.1:0` HttpServer 만, E2E 는 결제 설정이 꺼진 스택이라 환불이 결제사로 가지 않는다(취소 응답 `result: "disabled"` 를 단언). 실제 토스 키는 어디에도 없다(`FAKE` 가짜 값만).
+- **묶음 예산은 넷 중 셋(`shop`·`storefront`·`AdminGate` — 예산 0 에 +0.06)이 넘었다**(아래 표). 줄이기를 검토했지만 스펙 6절과 맞으면서 방문자가 받는 양을 줄이는 길이 없었다(아래 「묶음 크기 표」). 예산을 고치지 않았다 — 사용자 확인 전.
+
+### 사용자 확인 전 — 최종 보고 항목(스펙 13절 「최종 보고 항목」 + 구현 Ruling)
+
+- **R-12·R-4 새 멱등키 조건** — 명시 거절 일곱·조회 `c = d`·냉각 1시간(임의값, `OrderParts.REFUND_COOL_DOWN` 상수), 또는 `sent_at` 14일 뒤 `c = d`. 토스 동작 둘(진행 중 취소의 잔액 반영·진행 중 재요청 코드)은 미확인(8.4 ③④). 주 세션 Ruling: 14일이 지난 `sent` 행은 조회 `c = d` 면 새 키(R-4 안 (가) — 14일 뒤 진행 중 취소는 없다고 본다).
+- **R-11·R-8 `resolve`** — ⓐ 는 PG 에 바깥 취소의 흔적(`c ≠ d`)이 있을 때만 `done·manual`(`c = d` 면 409 `NO_TRACE`), ⓑ 직접 확인은 사람 말만(가상계좌·취소 주문의 `requested` 와 14일 지난 `sent` 만 — 14일 안 `sent` 는 409 `IN_FLIGHT`). 취소된 주문의 환불은 거부할 수 없다(409 `NO_REJECT`).
+- **R-5 가상계좌 결제는 앱에서 환불하지 않는다** — 계좌번호를 받지도 저장하지도 않는다(`P3G_17_OpenAPI_와_refunds_에_계좌_칸이_없다`). **관리 화면의 「직접 돌려줌」 단추는 취소된 주문에서만 나온다(R-T7-2)** — A-505 응답에 가상계좌 표지가 없어서다. 서버는 살아 있는 가상계좌 주문의 ⓑ 도 받는다. 우리 결제창은 카드만이라(3-D R-2) 지금은 그런 주문이 생기지 않는다.
+- **R-6 비회원 grant 로 배송 전 주문을 취소할 수 있다**(3-F R-17 과 같은 뿌리) — 흔적은 환불 행 `requester = customer` 뿐이다(손님 동작은 작업 로그에 남기지 않는다 — PG-26, E2E 가 `order.*` 작업 로그 두 줄이 관리 동작뿐임을 단언).
+- **R-3 배송 전 주문은 환불만으로 닫히지 않는다** — 관리 화면은 배송 전 주문의 품목이 모두 정산되면 「남은 품목 없음 — 전체 취소로 배송비를 돌려주고 닫으세요」를 보인다.
+- **R-7** 5xx·표 밖 4xx 는 결과 불명이라 손님이 최대 14일 기다릴 수 있다. **R-13** 0원 환불도 받는다(PG 없이 수량만, 손님 화면 「정산 완료(0원)」). **R-1·R-2** P-506 은 전체만, P-507 은 배송 전에도 받는다.
+- **Ruling 1~3** 열린 환불이 있으면 P-510 409 `REFUND_OPEN`·자동 확정이 고르지 않음·cms 전환 409, A-508 이 승인 결제를 잔액으로 `match`·`refund_sent`·`refund_unrecorded`·`refund_mismatch` 로 판정. 자동 확정은 계획과 달리 잠금 뒤 새 문장으로 본다(R-T4-1 — 뜻은 같다).
+- **해석 7 글자(스펙 13.3 질문 1 — 계획이 정한 글자 그대로 구현)**
+  - 관리 `result` 열하나: `done` 「환불했습니다」, `sent` 「결제사 응답을 받지 못했습니다 — 잠시 뒤 「다시 확인」을 누르세요」, `declined` 「결제사가 거절했습니다(<코드>) — 1시간 뒤 「다시 확인」에서 새로 보낼 수 있습니다」(코드가 없으면 괄호 없이), `requeued` 「결제사에 적용되지 않았음을 확인했습니다 — 「실행」으로 다시 보내세요」, `mismatch` 「결제사 취소 금액이 기록과 다릅니다 — 상점관리자에서 확인한 뒤 「결제사에서 확인함」으로 닫으세요」, `virtual_account` 「가상계좌 결제는 상점관리자에서 환불한 뒤 다시 실행하세요」, `disabled` 「결제 설정을 확인하세요」, `lookup_failed` 「결제사 조회에 실패했습니다 — 잠시 뒤 다시 시도하세요」, `busy` 「다른 환불을 보내고 있습니다」, `changed` 「환불 상태가 이미 바뀌었습니다. 새로 고친 뒤 다시 확인하세요」, `record_failed` 「결제사 결과를 기록하지 못했습니다 — 「다시 확인」을 누르세요」. 관리 입구 둘(전체 취소·환불 접수)은 「주문을 취소했습니다 — <문구>」·「환불을 접수했습니다 — <문구>」(R-T7-5)
+  - 손님: 취소 뒤 `result = done` 이면 「주문을 취소했고 결제 금액을 돌려드렸습니다」, 환불 행이 있으면 「주문을 취소했습니다. 환불은 처리 중입니다 — 아래 내역에서 확인하세요」, 남은 금액 0 이라 행이 없으면 「주문을 취소했습니다」만(R-T6-1). 요청 뒤 「환불을 요청했습니다. 관리자가 확인한 뒤 처리합니다」
+  - 이름표: 상태 「접수」·「처리 중」·「환불 완료」·「거부」, `done_via` 다섯이 글자 넷(`pg`·`lookup` 「환불 완료」, `manual` 「환불 완료(결제사 화면에서 처리)」, `direct` 「직접 송금으로 환불됨」, `zero` 「정산 완료(0원)」), 종류 「주문 취소」·「부분 환불」, 작업 로그 「주문 취소」·「환불」, A-508 세 문구(계획 해석 7 글자)
+  - 서버: `CHANGED`·`CANCEL_PATH`·`NOT_PAID`·`DIRECT_ONLY`·`IN_FLIGHT`·422 칸 문구(계획 해석 7), 그 밖 새 글자 `NOT_REFUNDABLE` 「환불을 요청할 수 없는 주문입니다」(R-T1-4)
+- **묶음 예산 초과(R-T8-5)** — `shop` +10.96/+6(독립 최종 검토 보정 I-1 의 +0.39 포함), `storefront` +8.15/+6, `AdminGate` +0.06/0, `index` +0.09/+0.3 kB. 고를 길: (가) 이대로 받는다(스펙 6절 예산은 「추정 — 측정으로 확정」) (나) `Receipt` 를 storefront 안의 lazy chunk 로 떼어 storefront 를 예산 안으로(추정 — 재지 않음) — 3-B B-15·CQ12 「storefront 는 chunk 하나」와 스펙 6절(「Receipt 는 storefront chunk」)을 바꾼다 (다) 관리 표의 설명 한 줄·「닫힌 길」 칸 같은 스펙 밖 덧붙임을 뺀다(수백 바이트 — 넘침을 메우지 못한다).
+- **독립 최종 검토 I-2 의 냉각 기준(스펙과 다름 — R-RV-1)** — 새 키까지의 냉각 1시간을 `sent_at`(처음 보냄)이 아니라 가장 최근 보냄·응답 기록(`updated_at`)부터 센다. 14일이 지났어도 냉각 전이면 보내지 않는다. A-505 「새 키 가능 시각」도 같은 기준이다. 남는 위험: 결과 불명 요청을 토스가 1시간 넘게 뒤에 적용하는지는 모른다(8.4).
+- **독립 최종 검토 I-1(스펙에 없는 칸)** — A-504 목록의 `open_refund` 칸·`refund=open` 거르기·확인란 「열린 환불만」·상태 칸 「 · 환불 대기」(아래 「Phase 3-G 독립 최종 검토」). Minor 일곱은 고치지 않았다 — M-7(가상계좌 부분 환불의 「직접 돌려줌」)은 가상계좌를 열기 전에 반드시 고친다.
+- 그 밖의 R-9·R-10 은 스펙 그대로이고, 13.4 미룸 여섯은 그대로 남는다(구현은 2.6 잠금 차례를 따랐다 — 미룸 1).
+
+### Ruling 후보 — 구현이 정한 것
+
+백엔드(Task 1~5)
+
+| # | 내용 |
+|---|---|
+| R-T1-1 | `GuardCheck` 가 「DB 에만 있는 권한」으로 기동을 막아 `Permission`·`Action` 둘씩을 Step 2(V27)로 당겼다(해석 2 의 경우) |
+| R-T1-2 | 권한 수 단언 `"33"` → `"35"` 는 `MigrationTest` 일곱 곳이다(계획은 여덟, 스펙 8.3 은 일곱 — `hasSize(33)` 하나는 메뉴 URL 수라 그대로) |
+| R-T1-3 | `CmsOrdersModeTest` 의 GuardCheck INFO 권한 목록 끝에 `order.cancel, order.refund` — 해석 1 은 「그대로 지나야 하는 것」에 두었지만 CMS_ORDERS 에서 새 처리기가 등록되지 않아 INFO 목록에 든다(**표 밖** — `LauncherTest` 「P3A1_9_cms_…」 와 같은 이름 갱신) |
+| R-T1-4 | 접수 409 — `cancelled` 는 `ALREADY_CANCELLED`, `payment_pending`·`awaiting_deposit` 는 `NOT_PAID`, 그 밖(confirmed·refunded·payment_failed)은 새 글자 `NOT_REFUNDABLE` 「환불을 요청할 수 없는 주문입니다」. 취소 409 는 paid·preparing 만 지나고 그 밖 `NOT_CANCELLABLE`. 승인 결제가 없으면 취소도 422 `NO_PAYMENT` |
+| R-T1-5 | `Refunds.Cancelled` 에 `status` 칸 — 같은 키 두 번째 응답의 `refund.status` 가 행의 지금 상태여야 해서 |
+| R-T1-6 | 처리기 넷의 OpenAPI 에 400(본문 꼴 불량) — 경로 표에 없지만 Review Focus 3 이 400 을 기대(3-F 관례) |
+| R-T1-7 | 23514 는 제약 이름이 `payments_refunded_check`·`order_items_settled_check` 일 때만 422 OVER(22003 은 이름 없이 OVER), 그 밖 `DataAccessException` 은 SQLState·제약만 로그하고 500 |
+| R-T1-8 | 사유 길이는 `codePointCount`, 수량 1~999 밖·id null·quantity null 도 `errors.items` 「환불할 품목을 고르세요」 |
+| R-T2-1 | 입구 셋은 `send` 를 `admin = null` 로 부른다 — 작업 로그는 입구가 한 줄(「접수 n」·「전체 취소 …」), 실행·다시 확인은 이 호출이 처음 커밋한 쓰기에 한 줄(「실행 #n · <id 8자>」·「다시 확인 · <id 8자>」), 쓴 것이 없으면(mismatch·lookup_failed·virtual_account·busy·changed) 기록 없음 |
+| R-T2-2 | `T` 의 차례를 주문 잠금 → busy → `d` 다시 읽기 → 비교-교환 → 종료 → 기록으로(계획은 비교-교환 → d → busy). 같은 잠금 안이라 결과는 같고 선점 UPDATE 가 `refunds_payment_sent_key` 23505 로 먼저 터지지 않는다 |
+| R-T2-3 | `pg_code` — Declined·BadKey 는 코드, Unknown 은 사유(100자까지), 취소가 NotFound 면 `NOT_FOUND`, 다른 주문번호·결제 키면 `OTHER_ORDER`, 흔적 없음 `NO_TRACE`, 새 키 `NOT_APPLIED`. `pg_response` 는 `coalesce(?::jsonb, pg_response)` |
+| R-T2-4 | 어댑터가 표 밖 코드를 `Declined` 로 내도 result 는 `sent` 이고 새 키 조건은 앱이 표를 다시 본다 |
+| R-T2-5 | 기록 실패(PG-16)는 행이 `sent` 일 때(보낸 뒤)만 `record_failed`. requested 행의 조회 done 쓰기가 실패하면 그대로 500(돈이 이 호출로 나가지 않았다) |
+| R-T2-6 | `sent` 그대로 쓰기가 0행(그새 다른 호출이 닫음)이면 `changed` — 스펙 침묵(Green 중 찾은 겹침, 시험 「다시_확인이_겹쳐_행이_먼저_닫히면_늦은_결과는_쓰지_않고_changed」 Red→Green). `pg_code` 가 null 인 `sent` 의 다시 확인 NPE 500 도 Green 중 고쳤다 |
+| R-T2-7 | P3G-12 grep 패턴 `(?<!refunds)\.cancel\((?!true\))` — `RefundController` 의 `refunds.cancel(`(주문 전체 취소)은 PG 호출이 아니다 |
+| R-T2-8 | 선점은 `sent_at = now()`, 새 키로 되돌릴 때 `sent_at` 은 둔다 |
+| R-T3-1 | execute 가 선점을 커밋한 뒤 그 행을 다른 호출이 먼저 닫아 409 `changed` 가 되는 갈래는 고치지 않는다 — 해석 4 전제(「이 요청에서 커밋한 것 없음」)의 예외. 화면은 응답마다 다시 읽는다(R-T7-3) |
+| R-T3-2 | 0원(PG-30)은 status 비교 바로 뒤·busy 앞에서 `done·zero`(조회·PG·설정·busy 없이) |
+| R-T3-3 | 거부 차례: 주문 잠금 → 404 → 403(PG-14) → 409 `NO_REJECT` → 409 `CHANGED` → 품목 잠금(id 순) → 선점 풀기 → `rejected`. 403 을 `NO_REJECT` 앞에 — `order.refund` 만인 사람에게 취소 주문의 존재 밖을 알리지 않는다 |
+| R-T3-4 | ⓑ 는 busy·`d` 를 보지 않는다(PG 합 밖). ⓐ 는 busy 409 → 설정 없음 503 → 조회 실패 200 `lookup_failed`(쓰지 않음) → `c = d` 409 `NO_TRACE` → `done·manual`. resolve·거부의 쓰기 실패는 그대로 500(PG 에 보내지 않은 닫기) |
+| R-T3-5 | 사유는 `strip()` 뒤 1~500 코드 포인트, `errors.reason` 「사유를 1~500자로 적어 주세요」. `direct` 칸이 없거나 null 이면 ⓐ. 작업 로그 「거부 · <id8>」·「결제사 확인: <사유> · <id8>」·「직접 환불 확인: <사유> · <id8>」 |
+| R-T4-1 | 자동 확정은 PICK 에 술어(계획 그대로) + 잠금 뒤 새 문장 `OrdersController.OPEN_REFUND`(계획의 「LOCK 에도 술어」가 아니다). 잠금 문장의 술어는 기다리기 전 스냅샷이고 환불 접수는 주문 행을 바꾸지 않아 다시 보기가 없다 — 계획 글자로는 「P3G_18_환불_접수가_주문을_쥔_동안_sweep_은_기다린_뒤_건너뛴다」 가 Red(열린 환불이 남은 확정). P-510 도 같은 꼴 |
+| R-T4-2 | A-508 승인 갈래는 주문번호 검사 바로 뒤(PENDING·금액 검사 앞)에서 `c == d` 를 먼저 본다. 새 값 셋은 CLOSABLE 밖. 목록 부질의 둘은 LIST 한 문장 안(질의 수 1행 = 20행) |
+| R-T4-3 | `SiteTypeController.OPEN_ORDERS` 는 `?::text[]` 캐스트를 둔 채 별칭 `o` 와 `OR EXISTS(열린 환불)` |
+| R-T5-1 | 「CMS_ORDERS_에서도_A505_refunds_가_읽힌다」 는 계획의 `AdminOrdersApiTest` 가 아니라 `CmsOrdersModeTest` 에(그 컨텍스트는 그 클래스만 띄운다) |
+| R-T5-2 | 손님 `refunds` 는 관리 읽기를 줄인 칸 — 질의 둘(행 하나·품목 `refund_id = ANY(?)`), 환불이 없으면 품목 질의 없음. `recheck_until` 은 `sent_at` 이 있으면 끝난 건도, `retry_after` 는 `sent` 일 때만 |
+
+프런트·마감(Task 6~8)
+
+| # | 내용 |
+|---|---|
+| R-T6-1 | 손님 취소 알림 — 환불 행이 없으면(남은 금액 0 — PG-10) 「주문을 취소했습니다」만, 같은 키의 두 번째 응답(`result` null)은 「처리 중」 문구(돌려줬다고 말하지 않는다). 계획 해석 7 의 「그 밖」을 둘로 나눴다 |
+| R-T6-2 | 계획 시험 이름 「내역은_done_via_다섯을_다른_글자로」 → done_via 다섯은 글자 넷이라(해석 7 — `pg`·`lookup` 같음) 「내역은_종류_상태와_done_via_글자_금액_품목_거부_사유를_보인다」, `orderStatus.test` 가 pg = lookup 을 단언 |
+| R-T6-3 | P-502 읽기 훅 `useMyOrder`·404 화면 `OrderNotFound` 를 `OrderDetail` 에서 내보내 `Receipt` 가 같은 쿼리 키·같은 404 를 쓴다. 손님 알림은 고정 `success` 뒤 `onSuccess` 에서 `notice.show` 로 덮는다(`PaymentsPage` 꼴 — `useSave` 무수정) |
+| R-T6-4 | 주문서 인쇄에 사이트 머리글·바닥글이 남는다(`ponytail:` — `PublicShell` 무수정) |
+| R-T7-1 | 관리 쿼리 키는 계획 글자 `["shop","admin",…]` 이 아니라 기존 `["admin","shop","order",번호]`(3-F R-T7-1 과 같은 처분) |
+| R-T7-2 | 「직접 돌려줌」 단추는 취소된 주문의 `requested`·`recheck_until` 이 지난 `sent` 에서, 확인란 「PG 밖에서 직접 송금한 것을 확인했습니다」 를 고른 뒤에만 — 가상계좌 갈래 없음(위 「사용자 확인 전」 R-5, `ponytail:` 주석) |
+| R-T7-3 | 환불 동작 응답마다(409·500 포함) 상세·목록을 다시 읽는다. `useSave` 는 4xx 만 서버 detail 을 보이므로 503(`DISABLED`)·500(`RECORD_FAILED`)은 화면이 409 꼴로 넘겨 서버 글자(해석 7 과 같은 글자)를 보인다 — `useSave` 무수정 |
+| R-T7-4 | 사유 칸이 있는 거부·결제사에서 확인함·직접 돌려줌은 묻는 대화 없이 보낸다(`UserDetailPage` 「부여」 꼴) — `ConfirmButton` 의 묻는 대화는 422 에서 닫히지 않아 사유 칸을 고칠 수 없다. 실행은 확인 대화, 다시 확인은 묻지 않음(같은 키 재전송) |
+| R-T7-5 | 관리 입구 둘의 알림 「주문을 취소했습니다 — <result 문구>」·「환불을 접수했습니다 — <result 문구>」(result 가 없으면 앞 글자만). 접수 키는 폼이 열릴 때 하나(다시 보내면 같은 키, 닫고 열면 새 키), 전체 취소 키는 쪽을 열 때 하나 |
+| R-T7-6 | 환불 표에 스펙 칸 목록 밖 「사유」(요청 사유 · 거부: …)와 「닫힌 길」(`done_via` 코드 그대로 — 상태 칸은 이름표), 요청자는 「손님」·「관리자」, 표 아래 설명 한 줄(다시 확인 기한·새 키 가능 시각 — 계획 해석 6 의 설명) |
+| R-T8-1 | **`Receipt.tsx` 주석 글자** — Task 6 의 주석 「CSP 가 style= 를 막는다」 가 html-sinks 의 금지 낱말 `style=` 에 걸려 `mise run test` 첫 실행이 57/1 로 멈췄다. 주석을 「인라인 스타일 속성」으로 고쳤다(예외 표는 늘지 않았다). Task 6 커밋 때 셸 시험을 돌리지 않았다(3-F R-T8-1 과 같은 실수) |
+| R-T8-2 | E2E 의 결제완료·배송완료 주문과 승인 결제는 SQL INSERT(백엔드 `RefundFixture.placed` 꼴, 결제 키 `tpay-FAKE-…`) — 3-F R-T8-2 꼴. 결제 설정을 넣지 않아 환불은 `disabled` 로 접수에 남고, 관리자가 「직접 돌려줌」으로 닫는다. SQL 주문은 재고를 빼지 않았으니 취소 뒤 재고가 10 + 1 이다(E2E 가 단언) |
+| R-T8-3 | 계획의 「취소됨」은 화면 이름표 「취소」(3-F 상태 이름 16 그대로). 흐름 둘을 시험 하나로 잇고(시험마다 새 스택), 320px 넘침 검사 셋(관리 상세·주문서·손님 상세)을 더했다 |
+| R-T8-4 | 부록 A 의 FR-612(주문서·영수증)에도 3-G 한 문장을 더했다(계획 목록 밖 — P-509 가 이 FR 이다) |
+| R-T8-5 | 묶음 예산 초과(위 「사용자 확인 전」, 아래 표) |
+| R-RV-1 | 독립 최종 검토 I-2: 냉각은 `updated_at`(가장 최근 보냄·응답) + 1시간, 14일은 `sent_at`. 14일이 지났어도 냉각 전이면 `sent` 로 끝냄(보내지도 쓰지도 않음). A-505 `retry_after` 도 `updated_at` 기준(스펙 PG-5·해석 6 의 `sent_at` 과 다름 — 위 「사용자 확인 전」) |
+
+### 스펙 승인 전 해석 R-1~R-13 — 실제 결과
+
+| # | 결과 |
+|---|---|
+| R-1 | P-506 은 품목을 받지 않는다(`CancelInput` 은 `request_key`·`reason` 둘 — `RefundRequestApiTest` 「P3G_6_paid_와_preparing_은_…」). 사용자 확인 전 |
+| R-2 | P-507 은 paid·preparing·in_transit·delivered(「PG_11_…」·화면 `OrderDetail.test`). 사용자 확인 전 |
+| R-3 | 배송 전 전 품목 환불 뒤에도 열림 — 「P3G_13_배송_전_전_품목_done_이면_열린_채_전체_취소가_배송비로_닫는다」, 화면 「배송_전_남은_품목이_없으면_전체_취소_안내」. 사용자 확인 전 |
+| R-4 | 「P3G_8_sent_at_14일_빼기_1분은_같은_키_14일_더하기_1분은_requeued_…」(V6·V6a Red). 사용자 확인 전 |
+| R-5 | 「P3G_17_가상계좌는_PG_취소_0회_virtual_account_requested」·「P3G_17_OpenAPI_와_refunds_에_계좌_칸이_없다」(V20 Red). 사용자 확인 전 |
+| R-6 | grant 로 취소 — E2E `shop-refunds.spec`(비회원 조회 뒤 취소), 흔적은 `requester`. 시험 없음(설계상). 사용자 확인 전 |
+| R-7 | 「P3G_9_표_밖_4xx_는_냉각이_지나도_같은_키」(V5a Red). 사용자 확인 전 |
+| R-8 | 「P3G_16_취소된_주문의_requested_거부는_409_NO_REJECT_…」(V22 Red) |
+| R-9 | 입구 셋은 200·201 몸의 `result`(「P3G_6_취소_PG_는_1회_…」, E2E 의 `disabled`) |
+| R-10 | 「P3G_6_취소_PG_는_1회_cancelAmount_남은_금액_사유_주문_취소」 |
+| R-11 | 「P3G_26_a_…」 넷·「P3G_26_b_…」 셋(V23·V24 Red). 사용자 확인 전 |
+| R-12 | 냉각·표 일곱 — 「P3G_9_…」 여섯, `TossGatewayTest` 「P3G_취소_명시_거절_일곱은_Declined」(V5 Red). 토스 동작은 미실행. 사용자 확인 전 |
+| R-13 | 「P3G_27_…」 넷(V26 Red), 화면 「정산 완료(0원)」. 사용자 확인 전 |
+
+### 실측 결과(스펙 9절)
+
+항목마다 스펙 9절의 「결과(3-G)」 줄에 옮겼다. 요약: 1 행이 있는 표에 V27 — `relfilenode` 그대로(재작성 없음)·기존 행 0·CHECK 검증 통과, 2 기다린 쪽 23514·끝값 = 결제 금액, 3 둘째 `sent` UPDATE 23505, 4 주문 `FOR NO KEY UPDATE` 를 쥔 동안 `refunds`·`refund_items` INSERT 가 기다리지 않음(반대 차례도), 5 가짜 PG 취소를 붙잡은 동안 활성 연결 0(시험 「P3G_6_PG_취소를_붙잡은_동안_…」 — 실측이 아니라 시험이 매번 본다), 6 `mask` 뒤 `virtualAccount` 는 객체(`accountNumber` 만 가림), 7 `integer` 넘침 22003. 모두 추정대로였다.
+
+### 바뀐 기존 시험(스펙 변경 — 단언 완화가 아니다)
+
+`git diff --numstat main HEAD` 에서 삭제 줄이 있는 시험 파일은 아래 표가 전부다(Task 8 커밋 전 작업 트리로 확인). `OrdersApiTest`·`AutoConfirmTest`·`SiteTypeApiTest`·`WebhookApiTest`·`TossGatewayTest`·시험 가짜 `FakeGateway`(해석 3), 프런트 `OplogPage.test`·`PaymentsPage.test`, **기존 E2E** 는 더하기만 했다.
+
+| 시험 | 바꿈 | 근거 |
+|---|---|---|
+| `MigrationTest` | 판 목록·마지막 판 `"27"`, 권한 수 일곱 곳 33 → 35, 「V23_…」 의 `order_items` 칸 목록 + `settled_quantity`, `payments` 칸 목록 + `refunded_amount`, 새 시험 「V27_…」 | 해석 1(R-T1-2) |
+| `admin/SystemApiTest` | 판 목록 `"27"` | 해석 1 |
+| `auth/MeTest` | `hasSize(33)` → 35 둘, `can` 키 둘 | 해석 1 |
+| `admin/RolesApiTest` | operator 권한 둘 | 해석 1 |
+| `LauncherTest` 「P3A1_9_cms_…」 | INFO 줄 끝 `order.cancel, order.refund` | 해석 1 |
+| `CmsOrdersModeTest` | INFO 줄 끝 같은 둘, 새 시험 하나 | **표 밖** — R-T1-3·R-T5-1 |
+| `auth/ReauthTargetsTest` | 대상 다섯·대상 아님 하나(`reject`) | 해석 1 |
+| `OpenApiFileTest`·`openapi.json`·`schema.d.ts` | Task 1~5 마다 경로·칸 | 해석 1 |
+| `commerce/payment/ReconcileApiTest` | `diff(…)` 직접 호출에 `0, 0`, 기동 줄(`pg_stat_statements` 를 올리고 자동 확정 회차를 멈춘다 — P3G-20 질의 수 시험) | 해석 10 |
+| `commerce/orderview/AdminOrdersApiTest` | 응답 칸 집합 + `refunds`, 품목 + `id`·`settled_quantity` | 해석 1 |
+| 프런트 `OrderDetail.test`·`OrderPage.test` | 고정값에 품목 `id`·`settled_quantity`·`refunds: []`, `afterEach` 에 `restoreAllMocks`, 새 시험 | 해석 1 |
+| 프런트 `orderStatus.test` | import 줄 | 해석 1 |
+
+### 변이 결과
+
+모든 변이는 원본 사본과 `cmp` 로 되돌림을 확인했다(`git checkout`·`git restore` 를 쓰지 않았다). 「Red/돌린 수」는 좁힌 `-Dtest`·vitest 실행에서 Red 가 된 시험 수다.
+
+| # | Task | 변이 | Red/돌린 수 |
+|---|---|---|---|
+| V1·V1a·V1b | 1 | 식 `unit_price × q`·원문 식·`max` 삭제 | 10/21·3/21·2/21(`RefundsTest`) |
+| V2 | 1 | `refunded_amount` CHECK 삭제 | 1/1(P3G_5_b — 23514 대신 커밋) |
+| V2a | 1 | 접수의 `refunded_amount +=` 삭제 | 4/5(P3G_4* — `ledgerHolds`) |
+| V2b | 3 | 거부의 `refunded_amount −=` 삭제 | 1/2(P3G_16* — `ledgerHolds`) |
+| V2c | 1 | 22003 → 422 줄 삭제 | 1/1(P3G_5_c 500) |
+| V3 | 1 | 앱 수량 검사 삭제 | 0/1 — **Green 이 맞다**(CHECK 23514 → 422, 둑 확인) |
+| V4 | 2 | 다시 확인이 attempt + 1 | 3/5(P3G_8*) |
+| V5·V5a·V5b | 2 | 냉각 전 새 키·표 밖을 `Declined`·`c' = d` 를 done | 1/6·어댑터 1/10 + 앱 1/6·1/6 |
+| V6·V6a | 2 | 14일 기준 `created_at`·15일 | 2/5·1/5(P3G_8*) |
+| V7 | 2 | 보내기 전 조회 삭제 | 4/4(P3G_10*) |
+| V8 | 2 | 결과 쓰기의 `d` 재읽기 삭제 | 1/4(P3G_10*) |
+| V9·V9a | 2 | sent UNIQUE + busy 삭제·busy 를 선점에만 | 2/2·1/2(P3G_11*) |
+| V10 | 3 | 부분 환불 접수에서 재고 복원 | 1/1(P3G_7) |
+| V11 | 1 | 취소 재고 복원 빼기·두 번 | 2/4·2/4(P3G_6*) |
+| V12·V13 | 2 | `move` 를 PG 뒤로·PG 를 트랜잭션 안으로 | 1/2·1/2(P3G_6* — 55P03) |
+| V14·V14a | 1 | `/cancel` 권한 `ORDER_REFUND`·PG-14 상태별 검사 삭제 | 1/4·1/4(P3G_15*) |
+| V15 | 3 | 재인증 줄 삭제(실행·resolve) | 2/10·2/10(P3G_15* + `ReauthTargetsTest`) |
+| V16·V16a | 1 | 키 UNIQUE 전역·`kind` 삭제 | 1/1·1/1(P3G_4) |
+| V17 | 1 | 소유권 grant 갈래·`user_id` 조건 삭제 | 1/1·1/1(P3G_14) |
+| V18 | 4 | 자동 확정 열린 환불 술어(PICK·잠금 뒤 검사) 삭제 | 2/2(`AutoConfirmTest#P3G_18*`) |
+| V19 | 2 | 종료 판정에서 열린 환불 무시 | 1/2(P3G_13*) |
+| V20 | 2 | 가상계좌 판정 삭제 | 2/3(P3G_17*) |
+| V21 | 4 | A-508 승인 갈래를 PENDING 검사 뒤로 | 4/8(`ReconcileApiTest#P3G_20*`) |
+| V22 | 3 | 거부의 취소 주문 검사 삭제 | 1/2(P3G_16*) |
+| V23 | 3 | resolve ⓐ 조회 삭제 | 2/9 |
+| V24 | 3 | resolve ⓑ 조건 삭제 | 3/10(P3G_26*·29) |
+| V25 | 3·4 | `d` 의 direct 제외 삭제(send·A-508) | 1/9(P3G_26*)·1/8(A-508 목록) |
+| V26 | 3 | 0원도 PG 로 | 2/2(P3G_27*) |
+
+- **서른일곱 행 모두 기대대로였다**(V3 은 Green 이 맞는 둑 확인). 계획 표 밖: 입구 `created` 검사 삭제 1/1(P3G_4, Task 2).
+- 처음부터 Green 인 보안·고정 시험: 「P3G_30_토큰_없는_…_403」(CSRF 필터가 처리기 앞), 재인증 403 첫 줄, 「P3G_21_상품_이름_가격을_바꿔도_P502_가_같다」, `PG_24`·`PG_FAILED_는_approved_not_done_그대로`(현 동작 고정).
+- Task 6·7 은 계획 변이 없음(화면 — 막는 것은 서버). 확인 변이(표 밖, vitest): 제출마다 새 키 2/15 · 취소 문구를 `refund.status` 로 1/15 · 영수증 done 거름을 rejected 제외로 2/6(Task 6), PG-14 검사 삭제 1/19 · 5xx detail 넘김 삭제 1/19 · 직접 돌려줌 14일 조건 삭제 1/19 · 응답 뒤 다시 읽기 삭제 2/19(Task 7).
+
+### 시험 숫자(실행 직후 출력)
+
+| 묶음 | 명령 | 결과 |
+|---|---|---|
+| 셸 | `nice -n 19 mise run test` 의 첫 줄(Task 8) | check-public 17·html-sinks 58·measure 259·pre-commit 4·summarize 17 — **355**, 실패 0(3-F 와 같다). 같은 명령의 첫 실행은 html-sinks 57/1(`Receipt.tsx` 주석의 `style=` — R-T8-1)로 멈췄고, 주석을 고친 뒤 처음부터 다시 돌린 결과다 |
+| 백엔드 | `mise run test` 의 `./mvnw -q -B test`(Task 8) | **121 클래스 1,953 통과, 실패·오류·건너뜀 0**(surefire 보고서로 셈). 3-F 의 1,809(117 클래스)에 +144·4 클래스(`RefundsTest`·`RefundRequestApiTest`·`RefundSendApiTest`·`RefundCloseApiTest`). Task 5 끝의 첫 전체 실행과 같은 수다(그 뒤 백엔드 본 코드 변경 없음 — 보정 `aae38d6` 은 시험 코드). 알려진 불안정 후보(`MediaApiTest`·`InstallApiTest`·`PaymentApiTest` 경계·Testcontainers 08P01) 실패 없음 — 다시 돌린 클래스 없음. Testcontainers 잔여 0 |
+| 프런트 | `mise run test` 의 `npm test && npm run typecheck`(Task 8) | **1,129 통과**(93 파일), typecheck 오류 0. 3-F 의 1,099(92 파일)에 새 30(Task 6 — 18: `OrderDetail.test` 8·`Receipt.test` 6·`orderStatus.test` 4, Task 7 — 12: `OrderPage.test` 10·`PaymentsPage.test` 1·`OplogPage.test` 1)·새 파일 하나(`Receipt.test`) |
+| E2E | `nice -n 19 mise run e2e`(jar 를 이 브랜치에서 다시 빌드 + `npx playwright test`, Task 8) | **95 실행, 95 통과**(14.3분, 재시도·불안정 0) — 3-F 의 94 + 새 `shop-refunds.spec` 하나(16.9초). 앞서 `shop-refunds.spec` 하나만 돈 실행도 1/1(17.0초). E2E 컨테이너 잔여 0, dangling 볼륨 11 은 모두 오늘 이전에 만든 것이라(가장 늦은 것 2026-12-09) 손대지 않았다 |
+
+### 묶음 크기 표
+
+`cd src/front && nice -n 19 npm run build`(Task 8, 마지막 코드 — 독립 최종 검토 보정 `b5594f7` 뒤 다시 잼), 「larger than 500 kB」 0줄. 3-F 값(3-F 측정 뒤 3-G 앞의 프런트 변경은 `schema.d.ts` 타입뿐 — 확인)과 견준다. 예산은 스펙 6절.
+
+| 묶음 | 3-F | 3-G | 차이 · 예산 |
+|---|---|---|---|
+| `index`(공개) | 318.72 kB(gzip 102.14) | 318.81 kB(gzip 102.15) | +0.09 — 라우트 한 줄(예산 +0.3 안) |
+| `AdminGate` | 100.49 kB(gzip 25.78) | 100.55 kB(gzip 25.81) | **+0.06 — 예산 0 을 넘음**. 작업 로그 이름표 둘(`"order.cancel":`주문 취소`` 등 — 계획 Task 7 몫, 산출물 grep 확인) |
+| `shop`(관리 커머스 chunk) | 57.15 kB(gzip 15.19) | 68.11 kB(gzip 18.04) | **+10.96(gzip +2.85) — 예산 +6 을 4.96 넘음**(검토 보정 I-1 의 +0.39 포함) |
+| `storefront`(공개 쇼핑몰 chunk) | 30.38 kB(gzip 8.41) | 38.53 kB(gzip 9.95) | **+8.15(gzip +1.54) — 예산 +6 을 2.15 넘음** |
+| `won`(storefront·shop 공유 chunk) | 0.61 kB | 1.02 kB(gzip 0.61) | +0.41 — 환불 이름표 셋과 `refundLabel`. 공개 `index.html` 의 modulepreload 밖(확인 — 목록은 `src`·`label`·`QueryClientProvider`·`lib`·`safeNext`·`useSave`) |
+| `useSave`·`confirm`·`pay`·`src-*` | 2.87·42.13·1.49·0.67 kB | 같음 | 0 |
+
+넘친 몫의 내역: 산출물에서 잰 바이트(확인) — `shop` 의 환불 표 1.9k·행 동작 2.7k·환불 접수 폼 2.6k·`result` 문구 열하나 0.87k·A-508 문구 셋 0.43k, `storefront` 의 주문서 3.1k·부분 환불 폼 2.5k·취소 단추 0.6k. 나머지(차이에서 셈 — 재지 않음)는 `shop` 약 2.0k(`resultText`·「취소·환불」 구역·전체 취소·품목 줄), `storefront` 약 1.9k(내역·상세 덧붙임). 독립 최종 검토 보정 I-1(「열린 환불만」 확인란·「 · 환불 대기」)은 `shop` +0.39k(Task 8 측정값과의 차이 — 그 뒤 `b5594f7` 앞까지 프런트 변경 없음, 확인). 보정 뒤 `index`·`storefront` 의 gzip ±0.01 은 raw 크기가 같아 다른 chunk 이름(해시) 글자가 바뀐 몫으로 본다(추정 — 확인하지 않았다). 한글은 UTF-8 로 한 글자 3바이트라 스펙이 요구하는 문구 자체가 크다.
+
+검토한 줄이기와 버린 까닭:
+
+- 두 수량 폼(손님 `RefundForm`·관리 `AcceptRefund`)을 공유 컴포넌트로 — 새 공유 chunk 로 옮겨질 뿐 두 쪽 방문자가 받는 양은 같다. 예산을 맞춘 것이 아니다.
+- `Receipt` 를 storefront 안의 lazy chunk 로 — storefront 가 약 3 kB 줄어 예산 안(+5 안팎)에 들 것이다(추정 — 재지 않았다. lazy 껍데기가 붙고 `OrderDetail` 에서 가져오는 공유 import 는 남는다). 다만 3-B B-15·CQ12 「storefront 는 chunk 하나」와 스펙 6절을 바꾸는 일이라 혼자 하지 않고 「사용자 확인 전」 (나)로 둔다.
+- 문구 다듬기·스펙 밖 덧붙임(R-T7-6 의 설명 한 줄·「닫힌 길」 칸) 빼기 — 수백 바이트라 넘침을 메우지 못하고, 변이까지 확인한 커밋 코드를 다시 연다.
+- `AdminGate` +0.06 은 계획이 Task 7 에 둔 작업 로그 이름표 둘이다(빼면 작업 로그 화면이 코드를 그대로 보인다).
+
+환불 이름표 「직접 송금으로 환불됨」·「정산 완료(0원)」는 `won-*.js` 하나, 「주문 취소」는 `won-*.js`(종류 이름표)·`storefront-*.js`(단추)·`AdminGate-*.js`(작업 로그 이름표) 셋, 「PG 밖에서 직접 송금한 것을 확인했습니다」·「새 키 가능 시각」·`refund_unrecorded` 는 `shop-*.js`, 「법정 영수증이 아닙니다」·「부분 환불 요청」은 `storefront-*.js`, 「환불할 수량」은 `shop-*.js`·`storefront-*.js` 둘(두 수량 폼), `/orders/:orderNo/receipt` 라우트는 `index-*.js` 다(E2E 가 마지막 코드로 빌드한 `dist` 에 `grep -l` — 확인). html-sinks 예외 표는 늘지 않았다.
+
+### 완료 기준 P3G-1~30 대조(스펙 8.1)
+
+시험 이름 전체는 스펙 8.1 의 「결과(3-G)」 줄에 있다.
+
+| 기준 | 시험 |
+|---|---|
+| P3G-1 | `MigrationTest` 「V27_…」, `SystemApiTest` 판 목록 |
+| P3G-2 (③)·3 (②)·4 (④)·5 (①) | `RefundsTest` 둘, `RefundRequestApiTest`(P3G_3 하나·P3G_4 다섯·P3G_5 셋), `RefundSendApiTest` 「P3G_4_…」, `RefundCloseApiTest` 「P3G_2_…」 |
+| P3G-6·7·14·15·22·27·30 | `RefundRequestApiTest`·`RefundSendApiTest`·`RefundCloseApiTest` 의 같은 번호 시험 |
+| P3G-8 (⑤)·9·10·11·13·17·23 | `RefundSendApiTest`, `TossGatewayTest` 「P3G_취소_…」 넷 |
+| P3G-12 (⑥) | `RefundsTest` 「P3G_12_PG_취소_호출처는_Refunds_와_DepositExpiry_뿐」 |
+| P3G-16·26·28·29 | `RefundCloseApiTest`, `OrdersApiTest` 「P3G_16_손님이_거부_사유를_읽는다」 |
+| P3G-18·19·20 | `AutoConfirmTest`·`OrdersApiTest` 「P3G_18_…」, `SiteTypeApiTest` 「P3G_19_…」, `ReconcileApiTest` 「P3G_20_…」 셋 |
+| P3G-21 | `OrdersApiTest` 「P3G_21_…」 넷, `AdminOrdersApiTest`, `CmsOrdersModeTest` |
+| P3G-24 | vitest 새 서른(`OrderDetail.test` 여덟·`Receipt.test` 여섯·`orderStatus.test` 넷·`OrderPage.test` 열·`PaymentsPage.test`·`OplogPage.test` 하나씩), E2E `shop-refunds.spec` |
+| P3G-25 | **넘음** — 위 묶음 크기 표(R-T8-5) |
+
+### 계획 Review Focus 다섯의 시험
+
+1. 이미 취소·입금 전 주문의 「주문 취소」: `RefundRequestApiTest` 「P506_상태마다_맞는_409_문구」, 화면 `OrderDetail.test` 「409_422_문구를_그대로_보인다」
+2. 사유에 공백만·501자: 「요청_사유는_앞뒤를_떼고_501자면_422」, `RefundCloseApiTest` 「거부와_확인의_공백만_사유는_422」
+3. 빈 품목·수량 0·같은 id 두 번·꼴 불량 id: 「품목_입력이_비거나_0이거나_겹치거나_꼴이_틀리면_4xx_행_없음」
+4. A-505 를 연 채 손님 취소·다른 관리자 실행: `OrderPage.test` 「환불_409_뒤에는_문구를_보이고_다시_읽어_단추가_바뀐다」(3-F 의 같은 이름 시험은 전이 단추)
+5. grant 가 끝난 비회원이 영수증 주소: `Receipt.test` 「404_면_비회원_조회_링크만」
+
+### 미실행
+
+다음은 이 PR 어디에서도 실행하지 않았다.
+
+- **실제 토스 취소 왕복**(부분·전액·가상계좌)과 스펙 8.4 ①~⑦ — ① 오류 응답의 멱등 재생 ② 같은 키·다른 시크릿 키 ③ 진행 중 취소의 `balanceAmount` 반영 ④ 진행 중 같은 결제에 새 키로 보낸 취소의 코드 ⑤ 명시 거절 표 일곱의 실제 뜻 ⑥ 가상계좌를 계좌 없이 취소한 코드 ⑦ `cancelStatus` 의 `DONE` 밖 값. 바깥 호출 금지(CQ2 (나)·(다) — 사용자 몫). 시험은 가짜 PG 와 루프백 HttpServer 뿐이다.
+- **냉각 1시간이 충분한지** — ③·④ 에 달렸다(R-12).
+- 5xx 거절이 결과 불명으로 남아 손님이 최대 14일 기다리는 경우의 실제 빈도.
+- **E2E 의 실제 PG 경로** — E2E 는 결제 설정이 꺼진 스택이라 환불이 `disabled` 로 남고 「직접 돌려줌」으로 닫는다(R-T8-2). 실행·다시 확인·결제사 확인의 PG 왕복은 백엔드 시험(가짜 PG)만 본다.
+- **메모리 측정** — Phase 3 끝에 한 번.
+
+### Phase 3-G 독립 최종 검토 (2026-12-13)
+
+결론: **Important 2(고침 — Red→Green, `b5594f7`·`1fe6c13`)**, Minor 7(고치지 않음).
+
+Important(고침):
+
+- I-2 같은 키 재전송이 나가 있는 동안 새 멱등키가 열렸다(이중 환불 창). 뿌리는 둘이었다. ⓐ `pg_code` 에 앞 응답의 거절 코드가 남았다(선점 때도). ⓑ 냉각이 `sent_at`(처음 보냄) 기준인데 같은 키 재전송은 `sent_at` 을 바꾸지 않아, 첫 1시간 뒤로는 냉각이 아무것도 막지 못했다 — 같은 키 요청이 나가 있는 동안(또는 그 응답을 잃은 뒤) 다른 다시 확인이 거절 코드로 `requeued` → 새 키를 열고, 앞 요청이 늦게 적용되면 두 번 환불이다. 고침: ⓐ 「`pg_code` 는 가장 최근에 보낸 요청의 응답이거나 비어 있다」 — 선점 UPDATE 에 `pg_code = NULL`, 같은 키 재전송 바로 앞에 `UPDATE refunds SET pg_code = NULL, updated_at = now() … WHERE id = ? AND status = 'sent' AND attempt = ?`(0행이면 `changed`, `b5594f7`). ⓑ 냉각을 **가장 최근 보냄·응답 기록(`updated_at`) + 1시간**으로(`1fe6c13`)(14일 — 키 유효 — 은 `sent_at` 그대로). `sent` 행의 쓰기 넷(선점·재전송 앞·응답 기록 STAY·기록 실패 뒤 원문만 남기기)이 모두 `updated_at = now()` 를 쓰고 그 밖에 `refunds` 를 고치는 코드는 없다(확인). 새 키 갈래는 냉각이 차야만 열린다 — `declined && cooled` 는 그대로, **14일이 지났어도 냉각 전이면 보내지도 쓰지도 않고 `sent` 로 끝낸다**(14일 지난 키로 다시 보내면 새 요청이라 같은 키 재전송 갈래로 떨어지면 안 된다). A-505 `retry_after`(새 키 가능 시각)도 `updated_at + 1시간`(화면이 서버보다 먼저 「가능」이라 하지 않게). 모든 쓰기는 PG 호출 앞이고 트랜잭션 밖 PG 호출은 그대로다. 재전송 앞 쓰기는 환불 행 하나만 잡는 단일 문장이라 잠금 차례에 끼지 않는다. 시험(Red→Green) `RefundSendApiTest` 넷 — 「I2_같은_키_재전송이_나가_있는_동안_냉각이_지나도_새_키를_열지_않는다」·「I2_새_시도의_선점_뒤_응답이_없으면_앞_시도의_코드로_새_키를_열지_않는다」(ⓐ — 둘째는 API 로 생기지 않는 상태라 SQL 로 만듦)·「I2_같은_키_요청_둘이_겹친_뒤_셋째_다시_확인도_새_키를_열지_않는다」·「I2_14일이_지났어도_방금_보낸_행은_냉각_전에_PG_취소_0_requeue_없음」(ⓑ), `AdminOrdersApiTest` 「A505_…retry_after」(기준을 `updated_at` 으로 — 처음 보냄과 마지막 보냄을 다르게 둠). 변이: 선점의 비움 삭제 1/33, 재전송 앞 쓰기 삭제 2/33, 냉각을 `sent_at` 으로 되돌림 2/35, 14일 갈래의 냉각 검사 삭제 1/35. **바뀐 기존 시험**: 지난 시각을 만드는 도우미(`RefundSendApiTest`·`RefundCloseApiTest` 의 `sentAgo`, `sentRow`)가 `sent_at` 과 `updated_at` 을 함께 늙힌다(그동안 보내지 않고 시간이 흐른 것과 같다 — 단언은 그대로). 「다시_확인이_겹쳐_행이_먼저_닫히면_늦은_결과는_쓰지_않고_changed」 의 끝 행 `done|1|timeout|lookup` → `done|1||lookup`(재전송 앞에서 지웠다 — ⓐ 가 정한 값). 조회로 닫는 「지난 시도의 코드가 남는다」 단언 셋은 그대로 통과한다. **스펙과 다른 냉각 기준 — 사용자 확인 전(R-RV-1).** **남는 위험**: 우리 쪽에서 시한이 끝난(결과 불명) 요청을 토스가 1시간 넘게 뒤에 적용하는지는 모른다(스펙 8.4 미확인) — 그러면 냉각 뒤의 새 키와 두 번 나갈 수 있다(A-508 `refund_mismatch` 로 드러난다).
+- I-1 관리자가 열린 환불(`requested`·`sent`)을 찾을 화면이 없었다(손님 요청·실패한 취소 환불이 조용히 묶인다). 고침(가장 작게): A-504 목록 행에 `open_refund`(EXISTS — `SiteTypeController.OPEN_ORDERS` 와 같은 상태 술어, `refunds_order_idx`(V27)가 있다 — 새 마이그레이션 없음)와 거르기 `refund=open`(그 밖의 값은 422 `errors.refund` 「환불 거르기가 올바르지 않습니다」, 빈 값은 거르지 않음). 화면 `OrdersPage` 에 확인란 「열린 환불만」(주소 `?refund=open` — 상태·기간을 바꾸거나 쪽을 옮겨도 남고, 바꾸면 1쪽)과 상태 칸의 「 · 환불 대기」. 시험 `AdminOrdersApiTest` 「I1_open_refund_칸과_refund_open_거르기」(Red 칸 없음), `OrdersPage.test` 둘(Red 확인란·글자 없음), 기존 칸 집합 둘(`P3F_14_…`·`OpenApiFileTest`)에 `open_refund`. **스펙에 없는 칸·거르기·글자다 — 사용자 확인 전.** 바꿀 수 있는 것: 글자 「환불 대기」(`sent` 도 포함), 거르기 이름 `refund=open`.
+
+Minor(고치지 않음 — 이유/결과):
+
+- M-1 직접 확인의 14일 경계(`Refunds.java` 직접 확인 갈래 `r.status().equals("sent") && !r.expired()`). 13일 23시간 59분에 같은 키로 다시 보낸 직후 14일이 지나 「직접 돌려줌」을 누르면 PG 취소와 송금이 둘 다 나갈 수 있다. 결과는 A-508 `refund_mismatch` 로 드러난다(돈이 기록 없이 사라지지 않는다). 막으려면 「마지막으로 PG 에 보낸 시각」을 따로 두어 그 뒤 14일을 기다려야 한다 — R-8·R-11 의 기준(`sent_at`)을 바꾸는 일이라 혼자 하지 않는다. 직접 돌려줌은 취소된 주문(카드만인 지금)과 14일 지난 `sent` 에서만 나온다.
+- M-2 PG 가 `Done` 을 준 뒤 기록의 비교-교환이 실패한(`changed`) 갈래에 원문(`pg_response`)과 ERROR 로그가 없다. 돈은 다음 다시 확인의 조회(`c = d + 이 건` → `done·lookup`)가 닫는다. 기록 보강일 뿐이라 미룬다.
+- M-3 손님 「주문 취소」가 409·5xx 면 상세를 다시 읽지 않는다(`OrderDetail.tsx` 취소 `useSave`). 화면이 옛 상태를 보이다 새로 고치면 맞는다. 돈에 닿지 않는다.
+- M-4 관리 「거부」·「결제사에서 확인함」이 확인 대화 없이 한 번에 나간다(`OrderPage.tsx` 의 `ConfirmButton` 에 `ask` 없음). 둘 다 사유(1~500자)가 비면 서버가 422 로 막아 아무것도 바뀌지 않고, 「결제사에서 확인함」은 재인증을 거친다. 스펙 6절 화면 줄은 손님 「주문 취소」에만 `ConfirmButton` 을 정했고 관리 행 단추의 확인 대화는 정하지 않았다(grep 확인).
+- M-5 전체 취소에 합쳐진 부분 환불(`requested`)이 손님 내역에 「거부」로 보인다(`Refunds.java` 전체 취소 ⑧ — `rejected` + 사유 `MERGED`). 돈은 취소 행으로 옮겨 가 맞다. 이름표를 바꾸려면 새 상태나 손님 글자 갈래가 필요하다 — 스펙 글자 변경이라 사용자 확인 몫.
+- M-6 `resolve` ⓐ(결제사에서 확인함)로 닫은 뒤에도 바깥 취소액이 우리 기록과 다르면 그 결제는 A-508 에서 계속 `refund_mismatch` 다. R-11 의 귀결이다 — 운영 안내(상점관리자에서 금액을 맞춘 뒤 확인)로 둔다.
+- M-7 가상계좌 주문의 부분 환불은 관리 화면에 「직접 돌려줌」이 없다(A-505 응답에 가상계좌 표지가 없다 — R-T7-2). 서버는 받는다. 우리 결제창은 카드만이라(3-D R-2) 정상 흐름에서는 생기지 않는다. **가상계좌를 열기 전에 반드시 고칠 것.**
+
+시험 숫자(보정 뒤): `nice -n 19 mise run test`(`1fe6c13` 뒤) — 셸 355(실패 0)·백엔드 **121 클래스 1,958 통과, 실패·오류·건너뜀 0**(surefire 보고서로 셈 — Task 8 의 1,953 에 I-2 넷·I-1 하나)·프런트 **1,131 통과**(93 파일 — Task 8 의 1,129 에 `OrdersPage.test` 둘)·typecheck 오류 0. E2E: `b5594f7` 뒤 `nice -n 19 mise run e2e` **95 실행, 95 통과**(13.9분, 재시도·불안정 0), 실행 앞뒤 컨테이너·dangling 볼륨 수 같음. `1fe6c13`(냉각 기준)은 화면 코드를 바꾸지 않아 E2E 를 다시 돌리지 않았다 — CI 에 맡긴다. 묶음 크기는 위 표(`b5594f7` 뒤 다시 잼 — `shop` +0.39 kB, `1fe6c13` 은 프런트 변경 없음).

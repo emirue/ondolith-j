@@ -609,6 +609,17 @@ class WebhookApiTest {
 		assertThat(FakeGateway.LOOKUPS.get()).isZero();
 	}
 
+	/** 3-G PG-24: 승인 결제의 부분 취소 알림은 우리 환불의 결과일 수 있다 — 반영하지 않고 조회도 하지 않는다(현 동작 고정). */
+	@Test
+	void PG_24_승인_결제의_부분_취소_알림은_unchanged_조회_0회() throws Exception {
+		Row r = row("paid", "approved", null);
+		WebhookEvent e = payment(r, "PARTIAL_CANCELED");
+		empty(send(e), 200);
+		assertThat(settled(e)).isEqualTo("done|unchanged");
+		assertThat(FakeGateway.LOOKUPS.get()).isZero();
+		assertThat(state(r)).isEqualTo("paid|approved");
+	}
+
 	/** 공식 「두 번 전송」: 상태 알림과 입금 알림은 이벤트 키가 달라 행 둘, 처리는 한 스레드 차례 — 둘째는 pending 이 아니라 조회 0. */
 	@Test
 	void P3E_4_상태_알림과_입금_알림은_행_둘_조회_한_번() throws Exception {

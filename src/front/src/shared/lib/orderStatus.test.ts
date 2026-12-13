@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ORDER_STATUS, orderStatusLabel } from "./orderStatus";
+import { ORDER_STATUS, orderStatusLabel, REFUND_KIND, REFUND_STATUS, refundLabel } from "./orderStatus";
 
 describe("주문 상태 이름(스펙 5절)", () => {
   it("열여섯_코드가_서버_OrderStatus_차례대로_원문_이름이다", () => {
@@ -26,5 +26,31 @@ describe("주문 상태 이름(스펙 5절)", () => {
 
   it("모르는_코드는_그대로", () => {
     for (const code of ["zz", "PAID", "", "constructor", "__proto__", "toString"]) expect(orderStatusLabel(code), code).toBe(code);
+  });
+});
+
+describe("환불 이름표(3-G 계획 해석 7, PG-25)", () => {
+  it("상태_넷과_종류_둘", () => {
+    expect(Object.entries(REFUND_STATUS)).toEqual([["requested", "접수"], ["sent", "처리 중"], ["done", "환불 완료"], ["rejected", "거부"]]);
+    expect(Object.entries(REFUND_KIND)).toEqual([["cancel", "주문 취소"], ["partial", "부분 환불"]]);
+  });
+
+  it("done_이면_done_via_다섯이_글자_넷이고_pg_와_lookup_은_같다", () => {
+    expect(["pg", "lookup", "manual", "direct", "zero"].map((via) => refundLabel("done", via))).toEqual([
+      "환불 완료", "환불 완료", "환불 완료(결제사 화면에서 처리)", "직접 송금으로 환불됨", "정산 완료(0원)",
+    ]);
+  });
+
+  it("done_이_아니면_상태_글자이고_done_via_를_보지_않는다", () => {
+    expect(refundLabel("requested", null)).toBe("접수");
+    expect(refundLabel("sent", "direct")).toBe("처리 중");
+    expect(refundLabel("rejected", null)).toBe("거부");
+  });
+
+  it("모르는_코드는_그대로", () => {
+    for (const code of ["zz", "", "constructor", "__proto__", "toString"]) {
+      expect(refundLabel(code, null), code).toBe(code);
+      expect(refundLabel("done", code), code).toBe(code);
+    }
   });
 });

@@ -122,7 +122,7 @@ class PaymentController {
 			+ "FROM orders o WHERE o.order_no = ? AND (o.user_id = ? OR (o.user_id IS NULL AND o.id = ANY(?::uuid[])))";
 
 	// 2.2 1 — 주인 술어로만 찾고 그 행을 잠근다(승인·만료·다른 승인이 여기서 줄을 선다)
-	private static final String LOCK_ORDER = "SELECT o.id, o.status, o.total_amount, o.order_no FROM orders o WHERE o.order_no = ? "
+	static final String LOCK_ORDER = "SELECT o.id, o.status, o.total_amount, o.order_no FROM orders o WHERE o.order_no = ? "
 			+ "AND (o.user_id = ? OR (o.user_id IS NULL AND o.id = ANY(?::uuid[]))) FOR NO KEY UPDATE";
 
 	private static final String LIVE = "SELECT id, payment_key FROM payments WHERE order_id = ? AND kind = 'order' AND status = 'pending'";
@@ -524,12 +524,12 @@ class PaymentController {
 		throw new Refused(HttpStatus.INTERNAL_SERVER_ERROR, RECORD);
 	}
 
-	private static UUID me(Actor actor) {
+	static UUID me(Actor actor) {
 		return actor == null ? null : actor.id();
 	}
 
 	/** 세션을 만들지 않고 읽는다(getSession(false)). 없으면 빈 배열. */
-	private static UUID[] grant(HttpServletRequest request) {
+	static UUID[] grant(HttpServletRequest request) {
 		HttpSession session = request.getSession(false);
 		if (session != null && session.getAttribute(ORDER_GRANT) instanceof List<?> ids) {
 			return ids.stream().filter(UUID.class::isInstance).map(UUID.class::cast).toArray(UUID[]::new);

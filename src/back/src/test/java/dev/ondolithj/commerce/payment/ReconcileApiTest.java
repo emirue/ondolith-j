@@ -13,6 +13,7 @@ import java.net.http.HttpResponse;
 import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
@@ -36,6 +37,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.test.util.AopTestUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -88,7 +90,13 @@ class ReconcileApiTest {
 
 	@BeforeAll
 	static void start() throws Exception {
-		f = new AuthFixture().startShop(false, "--spring.datasource.hikari.connection-init-sql=SET lock_timeout = '20s'");
+		f = new AuthFixture();
+		// 질의 수를 세려고 pg_stat_statements 를 올린다(OrdersApiTest 와 같다)
+		f.pg.withCommand("postgres", "-c", "fsync=off", "-c", "shared_preload_libraries=pg_stat_statements");
+		f.startShop(false, "--spring.datasource.hikari.connection-init-sql=SET lock_timeout = '20s'");
+		f.sql("CREATE EXTENSION pg_stat_statements");
+		// 자동 구매확정 회차의 고르기도 refunds 를 읽는다 — 질의 수 셈에 섞이지 않게 멈춘다(commerce.order 의 package-private 이라 이름으로)
+		f.ctx.getBean("autoConfirm", DisposableBean.class).destroy();
 		// 메서드 보안(@AdminPermission)이 프록시를 씌운다 — 시계·예산은 대상 객체의 칸이다
 		controller = AopTestUtils.getUltimateTargetObject(f.ctx.getBean(ReconcileController.class));
 		// 시험마다 고정 시계로 바꾸기 전, 운영 배선의 시간대(GAP_34)
@@ -407,9 +415,86 @@ class ReconcileApiTest {
 	@MethodSource("cells")
 	void P3E_7_차이_표의_칸마다(String name, String status, String orderStatus, Outcome lookup, String kind, String recorded, boolean aged,
 			String diff, boolean resolvable) {
-		String got = ReconcileController.diff(status, orderStatus, NO, KEY, 1000, lookup);
+		String got = ReconcileController.diff(status, orderStatus, NO, KEY, 1000, 0, 0, lookup);
 		assertThat(got).isEqualTo(diff);
 		assertThat(ReconcileController.resolvable(kind, status, got, orderStatus, recorded, aged)).isEqualTo(resolvable);
+	}
+
+	// ── P3G-20 승인 결제의 잔액 판정(3-G Ruling 3, PG-23) ─────────────────────────────────
+
+	/** d(PG 를 지난 done 합)·sent·PG 잔액 → 차이. 잔액이 총액·0·그 사이면 가짜 상태는 DONE·CANCELED·PARTIAL_CANCELED 다. */
+	static Stream<Arguments> balances() {
+		return Stream.of(Arguments.of(0L, 0L, 1000L, "match"), Arguments.of(300L, 0L, 700L, "match"), Arguments.of(0L, 300L, 1000L, "refund_sent"),
+				Arguments.of(0L, 300L, 700L, "refund_unrecorded"), Arguments.of(0L, 0L, 600L, "refund_mismatch"),
+				Arguments.of(1000L, 0L, 0L, "match"));
+	}
+
+	@ParameterizedTest(name = "d {0} sent {1} 잔액 {2} → {3}")
+	@MethodSource("balances")
+	void P3G_20_승인_결제_잔액_판정(long d, long sent, long balance, String diff) {
+		assertThat(ReconcileController.diff("approved", "paid", NO, KEY, 1000, d, sent, FakeGateway.balance(KEY, NO, 1000, balance)))
+			.isEqualTo(diff);
+	}
+
+	@Test
+	void PG_FAILED_는_approved_not_done_그대로() {
+		Outcome failed = new Outcome.Done(new PaymentGateway.PgPayment(KEY, NO, PgState.FAILED, 1000, null, "{}", false, 1000L));
+		assertThat(ReconcileController.diff("approved", "paid", NO, KEY, 1000, 0, 0, failed)).isEqualTo("approved_not_done");
+	}
+
+	/** 목록 경로: d 는 direct 를 뺀 done 합, sent 는 보내는 중 합(부질의 둘). */
+	@Test
+	void P3G_20_direct_로_닫힌_건이_있어도_match() throws Exception {
+		Row closed = row("paid", "approved", "order", kst("2026-12-10T10:00:00"), null);
+		Row sent = row("paid", "approved", "order", kst("2026-12-10T11:00:00"), null);
+		Row unrecorded = row("paid", "approved", "order", kst("2026-12-10T12:00:00"), null);
+		RefundFixture.refund(f, closed.order(), closed.payment(), "done", "pg", 200);
+		RefundFixture.refund(f, closed.order(), closed.payment(), "done", "direct", 300);
+		RefundFixture.refund(f, closed.order(), closed.payment(), "rejected", null, 100);
+		RefundFixture.refund(f, sent.order(), sent.payment(), "sent", null, 400);
+		RefundFixture.refund(f, unrecorded.order(), unrecorded.payment(), "sent", null, 400);
+		Map<String, Outcome> pg = Map.of(closed.key(), FakeGateway.balance(closed.key(), closed.no(), 1000, 800), sent.key(),
+				FakeGateway.balance(sent.key(), sent.no(), 1000, 1000), unrecorded.key(),
+				FakeGateway.balance(unrecorded.key(), unrecorded.no(), 1000, 600));
+		FakeGateway.onLookup = pg::get;
+		JsonNode d = list(admin, "");
+		assertThat(List.of(item(d, closed).get("diff").asString(), item(d, sent).get("diff").asString(),
+				item(d, unrecorded).get("diff").asString())).containsExactly("match", "refund_sent", "refund_unrecorded");
+		assertThat(List.of(item(d, closed).get("resolvable").asBoolean(), item(d, sent).get("resolvable").asBoolean())).containsOnly(false);
+	}
+
+	/** 앱이 보낸 질의 중 like 에 맞는 것의 호출 수(OrdersApiTest.reads 와 같은 몸). */
+	static long reads(String like) throws SQLException {
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement("SELECT coalesce(sum(calls), 0) FROM pg_stat_statements "
+						+ "WHERE query ILIKE ? AND query NOT ILIKE '%pg_stat_statements%'")) {
+			s.setString(1, like);
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				return r.getLong(1);
+			}
+		}
+	}
+
+	/** 목록 한 번이 refunds 를 읽는 문장 수. */
+	static long refundReads() throws Exception {
+		long before = reads("%FROM refunds%");
+		list(admin, "");
+		return reads("%FROM refunds%") - before;
+	}
+
+	@Test
+	void P3G_20_목록_질의_수는_1행과_20행이_같다() throws Exception {
+		Row first = row("paid", "approved", "order", kst("2026-12-10T10:00:00"), null);
+		RefundFixture.refund(f, first.order(), first.payment(), "done", "pg", 100);
+		long once = refundReads();
+		assertThat(once).isEqualTo(1);
+		for (int i = 0; i < 19; i++) {
+			Row r = row("paid", "approved", "order", kst("2026-12-10T11:00:00").plusMinutes(i), null);
+			RefundFixture.refund(f, r.order(), r.payment(), "sent", null, 100);
+		}
+		assertThat(list(admin, "").get("items")).hasSize(20);
+		assertThat(refundReads()).isEqualTo(once);
 	}
 
 	/** 14절 I-1: 주문 payment_pending·저장 원문 상태 없음·결제 행 41분이 모두 참일 때만. */

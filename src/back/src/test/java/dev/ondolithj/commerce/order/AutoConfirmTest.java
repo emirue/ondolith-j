@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.commerce.catalog.ProductsApiTest;
+import dev.ondolithj.commerce.payment.RefundFixture;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -234,5 +235,48 @@ class AutoConfirmTest {
 		assertThat(status(rows.get(0))).isEqualTo("delivered");
 		auto.sweep();
 		assertThat(one("SELECT count(*) FROM orders WHERE status = 'confirmed'")).isEqualTo("101");
+	}
+
+	// ── P3G-18 열린 환불(3-G Ruling 1) ─────────────────────────────────────────────────
+
+	/** 그 주문의 승인 결제(1000). */
+	static UUID pay(Row r) throws SQLException {
+		return UUID.fromString(one("INSERT INTO payments (order_id, kind, status, pg, payment_key, amount, approved_at) VALUES "
+				+ "(?, 'order', 'approved', 'toss', ?, 1000, now()) RETURNING id", r.id(), "tpay-FAKE-a" + SEQ.incrementAndGet()));
+	}
+
+	@Test
+	void P3G_18_열린_환불이_있으면_sweep_이_건너뛴다() throws Exception {
+		Row requested = delivered("10 days");
+		Row sent = delivered("10 days");
+		Row closed = delivered("10 days");
+		Row plain = delivered("10 days");
+		RefundFixture.refund(f, requested.id(), pay(requested), "requested", null, 500);
+		RefundFixture.refund(f, sent.id(), pay(sent), "sent", null, 500);
+		UUID p = pay(closed);
+		RefundFixture.refund(f, closed.id(), p, "done", "pg", 300);
+		RefundFixture.refund(f, closed.id(), p, "rejected", null, 500);
+		auto.sweep();
+		assertThat(List.of(status(requested), status(sent), status(closed), status(plain))).containsExactly("delivered", "delivered",
+				"confirmed", "confirmed");
+	}
+
+	/** 고른 뒤 잠그기 전에 환불 접수가 주문을 쥐고 행을 넣으면, 자동 확정은 기다린 뒤 그 행을 보고 건너뛴다. */
+	@Test
+	@Timeout(60)
+	void P3G_18_환불_접수가_주문을_쥔_동안_sweep_은_기다린_뒤_건너뛴다() throws Exception {
+		Row r = delivered("10 days");
+		UUID p = pay(r);
+		CompletableFuture<Void> sweep;
+		try (Connection h = hold(r)) {
+			run(h, "INSERT INTO refunds (order_id, payment_id, kind, requester, amount, request_key) VALUES (?, ?, 'cancel', 'customer', 500, "
+					+ "gen_random_uuid()::text)", r.id(), p);
+			run(h, "UPDATE payments SET refunded_amount = 500 WHERE id = ?", p);
+			sweep = CompletableFuture.runAsync(auto::sweep);
+			f.awaitLockWaiters(1);
+			h.commit();
+		}
+		sweep.get(30, TimeUnit.SECONDS);
+		assertThat(status(r)).isEqualTo("delivered");
 	}
 }

@@ -46,8 +46,9 @@ class SiteTypeController {
 	/** 주문의 종료 상태 넷(3-C 스펙 C-21). 코어는 commerce 의 OrderStatus 를 import 하지 못한다 — 시험이 그 종료 집합과 대조한다. */
 	static final List<String> TERMINAL = List.of("payment_failed", "confirmed", "cancelled", "refunded");
 
-	/** 미완결 = 종료 상태가 아닌 모든 주문(배송완료도). 상태가 늘어도 이 문장은 그대로다. */
-	static final String OPEN_ORDERS = "SELECT count(*) FROM orders WHERE status <> ALL(?::text[])";
+	/** 미완결 = 종료 상태가 아닌 모든 주문(배송완료도). 상태가 늘어도 이 문장은 그대로다. 종료 상태여도 열린 환불이 있으면 미완결(3-G Ruling 2). */
+	static final String OPEN_ORDERS = "SELECT count(*) FROM orders o WHERE o.status <> ALL(?::text[]) "
+			+ "OR EXISTS (SELECT 1 FROM refunds r WHERE r.order_id = o.id AND r.status IN ('requested', 'sent'))";
 
 	/** 받을 칸은 이것 하나다(D86 2.5). */
 	record SiteTypeInput(String type) {

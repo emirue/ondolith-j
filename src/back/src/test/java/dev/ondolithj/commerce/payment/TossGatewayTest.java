@@ -703,4 +703,82 @@ class TossGatewayTest {
 		String src = Files.readString(Path.of("src/main/java/dev/ondolithj/commerce/payment/TossGateway.java"));
 		assertThat(src).contains("MessageDigest.isEqual(").doesNotContain("Arrays.equals(");
 	}
+
+	// ── 3-G 취소 해석(스펙 5절) ─────────────────────────────────────────────────────
+
+	static String balanced(String key, String orderNo, String status, long total, String balance) {
+		return "{\"paymentKey\":\"" + key + "\",\"orderId\":\"" + orderNo + "\",\"status\":\"" + status + "\",\"totalAmount\":" + total
+				+ (balance == null ? "" : ",\"balanceAmount\":" + balance) + ",\"secret\":\"fake-secret-0001\"}";
+	}
+
+	@Test
+	void P3G_취소_200_은_Done_이고_balanceAmount_를_읽는다() {
+		answer(200, balanced("tpay-FAKE-0010", "20261212-3467934679", "PARTIAL_CANCELED", 27000, "17000"));
+		PgPayment p = ((Outcome.Done) gateway.cancel("tpay-FAKE-0010", "부분 환불", 10000L, "refund-x-1")).payment();
+		assertThat(p.balance()).isEqualTo(17000L);
+		assertThat(p.totalAmount()).isEqualTo(27000L);
+		// 조회도 같은 해석이다. 상태 접기(3-E R-9)는 그대로 — 부분 취소는 PENDING
+		assertThat(((Outcome.Done) gateway.lookup("tpay-FAKE-0010")).payment().state()).isEqualTo(PgState.PENDING);
+		assertThat(((Outcome.Done) gateway.lookup("tpay-FAKE-0010")).payment().balance()).isEqualTo(17000L);
+		answer(200, balanced("tpay-FAKE-0010", "20261212-3467934679", "CANCELED", 27000, "0"));
+		assertThat(((Outcome.Done) gateway.lookup("tpay-FAKE-0010")).payment().balance()).isZero();
+	}
+
+	@Test
+	void balanceAmount_가_정수가_아니면_balance_null() {
+		for (String b : java.util.Arrays.asList(null, "\"17000\"", "17000.5", "1e40", "null", "true", "{}")) {
+			answer(200, balanced("tpay-FAKE-0011", "20261212-3467934679", "PARTIAL_CANCELED", 27000, b));
+			Outcome o = gateway.cancel("tpay-FAKE-0011", "부분 환불", 10000L, "refund-x-1");
+			assertThat(o).as(String.valueOf(b)).isInstanceOf(Outcome.Done.class);
+			assertThat(((Outcome.Done) o).payment().balance()).as(String.valueOf(b)).isNull();
+		}
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "400, REFUND_REJECTED", "400, EXCEED_CANCEL_AMOUNT_DISCOUNT_AMOUNT", "403, NOT_CANCELABLE_PAYMENT",
+			"403, NOT_ALLOWED_PARTIAL_REFUND", "403, NOT_ALLOWED_PARTIAL_REFUND_WAITING_DEPOSIT", "403, EXCEED_MAX_REFUND_DUE",
+			"403, NOT_CANCELABLE_PAYMENT_FOR_DORMANT_USER" })
+	void P3G_취소_명시_거절_일곱은_Declined(int status, String code) {
+		answer(status, error(code));
+		assertThat(gateway.cancel("tpay-FAKE-0012", "부분 환불", 1000L, "refund-x-1")).isEqualTo(new Outcome.Declined(code));
+		// 취소 전용 표다 — 승인·조회에서는 결과 불명
+		assertThat(gateway.confirm("tpay-FAKE-0012", "20261212-3467934679", 1000, "idem-x")).isInstanceOf(Outcome.Unknown.class);
+		assertThat(gateway.lookup("tpay-FAKE-0012")).isInstanceOf(Outcome.Unknown.class);
+	}
+
+	@Test
+	void P3G_취소_표_밖_4xx_는_Unknown() {
+		// 일시·모호한 코드, 이미 됐을 수 있다는 코드, 승인 표(DECLINED)에 있는 코드, 쓰지 않는 칸의 코드 — 모두 결과 불명(다시 확인이 조회로 닫는다)
+		Object[][] cases = { { 403, "FORBIDDEN_CONSECUTIVE_REQUEST" }, { 400, "INVALID_REQUEST" }, { 403, "FORBIDDEN_REQUEST" },
+				{ 403, "NOT_CANCELABLE_AMOUNT" }, { 403, "EXCEED_CANCEL_LIMIT" }, { 400, "PROVIDER_ERROR" },
+				{ 400, "ALREADY_CANCELED_PAYMENT" }, { 400, "ALREADY_REFUND_PAYMENT" }, { 404, "NOT_FOUND_PAYMENT" },
+				{ 400, "INVALID_REFUND_ACCOUNT_INFO" }, { 409, "IDEMPOTENT_REQUEST_PROCESSING" }, { 500, "REFUND_REJECTED" },
+				{ 503, "NOT_CANCELABLE_PAYMENT" } };
+		for (Object[] c : cases) {
+			answer((int) c[0], error((String) c[1]));
+			Outcome o = gateway.cancel("tpay-FAKE-0013", "부분 환불", 1000L, "refund-x-1");
+			assertThat(o).as("%s %s", c[0], c[1]).isInstanceOf(Outcome.Unknown.class);
+			assertThat(reason(o)).isEqualTo(c[0] + " " + c[1]);
+		}
+		// JSON 이 아닌 4xx·200, 연결 실패, 늦은 머리
+		answer(403, "not json");
+		assertThat(reason(gateway.cancel("tpay-FAKE-0013", "부분 환불", 1000L, "refund-x-1"))).isEqualTo("403 -");
+		answer(200, "not json");
+		assertThat(reason(gateway.cancel("tpay-FAKE-0013", "부분 환불", 1000L, "refund-x-1"))).isEqualTo("200 unparsed");
+		TossGateway closed = new TossGateway(TossGateway.HTTP, URI.create("http://127.0.0.1:1"), Duration.ofSeconds(1), SECRET);
+		assertThat(reason(closed.cancel("tpay-FAKE-0013", "부분 환불", 1000L, "refund-x-1"))).isEqualTo("io");
+		reply = x -> {
+			Thread.sleep(1500);
+			respond(x, 200, balanced("tpay-FAKE-0013", "20261212-3467934679", "CANCELED", 1000, "0"));
+		};
+		assertThat(reason(gateway.cancel("tpay-FAKE-0013", "부분 환불", 1000L, "refund-x-1"))).isEqualTo("timeout");
+	}
+
+	@Test
+	void P3G_취소_인증_셋은_BadKey_그대로() {
+		for (String code : List.of("INVALID_API_KEY", "UNAUTHORIZED_KEY", "INCORRECT_BASIC_AUTH_FORMAT")) {
+			answer(401, error(code));
+			assertThat(gateway.cancel("tpay-FAKE-0014", "부분 환불", 1000L, "refund-x-1")).isEqualTo(new Outcome.BadKey(code));
+		}
+	}
 }

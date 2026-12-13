@@ -143,6 +143,13 @@ describe("작업 로그", () => {
     expect(cells).toEqual(["주문 상태 변경", "송장"]);
   });
 
+  it("주문_취소_환불_이름표", async () => {
+    renderOplog(() => json(200, { items: [row({ action: "order.cancel", target_type: "order", summary: "전체 취소 15000 (paid → cancelled)" }), row({ action: "order.refund", target_type: "order", summary: "접수 12000 · 7d0c0000" })], page: 1, page_size: 100, total: 2 }));
+    const table = await screen.findByRole("table", { name: "작업 로그" });
+    const cells = within(table).getAllByRole("row").slice(1).map((tr) => within(tr).getAllByRole("cell")[2]!.textContent);
+    expect(cells).toEqual(["주문 취소", "환불"]);
+  });
+
   it("P3F_18_기간을_고르면_주소와_요청에_싣고_1쪽부터_쪽_링크도_기간을_싣는다", async () => {
     const f = mockApi((req) => json(200, { items: [row({})], page: Number(new URL(req.url).searchParams.get("page")), page_size: 100, total: 101 }));
     renderWithQuery(<><Routes><Route path="/admin/oplog" element={<OplogPage />} /></Routes><LocationProbe /></>, "/admin/oplog?page=2");

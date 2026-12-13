@@ -27,6 +27,7 @@ class AutoConfirm implements DisposableBean {
 
 	// 고르기(잠금 없음). delivered_at 이 NULL 인 행(SQL 로만 생긴다)은 고르지 않는다 — 부분 색인 orders_delivered_idx
 	static final String PICK = "SELECT id FROM orders WHERE status = 'delivered' AND delivered_at <= clock_timestamp() - ? * interval '1 day' "
+			+ "AND NOT EXISTS (SELECT 1 FROM refunds r WHERE r.order_id = orders.id AND r.status IN ('requested', 'sent')) "
 			+ "ORDER BY delivered_at, id LIMIT 100";
 
 	private static final String LOCK = "SELECT id FROM orders WHERE id = ? AND status = 'delivered' "
@@ -71,9 +72,13 @@ class AutoConfirm implements DisposableBean {
 		}
 	}
 
-	/** 잠금 술어가 0행(이미 바뀜)이면 그 자리에서 끝. */
+	/**
+	 * 잠금 술어가 0행(이미 바뀜)이거나 열린 환불이 있으면 그 자리에서 끝. 열린 환불은 잠금 뒤의 새 문장으로 본다 — 잠금 문장의 술어는 기다리기 전의
+	 * 스냅샷이라, 주문을 쥔 채 커밋된 환불 접수(주문 행은 바꾸지 않는다)를 보지 못한다(3-G Ruling 1).
+	 */
 	private void confirm(UUID id, int days) {
-		if (jdbc.sql(LOCK).params(id, days).query(UUID.class).optional().isEmpty()) {
+		if (jdbc.sql(LOCK).params(id, days).query(UUID.class).optional().isEmpty()
+				|| jdbc.sql(OrdersController.OPEN_REFUND).param(id).query(Boolean.class).single()) {
 			return;
 		}
 		OrderStatus.move(jdbc, id, OrderStatus.DELIVERED, OrderStatus.CONFIRMED);

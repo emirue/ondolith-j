@@ -105,7 +105,13 @@ public enum Permission {
 	ORDER_UPDATE("order.update", false, false, true),
 
 	/** 주문 목록·상세(A-504·A-505, 3-F 스펙 PF-23). 편집자에게 주지 않는다. 쇼핑몰 전용 — cms + 주문 있음에서는 A-504·A-505 가 쓴다. */
-	ORDER_VIEW("order.view", false, false, true);
+	ORDER_VIEW("order.view", false, false, true),
+
+	/** 배송 전 주문 전체 취소와 취소 경로(배송 전·취소된 주문)의 환불(A-507, 3-G 스펙 PG-14·27). 쇼핑몰 전용. */
+	ORDER_CANCEL("order.cancel", false, false, true),
+
+	/** 환불 접수·실행·다시 확인·거부·사람 확인(A-507, 3-G 스펙 PG-12·13·27). 쇼핑몰 전용. */
+	ORDER_REFUND("order.refund", false, false, true);
 
 	private final String key;
 
