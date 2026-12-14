@@ -70,7 +70,7 @@ test("비회원이 배송완료 주문의 반품을 요청하면 관리자가 �
   await ask.getByRole("button", { name: "확인" }).click();
   await expect(guest.getByTestId("notice")).toHaveText("반품을 요청했습니다. 수거를 확인한 뒤 환불합니다");
   await expect(statusOf(guest)).toHaveText("반품접수");
-  await expect(firstLine(guest, "반품 내역").locator(":scope > span").first()).toHaveText(/^접수 · /);
+  await expect(firstLine(guest, "반품·교환 내역").locator(":scope > span").first()).toHaveText(/^접수 · /);
   await expect(guest.getByRole("button", { name: "반품 요청" })).toHaveCount(0);
   await guest.setViewportSize({ width: 320, height: 700 });
   expect(await overflow(guest), "/orders/:orderNo").toBeLessThanOrEqual(0);
@@ -128,7 +128,7 @@ test("비회원이 배송완료 주문의 반품을 요청하면 관리자가 �
   await guest.reload();
   await expect(statusOf(guest)).toHaveText("환불");
   await expect(firstLine(guest, "취소·환불 내역").locator(":scope > span").first()).toHaveText("반품 환불 · 직접 송금으로 환불됨");
-  const mine = firstLine(guest, "반품 내역");
+  const mine = firstLine(guest, "반품·교환 내역");
   await expect(mine.locator(":scope > span").first()).toHaveText(/^환불로 넘김 · /);
   await expect(mine).toContainText("반품 배송비 3,000원을 빼고 환불합니다");
   await expect(mine).toContainText("환불: 직접 송금으로 환불됨");

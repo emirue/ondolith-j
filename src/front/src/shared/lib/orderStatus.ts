@@ -23,9 +23,9 @@ export function orderStatusLabel(code: string): string {
   return Object.hasOwn(ORDER_STATUS, code) ? ORDER_STATUS[code] : code;
 }
 
-/** 환불 상태 넷·종류 셋의 이름(3-G 계획 해석 7, 3-H1 「반품 환불」). */
+/** 환불 상태 넷·종류 넷의 이름(3-G 계획 해석 7, 3-H1 「반품 환불」, 3-H2 「교환 차액 환불」). */
 export const REFUND_STATUS: Record<string, string> = { requested: "접수", sent: "처리 중", done: "환불 완료", rejected: "거부" };
-export const REFUND_KIND: Record<string, string> = { cancel: "주문 취소", partial: "부분 환불", return: "반품 환불" };
+export const REFUND_KIND: Record<string, string> = { cancel: "주문 취소", partial: "부분 환불", return: "반품 환불", exchange: "교환 차액 환불" };
 /** 반품 건 상태 넷(3-H1 PH-5). settled 는 환불 행을 만들었다는 뜻이라 「환불로 넘김」 — 돈의 결과는 그 환불 행이 말한다. */
 export const RETURN_STATUS: Record<string, string> = { requested: "접수", collected: "수거 확인", settled: "환불로 넘김", rejected: "거부" };
 
@@ -43,4 +43,14 @@ const label = (names: Record<string, string>, code: string) => (Object.hasOwn(na
 /** done 이면 닫힌 길의 글자, 아니면 상태 글자. 모르는 코드는 그대로. */
 export function refundLabel(status: string, doneVia: string | null): string {
   return status === "done" && doneVia != null ? label(DONE_VIA, doneVia) : label(REFUND_STATUS, status);
+}
+
+/** 교환 건 상태 넷(3-H2 스펙 5절). settled 는 교환품이 도착했다는 뜻이다. */
+const EXCHANGE_STATUS: Record<string, string> = { requested: "접수", collected: "수거 확인", settled: "완료", rejected: "거부" };
+/** 수거 뒤 단계는 주문 상태에만 있다. 차액 결제 대기는 3-H2b 에서 생긴다(이름표만 — 3-H2a 계획 해석 5). */
+const EXCHANGE_COLLECTED: Record<string, string> = { exchange_payment_pending: "차액 결제 대기", exchange_shipped: "발송" };
+
+/** 교환 행의 글자 — collected 는 주문 상태로 더 나눈다. 모르는 코드는 그대로. */
+export function exchangeLabel(status: string, orderStatus: string): string {
+  return status === "collected" && Object.hasOwn(EXCHANGE_COLLECTED, orderStatus) ? EXCHANGE_COLLECTED[orderStatus] : label(EXCHANGE_STATUS, status);
 }

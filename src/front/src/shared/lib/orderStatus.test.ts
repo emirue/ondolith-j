@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ORDER_STATUS, orderStatusLabel, REFUND_KIND, REFUND_STATUS, refundLabel, RETURN_STATUS } from "./orderStatus";
+import { exchangeLabel, ORDER_STATUS, orderStatusLabel, REFUND_KIND, REFUND_STATUS, refundLabel, RETURN_STATUS } from "./orderStatus";
 
 describe("주문 상태 이름(스펙 5절)", () => {
   it("열여섯_코드가_서버_OrderStatus_차례대로_원문_이름이다", () => {
@@ -30,9 +30,9 @@ describe("주문 상태 이름(스펙 5절)", () => {
 });
 
 describe("환불 이름표(3-G 계획 해석 7, PG-25)", () => {
-  it("상태_넷과_종류_셋", () => {
+  it("상태_넷과_종류_넷", () => {
     expect(Object.entries(REFUND_STATUS)).toEqual([["requested", "접수"], ["sent", "처리 중"], ["done", "환불 완료"], ["rejected", "거부"]]);
-    expect(Object.entries(REFUND_KIND)).toEqual([["cancel", "주문 취소"], ["partial", "부분 환불"], ["return", "반품 환불"]]);
+    expect(Object.entries(REFUND_KIND)).toEqual([["cancel", "주문 취소"], ["partial", "부분 환불"], ["return", "반품 환불"], ["exchange", "교환 차액 환불"]]);
   });
 
   // settled 는 환불 행을 만들었다는 뜻이지 돈이 나갔다는 뜻이 아니다(3-H1 PH-5)
@@ -56,6 +56,28 @@ describe("환불 이름표(3-G 계획 해석 7, PG-25)", () => {
     for (const code of ["zz", "", "constructor", "__proto__", "toString"]) {
       expect(refundLabel(code, null), code).toBe(code);
       expect(refundLabel("done", code), code).toBe(code);
+    }
+  });
+});
+
+describe("교환 이름표(3-H2 스펙 5절)", () => {
+  // collected 는 주문 상태로 더 나눈다 — 교환 발송·차액 결제 대기는 주문 상태에만 있다
+  it("일곱_갈래", () => {
+    expect([
+      exchangeLabel("requested", "exchange_requested"),
+      exchangeLabel("collected", "exchange_collected"),
+      exchangeLabel("collected", "exchange_payment_pending"),
+      exchangeLabel("collected", "exchange_shipped"),
+      exchangeLabel("settled", "delivered"),
+      exchangeLabel("rejected", "delivered"),
+      exchangeLabel("zz", "delivered"),
+    ]).toEqual(["접수", "수거 확인", "차액 결제 대기", "발송", "완료", "거부", "zz"]);
+  });
+
+  it("모르는_코드는_그대로", () => {
+    for (const code of ["", "constructor", "__proto__", "toString"]) {
+      expect(exchangeLabel(code, "delivered"), code).toBe(code);
+      expect(exchangeLabel("collected", code), code).toBe("수거 확인");
     }
   });
 });

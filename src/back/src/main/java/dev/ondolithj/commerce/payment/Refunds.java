@@ -88,6 +88,9 @@ class Refunds {
 
 	static final String NO_REJECT_RETURN = "반품 환불은 거부할 수 없습니다 — 물건을 받았습니다. 다시 실행하거나, PG 밖에서 돌려줬으면 「직접 돌려줌」으로 닫으세요";
 
+	// 3-H2 PX-23: 물건이 이미 바뀌었다
+	static final String NO_REJECT_EXCHANGE = "교환 차액 환불은 거부할 수 없습니다 — 교환을 마쳤습니다. 다시 실행하거나, PG 밖에서 돌려줬으면 「직접 돌려줌」으로 닫으세요";
+
 	static final Pattern KEY = Pattern.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
 
 	/** 관리 경로의 잠금 — 손님은 PaymentController.LOCK_ORDER(소유권 술어, 해석 5). */
@@ -414,6 +417,7 @@ class Refunds {
 		Outcome o = gateway.cancel(r.paymentKey(), switch (r.kind()) {
 			case "cancel" -> "주문 취소";
 			case "return" -> "반품 환불";
+			case "exchange" -> "교환 차액 환불";
 			default -> "부분 환불";
 		}, r.amount(),
 				"refund-" + r.id() + "-" + r.attempt());
@@ -440,8 +444,8 @@ class Refunds {
 	}
 
 	/**
-	 * 거부(2.5) — 선점을 같은 트랜잭션에서 푼다. 잠금은 2.6 차례(품목 → 결제 → 환불, 13.4 미룸 1). 취소된 주문·반품이 열린 주문·반품 환불은
-	 * 409(PG-13, 3-H PH-11).
+	 * 거부(2.5) — 선점을 같은 트랜잭션에서 푼다. 잠금은 2.6 차례(품목 → 결제 → 환불, 13.4 미룸 1). 취소된 주문·반품이 열린 주문·반품 환불·교환
+	 * 차액 환불은 409(PG-13, 3-H PH-11, 3-H2 PX-23).
 	 */
 	void reject(String orderNo, UUID refundId, String reason, Actor admin, String ip) {
 		String why = closing(reason);
@@ -462,6 +466,9 @@ class Refunds {
 			}
 			if (row[1].equals("return")) {
 				throw new Refused(HttpStatus.CONFLICT, NO_REJECT_RETURN);
+			}
+			if (row[1].equals("exchange")) {
+				throw new Refused(HttpStatus.CONFLICT, NO_REJECT_EXCHANGE);
 			}
 			if (!status.equals("requested")) {
 				throw new Refused(HttpStatus.CONFLICT, CHANGED);
@@ -484,7 +491,7 @@ class Refunds {
 
 	/**
 	 * 사람이 닫는 길(PG-31). ⓐ 결제사 확인: 조회에 우리 밖 취소의 흔적(c ≠ d)이 있을 때만 done·manual — busy·d 를 send 처럼 두 번 본다. ⓑ 직접
-	 * 확인: 앱이 PG 로 돌려줄 수 없는 결제(가상계좌)·거부가 막힌 환불(cancelled 주문·반품 환불 — 3-H PH-11)만, 행이 requested 이거나 14일 지난
+	 * 확인: 앱이 PG 로 돌려줄 수 없는 결제(가상계좌)·거부가 막힌 환불(cancelled 주문·반품 환불·교환 차액 환불 — 3-H PH-11, 3-H2 PX-23)만, 행이 requested 이거나 14일 지난
 	 * sent. 0 단계 값으로 판정해도 되는 까닭: 가상계좌·cancelled·kind 는 되돌아가지 않고, 그사이의 선점·새 시도는 쓰기의 비교-교환(status·attempt)이
 	 * 막는다.
 	 */
@@ -497,7 +504,7 @@ class Refunds {
 		}
 		String note = (direct ? "직접 환불 확인: " : "결제사 확인: ") + why + " · " + r.id().toString().substring(0, 8);
 		if (direct) {
-			if (!r.va() && !r.orderStatus().equals("cancelled") && !r.kind().equals("return")) {
+			if (!r.va() && !r.orderStatus().equals("cancelled") && !Set.of("return", "exchange").contains(r.kind())) {
 				throw new Refused(HttpStatus.CONFLICT, DIRECT_ONLY);
 			}
 			if (r.status().equals("sent") && !r.expired()) {

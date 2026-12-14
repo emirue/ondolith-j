@@ -224,10 +224,15 @@ class AdminOrdersApiTest {
 		f.sql("INSERT INTO payments (order_id, kind, status, pg, payment_key, amount, secret, raw_response, approved_at, created_at) "
 				+ "VALUES (?, 'order', 'approved', 'toss', 'Xy9-FAKE-p3f-1', 5000, 'fake-secret-p3f', '{\"status\":\"DONE\"}'::jsonb, "
 				+ "now(), now() - interval '2 minutes')", id);
-		f.sql("INSERT INTO shipments (order_id, kind, carrier, tracking_no, created_at) VALUES "
-				+ "(?, 'initial', 'cj', '1234-5678-9012', now() - interval '3 minutes'), "
-				+ "(?, 'exchange', 'zz', 'Z9', now() - interval '2 minutes'), (?, 'exchange', 'etc', 'QUICK-1', now() - interval '1 minute')",
-				id, id, id);
+		// 교환 송장은 교환 건당 하나(V29 짝 CHECK·shipments_return_key) — 도착한 교환 둘
+		UUID item = UUID.fromString(one("SELECT id FROM order_items WHERE order_id = ? ORDER BY created_at LIMIT 1", id));
+		UUID variant = UUID.fromString(one("SELECT id FROM product_variants WHERE product_id = ?", product));
+		UUID x1 = RefundFixture.exchangeRow(f, id, "settled", item, 1, variant, 0);
+		UUID x2 = RefundFixture.exchangeRow(f, id, "settled", item, 1, variant, 0);
+		f.sql("INSERT INTO shipments (order_id, kind, carrier, tracking_no, created_at, return_id) VALUES "
+				+ "(?, 'initial', 'cj', '1234-5678-9012', now() - interval '3 minutes', NULL), "
+				+ "(?, 'exchange', 'zz', 'Z9', now() - interval '2 minutes', ?), (?, 'exchange', 'etc', 'QUICK-1', now() - interval '1 minute', ?)",
+				id, id, x1, id, x2);
 
 		JsonNode o = ok(operator.get(LIST + "/" + no));
 		assertThat(names(o)).containsExactlyInAnyOrder("order_no", "status", "created_at", "updated_at", "delivered_at", "member",
@@ -271,7 +276,14 @@ class AdminOrdersApiTest {
 		// 송장: 이름·링크는 서버가 만든다. 목록 밖 코드는 코드 글자·링크 없음, etc 는 링크 없음
 		JsonNode s = o.get("shipments");
 		assertThat(s).hasSize(3);
-		assertThat(names(s.get(0))).containsExactlyInAnyOrder("carrier", "carrier_name", "tracking_no", "tracking_url", "shipped_at");
+		assertThat(names(s.get(0))).containsExactlyInAnyOrder("carrier", "carrier_name", "tracking_no", "tracking_url", "shipped_at", "kind",
+				"return_id");
+		assertThat(List.of(s.get(0).get("kind").asString(), s.get(1).get("kind").asString(), s.get(2).get("kind").asString()))
+			.containsExactly("initial", "exchange", "exchange");
+		// 교환 송장은 그 교환 행 id 를 싣는다 — 화면이 열린 교환의 송장을 고른다(3-H2a 최종 검토 I-1). 최초 송장은 null
+		assertThat(s.get(0).get("return_id").isNull()).isTrue();
+		assertThat(List.of(s.get(1).get("return_id").asString(), s.get(2).get("return_id").asString())).containsExactly(x1.toString(),
+				x2.toString());
 		assertThat(List.of(s.get(0).get("carrier").asString(), s.get(0).get("carrier_name").asString(),
 				s.get(0).get("tracking_no").asString(), s.get(0).get("tracking_url").asString())).containsExactly("cj", "CJ대한통운",
 						"1234-5678-9012", "https://trace.cjlogistics.com/next/tracking.html?wblNo=1234-5678-9012");

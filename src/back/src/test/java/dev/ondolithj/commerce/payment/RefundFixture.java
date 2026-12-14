@@ -94,6 +94,7 @@ public final class RefundFixture {
 	/**
 	 * 스펙 4절 애플리케이션 불변식: 결제 refunded_amount = 살아 있는(requested·sent·done) 환불 합, 취소되지 않은 주문의 settled_quantity = 살아 있는
 	 * 품목 수량 합, 취소된 주문의 settled_quantity = quantity, 부분 환불 금액 = 품목 금액 합. 그리고 품목마다 살아 있는 금액 합 ≤ net.
+	 * 3-H 반품 환불 둘, 3-H2 교환 차액 환불 둘(3-H2a 계획 해석 4).
 	 */
 	public static void ledgerHolds(AuthFixture f, UUID orderId) throws SQLException {
 		try (Connection c = f.db()) {
@@ -135,6 +136,18 @@ public final class RefundFixture {
 					+ "WHERE r.order_id = ? AND r.kind = 'return'", orderId)) {
 				assertThat(r.get(1)).as("반품 환불 품목 = 반품 품목 " + r.get(0)).isEqualTo(r.get(2));
 			}
+			// 3-H2 4절: 교환 차액 환불은 품목 행 하나(수량 0, 금액 = 환불액)이고 환불액 ≤ −Δ. LEFT JOIN — 품목 행이 없는 환불도 한 줄로 나온다
+			for (List<Object> r : rows(c, "SELECT r.id, r.amount, -t.price_difference, count(ri.refund_id), coalesce(sum(ri.quantity), 0), "
+					+ "coalesce(sum(ri.amount), 0) FROM refunds r JOIN returns t ON t.id = r.return_id LEFT JOIN refund_items ri ON ri.refund_id = r.id "
+					+ "WHERE r.order_id = ? AND r.kind = 'exchange' GROUP BY r.id, r.amount, t.price_difference", orderId)) {
+				long amount = ((Number) r.get(1)).longValue();
+				assertThat(List.of(((Number) r.get(3)).longValue(), ((Number) r.get(4)).longValue(), ((Number) r.get(5)).longValue()))
+					.as("교환 차액 환불 품목 행 하나·수량 0·금액 = 환불액 " + r.get(0)).containsExactly(1L, 0L, amount);
+				assertThat(amount).as("교환 차액 환불 ≤ −Δ " + r.get(0)).isLessThanOrEqualTo(((Number) r.get(2)).longValue());
+			}
+			// 수량 0 품목 행은 교환 차액 환불만
+			assertThat(rows(c, "SELECT ri.refund_id FROM refund_items ri JOIN refunds r ON r.id = ri.refund_id WHERE r.order_id = ? "
+					+ "AND r.kind <> 'exchange' AND ri.quantity < 1", orderId)).as("교환 밖 환불의 품목 수량 ≥ 1").isEmpty();
 		}
 	}
 
@@ -149,6 +162,29 @@ public final class RefundFixture {
 		f.sql("INSERT INTO return_items (return_id, order_item_id, quantity) VALUES (?, ?, ?)", id, itemId, quantity);
 		f.sql("UPDATE orders SET status = ? WHERE id = ?", "return_" + status, orderId);
 		return id;
+	}
+
+	/**
+	 * SQL 로 교환 한 행(품목 하나, 옵션 글자 「시험 옵션」·사유 「시험 교환」)을 만든다 — requested·collected 면 주문을 exchange_<status> 로 옮기고,
+	 * settled·rejected(거부 사유 「시험 거부」)면 주문을 건드리지 않는다. 재고는 건드리지 않는다(3-H2a 계획 「타입」).
+	 */
+	public static UUID exchangeRow(AuthFixture f, UUID orderId, String status, UUID itemId, int quantity, UUID newVariantId,
+			long priceDifference) throws SQLException {
+		UUID id = UUID.fromString(ProductsApiTest.one(f, "INSERT INTO returns (order_id, kind, status, reason, reject_reason, new_variant_id, "
+				+ "new_option_label, price_difference) VALUES (?, 'exchange', ?, '시험 교환', CASE WHEN ? = 'rejected' THEN '시험 거부' END, ?, "
+				+ "'시험 옵션', ?) RETURNING id", orderId, status, status, newVariantId, priceDifference));
+		f.sql("INSERT INTO return_items (return_id, order_item_id, quantity) VALUES (?, ?, ?)", id, itemId, quantity);
+		if (status.equals("requested") || status.equals("collected")) {
+			f.sql("UPDATE orders SET status = ? WHERE id = ?", "exchange_" + status, orderId);
+		}
+		return id;
+	}
+
+	/** 그 품목의 상품에 노출된 조합 하나(옵션 {"색상":"시험-<seq>"})를 더한다. */
+	public static UUID variant(AuthFixture f, UUID itemId, int priceDelta, int stock) throws SQLException {
+		return UUID.fromString(ProductsApiTest.one(f, "INSERT INTO product_variants (product_id, option_values, stock, price_delta, is_visible, "
+				+ "created_at) SELECT product_id, jsonb_build_object('색상', ?::text), ?, ?, true, clock_timestamp() FROM order_items WHERE id = ? "
+				+ "RETURNING id", "시험-" + SEQ.incrementAndGet(), stock, priceDelta, itemId));
 	}
 
 	private static List<List<Object>> rows(Connection c, String sql, Object... params) throws SQLException {

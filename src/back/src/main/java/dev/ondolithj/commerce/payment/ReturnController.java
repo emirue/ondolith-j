@@ -72,7 +72,7 @@ public class ReturnController {
 	static final String NO_REFUND = "환불 확정 권한이 없습니다";
 
 	// PH-4: DB 시계로 배송완료 + 반품 기간을 넘었나. 배송완료 시각이 없으면(SQL 로만 생긴다) 받는다
-	private static final String EXPIRED_SQL = "SELECT coalesce(clock_timestamp() > delivered_at + make_interval(days => ?), false) "
+	static final String EXPIRED_SQL = "SELECT coalesce(clock_timestamp() > delivered_at + make_interval(days => ?), false) "
 			+ "FROM orders WHERE id = ?";
 
 	record ReturnInput(List<RefundItemInput> items, String reason) {
@@ -101,7 +101,7 @@ public class ReturnController {
 	public record Settlement(List<SettleLine> lines, long gross, long amount) {
 	}
 
-	private record Locked(UUID id, String status) {
+	record Locked(UUID id, String status) {
 	}
 
 	private record Line(UUID id, int quantity, int settled) {
@@ -186,7 +186,7 @@ public class ReturnController {
 		try {
 			id = tx.execute(s -> {
 				// ① 주문 잠금(소유권 술어) ② 상태·기간
-				Locked o = lock(orderNo, owner);
+				Locked o = lock(jdbc, orderNo, owner);
 				if (!o.status().equals("delivered")) {
 					throw new Refused(HttpStatus.CONFLICT, o.status().equals("confirmed") ? CONFIRMED : NOT_DELIVERED);
 				}
@@ -219,7 +219,7 @@ public class ReturnController {
 						.params(created, l.id(), wanted.get(l.id()))
 						.update();
 				}
-				move(o.id(), OrderStatus.DELIVERED, OrderStatus.RETURN_REQUESTED);
+				move(jdbc, o.id(), OrderStatus.DELIVERED, OrderStatus.RETURN_REQUESTED);
 				return created;
 			});
 		}
@@ -247,7 +247,7 @@ public class ReturnController {
 		}
 		try {
 			return tx.execute(s -> {
-				Locked o = lock(orderNo, null);
+				Locked o = lock(jdbc, orderNo, null);
 				if (!snapshot(returnId, o.id()).status().equals("requested")) {
 					throw new Refused(HttpStatus.CONFLICT, CHANGED);
 				}
@@ -262,7 +262,7 @@ public class ReturnController {
 						+ "WHERE id = ? AND status = 'requested'").params(fault, fee.policy(), amount, returnId).update() != 1) {
 					throw new Refused(HttpStatus.CONFLICT, CHANGED);
 				}
-				move(o.id(), OrderStatus.RETURN_REQUESTED, OrderStatus.RETURN_COLLECTED);
+				move(jdbc, o.id(), OrderStatus.RETURN_REQUESTED, OrderStatus.RETURN_COLLECTED);
 				operationLog.recordInTx(actor, OperationLog.Action.ORDER_RETURN, orderNo,
 						"수거 확인 " + fault + " · " + fee.policy() + " " + amount + " · " + id8(returnId), ClientIp.of(request));
 				return new ReturnCollected(returnId, "collected", fee.policy(), amount);
@@ -288,7 +288,7 @@ public class ReturnController {
 		String why = Refunds.closing(in.reason());
 		try {
 			tx.executeWithoutResult(s -> {
-				Locked o = lock(orderNo, null);
+				Locked o = lock(jdbc, orderNo, null);
 				String status = snapshot(returnId, o.id()).status();
 				if (status.equals("collected")) {
 					throw new Refused(HttpStatus.CONFLICT, NO_REJECT);
@@ -298,7 +298,7 @@ public class ReturnController {
 					.update() != 1) {
 					throw new Refused(HttpStatus.CONFLICT, CHANGED);
 				}
-				move(o.id(), OrderStatus.RETURN_REQUESTED, OrderStatus.DELIVERED);
+				move(jdbc, o.id(), OrderStatus.RETURN_REQUESTED, OrderStatus.DELIVERED);
 				operationLog.recordInTx(actor, OperationLog.Action.ORDER_RETURN, orderNo, "거부 · " + id8(returnId), ClientIp.of(request));
 			});
 		}
@@ -329,7 +329,7 @@ public class ReturnController {
 		try {
 			made = tx.execute(s -> {
 				// ① 주문 잠금 ② 비교-교환 collected → settled
-				Locked o = lock(orderNo, null);
+				Locked o = lock(jdbc, orderNo, null);
 				Snapshot t = snapshot(returnId, o.id());
 				if (t.status().equals("requested")) {
 					throw new Refused(HttpStatus.CONFLICT, SETTLE_FIRST);
@@ -369,7 +369,7 @@ public class ReturnController {
 						.update();
 				}
 				// ⑩ 늘 delivered(PH-10) ⑪ 기록
-				move(o.id(), OrderStatus.RETURN_COLLECTED, OrderStatus.DELIVERED);
+				move(jdbc, o.id(), OrderStatus.RETURN_COLLECTED, OrderStatus.DELIVERED);
 				long deducted = st.gross() - st.amount();
 				String fee = deducted > 0 ? " (배송비 " + deducted + " 차감)"
 						: t.feePolicy().equals("separate") && t.feeAmount() > 0 ? " (배송비 " + t.feeAmount() + " 별도)" : "";
@@ -393,9 +393,10 @@ public class ReturnController {
 		return new ReturnSettled(returnId, "settled", new ReturnRefund(made.refundId(), r.status(), made.amount(), r.result()));
 	}
 
-	/** 주문을 잠근 뒤 이 주문의 반품을 읽는다. 없거나 다른 주문의 반품이면 같은 404. */
+	/** 주문을 잠근 뒤 이 주문의 반품을 읽는다. 없거나 다른 주문의 반품·교환(3-H2 PX-24)이면 같은 404. */
 	private Snapshot snapshot(UUID returnId, UUID orderId) {
-		return jdbc.sql("SELECT status, fee_policy, coalesce(fee_amount, 0) AS fee_amount FROM returns WHERE id = ? AND order_id = ?")
+		return jdbc.sql("SELECT status, fee_policy, coalesce(fee_amount, 0) AS fee_amount FROM returns WHERE id = ? AND order_id = ? "
+				+ "AND kind = 'return'")
 			.params(returnId, orderId)
 			.query((rs, k) -> new Snapshot(rs.getString("status"), rs.getString("fee_policy"), rs.getLong("fee_amount")))
 			.optional()
@@ -403,13 +404,13 @@ public class ReturnController {
 	}
 
 	/** 잠근 뒤 본 상태라 false 는 생기지 않는다. */
-	private void move(UUID orderId, OrderStatus from, OrderStatus to) {
+	static void move(JdbcClient jdbc, UUID orderId, OrderStatus from, OrderStatus to) {
 		if (!OrderStatus.move(jdbc, orderId, from, to)) {
 			throw new IllegalStateException("잠근 주문의 전이가 실패했습니다");
 		}
 	}
 
-	private static String id8(UUID id) {
+	static String id8(UUID id) {
 		return id.toString().substring(0, 8);
 	}
 
@@ -426,7 +427,7 @@ public class ReturnController {
 	}
 
 	/** 주문 행 잠금. 손님은 소유권 술어, 관리(owner null)는 번호만. 꼴이 아니거나 없으면 같은 404. */
-	private Locked lock(String orderNo, Refunds.Owner owner) {
+	static Locked lock(JdbcClient jdbc, String orderNo, Refunds.Owner owner) {
 		if (orderNo == null || !PaymentController.ORDER_NO.matcher(orderNo).matches()) {
 			throw new Refused(HttpStatus.NOT_FOUND, PaymentController.NOT_FOUND);
 		}
