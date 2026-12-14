@@ -1,18 +1,18 @@
 import type { Page } from "@playwright/test";
 import { adminPost } from "./mailbox";
-import { ADMIN_PASSWORD, expect, installSite, loginAdmin, test, watch } from "./stack";
+import { ADMIN_PASSWORD, expect, installSite, loginAdmin, test, watch, type Stack } from "./stack";
 
 /**
- * 3-H2a P3H2-15(a). 결제 설정이 꺼진 스택이라 교환 차액 환불을 결제사로 보내지 않는다(result disabled — 바깥 호출 없음). 주문과 승인 결제 행은 SQL 로 넣는다(3-H1 shop-returns 꼴, 결제 키 tpay-FAKE-…).
+ * 3-H2 P3H2-15(a)·(b). 결제 설정이 꺼진 스택이라 교환 차액 환불을 결제사로 보내지 않고(result disabled — 바깥 호출 없음) 차액 결제창도 열지 않는다. 주문과 승인 결제 행은 SQL 로 넣는다(3-H1 shop-returns 꼴, 결제 키 tpay-FAKE-…).
  * 상품의 조합 셋은 옵션 API 로 만든다(shop-storefront 꼴) — 빨강 +2,000(주문한 조합)·파랑 0·검정 +5,000.
- * 비회원이 배송완료 주문의 빨강을 파랑(−2,000원)으로 교환 요청(검정은 더 비싸 고를 수 없음 — I-2) → 관리자 수거 확인 → 교환 완료(재인증) → 교환 차액 환불 「접수」(거부 없음)
+ * (a) 비회원이 배송완료 주문의 빨강을 파랑(−2,000원)으로 교환 요청(검정 +3,000원도 고를 수 있음 — 3-H2b) → 관리자 수거 확인 → 교환 완료(재인증) → 교환 차액 환불 「접수」(거부 없음)
  * → 직접 돌려줌(재인증) → 교환 송장 → 배송 완료로 → 손님 「완료」·「교환 차액 환불 · 직접 송금으로 환불됨」·주문 「배송완료」.
+ * (b) 빨강을 검정(+3,000원)으로 교환 요청 → 수거 확인 → 교환 완료(재인증 없음) → 차액결제대기·손님 「차액 결제하기」(누르지 않음) → 관리자 차액 직접 받음(재인증) → 교환 송장 → 배송 완료로.
  */
 
 const NO_REAUTH = "DELETE FROM spring_session_attributes WHERE attribute_name = 'ondolithj.reauth_at'";
 const EMAIL = "exchange-buyer@ondolith.test";
 const ORDER = "20261217-P3HXAAAAA4";
-const NOT_YET = "더 비싼 옵션으로의 교환은 아직 받지 않습니다";
 
 /** 관리자 세션으로 shop 으로 바꾸고 다시 뜰 때까지 기다린다(3-A2 해석 11). */
 async function toShop(page: Page) {
@@ -28,8 +28,8 @@ const overflow = (p: Page) => p.evaluate(() => document.documentElement.scrollWi
 const statusOf = (p: Page) => p.locator("dt", { hasText: /^상태$/ }).locator("xpath=following-sibling::dd[1]");
 const firstLine = (p: Page, list: string) => p.getByRole("list", { name: list }).locator(":scope > li").first();
 
-test("비회원이 배송완료 주문의 품목을 더 싼 옵션으로 교환 요청하면 관리자가 수거를 확인하고 교환을 마친 뒤(재인증) 차액 환불을 직접 돌려줌으로 닫고 교환 송장과 배송 완료로 끝내면 손님에게 교환 완료·교환 차액 환불·주문 배송완료가 보인다", async ({ page, stack, browser }) => {
-  test.setTimeout(420_000);
+/** 설치 → shop → 공개 상품(조합 셋) → 비회원 배송완료 주문(빨강 하나)·승인 결제(SQL). 상품 id 를 돌려준다. */
+async function seed(page: Page, stack: Stack) {
   await installSite(page, stack);
   await loginAdmin(page);
   await toShop(page);
@@ -54,8 +54,14 @@ test("비회원이 배송완료 주문의 품목을 더 싼 옵션으로 교환 
     + `VALUES ('${order}', '${id}', '${red}', 'E2E 머그', '빨강', 14000, 1, 0)`);
   stack.sql(`INSERT INTO payments (order_id, kind, status, pg, payment_key, amount, raw_response, approved_at) `
     + `VALUES ('${order}', 'order', 'approved', 'toss', 'tpay-FAKE-e2e-${ORDER}', 17000, '{"method":"카드"}'::jsonb, now())`);
+  return id;
+}
 
-  // 손님(다른 문맥): 비회원 조회 → 교환 요청 — 검정(+3,000원)은 고를 수 없고, 파랑(−2,000원)을 고르면 대화가 차액 환불을 알린다
+test("비회원이 배송완료 주문의 품목을 더 싼 옵션으로 교환 요청하면 관리자가 수거를 확인하고 교환을 마친 뒤(재인증) 차액 환불을 직접 돌려줌으로 닫고 교환 송장과 배송 완료로 끝내면 손님에게 교환 완료·교환 차액 환불·주문 배송완료가 보인다", async ({ page, stack, browser }) => {
+  test.setTimeout(420_000);
+  const id = await seed(page, stack);
+
+  // 손님(다른 문맥): 비회원 조회 → 교환 요청 — 검정(+3,000원)도 고를 수 있고(3-H2b), 파랑(−2,000원)을 고르면 대화가 차액 환불을 알린다
   const guestContext = await browser.newContext();
   const seen = await watch(guestContext);
   const guest = await guestContext.newPage();
@@ -71,8 +77,7 @@ test("비회원이 배송완료 주문의 품목을 더 싼 옵션으로 교환 
   // 차액 글자의 빼기는 U+2212(difference)
   const blue = form.getByRole("radio", { name: "파랑 −2,000원" });
   await expect(blue).toBeEnabled();
-  await expect(form.getByRole("radio", { name: "검정 +3,000원" })).toBeDisabled();
-  await expect(form).toContainText(NOT_YET);
+  await expect(form.getByRole("radio", { name: "검정 +3,000원" })).toBeEnabled();
   await blue.check();
   await form.getByRole("textbox", { name: "사유" }).fill("색이 마음에 들지 않아요");
   await form.getByRole("button", { name: "교환 요청" }).click();
@@ -173,4 +178,100 @@ test("비회원이 배송완료 주문의 품목을 더 싼 옵션으로 교환 
   expect(stack.sql(`SELECT kind, return_id IS NOT NULL FROM shipments`)).toBe("exchange|t");
   expect(stack.sql(`SELECT action FROM operation_logs WHERE action LIKE 'order.%' ORDER BY created_at, id`))
     .toBe(["order.return", "order.return", "order.refund", "order.shipment", "order.transition"].join("\n"));
+});
+
+test("차액이_양수인_교환_요청_완료_차액_결제하기_직접_받음_송장_도착", async ({ page, stack, browser }) => {
+  test.setTimeout(420_000);
+  const id = await seed(page, stack);
+
+  // 손님: 검정(+3,000원)을 고르면 대화가 수거 뒤 결제를 알린다
+  const guestContext = await browser.newContext();
+  const seen = await watch(guestContext);
+  const guest = await guestContext.newPage();
+  await guest.goto("/orders/guest");
+  await guest.getByRole("textbox", { name: "주문번호" }).fill(ORDER);
+  await guest.getByRole("textbox", { name: "주문할 때 쓴 전화번호 또는 이메일" }).fill(EMAIL);
+  await guest.getByRole("button", { name: "조회" }).click();
+  await guest.waitForURL((u) => u.pathname === `/orders/${ORDER}`);
+  await guest.getByRole("button", { name: "교환 요청" }).click();
+  const form = guest.getByRole("form", { name: "교환 요청" });
+  await form.getByRole("radio", { name: "E2E 머그 빨강 (남은 1개)" }).check();
+  await form.getByRole("radio", { name: "검정 +3,000원" }).check();
+  await form.getByRole("textbox", { name: "사유" }).fill("검정이 더 좋아요");
+  await form.getByRole("button", { name: "교환 요청" }).click();
+  const ask = guest.getByRole("alertdialog", { name: "교환을 요청할까요?" });
+  await expect(ask).toContainText("차액 3,000원은 수거 뒤 결제합니다");
+  await ask.getByRole("button", { name: "확인" }).click();
+  await expect(guest.getByTestId("notice")).toHaveText("교환을 요청했습니다. 수거를 확인한 뒤 교환품을 보냅니다");
+  const mine = firstLine(guest, "반품·교환 내역");
+  await expect(mine).toContainText("E2E 머그 빨강 → 검정 × 1개");
+  await expect(mine).toContainText("차액 +3,000원");
+
+  // 관리자: 수거 확인 → 교환 완료(양수 차액은 돈이 나가지 않아 재인증 없음) → 차액결제대기
+  await page.goto(`/admin/shop/orders/${ORDER}`);
+  const ex = firstLine(page, "반품 건");
+  await ex.getByRole("button", { name: "수거 확인" }).click();
+  await page.getByRole("alertdialog", { name: "수거를 확인할까요?" }).getByRole("button", { name: "확인" }).click();
+  await expect(page.getByTestId("notice")).toHaveText("수거를 확인했습니다");
+  await ex.getByRole("button", { name: "교환 완료" }).click();
+  const complete = page.getByRole("alertdialog", { name: "교환을 마칠까요?" });
+  await expect(complete).toContainText("손님이 차액 3,000원을 결제하면 발송합니다");
+  await complete.getByRole("button", { name: "확인" }).click();
+  await expect(page.getByTestId("notice")).toHaveText("교환을 마쳤습니다");
+  await expect(statusOf(page)).toHaveText("차액결제대기");
+  await expect(ex.locator(":scope > span").first()).toHaveText(/^차액 결제 대기 · /);
+
+  // 손님: 차액 결제 대기와 「차액 결제하기」 — 결제 설정이 꺼진 스택이라 누르지 않는다(결제창은 미실행)
+  await guest.reload();
+  await expect(statusOf(guest)).toHaveText("차액결제대기");
+  await expect(mine.locator(":scope > span").first()).toHaveText(/^차액 결제 대기 · /);
+  await expect(mine.getByRole("button", { name: "차액 결제하기" })).toBeVisible();
+  await guest.setViewportSize({ width: 320, height: 700 });
+  expect(await overflow(guest), "/orders/:orderNo").toBeLessThanOrEqual(0);
+  await guest.setViewportSize({ width: 1280, height: 720 });
+
+  // 차액 직접 받음(사유·확인란·재인증 — ask 가 없어 재인증 창이 남아 있으면 대화 없이 보낸다) → 교환발송
+  stack.sql(NO_REAUTH);
+  await ex.getByRole("textbox", { name: "사유", exact: true }).fill("계좌 이체로 받음");
+  await ex.getByRole("checkbox", { name: "PG 밖에서 차액을 받은 것을 확인했습니다" }).check();
+  await page.setViewportSize({ width: 320, height: 700 });
+  expect(await overflow(page), "/admin/shop/orders/:orderNo").toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await ex.getByRole("button", { name: "차액 직접 받음" }).click();
+  const direct = page.getByRole("alertdialog", { name: "차액을 직접 받은 것으로 적을까요?" });
+  await direct.getByLabel("관리자 비밀번호 재확인").fill(ADMIN_PASSWORD);
+  await direct.getByRole("button", { name: "확인" }).click();
+  await expect(page.getByTestId("notice")).toHaveText("차액을 직접 받은 것으로 적었습니다");
+  await expect(statusOf(page)).toHaveText("교환발송");
+  await expect(ex.locator(":scope > span").first()).toHaveText(/^발송 · /);
+
+  // 교환 송장 → 배송 완료로
+  await page.getByLabel("택배사").selectOption({ label: "CJ대한통운" });
+  await page.getByRole("textbox", { name: "송장번호" }).fill("1234-5678-9014");
+  await page.getByRole("button", { name: "교환 송장 넣기" }).click();
+  await expect(page.getByTestId("notice")).toHaveText("송장을 저장했습니다");
+  await page.getByRole("button", { name: "배송 완료로" }).click();
+  await page.getByRole("alertdialog", { name: "배송 완료로 바꿀까요?" }).getByRole("button", { name: "확인" }).click();
+  await expect(page.getByTestId("notice")).toHaveText("주문 상태를 바꿨습니다");
+  await expect(statusOf(page)).toHaveText("배송완료");
+  await expect(ex.locator(":scope > span").first()).toHaveText(/^완료 · /);
+
+  // 손님: 교환 「완료」, 주문 「배송완료」, 「차액 결제하기」 없음
+  await guest.reload();
+  await expect(statusOf(guest)).toHaveText("배송완료");
+  await expect(mine.locator(":scope > span").first()).toHaveText(/^완료 · /);
+  await expect(guest.getByRole("button", { name: "차액 결제하기" })).toHaveCount(0);
+  seen.check();
+  await guestContext.close();
+
+  // 장부: 직접 받음은 결제·환불 행을 만들지 않는다. 교환은 settled(+3,000·검정), 검정 재고만 1 빠짐, 직접 받음은 금액·사유와 함께 order.return 한 줄
+  expect(stack.sql(`SELECT count(*) FROM payments WHERE kind = 'exchange_diff'`)).toBe("0");
+  expect(stack.sql(`SELECT count(*) FROM refunds`)).toBe("0");
+  expect(stack.sql(`SELECT kind, status, price_difference, new_option_label FROM returns`)).toBe("exchange|settled|3000|검정");
+  expect(stack.sql(`SELECT option_values->>'색상', stock FROM product_variants WHERE product_id = '${id}' AND is_visible ORDER BY price_delta`))
+    .toBe(["파랑|10", "빨강|10", "검정|9"].join("\n"));
+  expect(stack.sql(`SELECT action, split_part(summary, ' · ', 1), split_part(summary, ' · ', 2) FROM operation_logs WHERE summary LIKE '차액 직접 받음%'`))
+    .toBe("order.return|차액 직접 받음 3000|계좌 이체로 받음");
+  expect(stack.sql(`SELECT action FROM operation_logs WHERE action LIKE 'order.%' ORDER BY created_at, id`))
+    .toBe(["order.return", "order.return", "order.return", "order.shipment", "order.transition"].join("\n"));
 });
