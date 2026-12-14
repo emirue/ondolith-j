@@ -39,8 +39,8 @@ import org.junit.jupiter.api.Timeout;
 import tools.jackson.databind.JsonNode;
 
 /**
- * 교환 완료와 3-G 넓힘, 교환 송장·도착(3-H2 스펙 PX-9·10·14~16·23, 2.3 complete, 2.5, 2.6, P3H2-5(a)·6(a)·10·14(complete)). 교환은 P-512 → 수거 확인 API 로 만들고,
- * SQL 로 만드는 것은 3-H2a 가 받지 않는 Δ > 0 교환(I-1)과 장부 불변식의 자체 검사뿐이다. 가짜 PG 는 RefundSendApiTest 와 같다(조회는 남은 금액,
+ * 교환 완료와 3-G 넓힘, 교환 송장·도착(3-H2 스펙 PX-9·10·14~16·23, 2.3 complete, 2.5, 2.6, P3H2-5·6(a)·10·14(complete)). 교환은 P-512 → 수거 확인 API 로 만들고,
+ * SQL 로 만드는 것은 장부 불변식의 자체 검사뿐이다. 가짜 PG 는 RefundSendApiTest 와 같다(조회는 남은 금액,
  * 취소는 적용됨). 돈을 쓰는 시험은 끝마다 ledgerHolds.
  */
 class ExchangeCompleteApiTest {
@@ -48,8 +48,6 @@ class ExchangeCompleteApiTest {
 	static final String COLLECT_FIRST = "수거 확인 후에 교환을 마칠 수 있습니다";
 
 	static final String CHANGED = "교환 상태가 이미 바뀌었습니다";
-
-	static final String NOT_YET = "더 비싼 옵션으로의 교환은 아직 처리할 수 없습니다";
 
 	static final String NO_REFUND = "환불 확정 권한이 없습니다";
 
@@ -318,18 +316,20 @@ class ExchangeCompleteApiTest {
 		ledgerHolds(f, p.orderId());
 	}
 
-	/** I-1·V17: 3-H2a 는 Δ > 0 교환을 받지 않는다 — SQL 로 만든 행의 완료도 409 이고 아무것도 바뀌지 않는다. */
+	/** P3H2-5(b): Δ > 0 완료는 돈이 나가지 않는다 — order.return 만·재인증 없이 200, 주문은 차액결제대기, PG·환불·차액 결제 행 0. */
 	@Test
-	void P3H2_5_SQL_로_만든_Δ_양수_교환의_완료는_409_아무것도_바뀌지_않음() throws Exception {
+	void P3H2_5_Δ_양수는_exchange_payment_pending_PG_0_환불_행_0() throws Exception {
 		Member m = member();
 		Placed p = delivered(m, 0, new Line(10000, 1, 0));
-		UUID item = p.items().get(0);
-		UUID x = RefundFixture.exchangeRow(f, p.orderId(), "collected", item, 1, variant(f, item, 2000, 5), 2000);
-		expect(complete(operator, p, x), 409, NOT_YET);
-		assertThat(untouched(p, x)).isEqualTo("exchange_collected|collected|0|0|0");
+		UUID x = collected(m, p, p.items().get(0), 1, 2000);
+		JsonNode b = json(complete(returnOnly, p, x), 200);
+		assertThat(b.propertyNames()).as(b.toString()).containsExactlyInAnyOrder("return_id", "order_status", "refund");
+		assertThat(List.of(b.get("return_id").asString(), b.get("order_status").asString())).containsExactly(x.toString(), "exchange_payment_pending");
+		assertThat(b.get("refund").isNull()).isTrue();
+		assertThat(untouched(p, x)).isEqualTo("exchange_payment_pending|collected|0|0|0");
 		assertThat(num("SELECT count(*) FROM payments WHERE order_id = ?", p.orderId())).isEqualTo(1);
-		assertThat(logs(p)).isEmpty();
-		assertThat(FakeGateway.CANCELS.get()).isZero();
+		assertThat(List.of(FakeGateway.CONFIRMS.get(), FakeGateway.CANCELS.get())).containsExactly(0, 0);
+		assertThat(logs(p)).containsExactly("order.return|교환 수거 확인 · " + id8(x), "order.return|교환 완료 Δ 2000 → exchange_payment_pending · " + id8(x));
 		ledgerHolds(f, p.orderId());
 	}
 

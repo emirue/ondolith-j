@@ -94,7 +94,7 @@ public final class RefundFixture {
 	/**
 	 * 스펙 4절 애플리케이션 불변식: 결제 refunded_amount = 살아 있는(requested·sent·done) 환불 합, 취소되지 않은 주문의 settled_quantity = 살아 있는
 	 * 품목 수량 합, 취소된 주문의 settled_quantity = quantity, 부분 환불 금액 = 품목 금액 합. 그리고 품목마다 살아 있는 금액 합 ≤ net.
-	 * 3-H 반품 환불 둘, 3-H2 교환 차액 환불 둘(3-H2a 계획 해석 4).
+	 * 3-H 반품 환불 둘, 3-H2 교환 차액 환불 둘(3-H2a 계획 해석 4), 3-H2b 차액 결제 하나.
 	 */
 	public static void ledgerHolds(AuthFixture f, UUID orderId) throws SQLException {
 		try (Connection c = f.db()) {
@@ -148,6 +148,10 @@ public final class RefundFixture {
 			// 수량 0 품목 행은 교환 차액 환불만
 			assertThat(rows(c, "SELECT ri.refund_id FROM refund_items ri JOIN refunds r ON r.id = ri.refund_id WHERE r.order_id = ? "
 					+ "AND r.kind <> 'exchange' AND ri.quantity < 1", orderId)).as("교환 밖 환불의 품목 수량 ≥ 1").isEmpty();
+			// 3-H2b 4.2: approved 차액 결제가 있는 교환의 주문은 차액결제대기가 아니다
+			assertThat(rows(c, "SELECT p.id FROM payments p JOIN returns t ON t.id = p.return_id JOIN orders o ON o.id = t.order_id "
+					+ "WHERE t.order_id = ? AND p.kind = 'exchange_diff' AND p.status = 'approved' AND o.status = 'exchange_payment_pending'",
+					orderId)).as("승인된 차액 결제가 있는 교환의 주문은 차액결제대기가 아니다").isEmpty();
 		}
 	}
 
@@ -178,6 +182,30 @@ public final class RefundFixture {
 			f.sql("UPDATE orders SET status = ? WHERE id = ?", "exchange_" + status, orderId);
 		}
 		return id;
+	}
+
+	/** 차액결제대기 교환: 주문(카드·배송비 0·10,000 × 1)과 교환 id·새 조합. */
+	public record DiffPending(Placed placed, UUID returnId, UUID variantId) {
+	}
+
+	/**
+	 * SQL 로 차액결제대기 교환을 만든다 — 배송완료 주문 → 차액 priceDifference 조합 → collected 교환 → 주문 exchange_payment_pending(updated_at
+	 * 지금). 재고는 건드리지 않는다(3-H2b 계획 「타입」).
+	 */
+	public static DiffPending diffPending(AuthFixture f, UUID userId, long priceDifference) throws SQLException {
+		Placed p = placed(f, "delivered", userId, false, 0, new Line(10000, 1, 0));
+		UUID item = p.items().get(0);
+		UUID v = variant(f, item, (int) priceDifference, 10);
+		UUID x = exchangeRow(f, p.orderId(), "collected", item, 1, v, priceDifference);
+		f.sql("UPDATE orders SET status = 'exchange_payment_pending', updated_at = now() WHERE id = ?", p.orderId());
+		return new DiffPending(p, x, v);
+	}
+
+	/** 그 교환의 주문에 차액 결제 한 행(키 tpay-FAKE-diff<seq>, approved 면 승인 시각 지금)을 넣는다. 결제 id. */
+	public static UUID diffPayment(AuthFixture f, UUID returnId, String status, long amount) throws SQLException {
+		return UUID.fromString(ProductsApiTest.one(f, "INSERT INTO payments (order_id, kind, status, pg, payment_key, amount, return_id, approved_at) "
+				+ "SELECT order_id, 'exchange_diff', ?, 'toss', ?, ?, id, CASE WHEN ? = 'approved' THEN now() END FROM returns WHERE id = ? "
+				+ "RETURNING id", status, "tpay-FAKE-diff" + SEQ.incrementAndGet(), amount, status, returnId));
 	}
 
 	/** 그 품목의 상품에 노출된 조합 하나(옵션 {"색상":"시험-<seq>"})를 더한다. */

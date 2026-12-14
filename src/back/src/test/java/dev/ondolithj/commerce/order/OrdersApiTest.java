@@ -809,7 +809,7 @@ class OrdersApiTest {
 	// ── P3H-13 반품 내역(P-513·A-511 흡수 — 3-H PH-17) ───────────────────────────────
 
 	static final List<String> RETURN_VIEW = List.of("id", "status", "reason", "reject_reason", "fault", "fee_policy", "fee_amount",
-			"refund_amount", "refund_id", "created_at", "items", "kind", "new_option_label", "price_difference");
+			"refund_amount", "refund_id", "created_at", "items", "kind", "new_option_label", "price_difference", "diff_payment", "unpaid_days");
 
 	/** 손님 반품 요청(P-511) → 201, 반품 id. itemQty 는 품목 id·수량 짝. */
 	static UUID requestReturn(TestHttp http, RefundFixture.Placed p, Object... itemQty) throws Exception {
@@ -1028,6 +1028,56 @@ class OrdersApiTest {
 		assertThat(a.toString()).doesNotContain(x.toString()).doesNotContain("P-MINE-1");
 		RefundFixture.ledgerHolds(f, p.orderId());
 		RefundFixture.ledgerHolds(f, other.orderId());
+	}
+
+	/** 차액 결제 한 행 — 시각은 ago 전(created_at 은 고칠 수 없는 칸이라 INSERT 때 정한다), 금액으로 어느 행이 골렸는지 본다. */
+	static void diffRow(UUID exchange, String status, long amount, String ago) throws SQLException {
+		f.sql("INSERT INTO payments (order_id, kind, status, pg, payment_key, amount, return_id, created_at) SELECT order_id, 'exchange_diff', ?, "
+				+ "'toss', ?, ?, id, now() - ?::interval FROM returns WHERE id = ?", status, "tpay-FAKE-p3h2o" + SEQ.incrementAndGet(), amount, ago,
+				exchange);
+	}
+
+	/** 「상태|금액」, null 이면 null, 칸이 없으면 missing. */
+	static String diffPayment(JsonNode d) {
+		JsonNode x = d.get("returns").get(0).get("diff_payment");
+		return x == null ? "missing" : x.isNull() ? null : x.get("status").asString() + "|" + x.get("amount").asLong();
+	}
+
+	/**
+	 * 3-H2b P3H2-11(b)·Review Focus 3(해석 4): 살아 있는 차액 결제가 더 오래돼도 먼저, 없으면 가장 최근 failed, 그것도 없으면 null. failed 면 손님이
+	 * 다시 낼 수 있다(「차액 결제하기」). P-502·A-505 가 같은 값이다.
+	 */
+	@Test
+	void P3H2_11_diff_payment_는_살아_있는_결제_먼저_없으면_가장_최근_failed_없으면_null() throws Exception {
+		Member m = member();
+		TestHttp op = operator();
+		RefundFixture.DiffPending d = RefundFixture.diffPending(f, m.id(), 2000);
+		String path = d.placed().orderNo();
+		List<String> seen = new ArrayList<>();
+		seen.add(diffPayment(ok(m.http().get(ORDERS + "/" + path))) + "/" + diffPayment(ok(op.get(A505 + path))));
+		diffRow(d.returnId(), "failed", 1000, "40 minutes");
+		diffRow(d.returnId(), "failed", 1500, "30 minutes");
+		seen.add(diffPayment(ok(m.http().get(ORDERS + "/" + path))) + "/" + diffPayment(ok(op.get(A505 + path))));
+		diffRow(d.returnId(), "pending", 2000, "20 minutes");
+		diffRow(d.returnId(), "failed", 3000, "10 minutes");
+		seen.add(diffPayment(ok(m.http().get(ORDERS + "/" + path))) + "/" + diffPayment(ok(op.get(A505 + path))));
+		assertThat(seen).containsExactly("null/null", "failed|1500/failed|1500", "pending|2000/pending|2000");
+		JsonNode r =ok(m.http().get(ORDERS + "/" + path)).get("returns").get(0);
+		assertThat(names(r.get("diff_payment"))).containsExactlyInAnyOrder("status", "amount");
+		RefundFixture.ledgerHolds(f, d.placed().orderId());
+	}
+
+	/** 해석 2: unpaid_days 는 공용 ReturnView 칸이지만 P-502 는 늘 null 이다 — 기한을 넘긴 차액결제대기여도. A-505 만 날수를 싣는다. */
+	@Test
+	void P3H2_11_P502_의_unpaid_days_는_늘_null() throws Exception {
+		Member m = member();
+		RefundFixture.DiffPending d = RefundFixture.diffPending(f, m.id(), 2000);
+		f.sql("UPDATE orders SET updated_at = now() - interval '30 days 1 minute' WHERE id = ?", d.placed().orderId());
+		JsonNode mine = ok(m.http().get(ORDERS + "/" + d.placed().orderNo())).get("returns").get(0);
+		assertThat(names(mine)).containsExactlyInAnyOrderElementsOf(RETURN_VIEW);
+		assertThat(mine.get("unpaid_days").isNull()).isTrue();
+		assertThat(ok(operator().get(A505 + d.placed().orderNo())).get("returns").get(0).get("unpaid_days").asInt()).isEqualTo(30);
+		RefundFixture.ledgerHolds(f, d.placed().orderId());
 	}
 
 	// ── P3F-17 N+1 ───────────────────────────────────────────────────────────────────

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, mockApi, renderWithQuery } from "@/test-api";
-import { ExchangeForm, NOT_YET } from "./ExchangeForm";
+import { ExchangeForm } from "./ExchangeForm";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -69,7 +69,7 @@ describe("교환 요청 폼(P-512 — 3-H2 스펙 5절)", () => {
     expect(t.gets).toEqual([OPTIONS_PATH]);
   });
 
-  it("조합_줄은_차액_글자이고_품절과_더_비싼_옵션I2_는_고를_수_없다", async () => {
+  it("조합_줄은_차액_글자이고_품절만_고를_수_없다", async () => {
     const t = renderForm();
     await t.u.click(within(t.form).getByRole("radio", { name: "머그 빨강 / S (남은 2개)" }));
     const options = await within(t.form).findByRole("group", { name: "바꿀 옵션" });
@@ -81,10 +81,10 @@ describe("교환 요청 폼(P-512 — 3-H2 스펙 5절)", () => {
     expect(same).toBeEnabled();
     expect(soldOut).toBeDisabled();
     expect(soldOut).toHaveAccessibleDescription("품절");
-    expect(dearer).toBeDisabled();
-    expect(dearer).toHaveAccessibleDescription(NOT_YET);
-    expect(NOT_YET).toBe("더 비싼 옵션으로의 교환은 아직 받지 않습니다");
-    expect(options).toHaveTextContent(NOT_YET);
+    // 3-H2b: 더 비싼 옵션도 고른다(I-2 막음과 글자를 지움)
+    expect(dearer).toBeEnabled();
+    expect(dearer).not.toHaveAttribute("aria-describedby");
+    expect(options).not.toHaveTextContent("더 비싼 옵션으로의 교환은 아직 받지 않습니다");
   });
 
   it("수량은_1에서_남은_수량까지", async () => {
@@ -139,6 +139,19 @@ describe("교환 요청 폼(P-512 — 3-H2 스펙 5절)", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "교환을 요청할까요?" });
     expect(dialog).toHaveTextContent("차액이 없습니다");
     expect(dialog).not.toHaveTextContent("환불");
+  });
+
+  it("차액이_양수면_대화_설명은_수거_뒤_결제합니다", async () => {
+    const t = renderForm(undefined, [json(201, { return_id: "5e700000-0000-4000-8000-000000000001", price_difference: 2000 })]);
+    await fill(t, "빨강 / L +1,000원", "2", "색이 달라요");
+    await t.u.click(within(t.form).getByRole("button", { name: "교환 요청" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "교환을 요청할까요?" });
+    expect(dialog).toHaveTextContent("차액 2,000원은 수거 뒤 결제합니다");
+    expect(dialog).not.toHaveTextContent("환불");
+    await t.u.click(within(dialog).getByRole("button", { name: "확인" }));
+    await waitFor(() => expect(t.posts).toHaveLength(1));
+    expect(bodyOf(t.posts[0])).toEqual({ order_item_id: ITEM, quantity: 2, variant_id: V(4), reason: "색이 달라요" });
+    expect(t.onDone).toHaveBeenCalledTimes(1);
   });
 
   it("409_422_글자를_그대로_보인다", async () => {

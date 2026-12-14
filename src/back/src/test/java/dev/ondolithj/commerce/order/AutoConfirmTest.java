@@ -163,6 +163,25 @@ class AutoConfirmTest {
 		assertThat(status(past)).isEqualTo("confirmed");
 	}
 
+	/**
+	 * 3-H2b P3H2-7(⑤): 차액결제대기 주문은 배송완료 시각이 100일 전이어도 자동 확정이 고르지 않는다 — 원문은 자동 취소를 금한다(19:1588). 주문·재고
+	 * 그대로.
+	 */
+	@Test
+	void P3H2_7_차액결제대기_주문은_자동_확정이_건드리지_않는다() throws Exception {
+		RefundFixture.DiffPending d = RefundFixture.diffPending(f, null, 2000);
+		f.sql("UPDATE orders SET delivered_at = now() - interval '100 days', updated_at = now() - interval '100 days' WHERE id = ?",
+				d.placed().orderId());
+		String stock = "SELECT string_agg(stock::text, ',' ORDER BY id) FROM product_variants WHERE id IN (?, (SELECT variant_id FROM order_items "
+				+ "WHERE id = ?))";
+		String before = one(stock, d.variantId(), d.placed().items().get(0));
+		auto.sweep();
+		assertThat(one("SELECT status FROM orders WHERE id = ?", d.placed().orderId())).isEqualTo("exchange_payment_pending");
+		assertThat(one("SELECT status FROM returns WHERE id = ?", d.returnId())).isEqualTo("collected");
+		assertThat(one(stock, d.variantId(), d.placed().items().get(0))).isEqualTo(before).isEqualTo("10,10");
+		RefundFixture.ledgerHolds(f, d.placed().orderId());
+	}
+
 	@Test
 	void P3F_11_delivered_at_이_NULL_인_배송완료는_고르지_않는다() throws Exception {
 		Row unknown = delivered(null);

@@ -9,7 +9,7 @@ import type { components } from "@/shared/api/schema";
 import { SaveAlert, useSave, type Save } from "@/shared/api/useSave";
 import { exchangeLabel, orderStatusLabel, REFUND_KIND, refundLabel, RETURN_STATUS } from "@/shared/lib/orderStatus";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
-import { difference, won } from "@/shared/lib/won";
+import { difference, diffNotice, won } from "@/shared/lib/won";
 import { Button } from "@/shared/ui/button";
 import { ConfirmButton } from "@/shared/ui/confirm";
 import { Input } from "@/shared/ui/input";
@@ -316,11 +316,13 @@ const feeText = (policy?: string | null, amount?: number | null) => ((amount ?? 
 /**
  * 「반품·교환」 구역(A-511 을 A-505 에 흡수 — 3-H1 5절, PH-17, 3-H2 5절). 반품 행: 상태·품목·사유·거부 사유·귀책과 배송비 스냅샷·collected 의 환불 예정액(정산과 같은 함수 — 검토 I-2).
  * 교환 행: 교환 상태(수거 뒤는 주문 상태로 나눔)·「옛 옵션 → 새 옵션」·차액·사유·거부 사유.
- * 동작은 order.return 이고 shop 일 때만(「환불 확정」·음수 차액 「교환 완료」는 order.refund 도). 막는 것은 서버다.
+ * 동작은 order.return 이고 shop 일 때만(「환불 확정」·음수 차액 「교환 완료」·「차액 직접 받음」은 order.refund 도). 막는 것은 서버다.
+ * I-5(RX-2): 승인된 차액 결제가 있으면 환불 예정액 옆에 「차액 결제 n원은 앱이 환불하지 않습니다」.
  */
 function ReturnSection({ order, actions, refundable, settled }: { order: Order; actions: boolean; refundable: boolean; settled: Settled }) {
   const returns = order.returns ?? [];
   if (returns.length === 0) return null;
+  const unrefunded = diffNotice(returns);
   return (
     <section aria-label="반품·교환" className="space-y-2">
       <h3 className="font-semibold">반품·교환</h3>
@@ -340,7 +342,7 @@ function ReturnSection({ order, actions, refundable, settled }: { order: Order; 
               <span className="text-sm">사유: {t.reason}</span>
               {t.reject_reason && <span className="text-sm">거부 사유: {t.reject_reason}</span>}
               {t.fault && <span className="text-sm">귀책: {FAULT[t.fault] ?? t.fault} · 반품 배송비 {feeText(t.fee_policy, t.fee_amount)}</span>}
-              {t.refund_amount != null && <span className="text-sm">환불 예정 {won(t.refund_amount)}</span>}
+              {t.refund_amount != null && <span className="text-sm">환불 예정 {won(t.refund_amount)}{unrefunded && ` · ${unrefunded}`}</span>}
               {actions &&
                 (swap ? (
                   <ExchangeActions orderNo={order.order_no ?? ""} ret={t} orderStatus={order.status ?? ""} refundable={refundable} settled={settled} />
@@ -569,6 +571,7 @@ function AcceptRefund({ order, settled, onClose }: { order: Order; settled: Sett
     focus: (field) => document.getElementById(`accept-${field}`)?.focus(),
   });
   const errors = save.fieldErrors;
+  const unrefunded = diffNotice(order.returns ?? []);
   const lines = (order.items ?? []).map((l) => ({
     id: l.id ?? "",
     name: [l.product_name, l.option_label].filter(Boolean).join(" "),
@@ -585,6 +588,8 @@ function AcceptRefund({ order, settled, onClose }: { order: Order; settled: Sett
         save.save({ request_key: requestKey, items, reason });
       }}
     >
+      {/* I-5: 이 접수가 돌려주는 돈에 차액 결제는 들지 않는다(RX-2) */}
+      {unrefunded && <p>{unrefunded}</p>}
       <fieldset id="accept-items" tabIndex={-1} aria-describedby={errors.items ? "accept-items-error" : undefined} className="space-y-2">
         <legend className="font-semibold">환불할 수량</legend>
         {lines.map((l) =>

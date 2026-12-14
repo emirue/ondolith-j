@@ -468,4 +468,31 @@ class AdminOrdersApiTest {
 			f.sql("DELETE FROM settings WHERE key LIKE 'order.%' OR key LIKE 'shipping.%'");
 		}
 	}
+
+	/** 차액결제대기 교환 하나를 만들고 주문 updated_at 을 ago 전으로 옮긴 뒤 A-505 교환 행의 unpaid_days(null 이면 null). */
+	static Integer unpaid(String ago) throws Exception {
+		RefundFixture.DiffPending d = RefundFixture.diffPending(f, null, 2000);
+		f.sql("UPDATE orders SET updated_at = now() - ?::interval WHERE id = ?", ago, d.placed().orderId());
+		JsonNode r = ok(operator.get(LIST + "/" + d.placed().orderNo())).get("returns").get(0);
+		RefundFixture.ledgerHolds(f, d.placed().orderId());
+		return r.get("unpaid_days").isNull() ? null : r.get("unpaid_days").asInt();
+	}
+
+	/** 3-H2b P3H2-7(PX-20·해석 3): updated_at 부터 지난 날수(내림) — 기한(A-512, 기본 14)을 넘긴 차액결제대기만. 기한 전·다른 상태는 null. */
+	@Test
+	void P3H2_7_unpaid_days_는_14일_1분_전_14_1분_모자라면_null_설정_3_이면_4일_전_4() throws Exception {
+		assertThat(unpaid("14 days 1 minute")).isEqualTo(14);
+		assertThat(unpaid("14 days -1 minute")).isNull();
+		RefundFixture.DiffPending shipped = RefundFixture.diffPending(f, null, 2000);
+		f.sql("UPDATE orders SET status = 'exchange_shipped', updated_at = now() - interval '30 days' WHERE id = ?", shipped.placed().orderId());
+		assertThat(ok(operator.get(LIST + "/" + shipped.placed().orderNo())).at("/returns/0/unpaid_days").isNull()).isTrue();
+		try {
+			f.sql("INSERT INTO settings (key, value) VALUES ('order.exchange_unpaid_days', '3')");
+			assertThat(unpaid("4 days")).isEqualTo(4);
+			assertThat(unpaid("3 days -1 minute")).isNull();
+		}
+		finally {
+			f.sql("DELETE FROM settings WHERE key = 'order.exchange_unpaid_days'");
+		}
+	}
 }

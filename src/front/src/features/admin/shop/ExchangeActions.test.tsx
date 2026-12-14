@@ -99,26 +99,123 @@ describe("교환 행 동작(A-505 — 3-H2 스펙 5절)", () => {
     await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent(/^교환을 마쳤습니다 — 결제 설정을 확인하세요$/));
   });
 
-  it("교환_완료는_수거한_교환과_교환수거_주문에서만_음수_차액은_order_refund_도_양수_차액은_단추_대신_글자", async () => {
+  it("교환_완료는_수거한_교환과_교환수거_주문에서만_음수_차액은_order_refund_도_양수_차액은_refundable_무관", async () => {
+    // 3-H2a 의 막음 글자는 3-H2b 가 지웠다 — 어느 경우에도 없다
     const LATER = "차액 결제는 아직 받지 않습니다";
-    const cases: [string, string, number, boolean, string[], boolean][] = [
-      // [교환 상태, 주문 상태, 차액, refundable, 단추, 양수 글자]
-      ["collected", "exchange_collected", 0, false, ["교환 완료"], false],
-      ["collected", "exchange_collected", -2000, true, ["교환 완료"], false],
-      ["collected", "exchange_collected", -2000, false, [], false],
-      ["collected", "exchange_collected", 3000, true, [], true],
-      // 마친 뒤(교환발송)·도착 뒤·거부 뒤에는 행 동작이 없다 — 송장·도착은 주문 단추다
-      ["collected", "exchange_shipped", -2000, true, [], false],
-      ["settled", "delivered", -2000, true, [], false],
-      ["rejected", "delivered", 0, true, [], false],
+    const cases: [string, string, number, boolean, string[]][] = [
+      // [교환 상태, 주문 상태, 차액, refundable, 단추]
+      ["collected", "exchange_collected", 0, false, ["교환 완료"]],
+      ["collected", "exchange_collected", -2000, true, ["교환 완료"]],
+      ["collected", "exchange_collected", -2000, false, []],
+      ["collected", "exchange_collected", 3000, true, ["교환 완료"]],
+      ["collected", "exchange_collected", 3000, false, ["교환 완료"]],
+      // 마친 뒤(차액결제대기·교환발송)·도착 뒤·거부 뒤에는 완료 단추가 없다 — 송장·도착은 주문 단추다
+      ["collected", "exchange_payment_pending", 3000, true, []],
+      ["collected", "exchange_shipped", -2000, true, []],
+      ["settled", "delivered", -2000, true, []],
+      ["rejected", "delivered", 0, true, []],
     ];
-    for (const [status, orderStatus, diff, refundable, expected, later] of cases) {
+    for (const [status, orderStatus, diff, refundable, expected] of cases) {
       const label = `${status} ${orderStatus} ${diff} ${refundable}`;
       renderActions(exchangeRow({ status, price_difference: diff }), { orderStatus, refundable });
       expect(shown(), label).toEqual(expected);
-      expect(!!screen.queryByText(LATER), label).toBe(later);
+      expect(screen.queryByText(LATER), label).toBeNull();
       document.body.replaceChildren();
       vi.unstubAllGlobals();
     }
+  });
+
+  it("양수_차액의_교환_완료는_손님이_결제하면_발송합니다_refundable_무관", async () => {
+    const t = renderActions(exchangeRow({ status: "collected", price_difference: 2000 }), {
+      orderStatus: "exchange_collected",
+      refundable: false,
+      answers: [json(200, { return_id: XID, order_status: "exchange_payment_pending", refund: null })],
+    });
+    await t.u.click(screen.getByRole("button", { name: "교환 완료" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "교환을 마칠까요?" });
+    expect(dialog).toHaveAccessibleDescription("손님이 차액 2,000원을 결제하면 발송합니다");
+    await t.u.click(within(dialog).getByRole("button", { name: "확인" }));
+    // 재인증이 없다 — 돈이 나가지 않는다
+    await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent(/^교환을 마쳤습니다$/));
+    expect(t.posts).toEqual([[`${BASE}/complete`, null]]);
+  });
+});
+
+const PAYMENT = `${BASE}/payment/recheck`;
+const PAID = `${BASE}/paid-directly`;
+const SURE = "PG 밖에서 차액을 받은 것을 확인했습니다";
+const DIFF_BUTTONS = ["차액 결제 다시 확인", "차액 직접 받음"];
+const diffShown = () => DIFF_BUTTONS.filter((name) => screen.queryByRole("button", { name }));
+/** 차액결제대기 주문의 수거한 교환(Δ 2,000). */
+const waiting = (over: Record<string, unknown> = {}) => exchangeRow({ status: "collected", price_difference: 2000, diff_payment: null, unpaid_days: null, ...over });
+const PENDING = { orderStatus: "exchange_payment_pending" };
+
+describe("차액결제대기의 교환 행(A-505 — 3-H2 스펙 5절 3-H2b)", () => {
+  it("차액결제대기면_차액_미납_n일_unpaid_days_null_이면_없음", async () => {
+    renderActions(waiting({ unpaid_days: 15 }), PENDING);
+    expect(await screen.findByText(/^차액 미납 15일$/)).toBeInTheDocument();
+    document.body.replaceChildren();
+    vi.unstubAllGlobals();
+
+    renderActions(waiting(), PENDING);
+    expect(screen.queryByText(/차액 미납/)).toBeNull();
+  });
+
+  it("diff_payment_pending_이면_차액_결제_다시_확인_결과_알림", async () => {
+    const cases: [string, string][] = [["paid", "차액 결제가 확인되었습니다"], ["failed", "차액 결제를 실패로 닫았습니다"]];
+    for (const [result, text] of cases) {
+      const t = renderActions(waiting({ diff_payment: { status: "pending", amount: 2000 } }), { ...PENDING, answers: [json(200, { result })] });
+      // 결과를 모르는 동안 직접 받음은 없다(서버 409 CHECK_FIRST 와 같은 조건)
+      expect(diffShown(), result).toEqual(["차액 결제 다시 확인"]);
+      expect(screen.queryByRole("checkbox", { name: SURE }), result).toBeNull();
+      await t.u.click(screen.getByRole("button", { name: "차액 결제 다시 확인" }));
+      await waitFor(() => expect(screen.getByTestId("notice"), result).toHaveTextContent(new RegExp(`^${text}$`)));
+      expect(t.posts, result).toEqual([[PAYMENT, null]]);
+      expect(t.settledCalls(), result).toBe(1);
+      document.body.replaceChildren();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("직접_받음은_refundable_이고_pending_approved_가_없을_때만_확인란_사유_재인증", async () => {
+    const cases: [Record<string, unknown> | null, boolean, string, boolean][] = [
+      // [diff_payment, refundable, 주문 상태, 확인란]
+      [null, true, "exchange_payment_pending", true],
+      [{ status: "failed", amount: 2000 }, true, "exchange_payment_pending", true],
+      [null, false, "exchange_payment_pending", false],
+      [{ status: "pending", amount: 2000 }, true, "exchange_payment_pending", false],
+      [{ status: "approved", amount: 2000 }, true, "exchange_payment_pending", false],
+      [null, true, "exchange_shipped", false],
+    ];
+    for (const [payment, refundable, orderStatus, sure] of cases) {
+      const label = `${payment?.status ?? "null"} ${refundable} ${orderStatus}`;
+      renderActions(waiting({ diff_payment: payment }), { orderStatus, refundable });
+      expect(!!screen.queryByRole("checkbox", { name: SURE }), label).toBe(sure);
+      // 확인란을 고르기 전에는 단추가 없다
+      expect(screen.queryByRole("button", { name: "차액 직접 받음" }), label).toBeNull();
+      document.body.replaceChildren();
+      vi.unstubAllGlobals();
+    }
+
+    const t = renderActions(waiting({ diff_payment: { status: "failed", amount: 2000 } }), {
+      ...PENDING,
+      answers: [json(422, { status: 422, errors: { reason: "사유를 1~500자로 적어 주세요" } }), REAUTH(), new Response(null, { status: 204 }), new Response(null, { status: 204 })],
+    });
+    await t.u.click(screen.getByRole("checkbox", { name: SURE }));
+    expect(diffShown()).toEqual(["차액 직접 받음"]);
+    // 사유 칸이 있어 묻지 않고 보낸다 — 422 가 사유 칸 옆에 보이게(3-G 「직접 돌려줌」 꼴)
+    await t.u.click(screen.getByRole("button", { name: "차액 직접 받음" }));
+    const reason = screen.getByRole("textbox", { name: "사유" });
+    await waitFor(() => expect(reason).toHaveAccessibleDescription("사유를 1~500자로 적어 주세요"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await t.u.type(reason, "계좌 이체로 받음");
+    await t.u.click(screen.getByRole("button", { name: "차액 직접 받음" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "차액을 직접 받은 것으로 적을까요?" });
+    await t.u.type(within(dialog).getByLabelText("관리자 비밀번호 재확인"), "reauth-pass-fake-3h2b");
+    await t.u.click(within(dialog).getByRole("button", { name: "확인" }));
+    await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent(/^차액을 직접 받은 것으로 적었습니다$/));
+    expect(t.posts.map((p) => p[0])).toEqual([PAID, PAID, "/api/admin/reauth", PAID]);
+    expect(t.posts[0][1]).toEqual({ reason: "" });
+    expect(t.posts[3][1]).toEqual({ reason: "계좌 이체로 받음" });
   });
 });

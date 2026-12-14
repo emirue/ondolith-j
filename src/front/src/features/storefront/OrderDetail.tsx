@@ -8,7 +8,7 @@ import { SaveAlert, useSave } from "@/shared/api/useSave";
 import { linkHref } from "@/shared/lib/linkHref";
 import { exchangeLabel, orderStatusLabel, REFUND_KIND, refundLabel, RETURN_STATUS } from "@/shared/lib/orderStatus";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
-import { difference, won } from "@/shared/lib/won";
+import { difference, diffNotice, won } from "@/shared/lib/won";
 import { Button } from "@/shared/ui/button";
 import { ConfirmButton } from "@/shared/ui/confirm";
 import { Input } from "@/shared/ui/input";
@@ -72,6 +72,7 @@ export function OrderDetail() {
   const refunds = o?.refunds ?? [];
   const returns = o?.returns ?? [];
   const status = o?.status ?? "";
+  const notice = diffNotice(returns);
   return (
     <main className="mx-auto max-w-3xl space-y-4 p-6">
       <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold outline-none">주문 상세</h1>
@@ -133,6 +134,7 @@ export function OrderDetail() {
           )}
           {returns.length > 0 && (
             <>
+              {notice && <p>{notice}</p>}
               <h2 className="text-lg font-semibold">반품·교환 내역</h2>
               <ul aria-label="반품·교환 내역" className="divide-y">
                 {returns.map((t) => {
@@ -140,6 +142,9 @@ export function OrderDetail() {
                   const fee = t.fee_amount ?? 0;
                   // 교환 갈래는 kind 로만 가른다 — 칸이 없으면 3-H1 반품 그대로(3-H2a 계획 해석 8)
                   const swap = t.kind === "exchange";
+                  // 차액을 낼 교환(서버 P-514 준비와 같은 조건). 같은 주문의 거부된 교환 행은 아니다
+                  const due = swap && status === "exchange_payment_pending" && t.status === "collected" && (t.price_difference ?? 0) > 0;
+                  const paying = t.diff_payment?.status;
                   return (
                     <li key={t.id} className="flex flex-col py-2 [overflow-wrap:anywhere]">
                       <span className="font-medium">{swap ? exchangeLabel(t.status ?? "", status) : (RETURN_STATUS[t.status ?? ""] ?? t.status)} · 요청 {at(t.created_at)}</span>
@@ -154,6 +159,11 @@ export function OrderDetail() {
                       {/* 판매자 귀책도 방식은 옮겨 적히고 금액만 0 이다 — 금액으로 가른다 */}
                       {fee > 0 && <span className="text-sm">{t.fee_policy === "deduct" ? `반품 배송비 ${won(fee)}을 빼고 환불합니다` : `반품 배송비 ${won(fee)}은 따로 받습니다`}</span>}
                       {refund && <span className="text-sm">환불: {refundLabel(refund.status ?? "", refund.done_via ?? null)}</span>}
+                      {/* 결과를 모르는 동안은 키 없는 확인(해석 7), 실패·없음이면 결제 문서로 전체 이동 */}
+                      {due && paying === "pending" && <Link to={`/exchange/success?return=${t.id}`} className="text-sm underline">차액 결제 다시 확인</Link>}
+                      {due && paying !== "pending" && paying !== "approved" && (
+                        <Button type="button" className="self-start" onClick={() => window.location.assign(`/pay.html?order=${o.order_no}&exchange=${t.id}`)}>차액 결제하기</Button>
+                      )}
                     </li>
                   );
                 })}
@@ -279,6 +289,7 @@ function RefundForm({ order, kind, onClose, onDone }: { order: MyOrder; kind: "r
   const missing = { ...(items.length ? {} : { items: "환불할 품목을 고르세요" }), ...(size >= 1 && size <= 500 ? {} : { reason: "사유를 1~500자로 적어 주세요" }) };
   const asks = kind === "return" && Object.keys(missing).length === 0;
   const errors: Record<string, string> = { ...(kind === "return" && checked ? missing : {}), ...save.fieldErrors };
+  const notice = diffNotice(order.returns ?? []);
   return (
     <form
       aria-label={text.name}
@@ -291,6 +302,8 @@ function RefundForm({ order, kind, onClose, onDone }: { order: MyOrder; kind: "r
         document.getElementById(`refund-${items.length ? "reason" : "items"}`)?.focus();
       }}
     >
+      {/* I-5: 이 요청이 돌려주는 돈에 차액 결제는 들지 않는다(RX-2) */}
+      {notice && <p>{notice}</p>}
       <fieldset id="refund-items" tabIndex={-1} aria-describedby={errors.items ? "refund-items-error" : undefined} className="space-y-2">
         <legend className="font-semibold">{text.legend}</legend>
         {lines.map((l) =>

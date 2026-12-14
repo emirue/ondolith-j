@@ -740,6 +740,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/shop/orders/{orderNo}/exchanges/{returnId}/paid-directly": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["paidDirectly"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/shop/orders/{orderNo}/exchanges/{returnId}/payment/recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recheck_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/shop/orders/{orderNo}/exchanges/{returnId}/reject": {
         parameters: {
             query?: never;
@@ -1892,6 +1924,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shop/exchange-payments/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirm_2"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shop/images/{id}": {
         parameters: {
             query?: never;
@@ -2014,6 +2062,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["request_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/orders/{orderNo}/exchanges/{returnId}/payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["start_1"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2566,6 +2630,11 @@ export interface components {
         Database: {
             server_version?: string;
         };
+        DiffPayment: {
+            /** Format: int64 */
+            amount?: number;
+            status?: string;
+        };
         DisplayNameInput: {
             display_name?: string;
         };
@@ -2580,6 +2649,17 @@ export interface components {
             refund?: components["schemas"]["ReturnRefund"] | null;
             /** Format: uuid */
             return_id?: string;
+        };
+        ExchangeConfirmInput: {
+            amount?: string | null;
+            payment_key?: string | null;
+            return_id?: string;
+        };
+        ExchangeConfirmResult: {
+            /** Format: int64 */
+            amount?: number;
+            order_no?: string;
+            status?: string;
         };
         ExchangeInput: {
             /** Format: uuid */
@@ -2597,6 +2677,16 @@ export interface components {
             unit_difference?: number;
             /** Format: uuid */
             variant_id?: string;
+        };
+        ExchangePaymentStart: {
+            /** Format: int64 */
+            amount?: number;
+            client_key?: string;
+            fail_url?: string;
+            /** Format: uuid */
+            order_id?: string;
+            order_name?: string;
+            success_url?: string;
         };
         FieldCreated: {
             /** Format: uuid */
@@ -3022,6 +3112,8 @@ export interface components {
             /** Format: int32 */
             order_auto_confirm_days?: number;
             /** Format: int32 */
+            order_exchange_unpaid_days?: number;
+            /** Format: int32 */
             order_return_days?: number;
             /** Format: int32 */
             order_return_fee_amount?: number;
@@ -3034,6 +3126,8 @@ export interface components {
         PolicyView: {
             /** Format: int32 */
             order_auto_confirm_days?: number;
+            /** Format: int32 */
+            order_exchange_unpaid_days?: number;
             /** Format: int32 */
             order_return_days?: number;
             /** Format: int64 */
@@ -3391,6 +3485,7 @@ export interface components {
         ReturnView: {
             /** Format: date-time */
             created_at?: string;
+            diff_payment?: components["schemas"]["DiffPayment"] | null;
             fault?: string | null;
             /** Format: int64 */
             fee_amount?: number | null;
@@ -3409,6 +3504,8 @@ export interface components {
             refund_id?: string | null;
             reject_reason?: string | null;
             status?: string;
+            /** Format: int32 */
+            unpaid_days?: number | null;
         };
         RoleRef: {
             /** Format: uuid */
@@ -7260,7 +7357,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 교환을 마쳤다(주문은 교환발송, 교환 행은 수거 그대로). 차액이 음수면 그 품목 몫(할인후 금액 중 남은 몫)까지만 교환 차액 환불 행을 만들고 커밋 뒤 결제사로 보낸다(결과는 refund.result, 몫이 0 이면 refund null). 같은 트랜잭션에 작업 로그 */
+            /** @description 교환을 마쳤다(주문은 교환발송 — 차액이 양수면 차액결제대기, 교환 행은 수거 그대로). 차액이 음수면 그 품목 몫(할인후 금액 중 남은 몫)까지만 교환 차액 환불 행을 만들고 커밋 뒤 결제사로 보낸다(결과는 refund.result, 몫이 0 이면 refund null). 같은 트랜잭션에 작업 로그 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7296,7 +7393,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 수거 확인 전(requested)·교환 상태가 이미 바뀜·더 비싼 옵션으로의 교환(아직 처리하지 않음) */
+            /** @description 수거 확인 전(requested)·교환 상태가 이미 바뀜 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7325,6 +7422,189 @@ export interface operations {
             };
             /** @description 결제사 결과를 기록하지 못함(완료는 커밋됨, 환불은 sent — 「다시 확인」) */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    paidDirectly: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+                returnId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectInput"];
+            };
+        };
+        responses: {
+            /** @description 차액을 PG 밖에서 받았다고 적었다(주문은 교환발송, 교환 행은 수거 그대로). 같은 트랜잭션에 작업 로그(금액·사유) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description order.return 권한 없음·order.refund 권한 없음(차액 확인 권한이 없습니다)·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 주문·없는 교환·다른 주문의 교환·반품 id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 교환 상태가 이미 바뀜(주문이 차액결제대기가 아님·교환이 수거 상태가 아님)·차액 결제 결과를 먼저 확인해야 함(결과를 모르거나 승인된 차액 결제가 있음) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 칸 오류 errors.reason(앞뒤 공백을 뗀 뒤 1~500자) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    recheck_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+                returnId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 결과를 모르는 차액 결제를 PG 조회 한 번으로 닫았다(paid 면 교환발송, failed 면 손님이 다시 낼 수 있다). 「없음」은 PG 가 답한 적 없는(원문에 상태 없음) 40분 넘은 결제만 failed. 재인증 없음(결과는 PG 가 정한다). 같은 트랜잭션에 작업 로그 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResolveResult"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description order.return 권한 없음·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 주문·없는 교환·다른 주문의 교환·반품 id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 반영할 것이 없음(결과를 모르는 차액 결제가 없음·다른 경로가 먼저 닫음) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 기록하지 못함(되돌렸다) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제사 조회에 실패함·정하지 못함(입금 대기·금액 다름·조건 밖의 없음 — 쓰지 않았다) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제를 받지 않음(결제 설정) */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8660,7 +8940,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 배송 칸 둘(행이 없으면 0)·자동 구매확정 일수(행이 없으면 8)·반품 기간(행이 없으면 7)·반품 배송비 방식(deduct·separate, 행이 없으면 deduct)·금액(행이 없으면 0). 교차 검사는 하지 않는다(저장에서만) */
+            /** @description 배송 칸 둘(행이 없으면 0)·자동 구매확정 일수(행이 없으면 8)·반품 기간(행이 없으면 7)·반품 배송비 방식(deduct·separate, 행이 없으면 deduct)·금액(행이 없으면 0)·차액 미납 표시 일수(행이 없으면 14). 교차 검사는 하지 않는다(저장에서만) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8745,7 +9025,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.shipping_flat_fee·errors.shipping_free_threshold(필수, 정수 0~2,000,000,000)·errors.order_auto_confirm_days(정수 1~90)·errors.order_return_days(정수 1~89)·errors.order_return_fee_policy(deduct·separate)·errors.order_return_fee_amount(정수 0~2,000,000,000) — 넷은 빠지면 그대로. 교차 검사(저장될 자동 확정 > 반품 기간)는 자동 확정 칸을 보냈으면 그 칸, 아니면 errors.order_return_days */
+            /** @description 입력 오류. errors.shipping_flat_fee·errors.shipping_free_threshold(필수, 정수 0~2,000,000,000)·errors.order_auto_confirm_days(정수 1~90)·errors.order_return_days(정수 1~89)·errors.order_return_fee_policy(deduct·separate)·errors.order_return_fee_amount(정수 0~2,000,000,000)·errors.order_exchange_unpaid_days(정수 1~365) — 다섯은 빠지면 그대로. 교차 검사(저장될 자동 확정 > 반품 기간)는 자동 확정 칸을 보냈으면 그 칸, 아니면 errors.order_return_days */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -12592,6 +12872,111 @@ export interface operations {
             };
         };
     };
+    confirm_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExchangeConfirmInput"];
+            };
+        };
+        responses: {
+            /** @description 차액 결제 승인(status 는 늘 approved — 승인 뒤 같은 요청은 주문이 발송·도착이어도 쓰지 않고 200) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ExchangeConfirmResult"];
+                };
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 다름 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 교환이 없음(남의 주문·grant 없는 비회원 주문·반품 id·없는 id·꼴이 아닌 id 가 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제할 차액이 없음·다른 결제를 확인하고 있음·확인할 결제가 없음·이미 쓴 결제 정보 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 칸 오류(errors.payment_key·errors.amount — 함께 있거나 함께 없다), 또는 detail 문구: 결제 정보가 주문과 맞지 않음(금액)·결제가 승인되지 않음 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 이 교환의 승인 요청이 너무 많음(교환마다 분당). Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제는 완료되었으나 기록하지 못함(차액 결제는 결과 불명으로 남는다) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제 결과를 확인하지 못함·입금 대기(차액 결제는 결과 불명으로 남고 「다시 확인」으로 다시 조회한다) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제를 받지 않음(결제 설정)·결제 키를 PG 가 거부함 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     image: {
         parameters: {
             query?: never;
@@ -13043,8 +13428,58 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 칸 오류(errors.items — 품목·조합 id·수량 1~999, errors.reason — 앞뒤 공백을 뗀 뒤 1~500자, errors.quantity — 남은 수량을 넘음, errors.variant_id — 지금 조합·재고 부족·더 비싼 옵션·차액이 너무 큼) */
+            /** @description 칸 오류(errors.items — 품목·조합 id·수량 1~999, errors.reason — 앞뒤 공백을 뗀 뒤 1~500자, errors.quantity — 남은 수량을 넘음, errors.variant_id — 지금 조합·재고 부족·차액이 너무 큼) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    start_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+                returnId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 결제창에 넘길 값. order_id 는 교환 id, 금액은 교환 차액, 주소는 설정 site-url 로 서버가 만든다. 세션을 만들지 않는다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ExchangePaymentStart"];
+                };
+            };
+            /** @description 교환이 없음(남의 주문·grant 없는 비회원 주문·다른 주문의 교환·반품 id·없는 번호·꼴이 아닌 번호가 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제할 차액이 없음(주문이 차액결제대기가 아님·교환이 수거 상태가 아님·차액이 양수가 아님)·결제를 확인하고 있음(결과를 모르는 차액 결제가 있음) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 결제를 받지 않음(결제 설정이 사용 안 함·키 없음·열 수 없음) */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

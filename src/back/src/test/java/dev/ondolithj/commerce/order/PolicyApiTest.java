@@ -50,7 +50,8 @@ public class PolicyApiTest {
 
 	@AfterEach
 	void clear() throws SQLException {
-		f.sql("DELETE FROM settings WHERE key LIKE 'shipping.%' OR key = 'order.auto_confirm_days' OR key LIKE 'order.return_%'");
+		f.sql("DELETE FROM settings WHERE key LIKE 'shipping.%' OR key = 'order.auto_confirm_days' OR key LIKE 'order.return_%' "
+				+ "OR key = 'order.exchange_unpaid_days'");
 	}
 
 	static String policy(String flat, String threshold) {
@@ -70,7 +71,7 @@ public class PolicyApiTest {
 		JsonNode n = json.readTree(r.body());
 		assertThat(n.properties().stream().map(java.util.Map.Entry::getKey).toList())
 			.containsExactlyInAnyOrder("shipping_flat_fee", "shipping_free_threshold", "order_auto_confirm_days", "order_return_days",
-					"order_return_fee_policy", "order_return_fee_amount");
+					"order_return_fee_policy", "order_return_fee_amount", "order_exchange_unpaid_days");
 		return n.get("shipping_flat_fee").asLong() + "|" + n.get("shipping_free_threshold").asLong();
 	}
 
@@ -374,6 +375,49 @@ public class PolicyApiTest {
 		String all = ProductsApiTest.one(f, "SELECT coalesce(string_agg(summary, ';' ORDER BY created_at, id), '') FROM operation_logs "
 				+ "WHERE action = 'settings.update' AND summary LIKE '%order.return_%'");
 		return all.isEmpty() ? List.of() : List.of(all.split(";"));
+	}
+
+	// ── 3-H2b A-512 차액 미납 일수(스펙 PX-20, P3H2-13) ─────────────────────────────────
+
+	static int unpaidDays() throws Exception {
+		view();
+		return json.readTree(admin.get(PATH).body()).get("order_exchange_unpaid_days").asInt();
+	}
+
+	static List<String> unpaidLogs() throws SQLException {
+		String all = ProductsApiTest.one(f, "SELECT coalesce(string_agg(summary, ';' ORDER BY created_at, id), '') FROM operation_logs "
+				+ "WHERE action = 'settings.update' AND summary LIKE '%order.exchange_unpaid_days%'");
+		return all.isEmpty() ? List.of() : List.of(all.split(";"));
+	}
+
+	/** 정수 1~365(기본 14 — 행이 없을 때). 빠지면 그대로, 교차 검사 없음. 같은 값은 기록하지 않는다. SQL 로 깨진 값은 GET 500. */
+	@Test
+	void P3H2_13_차액_미납_일수는_설정_없음_14_0_366_소수_422_바뀐_키만_기록() throws Exception {
+		assertThat(unpaidDays()).isEqualTo(14);
+		assertThat(stored()).isEmpty();
+		for (String bad : List.of("0", "366", "1.5", "-1", "1e400")) {
+			JsonNode e = errors(admin.post(PATH, with("order_exchange_unpaid_days", bad)));
+			assertThat(e.get("order_exchange_unpaid_days").asString()).as(bad).isEqualTo("1 이상 365 이하의 정수");
+			assertThat(e.properties()).as(bad).hasSize(1);
+		}
+		assertThat(stored()).isEmpty();
+		// 배송 칸 행을 먼저 — 첫 저장의 요약에 배송 칸이 섞이지 않게(P3F_12 꼴)
+		noContent(admin.post(PATH, policy("0", "0")));
+		int base = unpaidLogs().size();
+		for (String v : List.of("1", "365", "365")) {
+			noContent(admin.post(PATH, with("order_exchange_unpaid_days", v)));
+			assertThat(unpaidDays()).as(v).isEqualTo(Integer.parseInt(v));
+		}
+		noContent(admin.post(PATH, with("order_exchange_unpaid_days", "null")));
+		noContent(admin.post(PATH, with("order_return_days", "3")));
+		assertThat(unpaidDays()).isEqualTo(365);
+		assertThat(stored()).isEqualTo("order.exchange_unpaid_days=365,order.return_days=3");
+		assertThat(unpaidLogs().subList(base, unpaidLogs().size())).containsExactly("order.exchange_unpaid_days=1",
+				"order.exchange_unpaid_days=365");
+		for (String broken : List.of("0", "366", "x")) {
+			f.sql("UPDATE settings SET value = ? WHERE key = 'order.exchange_unpaid_days'", broken);
+			assertThat(admin.get(PATH).statusCode()).as(broken).isEqualTo(500);
+		}
 	}
 
 	/** 검토 M-3: GET 은 교차 검사 없는 읽기다 — SQL 로 자동 확정 5·반품 7 을 넣어도 200. 범위가 깨진 반품 칸은 500. */

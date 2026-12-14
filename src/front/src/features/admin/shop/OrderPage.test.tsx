@@ -782,4 +782,30 @@ describe("교환(A-505·A-506·A-510 — 3-H2 스펙 5절)", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("approved_차액_결제가_있으면_반품_행_환불_예정_옆과_부분_환불_폼_위에_I5_글자", async () => {
+    const NOTE = "앱이 환불하지 않습니다";
+    const done = (status: string) => exchangeRow({ id: "x1", status: "settled", price_difference: 3000, diff_payment: { status, amount: 3000 } });
+    const collected = returnRow({ status: "collected", fault: "seller", fee_policy: "deduct", fee_amount: 0, refund_amount: 15000 });
+    // 승인된 차액 결제만 센다(RX-2) — 결과를 모르거나 실패한 결제는 돈이 들어오지 않았다
+    for (const status of ["approved", "pending", "failed"]) {
+      const approved = status === "approved";
+      renderOrder([order({ status: "return_collected", returns: [done(status), collected] })], { can: RETURNER });
+      const [, ret] = await returnRows();
+      expect(ret, status).toHaveTextContent("환불 예정 15,000원");
+      if (approved) expect(ret).toHaveTextContent(`환불 예정 15,000원 · 차액 결제 3,000원은 ${NOTE}`);
+      else expect(document.body, status).not.toHaveTextContent(NOTE);
+      document.body.replaceChildren();
+      vi.unstubAllGlobals();
+
+      // 부분 환불(환불 접수) 폼 맨 위 — 반품이 열린 주문은 환불 접수가 없어 배송완료 주문으로 본다
+      renderOrder([order({ status: "delivered", returns: [done(status)] })], { can: REFUNDER });
+      await userEvent.setup().click(await screen.findByRole("button", { name: "환불 접수" }));
+      const form = screen.getByRole("form", { name: "환불 접수" });
+      if (approved) expect(form.firstElementChild).toHaveTextContent(/^차액 결제 3,000원은 앱이 환불하지 않습니다$/);
+      else expect(document.body, status).not.toHaveTextContent(NOTE);
+      document.body.replaceChildren();
+      vi.unstubAllGlobals();
+    }
+  });
 });

@@ -102,6 +102,9 @@ function Running() {
           <Route path="/checkout" element={<ShopRoute screen="checkout" />} />
           <Route path="/checkout/success" element={<ShopRoute screen="paySuccess" />} />
           <Route path="/checkout/fail" element={<ShopRoute screen="payFail" />} />
+          {/* 교환 차액 결제(P-514)의 결과도 같은 화면이다 — 화면이 주소로 갈린다(3-H2b 계획 해석 9) */}
+          <Route path="/exchange/success" element={<ShopRoute screen="paySuccess" />} />
+          <Route path="/exchange/fail" element={<ShopRoute screen="payFail" />} />
           <Route path="/shop/terms/:id" element={<ShopRoute screen="terms" />} />
           <Route path="/orders" element={<ShopRoute screen="orders" />} />
           <Route path="/orders/guest" element={<ShopRoute screen="guest" />} />

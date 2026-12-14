@@ -429,6 +429,11 @@ describe("반품 요청·반품 내역(P-511·P-513 — 3-H1 5절)", () => {
   });
 });
 
+/** P-502 교환 행. due 는 차액을 낼 교환(수거 확인·차액 양수)이다. */
+const XID = "5e700000-0000-4000-8000-0000000000a1";
+const swapRow = (over: Record<string, unknown> = {}) => ret({ kind: "exchange", new_option_label: "검정 / S", price_difference: 2000, diff_payment: null, unpaid_days: null, ...over });
+const due = (over: Record<string, unknown> = {}) => swapRow({ id: XID, status: "collected", ...over });
+
 describe("교환 요청·반품·교환 내역(P-512 — 3-H2 스펙 5절)", () => {
   it("교환_요청은_배송완료에서만_폼이_열리고_다른_폼_입구는_닫힌다", async () => {
     for (const status of ["paid", "preparing", "in_transit", "confirmed", "return_requested", "exchange_requested", "exchange_collected", "exchange_shipped", "refunded"]) {
@@ -488,6 +493,72 @@ describe("교환 요청·반품·교환 내역(P-512 — 3-H2 스펙 5절)", () 
     expect(rows[0]).not.toHaveTextContent("교환");
     expect(rows[1].firstElementChild).toHaveTextContent(/^교환$/);
     expect(rows[1]).toHaveTextContent("5555-6666");
+  });
+
+  it("차액결제대기이고_diff_payment_가_없거나_failed_면_차액_결제하기", async () => {
+    // Review Focus 3: 실패한 차액 결제 뒤 다시 낸다. 같은 주문의 거부된 Δ > 0 교환 행에는 단추가 없다
+    const old = swapRow({ id: "5e700000-0000-4000-8000-0000000000b0", status: "rejected", price_difference: 3000, reject_reason: "사용 흔적" });
+    for (const diff_payment of [null, { status: "failed", amount: 2000 }]) {
+      const assign = vi.fn();
+      vi.stubGlobal("location", { ...window.location, assign });
+      renderOrder(() => json(200, order({ status: "exchange_payment_pending", returns: [old, due({ diff_payment })] })));
+      const history = await screen.findByRole("list", { name: "반품·교환 내역" });
+      const rows = within(history).getAllByRole("listitem").filter((li) => li.parentElement === history);
+      expect(rows[1].firstElementChild).toHaveTextContent("차액 결제 대기");
+      const pay = within(history).getAllByRole("button", { name: "차액 결제하기" });
+      expect(pay, JSON.stringify(diff_payment)).toHaveLength(1);
+      expect(rows[1]).toContainElement(pay[0]);
+      await userEvent.setup().click(pay[0]);
+      expect(assign).toHaveBeenCalledWith(`/pay.html?order=${NO}&exchange=${XID}`);
+      expect(screen.queryByRole("link", { name: "차액 결제 다시 확인" })).toBeNull();
+      reset();
+    }
+    // 차액결제대기가 아니거나 승인된 차액 결제가 있으면 단추도 링크도 없다
+    const others: [string, unknown][] = [["exchange_shipped", null], ["delivered", null], ["exchange_payment_pending", { status: "approved", amount: 2000 }]];
+    for (const [status, diff_payment] of others) {
+      renderOrder(() => json(200, order({ status, returns: [due({ diff_payment })] })));
+      await screen.findByRole("list", { name: "반품·교환 내역" });
+      expect(screen.queryByRole("button", { name: "차액 결제하기" }), status).toBeNull();
+      expect(screen.queryByRole("link", { name: "차액 결제 다시 확인" }), status).toBeNull();
+      reset();
+    }
+  });
+
+  it("pending_이면_차액_결제하기_대신_다시_확인_링크", async () => {
+    // Review Focus 2·해석 7: 결과를 모르는 동안 손님은 키 없는 확인으로 다시 묻는다
+    renderOrder(() => json(200, order({ status: "exchange_payment_pending", returns: [due({ diff_payment: { status: "pending", amount: 2000 } })] })));
+    const history = await screen.findByRole("list", { name: "반품·교환 내역" });
+    expect(within(history).getByRole("link", { name: "차액 결제 다시 확인" })).toHaveAttribute("href", `/exchange/success?return=${XID}`);
+    expect(screen.queryByRole("button", { name: "차액 결제하기" })).toBeNull();
+  });
+
+  it("approved_차액_결제가_있으면_반품·교환_내역_위와_반품·부분_환불_폼_위에_I5_글자_없으면_없다", async () => {
+    const TEXT = "차액 결제 3,000원은 앱이 환불하지 않습니다";
+    const paid = (id: string, amount: number) => swapRow({ id, status: "settled", price_difference: amount, diff_payment: { status: "approved", amount } });
+    const failed = swapRow({ id: "5e700000-0000-4000-8000-0000000000c3", status: "rejected", price_difference: 5000, diff_payment: { status: "failed", amount: 5000 } });
+    // n 은 승인된 차액 결제의 합이다 — 실패한 것은 넣지 않는다
+    renderOrder(() => json(200, order({ status: "delivered", returns: [paid("5e700000-0000-4000-8000-0000000000c1", 2000), paid("5e700000-0000-4000-8000-0000000000c2", 1000), failed] })));
+    await screen.findByRole("list", { name: "반품·교환 내역" });
+    expect(screen.getAllByText(TEXT)).toHaveLength(1);
+    const heading = screen.getByRole("heading", { level: 2, name: "반품·교환 내역" });
+    expect(screen.getByText(TEXT).compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const u = userEvent.setup();
+    for (const name of ["반품 요청", "부분 환불 요청"]) {
+      await u.click(screen.getByRole("button", { name }));
+      const form = screen.getByRole("form", { name });
+      expect(form.firstElementChild, name).toHaveTextContent(TEXT);
+      expect(screen.getAllByText(TEXT), name).toHaveLength(2);
+      await u.click(within(form).getByRole("button", { name: "닫기" }));
+    }
+    reset();
+    // 승인된 차액 결제가 없으면(없음·실패·확인 중) 그 글자가 없다
+    renderOrder(() => json(200, order({ status: "delivered", returns: [failed, swapRow({ id: "5e700000-0000-4000-8000-0000000000c4", status: "settled", diff_payment: { status: "pending", amount: 2000 } }), ret({ kind: "return", status: "settled" })] })));
+    await screen.findByRole("list", { name: "반품·교환 내역" });
+    for (const name of ["반품 요청", "부분 환불 요청"]) {
+      await u.click(screen.getByRole("button", { name }));
+      expect(screen.getByRole("main"), name).not.toHaveTextContent("앱이 환불하지 않습니다");
+      await u.click(within(screen.getByRole("form", { name })).getByRole("button", { name: "닫기" }));
+    }
   });
 
   it("Minor3_수량_0_품목_줄은_교환_차액이고_곱하기_0개가_없다", async () => {

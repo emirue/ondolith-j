@@ -188,6 +188,11 @@ class WebhookController implements DisposableBean {
 			}
 			case WebhookCheck.Verified v -> e = v.event();
 		}
+		// 교환 차액 결제(orderId = 교환 id)는 적지 않는다 — 닫는 길은 두 「다시 확인」(3-H2 PX-12)
+		if (e.orderNo() != null && Refunds.KEY.matcher(e.orderNo()).matches()) {
+			log.debug("웹훅 무관: 교환 차액 결제");
+			return ResponseEntity.ok().build();
+		}
 		if (e.orderNo() == null || !PaymentController.ORDER_NO.matcher(e.orderNo()).matches()) {
 			return reject("order_no", pg, b.length);
 		}

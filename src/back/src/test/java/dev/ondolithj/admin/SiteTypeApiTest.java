@@ -363,6 +363,25 @@ class SiteTypeApiTest {
 		}
 	}
 
+	/** 3-H2 2.8 #13·PX-19: 차액결제대기는 종료가 아니다 — 돈이 끝나지 않은 주문이라 cms 전환은 409(출구는 「차액 직접 받음」). */
+	@Test
+	void P3H2_차액결제대기_주문이_있으면_cms_전환은_409() throws Exception {
+		try {
+			f.sql("UPDATE settings SET value = 'shop' WHERE key = 'site.type'");
+			RefundFixture.diffPending(f, null, 2000);
+			Login admin = login("admin");
+			HttpResponse<String> r = change(admin.http(), "{\"type\":\"cms\"}");
+			assertThat(r.statusCode()).as(r.body()).isEqualTo(409);
+			assertThat(json.readTree(r.body()).get("detail").asString()).isEqualTo(OPEN);
+			assertThat(siteType()).isEqualTo("shop");
+			assertThat(logs(admin.id())).containsExactly("settings.denied|settings|null|site.type open_orders=1");
+			stillRunning();
+		}
+		finally {
+			restore();
+		}
+	}
+
 	@Test
 	void P3C_2_코어_종료_목록은_OrderStatus_의_종료_집합과_같다() {
 		assertThat(Set.copyOf(SiteTypeController.TERMINAL)).hasSize(4).isEqualTo(Arrays.stream(OrderStatus.values())

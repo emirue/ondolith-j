@@ -13,9 +13,6 @@ import { Label } from "@/shared/ui/label";
 type MyOrder = components["schemas"]["MyOrder"];
 type ExchangeInput = components["schemas"]["ExchangeInput"];
 
-/** I-2 — 서버 P-512 422 와 같은 글자. 3-H2b 가 이 막음과 글자를 지운다. */
-export const NOT_YET = "더 비싼 옵션으로의 교환은 아직 받지 않습니다";
-
 /**
  * 교환 요청(P-512 — 3-H2 스펙 5절). 품목 하나(남은 수량이 있는 것) → 바꿀 옵션(품목을 고른 뒤에만 GET) → 수량 1~남은 수량 → 사유 → 묻는 대화 뒤 보낸다.
  * 키 없음(주문 상태가 두 번째를 409 로 막는다). 차액은 서버가 셈한다 — 본문에 금액 칸이 없고, 대화의 차액(단가차 × 수량)은 보이기만 한다.
@@ -112,7 +109,7 @@ export function ExchangeForm({ order, onClose, onDone }: { order: MyOrder; onClo
             ) : (
               options.data.map((v) => {
                 const unit = v.unit_difference ?? 0;
-                const why = !v.in_stock ? "품절" : unit > 0 ? NOT_YET : null;
+                const why = !v.in_stock ? "품절" : null;
                 const id = `exchange-variant-${v.variant_id}`;
                 return (
                   <div key={v.variant_id} className="flex flex-wrap items-center gap-x-2">
@@ -172,7 +169,7 @@ export function ExchangeForm({ order, onClose, onDone }: { order: MyOrder; onClo
           <ConfirmButton
             label="교환 요청"
             title="교환을 요청할까요?"
-            description={delta < 0 ? `차액 ${won(-delta)}은 수거 뒤 환불합니다` : "차액이 없습니다"}
+            description={delta < 0 ? `차액 ${won(-delta)}은 수거 뒤 환불합니다` : delta > 0 ? `차액 ${won(delta)}은 수거 뒤 결제합니다` : "차액이 없습니다"}
             ask
             save={save}
             values={{ order_item_id: itemId, quantity, variant_id: variantId, reason }}
