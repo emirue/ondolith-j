@@ -59,7 +59,7 @@
 **타입**(새 이름은 `openapi.json` 에 없다 — Task 1 이 `grep` 으로 확인)
 - `StockController`
   - `public static List<UUID> exact(JdbcClient jdbc, String q)` — 「SQL 글자」 `EXACT`. `q` 는 부르는 쪽이 자르고 검사한 값.
-  - `public static final String OUTBOUND` — 「SQL 글자」. 별칭 `v` 의 조합을 가리킨다.
+  - `private static final String OUTBOUND` — 「SQL 글자」. 별칭 `v` 의 조합을 가리킨다(밖에서 쓰는 곳이 없다).
   - `private static final Pattern UUID_FORM = Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")`
   - `record StockRow(UUID variantId, UUID productId, String productName, String optionLabel, @Schema(nullable = true) String sku, @Schema(nullable = true) String barcode, int stock, long outbound, boolean visible)`
   - `record StockList(List<StockRow> items, int page, int pageSize, boolean hasNext, boolean exact)`
@@ -132,7 +132,7 @@
    | `OpenApiFileTest` :71 경로 목록 + `/api/admin/shop/products/{id}/labels` | 1 | 라벨 |
    | 〃 :71 + `/api/admin/shop/stock`·`/stock/count`·`/stock/receive` | 2 | 목록·입고·조사 |
    | 〃 :71 + `/api/admin/shop/orders/{orderNo}/pick` | 3 | 피킹 |
-   | 〃 새 스키마 칸 단언(`LabelSheet`·`Label` → T1, `StockList`·`StockRow`·`ReceiveInput`·`CountInput`·`StockResult` → T2, `PickList`·`PickLine`·`PickInput`·`PickResult` → T3) — 금액·수량 칸이 `integer` 인지(:652-655 꼴) | 1·2·3 | 새 타입 |
+   | 〃 새 스키마 칸 단언(`LabelSheet`·`Label` → T1, `StockList`·`StockRow`·`ReceiveInput`·`CountInput`·`StockResult` → T2, `PickList`·`PickLine`·`PickInput`·`PickResult` → T3) — 금액·수량 칸이 `integer` 인지(:652-655 꼴). `PickInput.counted` 의 맵 값 스키마를 springdoc 에서 integer 로 적는 법은 context7 로 확인하고, 안 되면 `number` 로 두고 그 칸만 단언에서 뺀다(Task 보고에 적는다) | 1·2·3 | 새 타입 |
    | `CmsOrdersModeTest` :108 목록 + 새 경로 여섯(방법·경로) | 3 | cms + 주문 있음 404 |
    | `AdminLayout.test.tsx` :261·:294 메뉴 목록 + 「재고」(「상품」 바로 뒤) | 4 | 메뉴 행 |
    | `AdminGate.test.tsx` :158 `slice(-2)` → `["재고", "카테고리"]` | 4 | 메뉴 행 |
@@ -144,6 +144,7 @@
 5. **스캔 흐름의 「검색어 비우기」**는 주소를 `?`(있으면 `product` 만 남김)로 바꾼다. 「그 조합 한 행 다시 읽기」는 주소를 `?q=<variant_id>` 로 바꾼다 — 같은 조회 키 하나로 다시 그린다.
 6. **피킹 POST 의 주문 404·409 는 칸 검사보다 먼저다**(스펙 PI-8 ①). `counted` 키의 UUID 꼴 오류는 Jackson 이 400 으로 끊는다.
 7. **A-505 의 「피킹 대조」 링크**는 지금의 `actions`(OrderPage.tsx:129 — shop·`order.update` 가 참일 때만 상태)가 `paid`·`preparing` 일 때다.
+8. **입고·조사 본문에 `variant_id` 가 없으면** 422 `errors.variant_id` 「필수입니다」다(`WHERE id = NULL` 의 0행이 404 로 떨어지지 않게 칸 검사에서 끊는다).
 
 ## Review Focus
 
@@ -205,7 +206,7 @@
 
 **Interfaces:**
 - Consumes: Task 1 의 `StockController`·`decoded`·`variant`·`hold`, `RefundFixture.placed`·`exchangeRow`·`variant`·`ledgerHolds`(public), `SiteName.strip`·`optionalError`, `Money.priceError`, `OperationLog.recordInTx`
-- Produces: `StockController.exact`·`OUTBOUND`(Task 3 이 `exact` 를 쓴다)
+- Produces: `StockController.exact`(Task 3 이 쓴다)
 
 - [ ] **Step 1: 실패하는 시험**(`StockApiTest`)
   - 식별(P3I-6)
@@ -225,7 +226,7 @@
     - `P3I_12_목록_outbound_와_조사_기록의_출고_대기가_같다`
   - 입고(P3I-1)
     - `P3I_1_동시_입고_둘은_합산된다` — `hold("SELECT 1 FROM product_variants WHERE id = ? FOR UPDATE", v)` 를 쥔 채 +5 둘을 스레드로 보내고, 둘이 기다리는 것을 `pg_stat_activity` 로 본 뒤 놓는다 → 재고 +10.
-    - `P3I_1_수량_0_10001_1_5_는_422_꼴_오류_400_없는_조합_404_숨긴_조합은_받는다`
+    - `P3I_1_수량_0_10001_1_5_는_422_꼴_오류_400_없는_조합_404_숨긴_조합은_받는다`(`variant_id` 없음 422 — 해석 8)
     - `P3I_1_int_넘침은_422_재고가_너무_큽니다`
     - `P3I_1_기록이_실패하면_재고도_그대로`(VariantsApiTest.java:563 의 트리거 꼴, `product.variant_update`)
     - `P3I_1_StockController_에_재고_절대값_대입이_없다` — 소스에서 `stock = ?`·`stock = :` 꼴 0건(`stock = stock +` 만).
@@ -418,4 +419,4 @@
    - `PickController`·`PickInput.counted`·`PickResult.complete`, `OperationLog.Action.ORDER_PICK`(`order.pick`)
 3. **바뀌는 기존 시험**: 해석 1 표뿐이다(grep `"/api/admin/shop/products/{id}/variants"`·`"상품", "카테고리"`·`slice(-2)`·`/api/admin/shop/policy", madeAdmin`). 표 밖이 깨지면 멈춘다.
 4. **Review Focus**: 다섯 모두 소유 Task 에 시험 이름과 변이가 있다.
-5. **스펙과 달라진 곳**: 없다(이 계획은 스펙 확정본과 같은 커밋에서 썼다). 스펙이 침묵한 곳은 해석 2~7 이다.
+5. **스펙과 달라진 곳**: 없다(이 계획은 스펙 확정본과 같은 커밋에서 썼다). 스펙이 침묵한 곳은 해석 2~8 이다.
