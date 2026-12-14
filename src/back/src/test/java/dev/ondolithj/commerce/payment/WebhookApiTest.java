@@ -415,6 +415,18 @@ class WebhookApiTest {
 		assertThat(FakeGateway.LOOKUPS.get()).isZero();
 	}
 
+	/** 3-H2 PX-12·P3H2-14(b): 차액 결제의 orderId 는 교환 id(UUID 꼴) — 서명이 맞으면 기록 없이 200. 둘 다 아닌 꼴의 400 은 위 시험 그대로. */
+	@Test
+	void P3H2_14_서명이_맞은_웹훅의_orderId_가_UUID_꼴이면_200_webhook_events_0행() throws Exception {
+		Row r = pending();
+		WebhookEvent diff = new WebhookEvent("PAYMENT_STATUS_CHANGED:" + r.key() + ":DONE", "PAYMENT_STATUS_CHANGED", WebhookKind.PAYMENT,
+				UUID.randomUUID().toString(), r.key(), null, "{}");
+		empty(send(diff), 200);
+		idle();
+		assertThat(rows()).isZero();
+		assertThat(FakeGateway.LOOKUPS.get()).isZero();
+	}
+
 	/** PE-8: 입금 알림은 그 주문의 secret 과 상수 시간 비교로 맞아야 한다 — 아직 없거나 다르면 400(재전송이 다시 가져온다). */
 	@Test
 	void P3E_3_2_입금_알림의_secret_다름_아직_없음은_400() throws Exception {

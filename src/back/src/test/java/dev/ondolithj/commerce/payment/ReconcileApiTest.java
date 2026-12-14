@@ -798,9 +798,10 @@ class ReconcileApiTest {
 	@Test
 	void P3E_8_끝난_결제_교환차액_409_없는_결제_꼴_아닌_id_404() throws Exception {
 		Row approved = row("paid", "approved", "order", ago(60), null);
-		Row diff = row("paid", "pending", "exchange_diff", ago(60), null);
+		// 차액 결제는 교환 짝이 있어야 한다(V30) — 차액결제대기 교환의 pending 차액 결제
+		UUID diff = RefundFixture.diffPayment(f, RefundFixture.diffPending(f, null, 2000).returnId(), "pending", 2000);
 		refused(resolve(admin, approved), 409, NOTHING);
-		refused(resolve(admin, diff), 409, NOTHING);
+		refused(admin.post(PAYMENTS + "/" + diff + "/resolve", ""), 409, NOTHING);
 		refused(admin.post(PAYMENTS + "/" + UUID.randomUUID() + "/resolve", ""), 404, "찾을 수 없습니다");
 		refused(admin.post(PAYMENTS + "/abc/resolve", ""), 404, "찾을 수 없습니다");
 		assertThat(FakeGateway.LOOKUPS.get()).isZero();

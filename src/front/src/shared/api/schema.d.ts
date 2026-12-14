@@ -7260,7 +7260,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 교환을 마쳤다(주문은 교환발송, 교환 행은 수거 그대로). 차액이 음수면 그 품목 몫(할인후 금액 중 남은 몫)까지만 교환 차액 환불 행을 만들고 커밋 뒤 결제사로 보낸다(결과는 refund.result, 몫이 0 이면 refund null). 같은 트랜잭션에 작업 로그 */
+            /** @description 교환을 마쳤다(주문은 교환발송 — 차액이 양수면 차액결제대기, 교환 행은 수거 그대로). 차액이 음수면 그 품목 몫(할인후 금액 중 남은 몫)까지만 교환 차액 환불 행을 만들고 커밋 뒤 결제사로 보낸다(결과는 refund.result, 몫이 0 이면 refund null). 같은 트랜잭션에 작업 로그 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7296,7 +7296,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 수거 확인 전(requested)·교환 상태가 이미 바뀜·더 비싼 옵션으로의 교환(아직 처리하지 않음) */
+            /** @description 수거 확인 전(requested)·교환 상태가 이미 바뀜 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13043,7 +13043,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 칸 오류(errors.items — 품목·조합 id·수량 1~999, errors.reason — 앞뒤 공백을 뗀 뒤 1~500자, errors.quantity — 남은 수량을 넘음, errors.variant_id — 지금 조합·재고 부족·더 비싼 옵션·차액이 너무 큼) */
+            /** @description 칸 오류(errors.items — 품목·조합 id·수량 1~999, errors.reason — 앞뒤 공백을 뗀 뒤 1~500자, errors.quantity — 남은 수량을 넘음, errors.variant_id — 지금 조합·재고 부족·차액이 너무 큼) */
             422: {
                 headers: {
                     [name: string]: unknown;

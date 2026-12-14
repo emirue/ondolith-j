@@ -64,8 +64,6 @@ class ExchangeRequestApiTest {
 
 	static final String NO_STOCK = "선택하신 옵션의 재고가 부족합니다";
 
-	static final String NOT_YET = "더 비싼 옵션으로의 교환은 아직 받지 않습니다";
-
 	static final String TOO_BIG = "차액이 너무 큽니다";
 
 	static final String CHANGED = "교환 상태가 이미 바뀌었습니다";
@@ -428,7 +426,7 @@ class ExchangeRequestApiTest {
 	}
 
 	@Test
-	void P3H2_2_Δ_손셈과_Δ_양수_422() throws Exception {
+	void P3H2_2_Δ_손셈과_Δ_양수_201() throws Exception {
 		Member m = member();
 		// 옛 +2,000·새 0·q 1 → −2,000, q 2 → −4,000
 		Placed p = delivered(m, new Line(10000, 1, 0));
@@ -442,12 +440,12 @@ class ExchangeRequestApiTest {
 		// 같은 값 → 0
 		Placed even = delivered(m, new Line(10000, 1, 0));
 		created(ask(m.http(), even, even.items().get(0), 1, variant(f, even.items().get(0), 0, 5), "같은 값"), 0);
-		// 옛 0·새 +2,000 → 422 이고 아무것도 바뀌지 않는다(0.1)
-		Placed up = delivered(m, new Line(10000, 1, 0));
+		// 옛 0·새 +2,000·q 2 → +4,000(201, 3-H2b 0.1) — 새 조합 재고 −2
+		Placed up = delivered(m, new Line(10000, 2, 0));
 		UUID dear = variant(f, up.items().get(0), 2000, 5);
-		field(ask(m.http(), up, up.items().get(0), 1, dear, "비싼 것으로"), "variant_id", NOT_YET);
-		assertThat(List.of(stock(dear), exchanges(up))).containsExactly(5L, 0L);
-		assertThat(status(up)).isEqualTo("delivered");
+		created(ask(m.http(), up, up.items().get(0), 2, dear, "비싼 것으로"), 4000);
+		assertThat(List.of(stock(dear), exchanges(up))).containsExactly(3L, 1L);
+		assertThat(status(up)).isEqualTo("exchange_requested");
 	}
 
 	@Test
@@ -649,9 +647,9 @@ class ExchangeRequestApiTest {
 		UUID dear = variant(f, item, 1000, 5);
 		UUID hidden = variant(f, item, 0, 5);
 		f.sql("UPDATE product_variants SET is_visible = false WHERE id = ?", hidden);
-		// 실패한 요청: 404(숨긴 조합)·422(Δ > 0)
+		// 실패한 요청: 404(숨긴 조합)·422(남은 수량 2 를 넘음)
 		expect(ask(m.http(), p, item, 1, hidden, "숨긴 것"), 404, RefundRequestApiTest.NOT_FOUND);
-		field(ask(m.http(), p, item, 1, dear, "비싼 것"), "variant_id", NOT_YET);
+		field(ask(m.http(), p, item, 3, dear, "비싼 것"), "quantity", REMAINING);
 		UUID x = created(ask(m.http(), p, item, 1, v, "바꿈"), 0);
 		// 409(두 번째 요청)
 		expect(ask(m.http(), p, item, 1, v, "또"), 409, NOT_DELIVERED);

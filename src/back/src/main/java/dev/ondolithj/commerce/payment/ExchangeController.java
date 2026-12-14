@@ -48,7 +48,7 @@ import tools.jackson.databind.json.JsonMapper;
  * 교환(3-H2 스펙 PX-2~8·21·22, 2.2·2.3). 손님 P-512 는 배송완료 주문의 품목 하나를 같은 상품의 다른 조합으로 바꿔 달라고 요청한다 — 차액은 요청
  * 순간 셈해 한 번 적고(PX-2·3) 새 조합 재고를 잡는다(PX-5). 금액·상태 칸은 실려 와도 읽지 않는다. 관리 셋(수거 확인·거부·완료)은 order.return 이고 거부만
  * 잡은 재고를 푼다. 음수 차액 완료는 order.refund + 재인증을 더 보고 품목 몫까지 3-G 장부로 환불한다(PX-9·10). 잠금 차례는 orders → products(KEY SHARE)
- * → product_variants → order_items → payments → refunds(2.7). 3-H2a 는 더 비싼 옵션(Δ > 0)을 받지 않는다(0.1).
+ * → product_variants → order_items → payments → refunds(2.7). 양수 차액 완료는 주문을 차액결제대기로 옮기고 돈은 P-514 가 받는다(0.1).
  */
 @RestController
 class ExchangeController {
@@ -75,8 +75,6 @@ class ExchangeController {
 
 	static final String NO_STOCK = "선택하신 옵션의 재고가 부족합니다";
 
-	static final String NOT_YET = "더 비싼 옵션으로의 교환은 아직 받지 않습니다";
-
 	static final String TOO_BIG = "차액이 너무 큽니다";
 
 	static final String CHANGED = "교환 상태가 이미 바뀌었습니다";
@@ -84,8 +82,6 @@ class ExchangeController {
 	static final String NO_REJECT = "수거한 교환은 거부할 수 없습니다";
 
 	static final String COLLECT_FIRST = "수거 확인 후에 교환을 마칠 수 있습니다";
-
-	static final String NOT_YET_COMPLETE = "더 비싼 옵션으로의 교환은 아직 처리할 수 없습니다";
 
 	private static final TypeReference<Map<String, String>> OPTION_VALUES = new TypeReference<>() {
 	};
@@ -193,7 +189,7 @@ class ExchangeController {
 	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호·다른 주문의 품목·없거나 숨긴 조합·숨긴 상품이 같은 몸)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "409", description = "배송 완료된 주문이 아님(구매확정은 다른 문구)·교환 기간이 지남·이미 처리 중인 요청이 있음·이미 교환한 품목·다른 상품의 조합", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "칸 오류(errors.items — 품목·조합 id·수량 1~999, errors.reason — 앞뒤 공백을 뗀 뒤 1~500자, errors.quantity — 남은 수량을 넘음, errors.variant_id — 지금 조합·재고 부족·더 비싼 옵션·차액이 너무 큼)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "칸 오류(errors.items — 품목·조합 id·수량 1~999, errors.reason — 앞뒤 공백을 뗀 뒤 1~500자, errors.quantity — 남은 수량을 넘음, errors.variant_id — 지금 조합·재고 부족·차액이 너무 큼)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<ExchangeAccepted> request(@PathVariable String orderNo, @RequestBody ExchangeInput in, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
 		Map<String, String> errors = new LinkedHashMap<>();
@@ -267,9 +263,6 @@ class ExchangeController {
 				long diff = (picked.priceDelta() - item.priceDelta()) * q;
 				if (Math.abs(diff) > Money.MAX_AMOUNT) {
 					throw new FieldErrors(Map.of("variant_id", TOO_BIG));
-				}
-				if (diff > 0) {
-					throw new FieldErrors(Map.of("variant_id", NOT_YET));
 				}
 				// ⑦ 재고 잡기 — 모자라면 CHECK(23514) ⑧ 행 둘 — 열린 건이 있으면 23505 ⑨ 전이
 				jdbc.sql("UPDATE product_variants SET stock = stock - ? WHERE id = ?").params(q, in.variantId()).update();
@@ -360,11 +353,11 @@ class ExchangeController {
 
 	@AdminPermission(Permission.ORDER_RETURN)
 	@PostMapping("/api/admin/shop/orders/{orderNo}/exchanges/{returnId}/complete")
-	@ApiResponse(responseCode = "200", description = "교환을 마쳤다(주문은 교환발송, 교환 행은 수거 그대로). 차액이 음수면 그 품목 몫(할인후 금액 중 남은 몫)까지만 교환 차액 환불 행을 만들고 커밋 뒤 결제사로 보낸다(결과는 refund.result, 몫이 0 이면 refund null). 같은 트랜잭션에 작업 로그", content = @Content(schema = @Schema(implementation = ExchangeCompleted.class)))
+	@ApiResponse(responseCode = "200", description = "교환을 마쳤다(주문은 교환발송 — 차액이 양수면 차액결제대기, 교환 행은 수거 그대로). 차액이 음수면 그 품목 몫(할인후 금액 중 남은 몫)까지만 교환 차액 환불 행을 만들고 커밋 뒤 결제사로 보낸다(결과는 refund.result, 몫이 0 이면 refund null). 같은 트랜잭션에 작업 로그", content = @Content(schema = @Schema(implementation = ExchangeCompleted.class)))
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "order.return 권한 없음·차액이 음수인데 order.refund 권한 없음(환불 확정 권한이 없습니다)·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "없는 주문·없는 교환·다른 주문의 교환·반품 id(권한 검사보다 먼저)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "409", description = "수거 확인 전(requested)·교환 상태가 이미 바뀜·더 비싼 옵션으로의 교환(아직 처리하지 않음)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "409", description = "수거 확인 전(requested)·교환 상태가 이미 바뀜", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "422", description = "detail 문구: 환불할 결제가 없음·환불 가능 금액을 넘음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "500", description = "결제사 결과를 기록하지 못함(완료는 커밋됨, 환불은 sent — 「다시 확인」)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
@@ -382,6 +375,8 @@ class ExchangeController {
 			}
 			reauth.require(request);
 		}
+		// 양수 차액은 손님이 P-514 로 낸다(0.1). price_difference 는 트리거가 고정한 칸이라 잠근 뒤 읽어도 같다
+		OrderStatus to = diff > 0 ? OrderStatus.EXCHANGE_PAYMENT_PENDING : OrderStatus.EXCHANGE_SHIPPED;
 		String ip = ClientIp.of(request);
 		Made made;
 		try {
@@ -394,10 +389,6 @@ class ExchangeController {
 				}
 				if (!x.status().equals("collected") || !o.status().equals("exchange_collected")) {
 					throw new Refused(HttpStatus.CONFLICT, CHANGED);
-				}
-				// 3-H2a 는 Δ > 0 을 받지 않는다(I-1) — SQL 로 만든 행도 아무것도 쓰지 않고 돌려보낸다
-				if (x.priceDifference() > 0) {
-					throw new Refused(HttpStatus.CONFLICT, NOT_YET_COMPLETE);
 				}
 				UUID refund = null;
 				long c = 0;
@@ -429,8 +420,8 @@ class ExchangeController {
 						.update();
 				}
 				// ④ 전이 ⑤ 기록
-				ReturnController.move(jdbc, o.id(), OrderStatus.EXCHANGE_COLLECTED, OrderStatus.EXCHANGE_SHIPPED);
-				operationLog.recordInTx(actor, OperationLog.Action.ORDER_RETURN, orderNo, "교환 완료 Δ " + x.priceDifference() + " → exchange_shipped"
+				ReturnController.move(jdbc, o.id(), OrderStatus.EXCHANGE_COLLECTED, to);
+				operationLog.recordInTx(actor, OperationLog.Action.ORDER_RETURN, orderNo, "교환 완료 Δ " + x.priceDifference() + " → " + to.code()
 						+ (refund == null ? "" : " (환불 #" + ReturnController.id8(refund) + ")") + " · " + ReturnController.id8(returnId), ip);
 				return new Made(refund, c);
 			});
@@ -445,11 +436,11 @@ class ExchangeController {
 			throw refused(e, "교환 완료를 적지 못했습니다");
 		}
 		if (made.refundId() == null) {
-			return new ExchangeCompleted(returnId, "exchange_shipped", null);
+			return new ExchangeCompleted(returnId, to.code(), null);
 		}
 		// ⑦ 커밋 뒤 보내기 — 기록(order.refund 「실행 #1」)은 send 가 한다(3-H1 해석 5)
 		Refunds.Result r = RefundController.recorded(refunds.send(orderNo, made.refundId(), "requested", actor, ip));
-		return new ExchangeCompleted(returnId, "exchange_shipped", new ReturnController.ReturnRefund(made.refundId(), r.status(), made.amount(),
+		return new ExchangeCompleted(returnId, to.code(), new ReturnController.ReturnRefund(made.refundId(), r.status(), made.amount(),
 				r.result()));
 	}
 

@@ -74,7 +74,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30");
 	}
 
 	@Test
@@ -271,7 +271,7 @@ class MigrationTest {
 		exec("INSERT INTO themes (key, definition) VALUES ('dark', '{}'::jsonb)");
 		flyway("classpath:db/migration").migrate();
 		assertThat(rows("SELECT key FROM themes")).containsExactly("dark");
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("29");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("30");
 		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('default', '{}'::jsonb)"))
 			.isInstanceOf(SQLException.class);
 	}
@@ -1030,7 +1030,8 @@ class MigrationTest {
 		assertThat(rows("SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = 'public' "
 				+ "AND table_name = 'payments'")).containsExactlyInAnyOrder("payments.id", "payments.order_id", "payments.kind",
 						"payments.status", "payments.pg", "payments.payment_key", "payments.amount", "payments.secret",
-						"payments.raw_response", "payments.approved_at", "payments.created_at", "payments.updated_at", "payments.refunded_amount");
+						"payments.raw_response", "payments.approved_at", "payments.created_at", "payments.updated_at", "payments.refunded_amount",
+						"payments.return_id");
 		assertThat(rows("SELECT indexdef FROM pg_indexes WHERE indexname IN ('payments_order_live_key', 'payments_pg_key_key', "
 				+ "'payments_order_idx', 'order_items_order_idx', 'orders_status_created_idx', 'orders_user_idx')"))
 			.containsExactlyInAnyOrder(
@@ -1073,8 +1074,8 @@ class MigrationTest {
 		violates("23505", "payments_pg_key_key", PAY, with(pay(orderId("MIG-PAY4"), "k-o3a"), 2, "failed"));
 		violates("23505", "payments_pg_key_key", PAY, pay(orderId("MIG-PAY5"), "k-o3a"));
 		exec(PAY, with(pay(orderId("MIG-PAY6"), "k-o3a"), 3, "other_pg"));
-		// 교환차액은 주문결제 부분 유니크 밖이다(짝 CHECK·자기 부분 유니크는 3-H)
-		exec(PAY, with(pay(o1, "k-diff"), 1, "exchange_diff"));
+		// 교환차액은 return_id 짝이 있어야 한다(V30 — 짝 CHECK·자기 부분 유니크는 「V30_…」)
+		violates("23514", "payments_return_pair_check", PAY, with(pay(o1, "k-diff"), 1, "exchange_diff"));
 
 		// 결제 있는 주문 지우기는 V23 트리거가 먼저(P0001 — RESTRICT 23001 이 아니다)
 		violates("P0001", null, "DELETE FROM orders WHERE id = ?", o1);
@@ -1312,7 +1313,7 @@ class MigrationTest {
 		Flyway f = flyway("classpath:db/migration");
 		f.clean();
 		f.migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("29");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("30");
 		assertThat(rows("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'refunds'"))
 			.containsExactlyInAnyOrder("id", "order_id", "payment_id", "kind", "status", "requester", "amount", "reason", "reject_reason",
 					"request_key", "attempt", "sent_at", "pg_code", "pg_response", "done_via", "done_at", "created_at", "updated_at", "return_id");
@@ -1471,7 +1472,7 @@ class MigrationTest {
 		Flyway f = flyway("classpath:db/migration");
 		f.clean();
 		f.migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("29");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("30");
 		assertThat(rows("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'returns'"))
 			.containsExactlyInAnyOrder("id", "order_id", "kind", "status", "reason", "reject_reason", "fault", "fee_policy", "fee_amount",
 					"created_at", "updated_at", "new_variant_id", "new_option_label", "price_difference");
@@ -1582,7 +1583,7 @@ class MigrationTest {
 		Flyway f = flyway("classpath:db/migration");
 		f.clean();
 		f.migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("29");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("30");
 		UUID o = orderId("MIG-EXC1");
 		exec(PAY, with(pay(o, "k-exc1"), 2, "approved", 7, "2026-12-13 00:00:00+00"));
 		UUID p = UUID.fromString(rows("SELECT id FROM payments WHERE payment_key = 'k-exc1'").get(0));
@@ -1665,11 +1666,126 @@ class MigrationTest {
 		assertThat(dataBefore).hasSize(6);
 
 		flyway("classpath:db/migration").migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("29");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("30");
 		assertThat(rows(nodes)).isEqualTo(nodesBefore);
 		assertThat(rows(data)).isEqualTo(dataBefore);
 		assertThat(rows("SELECT count(*) FROM returns WHERE new_variant_id IS NULL AND new_option_label IS NULL AND price_difference IS NULL"))
 			.containsExactly("1");
 		assertThat(rows("SELECT count(*) FROM shipments WHERE return_id IS NULL")).containsExactly("1");
+	}
+
+	static final String PAY_RET = "INSERT INTO payments (order_id, kind, status, pg, payment_key, amount, return_id) VALUES (?, ?, ?, 'toss', ?, ?, ?)";
+
+	/** 3-H2b 계획 「SQL 글자」의 선점 문장 그대로. 금액은 교환 행에서 옮긴다. */
+	static final String CLAIM = "INSERT INTO payments (order_id, kind, status, pg, payment_key, amount, return_id) SELECT t.order_id, 'exchange_diff', "
+			+ "'pending', 'toss', ?, t.price_difference, t.id FROM returns t WHERE t.id = ? "
+			+ "ON CONFLICT (return_id) WHERE kind = 'exchange_diff' AND status <> 'failed' DO NOTHING RETURNING id";
+
+	/** 수거한 교환(차액 +2,000) 하나를 주문 orderNo 에 넣고 교환 id. */
+	UUID diffExchange(String orderNo) throws SQLException {
+		UUID o = orderId(orderNo);
+		UUID prod = UUID.fromString(rows("INSERT INTO products (slug, name, base_price) VALUES ('" + orderNo.toLowerCase() + "', '시험 상품', 1000) "
+				+ "RETURNING id").get(0));
+		UUID variant = UUID.fromString(rows("INSERT INTO product_variants (product_id, option_values) VALUES ('" + prod
+				+ "', '{}') RETURNING id").get(0));
+		UUID item = UUID.fromString(rows("INSERT INTO order_items (order_id, product_id, variant_id, product_name, option_label, unit_price, "
+				+ "quantity, discount_amount) VALUES ('" + o + "', '" + prod + "', '" + variant + "', '시험 상품', '', 1000, 1, 0) RETURNING id").get(0));
+		exec(EXCHANGE, o, "exchange", "collected", "색 교환", null, null, null, null, variant, "색상: 검정", 2000);
+		UUID x = UUID.fromString(rows("SELECT id FROM returns WHERE order_id = '" + o + "'").get(0));
+		exec("INSERT INTO return_items (return_id, order_item_id, quantity) VALUES (?, ?, 1)", x, item);
+		return x;
+	}
+
+	/** 선점 문장이 돌려준 행 수 — 0 이면 DO NOTHING(42P10 이면 예외). */
+	int claim(String key, UUID exchange) throws SQLException {
+		try (Connection c = DriverManager.getConnection(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
+				PreparedStatement s = c.prepareStatement(CLAIM)) {
+			s.setString(1, key);
+			s.setObject(2, exchange);
+			try (ResultSet r = s.executeQuery()) {
+				int n = 0;
+				while (r.next()) {
+					n++;
+				}
+				return n;
+			}
+		}
+	}
+
+	/**
+	 * 3-H2 스펙 4.2(V30), P3H2-1(b): payments.return_id 짝 CHECK, 교환당 살아 있는 차액 결제 하나(failed 는 밖), return_id 고치기 거부. 줄마다
+	 * 어기는 제약은 하나다.
+	 */
+	@Test
+	void V30_차액_결제_짝_CHECK_살아_있는_하나_트리거() throws SQLException {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("30");
+		assertThat(rows("SELECT indexdef FROM pg_indexes WHERE indexname = 'payments_exchange_live_key'")).containsExactly(
+				"CREATE UNIQUE INDEX payments_exchange_live_key ON public.payments USING btree (return_id) "
+						+ "WHERE ((kind = 'exchange_diff'::text) AND (status <> 'failed'::text))");
+		UUID x = diffExchange("MIG-DIFF1");
+		UUID o = UUID.fromString(rows("SELECT order_id FROM returns WHERE id = '" + x + "'").get(0));
+
+		// 23514: exchange_diff 인데 return_id 없음, order 인데 있음
+		violates("23514", "payments_return_pair_check", PAY_RET, o, "exchange_diff", "pending", "k-d1", 2000, null);
+		violates("23514", "payments_return_pair_check", PAY_RET, o, "order", "pending", "k-d2", 5500, x);
+		// 23505: 같은 교환의 살아 있는 둘(pending 둘, pending 뒤 approved)
+		exec(PAY_RET, o, "exchange_diff", "pending", "k-d3", 2000, x);
+		violates("23505", "payments_exchange_live_key", PAY_RET, o, "exchange_diff", "pending", "k-d4", 2000, x);
+		violates("23505", "payments_exchange_live_key", "INSERT INTO payments (order_id, kind, status, pg, payment_key, amount, return_id, "
+				+ "approved_at) VALUES (?, 'exchange_diff', 'approved', 'toss', 'k-d5', 2000, ?, now())", o, x);
+		// 지나는 것: failed 하나 + 새 하나, 주문결제는 차액 결제와 따로 산다
+		exec("UPDATE payments SET status = 'failed', updated_at = now() WHERE payment_key = 'k-d3'");
+		exec(PAY_RET, o, "exchange_diff", "pending", "k-d6", 2000, x);
+		exec(PAY_RET, o, "order", "pending", "k-d7", 5500, null);
+		// P0001: return_id 를 같은 값으로 SET(pending 행이어도)
+		violates("P0001", null, "UPDATE payments SET return_id = return_id WHERE payment_key = ?", "k-d6");
+		assertThat(rows("SELECT payment_key || '|' || kind || '|' || status || '|' || coalesce(return_id::text, '-') FROM payments ORDER BY payment_key"))
+			.containsExactly("k-d3|exchange_diff|failed|" + x, "k-d6|exchange_diff|pending|" + x, "k-d7|order|pending|-");
+	}
+
+	/** 3-H2 스펙 8절 3(실측): 선점의 ON CONFLICT 술어가 부분 색인 payments_exchange_live_key 를 고른다 — 둘째는 0행(42P10 이 아니다). */
+	@Test
+	void V30_선점_ON_CONFLICT_는_부분_색인을_고른다() throws SQLException {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		UUID x = diffExchange("MIG-DIFF2");
+		assertThat(claim("k-c1", x)).isEqualTo(1);
+		assertThat(claim("k-c2", x)).isZero();
+		assertThat(rows("SELECT payment_key || '|' || amount || '|' || status FROM payments WHERE return_id = '" + x + "'"))
+			.containsExactly("k-c1|2000|pending");
+		exec("UPDATE payments SET status = 'failed', updated_at = now() WHERE payment_key = 'k-c1'");
+		assertThat(claim("k-c3", x)).isEqualTo(1);
+		assertThat(rows("SELECT payment_key || '|' || status FROM payments WHERE return_id = '" + x + "' ORDER BY payment_key"))
+			.containsExactly("k-c1|failed", "k-c3|pending");
+	}
+
+	/**
+	 * 3-H2 스펙 8절 1(실측, V30 몫): 주문결제 행(approved·pending)이 있는 payments 에 V30 을 올려도 표를 다시 쓰지 않는다(filenode 그대로).
+	 * 행은 그대로 새 CHECK 를 지나고 return_id 는 NULL 이다.
+	 */
+	@Test
+	void V30_행이_있는_표에_V30_는_다시_쓰지_않는다() throws SQLException {
+		Flyway to29 = Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword())
+			.locations("classpath:db/migration").target("29").cleanDisabled(false).load();
+		to29.clean();
+		to29.migrate();
+		exec(PAY, with(pay(orderId("MIG-DIFF3"), "k-v30a"), 2, "approved", 7, "2026-12-14 00:00:00+00"));
+		exec(PAY, pay(orderId("MIG-DIFF4"), "k-v30b"));
+		String node = "SELECT pg_relation_filenode('payments')::text";
+		String data = "SELECT id || '|' || payment_key || '|' || kind || '|' || status || '|' || amount || '|' || coalesce(approved_at::text, '-') "
+				+ "FROM payments ORDER BY payment_key";
+		List<String> nodeBefore = rows(node);
+		List<String> dataBefore = rows(data);
+		assertThat(dataBefore).hasSize(2);
+
+		flyway("classpath:db/migration").migrate();
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("30");
+		assertThat(rows(node)).isEqualTo(nodeBefore);
+		assertThat(rows(data)).isEqualTo(dataBefore);
+		assertThat(rows("SELECT count(*) FROM payments WHERE return_id IS NULL")).containsExactly("2");
 	}
 }

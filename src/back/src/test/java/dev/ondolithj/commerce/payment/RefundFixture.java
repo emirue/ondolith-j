@@ -180,6 +180,30 @@ public final class RefundFixture {
 		return id;
 	}
 
+	/** 차액결제대기 교환: 주문(카드·배송비 0·10,000 × 1)과 교환 id·새 조합. */
+	public record DiffPending(Placed placed, UUID returnId, UUID variantId) {
+	}
+
+	/**
+	 * SQL 로 차액결제대기 교환을 만든다 — 배송완료 주문 → 차액 priceDifference 조합 → collected 교환 → 주문 exchange_payment_pending(updated_at
+	 * 지금). 재고는 건드리지 않는다(3-H2b 계획 「타입」).
+	 */
+	public static DiffPending diffPending(AuthFixture f, UUID userId, long priceDifference) throws SQLException {
+		Placed p = placed(f, "delivered", userId, false, 0, new Line(10000, 1, 0));
+		UUID item = p.items().get(0);
+		UUID v = variant(f, item, (int) priceDifference, 10);
+		UUID x = exchangeRow(f, p.orderId(), "collected", item, 1, v, priceDifference);
+		f.sql("UPDATE orders SET status = 'exchange_payment_pending', updated_at = now() WHERE id = ?", p.orderId());
+		return new DiffPending(p, x, v);
+	}
+
+	/** 그 교환의 주문에 차액 결제 한 행(키 tpay-FAKE-diff<seq>, approved 면 승인 시각 지금)을 넣는다. 결제 id. */
+	public static UUID diffPayment(AuthFixture f, UUID returnId, String status, long amount) throws SQLException {
+		return UUID.fromString(ProductsApiTest.one(f, "INSERT INTO payments (order_id, kind, status, pg, payment_key, amount, return_id, approved_at) "
+				+ "SELECT order_id, 'exchange_diff', ?, 'toss', ?, ?, id, CASE WHEN ? = 'approved' THEN now() END FROM returns WHERE id = ? "
+				+ "RETURNING id", status, "tpay-FAKE-diff" + SEQ.incrementAndGet(), amount, status, returnId));
+	}
+
 	/** 그 품목의 상품에 노출된 조합 하나(옵션 {"색상":"시험-<seq>"})를 더한다. */
 	public static UUID variant(AuthFixture f, UUID itemId, int priceDelta, int stock) throws SQLException {
 		return UUID.fromString(ProductsApiTest.one(f, "INSERT INTO product_variants (product_id, option_values, stock, price_delta, is_visible, "
