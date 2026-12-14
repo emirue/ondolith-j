@@ -407,7 +407,7 @@ class PostsController {
 			.optional()
 			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
 		// 읽을 수 있는 글을 돌려줄 때만 센다 — 404 는 세지도 제한기 키를 쓰지도 않는다(BQ21)
-		views.hit(ClientIp.of(request), post.id());
+		views.hit(ClientIp.key(request), post.id());
 		return post;
 	}
 

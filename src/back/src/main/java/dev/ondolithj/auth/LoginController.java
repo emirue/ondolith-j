@@ -90,7 +90,7 @@ class LoginController {
 	@ApiResponse(responseCode = "429", description = "시도가 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<?> login(@Valid @RequestBody LoginRequest req, HttpServletRequest request, HttpServletResponse response) {
 		String email = req.email().strip().toLowerCase(Locale.ROOT);
-		String ip = ClientIp.of(request);
+		String ip = ClientIp.key(request);
 		// 비밀번호를 대조하기 전에 거른다(FR-209)
 		Optional<RateLimiter.Decision> blocked = limit(limiter, limits, ip, email);
 		if (blocked.isPresent()) {
@@ -143,7 +143,7 @@ class LoginController {
 		// admin.access 보유자만(superuser 포함) 남긴다 — 회원 로그인은 지울 수 없는 표를 회원 수만큼 불린다(1-E 스펙 7.7).
 		// ponytail: 회원 로그인 시각·IP 는 남지 않는다 — 회원이 글·주문을 갖는 Phase 2·3 에서 다시 본다
 		if (actor.get().permissions().contains(Permission.ADMIN_ACCESS)) {
-			operationLog.record(actor.get(), OperationLog.Action.AUTH_LOGIN, actor.get().id().toString(), "", ip);
+			operationLog.record(actor.get(), OperationLog.Action.AUTH_LOGIN, actor.get().id().toString(), "", ClientIp.of(request));
 		}
 		return ResponseEntity.noContent().build();
 	}

@@ -61,7 +61,7 @@ import tools.jackson.databind.json.JsonMapper;
  * P-405 주문서(3-C 스펙 2.1)와 P-406 주문 생성(2.2). 줄은 장바구니 보기와 같은 줄 읽기·판정이다(C-1). 주문서의 금액은 안내일 뿐이고 주문 생성이
  * 한 트랜잭션에서 다시 셈한다(R-5). 금액·상태·주문번호·주인 칸은 요청에서 받지 않는다(C-10). 쓰기는 TransactionTemplate 안이다.
  * 제한기는 전용 인스턴스다 — 담기와 버킷·키 상한을 함께 세지 않는다(C-15).
- * ponytail: 비회원 IP 는 ClientIp 한 곳이고 프록시 뒤에서는 사이트 전체가 한 버킷이다(D86 1.12, R-6) — Phase 4 배포 전에 믿을 프록시를 정한다.
+ * ponytail: 비회원 IP 키는 ClientIp.key 다. origin.secret 이 없으면 CloudFront 뒤에서 사이트 전체가 한 버킷이다(D86 1.12, R-6, 4-A RA-2) — 배포에서 켠다.
  */
 @RestController
 class CheckoutController {
@@ -238,7 +238,7 @@ class CheckoutController {
 			throw new Refused(HttpStatus.FORBIDDEN, UNVERIFIED);
 		}
 		// 칸 검사·주인 없음 뒤, 트랜잭션 앞에 센다 — 트랜잭션 안의 거절(422·409)도 센다(C-15). 회원은 계정 키라 프록시와 무관하다
-		RateLimiter.Decision d = actor == null ? limiter.hit("order|" + ClientIp.of(request), limits.orderGuestIp())
+		RateLimiter.Decision d = actor == null ? limiter.hit("order|" + ClientIp.key(request), limits.orderGuestIp())
 				: limiter.hit("order|u:" + actor.id(), limits.orderMember());
 		if (!d.allowed()) {
 			return ApiErrors.tooMany(d.retryAfterSeconds());
