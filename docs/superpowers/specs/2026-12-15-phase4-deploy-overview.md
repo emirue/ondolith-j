@@ -6,7 +6,7 @@
 - 문서만 썼다. 코드·빌드·시험·CI·Docker·측정·AWS 는 건드리지 않았다. 사용자에게 묻지 않았고, 모르는 것은 3절 「결정 필요」에 올렸다. 3.1 「사용자 몫」은 답을 받기 전에 그 영역을 만들지 않는다.
 - 「확인」은 파일·코드를 직접 읽은 것이고 `파일:줄` 을 붙였다. 「추정」은 보지 않은 판단이다. AWS·GitHub·Spring Boot 문서는 이번에 열지 않았으므로 그 동작에 관한 말은 모두 추정이다. **이번 작업에서 잰 숫자는 없다.**
 - 읽은 것
-  - 이 저장소: `docs/request-core.md`(1·2·4절, 3.8, 7절), `docs/decisions.md`(D-1~D-4 와 「Phase 4」 언급 전부 — `grep -n`), `docs/measure-lightsail.md`(「Phase 4 필수 항목 후보」, 「Phase 3 끝」), Phase 0 스펙 1·2.5절, Phase 3 개요 2.0절.
+  - 이 저장소: `docs/request-core.md`(1·2·4절, 3.8, 7절 — Phase 4 행 326), `docs/decisions.md`(D-1~D-4 와 「Phase 4」 언급 전부 — `grep -n`), `docs/measure-lightsail.md`(「Phase 4 필수 항목 후보」, 「Phase 3 끝」), Phase 0 스펙 1·2.5절, Phase 3 개요 2.0절.
   - 원문(읽기만): `81-work-breakdown.md` Phase 4, `72-deploy-lightsail.md` 전체, `70-operations.md`(릴리즈·헬스·메트릭·Docker 절), `86-security-performance-checklist.md`.
   - 원문 86 에는 「Phase 4」라는 글자가 없다. 그래서 6절(운영 환경), 8절(HTTP·런타임), 1.12·3.7·3.11·4.8 행을 Phase 4 에 해당하는 행으로 읽었다.
 - 줄인 이름
@@ -68,17 +68,19 @@
 | 45 | 카카오 공유 디버거로 미리보기 확인 | decisions.md:17 | 4-I | U4 |
 | 46 | 같이 내야 하는 묶음: 3-D·3-E 를 함께 낸다. 3-H3 이 3-H2 보다 늦게 나가면 안 된다 | phase3-commerce-overview.md:229, decisions.md:6259·6537·7724 | 4-H(첫 릴리즈 조건) | — |
 | 47 | 운영 전 조건 R-9 ②: CQ2 수동 실측(결제창·CSP·웹훅) | decisions.md:6260·6538-6540 | 운영 전(사용자) | U16 |
-| 48 | `main` 에 없는 커밋 30개. CI 를 거치지 않았다 | `git log main..HEAD`(확인), measure-lightsail.md:669 | 전제 | U15 |
+| 48 | `main` 에 없는 커밋 30개(이 개요 커밋 전 기준). CI 를 거치지 않았다 | `git log main..HEAD`(확인), measure-lightsail.md:669 | 전제 | U15 |
 | 49 | Q22 썸네일·상품 이미지 `no-store` 를 CDN 배포 때 다시 볼지 | measure-lightsail.md:643, decisions.md:447·891 | — | U10 |
 | 50 | 상품 목록 1쪽이 61~62 req/s | decisions.md:7900, measure-lightsail.md:704 | 4-B | U11 |
 | 51 | W4-14 홈을 사이트 유형에 맞춰 채우기. 지금 `HomePage.tsx` 에 상품·글 참조가 없다(grep 0) | 원문 81:381 | — | U13 |
 | 52 | W4-04 기본 테마 42종 | 원문 81:372 | 해당 없음(D-1 (가), decisions.md:5-10) | — |
 | 53 | 소셜 로그인(EQ26) | decisions.md:1923 | 범위 밖 | — |
 | 54 | Q12 헬스에 판을 노출할지 | decisions.md:182 | 4-C | U8 |
+| 55 | NFR-103 크론·큐는 같은 JVM 안의 스케줄러 | decisions.md:33 | 이미 있음(4절) | — |
+| 56 | FR-101~110 미설치 때 설치 API 밖은 404 | decisions.md:39 | 이미 있음(4절) | — |
 
 ## 2. 하위 단계
 
-순서 규칙: 서버 코드만 건드리는 단계(4-A~4-D)를 먼저 하고, 문서(4-E)와 AWS(4-F)가 뒤를 잇는다. 빌드 설정(4-G)과 `.github/`(4-H)는 마지막에 둔다. 지금 CI 를 거치지 않은 커밋이 쌓여 있으므로, CI 를 바꾸는 커밋이 그 더미와 섞이지 않게 하려는 것이다.
+순서 규칙: 앱 소스만 건드리는 단계(4-A~4-D — 빌드 설정·`.github/` 제외)를 먼저 하고, 문서(4-E)와 AWS(4-F)가 뒤를 잇는다. 빌드 설정(4-G)과 `.github/`(4-H)는 마지막에 둔다. 지금 CI 를 거치지 않은 커밋이 쌓여 있으므로, CI 를 바꾸는 커밋이 그 더미와 섞이지 않게 하려는 것이다.
 
 「가짜 origin」은 두 가지로 쓴다.
 - (ㄱ) git 원격: bare 저장소를 `origin` 으로 둔다.
@@ -99,6 +101,7 @@ CloudFront·S3 자체의 동작은 어느 쪽으로도 검증되지 않는다. �
 - **4-D 공개 HTML 껍데기 — D-2 ①** (서버 코드 + 프런트 소스 일부)
   - 무엇을: #12~#19. 껍데기에 든 프런트 판을 헬스가 함께 보인다(#10).
   - 검증: (ㄴ)으로 한다. 루프백 정적 서버를 S3 처럼 두고 메타 주입·이스케이프·404·판 어긋남을 시험한다.
+  - 판별 경로 껍데기(R7)와 그 안의 프런트 판은 시험이 손으로 만든다. 실제 빌드 산출물과의 연결은 뒤의 4-G 가 한다.
   - 크다. 스펙에서 껍데기·메타·404 와 sitemap·robots·설정으로 둘로 나눌 수 있다.
   - 선행: U7.
 - **4-E 운영 문서** (문서만 — `docs/`, `CHANGELOG.md`)
@@ -116,7 +119,11 @@ CloudFront·S3 자체의 동작은 어느 쪽으로도 검증되지 않는다. �
   - 로컬 Docker 로 하는 것: 코어 다시 재기(#43), jar 교체 업그레이드의 앞뒤 해시 비교(#29). 512MB 는 VM swap 이 맞아야 잴 수 있다.
   - 미실행으로 남는 것: Lightsail·CloudFront 실측(#44·#45), W4-13.
 
-임계 경로: 전제 → 4-A → 4-D → 4-E → 4-G → 4-H → W4-13(사용자). 원문의 임계 경로는 W4-01 → W4-09 → W4-10 → W4-11 → W4-13 이다(원문 81:386).
+임계 경로: 전제 → 4-A → 4-D → 4-E → 4-G → 4-H → W4-13(사용자).
+
+원문의 임계 경로는 W4-01 → W4-09 → W4-10 → W4-11 → W4-13 이다(원문 81:386). 원문은 릴리즈가 있어야 문서에 내려받기 주소를 적을 수 있다며 릴리즈를 앞에 둔다(원문 81:388). 여기서는 두 가지로 그 순서를 맞춘다.
+- 산출물 이름은 U1 의 답으로 정해진다. 4-E 는 그 이름으로 쓴다.
+- 문서의 명령이 실제로 도는지는 4-H 뒤에 4-I 와 W4-13 이 다시 돌려 확인한다.
 
 ## 3. 결정 필요
 
@@ -148,7 +155,7 @@ CloudFront·S3 자체의 동작은 어느 쪽으로도 검증되지 않는다. �
 | # | 질문 | 추천 | 대안 |
 |---|---|---|---|
 | R1 | 원본 확인 방법 | CloudFront 가 붙이는 비밀 헤더를 필터가 대조한다. 값은 설정 파일(0600)에 둔다. 방화벽은 문서로 겹친다 | CloudFront 대역 목록 대조(대역이 바뀐다), 둘 다 |
-| R2 | 방문자 IP 의 출처 | R1 을 통과한 연결만 `X-Forwarded-For` 의 마지막 값을 쓴다(원문 72:138-139). IPv6 은 /64 로 묶는다 | `CloudFront-Viewer-Address`(정책 추가 필요 — 추정) |
+| R2 | 방문자 IP 의 출처 | R1 을 통과한 연결만 `X-Forwarded-For` 의 마지막 값을 쓴다(원문 72:138-139). 「X-Forwarded-For 는 믿지 않는다」(ClientIp.java:11)는 R1 을 통과한 연결에 한해 바꾼다. IPv6 은 /64 로 묶는다 | `CloudFront-Viewer-Address`(정책 추가 필요 — 추정), Tomcat 내장 원격 IP 처리(속성은 context7 로 확인) |
 | R3 | Tomcat 시한 값 | 원문 86:177 의 값. Boot 4.1 속성 이름은 context7 로 확인한다 | 기본값 유지 |
 | R4 | IP 단위 한도를 걸 곳 | 기존 `RateLimiter` 에 IP 키를 쓴다. 검색·공개 목록·상품 목록·글 작성에 걸고 기본값은 설정 키로 둔다 | 경로마다 따로 |
 | R5 | A-508 시한 | 대사 경로만 조회 하나 5초(원문 86:185). `ReconcileController.java:51` 의 「공장에 시한 인자」 | 예산 줄이기 |
@@ -172,8 +179,10 @@ CloudFront·S3 자체의 동작은 어느 쪽으로도 검증되지 않는다. �
 - 설정 파일 키: ConfigFile.java:82-90
 - 설치 방화벽 경고: README.md:31
 - 설치 뒤 설치 API 는 404: InstallApiTest.java:317
+- FR-101~110 미설치 때 없는 경로는 404: SecurityDefaultsTest.java:30(설치 컨텍스트로 띄운다)·64
 - CI 는 `pull_request`·read 권한·SHA 고정: ci.yml:5-9·21
-- A-602 시스템 정보 `SystemController.java`, A-603 웹훅 수신 이력(3-E)
+- A-602 시스템 정보: SystemController.java:52
+- A-603 웹훅 수신 이력: ReconcileController.java:274
 
 **일부만 있음(확인)**
 - 헬스
