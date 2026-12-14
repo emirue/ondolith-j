@@ -11,6 +11,7 @@ import dev.ondolithj.commerce.order.OrderStatus;
 import dev.ondolithj.commerce.payment.PaymentController.Kind;
 import dev.ondolithj.commerce.payment.PaymentController.Verdict;
 import dev.ondolithj.commerce.payment.PaymentGateway.Outcome;
+import dev.ondolithj.commerce.payment.PaymentGateway.PgState;
 import dev.ondolithj.commerce.payment.ReconcileController.ResolveResult;
 import dev.ondolithj.commerce.payment.RefundController.RejectInput;
 import dev.ondolithj.mail.MailLinks;
@@ -440,8 +441,11 @@ class ExchangePayController {
 		Outcome lookup = active.gateway().lookup(p.paymentKey());
 		Verdict found = PaymentController.afterLookup(lookup, p.paymentKey(), returnId.toString(), p.amount());
 		// 「없음」은 PG 가 한 번도 답하지 않은 40분 넘은 결제만 실패로 — 원문에 상태가 있으면 돈이 움직였을 수 있다(3-E R-18·I-1)
-		Verdict v = found.kind() == Kind.UNKNOWN && lookup instanceof Outcome.NotFound && p.aged() && p.recorded() == null
+		Verdict judged = found.kind() == Kind.UNKNOWN && lookup instanceof Outcome.NotFound && p.aged() && p.recorded() == null
 				? new Verdict(Kind.FAILED, null, "NOT_FOUND") : found;
+		// PG 에서 전액 취소된 결제도 실패다(3-E resolve 꼴) — 돈은 손님에게 돌아갔고, 안 닫으면 직접 받음도 막혀 주문이 남는다
+		Verdict v = judged.kind() == Kind.UNKNOWN && lookup instanceof Outcome.Done d && returnId.toString().equals(d.payment().orderNo())
+				&& d.payment().state() == PgState.CANCELLED ? new Verdict(Kind.FAILED, d.payment(), null) : judged;
 		if (v.kind() != Kind.PAID && v.kind() != Kind.FAILED) {
 			log.warn("차액 결제 다시 확인 — 정하지 못함: 교환 {} 판정 {} 결제 키 {}…", returnId, v.kind(), PaymentGateway.head(p.paymentKey()));
 			throw new Refused(HttpStatus.BAD_GATEWAY, ReconcileController.LOOKUP_FAILED);

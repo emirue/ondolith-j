@@ -218,6 +218,27 @@ class ExchangePayAdminApiTest {
 	}
 
 	/**
+	 * PG 상점관리자에서 전액 취소한 결제(금액 불일치로 남은 것 등)는 실패로 닫는다 — 안 닫으면 직접 받음도 409 라 주문이 영구히 남는다(3-E 의
+	 * pg_cancelled 꼴). 다른 키·다른 주문번호의 답으로는 쓰지 않는다.
+	 */
+	@Test
+	void P3H2_9_다시_확인_전액_취소면_failed_뒤_직접_받음이_열린다() throws Exception {
+		DiffPending d = diffPending(f, null, DIFF);
+		UUID pay = diffPayment(f, d.returnId(), "pending", DIFF);
+		FakeGateway.onLookup = k -> FakeGateway.done("tpay-FAKE-elsewhere", UUID.randomUUID().toString(), DIFF, PgState.CANCELLED);
+		expect(recheck(operator, d), 502, LOOKUP_FAILED);
+		assertThat(untouched(d)).isEqualTo("exchange_payment_pending|pending|0");
+		pgSays(d, PgState.CANCELLED);
+		assertThat(json(recheck(operator, d), 200).get("result").asString()).isEqualTo("failed");
+		assertThat(one("SELECT status || '|' || (approved_at IS NULL) || '|' || (secret IS NULL) FROM payments WHERE id = ?", pay))
+			.isEqualTo("failed|true|true");
+		assertThat(status(d)).isEqualTo("exchange_payment_pending");
+		assertThat(direct(operator, d, WHY).statusCode()).isEqualTo(204);
+		assertThat(status(d)).isEqualTo("exchange_shipped");
+		ledgerHolds(f, d.placed().orderId());
+	}
+
+	/**
 	 * 「없음」은 PG 가 한 번도 답하지 않은(원문에 상태 없음) 40분 넘은 결제만 실패로 닫는다(3-E R-18 꼴). 39분·원문에 상태가 있으면 쓰지 않고 502 —
 	 * 원문의 입금 대기·DONE 은 돈이 움직였을 수 있다.
 	 */
