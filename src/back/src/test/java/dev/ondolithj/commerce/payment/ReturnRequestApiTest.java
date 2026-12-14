@@ -59,10 +59,15 @@ class ReturnRequestApiTest {
 
 	static AuthFixture f;
 
+	static TestHttp operator;
+
 	@BeforeAll
 	static void start() throws Exception {
 		f = new AuthFixture();
 		f.startShop(false, "--spring.datasource.hikari.connection-init-sql=SET lock_timeout = '20s'");
+		String email = "p3h-o" + SEQ.incrementAndGet() + "@ondolith.test";
+		f.user(email, "operator");
+		operator = f.loginAs(email);
 	}
 
 	@AfterAll
@@ -108,6 +113,14 @@ class ReturnRequestApiTest {
 
 	static HttpResponse<String> ask(TestHttp http, Placed p, String reason, Object... itemQty) throws Exception {
 		return http.post(SHOP + p.orderNo() + "/returns", body(reason, itemQty));
+	}
+
+	/** 품목 하나를 원래·교환 옵션으로 나눈 요청(3-H3 SP-1) — exchanged_quantity 를 늘 싣는다. */
+	static HttpResponse<String> askSplit(TestHttp http, Placed p, String reason, UUID item, int quantity, int exchanged) throws Exception {
+		Map<String, Object> b = new LinkedHashMap<>();
+		b.put("items", List.of(Map.of("order_item_id", item.toString(), "quantity", quantity, "exchanged_quantity", exchanged)));
+		b.put("reason", reason);
+		return http.post(SHOP + p.orderNo() + "/returns", JSON.writeValueAsString(b));
 	}
 
 	static JsonNode json(HttpResponse<String> r, int code) {
@@ -377,5 +390,90 @@ class ReturnRequestApiTest {
 		assertThat(m.http().postRaw(SHOP + p.orderNo() + "/returns", body("반품", p.items().get(0), 1)).statusCode()).isEqualTo(403);
 		assertThat(status(p)).isEqualTo("delivered");
 		assertThat(returns(p)).isZero();
+	}
+
+	// ── P3H3-2 원래·교환 옵션 나눔(3-H3 SP-1·5). 교환은 SQL 행(settled — 주문 상태 그대로, 단위 −3,000) ──────────
+
+	/** 그 품목의 q 개를 교환한 행(상태 status)을 SQL 로. */
+	static void exchange(Placed p, UUID item, int q, String status) throws SQLException {
+		RefundFixture.exchangeRow(f, p.orderId(), status, item, q, RefundFixture.variant(f, item, -3000, 5), -3000L * q);
+	}
+
+	/** 반품 품목 「품목:수량:교환 수량」. */
+	static String split(UUID ret) throws SQLException {
+		return one("SELECT string_agg(order_item_id || ':' || quantity || ':' || exchanged_quantity, ',') FROM return_items WHERE return_id = ?", ret);
+	}
+
+	static long asked(Placed p) throws SQLException {
+		return num("SELECT count(*) FROM returns WHERE order_id = ? AND kind = 'return'", p.orderId());
+	}
+
+	@Test
+	void P3H3_2_생략하면_교환_단위부터_정해_적고_보낸_값은_그대로_적힌다() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, new Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		exchange(p, item, 1, "settled");
+		// 생략: min(q 2, x 1 − sx 0) = 1
+		UUID omitted = created(ask(m.http(), p, "사이즈가 맞지 않음", item, 2));
+		assertThat(split(omitted)).isEqualTo(item + ":2:1");
+		assertThat(ReturnSettleApiTest.reject(operator, p, omitted, "시험 거부").statusCode()).isEqualTo(204);
+		// 보낸 0 은 그대로(생략 규칙이면 1)
+		UUID sent = created(askSplit(m.http(), p, "사이즈가 맞지 않음", item, 1, 0));
+		assertThat(split(sent)).isEqualTo(item + ":1:0");
+		ledgerHolds(f, p.orderId());
+	}
+
+	@Test
+	void P3H3_2_보낸_exchanged_quantity_가_음수이거나_quantity_를_넘으면_422_items_행_없음() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, new Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		exchange(p, item, 2, "settled");
+		field(askSplit(m.http(), p, "사이즈가 맞지 않음", item, 1, -1), "items", PICK);
+		field(askSplit(m.http(), p, "사이즈가 맞지 않음", item, 1, 2), "items", PICK);
+		assertThat(asked(p)).isZero();
+		assertThat(status(p)).isEqualTo("delivered");
+		// 양 끝(quantity 와 같음)은 받는다
+		assertThat(split(created(askSplit(m.http(), p, "사이즈가 맞지 않음", item, 2, 2)))).isEqualTo(item + ":2:2");
+		ledgerHolds(f, p.orderId());
+	}
+
+	@Test
+	void P3H3_2_교환_없는_줄과_거부된_교환만_있는_줄의_e_1_은_422_items() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, new Line(5000, 2, 0), new Line(3000, 1, 0));
+		UUID plain = p.items().get(0);
+		UUID gone = p.items().get(1);
+		exchange(p, gone, 1, "rejected");
+		field(askSplit(m.http(), p, "사이즈가 맞지 않음", plain, 1, 1), "items", REMAINING);
+		field(askSplit(m.http(), p, "사이즈가 맞지 않음", gone, 1, 1), "items", REMAINING);
+		assertThat(asked(p)).isZero();
+		assertThat(status(p)).isEqualTo("delivered");
+		// 같은 줄의 원래 옵션(e 0)은 받는다
+		assertThat(split(created(askSplit(m.http(), p, "사이즈가 맞지 않음", gone, 1, 0)))).isEqualTo(gone + ":1:0");
+		ledgerHolds(f, p.orderId());
+	}
+
+	/** SP-5: 교환 옵션 남은 수 x − sx(B 교환의 교환 단위를 반품·정산한 뒤 0), 원래 옵션 남은 수 (n − x) − (s − sx)(A6 — 둘 다 교환하면 0). */
+	@Test
+	void P3H3_2_교환_옵션_남은_수를_넘으면_422_원래_옵션_남은_수를_넘으면_422_주문_delivered_그대로() throws Exception {
+		Member m = member();
+		Placed b = delivered(m, new Line(5000, 2, 0));
+		UUID bi = b.items().get(0);
+		exchange(b, bi, 1, "settled");
+		UUID first = created(askSplit(m.http(), b, "사이즈가 맞지 않음", bi, 1, 1));
+		json(ReturnSettleApiTest.collect(operator, b, first, "seller"), 200);
+		json(ReturnSettleApiTest.settle(operator, b, first), 200);
+		field(askSplit(m.http(), b, "사이즈가 맞지 않음", bi, 1, 1), "items", REMAINING);
+		Placed a = delivered(m, new Line(5000, 2, 0));
+		UUID ai = a.items().get(0);
+		exchange(a, ai, 2, "settled");
+		field(askSplit(m.http(), a, "사이즈가 맞지 않음", ai, 1, 0), "items", REMAINING);
+		assertThat(List.of(asked(b), asked(a))).containsExactly(1L, 0L);
+		for (Placed p : List.of(b, a)) {
+			assertThat(status(p)).isEqualTo("delivered");
+			ledgerHolds(f, p.orderId());
+		}
 	}
 }

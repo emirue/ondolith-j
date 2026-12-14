@@ -39,7 +39,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 반품(3-H 스펙 PH-1~17, 2.2~2.4). 손님 요청 P-511 은 배송완료 주문의 품목·수량과 사유만 받는다 — 금액·배송비·귀책·상태 칸은 실려 와도 읽지 않는다
+ * 반품(3-H 스펙 PH-1~17, 2.2~2.4). 손님 요청 P-511 은 배송완료 주문의 품목·수량(그중 교환 옵션 수량 — 3-H3 SP-1)과 사유만 받는다 — 금액·배송비·귀책·상태 칸은 실려 와도 읽지 않는다
  * (PH-3). 관리 셋(수거 확인·거부·정산)은 order.return, 정산만 order.refund + 재인증을 더 본다(PH-8). 모든 쓰기는 주문 행을 먼저 잡는다(잠금 순서
  * orders → returns → order_items → payments → refunds, 2.5). 재고는 건드리지 않는다(PH-13). 정산은 주문을 늘 delivered 로 옮긴다 — refunded 는
  * 3-G 종료 판정만 만든다(PH-10). public 인 까닭: orderview 의 주문 상세가 정산과 같은 금액 함수를 부른다(3-H 계획 해석 2).
@@ -75,7 +75,11 @@ public class ReturnController {
 	static final String EXPIRED_SQL = "SELECT coalesce(clock_timestamp() > delivered_at + make_interval(days => ?), false) "
 			+ "FROM orders WHERE id = ?";
 
-	record ReturnInput(List<RefundItemInput> items, String reason) {
+	/** 3-H3 SP-1: exchangedQuantity 는 quantity 가운데 교환 옵션 단위 수 — 생략하면 품목 잠금 뒤 교환 단위 먼저(min(q, x − sx))로 정한다. */
+	record ReturnItemInput(UUID orderItemId, Integer quantity, @Schema(nullable = true) Integer exchangedQuantity) {
+	}
+
+	record ReturnInput(List<ReturnItemInput> items, String reason) {
 	}
 
 	record ReturnAccepted(UUID returnId) {
@@ -93,8 +97,8 @@ public class ReturnController {
 	record ReturnSettled(UUID returnId, String status, ReturnRefund refund) {
 	}
 
-	/** 반품 품목 하나의 환불 몫(배송비를 빼기 전 — refund_items.amount). */
-	public record SettleLine(UUID orderItemId, int quantity, long amount) {
+	/** 반품 품목 하나의 환불 몫(배송비를 빼기 전 — refund_items.amount)과 그중 교환 옵션 단위 수(refund_items 에 옮겨 적는다, SP-6). */
+	public record SettleLine(UUID orderItemId, int quantity, int exchangedQuantity, long amount) {
 	}
 
 	/** gross = 몫의 합, amount = 환불액(deduct 이고 gross > 0 이면 배송비를 뺀다). */
@@ -110,7 +114,7 @@ public class ReturnController {
 	private record Snapshot(String status, String feePolicy, long feeAmount) {
 	}
 
-	private record Share(UUID id, int n, int settled, long net, int q) {
+	private record Share(UUID id, int n, int settled, long net, int q, int e) {
 	}
 
 	private record Made(UUID refundId, long amount) {
@@ -135,23 +139,22 @@ public class ReturnController {
 	}
 
 	/**
-	 * 반품 몫(PH-8 — 3-G PG-7 식 그대로): 품목마다 aᵢ = max(0, floor(net × (s+q) / n) − L), gross = Σaᵢ, amount = gross − (deduct 이고 gross > 0 이면
+	 * 반품 몫(PH-8, 3-H3 SP-3 — 교환 단위 e 를 넣은 Refunds.amount): 품목마다 aᵢ, gross = Σaᵢ, amount = gross − (deduct 이고 gross > 0 이면
 	 * feeAmount). 부르는 곳은 셋뿐이다 — 수거 확인의 422 판정, 정산(품목 잠금 뒤), 주문 상세의 collected 환불 예정액. 수거 뒤에는 장부가 얼어
 	 * (PH-11) 셋이 같은 값을 본다.
 	 */
 	public static Settlement settlement(JdbcClient jdbc, UUID returnId, String feePolicy, long feeAmount) {
-		List<Share> shares = jdbc.sql("SELECT i.id, i.quantity, i.settled_quantity, i.line_amount - i.discount_amount AS net, ri.quantity AS q "
-				+ "FROM return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = ? ORDER BY i.id")
+		List<Share> shares = jdbc.sql("SELECT i.id, i.quantity, i.settled_quantity, i.line_amount - i.discount_amount AS net, ri.quantity AS q, "
+				+ "ri.exchanged_quantity AS e FROM return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = ? ORDER BY i.id")
 			.param(returnId)
 			.query((rs, k) -> new Share(rs.getObject("id", UUID.class), rs.getInt("quantity"), rs.getInt("settled_quantity"), rs.getLong("net"),
-					rs.getInt("q")))
+					rs.getInt("q"), rs.getInt("e")))
 			.list();
 		List<SettleLine> lines = new ArrayList<>();
 		long gross = 0;
 		for (Share s : shares) {
-			long live = jdbc.sql(Refunds.LIVE).param(s.id()).query(Long.class).single();
-			long a = Refunds.amount(s.net(), s.n(), s.settled(), s.q(), live);
-			lines.add(new SettleLine(s.id(), s.q(), a));
+			long a = Refunds.amount(s.net(), s.n(), s.settled(), s.q(), s.e(), Refunds.ledger(jdbc, s.id()));
+			lines.add(new SettleLine(s.id(), s.q(), s.e(), a));
 			gross += a;
 		}
 		return new Settlement(List.copyOf(lines), gross, gross - ("deduct".equals(feePolicy) && gross > 0 ? feeAmount : 0));
@@ -164,11 +167,17 @@ public class ReturnController {
 	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "주문이 없음(남의 주문·grant 없는 비회원 주문·없는 번호·꼴이 아닌 번호·다른 주문의 품목이 같은 몸)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "409", description = "배송 완료된 주문이 아님(구매확정은 다른 문구)·반품 기간이 지남·이미 처리 중인 반품이 있음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "칸 오류(errors.items — 남은 수량을 넘음 포함, errors.reason — 앞뒤 공백을 뗀 뒤 1~500자)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "칸 오류(errors.items — 교환 옵션 수량이 0~수량 밖·교환 옵션 또는 원래 옵션의 남은 수량을 넘음 포함, errors.reason — 앞뒤 공백을 뗀 뒤 1~500자)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<ReturnAccepted> request(@PathVariable String orderNo, @RequestBody ReturnInput in, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
 		Map<String, String> errors = new LinkedHashMap<>();
-		if (Refunds.badItems(in.items())) {
+		// 품목 칸은 P-507 과 같은 검사·글자(null 원소는 null 그대로 — badItems 가 PICK). 그 뒤에만 보낸 교환 옵션 수량 0~quantity
+		if (Refunds.badItems(in.items() == null ? null
+				: in.items().stream().map(i -> i == null ? null : new RefundItemInput(i.orderItemId(), i.quantity())).toList())) {
+			errors.put("items", Refunds.PICK);
+		}
+		else if (in.items().stream()
+			.anyMatch(i -> i.exchangedQuantity() != null && (i.exchangedQuantity() < 0 || i.exchangedQuantity() > i.quantity()))) {
 			errors.put("items", Refunds.PICK);
 		}
 		String reason = in.reason() == null ? "" : in.reason().strip();
@@ -179,8 +188,8 @@ public class ReturnController {
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
 		}
-		Map<UUID, Integer> wanted = new LinkedHashMap<>();
-		in.items().forEach(i -> wanted.put(i.orderItemId(), i.quantity()));
+		Map<UUID, ReturnItemInput> wanted = new LinkedHashMap<>();
+		in.items().forEach(i -> wanted.put(i.orderItemId(), i));
 		Refunds.Owner owner = RefundController.owner(actor, request);
 		UUID id;
 		try {
@@ -194,7 +203,8 @@ public class ReturnController {
 				if (jdbc.sql(EXPIRED_SQL).params(days, o.id()).query(Boolean.class).single()) {
 					throw new Refused(HttpStatus.CONFLICT, EXPIRED.formatted(days));
 				}
-				// ③ 이 주문 소속만, id 순으로 잠근다 — 하나라도 빠지면 없는 주문과 같은 404 ④ 남은 수량
+				// ③ 이 주문 소속만, id 순으로 잠근다 — 하나라도 빠지면 없는 주문과 같은 404
+				// ④ 교환 옵션·원래 옵션의 남은 수량(3-H3 SP-5 — 둘의 합이 q ≤ n − s). 생략한 e 는 교환 단위 먼저(SP-1)
 				UUID[] ids = wanted.keySet().stream().sorted().toArray(UUID[]::new);
 				List<Line> lines = jdbc.sql("SELECT id, quantity, settled_quantity FROM order_items WHERE order_id = ? AND id = ANY(?::uuid[]) "
 						+ "ORDER BY id FOR NO KEY UPDATE")
@@ -204,10 +214,17 @@ public class ReturnController {
 				if (lines.size() != ids.length) {
 					throw new Refused(HttpStatus.NOT_FOUND, PaymentController.NOT_FOUND);
 				}
+				Map<UUID, Integer> split = new LinkedHashMap<>();
 				for (Line l : lines) {
-					if (wanted.get(l.id()) > l.quantity() - l.settled()) {
+					ReturnItemInput w = wanted.get(l.id());
+					int q = w.quantity();
+					Refunds.Ledger x = Refunds.ledger(jdbc, l.id());
+					int left = x.exchanged() - x.sx();
+					int e = w.exchangedQuantity() != null ? w.exchangedQuantity() : Math.min(q, left);
+					if (e > left || q - e > (l.quantity() - x.exchanged()) - (l.settled() - x.sx())) {
 						throw new FieldErrors(Map.of("items", Refunds.REMAINING));
 					}
+					split.put(l.id(), e);
 				}
 				// ⑤ 행 둘 ⑥ 전이
 				UUID created = jdbc.sql("INSERT INTO returns (order_id, reason) VALUES (?, ?) RETURNING id")
@@ -215,8 +232,8 @@ public class ReturnController {
 					.query(UUID.class)
 					.single();
 				for (Line l : lines) {
-					jdbc.sql("INSERT INTO return_items (return_id, order_item_id, quantity) VALUES (?, ?, ?)")
-						.params(created, l.id(), wanted.get(l.id()))
+					jdbc.sql("INSERT INTO return_items (return_id, order_item_id, quantity, exchanged_quantity) VALUES (?, ?, ?, ?)")
+						.params(created, l.id(), wanted.get(l.id()).quantity(), split.get(l.id()))
 						.update();
 				}
 				move(jdbc, o.id(), OrderStatus.DELIVERED, OrderStatus.RETURN_REQUESTED);
@@ -364,8 +381,8 @@ public class ReturnController {
 					.query(UUID.class)
 					.single();
 				for (SettleLine l : st.lines()) {
-					jdbc.sql("INSERT INTO refund_items (refund_id, order_item_id, quantity, amount) VALUES (?, ?, ?, ?)")
-						.params(refund, l.orderItemId(), l.quantity(), l.amount())
+					jdbc.sql("INSERT INTO refund_items (refund_id, order_item_id, quantity, exchanged_quantity, amount) VALUES (?, ?, ?, ?, ?)")
+						.params(refund, l.orderItemId(), l.quantity(), l.exchangedQuantity(), l.amount())
 						.update();
 				}
 				// ⑩ 늘 delivered(PH-10) ⑪ 기록

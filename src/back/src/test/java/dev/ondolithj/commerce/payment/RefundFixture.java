@@ -94,7 +94,7 @@ public final class RefundFixture {
 	/**
 	 * 스펙 4절 애플리케이션 불변식: 결제 refunded_amount = 살아 있는(requested·sent·done) 환불 합, 취소되지 않은 주문의 settled_quantity = 살아 있는
 	 * 품목 수량 합, 취소된 주문의 settled_quantity = quantity, 부분 환불 금액 = 품목 금액 합. 그리고 품목마다 살아 있는 금액 합 ≤ net.
-	 * 3-H 반품 환불 둘, 3-H2 교환 차액 환불 둘(3-H2a 계획 해석 4), 3-H2b 차액 결제 하나.
+	 * 3-H 반품 환불 둘, 3-H2 교환 차액 환불 둘(3-H2a 계획 해석 4), 3-H2b 차액 결제 하나, 3-H3 교환 단위 둘(반품 품목 비교에 e 도).
 	 */
 	public static void ledgerHolds(AuthFixture f, UUID orderId) throws SQLException {
 		try (Connection c = f.db()) {
@@ -130,10 +130,10 @@ public final class RefundFixture {
 				long fee = "deduct".equals(r.get(3)) && sum > 0 ? ((Number) r.get(4)).longValue() : 0;
 				assertThat(((Number) r.get(1)).longValue()).as("반품 환불 금액 = 품목 금액 합 − 차감 배송비 " + r.get(0)).isEqualTo(sum - fee);
 			}
-			for (List<Object> r : rows(c, "SELECT r.id, (SELECT coalesce(string_agg(ri.order_item_id || ':' || ri.quantity, ',' ORDER BY "
-					+ "ri.order_item_id), '') FROM refund_items ri WHERE ri.refund_id = r.id), (SELECT coalesce(string_agg(x.order_item_id || ':' "
-					+ "|| x.quantity, ',' ORDER BY x.order_item_id), '') FROM return_items x WHERE x.return_id = r.return_id) FROM refunds r "
-					+ "WHERE r.order_id = ? AND r.kind = 'return'", orderId)) {
+			for (List<Object> r : rows(c, "SELECT r.id, (SELECT coalesce(string_agg(ri.order_item_id || ':' || ri.quantity || ':' || "
+					+ "ri.exchanged_quantity, ',' ORDER BY ri.order_item_id), '') FROM refund_items ri WHERE ri.refund_id = r.id), "
+					+ "(SELECT coalesce(string_agg(x.order_item_id || ':' || x.quantity || ':' || x.exchanged_quantity, ',' ORDER BY x.order_item_id), '') "
+					+ "FROM return_items x WHERE x.return_id = r.return_id) FROM refunds r WHERE r.order_id = ? AND r.kind = 'return'", orderId)) {
 				assertThat(r.get(1)).as("반품 환불 품목 = 반품 품목 " + r.get(0)).isEqualTo(r.get(2));
 			}
 			// 3-H2 4절: 교환 차액 환불은 품목 행 하나(수량 0, 금액 = 환불액)이고 환불액 ≤ −Δ. LEFT JOIN — 품목 행이 없는 환불도 한 줄로 나온다
@@ -152,6 +152,17 @@ public final class RefundFixture {
 			assertThat(rows(c, "SELECT p.id FROM payments p JOIN returns t ON t.id = p.return_id JOIN orders o ON o.id = t.order_id "
 					+ "WHERE t.order_id = ? AND p.kind = 'exchange_diff' AND p.status = 'approved' AND o.status = 'exchange_payment_pending'",
 					orderId)).as("승인된 차액 결제가 있는 교환의 주문은 차액결제대기가 아니다").isEmpty();
+			// 3-H3 5절: 품목마다 살아 있는 Σe(sx) ≤ 거부되지 않은 교환 수량(x), settled − sx ≤ quantity − x
+			for (List<Object> r : rows(c, "SELECT i.id, i.settled_quantity, i.quantity, coalesce((SELECT sum(ri.exchanged_quantity) FROM refund_items ri "
+					+ "JOIN refunds x ON x.id = ri.refund_id WHERE ri.order_item_id = i.id AND x.status <> 'rejected'), 0), coalesce((SELECT "
+					+ "sum(xi.quantity) FROM returns t JOIN return_items xi ON xi.return_id = t.id WHERE xi.order_item_id = i.id "
+					+ "AND t.kind = 'exchange' AND t.status <> 'rejected'), 0) FROM order_items i WHERE i.order_id = ?", orderId)) {
+				long sx = ((Number) r.get(3)).longValue();
+				long x = ((Number) r.get(4)).longValue();
+				assertThat(sx).as("살아 있는 Σe ≤ x " + r.get(0)).isLessThanOrEqualTo(x);
+				assertThat(((Number) r.get(1)).longValue() - sx).as("settled − Σe ≤ quantity − x " + r.get(0))
+					.isLessThanOrEqualTo(((Number) r.get(2)).longValue() - x);
+			}
 		}
 	}
 

@@ -109,6 +109,7 @@
    |---|---|---|
    | `MigrationTest` 판 목록 77행, 마지막 판 `"30"` → `"31"`(274·1316·1475·1586·1669·1724·1786행) | 1 | V31 |
    | 〃 1321행(`refund_items` 칸)·1479행(`return_items` 칸) + `exchanged_quantity` | 1 | V31 |
+   | 〃 1392행(V27)·1617행(V29) `refund_items` 수량 −1 의 제약 이름 `refund_items_quantity_check` → `refund_items_exchanged_check`(Task 1 구현 때 찾음) | 1 | V31 — −1 행이 CHECK 둘을 어기고 PG 는 이름 차례로 본다. 상한(1000)은 그대로 `quantity_check` |
    | `admin/SystemApiTest` 61행 + `"31"` | 1 | V31 |
    | `OpenApiFileTest` 1090-1094행: `ReturnInput` 품목 `$ref` → `ReturnItemInput`, `ReturnItemInput` 칸 `order_item_id`·`quantity`·`exchanged_quantity`, 예시 없음 목록 + `ReturnItemInput` | 1 | SP-1 |
    | `RefundFixture.ledgerHolds` 단언 둘·비교 글자(「SQL 글자」) | 1 | P3H3-8 |

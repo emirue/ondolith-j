@@ -25,7 +25,9 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -244,6 +246,13 @@ class ExchangeCompleteApiTest {
 	/** 반품 1개를 요청·수거 확인(판매자 귀책 — 배송비 0)·정산하고 환불액. */
 	static long settledReturn(Member m, Placed p, UUID item) throws Exception {
 		UUID ret = UUID.fromString(json(ReturnRequestApiTest.ask(m.http(), p, "사이즈가 맞지 않음", item, 1), 201).get("return_id").asString());
+		json(ReturnSettleApiTest.collect(operator, p, ret, "seller"), 200);
+		return json(ReturnSettleApiTest.settle(operator, p, ret), 200).get("refund").get("amount").asLong();
+	}
+
+	/** 반품 quantity 개(그중 교환 옵션 exchanged 개 — 칸을 싣는다)를 요청·수거 확인(판매자 귀책)·정산하고 환불액. */
+	static long settledReturn(Member m, Placed p, UUID item, int quantity, int exchanged) throws Exception {
+		UUID ret = ReturnRequestApiTest.created(ReturnRequestApiTest.askSplit(m.http(), p, "사이즈가 맞지 않음", item, quantity, exchanged));
 		json(ReturnSettleApiTest.collect(operator, p, ret, "seller"), 200);
 		return json(ReturnSettleApiTest.settle(operator, p, ret), 200).get("refund").get("amount").asLong();
 	}
@@ -665,6 +674,228 @@ class ExchangeCompleteApiTest {
 		arrived(m, p, item, 1, -3000);
 		assertThat(json(refund(m.http(), SHOP, p, key(), item, 1), 201).get("amount").asLong()).isEqualTo(2000);
 		assertThat(paidAmount(p)).isEqualTo(5000);
+		ledgerHolds(f, p.orderId());
+	}
+
+	// ── P3H3-3 교환 뒤 반품 정산(3-H3 스펙 3.4 손셈 — 단가 5,000, 반품은 e 를 보낸다) ─────────────────
+
+	/** A1: n 2 를 둘 다 −3,000 교환(c 6,000) → 교환 1 → 교환 1. 첫 정산 뒤에도 장부가 선다(V7). */
+	@Test
+	void P3H3_3_둘_다_교환_교환_1개씩_2000_2000_합_10000() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		arrived(m, p, item, 2, -3000);
+		assertThat(settledReturn(m, p, item, 1, 1)).isEqualTo(2000);
+		ledgerHolds(f, p.orderId());
+		assertThat(settledReturn(m, p, item, 1, 1)).isEqualTo(2000);
+		assertThat(List.of(paidAmount(p), settledQty(item))).containsExactly(10000L, 2L);
+		ledgerHolds(f, p.orderId());
+	}
+
+	/** A2: 같은 교환 → 한꺼번에(q 2·e 2). */
+	@Test
+	void P3H3_3_둘_다_교환_한꺼번에_4000() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		arrived(m, p, item, 2, -3000);
+		assertThat(settledReturn(m, p, item, 2, 2)).isEqualTo(4000);
+		assertThat(List.of(paidAmount(p), settledQty(item))).containsExactly(10000L, 2L);
+		ledgerHolds(f, p.orderId());
+	}
+
+	/** B1: 1개만 −3,000 교환(c 3,000) → 원래 1 → 교환 1. */
+	@Test
+	void P3H3_3_1개_교환_원래_1개_5000_이어서_교환_1개_2000() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		arrived(m, p, item, 1, -3000);
+		assertThat(settledReturn(m, p, item, 1, 0)).isEqualTo(5000);
+		assertThat(settledReturn(m, p, item, 1, 1)).isEqualTo(2000);
+		assertThat(paidAmount(p)).isEqualTo(10000);
+		ledgerHolds(f, p.orderId());
+	}
+
+	/** B2: 같은 교환 → 교환 1 → 원래 1. */
+	@Test
+	void P3H3_3_1개_교환_교환_1개_2000_이어서_원래_1개_5000() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		arrived(m, p, item, 1, -3000);
+		assertThat(settledReturn(m, p, item, 1, 1)).isEqualTo(2000);
+		assertThat(settledReturn(m, p, item, 1, 0)).isEqualTo(5000);
+		assertThat(paidAmount(p)).isEqualTo(10000);
+		ledgerHolds(f, p.orderId());
+	}
+
+	/** B3: 같은 교환 → 한꺼번에(q 2·e 1). */
+	@Test
+	void P3H3_3_1개_교환_한꺼번에_원래_1_교환_1_은_7000() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		arrived(m, p, item, 1, -3000);
+		assertThat(settledReturn(m, p, item, 2, 1)).isEqualTo(7000);
+		assertThat(paidAmount(p)).isEqualTo(10000);
+		ledgerHolds(f, p.orderId());
+	}
+
+	/** D: n 3·N 15,000, P-507 1(5,000) → 남은 2개 −3,000 교환(c 6,000) → 교환 1 → 교환 1. */
+	@Test
+	void P3H3_3_부분_환불_뒤_교환_2개_반품은_2000씩_합_15000() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(5000, 3, 0));
+		UUID item = p.items().get(0);
+		assertThat(json(refund(m.http(), SHOP, p, key(), item, 1), 201).get("amount").asLong()).isEqualTo(5000);
+		arrived(m, p, item, 2, -3000);
+		assertThat(paidAmount(p)).isEqualTo(11000);
+		assertThat(settledReturn(m, p, item, 1, 1)).isEqualTo(2000);
+		assertThat(settledReturn(m, p, item, 1, 1)).isEqualTo(2000);
+		assertThat(List.of(paidAmount(p), settledQty(item))).containsExactly(15000L, 3L);
+		ledgerHolds(f, p.orderId());
+	}
+
+	/** 주문 상세(P-502·A-505)의 collected 환불 예정액은 정산과 같은 식(e 포함)이다 — B 교환의 원래 옵션 1개(e 를 안 보면 2,000). */
+	@Test
+	void P3H3_3_수거_뒤_주문_상세_refund_amount_는_정산_금액과_같다() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		arrived(m, p, item, 1, -3000);
+		UUID ret = ReturnRequestApiTest.created(ReturnRequestApiTest.askSplit(m.http(), p, "사이즈가 맞지 않음", item, 1, 0));
+		json(ReturnSettleApiTest.collect(operator, p, ret, "seller"), 200);
+		List<Long> shown = new ArrayList<>();
+		for (JsonNode o : List.of(json(m.http().get(SHOP + p.orderNo()), 200), json(operator.get(ADMIN + p.orderNo()), 200))) {
+			JsonNode rs = o.get("returns");
+			for (int i = 0; i < rs.size(); i++) {
+				if (rs.get(i).get("id").asString().equals(ret.toString())) {
+					shown.add(rs.get(i).get("refund_amount").asLong());
+				}
+			}
+		}
+		shown.add(json(ReturnSettleApiTest.settle(operator, p, ret), 200).get("refund").get("amount").asLong());
+		assertThat(shown).containsExactly(5000L, 5000L, 5000L);
+		ledgerHolds(f, p.orderId());
+	}
+
+	// ── P3H3-4 배송비(A3, RX-13) ──────────────────────────────────────────────────────
+
+	@Test
+	void P3H3_4_교환_1개_구매자_귀책_3000_은_수거_확인_422_1500_은_환불_500_품목_몫_2000() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		arrived(m, p, item, 2, -3000);
+		UUID ret = ReturnRequestApiTest.created(ReturnRequestApiTest.askSplit(m.http(), p, "사이즈가 맞지 않음", item, 1, 1));
+		String fee = "INSERT INTO settings (key, value) VALUES ('order.return_fee_policy', 'deduct'), ('order.return_fee_amount', ?) "
+				+ "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value";
+		try {
+			f.sql(fee, "3000");
+			expect(ReturnSettleApiTest.collect(operator, p, ret, "buyer"), 422, ReturnController.FEE_OVER);
+			assertThat(status(p)).isEqualTo("return_requested");
+			f.sql(fee, "1500");
+			json(ReturnSettleApiTest.collect(operator, p, ret, "buyer"), 200);
+			JsonNode refund = json(ReturnSettleApiTest.settle(operator, p, ret), 200).get("refund");
+			assertThat(refund.get("amount").asLong()).isEqualTo(500);
+			assertThat(refundItems(UUID.fromString(refund.get("id").asString()))).isEqualTo(item + ":1:2000");
+		}
+		finally {
+			f.sql("DELETE FROM settings WHERE key LIKE 'order.return_%'");
+		}
+		assertThat(paidAmount(p)).isEqualTo(6500);
+		ledgerHolds(f, p.orderId());
+	}
+
+	// ── P3H3-5 부분 환불은 교환 단위부터(SP-4) ──────────────────────────────────────
+
+	/** A5: 둘 다 교환 → 교환 1 반품 → P-507 마지막 1개. */
+	@Test
+	void P3H3_5_교환_1개_반품_뒤_P507_마지막_1개는_2000() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		arrived(m, p, item, 2, -3000);
+		assertThat(settledReturn(m, p, item, 1, 1)).isEqualTo(2000);
+		assertThat(json(refund(m.http(), SHOP, p, key(), item, 1), 201).get("amount").asLong()).isEqualTo(2000);
+		assertThat(paidAmount(p)).isEqualTo(10000);
+		ledgerHolds(f, p.orderId());
+	}
+
+	@Test
+	void P3H3_5_P507_은_교환_단위부터_e_를_적고_본문의_exchanged_quantity_는_읽지_않는다() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		arrived(m, p, item, 1, -3000);
+		String body = RefundRequestApiTest.JSON.writeValueAsString(Map.of("request_key", key(), "items",
+				List.of(Map.of("order_item_id", item.toString(), "quantity", 1, "exchanged_quantity", 0))));
+		UUID refund = RefundRequestApiTest.id(json(m.http().post(SHOP + p.orderNo() + "/refunds", body), 201));
+		assertThat(one("SELECT quantity || ':' || exchanged_quantity || ':' || amount FROM refund_items WHERE refund_id = ?", refund))
+			.isEqualTo("1:1:2000");
+		ledgerHolds(f, p.orderId());
+	}
+
+	/** B5: 1개만 교환 → P-507 1(2,000) 거부 → 원래 1 → 교환 1. 거부한 환불 행의 e 는 sx 에 들지 않는다(V3). */
+	@Test
+	void P3H3_5_P507_거부하면_교환_단위가_돌아와_원래_1개_5000_교환_1개_2000() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		arrived(m, p, item, 1, -3000);
+		JsonNode partial = json(refund(m.http(), SHOP, p, key(), item, 1), 201);
+		assertThat(partial.get("amount").asLong()).isEqualTo(2000);
+		assertThat(RefundCloseApiTest.reject(operator, p, RefundRequestApiTest.id(partial), "물건이 멀쩡함").statusCode()).isEqualTo(204);
+		assertThat(settledReturn(m, p, item, 1, 0)).isEqualTo(5000);
+		assertThat(settledReturn(m, p, item, 1, 1)).isEqualTo(2000);
+		assertThat(paidAmount(p)).isEqualTo(10000);
+		ledgerHolds(f, p.orderId());
+	}
+
+	// ── P3H3-7 재고(SP-8·PH-13) ─────────────────────────────────────────────────────
+
+	@Test
+	void P3H3_7_교환_단위_반품_수거_정산은_옛_조합_새_조합_재고를_바꾸지_않는다() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		UUID x = arrived(m, p, item, 1, -3000);
+		String stocks = "SELECT (SELECT v.stock FROM product_variants v JOIN order_items i ON i.variant_id = v.id WHERE i.id = ?) || '|' "
+				+ "|| (SELECT v.stock FROM product_variants v JOIN returns t ON t.new_variant_id = v.id WHERE t.id = ?)";
+		assertThat(one(stocks, item, x)).isEqualTo(RefundFixture.STOCK + "|4");
+		assertThat(settledReturn(m, p, item, 1, 1)).isEqualTo(2000);
+		assertThat(one(stocks, item, x)).isEqualTo(RefundFixture.STOCK + "|4");
+		ledgerHolds(f, p.orderId());
+	}
+
+	// ── P3H3-9 경쟁(Review Focus 5) ─────────────────────────────────────────────────
+
+	/** 품목 행을 쥔 채 P-507 둘(각 1개)을 보내고 놓는다 — 차례대로 e 1·0 이라 Σe 는 x(1)를 넘지 않고 합은 2,000 + 5,000. */
+	@Test
+	@Timeout(60)
+	void P3H3_9_같은_품목의_P507_둘이_교환_단위_마지막_1개를_두고_겹쳐도_Σe_는_x_를_넘지_않는다() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		arrived(m, p, item, 1, -3000);
+		String path = SHOP + p.orderNo() + "/refunds";
+		CompletableFuture<HttpResponse<String>> a;
+		CompletableFuture<HttpResponse<String>> b;
+		try (Connection h = hold()) {
+			run(h, "SELECT 1 FROM order_items WHERE id = ? FOR NO KEY UPDATE", item);
+			a = m.http().postAsync(path, RefundRequestApiTest.refundBody(key(), item, 1), Duration.ofSeconds(40));
+			b = m.http().postAsync(path, RefundRequestApiTest.refundBody(key(), item, 1), Duration.ofSeconds(40));
+			f.awaitLockWaiters(2);
+			h.commit();
+		}
+		HttpResponse<String> ra = a.get(30, TimeUnit.SECONDS);
+		HttpResponse<String> rb = b.get(30, TimeUnit.SECONDS);
+		assertThat(List.of(json(ra, 201).get("amount").asLong(), json(rb, 201).get("amount").asLong())).containsExactlyInAnyOrder(2000L, 5000L);
+		assertThat(num("SELECT sum(ri.exchanged_quantity) FROM refund_items ri JOIN refunds r ON r.id = ri.refund_id "
+				+ "WHERE ri.order_item_id = ? AND r.status <> 'rejected'", item)).isEqualTo(1);
+		assertThat(paidAmount(p)).isEqualTo(10000);
 		ledgerHolds(f, p.orderId());
 	}
 

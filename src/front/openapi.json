@@ -3190,12 +3190,29 @@
         "properties" : {
           "items" : {
             "items" : {
-              "$ref" : "#/components/schemas/RefundItemInput"
+              "$ref" : "#/components/schemas/ReturnItemInput"
             },
             "type" : "array"
           },
           "reason" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ReturnItemInput" : {
+        "properties" : {
+          "exchanged_quantity" : {
+            "format" : "int32",
+            "type" : [ "integer", "null" ]
+          },
+          "order_item_id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "quantity" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -15650,7 +15667,7 @@
                 }
               }
             },
-            "description" : "칸 오류(errors.items — 남은 수량을 넘음 포함, errors.reason — 앞뒤 공백을 뗀 뒤 1~500자)"
+            "description" : "칸 오류(errors.items — 교환 옵션 수량이 0~수량 밖·교환 옵션 또는 원래 옵션의 남은 수량을 넘음 포함, errors.reason — 앞뒤 공백을 뗀 뒤 1~500자)"
           }
         },
         "tags" : [ "return-controller" ]

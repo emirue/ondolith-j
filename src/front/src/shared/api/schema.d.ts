@@ -3475,8 +3475,16 @@ export interface components {
             policy?: string;
         };
         ReturnInput: {
-            items?: components["schemas"]["RefundItemInput"][];
+            items?: components["schemas"]["ReturnItemInput"][];
             reason?: string;
+        };
+        ReturnItemInput: {
+            /** Format: int32 */
+            exchanged_quantity?: number | null;
+            /** Format: uuid */
+            order_item_id?: string;
+            /** Format: int32 */
+            quantity?: number;
         };
         ReturnItemView: {
             option_label?: string;
@@ -13814,7 +13822,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 칸 오류(errors.items — 남은 수량을 넘음 포함, errors.reason — 앞뒤 공백을 뗀 뒤 1~500자) */
+            /** @description 칸 오류(errors.items — 교환 옵션 수량이 0~수량 밖·교환 옵션 또는 원래 옵션의 남은 수량을 넘음 포함, errors.reason — 앞뒤 공백을 뗀 뒤 1~500자) */
             422: {
                 headers: {
                     [name: string]: unknown;

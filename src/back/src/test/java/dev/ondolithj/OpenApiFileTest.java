@@ -1089,9 +1089,13 @@ class OpenApiFileTest {
 		assertThat(ret.at("/requestBody/content/application~1json/schema/$ref").asString()).isEqualTo("#/components/schemas/ReturnInput");
 		assertThat(fieldNames(written.at("/components/schemas/ReturnInput/properties"))).containsExactlyInAnyOrder("items", "reason");
 		assertThat(written.at("/components/schemas/ReturnInput/properties/items/items/$ref").asString())
-			.isEqualTo("#/components/schemas/RefundItemInput");
+			.isEqualTo("#/components/schemas/ReturnItemInput");
+		// 3-H3 SP-1: 교환 옵션 수량은 선택(생략하면 서버가 교환 단위 먼저로 정한다)
+		assertThat(fieldNames(written.at("/components/schemas/ReturnItemInput/properties"))).containsExactlyInAnyOrder("order_item_id",
+				"quantity", "exchanged_quantity");
+		assertThat(written.at("/components/schemas/ReturnItemInput/properties/exchanged_quantity/type").toString()).contains("null");
 		assertThat(fieldNames(written.at("/components/schemas/ReturnAccepted/properties"))).containsExactly("return_id");
-		for (String schema : java.util.List.of("ReturnInput", "ReturnAccepted")) {
+		for (String schema : java.util.List.of("ReturnInput", "ReturnItemInput", "ReturnAccepted")) {
 			assertThat(written.at("/components/schemas/" + schema).toString()).as(schema).doesNotContain("\"example");
 		}
 		// 반품 관리 셋(3-H 스펙 3절). 수거 확인은 귀책만, 거부는 3-G 거부 본문, 정산은 본문 없음·재인증·커밋 뒤 PG 결과는 refund.result
