@@ -729,7 +729,7 @@ class OrdersApiTest {
 		JsonNode d = ok(m.http().get(ORDERS + "/" + p.orderNo()));
 		JsonNode lines = d.get("items");
 		assertThat(names(lines.get(0))).containsExactlyInAnyOrder("id", "product_name", "option_label", "unit_price", "quantity", "line_amount",
-				"discount_amount", "settled_quantity");
+				"discount_amount", "settled_quantity", "exchanged_left", "exchanged_option_label");
 		List<String> got = new ArrayList<>();
 		lines.forEach(l -> got.add(l.get("id").asString() + "=" + l.get("settled_quantity").asInt()));
 		assertThat(got).containsExactly(p.items().get(0) + "=1", p.items().get(1) + "=0", p.items().get(2) + "=1");
@@ -852,7 +852,8 @@ class OrdersApiTest {
 		OffsetDateTime.parse(r.get("created_at").asString());
 		assertThat(r.get("items")).hasSize(1);
 		JsonNode item = r.get("items").get(0);
-		assertThat(names(item)).containsExactlyInAnyOrder("product_name", "option_label", "quantity");
+		assertThat(names(item)).containsExactlyInAnyOrder("product_name", "option_label", "quantity", "exchanged_quantity",
+				"exchanged_option_label");
 		assertThat(List.of(item.get("product_name").asString(), item.get("option_label").asString(), item.get("quantity").asString()))
 			.containsExactly("시험 상품", "", "2");
 		// A-505 도 같은 칸·같은 값(PH-17 — 같은 레코드)

@@ -899,7 +899,65 @@ class ExchangeCompleteApiTest {
 		ledgerHolds(f, p.orderId());
 	}
 
-	// ── P3H2-12·해석 7 완료 경로의 404 ──────────────────────────────────────────────
+	// ── P3H3-10 응답 칸(SP-10) ─────────────────────────────────────────────────────
+
+	/** 품목 줄마다 「exchanged_left|exchanged_option_label」(JSON 글자 — 칸이 없으면 null|null), P-502 다음 A-505. */
+	static List<String> exchangedLines(Member m, Placed p) throws Exception {
+		List<String> got = new ArrayList<>();
+		for (JsonNode o : List.of(json(m.http().get(SHOP + p.orderNo()), 200), json(operator.get(ADMIN + p.orderNo()), 200))) {
+			for (JsonNode l : o.get("items")) {
+				got.add(l.get("exchanged_left") + "|" + l.get("exchanged_option_label"));
+			}
+		}
+		return got;
+	}
+
+	/** 첫 품목 1개를 −3,000 교환 — 수거 동안에도 1(스펙 6절), 도착 뒤 P-507 1개(교환 단위 먼저 e 1)면 0 이고 글자는 남는다. */
+	@Test
+	void P3H3_10_P502_A505_items_의_exchanged_left_와_교환_옵션_글자_교환_없는_줄은_0_null() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(5000, 2, 0), new Line(1000, 1, 0));
+		UUID item = p.items().get(0);
+		UUID x = collected(m, p, item, 1, -3000);
+		String label = "\"" + one("SELECT new_option_label FROM returns WHERE id = ?", x) + "\"";
+		assertThat(exchangedLines(m, p)).containsExactly("1|" + label, "0|null", "1|" + label, "0|null");
+		json(complete(operator, p, x), 200);
+		assertThat(ship(p, "cj", "1234-5678").statusCode()).isEqualTo(204);
+		assertThat(arrive(p).statusCode()).isEqualTo(204);
+		assertThat(json(refund(m.http(), SHOP, p, key(), item, 1), 201).get("amount").asLong()).isEqualTo(2000);
+		assertThat(exchangedLines(m, p)).containsExactly("0|" + label, "0|null", "0|" + label, "0|null");
+		ledgerHolds(f, p.orderId());
+	}
+
+	/** B 교환 뒤 반품 q 2·e 1 은 반품 품목에 교환품 수 1·교환 옵션 글자, 교환 없는 주문의 반품은 0·null — P-502·A-505 둘 다. */
+	@Test
+	void P3H3_10_반품_품목에_exchanged_quantity_와_교환_옵션_글자() throws Exception {
+		Member m = member();
+		Placed p = delivered(m, 0, new Line(5000, 2, 0));
+		UUID item = p.items().get(0);
+		UUID x = arrived(m, p, item, 1, -3000);
+		String label = "\"" + one("SELECT new_option_label FROM returns WHERE id = ?", x) + "\"";
+		UUID split = ReturnRequestApiTest.created(ReturnRequestApiTest.askSplit(m.http(), p, "사이즈가 맞지 않음", item, 2, 1));
+		Placed plain = delivered(m, 0, new Line(5000, 2, 0));
+		UUID other = ReturnRequestApiTest.created(ReturnRequestApiTest.ask(m.http(), plain, "사이즈가 맞지 않음", plain.items().get(0), 1));
+		List<String> asked = List.of(split.toString(), other.toString());
+		List<String> got = new ArrayList<>();
+		for (Placed o : List.of(p, plain)) {
+			for (JsonNode d : List.of(json(m.http().get(SHOP + o.orderNo()), 200), json(operator.get(ADMIN + o.orderNo()), 200))) {
+				for (JsonNode r : d.get("returns")) {
+					if (asked.contains(r.get("id").asString())) {
+						JsonNode it = r.get("items").get(0);
+						got.add(it.get("quantity") + "|" + it.get("exchanged_quantity") + "|" + it.get("exchanged_option_label"));
+					}
+				}
+			}
+		}
+		assertThat(got).containsExactly("2|1|" + label, "2|1|" + label, "1|0|null", "1|0|null");
+		ledgerHolds(f, p.orderId());
+		ledgerHolds(f, plain.orderId());
+	}
+
+	// ── P3H2-12·해석 7 완료 경로의 404──────────────────────────────────────────────
 
 	/** 다른 주문의 교환 id·반품 id·없는 id·없는 주문은 한 몸 404 이고, order.return 만 가진 관리자에게도 403 보다 먼저다(해석 7). */
 	@Test

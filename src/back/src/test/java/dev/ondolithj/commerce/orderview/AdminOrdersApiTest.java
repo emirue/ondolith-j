@@ -255,7 +255,11 @@ class AdminOrdersApiTest {
 		assertThat(o.get("items")).hasSize(2);
 		JsonNode line = o.get("items").get(0);
 		assertThat(names(line)).containsExactlyInAnyOrder("id", "product_name", "option_label", "unit_price", "quantity", "line_amount",
-				"discount_amount", "settled_quantity");
+				"discount_amount", "settled_quantity", "exchanged_left", "exchanged_option_label");
+		// 3-H3 SP-10: 같은 품목의 교환 둘을 집계로 읽는다(스칼라 부질의면 500) — 교환 없는 줄은 0·null
+		assertThat(List.of(line.get("exchanged_left").asInt(), line.get("exchanged_option_label").asString())).containsExactly(2, "시험 옵션");
+		assertThat(o.get("items").get(1).get("exchanged_left").asInt()).isZero();
+		assertThat(o.get("items").get(1).get("exchanged_option_label").isNull()).isTrue();
 		assertThat(List.of(line.get("product_name").asString(), line.get("option_label").asString())).containsExactly("시험 상품 가",
 				"색: 빨강");
 		assertThat(List.of(line.get("unit_price").asLong(), line.get("quantity").asLong(), line.get("line_amount").asLong(),

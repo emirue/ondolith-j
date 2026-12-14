@@ -901,7 +901,7 @@ class OpenApiFileTest {
 		assertThat(written.at("/components/schemas/ReturnView/properties/items/items/$ref").asString())
 			.isEqualTo("#/components/schemas/ReturnItemView");
 		assertThat(fieldNames(written.at("/components/schemas/ReturnItemView/properties"))).containsExactlyInAnyOrder("product_name",
-				"option_label", "quantity");
+				"option_label", "quantity", "exchanged_quantity", "exchanged_option_label");
 		for (String schema : java.util.List.of("ReturnView", "ReturnItemView", "ReturnFee")) {
 			assertThat(written.at("/components/schemas/" + schema).toString()).as(schema).doesNotContain("\"example");
 		}
@@ -909,7 +909,13 @@ class OpenApiFileTest {
 				"status", "amount", "key_head", "approved_at", "created_at");
 		assertThat(fieldNames(written.at("/components/schemas/CarrierOption/properties"))).containsExactlyInAnyOrder("code", "name");
 		assertThat(fieldNames(written.at("/components/schemas/OrderLine/properties"))).containsExactlyInAnyOrder("id", "product_name",
-				"option_label", "unit_price", "quantity", "line_amount", "discount_amount", "settled_quantity");
+				"option_label", "unit_price", "quantity", "line_amount", "discount_amount", "settled_quantity", "exchanged_left",
+				"exchanged_option_label");
+		// 3-H3 SP-10: 교환이 없으면 글자는 null
+		for (String nullable : java.util.List.of("ReturnItemView", "OrderLine")) {
+			assertThat(written.at("/components/schemas/" + nullable + "/properties/exchanged_option_label/type").toString()).as(nullable)
+				.contains("null");
+		}
 		// 취소·환불 내역(3-G PG-25·해석 6) — 손님 칸 열하나, 관리는 시도·PG 코드·시각 셋을 더한다. PG 원문은 어느 쪽에도 없다
 		assertThat(fieldNames(written.at("/components/schemas/RefundView/properties"))).containsExactlyInAnyOrder("id", "kind", "status",
 				"done_via", "requester", "amount", "reason", "reject_reason", "created_at", "done_at", "items");

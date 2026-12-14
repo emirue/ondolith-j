@@ -347,11 +347,13 @@ ALTER TABLE refund_items ADD CONSTRAINT refund_items_exchanged_check CHECK (exch
 
 1. V31 이 Flyway 로 적용되는지, 기존 행이 DEFAULT 0 으로 읽히는지 본다(`MigrationTest.V31_…`, 마지막에 Testcontainers 전체 시험).
    - 결과(3-H3): `MigrationTest.V31_나눔_칸_CHECK_둘_기본값_0` 통과 — V30 까지 넣은 반품 품목·부분 환불 품목·교환 차액 환불 품목(수량 0)이 V31 뒤 모두 0, 칸 기본값 0·NOT NULL, CHECK 둘(−1·quantity + 1·수량 0 행에 1)과 고치기 거부(P0001). 행이 있는 표의 filenode 시험(V29·V30)도 그대로 통과. V27·V29 시험의 수량 −1 줄은 제약 이름만 `refund_items_exchanged_check` 로 바뀌었다(7.3).
+   - 결과(3-H3): 백엔드 전체 127 클래스 2149 통과(실패·오류·건너뜀 0, Testcontainers — 차액 면제 `ece0dfc` 포함).
 2. 묶음 크기 `storefront`·`shop` 을 잰다. 두 묶음 모두 3-H2b 에서 이미 예산을 넘었다(decisions 「Phase 3-H2b 구현 결과」). 차액 면제(ece0dfc)가 `shop` 을 바꿨으니 기준은 이 문서 커밋 위에서 다시 잰다.
 3. 3.4 표의 숫자가 통합 시험 값과 같은지 본다(모의와 대조).
    - 결과(3-H3): 통합 시험 값 = 3.4 표. A1·A2·A3(422·500/2,000)·A5·B1·B2·B3·B5·D 는 `ExchangeCompleteApiTest`, A6 은 `ReturnRequestApiTest`(422), P·W 는 `ExchangePayAdminApiTest` 가 API 로 본다. A1·B1·B2·D·E·F·G 는 `RefundsTest` 가 식으로 본다. A4·B4 는 통합 시험이 없다(식은 A5·B2 와 같은 단계).
 4. `ledgerHolds` 의 새 불변식 둘이 기존 시험에서 깨지는지 본다. SQL 로 교환 행을 넣는 시험(`RefundFixture.exchangeRow`·`diffPending` 을 부르는 클래스)이 대상이다. 첫 백엔드 Task 가 그 클래스들을 돌리고, 마지막 백엔드 Task 가 전체를 한 번 돌린다. `AdminOrdersApiTest:230-231` 은 확인했다(7.3). 나머지는 추정이다 — 하나씩 보지 않았다.
    - 결과(3-H3) Task 1: 새 불변식만 더한 지금 코드에서 Red 는 예상한 둘(`ExchangeCompleteApiTest.P3H2_6_도착_뒤_교환하지_않은_1개_…`·`ExchangePayAdminApiTest.P3H2_RX2_…`)뿐이었다. 구현 뒤 계획 Task 1 Step 6 의 19 클래스 462 시험이 모두 통과했다.
+   - 결과(3-H3): 백엔드 전체 127 클래스 2149 통과 — 새 불변식 둘이 깨진 기존 시험은 없다.
 5. 메모리 측정은 Phase 3 끝에 한 번 한다.
 
 ## 8. 이 방향으로 다 풀리지 않는 곳

@@ -44,15 +44,24 @@ public final class OrderParts {
 			+ "ORDER BY (p.status <> 'failed') DESC, p.created_at DESC, p.id DESC LIMIT 1) d ON true "
 			+ "WHERE t.order_id = ? ORDER BY t.created_at, t.id";
 
-	private static final String RETURN_ITEMS = "SELECT x.return_id, i.product_name, i.option_label, x.quantity "
-			+ "FROM return_items x JOIN order_items i ON i.id = x.order_item_id WHERE x.return_id = ANY(?) ORDER BY i.created_at, i.id";
+	// 품목 i 의 거부되지 않은 교환 수량 합과 가장 최근 교환 옵션 글자(3-H3 SP-10) — 같은 품목의 교환이 둘이어도 집계라 한 행
+	private static final String EXCHANGED = "LEFT JOIN LATERAL (SELECT coalesce(sum(xi.quantity), 0) AS exchanged, "
+			+ "(array_agg(t.new_option_label ORDER BY t.created_at DESC, t.id DESC))[1] AS label FROM returns t "
+			+ "JOIN return_items xi ON xi.return_id = t.id WHERE xi.order_item_id = i.id AND t.kind = 'exchange' AND t.status <> 'rejected') ex ON true ";
+
+	private static final String RETURN_ITEMS = "SELECT x.return_id, i.product_name, i.option_label, x.quantity, x.exchanged_quantity, "
+			+ "ex.label AS exchanged_option_label FROM return_items x JOIN order_items i ON i.id = x.order_item_id " + EXCHANGED
+			+ "WHERE x.return_id = ANY(?) ORDER BY i.created_at, i.id";
 
 	private OrderParts() {
 	}
 
-	/** 스냅샷 칸만(FR-612). id·settled_quantity 는 부분 환불 고르기의 남은 수량(3-G PG-25). */
+	/**
+	 * 스냅샷 칸만(FR-612). id·settled_quantity 는 부분 환불 고르기의 남은 수량(3-G PG-25). exchanged_left 는 교환 옵션 남은 수(x − sx — 교환 도착
+	 * 전에도 0 보다 클 수 있다), 원래 옵션 남은 수는 화면이 quantity − settled_quantity − exchanged_left 로 셈한다(3-H3 SP-10).
+	 */
 	public record OrderLine(UUID id, String productName, String optionLabel, long unitPrice, int quantity, long lineAmount,
-			long discountAmount, int settledQuantity) {
+			long discountAmount, int settledQuantity, int exchangedLeft, @Schema(nullable = true) String exchangedOptionLabel) {
 	}
 
 	/**
@@ -79,7 +88,9 @@ public final class OrderParts {
 			@Schema(nullable = true) OffsetDateTime recheckUntil, @Schema(nullable = true) OffsetDateTime retryAfter) {
 	}
 
-	public record ReturnItemView(String productName, String optionLabel, int quantity) {
+	/** exchanged_quantity 는 그중 교환 옵션 수, exchanged_option_label 은 그 품목의 교환 글자(교환 행의 품목에도 실린다 — 3-H3 해석 6). */
+	public record ReturnItemView(String productName, String optionLabel, int quantity, int exchangedQuantity,
+			@Schema(nullable = true) String exchangedOptionLabel) {
 	}
 
 	/** 교환 차액 결제(3-H2b Minor 5). status 는 pending·approved·failed. */
@@ -101,12 +112,14 @@ public final class OrderParts {
 	}
 
 	public static List<OrderLine> lines(JdbcClient jdbc, UUID orderId) {
-		return jdbc.sql("SELECT id, product_name, option_label, unit_price, quantity, line_amount, discount_amount, settled_quantity "
-				+ "FROM order_items WHERE order_id = ? ORDER BY created_at, id")
+		return jdbc.sql("SELECT i.id, i.product_name, i.option_label, i.unit_price, i.quantity, i.line_amount, i.discount_amount, "
+				+ "i.settled_quantity, ex.exchanged - sp.sx AS exchanged_left, ex.label AS exchanged_option_label FROM order_items i " + EXCHANGED
+				+ "LEFT JOIN LATERAL (SELECT coalesce(sum(ri.exchanged_quantity), 0) AS sx FROM refund_items ri JOIN refunds r ON r.id = ri.refund_id "
+				+ "WHERE ri.order_item_id = i.id AND r.status <> 'rejected') sp ON true WHERE i.order_id = ? ORDER BY i.created_at, i.id")
 			.param(orderId)
 			.query((rs, n) -> new OrderLine(rs.getObject("id", UUID.class), rs.getString("product_name"), rs.getString("option_label"),
 					rs.getLong("unit_price"), rs.getInt("quantity"), rs.getLong("line_amount"), rs.getLong("discount_amount"),
-					rs.getInt("settled_quantity")))
+					rs.getInt("settled_quantity"), rs.getInt("exchanged_left"), rs.getString("exchanged_option_label")))
 			.list();
 	}
 
@@ -169,7 +182,8 @@ public final class OrderParts {
 		if (!items.isEmpty()) {
 			jdbc.sql(RETURN_ITEMS).param(items.keySet().toArray(UUID[]::new)).query(rs -> {
 				items.get(rs.getObject("return_id", UUID.class))
-					.add(new ReturnItemView(rs.getString("product_name"), rs.getString("option_label"), rs.getInt("quantity")));
+					.add(new ReturnItemView(rs.getString("product_name"), rs.getString("option_label"), rs.getInt("quantity"),
+							rs.getInt("exchanged_quantity"), rs.getString("exchanged_option_label")));
 			});
 		}
 		return rows.stream()

@@ -1946,6 +1946,13 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "exchanged_left" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "exchanged_option_label" : {
+            "type" : [ "string", "null" ]
+          },
           "id" : {
             "format" : "uuid",
             "type" : "string"
@@ -3219,6 +3226,13 @@
       },
       "ReturnItemView" : {
         "properties" : {
+          "exchanged_option_label" : {
+            "type" : [ "string", "null" ]
+          },
+          "exchanged_quantity" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "option_label" : {
             "type" : "string"
           },

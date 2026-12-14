@@ -3005,6 +3005,9 @@ export interface components {
         OrderLine: {
             /** Format: int64 */
             discount_amount?: number;
+            /** Format: int32 */
+            exchanged_left?: number;
+            exchanged_option_label?: string | null;
             /** Format: uuid */
             id?: string;
             /** Format: int64 */
@@ -3487,6 +3490,9 @@ export interface components {
             quantity?: number;
         };
         ReturnItemView: {
+            exchanged_option_label?: string | null;
+            /** Format: int32 */
+            exchanged_quantity?: number;
             option_label?: string;
             product_name?: string;
             /** Format: int32 */
