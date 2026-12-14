@@ -55,12 +55,12 @@ class BoardReadMatrixTest {
 
 	static AuthFixture f;
 
-	/** 시험 표의 경로 열(스펙 1.6). 2-A1 은 정의 API, 2-A2 가 공개 메뉴, 2-B 가 글 목록·단건, 2-D 가 댓글 목록과 A-308 셋을 더했다. */
+	/** 시험 표의 경로 열(스펙 1.6). 2-A1 은 정의 API, 2-A2 가 공개 메뉴, 2-B 가 글 목록·단건, 2-D 가 댓글 목록과 A-308 셋, 3-J 가 대시보드를 더했다. */
 	static final Set<String> PATHS = Set.of("GET /api/boards/{slug}", "GET /api/menus", "GET /api/boards/{slug}/posts",
 			"GET /api/boards/{slug}/posts/{id}", "GET /api/boards/{slug}/posts/{id}/comments", "GET /api/admin/comments",
 			"POST /api/admin/comments/delete", "POST /api/admin/comments/{id}", "GET /api/attachments/{id}",
 			"GET /api/admin/attachments", "POST /api/admin/attachments/{id}/delete", "GET /api/search",
-			"GET /api/admin/posts", "POST /api/admin/posts/action");
+			"GET /api/admin/posts", "POST /api/admin/posts/action", "GET /api/admin/dashboard");
 
 	/**
 	 * 표 밖 쓰기 경로 → 그 경로를 단언하는 시험 클래스(같은 패키지). 쓰기는 읽기 표의 요청자 열로 돌지 않고, 소유·관문·주소 묶음을 그 클래스가
@@ -1371,6 +1371,43 @@ class BoardReadMatrixTest {
 		assertThat(wrong).isEmpty();
 	}
 
+	/**
+	 * 3-J P3J-5: 대시보드 최근 글. 상태 코드는 A307 과 같다(admin.access). 200 이면 판정 함수가 보이지 않는다고 한 고정 글의 id·제목이 몸
+	 * 어디에도 없다 — 그러니 몸에 있는 고정 글은 모두 보이는 글이다. 「최신 다섯」은 DashboardApiTest 가 본다(다른 시험이 글을 더하고 옮긴다).
+	 */
+	@Test
+	void 대시보드_최근_글은_요청자_열_모두에서_판정_함수와_같고_보이지_않는_글은_응답_어디에도_없다() throws Exception {
+		List<String> wrong = new ArrayList<>();
+		for (Who w : Who.values()) {
+			HttpResponse<String> r = as(w, w == Who.I ? null : session(w), "/api/admin/dashboard");
+			int expected = switch (w) {
+				case N, I -> 401;
+				case M, W, O, S -> 403;
+				default -> 200;
+			};
+			if (r.statusCode() != expected) {
+				wrong.add(w + " " + r.statusCode());
+				continue;
+			}
+			if (expected != 200) {
+				continue;
+			}
+			JsonNode posts = json.readTree(r.body()).get("posts");
+			if (posts.size() > 5) {
+				wrong.add(w + " " + posts.size() + "줄");
+			}
+			for (Board b : POSTS.keySet()) {
+				for (Post p : Post.values()) {
+					if (!Expect.publicPost(w, b, p)
+							&& (r.body().contains(POSTS.get(b).get(p).toString()) || r.body().contains("\"" + b + " " + p + "\""))) {
+						wrong.add(w + " " + b + " " + p + " 보임");
+					}
+				}
+			}
+		}
+		assertThat(wrong).isEmpty();
+	}
+
 	/** A-307 동작이 보내는 본문(ids 하나). move 면 대상 게시판 target 을 싣는다. */
 	static String postAction(String action, UUID id, UUID target) {
 		Map<String, Object> body = new HashMap<>(Map.of("ids", List.of(id.toString()), "action", action));
@@ -1579,7 +1616,7 @@ class BoardReadMatrixTest {
 				access.add(type.getSimpleName());
 			}
 		}
-		assertThat(access).isEqualTo(scoped).containsExactly("AttachmentsController", "AttachmentsModController", "BoardController", "CommentsController",
+		assertThat(access).isEqualTo(scoped).containsExactly("AdminController", "AttachmentsController", "AttachmentsModController", "BoardController", "CommentsController",
 				"CommentsModController", "MenuController", "PostsController", "PostsModController", "SearchController");
 	}
 }
