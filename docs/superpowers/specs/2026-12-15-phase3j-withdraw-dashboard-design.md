@@ -72,7 +72,7 @@
 
 - 들어오는 길: 내 정보의 「비밀번호 변경」 아래에 「회원 탈퇴」 링크(`src/front/src/features/auth/MePage.tsx:76`). lazy 로 싣는다(`src/front/src/app/App.tsx:35` `MePasswordPage` 꼴, 라우트는 :91 옆).
 - **안내**(모두 사실이다 — 근거는 3절. 괄호는 그 문장을 보이는 조건):
-  - 「탈퇴하면 로그인할 수 없습니다. 같은 이메일로 다시 가입할 수 없습니다.」
+  - 「탈퇴하면 로그인할 수 없고, 스스로는 되돌릴 수 없습니다. 같은 이메일로 다시 가입할 수 없습니다.」
   - 「이메일·이름 등 계정 정보는 지워지지 않습니다. 삭제는 관리자에게 요청하세요.」(검토 I-4)
   - 「쓴 글은 남습니다. 다시 쓰려면 사이트 관리자에게 문의하세요.」
   - (`useSite()` 의 `order_view` 일 때) 「주문 내역을 볼 수 없게 되고, 주문 기록은 남습니다. 진행 중인 주문의 취소·반품·교환 신청을 온라인으로 할 수 없게 됩니다. 탈퇴 전에 끝내세요.」(RJ-3 (가))
@@ -82,7 +82,7 @@
 
 ### A-402 「삭제」 단추(사용자 상세)
 
-- `can["user.delete"]` 일 때 그린다. 비활성화 단추 옆, `ConfirmButton destructive`(`src/front/src/features/admin/UserDetailPage.tsx:177` 꼴). 자기 계정 거절은 서버 403 이다 — 비활성화 단추와 같다(화면은 자기 id 를 모른다. `/api/me` 의 `user` 는 이메일·표시 이름뿐 — MeController.java:53).
+- `can["user.delete"]` 이고 자기 계정이 아닐 때 그린다. 비활성화 단추 옆, `ConfirmButton destructive`(`src/front/src/features/admin/UserDetailPage.tsx:177` 꼴). 자기 계정은 `/api/me` 의 `user.email` 과 상세의 `email` 이 같은지로 가린다 — 화면은 자기 id 를 모르고(`/api/me` 의 `user` 는 이메일·표시 이름뿐 — MeController.java:53), 두 값은 모두 저장된 글자다. 막는 것은 서버 403 이다(PJ-2 ②).
 - 설명: 「되돌릴 수 없습니다. 쓴 글·댓글은 남고 작성자는 「이름 없음」이 됩니다. 결제 실패·취소된 주문을 포함해 주문 기록이 있으면 지울 수 없습니다 — 비활성화하세요.」
 - 성공하면 `noticePath: () => "/admin/users"`(`src/front/src/features/admin/UserNewPage.tsx:36` 꼴)로 목록에서 「사용자를 삭제했습니다」. 409 는 서버 문구를 그대로 보인다. 재인증 403 은 기존 흐름이다.
 
@@ -142,7 +142,7 @@
 | **P3J-7** | **사업자 경고**: shop 에 빈 의무 칸이 있으면 그 칸 이름이 든 경고가 뜬다. cms 면 없다. 팩스·업무시간만 비었으면 없다 |
 | **P3J-8** | **작성의 23503**: 존재 확인 뒤 게시판이 지워지면 여전히 404 다(기존 PostsApiTest.java:1415-1436). 작성 중 작성자 계정이 지워지면(같은 꼴의 `BEFORE INSERT ON posts` 트리거가 `DELETE FROM users WHERE id = NEW.author_id`) 404 「게시판을 찾을 수 없습니다」가 아니라 500 이고, 계정·게시판은 그대로(롤백), 글은 0 이다 |
 | **P3J-9** | **권한·문서**: `user.delete` 는 enum 과 DB 에 다 있고 기동 점검 경고가 없다. 어느 역할에도 부여 행이 없다. 삭제 경로가 재인증 대상 표에 있다. OpenAPI 파일에 새 경로 셋이 있다(OpenApiFileTest) |
-| **P3J-10** | **화면**: 삭제 단추는 `user.delete` 가 있을 때만 보인다. 409 문구가 보이고, 성공하면 목록으로 간다.<br>탈퇴 화면은 체크 전에 제출이 나가지 않는다. 안내의 주문 문장은 `order_view` 일 때만이다. 성공 뒤 `/` 이고 **`["shop", …]` 캐시가 지워졌다**(검토 I-3 — `src/front/src/features/auth/useMe.test.tsx:11-24` 와 같은 단언 한 줄).<br>대시보드에 위젯이 없으면 안내 한 줄이 보인다 |
+| **P3J-10** | **화면**: 삭제 단추는 `user.delete` 가 있고 자기 계정이 아닐 때만 보인다. 409 문구가 보이고, 성공하면 목록으로 간다.<br>탈퇴 화면은 체크 전에 제출이 나가지 않는다. 안내의 주문 문장은 `order_view` 일 때만이다. 성공 뒤 `/` 이고 **`["shop", …]` 캐시가 지워졌다**(검토 I-3 — `src/front/src/features/auth/useMe.test.tsx:11-24` 와 같은 단언 한 줄).<br>대시보드에 위젯이 없으면 안내 한 줄이 보인다 |
 
 ## 5. 실측해야 할 것(결과 줄은 각 항목 아래에 단다)
 

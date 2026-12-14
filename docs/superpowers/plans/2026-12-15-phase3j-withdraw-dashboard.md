@@ -137,7 +137,7 @@
 4. **탈퇴 기록의 주체**는 세션의 `actor` 다(이메일 스냅샷). 세션을 버린 뒤에 기록해도 `actor` 객체는 남아 있다.
 5. **대시보드 「위젯이 없다」**는 최근 글 응답이 와서 `posts` 가 비었고 주문 위젯 조건(`can["order.view"] && orderView`)이 거짓일 때다. 최근 글 읽기가 실패하면 「최근 글을 불러오지 못했습니다」(임의값) 한 줄이고 빈 안내는 보이지 않는다.
 6. **사업자 경고의 링크**는 `can["settings.update"]` 일 때 `/admin/settings`. 경고 글자는 SettingsPage.tsx:139 와 같은 식(`missingRequired`)이다 — 글자를 함수로 빼지 않는다(쓰는 곳이 둘이 되지만 한 줄이다).
-7. **삭제 단추의 자기 계정**: 화면은 자기 id 를 모른다. 단추는 `can["user.delete"]` 만 보고, 자기 계정이면 서버 403 「자기 계정에는 이 작업을 할 수 없습니다」를 보인다(비활성화와 같다).
+7. **삭제 단추의 자기 계정**: 화면은 자기 id 를 모른다. 단추 조건은 `can?.["user.delete"] === true && me.user?.email !== u.email`(둘 다 저장된 글자)이다. 막는 것은 서버 403 이고, 그 문구는 기존 흐름대로 보인다.
 8. **탈퇴 화면의 로그인 전**: `MePasswordPage` 와 같이 `/login?next=/me/delete` 로 보낸다.
 
 ## Review Focus
@@ -146,7 +146,7 @@
 2. **삭제와 그 기록은 한 트랜잭션이다.** 시험: Task 1 `P3J_2_작업_로그_기록이_실패하면_500_이고_users_행이_그대로`. 변이 V2.
 3. **마지막 관리자는 삭제·탈퇴로 사라지지 않는다.** 시험: Task 1 `LastAdminTest.P3J_3_*` 둘, Task 2 `P3J_4_마지막_활성_관리자는_409_…`. 변이 V3·V7.
 4. **탈퇴는 매번 비밀번호·재인증과 한 버킷이고, 비활성화와 토큰 회수만 한다.** 시험: Task 2 `P3J_4_*`. 변이 V5·V6·V8.
-5. **대시보드 최근 글은 읽기 술어 그대로이고, 주문 위젯은 조건이 거짓이면 요청이 0건이다.** 시험: Task 2 `BoardReadMatrixTest.대시보드_…`, Task 3 `P3J_6_*`. 변이 V9·VF2.
+5. **대시보드 최근 글은 읽기 술어 그대로이고, 주문 위젯은 조건이 거짓이면 요청이 0건이다.** 시험: Task 2 `DashboardApiTest.P3J_5_*`·`BoardReadMatrixTest.대시보드_…`, Task 3 `P3J_6_*`. 변이 V9·VF2.
 6. **작성의 23503 은 게시판 FK 만 404 다.** 시험: Task 1 `PostsApiTest.P3J_8_*`. 변이 V4.
 
 ### 시작 전: 기준선
@@ -180,7 +180,7 @@
   - `UserDeleteApiTest`
     - `P3J_1_payment_failed_주문이_있는_회원_삭제는_409_이고_사용자_주문_역할_장바구니_토큰_둘이_그대로` — 회원에게 역할·장바구니(줄 하나)·재설정 토큰·확인 토큰(SQL 행)과 `RefundFixture.placed(f, "payment_failed", member, …)` 한 건. 409 detail = `ORDERED`. 그 뒤 여섯 표의 그 회원 행 수와 `orders.user_id` 가 처음과 같다. 작업 로그 건수가 같다.
     - `P3J_1_cancelled_주문도_409`
-    - `P3J_2_주문_없는_회원을_지우면_글_댓글은_작성자_NULL_로_남고_자식_행은_0_작업_로그는_actor_NULL_이메일_그대로` — 글·댓글·툼스톤 댓글(`deleted_at`)·`media`(uploader)·장바구니·토큰 둘·역할을 SQL 로, P-109 작업 로그는 그 회원 세션의 `POST /api/me/password` 로 만든다. 204 뒤 스펙 P3J-2 의 단언 전부, 공개 글 응답의 `author_name` 이 null, `user.delete` 행 한 줄(대상 = id, 요약 ''). 지우기 전 그 회원의 세션으로 `GET /api/me` 가 익명(`user` null)이다.
+    - `P3J_2_주문_없는_회원을_지우면_글_댓글은_작성자_NULL_로_남고_자식_행은_0_작업_로그는_actor_NULL_이메일_그대로` — 글·댓글·툼스톤 댓글(`deleted_at`)·`media`(uploader)·장바구니·토큰 둘·역할을 SQL 로, P-109 작업 로그는 그 회원 세션의 `POST /api/me/password` 로 만든다. 204 뒤 스펙 P3J-2 의 단언 전부, 공개 글 응답의 `author_name` 이 null, `user.delete` 행 한 줄(대상 = id, 요약 ''). 지우기 전에 로그인해 둔 그 회원의 세션으로 지운 뒤 `POST /api/me/display-name` 을 보내면 401 이다(P3J-4 와 같은 꼴).
     - `P3J_2_작업_로그_기록이_실패하면_500_이고_users_행이_그대로` — `operation_logs` 에 `BEFORE INSERT … WHEN (NEW.action = 'user.delete')` 로 RAISE 하는 트리거(VariantsApiTest.java:560-566 꼴, `finally` 에서 DROP). 500, `users` 행 1.
     - `P3J_3_권한_재인증_자기_계정_R6_없는_사용자_꼴_틀린_id` — `user.delete` 없는 운영자 403(기록 0), 창 닫힘 403 재인증(기록 0 — `ReauthApiTest.reauthRequired`), 자기 계정 403 `user.denied`·`user.delete self` 한 줄, `admin.access`·`user.delete` 를 준 시험 역할이 superuser 보유자를 지우면 403 `user.delete r6` 한 줄, 없는 UUID·`not-a-uuid` 404.
   - `LastAdminTest`
@@ -223,7 +223,7 @@
     - `P3J_4_A_402_활성화로_열면_다시_로그인되고_옛_세션은_살아나지_않는다`
     - `P3J_4_로그인_전은_401_CSRF_없으면_403`
   - `DashboardApiTest`
-    - `P3J_5_일곱_글_가운데_최신_다섯이_created_at_id_내림차순_숨김_지움_남의_비밀_못_읽는_게시판은_빠진다` — 공개 게시판·비공개 게시판(`post.read` 없음)에 `created_at` 을 SQL 로 정한 글. 관리자 아닌 `admin.access` 역할(편집자 꼴)로 읽는다. 작성자를 지운 글은 `author_name` null.
+    - `P3J_5_일곱_글_가운데_최신_다섯이_created_at_id_내림차순_숨김_지움_남의_비밀_못_읽는_게시판은_빠진다` — 게시판 둘에 `created_at` 을 SQL 로 정한 글. **요청자는 시험 역할**이다(LastAdminTest.java:54-56 `probe_users` 꼴): `admin.access` 는 전역, `post.read` 는 읽을 게시판 **하나에만** `board_id` 로, `post.read_secret` 는 주지 않는다. 다른 게시판에는 프리셋도 부여도 두지 않는다. 편집자는 쓰지 않는다 — 시드가 `post.read`·`post.read_secret` 를 전역으로 준다(Expect.java:45-48). 비밀글의 작성자는 다른 회원이고, **그 비밀글의 `created_at` 을 가장 늦게** 둔다(V9 가 그 글을 첫 줄에 올리게). 작성자를 지운 글은 `author_name` null.
     - `P3J_5_질의는_글_게시판_수와_무관하게_하나` — 글 2개·30개 두 상태에서 `reads("%FROM posts p JOIN bd%")` 의 증가분이 둘 다 1(ProductsApiTest.java:191-200 `reads` 꼴).
     - `P3J_5_admin_access_없으면_403_익명_401`
     - `P3J_6_대시보드_API_소스에_orders_가_없다` — `Files.readString(Path.of("src/main/java/dev/ondolithj/admin/AdminController.java"))` 에 `orders` 0건(BoardReadMatrixTest.java:1576 의 소스 경로 꼴).
@@ -271,7 +271,7 @@
     - `P3J_10_409_422_429_문구`(422 는 칸 오류)
     - `P3J_10_로그인_전이면_login_next_me_delete`
   - `MePage.test`: `회원_탈퇴_링크가_비밀번호_변경_아래`
-  - `UserDetailPage.test`: `P3J_10_삭제_단추는_user_delete_일_때만_409_문구_성공하면_목록에서_알림`
+  - `UserDetailPage.test`: `P3J_10_삭제_단추는_user_delete_이고_자기_계정이_아닐_때만_409_문구_성공하면_목록에서_알림`
   - `DashboardPage.test`
     - `P3J_6_order_view_거짓이거나_order_view_권한이_없으면_주문_요청이_0건`(두 경우, `vi.mocked(fetch)` 의 URL 로 센다)
     - `P3J_6_권한과_order_view_면_다섯_줄_주문번호는_A_505_링크`(목록 mock 은 20행 중 7행)
@@ -340,7 +340,7 @@
 | V6 | 2 | 버킷 키를 `"withdraw:" + id` 로 | `P3J_4_재인증을_다섯_번_틀린_뒤_맞는_탈퇴는_429` |
 | V7 | 2 | 탈퇴 쓰기를 `lastAdmin.run` 없이 `jdbc` 로 바로 | `P3J_4_마지막_활성_관리자는_409_…` |
 | V8 | 2 | `verification.revoke` 를 뺌 | `P3J_4_성공하면_…_토큰_둘_0행_…` |
-| V9 | 2 | 대시보드 SQL 의 `postVisible("p")` 를 `p.status = 'published'` 로 | `BoardReadMatrixTest.대시보드_최근_글은_…`(남의 비밀글) |
+| V9 | 2 | 대시보드 SQL 의 `postVisible("p")` 를 `p.status = 'published'` 로 | `DashboardApiTest.P3J_5_일곱_글_가운데_…`(가장 늦은 남의 비밀글이 첫 줄). 행렬 시험은 공유 고정 데이터 위의 `LIMIT 5` 라 그 글이 다섯 줄 안에 든다는 보장이 없어 Red 시험으로 쓰지 않는다 — 상태 코드와 누설 경비로 둔다 |
 | VF1 | 3 | 탈퇴 성공 뒤 `forget` 대신 `navigate("/")` 만 | `P3J_10_성공하면_shop_캐시가_지워지고_…` |
 | VF2 | 3 | 주문 위젯 조건에서 `orderView` 를 뺌 | `P3J_6_order_view_거짓이거나_…_요청이_0건` |
 | VF3 | 3 | 체크 전 `disabled` 를 뺌 | `P3J_10_체크_전에는_제출이_disabled_이고_요청_0` |
