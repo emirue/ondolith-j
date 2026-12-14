@@ -134,6 +134,7 @@
    | 〃 :71 + `/api/admin/shop/orders/{orderNo}/pick` | 3 | 피킹 |
    | 〃 새 스키마 칸 단언(`LabelSheet`·`Label` → T1, `StockList`·`StockRow`·`ReceiveInput`·`CountInput`·`StockResult` → T2, `PickList`·`PickLine`·`PickInput`·`PickResult` → T3) — 금액·수량 칸이 `integer` 인지(:652-655 꼴). `PickInput.counted` 의 맵 값 스키마를 springdoc 에서 integer 로 적는 법은 context7 로 확인하고, 안 되면 `number` 로 두고 그 칸만 단언에서 뺀다(Task 보고에 적는다) | 1·2·3 | 새 타입 |
    | `CmsOrdersModeTest` :108 목록 + 새 경로 여섯(방법·경로) | 3 | cms + 주문 있음 404 |
+   | `ReauthTargetsTest` `NOT_TARGETS` + `stock/receive`·`stock/count`·`orders/{orderNo}/pick`, `call()` 의 case 셋(재인증 없이 2xx) | 3 | 새 POST 셋의 분류 강제. 입고·조사는 A-503 과 같은 재고 동작(PI-9), 피킹은 행을 바꾸지 않음(PI-8) — 돈이 오가지 않고 개요 재인증 행에 없다. 입고·조사는 Task 2 몫이지만 Task 2 는 전체를 돌리지 않아 Task 3 전체 시험에서 드러났다(구현 중 보정) |
    | `AdminLayout.test.tsx` :261·:294 메뉴 목록 + 「재고」(「상품」 바로 뒤) | 4 | 메뉴 행 |
    | `AdminGate.test.tsx` :158 `slice(-2)` → `["재고", "카테고리"]` | 4 | 메뉴 행 |
 

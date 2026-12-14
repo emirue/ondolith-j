@@ -111,7 +111,13 @@ class CmsOrdersModeTest {
 				List.of("GET", "/api/shop/orders", madeShop), List.of("GET", "/api/shop/orders/" + no, madeShop),
 				List.of("POST", "/api/shop/orders/guest", madeShop), List.of("POST", "/api/shop/orders/" + no + "/confirm", madeShop),
 				List.of("GET", "/api/shop/cart", madeShop),
-				List.of("POST", "/api/webhooks/payment/toss", "/api/webhooks/payment/nope-3f"))) {
+				List.of("POST", "/api/webhooks/payment/toss", "/api/webhooks/payment/nope-3f"),
+				// 3-I P3I-10: 재고·입고·조사·라벨·피킹 — 주문 있는 cms 도 A-504·A-505 의 GET 만 남긴다
+				List.of("GET", "/api/admin/shop/stock", madeAdmin), List.of("POST", "/api/admin/shop/stock/receive", madeAdmin),
+				List.of("POST", "/api/admin/shop/stock/count", madeAdmin),
+				List.of("GET", "/api/admin/shop/products/" + UUID.randomUUID() + "/labels", madeAdmin),
+				List.of("GET", "/api/admin/shop/orders/" + no + "/pick", madeAdmin),
+				List.of("POST", "/api/admin/shop/orders/" + no + "/pick", madeAdmin))) {
 			boolean post = c.get(0).equals("POST");
 			HttpResponse<String> real = post ? admin.post(c.get(1), "{}") : admin.get(c.get(1));
 			HttpResponse<String> made = post ? admin.post(c.get(2), "{}") : admin.get(c.get(2));
