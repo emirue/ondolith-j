@@ -349,6 +349,7 @@ ALTER TABLE refund_items ADD CONSTRAINT refund_items_exchanged_check CHECK (exch
    - 결과(3-H3): `MigrationTest.V31_나눔_칸_CHECK_둘_기본값_0` 통과 — V30 까지 넣은 반품 품목·부분 환불 품목·교환 차액 환불 품목(수량 0)이 V31 뒤 모두 0, 칸 기본값 0·NOT NULL, CHECK 둘(−1·quantity + 1·수량 0 행에 1)과 고치기 거부(P0001). 행이 있는 표의 filenode 시험(V29·V30)도 그대로 통과. V27·V29 시험의 수량 −1 줄은 제약 이름만 `refund_items_exchanged_check` 로 바뀌었다(7.3).
    - 결과(3-H3): 백엔드 전체 127 클래스 2149 통과(실패·오류·건너뜀 0, Testcontainers — 차액 면제 `ece0dfc` 포함).
 2. 묶음 크기 `storefront`·`shop` 을 잰다. 두 묶음 모두 3-H2b 에서 이미 예산을 넘었다(decisions 「Phase 3-H2b 구현 결과」). 차액 면제(ece0dfc)가 `shop` 을 바꿨으니 기준은 이 문서 커밋 위에서 다시 잰다.
+   - 결과(3-H3): 기준(`346f8ce` 위) → 구현 뒤(`7df8c78` 위) `storefront` 47.57 → 48.09 kB(+0.52)·`shop` 78.55 → 78.90(+0.35)·`won` 1.68 → 1.96(+0.28 — `orderStatus.ts` 가 든 묶음). `index` 318.97·`AdminGate` 100.57·`pay` 1.69 그대로, 「larger than 500 kB」 0줄. 예산을 넘은 `storefront`·`won` 은 decisions 「Phase 3-H3 구현 결과」.
 3. 3.4 표의 숫자가 통합 시험 값과 같은지 본다(모의와 대조).
    - 결과(3-H3): 통합 시험 값 = 3.4 표. A1·A2·A3(422·500/2,000)·A5·B1·B2·B3·B5·D 는 `ExchangeCompleteApiTest`, A6 은 `ReturnRequestApiTest`(422), P·W 는 `ExchangePayAdminApiTest` 가 API 로 본다. A1·B1·B2·D·E·F·G 는 `RefundsTest` 가 식으로 본다. A4·B4 는 통합 시험이 없다(식은 A5·B2 와 같은 단계).
 4. `ledgerHolds` 의 새 불변식 둘이 기존 시험에서 깨지는지 본다. SQL 로 교환 행을 넣는 시험(`RefundFixture.exchangeRow`·`diffPending` 을 부르는 클래스)이 대상이다. 첫 백엔드 Task 가 그 클래스들을 돌리고, 마지막 백엔드 Task 가 전체를 한 번 돌린다. `AdminOrdersApiTest:230-231` 은 확인했다(7.3). 나머지는 추정이다 — 하나씩 보지 않았다.
