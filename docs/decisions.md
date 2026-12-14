@@ -7935,6 +7935,7 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 
 - **E2E**(`mise run e2e`, P4A-8 목록): 로컬에서 돌리지 않았다(3-J 와 같은 관례). 프런트 변경은 없고, 설정 없음의 동작은 백엔드 전체 시험이 지킨다. PR CI 에서 확인한다(push 는 사용자 승인 뒤).
 - **실제 CloudFront·Lightsail 을 거친 요청**(U4), 원본 TLS(RA-1)
-- **키 9줄 가운데 통합 시험이 직접 덮는 것은 로그인(P4A-2·7)과 관리 한도(P4A-10) 둘이다.** 나머지 7줄(Verify·Signup·PasswordReset·Cart·Checkout·Orders·조회수)은 줄마다 Red 가 없다. 바꾼 글자는 같다.
+- **`key` 교체의 Red 는 로그인 한 줄뿐이다(P4A-7 통합 — IPv6 /64).** 나머지 8줄은 줄마다 Red 가 없다. 바꾼 글자는 같다.
+  - P4A-2·10 은 IPv4 만 써서 `key` 와 `of` 가 같은 값이다. 관리 한도(AdminRateLimitFilter)는 방문자 IP 를 쓰는 것만 P4A-10 이 지킨다. `key` 를 쓰는지는 가르지 못한다(판단 — 변이로 확인하지 않았다).
 - **`MessageDigest.isEqual` 대조**: 검토 항목이고 시험이 아니다(P4A-6).
 - **메모리 측정**: 하지 않았다.
