@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exchangeLabel, ORDER_STATUS, orderStatusLabel, REFUND_KIND, REFUND_STATUS, refundLabel, RETURN_STATUS } from "./orderStatus";
+import { exchangeLabel, ORDER_STATUS, orderStatusLabel, REFUND_KIND, REFUND_STATUS, refundLabel, RETURN_STATUS, returnItemLines } from "./orderStatus";
 
 describe("주문 상태 이름(스펙 5절)", () => {
   it("열여섯_코드가_서버_OrderStatus_차례대로_원문_이름이다", () => {
@@ -79,5 +79,18 @@ describe("교환 이름표(3-H2 스펙 5절)", () => {
       expect(exchangeLabel(code, "delivered"), code).toBe(code);
       expect(exchangeLabel("collected", code), code).toBe("수거 확인");
     }
+  });
+});
+
+describe("반품 품목 줄(3-H3 스펙 6절)", () => {
+  it("returnItemLines_교환품_0_이면_지금_글자_하나_a_0_이면_교환품_줄만", () => {
+    const mug = { product_name: "머그", option_label: "빨강 / S", quantity: 3, exchanged_option_label: "파랑 / S" };
+    // b = 0·칸 없음은 3-H1 글자 그대로(E2E 「× 1개」)
+    expect(returnItemLines({ ...mug, exchanged_quantity: 0 })).toEqual(["머그 빨강 / S × 3개"]);
+    expect(returnItemLines({ product_name: "머그", option_label: "빨강 / S", quantity: 1 })).toEqual(["머그 빨강 / S × 1개"]);
+    expect(returnItemLines({ ...mug, exchanged_quantity: 1 })).toEqual(["머그 빨강 / S × 2개", "머그 파랑 / S (교환품) × 1개"]);
+    expect(returnItemLines({ ...mug, exchanged_quantity: 3 })).toEqual(["머그 파랑 / S (교환품) × 3개"]);
+    // 빈 옵션 글자는 빠진다
+    expect(returnItemLines({ product_name: "컵", option_label: "", quantity: 2, exchanged_quantity: 1, exchanged_option_label: null })).toEqual(["컵 × 1개", "컵 (교환품) × 1개"]);
   });
 });

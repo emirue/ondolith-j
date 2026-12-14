@@ -578,3 +578,110 @@ describe("교환 요청·반품·교환 내역(P-512 — 3-H2 스펙 5절)", () 
     expect(rows[1]).toHaveTextContent("시험 상품 빨강 / S × 1개 = 1,000원");
   });
 });
+
+/** 교환한 줄(3-H3): 머그 3개 중 1개를 파랑으로 바꿨고 그 교환품은 아직 반품하지 않았다. */
+const swappedLine = (over: Record<string, unknown> = {}) => ({ ...line(ITEM, "머그", 3, 0), option_label: "빨강 / S", exchanged_left: 1, exchanged_option_label: "파랑 / S", ...over });
+const ORIGINAL = "머그 빨강 / S (남은 2개)";
+const EXCHANGED = "머그 파랑 / S — 교환받은 옵션 (남은 1개)";
+const FIRST = "교환받은 옵션 수량부터 환불합니다";
+
+/** 반품 폼을 열어 칸에 수를 넣고 확인 대화까지 지나 본문을 돌려준다. */
+async function askReturn(items: unknown[], fill: (form: HTMLElement, u: ReturnType<typeof userEvent.setup>) => Promise<void>) {
+  const { posts } = renderOrder(() => json(200, order({ status: "delivered", items })), [json(201, { return_id: "5e700000-0000-4000-8000-000000000001" })]);
+  const u = userEvent.setup();
+  await u.click(await screen.findByRole("button", { name: "반품 요청" }));
+  const form = screen.getByRole("form", { name: "반품 요청" });
+  await fill(form, u);
+  await u.type(within(form).getByRole("textbox", { name: "사유" }), "사이즈");
+  await u.click(within(form).getByRole("button", { name: "반품 요청" }));
+  await u.click(within(await screen.findByRole("alertdialog", { name: "반품을 요청할까요?" })).getByRole("button", { name: "확인" }));
+  await waitFor(() => expect(posts).toHaveLength(1));
+  expect(posts[0].startsWith(`/api/shop/orders/${NO}/returns{`)).toBe(true);
+  return bodyOf(posts[0]);
+}
+
+describe("교환 뒤 반품·부분 환불 폼과 반품 내역(3-H3 스펙 6절)", () => {
+  it("P3H3_반품_폼은_교환한_줄에_칸_둘_보낼_때_quantity_는_합_exchanged_quantity_는_교환_칸", async () => {
+    const body = await askReturn([swappedLine(), line(ITEM2, "컵", 2, 0)], async (form, u) => {
+      const original = within(form).getByRole("spinbutton", { name: ORIGINAL });
+      const exchanged = within(form).getByRole("spinbutton", { name: EXCHANGED });
+      expect(original).toHaveAttribute("max", "2");
+      expect(exchanged).toHaveAttribute("max", "1");
+      // 교환 없는 줄은 칸 하나 그대로
+      expect(within(form).getAllByRole("spinbutton", { name: /컵/ })).toHaveLength(1);
+      expect(form).not.toHaveTextContent(FIRST);
+      // 칸마다 따로 남은 수까지
+      await u.clear(original);
+      await u.type(original, "9");
+      expect(original).toHaveValue(2);
+      await u.clear(exchanged);
+      await u.type(exchanged, "9");
+      expect(exchanged).toHaveValue(1);
+      await u.clear(original);
+      await u.type(original, "1");
+      await u.type(within(form).getByRole("spinbutton", { name: "컵 (남은 2개)" }), "1");
+    });
+    expect(body).toEqual({ items: [{ order_item_id: ITEM, quantity: 2, exchanged_quantity: 1 }, { order_item_id: ITEM2, quantity: 1 }], reason: "사이즈" });
+    reset();
+    // 원래 옵션을 다 정산했으면 원래 칸 대신 지금 글자이고 교환 칸은 남는다
+    renderOrder(() => json(200, order({ status: "delivered", items: [swappedLine({ settled_quantity: 2 })] })));
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole("button", { name: "반품 요청" }));
+    const form = screen.getByRole("form", { name: "반품 요청" });
+    expect(form).toHaveTextContent("머그 빨강 / S — 남은 수량이 없습니다");
+    expect(within(form).getAllByRole("spinbutton")).toEqual([within(form).getByRole("spinbutton", { name: EXCHANGED })]);
+  });
+
+  it("P3H3_교환_칸_0_원래_칸_1_이면_exchanged_quantity_0_을_싣는다", async () => {
+    const body = await askReturn([swappedLine(), line(ITEM2, "컵", 2, 0)], async (form, u) => {
+      await u.type(within(form).getByRole("spinbutton", { name: ORIGINAL }), "1");
+      await u.type(within(form).getByRole("spinbutton", { name: "컵 (남은 2개)" }), "2");
+    });
+    // 빼면 서버가 교환 단위부터 정해 손님이 고른 원래 옵션이 뒤집힌다(Review Focus 3)
+    expect(body).toEqual({ items: [{ order_item_id: ITEM, quantity: 1, exchanged_quantity: 0 }, { order_item_id: ITEM2, quantity: 2 }], reason: "사이즈" });
+  });
+
+  it("P3H3_부분_환불_폼은_칸_하나와_교환받은_옵션_수량부터_안내", async () => {
+    const { posts } = renderOrder(() => json(200, order({ status: "delivered", items: [swappedLine()] })), [json(201, { refund_id: "r1", amount: 2000, status: "requested", result: null })]);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole("button", { name: "부분 환불 요청" }));
+    const form = screen.getByRole("form", { name: "부분 환불 요청" });
+    expect(form).toHaveTextContent(FIRST);
+    const mug = within(form).getByRole("spinbutton", { name: "머그 빨강 / S (남은 3개)" });
+    expect(within(form).getAllByRole("spinbutton")).toEqual([mug]);
+    expect(mug).toHaveAttribute("max", "3");
+    await u.type(mug, "2");
+    await u.click(within(form).getByRole("button", { name: "환불 요청" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].startsWith(`/api/shop/orders/${NO}/refunds{`)).toBe(true);
+    const body = bodyOf(posts[0]);
+    expect(body).toEqual({ request_key: body.request_key, items: [{ order_item_id: ITEM, quantity: 2 }], reason: "" });
+    reset();
+    // 교환 남은 수가 없으면 안내가 없다
+    renderOrder(() => json(200, order({ status: "delivered", items: [swappedLine({ exchanged_left: 0 })] })));
+    await u.click(await screen.findByRole("button", { name: "부분 환불 요청" }));
+    expect(screen.getByRole("form", { name: "부분 환불 요청" })).not.toHaveTextContent(FIRST);
+  });
+
+  it("P3H3_반품_내역은_원래_옵션과_교환품_수량을_나눠_보인다", async () => {
+    const mug = { product_name: "머그", option_label: "빨강 / S", exchanged_option_label: "<b>파랑 / S</b>" };
+    renderOrder(() => json(200, order({
+      status: "delivered",
+      returns: [
+        ret({ id: "t1", items: [{ ...mug, quantity: 3, exchanged_quantity: 1 }] }),
+        ret({ id: "t2", items: [{ ...mug, quantity: 1, exchanged_quantity: 1 }] }),
+        ret({ id: "t3", items: [{ ...mug, quantity: 1, exchanged_quantity: 0 }] }),
+        // 교환 행의 품목에도 교환 글자가 실린다 — 교환 행은 3-H2 글자 그대로(해석 6)
+        swapRow({ id: "x1", status: "settled", items: [{ ...mug, quantity: 1, exchanged_quantity: 0 }] }),
+      ],
+    })));
+    const history = await screen.findByRole("list", { name: "반품·교환 내역" });
+    const rows = within(history).getAllByRole("listitem").filter((li) => li.parentElement === history);
+    const lines = (row: HTMLElement) => within(row.querySelector("ul") as HTMLElement).getAllByRole("listitem").map((li) => li.textContent);
+    expect(lines(rows[0])).toEqual(["머그 빨강 / S × 2개", "머그 <b>파랑 / S</b> (교환품) × 1개"]);
+    expect(lines(rows[1])).toEqual(["머그 <b>파랑 / S</b> (교환품) × 1개"]);
+    expect(lines(rows[2])).toEqual(["머그 빨강 / S × 1개"]);
+    expect(lines(rows[3])).toEqual(["머그 빨강 / S → 검정 / S × 1개"]);
+    expect(document.querySelector("main b")).toBeNull();
+  });
+});

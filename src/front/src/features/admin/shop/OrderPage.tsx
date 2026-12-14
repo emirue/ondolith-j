@@ -7,7 +7,7 @@ import { api } from "@/shared/api/client";
 import { LoadError, LoadFailure } from "@/shared/api/load";
 import type { components } from "@/shared/api/schema";
 import { SaveAlert, useSave, type Save } from "@/shared/api/useSave";
-import { exchangeLabel, orderStatusLabel, REFUND_KIND, refundLabel, RETURN_STATUS } from "@/shared/lib/orderStatus";
+import { exchangeLabel, orderStatusLabel, REFUND_KIND, refundLabel, RETURN_STATUS, returnItemLines } from "@/shared/lib/orderStatus";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { difference, diffNotice, won } from "@/shared/lib/won";
 import { Button } from "@/shared/ui/button";
@@ -334,10 +334,18 @@ function ReturnSection({ order, actions, refundable, settled }: { order: Order; 
             <li key={t.id} className="flex flex-col gap-1 py-2 [overflow-wrap:anywhere]">
               <span className="font-medium">{swap ? exchangeLabel(t.status ?? "", order.status ?? "") : (RETURN_STATUS[t.status ?? ""] ?? t.status)} · 요청 {at(t.created_at)}</span>
               <ul className="text-sm">
-                {(t.items ?? []).map((it, i) => (
-                  <li key={i}>{[it.product_name, swap ? `${it.option_label} → ${t.new_option_label}` : it.option_label].filter(Boolean).join(" ")} × {it.quantity}개</li>
-                ))}
+                {(t.items ?? []).flatMap((it, i) =>
+                  swap ? (
+                    <li key={i}>{[it.product_name, `${it.option_label} → ${t.new_option_label}`].filter(Boolean).join(" ")} × {it.quantity}개</li>
+                  ) : (
+                    returnItemLines(it).map((text, j) => <li key={`${i}-${j}`}>{text}</li>)
+                  ),
+                )}
               </ul>
+              {/* 수거 확인 전 실물 대조(3-H3 8절 2) — 동작 구역 밖이라 order.return 이 없어도 본다 */}
+              {!swap && t.status === "requested" && (t.items ?? []).some((it) => it.exchanged_option_label) && (
+                <span className="text-sm">부분 환불은 교환받은 옵션 수량부터 셈합니다. 교환품이 「원래 옵션」으로 적혀 올 수 있으니 그것만으로 거부하지 마세요</span>
+              )}
               {swap && <span className="text-sm">{t.price_difference ? `차액 ${difference(t.price_difference)}` : "차액 없음"}</span>}
               <span className="text-sm">사유: {t.reason}</span>
               {t.reject_reason && <span className="text-sm">거부 사유: {t.reject_reason}</span>}

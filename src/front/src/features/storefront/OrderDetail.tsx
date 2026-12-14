@@ -6,7 +6,7 @@ import { LoadError } from "@/shared/api/load";
 import type { components } from "@/shared/api/schema";
 import { SaveAlert, useSave } from "@/shared/api/useSave";
 import { linkHref } from "@/shared/lib/linkHref";
-import { exchangeLabel, orderStatusLabel, REFUND_KIND, refundLabel, RETURN_STATUS } from "@/shared/lib/orderStatus";
+import { exchangeLabel, orderStatusLabel, REFUND_KIND, refundLabel, RETURN_STATUS, returnItemLines } from "@/shared/lib/orderStatus";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { difference, diffNotice, won } from "@/shared/lib/won";
 import { Button } from "@/shared/ui/button";
@@ -149,9 +149,13 @@ export function OrderDetail() {
                     <li key={t.id} className="flex flex-col py-2 [overflow-wrap:anywhere]">
                       <span className="font-medium">{swap ? exchangeLabel(t.status ?? "", status) : (RETURN_STATUS[t.status ?? ""] ?? t.status)} · 요청 {at(t.created_at)}</span>
                       <ul className="text-sm">
-                        {(t.items ?? []).map((it, i) => (
-                          <li key={i}>{[it.product_name, swap ? `${it.option_label} → ${t.new_option_label}` : it.option_label].filter(Boolean).join(" ")} × {it.quantity}개</li>
-                        ))}
+                        {(t.items ?? []).flatMap((it, i) =>
+                          swap ? (
+                            <li key={i}>{[it.product_name, `${it.option_label} → ${t.new_option_label}`].filter(Boolean).join(" ")} × {it.quantity}개</li>
+                          ) : (
+                            returnItemLines(it).map((text, j) => <li key={`${i}-${j}`}>{text}</li>)
+                          ),
+                        )}
                       </ul>
                       {swap && <span className="text-sm">{t.price_difference ? `차액 ${difference(t.price_difference)}` : "차액 없음"}</span>}
                       <span className="text-sm">사유: {t.reason}</span>
@@ -278,12 +282,26 @@ function RefundForm({ order, kind, onClose, onDone }: { order: MyOrder; kind: "r
     onSuccess: onDone,
     focus: (field) => document.getElementById(`refund-${field}`)?.focus(),
   });
-  const lines = (order.items ?? []).map((l) => ({
-    id: l.id ?? "",
-    name: [l.product_name, l.option_label].filter(Boolean).join(" "),
-    left: (l.quantity ?? 0) - (l.settled_quantity ?? 0),
-  }));
-  const items = lines.filter((l) => (picked[l.id] ?? 0) > 0).map((l) => ({ order_item_id: l.id, quantity: picked[l.id] }));
+  // 반품 폼은 교환한 줄의 원래·교환 옵션 칸을 따로 둔다(3-H3 해석 5). 부분 환불은 칸 하나 — 서버가 교환 단위부터 정한다(SP-4)
+  const lines = (order.items ?? []).map((l) => {
+    const id = l.id ?? "";
+    const x = kind === "return" ? (l.exchanged_left ?? 0) : 0;
+    return {
+      id,
+      x,
+      fields: [
+        { key: id, name: [l.product_name, l.option_label].filter(Boolean).join(" "), left: (l.quantity ?? 0) - (l.settled_quantity ?? 0) - x },
+        ...(x > 0 ? [{ key: `${id}:x`, name: `${[l.product_name, l.exchanged_option_label].filter(Boolean).join(" ")} — 교환받은 옵션`, left: x }] : []),
+      ],
+    };
+  });
+  const items = lines.flatMap(({ id, x }) => {
+    const swapped = picked[`${id}:x`] ?? 0;
+    const quantity = (picked[id] ?? 0) + swapped;
+    // 교환한 줄은 교환 칸이 0 이어도 싣는다 — 빼면 서버가 교환 단위부터 정해 고른 원래 옵션이 뒤집힌다(Review Focus 3)
+    return quantity === 0 ? [] : [x > 0 ? { order_item_id: id, quantity, exchanged_quantity: swapped } : { order_item_id: id, quantity }];
+  });
+  const first = kind === "refund" && (order.items ?? []).some((l) => (l.exchanged_left ?? 0) > 0);
   // 서버처럼 앞뒤 공백을 뗀 코드 포인트 수(Refunds.CLOSE_REASON)
   const size = [...reason.trim()].length;
   const missing = { ...(items.length ? {} : { items: "환불할 품목을 고르세요" }), ...(size >= 1 && size <= 500 ? {} : { reason: "사유를 1~500자로 적어 주세요" }) };
@@ -304,25 +322,26 @@ function RefundForm({ order, kind, onClose, onDone }: { order: MyOrder; kind: "r
     >
       {/* I-5: 이 요청이 돌려주는 돈에 차액 결제는 들지 않는다(RX-2) */}
       {notice && <p>{notice}</p>}
+      {first && <p>교환받은 옵션 수량부터 환불합니다</p>}
       <fieldset id="refund-items" tabIndex={-1} aria-describedby={errors.items ? "refund-items-error" : undefined} className="space-y-2">
         <legend className="font-semibold">{text.legend}</legend>
-        {lines.map((l) =>
-          l.left > 0 ? (
-            <div key={l.id} className="space-y-1">
-              <Label htmlFor={`refund-q-${l.id}`} className="[overflow-wrap:anywhere]">{l.name} (남은 {l.left}개)</Label>
+        {lines.flatMap((l) => l.fields).map((f) =>
+          f.left > 0 ? (
+            <div key={f.key} className="space-y-1">
+              <Label htmlFor={`refund-q-${f.key}`} className="[overflow-wrap:anywhere]">{f.name} (남은 {f.left}개)</Label>
               <Input
-                id={`refund-q-${l.id}`}
+                id={`refund-q-${f.key}`}
                 type="number"
                 inputMode="numeric"
                 min={0}
-                max={l.left}
-                value={picked[l.id] ?? 0}
-                onChange={(e) => setPicked({ ...picked, [l.id]: Math.min(Math.max(0, Math.trunc(Number(e.target.value)) || 0), l.left) })}
+                max={f.left}
+                value={picked[f.key] ?? 0}
+                onChange={(e) => setPicked({ ...picked, [f.key]: Math.min(Math.max(0, Math.trunc(Number(e.target.value)) || 0), f.left) })}
                 className="w-24"
               />
             </div>
           ) : (
-            <p key={l.id} className="text-sm [overflow-wrap:anywhere]">{l.name} — 남은 수량이 없습니다</p>
+            <p key={f.key} className="text-sm [overflow-wrap:anywhere]">{f.name} — 남은 수량이 없습니다</p>
           ),
         )}
         {errors.items && <p id="refund-items-error" className="text-sm text-destructive">{errors.items}</p>}
