@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.account.PasswordReset;
+import dev.ondolithj.commerce.catalog.ProductsApiTest;
 import dev.ondolithj.commerce.payment.PaymentGateway;
 import dev.ondolithj.commerce.payment.RefundFixture;
 import fixture.payment.FakeGateway;
@@ -54,7 +55,9 @@ class ReauthTargetsTest {
 			// 3-H: 반품 정산은 환불 확정이다(스펙 PH-8, 개요 3.1 재인증 행 A-511)
 			"POST /api/admin/shop/orders/{orderNo}/returns/{returnId}/settle",
 			// 3-H2: 음수 차액 교환 완료는 환불 확정이다(스펙 PX-9 — Δ < 0 이면 order.refund + 재인증)
-			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/complete");
+			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/complete",
+			// 3-H2b: 차액 직접 받음은 돈을 받았다고 적는다(스펙 PX-19 — order.refund + 재인증)
+			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/paid-directly");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -86,7 +89,9 @@ class ReauthTargetsTest {
 			"POST /api/admin/shop/orders/{orderNo}/returns/{returnId}/reject",
 			// 3-H2: 교환 수거 확인·거부도 돈이 나가지 않는다(스펙 PX-7·8·22)
 			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/collect",
-			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/reject");
+			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/reject",
+			// 3-H2b: 차액 결제 다시 확인은 결과를 PG 가 정한다(3-E R-11 과 같다)
+			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/payment/recheck");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -349,6 +354,21 @@ class ReauthTargetsTest {
 			case "POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/complete" -> {
 				String[] r = exchangeRow("collected", -1000);
 				yield new Call("/api/admin/shop/orders/" + r[0] + "/exchanges/" + r[1] + "/complete", "");
+			}
+			// 차액 결제 다시 확인은 대상 아님 — 결과 불명 차액 결제를 매번 새로 심고 그 키에만 조회가 DONE 을 답한다
+			case "POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/payment/recheck" -> {
+				RefundFixture.DiffPending d = RefundFixture.diffPending(f, null, 2000);
+				String diffKey = ProductsApiTest.one(f, "SELECT payment_key FROM payments WHERE id = ?",
+						RefundFixture.diffPayment(f, d.returnId(), "pending", 2000));
+				FakeGateway.onLookup = k -> k.equals(diffKey) ? FakeGateway.done(k, d.returnId().toString(), 2000, PaymentGateway.PgState.APPROVED)
+						: new PaymentGateway.Outcome.NotFound();
+				yield new Call("/api/admin/shop/orders/" + d.placed().orderNo() + "/exchanges/" + d.returnId() + "/payment/recheck", "");
+			}
+			// 차액 직접 받음은 대상 — 재인증 줄이 빠지면 주문이 교환발송으로 가고 작업 로그가 생겨 state 가 바뀐다
+			case "POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/paid-directly" -> {
+				RefundFixture.DiffPending d = RefundFixture.diffPending(f, null, 2000);
+				yield new Call("/api/admin/shop/orders/" + d.placed().orderNo() + "/exchanges/" + d.returnId() + "/paid-directly",
+						"{\"reason\":\"시험\"}");
 			}
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};

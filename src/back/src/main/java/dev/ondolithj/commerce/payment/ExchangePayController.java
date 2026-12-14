@@ -1,15 +1,23 @@
 package dev.ondolithj.commerce.payment;
 
 import dev.ondolithj.auth.Actor;
+import dev.ondolithj.auth.AdminPermission;
+import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.PublicApi;
 import dev.ondolithj.auth.RateLimitProperties;
 import dev.ondolithj.auth.RateLimiter;
+import dev.ondolithj.auth.Reauth;
 import dev.ondolithj.commerce.order.OrderStatus;
 import dev.ondolithj.commerce.payment.PaymentController.Kind;
 import dev.ondolithj.commerce.payment.PaymentController.Verdict;
+import dev.ondolithj.commerce.payment.PaymentGateway.Outcome;
+import dev.ondolithj.commerce.payment.ReconcileController.ResolveResult;
+import dev.ondolithj.commerce.payment.RefundController.RejectInput;
 import dev.ondolithj.mail.MailLinks;
 import dev.ondolithj.shared.ApiErrors;
+import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.FieldErrors;
+import dev.ondolithj.shared.OperationLog;
 import dev.ondolithj.shared.Refused;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -19,6 +27,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.postgresql.util.PSQLException;
 import org.slf4j.Logger;
@@ -41,10 +50,11 @@ import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 교환 차액 결제 P-514 준비·승인(3-H2 스펙 PX-12·13, 2.4). 3-D 승인 기계(PaymentController)의 교환판이다 — 다른 곳만: 토스 orderId 는 교환 id,
- * 금액은 교환 행의 차액(트리거로 고정), 결제 행은 kind exchange_diff·return_id 이고 교환당 살아 있는 하나(payments_exchange_live_key). 판정은
- * afterConfirm·afterLookup 그대로이고, 입금 대기도 결과 불명처럼 pending·502 다. 승인된 차액 결제 확인이 주문 상태 검사보다 먼저다(발송·도착 뒤의
- * 새로고침도 200). PG 호출은 트랜잭션·DB 연결 밖. 손님 동작이라 작업 로그가 없고 세션을 만들지 않는다(grant 는 읽기만).
+ * 교환 차액 결제 P-514 준비·승인(3-H2 스펙 PX-12·13, 2.4)과 관리 「차액 결제 다시 확인」·「차액 직접 받음」(PX-12·19). 3-D 승인 기계(PaymentController)의
+ * 교환판이다 — 다른 곳만: 토스 orderId 는 교환 id, 금액은 교환 행의 차액(트리거로 고정), 결제 행은 kind exchange_diff·return_id 이고 교환당 살아 있는
+ * 하나(payments_exchange_live_key). 판정은 afterConfirm·afterLookup 그대로이고, 입금 대기도 결과 불명처럼 pending·502 다. 승인된 차액 결제 확인이
+ * 주문 상태 검사보다 먼저다(발송·도착 뒤의 새로고침도 200). PG 호출은 트랜잭션·DB 연결 밖. 준비·승인은 손님 동작이라 작업 로그가 없고 세션을 만들지
+ * 않는다(grant 는 읽기만). 관리 둘은 같은 트랜잭션에 작업 로그를 쓴다.
  */
 @RestController
 class ExchangePayController {
@@ -54,6 +64,10 @@ class ExchangePayController {
 	private static final String PROBLEM = "application/problem+json";
 
 	static final String NOTHING_TO_PAY = "결제할 차액이 없습니다";
+
+	static final String NO_DIRECT = "차액 확인 권한이 없습니다";
+
+	static final String CHECK_FIRST = "차액 결제 결과를 먼저 확인하세요";
 
 	// 준비: 한 질의(잠그지 않음, 소유권 술어). 이름은 교환한 품목의 것(교환 품목은 하나 — PX-4)
 	private static final String PREPARE = "SELECT o.status, t.status AS exchange_status, t.price_difference, "
@@ -81,6 +95,18 @@ class ExchangePayController {
 	// 트랜잭션 3 — 기록이 실패하면 원문만 pending 행에 남긴다(PaymentController 와 같은 꼴)
 	private static final String RAW_ONLY = "UPDATE payments SET raw_response = coalesce(?::jsonb, raw_response), updated_at = now() "
 			+ "WHERE id = ? AND status = 'pending'";
+
+	// 관리 다시 확인: 잠그지 않고 교환(주문번호로)과 그 pending 차액 결제를 한 질의로. aged·recorded 는 「없음」 닫기만 쓴다(3-E R-18 꼴)
+	private static final String RECHECK = "SELECT o.id AS order_id, p.id, p.payment_key, p.amount, "
+			+ "p.created_at <= clock_timestamp() - interval '40 minutes' AS aged, p.raw_response ->> 'status' AS recorded "
+			+ "FROM returns t JOIN orders o ON o.id = t.order_id LEFT JOIN payments p ON p.return_id = t.id AND p.kind = 'exchange_diff' "
+			+ "AND p.status = 'pending' WHERE t.id = ? AND o.order_no = ? AND t.kind = 'exchange'";
+
+	// 직접 받음: 잠근 주문의 교환 — 반품 id·다른 주문의 교환 id 는 없는 것과 같은 404
+	private static final String EXCHANGE = "SELECT status, price_difference FROM returns WHERE id = ? AND order_id = ? AND kind = 'exchange'";
+
+	private static final String UNSETTLED = "SELECT EXISTS (SELECT 1 FROM payments WHERE return_id = ? AND kind = 'exchange_diff' "
+			+ "AND status IN ('pending', 'approved'))";
 
 	/** order_id 는 교환 id(토스 orderId), amount 는 차액. */
 	record ExchangePaymentStart(UUID orderId, String orderName, long amount, String clientKey, String successUrl, String failUrl) {
@@ -136,14 +162,20 @@ class ExchangePayController {
 
 	private final RateLimitProperties limits;
 
+	private final OperationLog operationLog;
+
+	private final Reauth reauth;
+
 	ExchangePayController(JdbcClient jdbc, JsonMapper json, TransactionTemplate tx, PaymentSettings settings, MailLinks links,
-			RateLimitProperties limits) {
+			RateLimitProperties limits, OperationLog operationLog, Reauth reauth) {
 		this.jdbc = jdbc;
 		this.json = json;
 		this.tx = tx;
 		this.settings = settings;
 		this.links = links;
 		this.limits = limits;
+		this.operationLog = operationLog;
+		this.reauth = reauth;
 	}
 
 	@PublicApi
@@ -377,5 +409,122 @@ class ExchangePayController {
 		}
 		log.error("차액 결제 결과를 기록하지 못했습니다: 교환 {} SQLState={}", returnId, state);
 		throw new Refused(HttpStatus.INTERNAL_SERVER_ERROR, PaymentController.RECORD);
+	}
+
+	@AdminPermission(Permission.ORDER_RETURN)
+	@PostMapping("/api/admin/shop/orders/{orderNo}/exchanges/{returnId}/payment/recheck")
+	@ApiResponse(responseCode = "200", description = "결과를 모르는 차액 결제를 PG 조회 한 번으로 닫았다(paid 면 교환발송, failed 면 손님이 다시 낼 수 있다). 「없음」은 PG 가 답한 적 없는(원문에 상태 없음) 40분 넘은 결제만 failed. 재인증 없음(결과는 PG 가 정한다). 같은 트랜잭션에 작업 로그", content = @Content(schema = @Schema(implementation = ResolveResult.class)))
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "order.return 권한 없음·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "없는 주문·없는 교환·다른 주문의 교환·반품 id", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "409", description = "반영할 것이 없음(결과를 모르는 차액 결제가 없음·다른 경로가 먼저 닫음)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "500", description = "기록하지 못함(되돌렸다)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "502", description = "결제사 조회에 실패함·정하지 못함(입금 대기·금액 다름·조건 밖의 없음 — 쓰지 않았다)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "503", description = "결제를 받지 않음(결제 설정)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResolveResult recheck(@PathVariable String orderNo, @PathVariable UUID returnId, @AuthenticationPrincipal Actor actor,
+			HttpServletRequest request) {
+		record Pending(UUID order, UUID id, String paymentKey, long amount, boolean aged, String recorded) {
+		}
+		Pending p = jdbc.sql(RECHECK)
+			.params(returnId, orderNo)
+			.query((rs, n) -> new Pending(rs.getObject("order_id", UUID.class), rs.getObject("id", UUID.class), rs.getString("payment_key"),
+					rs.getLong("amount"), rs.getBoolean("aged"), rs.getString("recorded")))
+			.optional()
+			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, PaymentController.NOT_FOUND));
+		if (p.id() == null) {
+			throw new Refused(HttpStatus.CONFLICT, ReconcileController.NOTHING);
+		}
+		PaymentSettings.Active active = settings.active().orElseThrow(() -> new Refused(HttpStatus.SERVICE_UNAVAILABLE, PaymentSettings.OFF));
+		// 트랜잭션·DB 연결 밖. PG 의 주문번호 자리는 교환 id 다(PX-13)
+		Outcome lookup = active.gateway().lookup(p.paymentKey());
+		Verdict found = PaymentController.afterLookup(lookup, p.paymentKey(), returnId.toString(), p.amount());
+		// 「없음」은 PG 가 한 번도 답하지 않은 40분 넘은 결제만 실패로 — 원문에 상태가 있으면 돈이 움직였을 수 있다(3-E R-18·I-1)
+		Verdict v = found.kind() == Kind.UNKNOWN && lookup instanceof Outcome.NotFound && p.aged() && p.recorded() == null
+				? new Verdict(Kind.FAILED, null, "NOT_FOUND") : found;
+		if (v.kind() != Kind.PAID && v.kind() != Kind.FAILED) {
+			log.warn("차액 결제 다시 확인 — 정하지 못함: 교환 {} 판정 {} 결제 키 {}…", returnId, v.kind(), PaymentGateway.head(p.paymentKey()));
+			throw new Refused(HttpStatus.BAD_GATEWAY, ReconcileController.LOOKUP_FAILED);
+		}
+		String result = v.kind() == Kind.PAID ? "paid" : "failed";
+		String to = v.kind() == Kind.PAID ? "approved" : "failed";
+		String raw = PaymentLedger.raw(json, v);
+		String secret = v.kind() == Kind.PAID ? v.payment().secret() : null;
+		String ip = ClientIp.of(request);
+		Boolean wrote;
+		try {
+			// 트랜잭션 2 꼴: 주문 행 잠금 → 결제 비교-교환 → 승인이면 교환발송으로 → 기록. 0행·전이 거짓이면 되돌린다
+			wrote = tx.execute(status -> {
+				jdbc.sql(LOCK_STATUS).param(p.order()).query(String.class).single();
+				if (jdbc.sql(PaymentController.FINISH).params(to, raw, secret, to, p.id()).update() == 1 && (v.kind() == Kind.FAILED
+						|| OrderStatus.move(jdbc, p.order(), OrderStatus.EXCHANGE_PAYMENT_PENDING, OrderStatus.EXCHANGE_SHIPPED))) {
+					operationLog.recordInTx(actor, OperationLog.Action.ORDER_RETURN, orderNo,
+							"차액 결제 다시 확인 → " + result + " · " + ReturnController.id8(returnId), ip);
+					return true;
+				}
+				status.setRollbackOnly();
+				return false;
+			});
+		}
+		catch (DataAccessException | TransactionException e) {
+			log.error("차액 결제 다시 확인을 적지 못했습니다: 교환 {} SQLState={}", returnId,
+					e.getMostSpecificCause() instanceof PSQLException x ? x.getSQLState() : "-");
+			throw new IllegalStateException("차액 결제 결과를 반영하지 못했습니다");
+		}
+		if (!Boolean.TRUE.equals(wrote)) {
+			throw new Refused(HttpStatus.CONFLICT, ReconcileController.NOTHING);
+		}
+		return new ResolveResult(result);
+	}
+
+	@AdminPermission(Permission.ORDER_RETURN)
+	@PostMapping("/api/admin/shop/orders/{orderNo}/exchanges/{returnId}/paid-directly")
+	@ApiResponse(responseCode = "204", description = "차액을 PG 밖에서 받았다고 적었다(주문은 교환발송, 교환 행은 수거 그대로). 같은 트랜잭션에 작업 로그(금액·사유)", content = @Content)
+	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·칸의 형이 다름", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "order.return 권한 없음·order.refund 권한 없음(차액 확인 권한이 없습니다)·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "없는 주문·없는 교환·다른 주문의 교환·반품 id", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "409", description = "교환 상태가 이미 바뀜(주문이 차액결제대기가 아님·교환이 수거 상태가 아님)·차액 결제 결과를 먼저 확인해야 함(결과를 모르거나 승인된 차액 결제가 있음)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "칸 오류 errors.reason(앞뒤 공백을 뗀 뒤 1~500자)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<Void> paidDirectly(@PathVariable String orderNo, @PathVariable UUID returnId, @RequestBody RejectInput in,
+			@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
+		// 돈을 받았다고 적는 일이라 3-G 「직접 돌려줌」과 같은 권한·재인증(PX-19, I-4)
+		if (!actor.covers(Set.of(Permission.ORDER_REFUND))) {
+			throw new Refused(HttpStatus.FORBIDDEN, NO_DIRECT);
+		}
+		reauth.require(request);
+		String why = Refunds.closing(in.reason());
+		String ip = ClientIp.of(request);
+		record Exchange(String status, long diff) {
+		}
+		try {
+			tx.executeWithoutResult(s -> {
+				var o = ReturnController.lock(jdbc, orderNo, null);
+				Exchange x = jdbc.sql(EXCHANGE)
+					.params(returnId, o.id())
+					.query((rs, n) -> new Exchange(rs.getString("status"), rs.getLong("price_difference")))
+					.optional()
+					.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, PaymentController.NOT_FOUND));
+				// 같은 주문의 거부·도착한 교환 id 로는 닫지 못한다 — 살아 있는 교환의 차액 결제 검사를 건너뛴다(승인 잠금과 같은 조건)
+				if (!payable(o.status(), x.status(), x.diff())) {
+					throw new Refused(HttpStatus.CONFLICT, ExchangeController.CHANGED);
+				}
+				// 결과를 모르는 차액 결제가 있으면 손님 돈이 기록 없이 남는다
+				if (jdbc.sql(UNSETTLED).param(returnId).query(Boolean.class).single()) {
+					throw new Refused(HttpStatus.CONFLICT, CHECK_FIRST);
+				}
+				ReturnController.move(jdbc, o.id(), OrderStatus.EXCHANGE_PAYMENT_PENDING, OrderStatus.EXCHANGE_SHIPPED);
+				operationLog.recordInTx(actor, OperationLog.Action.ORDER_RETURN, orderNo,
+						"차액 직접 받음 " + x.diff() + " · " + why + " · " + ReturnController.id8(returnId), ip);
+			});
+		}
+		catch (DataAccessException e) {
+			// 위반 메시지에 사유 글자가 든다 — SQLState 만 남긴다
+			log.error("차액 직접 받음을 적지 못했습니다: 교환 {} SQLState={}", returnId,
+					e.getMostSpecificCause() instanceof PSQLException x ? x.getSQLState() : "-");
+			throw new IllegalStateException("차액 직접 받음을 적지 못했습니다");
+		}
+		return ResponseEntity.noContent().build();
 	}
 }
