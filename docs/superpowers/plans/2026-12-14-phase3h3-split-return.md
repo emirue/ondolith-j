@@ -116,7 +116,7 @@
    | `AdminOrdersApiTest` 258행(`OrderLine` + 둘). 그 시험에 값 단언을 더한다 — 첫 줄(교환 둘) `exchanged_left` 2·「시험 옵션」, 둘째 줄 0·null | 2 | SP-10·집계 |
    | `OpenApiFileTest` 903-904행(`ReturnItemView` + 둘)·911-912행(`OrderLine` + 둘) | 2 | SP-10 |
 
-   - **그대로여야 하는 것**(깨지면 멈춘다): `ExchangeCompleteApiTest` 의 `P3H2_6_도착_뒤_교환하지_않은_1개_…`(:648)·`P3H2_10_도착_뒤_P511_은_201`·`P3H2_6_도착_뒤_P507_1개는_2000`, `ExchangePayAdminApiTest.P3H2_RX2_…`(:452), `RefundsTest.P3G_2_*`·`:63`, `OrderDetail.test.tsx:214`·`:378`, `ReturnRequestApiTest` 의 칸 무시 시험(:318-335).
+   - **그대로여야 하는 것**(구현 뒤 깨지면 멈춘다 — Task 1 Step 2 의 예상 Red 둘은 구현 전의 옳은 실패다): `ExchangeCompleteApiTest` 의 `P3H2_6_도착_뒤_교환하지_않은_1개_…`(:648)·`P3H2_10_도착_뒤_P511_은_201`·`P3H2_6_도착_뒤_P507_1개는_2000`, `ExchangePayAdminApiTest.P3H2_RX2_…`(:452), `RefundsTest.P3G_2_*`·`:63`, `OrderDetail.test.tsx:214`·`:378`, `ReturnRequestApiTest` 의 칸 무시 시험(:318-335).
 2. **`:648` 의 이름은 고치지 않는다.** 이 시험은 이제 e 생략 경로를 지킨다(스펙 3.6). 「원래 옵션」 명시는 `P3H3_3_1개_교환_원래_1개_5000_…`(B1)이 본다.
 3. **P3H3-4·5·7·9 는 `ExchangeCompleteApiTest` 에 둔다**(교환 도우미 `arrived`·`hold` 가 그 클래스에 있다). P3H3-6 은 `ExchangePayAdminApiTest` 에 두고, `diffPending`(10,000 × 1) 대신 `placed(…, new Line(5000, 2, 0))` → `variant(…, 3000, …)` → `exchangeRow(…, "settled", item, 1, v, 3000)`(P 는 `diffPayment(…, "approved", 3000)` 를 더함)로 만든다.
 4. **관리 대조 안내 조건**: `t.kind !== "exchange" && t.status === "requested" && (t.items ?? []).some((it) => it.exchanged_option_label)`. `ReturnSection` 의 행 안(동작 구역 밖)에 둔다 — `order.return` 이 없는 관리자도 본다.
@@ -157,27 +157,33 @@
 
 **돈을 쓴다** — 통합 시험마다 끝에 `ledgerHolds` 를 부른다.
 
-- [ ] **Step 1: `ledgerHolds` 를 먼저 넓힌다**(「SQL 글자」). V31 을 함께 만든다(칸이 있어야 질의가 돈다).
-  - 지금 코드로 `ExchangeCompleteApiTest` 를 돌린다. `P3H2_6_도착_뒤_교환하지_않은_1개_…` 가 「settled − Σe ≤ quantity − x」(2 − 0 > 2 − 1)로 Red 여야 한다 — e 를 적지 않는 지금 코드의 옳은 실패다.
+- [ ] **Step 1: 마이그레이션 시험 먼저** — `MigrationTest.V31_나눔_칸_CHECK_둘_기본값_0`(`target("30")` 꼴)을 쓰고, 해석 1 표의 `MigrationTest`·`SystemApiTest` 행을 고친다.
+  - V30 까지 올린 뒤 반품 품목·부분 환불 품목·교환 차액 환불 품목(수량 0)을 한 행씩 넣는다.
+  - 끝까지 올린 뒤 셋 모두 `exchanged_quantity` 0 이다.
+  - 23514 `return_items_exchanged_check`·`refund_items_exchanged_check`: −1, quantity + 1, 교환 차액 환불 행(수량 0)에 1.
+  - P0001: 새 칸 UPDATE(두 표).
+  - `-Dtest='MigrationTest,SystemApiTest'` 로 칸·판이 없어 Red 인지 본다. 그다음 V31 을 만들어 Green 을 본다.
+- [ ] **Step 2: `ledgerHolds` 를 넓힌다**(「SQL 글자」). 지금 코드로 `-Dtest='ExchangeCompleteApiTest,ExchangePayAdminApiTest'` 를 돌린다.
+  - **예상 Red 는 둘뿐이다** — e 를 적지 않는 지금 코드의 옳은 실패다.
+    - `ExchangeCompleteApiTest.P3H2_6_도착_뒤_교환하지_않은_1개_…`: 「settled − Σe ≤ quantity − x」가 2 − 0 > 2 − 1.
+    - `ExchangePayAdminApiTest.P3H2_RX2_…`: 같은 단언이 1 − 0 > 1 − 1.
   - 다른 것이 Red 면 멈춰 보고한다.
-- [ ] **Step 2: 실패하는 시험**(이름은 스펙 7.1 그대로)
-  - `RefundsTest`: P3H3-1 셋. 6인자 `amount` 는 `return 0;` 껍데기로 먼저 둬 컴파일만 되게 하고 값으로 Red 를 본다.
-  - `MigrationTest.V31_나눔_칸_CHECK_둘_기본값_0`(`target("30")` 꼴)
-    - V30 까지 올린 뒤 반품 품목·부분 환불 품목·교환 차액 환불 품목(수량 0)을 한 행씩 넣는다.
-    - 끝까지 올린 뒤 셋 모두 `exchanged_quantity` 0 이다.
-    - 23514 `return_items_exchanged_check`·`refund_items_exchanged_check`: −1, quantity + 1, 교환 차액 환불 행(수량 0)에 1.
-    - P0001: 새 칸 UPDATE(두 표).
+  - **`AdminOrdersApiTest:230-231`(같은 품목에 settled 교환 둘·Δ 0)은 부딪치지 않는다(확인).** x 2·s 0·Σe 0 이라 `0 ≤ 2`·`0 ≤ 2 − 2` 다. 그 시험(206-317행)은 `ledgerHolds` 를 부르지도 않는다(202·369·477행은 다른 시험). 위험은 Task 2 의 표시 질의뿐이고 집계로 막는다(「SQL 글자」).
+- [ ] **Step 3: 실패하는 시험**(이름은 스펙 7.1 그대로)
+  - `RefundsTest`: P3H3-1 셋.
+    - 6인자 `amount` 는 `return 0;` 껍데기로 먼저 둬 컴파일만 되게 하고 값으로 Red 를 본다.
+    - **5인자 `amount` 는 Step 5 까지 지금 몸 그대로다.** 껍데기에 위임하면 교환 완료와 기존 돈 시험이 모두 0 이 되어 엉뚱한 까닭으로 Red 가 된다.
   - `ReturnRequestApiTest`: P3H3-2 넷(`askSplit`).
   - `ExchangeCompleteApiTest`: P3H3-3 일곱, P3H3-4, P3H3-5 셋, P3H3-7, P3H3-9.
     - P3H3-9 는 `hold()` 로 품목 행을 쥔 채 P-507 둘(각 1개)을 보내고 놓는다. 「Σ 살아 있는 e」가 x 를 넘지 않고 두 금액의 합이 손셈(2,000 + 5,000)과 같다.
   - `ExchangePayAdminApiTest`: P3H3-6 둘(해석 3).
   - 해석 1 표의 Task 1 행.
-- [ ] **Step 3: Red 확인** — 새 시험이 껍데기 0·422/201 차이·금액 차이로 실패하는지 본다(V31 은 Step 1 에서 만들었다).
-- [ ] **Step 4: 구현** — 「3-H3 에서 정한 것」의 타입·P-511 차례·SQL 글자 그대로다. `ExchangeController` 는 열지 않는다.
-- [ ] **Step 5: Green** — `-Dtest='RefundsTest,MigrationTest,SystemApiTest,ReturnRequestApiTest,ReturnSettleApiTest,RefundRequestApiTest,ExchangeCompleteApiTest,ExchangeRequestApiTest,ExchangePayApiTest,ExchangePayAdminApiTest,OrdersApiTest,OrderAdminApiTest,AdminOrdersApiTest,AutoConfirmTest,ReconcileApiTest,ReauthTargetsTest,SiteTypeApiTest,ProductsApiTest,OpenApiFileTest'`(`exchangeRow`·`diffPending` 을 부르는 클래스 전부 — 스펙 7.4-4). 이어 `npm run gen:api`·`npm run typecheck`.
-- [ ] **Step 6: 변이** — V1~V8(표). 원복은 Global 의 cp + cmp.
-- [ ] **Step 7: 스펙 7.4 결과 줄** — 1 에 「결과(3-H3): `MigrationTest.V31_…`」, 3 에 「결과(3-H3): 통합 시험 값 = 3.4 표」, 4 에 「결과(3-H3) Task 1: 위 클래스 통과 수」.
-- [ ] **Step 8: 커밋** — `나눔 1: V31 반품·환불 품목의 교환 옵션 수량, 반품 요청이 원래·교환 수량을 나눠 받음(생략하면 교환 단위 먼저), 교환 차액 환불을 교환 단위에만 나눠 빼는 몫 식, 부분 환불은 교환 단위부터`
+- [ ] **Step 4: Red 확인** — 새 시험이 껍데기 0·422/201 차이·금액 차이로 실패하는지 본다(V31 은 Step 1 에서 만들었다).
+- [ ] **Step 5: 구현** — 「3-H3 에서 정한 것」의 타입·P-511 차례·SQL 글자 그대로다. 5인자 `amount` 를 이때 한 줄 위임으로 바꾼다. `ExchangeController` 는 열지 않는다.
+- [ ] **Step 6: Green** — `-Dtest='RefundsTest,MigrationTest,SystemApiTest,ReturnRequestApiTest,ReturnSettleApiTest,RefundRequestApiTest,ExchangeCompleteApiTest,ExchangeRequestApiTest,ExchangePayApiTest,ExchangePayAdminApiTest,OrdersApiTest,OrderAdminApiTest,AdminOrdersApiTest,AutoConfirmTest,ReconcileApiTest,ReauthTargetsTest,SiteTypeApiTest,ProductsApiTest,OpenApiFileTest'`(`exchangeRow`·`diffPending` 을 부르는 클래스 전부 — 스펙 7.4-4). 이어 `npm run gen:api`·`npm run typecheck`.
+- [ ] **Step 7: 변이** — V1~V8(표). 원복은 Global 의 cp + cmp.
+- [ ] **Step 8: 스펙 7.4 결과 줄** — 1 에 「결과(3-H3): `MigrationTest.V31_…`」, 3 에 「결과(3-H3): 통합 시험 값 = 3.4 표」, 4 에 「결과(3-H3) Task 1: 위 클래스 통과 수」.
+- [ ] **Step 9: 커밋** — `나눔 1: V31 반품·환불 품목의 교환 옵션 수량, 반품 요청이 원래·교환 수량을 나눠 받음(생략하면 교환 단위 먼저), 교환 차액 환불을 교환 단위에만 나눠 빼는 몫 식, 부분 환불은 교환 단위부터`
 
 ### Task 2: 응답 칸 넷·OpenAPI·백엔드 전체 (스펙 SP-10, 6절 응답, P3H3-10 백엔드, Review Focus 4)
 
