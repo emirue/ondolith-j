@@ -18,12 +18,13 @@ type Policy = components["schemas"]["PolicyView"];
 const KEY = ["admin", "shop", "policy"];
 // 상품 기본가와 같은 정수 칸(스펙 6.5) — 쉼표는 떼고, 소수·지수는 칸 오류, 범위는 서버 Money.priceError 와 같다
 const shippingSchema = z.object({ shipping_flat_fee: wholeText(0, MAX_AMOUNT), shipping_free_threshold: wholeText(0, MAX_AMOUNT) });
-// 범위는 서버 PolicyController 와 같다 — 자동 구매확정 1~90, 반품 기간 1~89(3-H1 PH-15). 교차 검사(자동 확정 > 반품 기간)는 서버만 한다
+// 범위는 서버 PolicyController 와 같다 — 자동 구매확정 1~90, 반품 기간 1~89(3-H1 PH-15), 차액 미납 1~365(3-H2 PX-20). 교차 검사(자동 확정 > 반품 기간)는 서버만 한다
 const policySchema = shippingSchema.extend({
   order_auto_confirm_days: wholeText(1, 90),
   order_return_days: wholeText(1, 89),
   order_return_fee_policy: z.string(),
   order_return_fee_amount: wholeText(0, MAX_AMOUNT),
+  order_exchange_unpaid_days: wholeText(1, 365),
 });
 type Values = z.infer<typeof policySchema>;
 
@@ -37,6 +38,7 @@ const FIELDS = [
   { name: "order_return_days", label: "반품 기간(배송완료 후 일)" },
   { name: "order_return_fee_policy", label: "반품 배송비 방식" },
   { name: "order_return_fee_amount", label: "반품 배송비" },
+  { name: "order_exchange_unpaid_days", label: "차액 미납 표시(차액결제대기 후 일)" },
 ] as const;
 
 /** 서버 Money.shippingFee 와 같은 판정 — 기준액 0 이면 늘 유료, 상품 합계가 기준액 이상이면 무료. */
@@ -46,7 +48,7 @@ function preview(fee: number, threshold: number) {
   return `상품 합계 ${won(threshold)} 이상이면 배송비 무료, 아래면 ${won(fee)}`;
 }
 
-/** /admin/shop/policy — 커머스 정책(A-512 의 배송 칸 둘(3-C 6.5), 자동 구매확정 일수(3-F PF-17), 반품 칸 셋(3-H1 PH-15)). 재인증하지 않는다(R-13). */
+/** /admin/shop/policy — 커머스 정책(A-512 의 배송 칸 둘(3-C 6.5), 자동 구매확정 일수(3-F PF-17), 반품 칸 셋(3-H1 PH-15), 차액 미납 일수(3-H2 PX-20)). 재인증하지 않는다(R-13). */
 export function PolicyPage() {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   const policy = useQuery({
@@ -79,6 +81,7 @@ function PolicyForm({ policy }: { policy: Policy }) {
       order_return_days: String(policy.order_return_days ?? ""),
       order_return_fee_policy: policy.order_return_fee_policy ?? "deduct",
       order_return_fee_amount: String(policy.order_return_fee_amount ?? 0),
+      order_exchange_unpaid_days: String(policy.order_exchange_unpaid_days ?? ""),
     },
   });
   const save = useSave({
@@ -91,6 +94,7 @@ function PolicyForm({ policy }: { policy: Policy }) {
           order_return_days: Number(v.order_return_days),
           order_return_fee_policy: v.order_return_fee_policy,
           order_return_fee_amount: Number(v.order_return_fee_amount),
+          order_exchange_unpaid_days: Number(v.order_exchange_unpaid_days),
         },
       }),
     success: "커머스 정책을 저장했습니다",

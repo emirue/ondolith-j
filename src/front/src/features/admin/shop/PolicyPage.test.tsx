@@ -12,8 +12,9 @@ const DAYS = "자동 구매확정(배송완료 후 일)";
 const RETURN_DAYS = "반품 기간(배송완료 후 일)";
 const RETURN_POLICY = "반품 배송비 방식";
 const RETURN_FEE = "반품 배송비";
-/** A-512 반품 칸 셋의 기본값(서버 PH-15). */
-const RETURNS = { order_return_days: 7, order_return_fee_policy: "deduct", order_return_fee_amount: 0 };
+const UNPAID = "차액 미납 표시(차액결제대기 후 일)";
+/** A-512 반품 칸 셋(서버 PH-15)과 차액 미납 일수(3-H2 PX-20)의 기본값. */
+const RETURNS = { order_return_days: 7, order_return_fee_policy: "deduct", order_return_fee_amount: 0, order_exchange_unpaid_days: 14 };
 
 /** GET 은 policy 를 낸다. POST 는 sent 에 몸을 쌓고 204 다. */
 function renderPolicy(policy: unknown) {
@@ -102,12 +103,12 @@ describe("커머스 정책(A-512)", () => {
     await waitFor(() => expect(screen.getByRole("textbox", { name: DAYS })).toHaveAccessibleDescription("1 이상 90 이하의 정수"));
   });
 
-  it("P3H_12_칸_여섯_반품_기간_1_89_배송비_0_MAX_방식은_고르기_둘", async () => {
-    const { sent } = renderPolicy({ shipping_flat_fee: 3000, shipping_free_threshold: 50000, order_auto_confirm_days: 8, order_return_days: 7, order_return_fee_policy: "separate", order_return_fee_amount: 2500 });
+  it("P3H_12_칸_일곱_반품_기간_1_89_배송비_0_MAX_방식은_고르기_둘", async () => {
+    const { sent } = renderPolicy({ shipping_flat_fee: 3000, shipping_free_threshold: 50000, order_auto_confirm_days: 8, order_return_days: 7, order_return_fee_policy: "separate", order_return_fee_amount: 2500, order_exchange_unpaid_days: 14 });
     const u = userEvent.setup();
     expect(await screen.findByRole("textbox", { name: RETURN_DAYS })).toHaveValue("7");
     expect(screen.getAllByRole("textbox").map((t) => t.getAttribute("name"))).toEqual([
-      "shipping_flat_fee", "shipping_free_threshold", "order_auto_confirm_days", "order_return_days", "order_return_fee_amount",
+      "shipping_flat_fee", "shipping_free_threshold", "order_auto_confirm_days", "order_return_days", "order_return_fee_amount", "order_exchange_unpaid_days",
     ]);
     const policy = screen.getByRole("combobox", { name: RETURN_POLICY });
     expect(policy).toHaveValue("separate");
@@ -131,8 +132,23 @@ describe("커머스 정책(A-512)", () => {
     await u.selectOptions(policy, "deduct");
     await u.click(screen.getByRole("button", { name: "저장" }));
     await waitFor(() => expect(sent).toEqual([{
-      shipping_flat_fee: 3000, shipping_free_threshold: 50000, order_auto_confirm_days: 2, order_return_days: 3, order_return_fee_policy: "deduct", order_return_fee_amount: 3000,
+      shipping_flat_fee: 3000, shipping_free_threshold: 50000, order_auto_confirm_days: 2, order_return_days: 3, order_return_fee_policy: "deduct", order_return_fee_amount: 3000, order_exchange_unpaid_days: 14,
     }]));
+  });
+
+  it("차액_미납_표시_1에서_365", async () => {
+    const { sent } = renderPolicy({ shipping_flat_fee: 0, shipping_free_threshold: 0, order_auto_confirm_days: 8, ...RETURNS, order_exchange_unpaid_days: 30 });
+    const u = userEvent.setup();
+    expect(await screen.findByRole("textbox", { name: UNPAID })).toHaveValue("30");
+    for (const typed of ["0", "366"]) {
+      const days = await put(u, UNPAID, typed);
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(days, typed).toHaveAccessibleDescription("1 이상 365 이하"));
+    }
+    expect(sent).toEqual([]);
+    await put(u, UNPAID, "365");
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(sent).toEqual([{ shipping_flat_fee: 0, shipping_free_threshold: 0, order_auto_confirm_days: 8, ...RETURNS, order_exchange_unpaid_days: 365 }]));
   });
 
   it("P3H_12_서버_422_의_반품_칸_문구는_그_칸_아래", async () => {
