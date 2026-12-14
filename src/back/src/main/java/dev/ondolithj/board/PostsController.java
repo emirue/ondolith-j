@@ -36,6 +36,7 @@ import java.util.regex.Pattern;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.postgresql.util.PSQLException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -72,6 +73,9 @@ class PostsController {
 	static final String NOT_FOUND = "글을 찾을 수 없습니다";
 
 	private static final String PROBLEM = "application/problem+json";
+
+	// V14 는 FK 에 이름을 달지 않았다 — 기본 이름(3-J 스펙 5절 3 실측)
+	private static final String BOARD_FK = "posts_board_id_fkey";
 
 	private static final String HEAD = BoardAccess.ACTOR + BoardAccess.READABLE;
 
@@ -440,8 +444,10 @@ class PostsController {
 		}
 		catch (DataIntegrityViolationException e) {
 			tooBig(e);
-			// 존재 확인 뒤 게시판이 지워졌다(FK 위반, 해석 13) — 없는 게시판의 404. 다른 무결성 오류는 500 그대로
-			if (e.getMostSpecificCause() instanceof SQLException x && "23503".equals(x.getSQLState())) {
+			// 존재 확인 뒤 게시판이 지워졌다(FK 위반, 해석 13) — 없는 게시판의 404. 다른 무결성 오류는 500 그대로.
+			// 게시판 FK 만 — 작성자 FK(계정 삭제)는 500 그대로(3-J PJ-9)
+			if (e.getMostSpecificCause() instanceof PSQLException x && "23503".equals(x.getSQLState())
+					&& x.getServerErrorMessage() != null && BOARD_FK.equals(x.getServerErrorMessage().getConstraint())) {
 				throw new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND);
 			}
 			throw e;

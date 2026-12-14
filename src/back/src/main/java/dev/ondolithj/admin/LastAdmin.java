@@ -26,6 +26,12 @@ public class LastAdmin {
 
 	private static final String HOLDERS = "SELECT count(*) FROM users u WHERE u.is_active AND " + ActorQuery.HOLDS_SUPERUSER;
 
+	// 기준 시각을 앞으로만 옮긴다 — 재활성화가 옛 세션을 살리지 않는다(스펙 4절, Q11)
+	public static final String DEACTIVATE = """
+			UPDATE users SET is_active = false,
+			    sessions_valid_from = GREATEST(now(), sessions_valid_from + interval '1 microsecond'), updated_at = now()
+			WHERE id = ?""";
+
 	private final TransactionTemplate tx;
 
 	private final JdbcClient jdbc;

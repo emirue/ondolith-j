@@ -114,6 +114,17 @@ class LastAdminTest {
 		};
 	}
 
+	static Supplier<CompletableFuture<HttpResponse<String>>> deleting(TestHttp http, UUID target) {
+		return () -> {
+			try {
+				return http.postAsync("/api/admin/users/" + target + "/delete", "", Duration.ofSeconds(30));
+			}
+			catch (Exception e) {
+				throw new IllegalStateException(e);
+			}
+		};
+	}
+
 	/** 시험 연결이 잡는 잠금. */
 	interface Lock {
 		void take(Connection c) throws SQLException;
@@ -291,6 +302,18 @@ class LastAdminTest {
 	/** 시험 연결이 잠금을 잡고, 요청이 그 잠금을 기다리는 것을 본 뒤 같은 트랜잭션에서 x 에게 admin 을 주고 커밋한다. */
 	static HttpResponse<String> afterCheck(Lock lock, Supplier<CompletableFuture<HttpResponse<String>>> send, UUID x)
 			throws Exception {
+		return afterCheck(lock, send, c -> {
+			try (PreparedStatement g = c.prepareStatement(
+					"INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE key = 'admin'")) {
+				g.setObject(1, x);
+				g.executeUpdate();
+			}
+		});
+	}
+
+	/** 위와 같고, 커밋 전에 하는 일(change)을 받는다. change 도 같은 연결의 문장이라 Lock 꼴이다. */
+	static HttpResponse<String> afterCheck(Lock lock, Supplier<CompletableFuture<HttpResponse<String>>> send, Lock change)
+			throws Exception {
 		CompletableFuture<HttpResponse<String>> sent;
 		try (Connection c = f.db()) {
 			c.setAutoCommit(false);
@@ -302,11 +325,7 @@ class LastAdminTest {
 				lock.take(c);
 				sent = send.get();
 				awaitWaiters(1);
-				try (PreparedStatement g = c.prepareStatement(
-						"INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE key = 'admin'")) {
-					g.setObject(1, x);
-					g.executeUpdate();
-				}
+				change.take(c);
 				c.commit();
 			}
 			finally {
@@ -352,5 +371,46 @@ class LastAdminTest {
 				+ "AND summary IN ('user.deactivate last_admin', 'user.revoke_role admin last_admin')", a.id(), b.id()))
 			.isEqualTo(1);
 		assertThat(holders()).isEqualTo(1);
+	}
+
+	/** 3-J P3J-3: 삭제도 같은 잠금을 거친다. 진 쪽의 주체 행이 방금 지워져 그 409 의 기록은 남지 않을 수 있어 단언하지 않는다(스펙 6절 한계). */
+	@Test
+	@Timeout(90)
+	void P3J_3_두_관리자가_서로를_동시에_지우면_하나만_204_다른_하나는_409() throws Exception {
+		Login a = login("admin");
+		Login b = login("admin");
+		List<Integer> codes = race(c -> {
+			try (PreparedStatement s = c.prepareStatement("SELECT 1 FROM users WHERE id IN (?, ?) FOR UPDATE")) {
+				s.setObject(1, a.id());
+				s.setObject(2, b.id());
+				s.executeQuery().close();
+			}
+		}, List.of(deleting(a.http(), b.id()), deleting(b.http(), a.id())));
+		codes.sort(null);
+		assertThat(codes).isEqualTo(List.of(204, 409));
+		assertThat(holders()).isEqualTo(1);
+	}
+
+	/**
+	 * 3-J P3J-3: 마지막 관리자 갈래는 HTTP 로는 경쟁에서만 닿는다 — 요청자가 superuser 라야 R6 을 지나고, 그러면 셈이 둘 이상이다. 요청이 roles
+	 * 잠금을 기다리는 사이 시험 연결이 같은 트랜잭션에서 요청자를 비활성으로 바꾸고 커밋한다.
+	 */
+	@Test
+	@Timeout(90)
+	void P3J_3_요청자가_잠금을_기다리는_사이_보유자가_아니게_되면_대상이_마지막_보유자라_409_기록_한_줄() throws Exception {
+		Login a = login("admin");
+		UUID b = user("admin");
+		HttpResponse<String> r = afterCheck(c -> c.createStatement().executeQuery(
+				"SELECT id FROM roles WHERE is_superuser FOR UPDATE").close(), deleting(a.http(), b), c -> {
+					try (PreparedStatement s = c.prepareStatement("UPDATE users SET is_active = false WHERE id = ?")) {
+						s.setObject(1, a.id());
+						s.executeUpdate();
+					}
+				});
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(409);
+		assertThat(r.body()).contains(LAST_ADMIN);
+		assertThat(active(b)).isTrue();
+		assertThat(one("SELECT count(*) FROM operation_logs WHERE actor_user_id = ? AND action = 'user.denied' "
+				+ "AND target_id = ? AND summary = 'user.delete last_admin'", a.id(), b.toString())).isEqualTo(1);
 	}
 }

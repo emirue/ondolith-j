@@ -122,7 +122,7 @@
    |---|---|---|
    | `MigrationTest` :77 판 목록 + `"32"`, 마지막 판 `"31"` → `"32"`(274·1316·1477·1588·1672·1727·1789·1824행), 권한 수 `"36"` → `"37"`(146·215·243·255·301·333·413행) + 새 시험 | 1 | V32 |
    | `admin/SystemApiTest` :61 + `"32"` | 1 | V32 |
-   | `auth/MeTest` :157 `can` 키 + `"user.delete"` | 1 | 새 권한 |
+   | `auth/MeTest` :157 `can` 키 + `"user.delete"`, :88·:91 `hasSize(36)` → `37`(Task 1 실행 중 찾음 — 주 세션 승인) | 1 | 새 권한 |
    | **`auth/ReauthTargetsTest` `TARGETS` + `"POST /api/admin/users/{id}/delete"`(주석 「3-J: 되돌릴 수 없는 사용자 삭제(스펙 PJ-2)」), `call()` 에 case `new Call("/api/admin/users/" + ids.user() + "/delete", "")`** | 1 | 새 관리자 POST 의 분류 강제. `ids()` 가 매번 새 사용자를 만들어(:548-549) 지워도 다른 키에 닿지 않는다 |
    | `OpenApiFileTest` :71 + `/api/admin/users/{id}/delete`(`…/deactivate` 와 `…/display-name` 사이) | 1 | 삭제 |
    | 〃 :71 + `/api/admin/dashboard`(`/api/admin/comments/{id}` 뒤)·`/api/me/withdraw`(`/api/me/password` 뒤) | 2 | 대시보드·탈퇴 |

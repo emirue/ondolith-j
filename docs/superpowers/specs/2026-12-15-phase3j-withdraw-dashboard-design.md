@@ -149,10 +149,13 @@
 1. **사용자 삭제의 RESTRICT 위반 SQLState**(원문 store.go:340-343). 예외에 `orders_user_fkey` 이름이 실리는지.
    - 결과(확인 — 저장소): `MigrationTest.java:909` 가 `violates("23001", "orders_user_fkey", "DELETE FROM users WHERE id = ?", member)` 로 이미 고정한다. RESTRICT 의 SQLState 는 decisions.md:5357 에도 23001 이다.
    - 결과(독립 검토 실측, postgres 18.7, V1~V31): SQLState 23001, constraint `orders_user_fkey`, 문장이 통째로 롤백된다. 이 스펙은 같은 사실을 API 로 다시 고정한다(P3J-1).
+   - 결과(3-J): `UserDeleteApiTest.P3J_1_payment_failed_주문이_있는_회원_삭제는_409_이고_사용자_주문_역할_장바구니_토큰_둘이_그대로`·`P3J_1_cancelled_주문도_409` 가 API 로 고정한다.
 2. **작업 로그 행이 있는 사용자의 삭제가 트리거를 통과하는지**(V3:38-47). 원문은 실측했다(30:106-108).
    - 결과(독립 검토 실측, postgres 18.7, V1~V31): 통과한다. `actor_user_id` 는 NULL, `actor_email` 은 남는다. 이 저장소의 API 시험으로 고정한다(P3J-2).
+   - 결과(3-J): `UserDeleteApiTest.P3J_2_주문_없는_회원을_지우면_글_댓글은_작성자_NULL_로_남고_자식_행은_0_작업_로그는_actor_NULL_이메일_그대로`.
 3. **`posts` 두 FK 의 실제 이름.** V14 는 이름을 달지 않았다.
    - 결과(독립 검토 실측, postgres 18.7, V1~V31): `posts_board_id_fkey`·`posts_author_id_fkey`, 위반은 23503. PJ-9 가 앞의 이름을 상수로 쓴다. 시험으로 고정한다(P3J-8 — 작성자 FK 쪽은 500, 게시판 FK 쪽은 기존 404).
+   - 결과(3-J): `PostsApiTest.P3J_8_작성_중_작성자_계정이_지워지면_404_가_아니라_500_이고_롤백`(작성자 FK 500)·`작성_중_게시판이_지워지면_500_이_아니라_404`(게시판 FK 404).
 4. **대시보드 최근 글 질의의 계획과 시간** — 글이 많을 때. 재기만 하고 지금은 숫자를 적지 않는다.
 5. **묶음 크기**: `AdminGate`(대시보드 글·경고)·`shop`(주문 위젯 — PJ-6)·공개 쪽(`/me/delete`) chunk 의 증가분. `AdminGate` 가 `won`·`orderStatus` 를 끌어오지 않는지 본다.
 6. **미실행으로 남길 것**: E2E(로컬 실행 금지, PR CI), 메모리 측정(Phase 3 끝 — 이 단계 뒤 한 번).
