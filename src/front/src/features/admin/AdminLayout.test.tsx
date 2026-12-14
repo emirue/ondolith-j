@@ -258,7 +258,7 @@ describe("관리자 셸 메뉴", () => {
     expect(await within(nav).findByRole("link", { name: "결제 목록" })).toHaveAttribute("href", "/admin/shop/payments");
     expect(within(nav).getByRole("link", { name: "웹훅 이력" })).toHaveAttribute("href", "/admin/shop/webhooks");
     // 자리는 결제 설정 바로 뒤(상품·카테고리가 마지막 둘 — 3-C Ruling 28)
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정", "결제 설정", "결제 목록", "웹훅 이력", "약관", "커머스 정책", "상품"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정", "결제 설정", "결제 목록", "웹훅 이력", "약관", "커머스 정책", "상품", "재고"]);
     cleanup();
     vi.unstubAllGlobals();
     // payment.view 가 없으면 없다
@@ -291,7 +291,7 @@ describe("관리자 셸 메뉴", () => {
     const links = () => within(screen.getByRole("navigation", { name: "관리자 메뉴" })).getAllByRole("link").map((a) => a.textContent);
     render({ type: "shop", order_view: true }, { "theme.view": true, "order.view": true, "product.view": true });
     expect(await screen.findByRole("link", { name: "주문" })).toHaveAttribute("href", "/admin/shop/orders");
-    expect(links()).toEqual(["테마", "주문", "상품"]);
+    expect(links()).toEqual(["테마", "주문", "상품", "재고"]);
     cleanup();
     vi.unstubAllGlobals();
     // cms + 주문 있음: 주문은 있고 다른 커머스 메뉴는 없다(PF-27)
@@ -310,6 +310,36 @@ describe("관리자 셸 메뉴", () => {
       cleanup();
       vi.unstubAllGlobals();
     }
+  });
+
+  it("P3I_4_재고_메뉴는_product_view_와_shop_일_때_상품_뒤", async () => {
+    const render = (type: string, can: Record<string, boolean>) => {
+      mockApi((req) => (new URL(req.url).pathname === "/api/site" ? json(200, { name: "내 사이트", type }) : json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can })));
+      renderWithQuery(<Routes><Route path="/admin" element={<AdminLayout />}>{adminRoutes({ shop: type === "shop", orderView: type === "shop" })}</Route></Routes>, "/admin", { notice: true });
+    };
+    const links = () => within(screen.getByRole("navigation", { name: "관리자 메뉴" })).getAllByRole("link").map((a) => a.textContent);
+    render("shop", { "theme.view": true, "product.view": true, "product.manage": true });
+    expect(await screen.findByRole("link", { name: "재고" })).toHaveAttribute("href", "/admin/shop/stock");
+    expect(links()).toEqual(["테마", "상품", "재고", "카테고리"]);
+    cleanup();
+    vi.unstubAllGlobals();
+    // cms 거나 product.view 가 없으면 없다(라벨·피킹은 메뉴가 아니다)
+    for (const [type, can] of [["cms", { "theme.view": true, "product.view": true }], ["shop", { "theme.view": true, "product.manage": true, "order.update": true }]] as const) {
+      render(type, can);
+      await screen.findByRole("link", { name: "테마" });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(links(), type).toEqual(type === "cms" ? ["테마"] : ["테마", "카테고리"]);
+      cleanup();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("P3I_11_셸의_h1_로그아웃_nav_는_print_hidden", async () => {
+    renderLayout({ "admin.access": true });
+    expect(screen.getByRole("heading", { level: 1, name: "관리자" })).toHaveClass("print:hidden");
+    expect(screen.getByRole("button", { name: "로그아웃" })).toHaveClass("print:hidden");
+    expect(screen.getByRole("navigation", { name: "관리자 메뉴" })).toHaveClass("print:hidden");
+    await vi.waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
   });
 
   it("P3F_18_cms_와_order_view_면_주문_라우트는_있고_상품_라우트는_없다", async () => {

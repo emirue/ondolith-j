@@ -144,6 +144,8 @@ export function OrderPage() {
       {!cancelShown && <SaveAlert failure={cancel.failure} />}
       {o && (
         <div className="space-y-4">
+          {/* 피킹은 shop·order.update 이고 결제 완료·배송 준비일 때(3-I 해석 7) */}
+          {(actions === "paid" || actions === "preparing") && <p><Link to={`/admin/shop/orders/${orderNo}/pick`} className="underline">피킹 대조</Link></p>}
           <OrderView order={o} />
           {actions === "paid" && (
             <div className="space-y-2">

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -67,6 +67,24 @@ describe("주문 상세(A-505·A-506·A-510)", () => {
     expect(within(payments).getAllByRole("cell").map((c) => c.textContent)).toEqual([
       "initial", "approved", "33,000원", "tgen…", new Date("2026-12-13T10:01:00+09:00").toLocaleString(), new Date("2026-12-13T10:00:30+09:00").toLocaleString(),
     ]);
+  });
+
+  it("P3I_11_피킹_대조_링크는_shop_order_update_paid_preparing_일_때만", async () => {
+    for (const status of ["paid", "preparing"]) {
+      renderOrder([order({ status })]);
+      expect(await screen.findByRole("link", { name: "피킹 대조" }), status).toHaveAttribute("href", `/admin/shop/orders/${NO}/pick`);
+      cleanup();
+      vi.unstubAllGlobals();
+    }
+    // cms + 주문 있음·배송중·order.update 없음은 링크가 없다
+    for (const [status, o] of [["paid", { type: "cms" }], ["in_transit", {}], ["paid", { can: { "order.view": true, "payment.view": true } }]] as const) {
+      renderOrder([order({ status })], o);
+      await screen.findByText(NO);
+      await settle();
+      expect(screen.queryByRole("link", { name: "피킹 대조" }), `${status} ${JSON.stringify(o)}`).toBeNull();
+      cleanup();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("P3F_18_상태마다_단추는_스펙_2_4_표대로", async () => {

@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useForm, type FieldPath } from "react-hook-form";
-import { useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { z } from "zod";
 import { useMe } from "@/features/auth/useMe";
 import { api } from "@/shared/api/client";
@@ -118,6 +118,12 @@ function ProductEdit({ id }: { id?: string }) {
     <>
       {head}
       {id === undefined && !view && <p className="mb-4 text-sm">{VIEW_HINT}</p>}
+      {id !== undefined && (
+        <p className="mb-4 flex flex-wrap gap-4">
+          <Link to={`/admin/shop/products/${id}/labels`} className="underline">QR 라벨</Link>
+          <Link to={`/admin/shop/stock?product=${id}`} className="underline">이 상품의 재고</Link>
+        </p>
+      )}
       <section aria-labelledby="basic-heading" className="mb-8">
         <h3 id="basic-heading" className="mb-2 text-lg font-semibold">기본 정보</h3>
         <BasicForm key={fresh} id={id} product={product} categories={items} manage={manage} view={view} cleared={() => setFresh((n) => n + 1)} />
