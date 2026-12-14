@@ -31,9 +31,17 @@ public final class OrderParts {
 	private static final String REFUND_ITEMS = "SELECT ri.refund_id, i.product_name, i.option_label, ri.quantity, ri.amount "
 			+ "FROM refund_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.refund_id = ANY(?) ORDER BY i.created_at, i.id";
 
-	// 반품 내역(3-H PH-17). refund_id 는 그 반품의 환불 행(정산 뒤에만 — refunds_return_key 로 하나)
+	// 반품 내역(3-H PH-17). refund_id 는 그 반품의 환불 행(정산 뒤에만 — refunds_return_key 로 하나).
+	// 3-H2b: unpaid_days 는 기한(인자 일, null 이면 늘 null)을 넘긴 차액결제대기 교환의 updated_at 부터 지난 날수(내림 — 계획 해석 3),
+	// 차액 결제는 살아 있는 것 먼저, 없으면 가장 최근 failed(해석 4)
 	private static final String RETURNS = "SELECT t.id, t.status, t.reason, t.reject_reason, t.fault, t.fee_policy, t.fee_amount, t.created_at, "
-			+ "r.id AS refund_id, t.kind, t.new_option_label, t.price_difference FROM returns t LEFT JOIN refunds r ON r.return_id = t.id "
+			+ "r.id AS refund_id, t.kind, t.new_option_label, t.price_difference, d.status AS diff_status, d.amount AS diff_amount, "
+			+ "CASE WHEN t.kind = 'exchange' AND t.status = 'collected' AND o.status = 'exchange_payment_pending' "
+			+ "AND o.updated_at + make_interval(days => ?) < clock_timestamp() "
+			+ "THEN floor(extract(epoch FROM clock_timestamp() - o.updated_at) / 86400)::int END AS unpaid_days "
+			+ "FROM returns t JOIN orders o ON o.id = t.order_id LEFT JOIN refunds r ON r.return_id = t.id "
+			+ "LEFT JOIN LATERAL (SELECT p.status, p.amount FROM payments p WHERE p.return_id = t.id AND p.kind = 'exchange_diff' "
+			+ "ORDER BY (p.status <> 'failed') DESC, p.created_at DESC, p.id DESC LIMIT 1) d ON true "
 			+ "WHERE t.order_id = ? ORDER BY t.created_at, t.id";
 
 	private static final String RETURN_ITEMS = "SELECT x.return_id, i.product_name, i.option_label, x.quantity "
@@ -74,16 +82,22 @@ public final class OrderParts {
 	public record ReturnItemView(String productName, String optionLabel, int quantity) {
 	}
 
+	/** 교환 차액 결제(3-H2b Minor 5). status 는 pending·approved·failed. */
+	public record DiffPayment(String status, long amount) {
+	}
+
 	/**
 	 * 반품 내역(P-513·A-511 흡수 — 3-H PH-17). 손님·관리가 같은 레코드. refund_amount 는 collected 일 때만 정산과 같은 함수로 셈한 환불 예정액이고
 	 * (수거 뒤 장부가 얼어 정산까지 변하지 않는다 — PH-11) 그 밖은 null. 돈의 결과는 refund_id 의 환불 행이다. 교환 행(kind exchange — 3-H2)은
-	 * 새 옵션 글자·차액을 싣고 환불 예정액이 없다. 반품 행의 둘은 null.
+	 * 새 옵션 글자·차액을 싣고 환불 예정액이 없다. 반품 행의 둘은 null. diff_payment 는 그 교환의 차액 결제(살아 있는 것, 없으면 가장 최근 failed,
+	 * 없으면 null), unpaid_days 는 차액 미납 일수(A-505 만 — P-502 는 늘 null, 3-H2b 계획 해석 2).
 	 */
 	public record ReturnView(UUID id, String status, String reason, @Schema(nullable = true) String rejectReason,
 			@Schema(nullable = true) String fault, @Schema(nullable = true) String feePolicy, @Schema(nullable = true) Long feeAmount,
 			@Schema(nullable = true) Long refundAmount, @Schema(nullable = true) UUID refundId, OffsetDateTime createdAt,
 			List<ReturnItemView> items, String kind, @Schema(nullable = true) String newOptionLabel,
-			@Schema(nullable = true) Long priceDifference) {
+			@Schema(nullable = true) Long priceDifference, @Schema(nullable = true) DiffPayment diffPayment,
+			@Schema(nullable = true) Integer unpaidDays) {
 	}
 
 	public static List<OrderLine> lines(JdbcClient jdbc, UUID orderId) {
@@ -136,16 +150,21 @@ public final class OrderParts {
 		return rows;
 	}
 
-	/** 행 질의 하나 + 품목 질의 하나(반품이 없으면 품목은 읽지 않는다). 행 읽기 안에서 다른 질의를 열지 않는다 — 예정액은 읽은 뒤에 셈한다. */
-	public static List<ReturnView> returns(JdbcClient jdbc, UUID orderId) {
+	/**
+	 * 행 질의 하나 + 품목 질의 하나(반품이 없으면 품목은 읽지 않는다). 행 읽기 안에서 다른 질의를 열지 않는다 — 예정액은 읽은 뒤에 셈한다.
+	 * unpaidAfterDays 는 차액 미납 기한(A-512) — null 이면 unpaid_days 가 늘 null 이다(P-502).
+	 */
+	public static List<ReturnView> returns(JdbcClient jdbc, UUID orderId, Integer unpaidAfterDays) {
 		Map<UUID, List<ReturnItemView>> items = new LinkedHashMap<>();
-		List<ReturnView> rows = jdbc.sql(RETURNS).param(orderId).query((rs, n) -> {
+		List<ReturnView> rows = jdbc.sql(RETURNS).params(unpaidAfterDays, orderId).query((rs, n) -> {
 			List<ReturnItemView> mine = new ArrayList<>();
 			items.put(rs.getObject("id", UUID.class), mine);
 			return new ReturnView(rs.getObject("id", UUID.class), rs.getString("status"), rs.getString("reason"), rs.getString("reject_reason"),
 					rs.getString("fault"), rs.getString("fee_policy"), rs.getObject("fee_amount") == null ? null : rs.getLong("fee_amount"), null,
 					rs.getObject("refund_id", UUID.class), rs.getObject("created_at", OffsetDateTime.class), mine, rs.getString("kind"),
-					rs.getString("new_option_label"), rs.getObject("price_difference") == null ? null : rs.getLong("price_difference"));
+					rs.getString("new_option_label"), rs.getObject("price_difference") == null ? null : rs.getLong("price_difference"),
+					rs.getString("diff_status") == null ? null : new DiffPayment(rs.getString("diff_status"), rs.getLong("diff_amount")),
+					rs.getObject("unpaid_days") == null ? null : rs.getInt("unpaid_days"));
 		}).list();
 		if (!items.isEmpty()) {
 			jdbc.sql(RETURN_ITEMS).param(items.keySet().toArray(UUID[]::new)).query(rs -> {
@@ -158,7 +177,7 @@ public final class OrderParts {
 			.map(r -> !r.status().equals("collected") || !r.kind().equals("return") ? r
 					: new ReturnView(r.id(), r.status(), r.reason(), r.rejectReason(), r.fault(), r.feePolicy(), r.feeAmount(),
 							ReturnController.settlement(jdbc, r.id(), r.feePolicy(), r.feeAmount()).amount(), r.refundId(), r.createdAt(), r.items(),
-						r.kind(), r.newOptionLabel(), r.priceDifference()))
+						r.kind(), r.newOptionLabel(), r.priceDifference(), r.diffPayment(), r.unpaidDays()))
 			.toList();
 	}
 }

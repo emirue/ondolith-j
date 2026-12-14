@@ -345,6 +345,29 @@ class ExchangePayAdminApiTest {
 		ledgerHolds(f, e.placed().orderId());
 	}
 
+	// ── 미납(P3H2-7) ─────────────────────────────────────────────────────────────────
+
+	/**
+	 * P3H2-7(⑤): 결제대기 만료·입금 만료 회차는 주문결제만 본다(PX-12) — 이틀 지난 pending 차액 결제(입금 기한이 지난 원문)와 100일 지난 차액결제대기
+	 * 주문을 그대로 둔다. 자동 취소 없음(원문 19:1588), PG 0회. 자동 확정은 AutoConfirmTest(order 패키지).
+	 */
+	@Test
+	void P3H2_7_결제대기_만료_입금_만료_회차를_돌려도_차액결제대기_주문_재고_그대로() throws Exception {
+		DiffPending d = diffPending(f, null, DIFF);
+		agedPending(d, 60 * 48, "{\"virtualAccount\":{\"dueDate\":\"2026-01-01T00:00:00+09:00\"}}");
+		f.sql("UPDATE orders SET updated_at = now() - interval '100 days' WHERE id = ?", d.placed().orderId());
+		String stock = "SELECT string_agg(stock::text, ',' ORDER BY id) FROM product_variants WHERE id IN (?, (SELECT variant_id FROM order_items "
+				+ "WHERE id = ?))";
+		String before = one(stock, d.variantId(), d.placed().items().get(0));
+		f.ctx.getBean(PaymentExpiry.class).sweep();
+		f.ctx.getBean(DepositExpiry.class).sweep();
+		assertThat(untouched(d)).isEqualTo("exchange_payment_pending|pending|0");
+		assertThat(one("SELECT status FROM returns WHERE id = ?", d.returnId())).isEqualTo("collected");
+		assertThat(one(stock, d.variantId(), d.placed().items().get(0))).isEqualTo(before).isEqualTo("10,10");
+		assertThat(FakeGateway.LOOKUPS.get() + FakeGateway.CANCELS.get()).isZero();
+		ledgerHolds(f, d.placed().orderId());
+	}
+
 	// ── 경쟁·위조 ────────────────────────────────────────────────────────────────────
 
 	/** 2.8 #6: 주문 행에서 줄 — 선점이 먼저면 직접 받음 409, 직접 받음이 먼저면 승인 409(PG 0회). 「승인 수 + 204 수」= 1. */

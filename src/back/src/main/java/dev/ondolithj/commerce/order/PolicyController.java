@@ -29,8 +29,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * A-512 커머스 정책의 배송 칸 둘(3-C 스펙 C-19·C-23, 2.6), 자동 구매확정 일수(3-F 스펙 PF-17), 반품 칸 셋(3-H 스펙 PH-15). 저장과 기록은 한
- * 트랜잭션이다 — 주문 금액의 입력이라 가격과 같은 부류(CQ13). 재인증하지 않는다(R-13). 반품 읽기 둘은 payment 패키지의 반품이 부른다(public).
+ * A-512 커머스 정책의 배송 칸 둘(3-C 스펙 C-19·C-23, 2.6), 자동 구매확정 일수(3-F 스펙 PF-17), 반품 칸 셋(3-H 스펙 PH-15), 차액 미납 표시
+ * 일수(3-H2 PX-20). 저장과 기록은 한 트랜잭션이다 — 주문 금액의 입력이라 가격과 같은 부류(CQ13). 재인증하지 않는다(R-13). 반품 읽기 둘은 payment
+ * 패키지의 반품이, 반품 배송비·미납 일수 읽기는 A-505(orderview)가 부른다(public).
  */
 @RestController
 public class PolicyController {
@@ -48,6 +49,13 @@ public class PolicyController {
 	static final String RETURN_FEE_POLICY = "order.return_fee_policy";
 
 	static final String RETURN_FEE_AMOUNT = "order.return_fee_amount";
+
+	static final String EXCHANGE_UNPAID_DAYS = "order.exchange_unpaid_days";
+
+	/** 차액 미납 표시 기한의 행이 없을 때(3-H2 PX-20 — 임의값). 상한 365. */
+	static final int DEFAULT_UNPAID_DAYS = 14;
+
+	static final int MAX_UNPAID_DAYS = 365;
 
 	/** 일수 하한 1(PH-15 — 교차 검사가 반품 기간 아래를 막는다). 상한 90 은 임의값(PF-17), 반품 기간은 교차 검사로 89 까지. */
 	static final int MIN_DAYS = 1;
@@ -73,18 +81,19 @@ public class PolicyController {
 			""";
 
 	record PolicyView(long shippingFlatFee, long shippingFreeThreshold, int orderAutoConfirmDays, int orderReturnDays,
-			String orderReturnFeePolicy, long orderReturnFeeAmount) {
+			String orderReturnFeePolicy, long orderReturnFeeAmount, int orderExchangeUnpaidDays) {
 	}
 
 	/**
-	 * 금액·일수는 숫자 꼴로 받아 정수만 통과시킨다(3-A2 A2-1 — Integer 면 1.5 가 1 로 잘린다). 배송 칸 둘은 필수, 나머지 넷은 빠지면(null)
+	 * 금액·일수는 숫자 꼴로 받아 정수만 통과시킨다(3-A2 A2-1 — Integer 면 1.5 가 1 로 잘린다). 배송 칸 둘은 필수, 나머지 다섯은 빠지면(null)
 	 * 그대로다(PF-17 — 기존 호출이 깨지지 않게).
 	 */
 	record PolicyInput(@Schema(implementation = Integer.class) BigDecimal shippingFlatFee,
 			@Schema(implementation = Integer.class) BigDecimal shippingFreeThreshold,
 			@Schema(implementation = Integer.class) BigDecimal orderAutoConfirmDays,
 			@Schema(implementation = Integer.class) BigDecimal orderReturnDays, String orderReturnFeePolicy,
-			@Schema(implementation = Integer.class) BigDecimal orderReturnFeeAmount) {
+			@Schema(implementation = Integer.class) BigDecimal orderReturnFeeAmount,
+			@Schema(implementation = Integer.class) BigDecimal orderExchangeUnpaidDays) {
 	}
 
 	/** 반품 배송비 정책(PH-15). policy 는 deduct(환불에서 뺌)·separate(따로 받음). */
@@ -144,6 +153,11 @@ public class PolicyController {
 		return days(jdbc, RETURN_DAYS, DEFAULT_RETURN_DAYS, MAX_RETURN_DAYS);
 	}
 
+	/** 차액 미납 표시 기한(차액결제대기 뒤 일수 — 3-H2 PX-20). 행이 없으면 14. 깨졌으면 던진다 — GET·A-505 는 500(returnFee 꼴). */
+	public static int exchangeUnpaidDays(JdbcClient jdbc) {
+		return days(jdbc, EXCHANGE_UNPAID_DAYS, DEFAULT_UNPAID_DAYS, MAX_UNPAID_DAYS);
+	}
+
 	/** 반품 배송비 정책. 행이 없으면 deduct·0. 깨졌으면 던진다 — GET·수거 확인은 500(shipping 꼴). */
 	public static ReturnFee returnFee(JdbcClient jdbc) {
 		Map<String, String> values = new HashMap<>();
@@ -181,14 +195,15 @@ public class PolicyController {
 
 	@AdminPermission(Permission.SETTINGS_UPDATE)
 	@GetMapping("/api/admin/shop/policy")
-	@ApiResponse(responseCode = "200", description = "배송 칸 둘(행이 없으면 0)·자동 구매확정 일수(행이 없으면 8)·반품 기간(행이 없으면 7)·반품 배송비 방식(deduct·separate, 행이 없으면 deduct)·금액(행이 없으면 0). 교차 검사는 하지 않는다(저장에서만)")
+	@ApiResponse(responseCode = "200", description = "배송 칸 둘(행이 없으면 0)·자동 구매확정 일수(행이 없으면 8)·반품 기간(행이 없으면 7)·반품 배송비 방식(deduct·separate, 행이 없으면 deduct)·금액(행이 없으면 0)·차액 미납 표시 일수(행이 없으면 14). 교차 검사는 하지 않는다(저장에서만)")
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	PolicyView view() {
 		Shipping s = shipping(jdbc);
 		ReturnFee fee = returnFee(jdbc);
-		return new PolicyView(s.flatFee(), s.freeThreshold(), autoConfirmDays(jdbc), returnDays(jdbc), fee.policy(), fee.amount());
+		return new PolicyView(s.flatFee(), s.freeThreshold(), autoConfirmDays(jdbc), returnDays(jdbc), fee.policy(), fee.amount(),
+				exchangeUnpaidDays(jdbc));
 	}
 
 	@AdminPermission(Permission.SETTINGS_UPDATE)
@@ -197,7 +212,7 @@ public class PolicyController {
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·칸의 형이 다름", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.shipping_flat_fee·errors.shipping_free_threshold(필수, 정수 0~2,000,000,000)·errors.order_auto_confirm_days(정수 1~90)·errors.order_return_days(정수 1~89)·errors.order_return_fee_policy(deduct·separate)·errors.order_return_fee_amount(정수 0~2,000,000,000) — 넷은 빠지면 그대로. 교차 검사(저장될 자동 확정 > 반품 기간)는 자동 확정 칸을 보냈으면 그 칸, 아니면 errors.order_return_days", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.shipping_flat_fee·errors.shipping_free_threshold(필수, 정수 0~2,000,000,000)·errors.order_auto_confirm_days(정수 1~90)·errors.order_return_days(정수 1~89)·errors.order_return_fee_policy(deduct·separate)·errors.order_return_fee_amount(정수 0~2,000,000,000)·errors.order_exchange_unpaid_days(정수 1~365) — 다섯은 빠지면 그대로. 교차 검사(저장될 자동 확정 > 반품 기간)는 자동 확정 칸을 보냈으면 그 칸, 아니면 errors.order_return_days", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> save(@RequestBody PolicyInput in, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		Map<String, String> errors = new HashMap<>();
@@ -214,6 +229,10 @@ public class PolicyController {
 		}
 		if (in.orderReturnFeeAmount() != null) {
 			Money.priceError(in.orderReturnFeeAmount(), 0, Money.MAX_AMOUNT).ifPresent(m -> errors.put("order_return_fee_amount", m));
+		}
+		if (in.orderExchangeUnpaidDays() != null) {
+			Money.priceError(in.orderExchangeUnpaidDays(), MIN_DAYS, MAX_UNPAID_DAYS)
+				.ifPresent(m -> errors.put("order_exchange_unpaid_days", "1 이상 365 이하의 정수"));
 		}
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
@@ -238,6 +257,9 @@ public class PolicyController {
 		}
 		if (in.orderReturnFeeAmount() != null) {
 			values.put(RETURN_FEE_AMOUNT, Integer.toString(in.orderReturnFeeAmount().intValueExact()));
+		}
+		if (in.orderExchangeUnpaidDays() != null) {
+			values.put(EXCHANGE_UNPAID_DAYS, Integer.toString(in.orderExchangeUnpaidDays().intValueExact()));
 		}
 		String ip = ClientIp.of(request);
 		tx.executeWithoutResult(status -> {

@@ -888,11 +888,16 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/components/schemas/ReturnFee/properties"))).containsExactlyInAnyOrder("policy", "amount");
 		assertThat(fieldNames(written.at("/components/schemas/ReturnView/properties"))).containsExactlyInAnyOrder("id", "status", "reason",
 				"reject_reason", "fault", "fee_policy", "fee_amount", "refund_amount", "refund_id", "created_at", "items", "kind",
-				"new_option_label", "price_difference");
+				"new_option_label", "price_difference", "diff_payment", "unpaid_days");
 		for (String nullable : java.util.List.of("reject_reason", "fault", "fee_policy", "fee_amount", "refund_amount", "refund_id",
-				"new_option_label", "price_difference")) {
+				"new_option_label", "price_difference", "unpaid_days")) {
 			assertThat(written.at("/components/schemas/ReturnView/properties/" + nullable + "/type").toString()).as(nullable).contains("null");
 		}
+		// 3-H2b 차액 결제 상태(Minor 5·해석 4) — 없으면 null
+		assertThat(written.at("/components/schemas/ReturnView/properties/diff_payment/oneOf/0/$ref").asString())
+			.isEqualTo("#/components/schemas/DiffPayment");
+		assertThat(written.at("/components/schemas/ReturnView/properties/diff_payment/oneOf/1/type").asString()).isEqualTo("null");
+		assertThat(fieldNames(written.at("/components/schemas/DiffPayment/properties"))).containsExactlyInAnyOrder("status", "amount");
 		assertThat(written.at("/components/schemas/ReturnView/properties/items/items/$ref").asString())
 			.isEqualTo("#/components/schemas/ReturnItemView");
 		assertThat(fieldNames(written.at("/components/schemas/ReturnItemView/properties"))).containsExactlyInAnyOrder("product_name",
@@ -1263,18 +1268,19 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/components/schemas/TermsCreated/properties"))).containsExactly("id");
 		// A-512 자동 구매확정 칸(3-F 스펙 PF-17) — 입력은 빠지면 그대로, 정수 꼴
 		// 3-H 반품 칸 셋(스펙 PH-15) — 입력은 빠지면 그대로, 방식은 글자
+		// 3-H2b 차액 미납 일수(스펙 PX-20) — 입력은 빠지면 그대로, 정수 꼴
 		assertThat(fieldNames(written.at("/components/schemas/PolicyView/properties"))).containsExactlyInAnyOrder(
 				"shipping_flat_fee", "shipping_free_threshold", "order_auto_confirm_days", "order_return_days", "order_return_fee_policy",
-				"order_return_fee_amount");
+				"order_return_fee_amount", "order_exchange_unpaid_days");
 		assertThat(fieldNames(written.at("/components/schemas/PolicyInput/properties"))).containsExactlyInAnyOrder(
 				"shipping_flat_fee", "shipping_free_threshold", "order_auto_confirm_days", "order_return_days", "order_return_fee_policy",
-				"order_return_fee_amount");
+				"order_return_fee_amount", "order_exchange_unpaid_days");
 		assertThat(written.at("/paths/~1api~1admin~1shop~1policy/post/responses/422/description").asString())
 			.contains("errors.order_auto_confirm_days").contains("errors.order_return_days").contains("errors.order_return_fee_policy")
-			.contains("errors.order_return_fee_amount");
+			.contains("errors.order_return_fee_amount").contains("errors.order_exchange_unpaid_days");
 		assertThat(written.at("/components/schemas/PolicyInput/properties/order_return_fee_policy/type").asString()).isEqualTo("string");
 		for (String money : java.util.List.of("shipping_flat_fee", "shipping_free_threshold", "order_auto_confirm_days", "order_return_days",
-				"order_return_fee_amount")) {
+				"order_return_fee_amount", "order_exchange_unpaid_days")) {
 			assertThat(written.at("/components/schemas/PolicyInput/properties/" + money + "/type").asString()).as(money)
 				.isEqualTo("integer");
 		}

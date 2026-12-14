@@ -86,7 +86,8 @@ class ReconcileController {
 	private static final String LIST = "SELECT p.id, p.kind, p.status, p.amount, p.payment_key, p.created_at, "
 			+ "p.raw_response ->> 'status' AS recorded, p.created_at <= clock_timestamp() - interval '40 minutes' AS aged, "
 			+ "EXISTS (SELECT 1 FROM webhook_events w WHERE w.payment_id = p.id AND w.status = 'failed') AS webhook_failed, "
-			+ "o.order_no, o.status AS order_status, o.total_amount, "
+			// 3-H2b I-3 — PG orderId 와 견줄 값. 차액 결제는 교환 id 로 승인했다(화면의 주문번호 칸은 그대로 order_no)
+			+ "o.order_no, coalesce(p.return_id::text, o.order_no) AS pg_order_id, o.status AS order_status, o.total_amount, "
 			// 3-G PG-23 — d(PG 를 지난 done 합, direct 제외)와 보내는 중 합. 행마다 읽지 않는다
 			+ "(SELECT coalesce(sum(r.amount), 0) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'done' AND r.done_via <> 'direct') "
 			+ "AS refund_done, (SELECT coalesce(sum(r.amount), 0) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'sent') AS refund_sent "
@@ -124,7 +125,7 @@ class ReconcileController {
 	}
 
 	private record Found(UUID id, String kind, String status, long amount, String paymentKey, OffsetDateTime createdAt, String recorded,
-			boolean aged, boolean webhookFailed, String orderNo, String orderStatus, long refundDone, long refundSent) {
+			boolean aged, boolean webhookFailed, String orderNo, String pgOrderId, String orderStatus, long refundDone, long refundSent) {
 	}
 
 	private record Target(String kind, String status) {
@@ -202,8 +203,8 @@ class ReconcileController {
 					(long) p * PAGE)
 			.query((rs, n) -> new Found(rs.getObject("id", UUID.class), rs.getString("kind"), rs.getString("status"), rs.getLong("amount"),
 					rs.getString("payment_key"), rs.getObject("created_at", OffsetDateTime.class), rs.getString("recorded"),
-					rs.getBoolean("aged"), rs.getBoolean("webhook_failed"), rs.getString("order_no"), rs.getString("order_status"),
-					rs.getLong("refund_done"), rs.getLong("refund_sent")))
+					rs.getBoolean("aged"), rs.getBoolean("webhook_failed"), rs.getString("order_no"), rs.getString("pg_order_id"),
+					rs.getString("order_status"), rs.getLong("refund_done"), rs.getLong("refund_sent")))
 			.list();
 		PaymentGateway gateway = settings.active().map(PaymentSettings.Active::gateway).orElse(null);
 		boolean stop = gateway == null;
@@ -216,7 +217,7 @@ class ReconcileController {
 				lookup = gateway.lookup(r.paymentKey());
 				stop = lookup instanceof Outcome.BadKey;
 			}
-			String diff = diff(r.status(), r.orderStatus(), r.orderNo(), r.paymentKey(), r.amount(), r.refundDone(), r.refundSent(), lookup);
+			String diff = diff(r.status(), r.orderStatus(), r.pgOrderId(), r.paymentKey(), r.amount(), r.refundDone(), r.refundSent(), lookup);
 			items.add(new PaymentRow(r.id(), r.orderNo(), r.kind(), r.createdAt(), r.status(), r.orderStatus(), r.amount(),
 					PaymentGateway.head(r.paymentKey()), r.recorded(), PaymentLedger.pgStatus(json, lookup),
 					lookup instanceof Outcome.Done x ? x.payment().totalAmount() : null, diff,

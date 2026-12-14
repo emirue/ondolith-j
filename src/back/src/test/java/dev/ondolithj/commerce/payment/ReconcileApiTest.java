@@ -18,6 +18,7 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -805,6 +806,32 @@ class ReconcileApiTest {
 		refused(admin.post(PAYMENTS + "/" + UUID.randomUUID() + "/resolve", ""), 404, "찾을 수 없습니다");
 		refused(admin.post(PAYMENTS + "/abc/resolve", ""), 404, "찾을 수 없습니다");
 		assertThat(FakeGateway.LOOKUPS.get()).isZero();
+	}
+
+	/**
+	 * 3-H2b P3H2-16(I-3·V19): 차액 결제 행은 PG orderId 를 교환 id 와 견준다 — 같은 키·금액이면 match, 주문번호로 답하면 other_order. 행의 주문번호
+	 * 칸은 주문번호 그대로이고 반영(resolvable)은 없다. 결제 행 created_at 은 오늘(고칠 수 없는 칸)이라 기간을 오늘로 준다.
+	 */
+	@Test
+	void P3H2_16_차액_결제_행은_반품_id_로_견준다_주문번호면_other_order_반영_없음() throws Exception {
+		RefundFixture.DiffPending d = RefundFixture.diffPending(f, null, 2000);
+		UUID pay = RefundFixture.diffPayment(f, d.returnId(), "approved", 2000);
+		// 승인과 발송 전이는 한 트랜잭션이다(4.2 불변식)
+		f.sql("UPDATE orders SET status = 'exchange_shipped', updated_at = now() WHERE id = ?", d.placed().orderId());
+		String key = one("SELECT payment_key FROM payments WHERE id = ?", pay);
+		Row r = new Row(d.placed().orderId(), d.placed().orderNo(), 2000, pay, key);
+		LocalDate today = LocalDate.now(SEOUL);
+		String period = "?from=" + today.minusDays(1) + "&to=" + today;
+		List<String> got = new ArrayList<>();
+		for (String pgOrderId : List.of(d.returnId().toString(), d.placed().orderNo())) {
+			FakeGateway.onLookup = k -> k.equals(key) ? FakeGateway.done(key, pgOrderId, 2000, PgState.APPROVED) : new Outcome.NotFound();
+			JsonNode n = item(list(admin, period), r);
+			got.add(n.get("kind").asString() + "|" + n.get("order_no").asString() + "|" + n.get("diff").asString() + "|"
+					+ n.get("resolvable").asBoolean());
+		}
+		String no = d.placed().orderNo();
+		assertThat(got).containsExactly("exchange_diff|" + no + "|match|false", "exchange_diff|" + no + "|other_order|false");
+		RefundFixture.ledgerHolds(f, d.placed().orderId());
 	}
 
 	@Test

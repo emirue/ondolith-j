@@ -182,7 +182,7 @@ class AdminOrdersController {
 			.list();
 		List<ShipmentInfo> shipments = OrderParts.shipments(jdbc, id);
 		List<AdminRefundView> refunds = OrderParts.adminRefunds(jdbc, id);
-		List<ReturnView> returns = OrderParts.returns(jdbc, id);
+		List<ReturnView> returns = OrderParts.returns(jdbc, id, PolicyController.exchangeUnpaidDays(jdbc));
 		PolicyController.ReturnFee returnFee = PolicyController.returnFee(jdbc);
 		return jdbc.sql(DETAIL)
 			.param(id)

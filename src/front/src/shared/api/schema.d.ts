@@ -2630,6 +2630,11 @@ export interface components {
         Database: {
             server_version?: string;
         };
+        DiffPayment: {
+            /** Format: int64 */
+            amount?: number;
+            status?: string;
+        };
         DisplayNameInput: {
             display_name?: string;
         };
@@ -3107,6 +3112,8 @@ export interface components {
             /** Format: int32 */
             order_auto_confirm_days?: number;
             /** Format: int32 */
+            order_exchange_unpaid_days?: number;
+            /** Format: int32 */
             order_return_days?: number;
             /** Format: int32 */
             order_return_fee_amount?: number;
@@ -3119,6 +3126,8 @@ export interface components {
         PolicyView: {
             /** Format: int32 */
             order_auto_confirm_days?: number;
+            /** Format: int32 */
+            order_exchange_unpaid_days?: number;
             /** Format: int32 */
             order_return_days?: number;
             /** Format: int64 */
@@ -3476,6 +3485,7 @@ export interface components {
         ReturnView: {
             /** Format: date-time */
             created_at?: string;
+            diff_payment?: components["schemas"]["DiffPayment"] | null;
             fault?: string | null;
             /** Format: int64 */
             fee_amount?: number | null;
@@ -3494,6 +3504,8 @@ export interface components {
             refund_id?: string | null;
             reject_reason?: string | null;
             status?: string;
+            /** Format: int32 */
+            unpaid_days?: number | null;
         };
         RoleRef: {
             /** Format: uuid */
@@ -8928,7 +8940,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 배송 칸 둘(행이 없으면 0)·자동 구매확정 일수(행이 없으면 8)·반품 기간(행이 없으면 7)·반품 배송비 방식(deduct·separate, 행이 없으면 deduct)·금액(행이 없으면 0). 교차 검사는 하지 않는다(저장에서만) */
+            /** @description 배송 칸 둘(행이 없으면 0)·자동 구매확정 일수(행이 없으면 8)·반품 기간(행이 없으면 7)·반품 배송비 방식(deduct·separate, 행이 없으면 deduct)·금액(행이 없으면 0)·차액 미납 표시 일수(행이 없으면 14). 교차 검사는 하지 않는다(저장에서만) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9013,7 +9025,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.shipping_flat_fee·errors.shipping_free_threshold(필수, 정수 0~2,000,000,000)·errors.order_auto_confirm_days(정수 1~90)·errors.order_return_days(정수 1~89)·errors.order_return_fee_policy(deduct·separate)·errors.order_return_fee_amount(정수 0~2,000,000,000) — 넷은 빠지면 그대로. 교차 검사(저장될 자동 확정 > 반품 기간)는 자동 확정 칸을 보냈으면 그 칸, 아니면 errors.order_return_days */
+            /** @description 입력 오류. errors.shipping_flat_fee·errors.shipping_free_threshold(필수, 정수 0~2,000,000,000)·errors.order_auto_confirm_days(정수 1~90)·errors.order_return_days(정수 1~89)·errors.order_return_fee_policy(deduct·separate)·errors.order_return_fee_amount(정수 0~2,000,000,000)·errors.order_exchange_unpaid_days(정수 1~365) — 다섯은 빠지면 그대로. 교차 검사(저장될 자동 확정 > 반품 기간)는 자동 확정 칸을 보냈으면 그 칸, 아니면 errors.order_return_days */
             422: {
                 headers: {
                     [name: string]: unknown;
