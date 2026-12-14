@@ -157,8 +157,12 @@
    - 결과(독립 검토 실측, postgres 18.7, V1~V31): `posts_board_id_fkey`·`posts_author_id_fkey`, 위반은 23503. PJ-9 가 앞의 이름을 상수로 쓴다. 시험으로 고정한다(P3J-8 — 작성자 FK 쪽은 500, 게시판 FK 쪽은 기존 404).
    - 결과(3-J): `PostsApiTest.P3J_8_작성_중_작성자_계정이_지워지면_404_가_아니라_500_이고_롤백`(작성자 FK 500)·`작성_중_게시판이_지워지면_500_이_아니라_404`(게시판 FK 404).
 4. **대시보드 최근 글 질의의 계획과 시간** — 글이 많을 때. 재기만 하고 지금은 숫자를 적지 않는다.
+   - 결과(3-J): 미실행 — 큰 데이터의 계획·시간은 재지 않았다. 질의가 하나인 것은 `DashboardApiTest.P3J_5_질의는_글_게시판_수와_무관하게_하나` 가 고정한다.
 5. **묶음 크기**: `AdminGate`(대시보드 글·경고)·`shop`(주문 위젯 — PJ-6)·공개 쪽(`/me/delete`) chunk 의 증가분. `AdminGate` 가 `won`·`orderStatus` 를 끌어오지 않는지 본다.
+   - 결과(3-J): 기준은 Task 3 바로 앞 트리(`0829e6a`)를 따로 풀어 빌드한 값이다(계획 「시작 전」 Step 3 값은 적어 두지 않았다 — Task 1·2 의 프런트 변경은 `openapi.json`·`schema.d.ts` 뿐이라 묶음은 같다). `AdminGate` 101.02 → 103.35 kB(**+2.33**, 계획 예산 +1.5 초과)·`index` 318.97 → 319.36 kB(**+0.39**, 예산 +0.2 초과)·`shop` 90.05 → 90.97 kB(+0.92, 예산 +1 안)·새 `MeDeletePage` 2.87 kB. `storefront` 48.09·`won` 1.96·`pay` 1.69 kB 그대로, 「larger than 500 kB」 0줄. `shop` 의 기준이 3-I 결과(89.72)보다 0.33 큰 것은 3-I 최종 검토 보정 `0cb5fef`(`StockPage`) 몫이다.
+   - `AdminGate` 빌드 산출물의 import 에 `won` chunk 가 없다(`orderStatus.ts` 도 `won` chunk 에 든다). 소스에서 `shared/lib/won`·`orderStatus` 를 가져오는 관리 쪽 파일은 `features/admin/shop/` 안뿐이고, 3-J 에서는 `DashboardOrders.tsx` 하나가 더해졌다. 예산 초과는 결정 문서 「Phase 3-J 구현 결과」에 올렸다
 6. **미실행으로 남길 것**: E2E(로컬 실행 금지, PR CI), 메모리 측정(Phase 3 끝 — 이 단계 뒤 한 번).
+   - 결과(3-J): 둘 다 미실행 그대로다(결정 문서 「Phase 3-J 구현 결과」의 「미실행」). E2E 는 새 spec 을 쓰지 않았고, 기존 spec 은 `npm run typecheck` 로 컴파일만 보고 셀렉터를 화면 코드와 대조했다
 
 ## 6. 사용자 확인 전 — 위험
 
