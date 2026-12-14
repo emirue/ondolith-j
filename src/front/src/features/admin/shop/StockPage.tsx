@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useMe } from "@/features/auth/useMe";
 import { api } from "@/shared/api/client";
@@ -48,9 +48,13 @@ export function StockPage() {
   const data = list.data;
   const items = data?.items ?? [];
   const scan = data?.exact === true && items.length === 1;
+  // 찾은 결과에서만 입고 칸으로 옮긴다 — 다시 읽은 한 행(409·응답 없음)에서 옮기면 다시 센 실측을 치다 입고로 들어간다.
   // 이미 그려진 행일 수 있어(앞 목록에 있던 조합) autoFocus 가 아니라 결과가 바뀔 때 옮긴다
+  const searched = useRef(true);
   useEffect(() => {
-    if (scan) document.getElementById(`quantity-${items[0]!.variant_id}`)?.focus();
+    if (!searched.current || !scan) return;
+    searched.current = false;
+    document.getElementById(`quantity-${items[0]!.variant_id}`)?.focus();
   }, [data]);
   // 주소가 바뀌어도 조회가 같으면(QR 로 찾은 행을 다시 읽을 때 — q 가 곧 조합 id) 그대로 다시 읽는다
   const go = (next: Record<string, string>) => {
@@ -69,6 +73,7 @@ export function StockPage() {
         className="my-4 flex flex-wrap items-end gap-2"
         onSubmit={(e) => {
           e.preventDefault();
+          searched.current = true;
           go({ q: String(new FormData(e.currentTarget).get("q") ?? ""), product });
         }}
       >
@@ -95,7 +100,10 @@ export function StockPage() {
               </tr>
             </thead>
             <tbody>
-              {items.map((r) => <Row key={r.variant_id} row={r} manage={manage} reread={(id) => go({ q: id })} done={done} />)}
+              {items.map((r) => <Row key={r.variant_id} row={r} manage={manage} reread={(id) => {
+                searched.current = false;
+                go({ q: id });
+              }} done={done} />)}
             </tbody>
           </table>
         </div>
@@ -121,6 +129,16 @@ function Row({ row: r, manage, reread, done }: { row: StockRow; manage: boolean;
   const [quantity, setQuantity] = useState("");
   const [counted, setCounted] = useState("");
   const [memo, setMemo] = useState("");
+  const clear = () => {
+    setQuantity("");
+    setCounted("");
+    setMemo("");
+  };
+  // 응답을 받지 못하면 칸을 비운다 — 반영됐을 수 있는 수를 Enter 한 번에 다시 보내지 않게(ProductVariants 꼴)
+  const lost = () => {
+    clear();
+    reread(id);
+  };
   const save = useSave<Sent, string>({
     send: async (v) => {
       let res;
@@ -129,11 +147,11 @@ function Row({ row: r, manage, reread, done }: { row: StockRow; manage: boolean;
           ? await api.POST("/api/admin/shop/stock/receive", { body: { variant_id: id, quantity: v.quantity } })
           : await api.POST("/api/admin/shop/stock/count", { body: { variant_id: id, counted: v.counted, ledger: r.stock, memo: v.memo || null } });
       } catch (e) {
-        reread(id);
+        lost();
         throw e;
       }
       if (res.response.status >= 500) {
-        reread(id);
+        lost();
         throw new Error(`stock ${res.response.status}`);
       }
       if (res.response.status === 409) reread(id);
@@ -147,9 +165,7 @@ function Row({ row: r, manage, reread, done }: { row: StockRow; manage: boolean;
     success: "재고를 반영했습니다",
     onSuccess: (message) => {
       if (message) notice.show(message);
-      setQuantity("");
-      setCounted("");
-      setMemo("");
+      clear();
       done();
     },
     offline: "응답을 받지 못했습니다. 재고 값으로 반영됐는지 확인하세요",

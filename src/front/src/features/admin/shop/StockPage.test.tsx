@@ -132,6 +132,8 @@ describe("재고(A-517·A-514·A-515)", () => {
     expect(urls.at(-1)?.searchParams.has("product")).toBe(false);
     expect(await screen.findByRole("alert")).toHaveTextContent(OFFLINE);
     expect(sent).toHaveLength(1);
+    // 반영됐을 수 있는 수를 Enter 한 번에 다시 보내지 않게 칸이 빈다
+    expect(screen.getByRole("spinbutton", { name: "시험 상품 빨강 / S 입고 수량" })).toHaveValue(null);
     cleanup();
     vi.unstubAllGlobals();
     // 5xx 도 같다. QR 로 찾은 주소(q = 조합 id)에서도 다시 읽는다
@@ -140,6 +142,7 @@ describe("재고(A-517·A-514·A-515)", () => {
     await u.click(screen.getByRole("button", { name: "입고" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(OFFLINE);
     await waitFor(() => expect(again.urls.map((x) => x.searchParams.get("q"))).toEqual([V1, V1]));
+    expect(screen.getByRole("spinbutton", { name: "시험 상품 빨강 / S 입고 수량" })).toHaveValue(null);
   });
 
   it("P3I_11_조사_409_뒤_그_조합_한_행을_다시_읽어_장부가_바뀐다", async () => {
@@ -156,6 +159,9 @@ describe("재고(A-517·A-514·A-515)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(CHANGED);
     await waitFor(() => expect(urls.at(-1)?.searchParams.get("q")).toBe(V1));
     await waitFor(async () => expect((await rowOf("빨강 / S")).getAllByRole("cell")[4]).toHaveTextContent(/^9$/));
+    // 다시 읽은 한 행은 스캔 결과가 아니다 — 다시 센 실측을 치다 입고로 들어가지 않게 입고 칸으로 옮기지 않는다
+    await settle();
+    expect(screen.getByRole("spinbutton", { name: "시험 상품 빨강 / S 입고 수량" })).not.toHaveFocus();
     // 문구는 다시 읽은 뒤에도 남는다
     expect(screen.getByRole("alert")).toHaveTextContent(CHANGED);
     await u.clear(screen.getByRole("spinbutton", { name: "시험 상품 빨강 / S 실측" }));
