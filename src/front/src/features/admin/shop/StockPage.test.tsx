@@ -114,6 +114,36 @@ describe("재고(A-517·A-514·A-515)", () => {
     expect(sent[1]!.body).toEqual({ variant_id: V1, counted: 8, ledger: 10, memo: "선반 B" });
   });
 
+  it("P3I_11_다시_읽기도_실패해도_반영_확인_경고는_그_조합을_다시_저장할_때까지_남는다", async () => {
+    let down = false;
+    const posts = [
+      () => {
+        down = true;
+        return Promise.reject(new TypeError("Failed to fetch"));
+      },
+      () => json(200, { stock: 17 }),
+    ];
+    renderStock({
+      route: "/admin/shop/stock?q=%EC%8B%9C%ED%97%98",
+      respond: () => (down ? problem(503, { status: 503 }) : json(200, list())),
+      post: () => posts.shift()!(),
+    });
+    const u = userEvent.setup();
+    await u.type(await screen.findByRole("spinbutton", { name: "시험 상품 빨강 / S 입고 수량" }), "5");
+    await u.click(screen.getByRole("button", { name: "입고" }));
+    const warning = `시험 상품 빨강 / S: ${OFFLINE}`;
+    // 망이 끊겨 다시 읽기도 실패한다 — 표는 사라져도 경고는 남는다
+    expect(await screen.findByText("재고 목록을 불러오지 못했습니다")).toBeInTheDocument();
+    expect(screen.getByText(warning)).toHaveAttribute("role", "alert");
+    // 망이 돌아와 다시 검색해도 남는다 — 확인하라는 말을 못 본 채 같은 수를 또 넣지 않게
+    down = false;
+    await u.click(screen.getByRole("button", { name: "검색" }));
+    await u.type(await screen.findByRole("spinbutton", { name: "시험 상품 빨강 / S 입고 수량" }), "7");
+    expect(screen.getByText(warning)).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "입고" }));
+    await waitFor(() => expect(screen.queryByText(warning)).toBeNull());
+  });
+
   it("P3I_11_제출_중에는_행_폼이_잠기고_응답을_못_받으면_그_조합_한_행을_다시_읽고_확인_문구", async () => {
     let fail!: (e: Error) => void;
     const { urls, sent } = renderStock({ route: "/admin/shop/stock?q=%EC%8B%9C%ED%97%98", post: () => new Promise<Response>((_, reject) => (fail = reject)) });

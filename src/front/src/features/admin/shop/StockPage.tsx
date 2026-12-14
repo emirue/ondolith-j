@@ -14,6 +14,8 @@ import { useNotice } from "@/shared/ui/notice";
 type StockRow = components["schemas"]["StockRow"];
 type Sent = { kind: "receive"; quantity?: number } | { kind: "count"; counted?: number; memo: string };
 
+const OFFLINE = "응답을 받지 못했습니다. 재고 값으로 반영됐는지 확인하세요";
+
 /** 이 화면 주소. 빈 값은 싣지 않는다. */
 const here = (p: Record<string, string>) => {
   const s = new URLSearchParams(Object.entries(p).filter(([, v]) => v)).toString();
@@ -45,6 +47,8 @@ export function StockPage() {
       return data;
     },
   });
+  // 반영됐는지 모르는 조합 — 다시 읽기가 실패하면 표(와 행의 상태)가 사라지므로 화면이 든다(최종 검토 I-1)
+  const [unsure, setUnsure] = useState<{ id: string; name: string } | null>(null);
   const data = list.data;
   const items = data?.items ?? [];
   const scan = data?.exact === true && items.length === 1;
@@ -88,6 +92,7 @@ export function StockPage() {
           이 상품만 보는 중 <Link to={here({ q })} className="underline">전체 보기</Link>
         </p>
       )}
+      {unsure && <p role="alert" className="my-4 rounded-md border border-destructive p-3 text-sm text-destructive">{unsure.name}: {OFFLINE}</p>}
       {list.isError && <LoadFailure error={list.error} failed="재고 목록을 불러오지 못했습니다" />}
       {data && items.length === 0 && <p>일치하는 조합이 없습니다</p>}
       {items.length > 0 && (
@@ -100,7 +105,8 @@ export function StockPage() {
               </tr>
             </thead>
             <tbody>
-              {items.map((r) => <Row key={r.variant_id} row={r} manage={manage} reread={(id) => {
+              {items.map((r) => <Row key={r.variant_id} row={r} manage={manage} unsure={unsure?.id === r.variant_id} doubt={(name) => setUnsure({ id: r.variant_id ?? "", name })}
+                settle={() => setUnsure((v) => (v?.id === r.variant_id ? null : v))} reread={(id) => {
                 searched.current = false;
                 go({ q: id });
               }} done={done} />)}
@@ -122,7 +128,9 @@ export function StockPage() {
  * 한 조합 행과 그 행의 폼 둘. 제출 중에는 두 폼을 함께 잠근다(pending 하나). 장부는 이 행을 그릴 때 읽은 stock 이다.
  * 4xx 는 반영되지 않은 것이라 서버 문구만 띄운다(조사 409 는 그 행을 다시 읽는다).
  */
-function Row({ row: r, manage, reread, done }: { row: StockRow; manage: boolean; reread: (id: string) => void; done: () => void }) {
+function Row({ row: r, manage, unsure, doubt, settle, reread, done }: {
+  row: StockRow; manage: boolean; unsure: boolean; doubt: (name: string) => void; settle: () => void; reread: (id: string) => void; done: () => void;
+}) {
   const notice = useNotice();
   const id = r.variant_id ?? "";
   const name = `${r.product_name} ${r.option_label}`;
@@ -137,6 +145,7 @@ function Row({ row: r, manage, reread, done }: { row: StockRow; manage: boolean;
   // 응답을 받지 못하면 칸을 비운다 — 반영됐을 수 있는 수를 Enter 한 번에 다시 보내지 않게(ProductVariants 꼴)
   const lost = () => {
     clear();
+    doubt(name);
     reread(id);
   };
   const save = useSave<Sent, string>({
@@ -165,10 +174,11 @@ function Row({ row: r, manage, reread, done }: { row: StockRow; manage: boolean;
     success: "재고를 반영했습니다",
     onSuccess: (message) => {
       if (message) notice.show(message);
+      settle();
       clear();
       done();
     },
-    offline: "응답을 받지 못했습니다. 재고 값으로 반영됐는지 확인하세요",
+    offline: OFFLINE,
     focus: (field) => document.getElementById(`${field}-${id}`)?.focus(),
   });
   const errors = save.fieldErrors;
@@ -189,7 +199,8 @@ function Row({ row: r, manage, reread, done }: { row: StockRow; manage: boolean;
       {manage && (
         <td className="px-1 align-top">
           <fieldset disabled={save.pending} aria-label={`${name} 입고·조사`} className="min-w-64 space-y-2">
-            <SaveAlert failure={save.failure} />
+            {/* 반영 여부를 모르는 실패는 화면 위 경고가 말한다 */}
+            {!unsure && <SaveAlert failure={save.failure} />}
             <form className="flex flex-wrap items-start gap-1" onSubmit={(e) => {
               e.preventDefault();
               save.save({ kind: "receive", quantity: whole(quantity) });
