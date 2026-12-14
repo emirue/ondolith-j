@@ -33,7 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
 @EnableConfigurationProperties(RateLimitProperties.class)
 class AuthConfig {
 
-	/** 주입 네 곳(Login·Me·ReauthController, adminRateLimitFilter)은 이름 없이 받는다 — 둘째 빈이 생겨도 이쪽이 기본이다. */
+	/** 주입 여섯 곳(Login·Me·Reauth·Verify·WithdrawController, adminRateLimitFilter)은 이름 없이 받는다 — 둘째 빈이 생겨도 이쪽이 기본이다. */
 	@Bean
 	@Primary
 	RateLimiter rateLimiter() {

@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { mockApi } from "@/test-api";
-import { useLogout } from "./useMe";
+import { useForget, useLogout } from "./useMe";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -21,4 +21,20 @@ it("로그아웃하면_shop_쿼리를_지운다", async () => {
   const { result } = renderHook(useLogout, { wrapper });
   await result.current();
   expect(client.getQueryData(["shop", "cart"])).toBeUndefined();
+});
+
+it("useForget_은_shop_쿼리를_지우고_요청을_보내지_않는다", () => {
+  // 3-J P3J-10: 탈퇴는 서버가 세션을 끝낸다 — 로그아웃 요청 없이 같은 정리만 한다
+  const f = mockApi(() => new Response(null, { status: 204 }));
+  const client = new QueryClient();
+  client.setQueryData(["shop", "cart"], { items: [{ id: "x" }], total: 0, over_limit: false });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>
+      <MemoryRouter>{children}</MemoryRouter>
+    </QueryClientProvider>
+  );
+  const { result } = renderHook(useForget, { wrapper });
+  act(() => result.current());
+  expect(client.getQueryData(["shop", "cart"])).toBeUndefined();
+  expect(f).not.toHaveBeenCalled();
 });

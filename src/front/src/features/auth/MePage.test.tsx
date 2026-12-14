@@ -154,6 +154,13 @@ describe("/me 화면", () => {
     expect(screen.getByRole("link", { name: "비밀번호 변경" })).toHaveAttribute("href", "/me/password");
   });
 
+  it("회원_탈퇴_링크가_비밀번호_변경_아래", async () => {
+    renderMe(() => json(500, {}));
+    await nameInput();
+    expect(screen.getByRole("link", { name: "회원 탈퇴" })).toHaveAttribute("href", "/me/delete");
+    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["비밀번호 변경", "회원 탈퇴"]);
+  });
+
   describe("다시 읽은 me 를 따라간다", () => {
     let client: QueryClient;
     function Grab() {

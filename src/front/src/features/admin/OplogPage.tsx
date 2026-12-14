@@ -8,7 +8,7 @@ import { PeriodFilter } from "@/shared/ui/PeriodFilter";
 
 type OplogItem = components["schemas"]["OplogItem"];
 
-/** 동작 이름표(1-B1 스펙 6절, 1-B2 스펙 8절, 1-C1 스펙 7절, 1-D 스펙 7.1, 1-E 스펙 3.6, 1-E2 포함, Phase 2 스펙 1.8, 3-A1 스펙 5.3, 3-A2 스펙 6절, 3-E 스펙 PE-19, 3-F 계획 해석 4). 모르는 키는 그대로 보인다. */
+/** 동작 이름표(1-B1 스펙 6절, 1-B2 스펙 8절, 1-C1 스펙 7절, 1-D 스펙 7.1, 1-E 스펙 3.6, 1-E2 포함, Phase 2 스펙 1.8, 3-A1 스펙 5.3, 3-A2 스펙 6절, 3-E 스펙 PE-19, 3-F 계획 해석 4, 3-J 스펙 PJ-4). 모르는 키는 그대로 보인다. */
 const ACTIONS: Record<string, string> = {
   "auth.login": "로그인",
   "settings.update": "사이트 설정 변경",
@@ -48,6 +48,7 @@ const ACTIONS: Record<string, string> = {
   "settings.denied": "설정 작업 거절",
   "auth.password_reset": "비밀번호 재설정",
   "user.reset_password": "비밀번호 재설정 강제",
+  "user.delete": "사용자 삭제",
   "mail.failed": "메일 발송 실패",
   "board.create": "게시판 만들기",
   "board.update": "게시판 수정",
