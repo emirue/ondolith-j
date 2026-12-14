@@ -143,8 +143,11 @@
 ## 5. 실측해야 할 것(1~3 은 첫 Task — 결과 줄은 각 항목 아래)
 
 1. ZXing 을 넣기 직전에 판(Maven Central `release`)·OSV(판·판 없음)·라이선스를 다시 조회하고, 전이 의존이 0 인지 `dependency:tree` 로 확인한다.
+   - 결과(3-I): 판 **3.5.4**(`release`·`latest` 둘 다, 조회 2026-12-14T16:06Z) · OSV 0건(`querybatch`, 판 3.5.4 · 판 없음 둘 다 `{}`) · Apache-2.0(`zxing-parent` 3.5.4 POM) · 전이 의존 0(필터 없는 `dependency:tree` 에서 `com.google.zxing:core:jar:3.5.4:compile` 아래 줄이 없다. core POM 의 의존은 junit test scope 하나) · jar 610,364 B
 2. 인코딩 한 줄이 37×37·ECC M 인지, 복호 시험이 실제로 도는지 본다(격자를 픽셀로 키워 `RGBLuminanceSource` 에 넣는다). 시험으로 고정한다(P3I-5).
+   - 결과(3-I): `P3I_5_라벨을_복호하면_조합_id_ECC_M_size_37` — 37×37·M(복호 메타데이터 `ERROR_CORRECTION_LEVEL` 이 문자열 `"M"`). ECC 힌트를 빼면 크기는 37 그대로이고 `"L"` 로 실패한다(변이 V1)
 3. 조합 2,000 인 상품의 라벨 응답 크기와 시간을 잰다. **재기만 한다** — 지금은 재지 않았으므로 숫자를 적지 않는다. 쪽 나눔·조합 고르기 같은 대안은 실측 뒤 사용자에게 고를 것으로만 올린다.
+   - 결과(3-I): 조합 2,000 라벨 6,174,791 chars · 379 ms / 6,175,869 chars · 370 ms(시험 두 번 — Green·변이 원복 뒤 Green, 로컬 Testcontainers. 조합 id 가 매번 달라 글자 수가 조금 다르다)
 4. `shop` chunk 의 증가분(화면 셋)을 잰다. 3-H 이후 예산을 계속 넘었다(decisions.md:7392). 예산은 계획에서 추정한다.
 5. 대문자 UUID 글자가 `uuid` 묶기로 맞는지 본다(추정: 맞는다). 시험으로 고정한다(P3I-6).
 6. 스캔 한 건의 요청 수를 잰다: 검색 GET + 입고 POST 에, 검색어를 비운 뒤의 목록 GET 이 하나 더 붙을 수 있다. RI-4 와 견준다.

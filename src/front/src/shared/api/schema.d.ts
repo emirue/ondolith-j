@@ -1108,6 +1108,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/shop/products/{id}/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["labels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/shop/products/{id}/options": {
         parameters: {
             query?: never;
@@ -2777,6 +2793,19 @@ export interface components {
             site_name: string;
             site_type?: string;
             site_url: string;
+        };
+        Label: {
+            option_label?: string;
+            path?: string;
+            /** Format: int32 */
+            size?: number;
+            sku?: string | null;
+            /** Format: uuid */
+            variant_id?: string;
+        };
+        LabelSheet: {
+            labels?: components["schemas"]["Label"][];
+            product_name?: string;
         };
         Layout: {
             header?: string;
@@ -9629,6 +9658,64 @@ export interface operations {
             };
             /** @description 처리 중인 사진이 있음·서버 저장 공간이 모자람 */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    labels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 그 상품의 조합 전부(숨김·품절 포함), 만든 차례. QR 내용은 조합 id, ECC M */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["LabelSheet"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description product.view 권한 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 없는 상품·UUID 가 아닌 경로 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
