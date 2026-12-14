@@ -154,7 +154,8 @@ class ConfigFileTest {
 	void P4A_12_P4A_6_origin_secret_꼴이_틀리면_Broken_이고_문구에_값이_없다() throws IOException {
 		assertBroken(valid() + "origin.secret=\n", "origin.secret");
 		for (String bad : new String[] { ORIGIN.substring(0, 31), "not-a-real origin-secret-0000000",
-				"not-a-real-origin-secret-000000가" }) {
+				"not-a-real-origin-secret-000000가",
+				ORIGIN + "${zz}", ORIGIN + "#{1}", ORIGIN + "\\\\", ORIGIN + "!" }) {
 			ConfigLoad r = ConfigFile.load(write(valid() + "origin.secret=" + bad + "\n"));
 			assertThat(r).as(bad).isInstanceOf(ConfigLoad.Broken.class);
 			assertThat(((ConfigLoad.Broken) r).reason()).as(bad).contains("origin.secret").doesNotContain(bad);

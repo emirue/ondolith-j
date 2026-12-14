@@ -49,10 +49,13 @@ public class OriginCheck extends OncePerRequestFilter {
 		}
 	}
 
-	/** 설정 값 검사(PA-2): 보이는 ASCII(0x21~0x7E) 32자 이상. 문구에 값을 싣지 않는다(P4A-6). */
+	/**
+	 * 설정 값 검사(PA-2): base64·base64url 글자 32자 이상. 문구에 값을 싣지 않는다(P4A-6).
+	 * 그 밖의 글자를 막는 까닭: {@code ${…}} 는 속성 해석기가 값 전체를 오류 문구에 싣거나 다른 글자로 바꾼다.
+	 */
 	public static String check(String value) {
-		if (value.length() < 32 || !value.chars().allMatch(c -> c >= 0x21 && c <= 0x7E)) {
-			throw new IllegalArgumentException("origin.secret: 공백 없는 ASCII 32자 이상이 아님");
+		if (value.length() < 32 || !value.matches("[A-Za-z0-9+/=_-]+")) {
+			throw new IllegalArgumentException("origin.secret: 영문·숫자·+ / = _ - 로 32자 이상이 아님");
 		}
 		return value;
 	}
