@@ -7,6 +7,7 @@ import { boot, TOSS_SDK } from "./main";
 // 결제 문서의 실제 본문 마크업(모듈 <script> 는 innerHTML 로 넣으면 돌지 않는다)
 const BODY = /<body>([\s\S]*)<\/body>/.exec(readFileSync(path.resolve(import.meta.dirname, "../../pay.html"), "utf8"))![1]!;
 const ORDER = "20261212-ACDEFGHJKM";
+const RID = "5e700000-0000-4000-8000-000000000001";
 const START = {
   order_no: ORDER, order_name: "시험 상품 1 외 1건", amount: 32000, client_key: "test_ck_FAKE00000000000000",
   success_url: "http://127.0.0.1:4173/checkout/success", fail_url: "http://127.0.0.1:4173/checkout/fail",
@@ -121,6 +122,44 @@ describe("결제 문서(pay.html)", () => {
 
   it("P3D_21_주문번호_꼴이_아니면_요청도_스크립트도_없다", async () => {
     for (const search of ["", "?order=", "?order=20261212-acdefghjkm", "?order=20261212-ACDEFGHJK", "?order=..%2F..%2Fadmin", "?order=20261212-ACDEFGHJKB"]) {
+      const f = await open(search);
+      expect(f, search).not.toHaveBeenCalled();
+      expect(tossScripts(), search).toEqual([]);
+      expect($("alert"), search).toHaveTextContent("찾을 수 없습니다");
+    }
+  });
+
+  it("exchange_가_UUID_면_교환_준비_GET_이고_orderId_는_응답_order_id", async () => {
+    const calls = fakeToss();
+    // 응답의 교환 id 는 주소의 것과 다르게 둔다 — orderId 가 응답 값인지 본다
+    const XSTART = {
+      order_id: "5e700000-0000-4000-8000-0000000000aa", order_name: "시험 상품 교환 차액", amount: 2000, client_key: START.client_key,
+      success_url: "http://127.0.0.1:4173/exchange/success", fail_url: "http://127.0.0.1:4173/exchange/fail",
+    };
+    const f = await open(`?order=${ORDER}&exchange=${RID}`, () => json(200, XSTART));
+    expect(f).toHaveBeenCalledTimes(1);
+    const req = f.mock.calls[0]![0];
+    expect(req.method).toBe("GET");
+    expect(new URL(req.url).pathname).toBe(`/api/shop/orders/${ORDER}/exchanges/${RID}/payment`);
+    expect($("order-name").textContent).toBe("시험 상품 교환 차액");
+    expect($("amount").textContent).toBe("2,000원");
+    fire("load");
+    button().click();
+    await settle();
+    expect(calls.map((c) => c.request)).toEqual([{
+      method: "CARD", amount: { currency: "KRW", value: 2000 }, orderId: XSTART.order_id, orderName: XSTART.order_name,
+      successUrl: XSTART.success_url, failUrl: XSTART.fail_url, windowTarget: "self",
+    }]);
+  });
+
+  it("exchange_가_UUID_꼴이_아니면_찾을_수_없습니다_GET_0회_스크립트_0", async () => {
+    const bad = [
+      `?order=${ORDER}&exchange=`, `?order=${ORDER}&exchange=${RID.toUpperCase()}`, `?order=${ORDER}&exchange=${RID.slice(1)}`,
+      `?order=${ORDER}&exchange=..%2F..%2Fadmin`, `?order=${ORDER}&exchange=${RID}x`,
+      // 교환 id 가 맞아도 주문번호 꼴이 아니면 부르지 않는다(경로에 둘 다 든다)
+      `?order=20261212-acdefghjkm&exchange=${RID}`, `?exchange=${RID}`,
+    ];
+    for (const search of bad) {
       const f = await open(search);
       expect(f, search).not.toHaveBeenCalled();
       expect(tossScripts(), search).toEqual([]);

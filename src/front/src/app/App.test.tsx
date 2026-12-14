@@ -146,6 +146,27 @@ describe("첫 진입 분기", () => {
     expect(f.mock.calls.some(([r]) => new URL(r.url).pathname.startsWith("/api/pages"))).toBe(false);
   });
 
+  it("P3H2_15_exchange_success_와_fail_은_쇼핑몰_화면", async () => {
+    // 3-H2b 계획 해석 9: 교환 차액 결제의 성공·실패 주소도 쇼핑몰 문 아래의 같은 화면이다
+    const f = mockApi((req) => {
+      const { pathname } = new URL(req.url);
+      if (pathname === "/api/me") return json(200, { user: null, can: {} });
+      if (pathname === "/api/site") return json(200, { name: "내 가게", type: "shop" });
+      if (pathname === "/api/shop/categories") return json(200, []);
+      if (pathname === "/api/shop/cart") return json(200, { items: [], total: 0, over_limit: false });
+      if (pathname === "/api/shop/exchange-payments/confirm") return json(200, { order_no: "20261212-ACDEFGHJKM", status: "approved", amount: 2000 });
+      return json(200, { state: "running", version: "t" });
+    });
+    const { unmount } = renderWithQuery(<App />, "/exchange/success?return=5e700000-0000-4000-8000-000000000001");
+    expect(await screen.findByRole("heading", { level: 1, name: "결제 결과" })).toBeInTheDocument();
+    expect(await screen.findByText("차액 결제를 마쳤습니다")).toBeInTheDocument();
+    unmount();
+    renderWithQuery(<App />, "/exchange/fail?code=PAY_PROCESS_CANCELED");
+    expect(await screen.findByRole("heading", { level: 1, name: "결제 실패" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "주문 내역으로" })).toHaveAttribute("href", "/orders");
+    expect(f.mock.calls.some(([r]) => new URL(r.url).pathname.startsWith("/api/pages"))).toBe(false);
+  });
+
   it("관리자_머리글에는_회원가입_링크가_없다", async () => {
     mockApi((req) => {
       if (req.url.endsWith("/api/admin")) return json(403, { status: 403, detail: "권한이 없습니다" });
