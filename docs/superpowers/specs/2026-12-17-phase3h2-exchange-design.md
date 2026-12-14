@@ -97,6 +97,7 @@
 - **준비 `GET`**: 결제 설정 켜짐(아니면 503), 소유권 술어, 주문 `exchange_payment_pending`·교환 `collected`·Δ > 0(아니면 409 「결제할 차액이 없습니다」), 살아 있는 `pending` 차액 결제가 있으면 409 「결제를 확인하고 있습니다」. 응답 `{order_id(= 교환 id), order_name(「<상품 이름> 교환 차액」 — `orderName` 의 100자 자르기), amount(= Δ), client_key, success_url(/exchange/success), fail_url(/exchange/fail)}`. 10분 창 없음(만료가 없다).
 - **승인 `POST {return_id, payment_key?, amount?}`** 트랜잭션 1: 교환 id 로 주문을 잠근다(`orders JOIN returns` + 소유권 술어, `FOR NO KEY UPDATE OF o`) → 그 교환의 `approved` 차액 결제가 있으면 200 같은 결과 → 주문이 `exchange_payment_pending` 아니면 409 → `amount ≠ Δ` 면 422(PG 0회) → 한도(`pay|` + 교환 id) → 살아 있는 `pending` 이면 조회만·다른 키 409 → 키 없음 409 → 선점(`INSERT … SELECT … t.price_difference … ON CONFLICT (return_id) WHERE kind = 'exchange_diff' AND status <> 'failed' DO NOTHING` — 금액은 교환 행에서 옮긴다). 밖: `confirm(키, 교환 id, Δ, 결제 행 id)` → `afterConfirm`. 트랜잭션 2: 주문 잠금 → 결제 비교-교환 → `paid` 면 `move(exchange_payment_pending → exchange_shipped)`. `failed`·`bad_key` → `failed`(재결제 열림). 입금 대기·불일치·불명 → `pending`·502. 기록 실패는 3-D 트랜잭션 3 과 같다.
 - **관리 다시 확인**: 그 교환의 `pending` 차액 결제(없으면 409) → 조회 한 번 → `afterLookup` → 「없음」이고 결제 행 40분 초과면 `failed` → 트랜잭션 2 와 같은 기록 + `recordInTx`. 200 `{result}`.
+- **차액 면제**(2026-12-14 추가, 최종 검토 I-1): 직접 받음과 같은 문·같은 전이, 경로 `waive-difference`, 로그 「차액 면제 n · 사유」. 손님이 끝내 안 낼 때의 출구다.
 - **직접 받음**(PX-19): 첫머리 `covers(order.refund)`(403) → 재인증 → 주문 잠금 → 교환 → 주문 `exchange_payment_pending`(409) → `pending`·`approved` 차액 결제 있으면 409 → `move` → 기록.
 - **A-508 대사 목록**(PX-12, I-3): 차액 결제 행은 PG 조회 결과의 `orderId` 를 반품 id 와 견준다. 주문결제 행은 그대로 주문번호다.
 

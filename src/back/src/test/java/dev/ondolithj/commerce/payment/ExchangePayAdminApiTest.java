@@ -143,6 +143,10 @@ class ExchangePayAdminApiTest {
 		return http.post(path(d.placed(), d.returnId(), "paid-directly"), reason(why));
 	}
 
+	static HttpResponse<String> waive(TestHttp http, DiffPending d, String why) throws Exception {
+		return http.post(path(d.placed(), d.returnId(), "waive-difference"), reason(why));
+	}
+
 	static String status(DiffPending d) throws SQLException {
 		return one("SELECT status FROM orders WHERE id = ?", d.placed().orderId());
 	}
@@ -345,6 +349,25 @@ class ExchangePayAdminApiTest {
 		ledgerHolds(f, e.placed().orderId());
 	}
 
+	/** 최종 검토 I-1: 손님이 차액을 끝내 안 내면 면제하고 발송한다 — 문은 직접 받음과 같고(권한 둘·재인증·사유·결과 모르는 결제 없음) 로그만 「면제」다. */
+	@Test
+	void P3H2_9_차액_면제는_직접_받음과_같은_문_로그는_면제() throws Exception {
+		DiffPending d = diffPending(f, null, DIFF);
+		expect(waive(returnOnly, d, WHY), 403, NO_DIRECT);
+		TestHttp stale = login("operator");
+		f.reauthAt(stale, null);
+		reauthRequired(waive(stale, d, WHY));
+		field(waive(operator, d, "   "), "reason", CLOSE_REASON);
+		UUID pay = diffPayment(f, d.returnId(), "pending", DIFF);
+		expect(waive(operator, d, WHY), 409, CHECK_FIRST);
+		assertThat(untouched(d)).isEqualTo("exchange_payment_pending|pending|0");
+		f.sql("UPDATE payments SET status = 'failed' WHERE id = ?", pay);
+		assertThat(waive(operator, d, "  " + WHY + "  ").statusCode()).isEqualTo(204);
+		assertThat(status(d)).isEqualTo("exchange_shipped");
+		assertThat(logs(d.placed())).containsExactly("order.return|차액 면제 2000 · " + WHY + " · " + id8(d.returnId()));
+		ledgerHolds(f, d.placed().orderId());
+	}
+
 	// ── 미납(P3H2-7) ─────────────────────────────────────────────────────────────────
 
 	/**
@@ -406,7 +429,7 @@ class ExchangePayAdminApiTest {
 		diffPayment(f, d.returnId(), "pending", DIFF);
 		diffPayment(f, e.returnId(), "pending", DIFF);
 		pgSays(d, PgState.APPROVED);
-		for (String action : List.of("payment/recheck", "paid-directly")) {
+		for (String action : List.of("payment/recheck", "paid-directly", "waive-difference")) {
 			for (String p : List.of(path(d.placed(), e.returnId(), action), path(r, ret, action), path(d.placed(), UUID.randomUUID(), action),
 					ADMIN + GHOST + "/exchanges/" + d.returnId() + "/" + action)) {
 				expect(operator.post(p, reason(WHY)), 404, NOT_FOUND);

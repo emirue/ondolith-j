@@ -57,7 +57,9 @@ class ReauthTargetsTest {
 			// 3-H2: 음수 차액 교환 완료는 환불 확정이다(스펙 PX-9 — Δ < 0 이면 order.refund + 재인증)
 			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/complete",
 			// 3-H2b: 차액 직접 받음은 돈을 받았다고 적는다(스펙 PX-19 — order.refund + 재인증)
-			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/paid-directly");
+			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/paid-directly",
+			// 3-H2 보완: 차액 면제는 받을 돈을 포기한다(직접 받음과 같은 문)
+			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/waive-difference");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -368,6 +370,11 @@ class ReauthTargetsTest {
 			case "POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/paid-directly" -> {
 				RefundFixture.DiffPending d = RefundFixture.diffPending(f, null, 2000);
 				yield new Call("/api/admin/shop/orders/" + d.placed().orderNo() + "/exchanges/" + d.returnId() + "/paid-directly",
+						"{\"reason\":\"시험\"}");
+			}
+			case "POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/waive-difference" -> {
+				RefundFixture.DiffPending d = RefundFixture.diffPending(f, null, 2000);
+				yield new Call("/api/admin/shop/orders/" + d.placed().orderNo() + "/exchanges/" + d.returnId() + "/waive-difference",
 						"{\"reason\":\"시험\"}");
 			}
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);

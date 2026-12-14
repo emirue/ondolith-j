@@ -493,7 +493,29 @@ class ExchangePayController {
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> paidDirectly(@PathVariable String orderNo, @PathVariable UUID returnId, @RequestBody RejectInput in,
 			@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
-		// 돈을 받았다고 적는 일이라 3-G 「직접 돌려줌」과 같은 권한·재인증(PX-19, I-4)
+		return shipUnpaid("차액 직접 받음", orderNo, returnId, in, actor, request);
+	}
+
+	/** 손님이 차액을 끝내 안 낼 때의 출구(최종 검토 I-1) — 받지 않은 돈을 받았다고 적지 않고 면제로 남긴다. 문은 직접 받음과 같다. */
+	@AdminPermission(Permission.ORDER_RETURN)
+	@PostMapping("/api/admin/shop/orders/{orderNo}/exchanges/{returnId}/waive-difference")
+	@ApiResponse(responseCode = "204", description = "차액을 면제했다(주문은 교환발송, 교환 행은 수거 그대로). 같은 트랜잭션에 작업 로그(금액·사유)", content = @Content)
+	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·칸의 형이 다름", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "order.return 권한 없음·order.refund 권한 없음(차액 확인 권한이 없습니다)·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "없는 주문·없는 교환·다른 주문의 교환·반품 id", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "409", description = "교환 상태가 이미 바뀜·차액 결제 결과를 먼저 확인해야 함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "칸 오류 errors.reason(앞뒤 공백을 뗀 뒤 1~500자)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<Void> waive(@PathVariable String orderNo, @PathVariable UUID returnId, @RequestBody RejectInput in,
+			@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
+		return shipUnpaid("차액 면제", orderNo, returnId, in, actor, request);
+	}
+
+	/** PG 로 받지 않은 차액의 교환을 발송으로 넘긴다. label 은 작업 로그에 남는 까닭(받음·면제)이다. */
+	private ResponseEntity<Void> shipUnpaid(String label, String orderNo, UUID returnId, RejectInput in, Actor actor,
+			HttpServletRequest request) {
+		// 돈을 받았다고(또는 안 받겠다고) 적는 일이라 3-G 「직접 돌려줌」과 같은 권한·재인증(PX-19, I-4)
 		if (!actor.covers(Set.of(Permission.ORDER_REFUND))) {
 			throw new Refused(HttpStatus.FORBIDDEN, NO_DIRECT);
 		}
@@ -520,14 +542,14 @@ class ExchangePayController {
 				}
 				ReturnController.move(jdbc, o.id(), OrderStatus.EXCHANGE_PAYMENT_PENDING, OrderStatus.EXCHANGE_SHIPPED);
 				operationLog.recordInTx(actor, OperationLog.Action.ORDER_RETURN, orderNo,
-						"차액 직접 받음 " + x.diff() + " · " + why + " · " + ReturnController.id8(returnId), ip);
+						label + " " + x.diff() + " · " + why + " · " + ReturnController.id8(returnId), ip);
 			});
 		}
 		catch (DataAccessException e) {
 			// 위반 메시지에 사유 글자가 든다 — SQLState 만 남긴다
-			log.error("차액 직접 받음을 적지 못했습니다: 교환 {} SQLState={}", returnId,
+			log.error("{} 기록 실패: 교환 {} SQLState={}", label, returnId,
 					e.getMostSpecificCause() instanceof PSQLException x ? x.getSQLState() : "-");
-			throw new IllegalStateException("차액 직접 받음을 적지 못했습니다");
+			throw new IllegalStateException(label + " 기록 실패");
 		}
 		return ResponseEntity.noContent().build();
 	}
