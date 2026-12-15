@@ -5,6 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.ondolithj.Launcher;
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.Socket;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -12,11 +17,17 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.TimeUnit;
 import org.apache.catalina.Context;
+import org.apache.catalina.connector.Connector;
 import org.apache.tomcat.util.descriptor.web.FilterMap;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.tomcat.TomcatWebServer;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -94,6 +105,21 @@ class RequestSizeLimitTest {
 		assertThat(r.body()).doesNotContain("aaaa");
 	}
 
+	/**
+	 * 4-B C-1: chunked 본문이 1 MiB 를 크게 넘으면 서버는 400 을 낸 뒤 남은 본문을 읽지 않고 닫는다(max-swallow-size=0). 손님이 400 을 다 읽기
+	 * 전에 연결이 끊길 수 있다(경쟁 — macOS 에서 세 번 중 두세 번 끊김). 받으면 chunkedRejected 그대로이고, 어느 쪽이든 500 경로(ApiErrors 의
+	 * 「처리하지 못한 예외」)로 가지 않는다.
+	 */
+	static void chunkedCut(Callable<HttpResponse<String>> send, CapturedOutput out) throws Exception {
+		try {
+			chunkedRejected(send.call());
+		}
+		catch (IOException e) {
+			// 응답을 다 읽기 전에 서버가 닫았다 — 4-B 스펙이 받아들인 대가
+		}
+		assertThat(out.getAll()).doesNotContain("처리하지 못한 예외");
+	}
+
 	@Test
 	void 익명_1MiB_넘는_Content_Length_는_처리기_전에_413() throws Exception {
 		long before = oplogs();
@@ -131,8 +157,9 @@ class RequestSizeLimitTest {
 	}
 
 	@Test
-	void chunked_1MiB_초과도_끊기고_500_이_아니다() throws Exception {
-		chunkedRejected(f.http().send("POST", "/api/admin/settings", JSON, nameJson(2 * MAX), true, true));
+	@ExtendWith(OutputCaptureExtension.class)
+	void chunked_1MiB_초과도_끊기고_500_이_아니다(CapturedOutput out) throws Exception {
+		chunkedCut(() -> f.http().send("POST", "/api/admin/settings", JSON, nameJson(2 * MAX), true, true), out);
 	}
 
 	@Test
@@ -342,17 +369,64 @@ class RequestSizeLimitTest {
 	}
 
 	@Test
-	void 설치_컨텍스트에도_걸린다() throws Exception {
+	@ExtendWith(OutputCaptureExtension.class)
+	void 설치_컨텍스트에도_걸린다(CapturedOutput out) throws Exception {
 		ConfigurableApplicationContext install = Launcher.startInstall(
 				Files.createTempDirectory("size").resolve("conf/ondolith-j.properties"), cfg -> {
 				}, "--server.port=0", "--server.address=127.0.0.1");
 		try {
 			TestHttp http = TestHttp.of(install);
 			tooLarge(http.send("POST", "/api/install", JSON, bytes(MAX + 1), false, false));
-			chunkedRejected(http.send("POST", "/api/install", JSON, nameJson(2 * MAX), true, true));
+			chunkedCut(() -> http.send("POST", "/api/install", JSON, nameJson(2 * MAX), true, true), out);
 		}
 		finally {
 			install.close();
+		}
+	}
+
+	/**
+	 * 4-B C-1: 본문을 읽지 않고 낸 응답(여기서는 CSRF 403) 뒤에 Tomcat 이 남은 본문을 손님 속도로 읽어 버리며 작업 스레드를 쥐지 않는다
+	 * (max-swallow-size=0). 작업 스레드 하나·연결 시한 3초로 띄우고, 1초마다 1바이트를 6번 보내는 동안 health 가 곧바로 답하는지 본다.
+	 * JSON 이라 CSRF 필터의 getParameter 가 본문을 읽지 않는다.
+	 */
+	@Test
+	void 본문을_읽지_않고_낸_응답_뒤에_남은_본문을_읽느라_작업_스레드를_쥐지_않는다() throws Exception {
+		try (AuthFixture fx = new AuthFixture().start(false, "--server.tomcat.threads.max=1", "--server.tomcat.threads.min-spare=1",
+				"--server.tomcat.connection-timeout=3s")) {
+			Connector connector = ((TomcatWebServer) ((WebServerApplicationContext) fx.ctx).getWebServer()).getTomcat()
+				.getConnector();
+			int port = connector.getLocalPort();
+			try (Socket slow = new Socket("127.0.0.1", port)) {
+				slow.setSoTimeout(5000);
+				OutputStream out = slow.getOutputStream();
+				out.write(("POST /api/auth/login HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: " + JSON
+						+ "\r\nContent-Length: 100000\r\n\r\n0123456789").getBytes(StandardCharsets.US_ASCII));
+				out.flush();
+				assertThat(new BufferedReader(new InputStreamReader(slow.getInputStream(), StandardCharsets.US_ASCII)).readLine())
+					.contains(" 403 ");
+				Thread drip = Thread.ofVirtual().start(() -> {
+					try {
+						for (int i = 0; i < 6; i++) {
+							Thread.sleep(1000);
+							out.write('x');
+							out.flush();
+						}
+					}
+					catch (IOException | InterruptedException e) {
+						// 서버가 닫았다
+					}
+				});
+				long t = System.nanoTime();
+				try (Socket ok = new Socket("127.0.0.1", port)) {
+					ok.setSoTimeout(30000);
+					ok.getOutputStream().write("GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+						.getBytes(StandardCharsets.US_ASCII));
+					assertThat(ok.getInputStream().read()).isNotNegative();
+				}
+				assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t)).as("health 응답까지 ms").isLessThan(1500);
+				drip.join();
+			}
+			assertThat(connector.getProperty("maxSwallowSize")).isEqualTo(0);
 		}
 	}
 }

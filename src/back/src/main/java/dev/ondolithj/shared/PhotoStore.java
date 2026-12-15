@@ -43,8 +43,8 @@ import org.springframework.stereotype.Component;
  * 본문 읽기에는 전체 시한(ondolithj.media.read-limit, 기본 60초)이 있다 — 2-E1 부터 아무 회원이 자리에 닿으므로 느린 요청 하나가 모든 올리기를
  * 503 으로 만들지 않게(2-E1 계획 해석 8). 읽을 때마다 보고 넘으면 408 이다. 대가: 60초 안에 10 MiB 를 못 보내는 느린 망의 큰 사진은 408.
  * <p>
- * ponytail: 판정은 읽기가 돌아온 뒤라 상한은 「시한 + 소켓 읽기 대기 한 번」이다. 아무것도 보내지 않는 연결은 커넥터 connectionTimeout(60초,
- * BoardMediaApiTest 가 고정)까지 자리를 쥘 수 있다 — 그 값이 본문 읽기 대기에도 걸리는지는 재지 않았다. 문제가 되면 감시 스레드로 끊는다.
+ * ponytail: 판정은 읽기가 돌아온 뒤라 상한은 「시한 + 소켓 읽기 대기 한 번」이다. 아무것도 보내지 않는 연결은 커넥터 connectionTimeout(20초,
+ * BoardMediaApiTest 가 고정 — 4-B 스펙 PB-1 이 본문 읽기 대기에도 걸린다고 바이트코드로 봤다)까지 자리를 쥘 수 있다. 문제가 되면 감시 스레드로 끊는다.
  * <p>
  * ponytail: POSIX 가 아닌 파일시스템(Windows)에서는 권한 속성이 UnsupportedOperationException 으로 500 이다 — 배포 대상은 Linux.
  */
