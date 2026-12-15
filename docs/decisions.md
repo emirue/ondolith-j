@@ -8119,3 +8119,29 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 - 실제 CloudFront·S3·WAF·Lightsail·ACM·DNS(U4). 문서의 값과 켜는 차례는 돌려 보지 않은 추천안이다.
 - 확인 안 함으로 남은 것: 같은 도메인으로 원본 항목 둘, 정책 방식의 `Set-Cookie` 제거, TTL 0 사용자 정의 정책의 압축(R9), 엣지 전파 시간(RA-3 의 403 틈), CloudFront 가 느린 본문을 모아 넘기는지(PB-2), WAF 의 동시 수 규칙·CRS 의 글 본문 오탐·JDK `User-Agent` 판정, Lightsail 방화벽의 접두사 목록·규칙 수 상한, certbot HTTP-01 의 IPv6, SSE-KMS 와 OAC, `paymentKey` 의 민감도.
 - 문서만 바꿔 백엔드·프런트 시험은 돌리지 않았다. 커밋 전 `scripts/check-public.sh` 를 바꾼 파일에 돌렸다.
+
+## Phase 4-D2a 구현 결과 — sitemap·robots·기본 설명 (2026-12-16)
+
+스펙 `docs/superpowers/specs/2026-12-15-phase4d-html-shell-design.md`(PD-16·17·18, P4D-13·14), 계획 `docs/superpowers/plans/2026-12-16-phase4d2a-sitemap.md` 대로 Task 1~4 를 했다(커밋 `4-D2a Task 1`~`4`, 그 뒤 이 문서). R14 테마(PD-15)는 4-D2b 로 남았다. 마무리 시험: 백엔드 전체 2300건, 프런트 `npm test` 1237건·`npm run typecheck`, 셸 시험 파일 5개가 모두 녹색이다. 계획의 변이 여덟은 모두 Red 를 보고 되돌렸다(`cmp` 로 확인).
+
+### 사용자 확인 항목
+
+- **추천안대로 만든 것**: RD-11 (가) — 응답 `no-store`(껍데기 체인 기본값), 프로세스 안 60초, `read-ip` 키. 만들기는 한 번에 하나이고, 옛 바이트가 있으면 다른 요청은 기다리지 않는다. 한도는 캐시보다 앞이라 캐시 적중도 센다. 만들기가 실패하면 캐시하지 않는다.
+- **판매 중지 조합만 있는 상품은 sitemap 에 있다.** 상세 API·껍데기가 200 이라 「같은 대상의 익명 API 와 같다」를 따랐다(가격·재고는 sitemap 에 없다). 빼려면 상품 질의에 판매 중 조합 술어를 더한다.
+- **robots 의 `Disallow: /me`·`Disallow: /search` 는 접두 일치다.** PD-17 줄 그대로 만들었지만, `/members`·`/menu`·`/searching` 같은 페이지 슬러그도 막힌다. 좁히려면 `/me$`·`/me/`·`/search$` 꼴로 바꾼다(`$` 끝 표시를 크롤러가 읽는지는 이번에 문서를 다시 열지 않았다 — 추정).
+- **`/api/site` 에 `description` 칸을 더했다.** 스펙 4-D2 의 파일 목록 밖이다. 설정 화면이 처음 값을 `/api/site` 에서 읽는다(SettingsController 의 `ponytail:`). 메타에 실리는 공개 값이다.
+- **기본 설명 칸은 한 줄 입력이다.** 제어 문자(줄바꿈 포함)를 거부하므로 여러 줄 칸의 Enter 가 422 가 된다. 300자는 기존 `SiteName` 규칙대로 UTF-16 단위로 잰다(사업자 칸과 같다 — 이모지는 2자).
+- **화면은 저장된 값과 다를 때만 `description` 을 싣는다**(사업자 칸과 같은 꼴). 빠지면 서버가 그대로 둔다.
+- **sitemap 의 차례와 모양**: 홈 → 발행 페이지(slug 순) → 익명이 읽는 게시판(slug 순)과 그 글(최근 순) → shop 이면 `/shop`·카테고리(slug 순)·노출 상품(최근 순). 전체 50,000 에 닿으면 뒤쪽(상점)부터 잘린다. `<loc>` 만 싣고 `lastmod` 는 싣지 않는다. 카테고리는 공개 판정이 없어 모두 담는다(껍데기와 같다). 페이지·상품 술어는 그쪽 상수가 private 이라 글자를 복사했다 — P4D-13 시험이 같은 대상의 익명 API 와 대조한다.
+- **robots 는 한도에 세지 않는다.** PD-17 에 그런 줄이 없고 질의도 없다.
+- **처리기는 새 파일 `ops/SitemapController.java` 다.** `ShellController` 에 두면 한도에 쓰는 `HttpServletRequest` 가 P4D-2 리플렉션 단언(매개변수는 경로 변수뿐)과 부딪힌다. 껍데기(`ShellSource`)를 쓰지 않아 `shell-url` 이 꺼져도 200 이다. 요청은 한도 키(IP)에만 쓴다.
+- **바꾼 기존 시험(목록에 더함, 단언을 풀지 않음)**: `BoardReadMatrixTest` 의 `PATHS` 에 `GET /sitemap.xml`, `BoardAccess` 를 쓰는 클래스 목록에 `SitemapController`(4-D1 의 `/board/…` 와 같은 꼴). `SiteThemeApiTest`·`OpenApiFileTest` 의 `Site` 칸 목록에 `description`.
+- **시험 방법**: 「처음 동시 열 개에 만들기 한 번」은 시험 연결이 `pages` 를 `ACCESS EXCLUSIVE` 로 잠근 동안 직접 만든 인스턴스를 스레드 열로 부른다. 잠금을 빼는 변이는 열이 모두 DB 에서 막혔다가 모두 만들어 결정적으로 Red 다(만들기 10). `read-ip` 는 `IpLimitTest` 에 둔다(원본 확인 + 방문자 IP 셋).
+
+### 미실행
+
+- E2E 미작성(이번은 단위·통합 시험으로 보았다). 실제 크롤러·Search Console 로 sitemap·robots 를 읽혀 보지 않았다.
+- 전체 상한 50,000 은 작은 값(3)으로만 보았다. 실제 5만 주소의 시간·메모리는 재지 않았다.
+- sitemap 만들기의 DB 오류 응답은 시험하지 않았다(처리기가 잡지 않아 기본 오류 처리로 간다 — 추정 500, 캐시하지 않는다).
+- XML 이스케이프에 넣어 볼 값이 없다: 주소는 site-url 의 origin(scheme·host·port)과 DB 의 slug·UUID 뿐이라, `XMLStreamWriter` 가 맡는 이스케이프는 엄격한 XML 파서로 읽히는 것만 보았다.
+- 메모리 재측정(Phase 측정 때 한 번에). R14 테마(4-D2b).
