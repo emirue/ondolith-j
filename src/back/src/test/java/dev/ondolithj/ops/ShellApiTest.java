@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.ondolithj.Launcher;
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.auth.RateLimitProperties;
+import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.mail.MailLinks;
 import dev.ondolithj.shared.SecurityConfig;
 import dev.ondolithj.shared.SiteMode;
@@ -17,12 +19,17 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.ResultSet;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -802,9 +809,9 @@ class ShellApiTest {
 	}
 
 	/** 시험이 직접 만든 인스턴스(차가운 캐시, 작은 상한). */
-	static SitemapController sitemap(AuthFixture x, int perBoard, int products, int total) {
+	static SitemapController sitemap(AuthFixture x, int perBoard, int products, int total, Duration ttl) {
 		return new SitemapController(x.ctx.getBean(JdbcClient.class), x.ctx.getBean(MailLinks.class), x.ctx.getBean(SiteMode.class),
-				perBoard, products, total);
+				x.ctx.getBean(RateLimiter.class), x.ctx.getBean(RateLimitProperties.class), perBoard, products, total, ttl);
 	}
 
 	@Test
@@ -858,12 +865,76 @@ class ShellApiTest {
 	@Test
 	void P4D_13_게시판_상한과_상품_상한과_전체_상한() throws Exception {
 		String b = "http://site.ondolith.test/board/b-pub/";
-		List<String> posts = locs(sitemap(f, 2, 1, 50_000).bytes()).stream().filter(l -> l.startsWith(b)).toList();
+		List<String> posts = locs(sitemap(f, 2, 1, 50_000, Duration.ofSeconds(60)).bytes()).stream().filter(l -> l.startsWith(b)).toList();
 		// 공개 모드 글 넷(visible·cut·emoji·counted) 가운데 가장 새로운 둘
 		assertThat(posts).containsExactlyInAnyOrder(b + counted, b + emoji);
-		List<String> products = locs(sitemap(shop, 2, 1, 50_000).bytes()).stream().filter(l -> l.contains("/shop/p/")).toList();
+		List<String> products = locs(sitemap(shop, 2, 1, 50_000, Duration.ofSeconds(60)).bytes()).stream().filter(l -> l.contains("/shop/p/")).toList();
 		assertThat(products).containsExactly("https://ex.test:8443/shop/p/pr-evil");
-		assertThat(locs(sitemap(f, 500, 5_000, 3).bytes())).hasSize(3).startsWith("http://site.ondolith.test/");
+		assertThat(locs(sitemap(f, 500, 5_000, 3, Duration.ofSeconds(60)).bytes())).hasSize(3).startsWith("http://site.ondolith.test/");
+	}
+
+	/** sitemap 페이지 질의의 호출 수(f 만 pg_stat_statements 가 있다). 만들기마다 한 번 돈다. */
+	static long sitemapBuilds() throws Exception {
+		try (var c = f.db(); var s = c.prepareStatement("SELECT coalesce(sum(calls), 0) FROM pg_stat_statements "
+				+ "WHERE query ILIKE '%SELECT slug FROM pages WHERE status%ORDER BY slug%' AND query NOT ILIKE '%pg_stat_statements%'");
+				ResultSet r = s.executeQuery()) {
+			r.next();
+			return r.getLong(1);
+		}
+	}
+
+	/** 다른 연결의 질의가 pages 표 잠금을 기다리기 시작할 때까지(5초). */
+	static void awaitPagesLockWait() throws Exception {
+		for (int i = 0; i < 100; i++) {
+			try (var c = f.db(); ResultSet r = c.createStatement().executeQuery("SELECT count(*) FROM pg_stat_activity "
+					+ "WHERE wait_event_type = 'Lock' AND query ILIKE '%FROM pages WHERE status%'")) {
+				r.next();
+				if (r.getLong(1) > 0) {
+					return;
+				}
+			}
+			Thread.sleep(50);
+		}
+		throw new AssertionError("sitemap 질의가 pages 잠금에 닿지 않았다");
+	}
+
+	/**
+	 * 시험 연결이 pages 를 잠근 동안 스레드 열이 차가운 인스턴스를 부른다 — 만드는 쪽은 DB 에서 막히고 나머지는 그 만들기를 기다린다. 잠금을 빼면 열이
+	 * 모두 DB 에서 막혔다가 모두 만든다(결정적으로 Red). 다시 부르면 60초 안이라 질의가 없고, TTL 0 이면 부를 때마다 만든다.
+	 */
+	@Test
+	void P4D_13_처음_동시_열_개에_만들기는_한_번이고_60초_안에는_질의가_없다() throws Exception {
+		SitemapController cold = sitemap(f, 500, 5_000, 50_000, Duration.ofSeconds(60));
+		long before = sitemapBuilds();
+		List<byte[]> results = new ArrayList<>();
+		ExecutorService pool = Executors.newFixedThreadPool(10);
+		try (var lock = f.db()) {
+			lock.setAutoCommit(false);
+			lock.createStatement().execute("LOCK TABLE pages IN ACCESS EXCLUSIVE MODE");
+			List<Future<byte[]>> calls = new ArrayList<>();
+			for (int i = 0; i < 10; i++) {
+				calls.add(pool.submit(cold::bytes));
+			}
+			awaitPagesLockWait();
+			// 나머지 아홉이 모일 틈
+			Thread.sleep(300);
+			lock.commit();
+			for (Future<byte[]> c : calls) {
+				results.add(c.get(10, TimeUnit.SECONDS));
+			}
+		}
+		finally {
+			pool.shutdownNow();
+		}
+		assertThat(sitemapBuilds() - before).isEqualTo(1);
+		assertThat(results).hasSize(10).allSatisfy(b -> assertThat(b).isEqualTo(results.get(0)));
+		assertThat(locs(results.get(0))).contains("http://site.ondolith.test/about");
+		cold.bytes();
+		assertThat(sitemapBuilds() - before).isEqualTo(1);
+		SitemapController stale = sitemap(f, 500, 5_000, 50_000, Duration.ZERO);
+		stale.bytes();
+		stale.bytes();
+		assertThat(sitemapBuilds() - before).isEqualTo(3);
 	}
 
 	@Test

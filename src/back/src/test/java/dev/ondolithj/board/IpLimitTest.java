@@ -108,6 +108,28 @@ class IpLimitTest {
 		});
 	}
 
+	/** 4-D P4D-13: sitemap 은 껍데기 체인이지만 검색·목록과 한 read-ip 키에 센다. 캐시 적중도 센다(한도가 캐시보다 앞). */
+	@Test
+	void P4D_13_sitemap_은_검색과_한_read_ip_키에_세고_캐시_적중도_센다() throws Exception {
+		withinOneWindow(() -> {
+			try (AuthFixture fx = new AuthFixture().startWith(false, "--ondolithj.origin-secret=" + SECRET,
+					"--ondolithj.rate-limit.public-read-ip=3")) {
+				TestHttp http = fx.http();
+				Map<String, String> a = via("203.0.113.20");
+				for (int i = 0; i < 3; i++) {
+					assertThat(http.get("/api/search?q=word", a).statusCode()).isEqualTo(200);
+				}
+				tooMany(http.get("/sitemap.xml", a));
+				Map<String, String> b = via("203.0.113.21");
+				for (int i = 0; i < 3; i++) {
+					assertThat(http.get("/sitemap.xml", b).statusCode()).isEqualTo(200);
+				}
+				tooMany(http.get("/sitemap.xml", b));
+				assertThat(http.get("/sitemap.xml", via("203.0.113.22")).statusCode()).isEqualTo(200);
+			}
+		});
+	}
+
 	@Test
 	void P4B_4_글_작성은_IP_분당_한도이고_404_403_은_세지_않고_422_와_201_은_센다() throws Exception {
 		withinOneWindow(() -> {

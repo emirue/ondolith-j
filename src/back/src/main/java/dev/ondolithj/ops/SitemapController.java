@@ -4,14 +4,21 @@ import dev.ondolithj.auth.BoardAccess;
 import dev.ondolithj.auth.BoardScope;
 import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.PublicApi;
+import dev.ondolithj.auth.RateLimitProperties;
+import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.mail.MailLinks;
+import dev.ondolithj.shared.ApiErrors;
+import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.SiteMode;
 import io.swagger.v3.oas.annotations.Hidden;
+import jakarta.servlet.http.HttpServletRequest;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
 import javax.xml.stream.XMLOutputFactory;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamWriter;
@@ -63,25 +70,46 @@ class SitemapController {
 
 	private final int total;
 
-	@Autowired
-	SitemapController(JdbcClient jdbc, MailLinks links, SiteMode mode) {
-		this(jdbc, links, mode, 500, 5_000, 50_000);
+	// 상한이 없는 분당 제한기(@Primary) — 검색·글 목록·상품 목록과 한 read-ip 키다(4-B 스펙 PB-3·7)
+	private final RateLimiter limiter;
+
+	private final RateLimitProperties limits;
+
+	private final long ttl;
+
+	/** at 은 만든 때의 System.nanoTime 이다. */
+	private record Built(byte[] bytes, long at) {
 	}
 
-	SitemapController(JdbcClient jdbc, MailLinks links, SiteMode mode, int perBoard, int products, int total) {
+	private volatile Built cached;
+
+	private final ReentrantLock building = new ReentrantLock();
+
+	@Autowired
+	SitemapController(JdbcClient jdbc, MailLinks links, SiteMode mode, RateLimiter limiter, RateLimitProperties limits) {
+		this(jdbc, links, mode, limiter, limits, 500, 5_000, 50_000, Duration.ofSeconds(60));
+	}
+
+	SitemapController(JdbcClient jdbc, MailLinks links, SiteMode mode, RateLimiter limiter, RateLimitProperties limits, int perBoard,
+			int products, int total, Duration ttl) {
 		this.jdbc = jdbc;
 		this.links = links;
 		this.mode = mode;
+		this.limiter = limiter;
+		this.limits = limits;
 		this.perBoard = perBoard;
 		this.products = products;
 		this.total = total;
+		this.ttl = ttl.toNanos();
 	}
 
-	// READABLE 이 canOn 으로 묻는 키 둘(BoardScope 규칙). 요청자는 늘 익명이다
+	// READABLE 이 canOn 으로 묻는 키 둘(BoardScope 규칙). 요청자는 늘 익명이다 — 요청은 한도 키(IP)에만 쓴다
 	@PublicApi
 	@BoardScope({ Permission.POST_READ, Permission.POST_READ_SECRET })
 	@GetMapping("/sitemap.xml")
-	ResponseEntity<byte[]> sitemap() {
+	ResponseEntity<byte[]> sitemap(HttpServletRequest request) {
+		// 캐시보다 앞이다 — 적중도 센다
+		ApiErrors.within(limiter.hit("read-ip:" + ClientIp.key(request), limits.publicReadIp()));
 		return ResponseEntity.ok().contentType(MediaType.APPLICATION_XML).body(bytes());
 	}
 
@@ -93,8 +121,32 @@ class SitemapController {
 			.body(ROBOTS + "Sitemap: " + links.link("/sitemap.xml", null) + "\n");
 	}
 
+	/**
+	 * 만든 바이트를 ttl 동안 쓴다(PD-16, RD-11 (가)). 만들기는 한 번에 하나다: 옛 바이트가 있으면 다른 요청은 기다리지 않고 옛 바이트를 쓰고, 처음이면
+	 * 진행 중인 만들기를 기다린다. 만들기가 실패(DB 오류)하면 캐시하지 않는다.
+	 */
 	byte[] bytes() {
-		return build();
+		Built c = cached;
+		if (c != null && System.nanoTime() - c.at() < ttl) {
+			return c.bytes();
+		}
+		if (c != null && !building.tryLock()) {
+			return c.bytes();
+		}
+		if (c == null) {
+			building.lock();
+		}
+		try {
+			c = cached;
+			if (c == null || System.nanoTime() - c.at() >= ttl) {
+				c = new Built(build(), System.nanoTime());
+				cached = c;
+			}
+			return c.bytes();
+		}
+		finally {
+			building.unlock();
+		}
 	}
 
 	private byte[] build() {
