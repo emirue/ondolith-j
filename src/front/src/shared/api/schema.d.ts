@@ -12421,7 +12421,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 계정의 시간당 올리기 한도(형식 검사보다 앞이라 거절된 시도도 센다). Retry-After */
+            /** @description 계정·IP 의 시간당 올리기 한도(첨부와 합산, 형식 검사보다 앞이라 거절된 시도도 센다). Retry-After */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -12467,6 +12467,15 @@ export interface operations {
             };
             /** @description 없는 게시판·읽을 수 없는 게시판·형식이 틀린 슬러그(모두 같은 몸) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description IP 의 분당 공개 읽기 한도(검색·글 목록·상품 목록 합산, 404 보다 앞). Retry-After */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12538,6 +12547,15 @@ export interface operations {
             };
             /** @description 입력 오류. errors.title·errors.body_html·errors.secret·errors.custom_fields(객체가 아님·키 꼴이 아님·16,384바이트 초과)·errors['custom_fields.<키>'](모르는 키·값 형식·필수) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description IP 의 분당 글 작성 한도(계정과 무관, 입력 검사보다 앞이라 422 도 센다). Retry-After */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12741,7 +12759,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 계정의 시간당 올리기 한도(사진과 합산, 형식 검사보다 앞이라 거절된 시도도 센다). Retry-After */
+            /** @description 계정·IP 의 시간당 올리기 한도(사진과 합산, 형식 검사보다 앞이라 거절된 시도도 센다). Retry-After */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -12750,7 +12768,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 서버 저장 공간이 모자람 */
+            /** @description 서버 저장 공간이 모자람·본문을 받는 첨부가 사이트 전체에서 8개(본문 전) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -13580,6 +13598,15 @@ export interface operations {
             };
             /** @description 입력 오류. errors.q(글자·숫자 낱말이 없음 — 빈 값·공백·연산자만) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description IP 의 분당 공개 읽기 한도(검색·글 목록·상품 목록 합산, 입력 검사보다 앞). Retry-After */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14838,6 +14865,15 @@ export interface operations {
             };
             /** @description 입력 오류. errors.page(1~100 정수가 아님)·errors.sort(허용 목록 밖)·errors.q(낱말이 없음) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description IP 의 분당 공개 읽기 한도(검색·글 목록·상품 목록 합산, 입력 검사보다 앞). Retry-After */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
