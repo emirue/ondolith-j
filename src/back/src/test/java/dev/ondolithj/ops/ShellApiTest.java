@@ -1120,6 +1120,7 @@ class ShellApiTest {
 			}
 			for (String p : List.of("/admin/users", "/admin", "/no-such", "/a/b/c")) {
 				HttpResponse<byte[]> r = get(f.http(), p);
+				assertThat(r.statusCode()).as(p).isEqualTo(p.startsWith("/admin") ? 200 : 404);
 				assertThat(body(r)).as(p).doesNotContain("theme-boot").doesNotContain("<style").doesNotContain("data-font");
 				outsideIsShell(body(r));
 			}

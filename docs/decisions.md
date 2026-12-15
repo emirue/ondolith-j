@@ -8270,6 +8270,13 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
   - 색 변수 표는 `ShellController.bootStyle` 에 있다. `ShellThemeTest` 가 `applyTheme.ts` 의 `COLOR_VARS`·`FONTS`·`DENSITIES`·`RADII` 를 읽어 차례까지 대조한다(키 7, 변수 16).
 - **질의 수**: 기본·내장 테마는 그대로다. 사용자 정의 테마는 내용 200 과 앱 경로에서 하나 늘고, `/admin` 과 404 는 늘지 않는다. `ShellApiTest.shellReads` 에 `themes` 질의를 더했다. 기본 테마에서는 이 질의가 돌지 않아 P4D_8 기대 표는 그대로다.
 
+### 독립 최종 검토 — 고친 것과 남긴 것
+
+검토(fable, 직접 SQL 탐침·변이 10개 재현): Critical 0, Important 1, Minor 5. 주입(대소문자·개행·U+2028·긴 값·`url(`·`@import`)·U5 경계(`/admin`·404·`/api`)·CSP·세션 읽기 0 은 뚫리지 않았다. CSS 우선순위 추정(테마 색이 `.dark` 를 이긴다)은 `index.css` 로 맞았다.
+
+- **고침**: I-1 빌드의 `<html` 지킴이 없던 것 → `src/front/src/build.test.ts` 가 `dist/index.html` 의 `<html` 한 번·`<title>` 앞·시작 태그에 `class`·`data-*` 없음을 단언한다(`class` 를 넣는 변이로 Red 확인). M-5 `/admin`·404 반복에 상태 코드 단언 추가.
+- **남긴 Minor**: 개발 StrictMode 에서는 서버 테마가 마운트 직후 지워진다(프로덕션 빌드는 이중 실행이 없고 개발 서버는 껍데기를 거치지 않아 영향 없음). 공개 경로를 바로 열었는데 health 가 실패하면 대기 화면에 서버 테마가 남는다(`/admin` 은 서버가 싣지 않아 U5 위반 아님). 껍데기 쪽 검사가 null 에 NPE(지금은 닿는 길 없음). 실제 브라우저에서 `#theme-boot` 의 CSP 통과·FOUC 는 미확인.
+
 ### 미실행
 
 - E2E 를 쓰지 않았다(CI 몫). P4D-12 의 CSP 위반 수집기로 `<style id="theme-boot">` 를 보지 않았다. 빌드 CSP 의 `style-src 'self' 'unsafe-inline'` 이 허용한다고 추정한다(Radix 의 `<style>` 과 같은 꼴, vite.config.ts:7).
