@@ -355,11 +355,13 @@ state() { docker inspect -f '{{.State.Running}} {{.State.OOMKilled}}' "$1" 2>/de
 wait_for() { local n=$1 i=0; shift; while [ "$i" -lt "$n" ]; do "$@" >/dev/null 2>&1 && return 0; i=$((i + 1)); sleep 1; done; return 1; }
 
 # core_app: 코어 앱 컨테이너를 띄운다. measure 의 지역 변수(APP_MF·JOPTS·jar)를 쓴다(bash 의 local 은 동적 범위). 쇼핑몰 프로필은 두 번 부른다
+# 부하는 한 IP 라 목록 IP 한도(4-B, 기본 120/분)를 크게 준다 — 안 주면 429 로 FAIL 한다
 core_app() {
 	# shellcheck disable=SC2086
 	docker run -d --platform "$PLATFORM" --name "$APP" --network "$NET" --cpus=1 $APP_MF \
 		-v "$jar":/app.jar:ro -v "$CORE_DIR":/conf:ro \
-		"$JRE_IMAGE" java $JOPTS -jar /app.jar --config=/conf/ondolith-j.properties >/dev/null
+		"$JRE_IMAGE" java $JOPTS -jar /app.jar --config=/conf/ondolith-j.properties \
+		--ondolithj.rate-limit.public-read-ip=1000000 >/dev/null
 }
 
 # boot_ok: 기동 확인 경로(measure 의 BOOT_PATH)가 200 일 때까지 90초.

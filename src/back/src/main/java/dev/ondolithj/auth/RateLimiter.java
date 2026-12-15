@@ -27,6 +27,8 @@ public final class RateLimiter {
 
 	private final int maxKeys;
 
+	private final boolean openWhenFull;
+
 	private boolean warned;
 
 	private long window = Long.MIN_VALUE;
@@ -38,6 +40,12 @@ public final class RateLimiter {
 	}
 
 	public RateLimiter(Clock clock, Duration window, int maxKeys) {
+		this(clock, window, maxKeys, false);
+	}
+
+	/** openWhenFull: 키가 상한에 닿으면 새 키를 막지 않고 세지 않은 채 통과시킨다. 다른 한도를 이미 지난 요청에 덧대는 제한기만 쓴다. */
+	RateLimiter(Clock clock, Duration window, int maxKeys, boolean openWhenFull) {
+		this.openWhenFull = openWhenFull;
 		this.clock = clock;
 		this.windowMs = window.toMillis();
 		this.maxKeys = maxKeys;
@@ -54,6 +62,9 @@ public final class RateLimiter {
 		long untilNext = (current + 1) * windowMs - now;
 		Decision wait = new Decision(false, Math.max(1, (untilNext + 999) / 1000));
 		if (counts.size() >= maxKeys && !counts.containsKey(key)) {
+			if (openWhenFull) {
+				return new Decision(true, 0);
+			}
 			if (!warned) {
 				warned = true;
 				log.warn("시간 창 키가 상한에 닿았습니다. 새 키는 창이 끝날 때까지 막습니다");

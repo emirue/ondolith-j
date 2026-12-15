@@ -59,12 +59,12 @@ class AuthConfig {
 	}
 
 	/**
-	 * 올리기의 IP 키({@code upload-ip:}) 전용. 키 상한이 없다 — uploadLimiter 에 두면 IP 를 바꿔 가며 만든 키가 상한 1만을 채워 처음 올리는
-	 * 계정을 막는다. 이 키는 계정 키를 지난 요청만 만들어 수가 계정 수 × 계정 한도로 묶인다(4-B 최종 검토 I-3).
+	 * 올리기의 IP 키({@code upload-ip:}) 전용. uploadLimiter 에 두면 IP 를 바꿔 가며 만든 키가 상한 1만을 채워 처음 올리는 계정을 막는다
+	 * (4-B 최종 검토 I-3). 메모리는 1만 키로 묶고, 가득 차면 창이 끝날 때까지 새 IP 는 세지 않고 통과시킨다 — 계정 한도는 이미 지난 요청이다.
 	 */
 	@Bean
 	RateLimiter uploadIpLimiter() {
-		return new RateLimiter(Clock.systemUTC(), Duration.ofHours(1), Integer.MAX_VALUE);
+		return new RateLimiter(Clock.systemUTC(), Duration.ofHours(1), 10_000, true);
 	}
 
 	@Bean
