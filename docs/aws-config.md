@@ -141,11 +141,11 @@
 | 키 | 무엇 | `Content-Type` | `Cache-Control` | 차례 |
 |---|---|---|---|---|
 | `assets/<이름>-<해시>.<확장자>` | 빌드 자산 | 확장자대로 | `public, max-age=31536000, immutable` | 1 |
-| `assets/shell/<판>/index.html` | 판별 경로의 껍데기(R7). `dist/index.html` 과 같은 바이트다. 4-G 가 올린다 | **`text/html`**(필수) | `public, max-age=31536000, immutable` | 2 |
+| `assets/shell/<판>/index.html` | 판별 경로의 껍데기(R7). 프런트 빌드가 `dist/assets/shell/<판>/index.html` 로 만든다(4-G). `dist/index.html` 과 같은 바이트다 | **`text/html`**(필수) | `public, max-age=31536000, immutable` | 2 |
 | `pay.html` | 결제 문서 | `text/html` | `no-cache` | 3 |
 | `index.html` | failover 때 나가는 SPA | `text/html` | `no-cache` | 4 |
 
-- **`<판>`** 은 jar 의 build-info 판이다. `assets/shell/` 은 예시이고 4-G 가 정한다. 서버의 `ondolithj.shell-url=https://www.example.com/assets/shell/` 과 맞춘다(`deploy.md` 4절). 서버는 이 파일을 CloudFront 를 거쳐 가져온다. 버킷은 OAC 로만 읽힌다(PD-6).
+- **`<판>`** 은 jar 의 build-info 판이다. 프런트 빌드에 같은 판을 넣는다(`deploy.md` 1절). 껍데기는 `dist/assets/` 안에 있어 자산을 통째로 올리면 1에서 함께 올라간다 — 확장자가 `.html` 이라 `text/html` 이고 `index.html` 보다 먼저라 괜찮다. 서버의 `ondolithj.shell-url=https://www.example.com/assets/shell/` 과 맞춘다(`deploy.md` 4절). 서버는 이 파일을 CloudFront 를 거쳐 가져온다. 버킷은 OAC 로만 읽힌다(PD-6).
 - **껍데기의 `Content-Type` 은 `text/html` 이어야 한다.** `ShellSource` 는 200 응답에 `text/html` 만 받는다(확인, 코드). 어기면 모든 문서가 503 → failover 라, 화면은 뜨고 메타만 사라져 눈에 띄지 않는다. 올린 뒤 A-602 의 `shell` 칸이 비어 있지 않은지 본다.
 - **지우지 않는다**: 옛 자산과 옛 판의 껍데기. 옛 `index.html` 을 받은 브라우저가 옛 자산을, 되돌린 옛 jar(`deploy.md` 9절)가 옛 판의 껍데기를 찾는다. 올릴 때 「대상에만 있는 파일 지우기」 선택지를 쓰지 않는다.
 - **같은 판 경로에 다시 올리지 않는다**(RD-2). 1년 캐시라 CloudFront 가 옛것을 낸다. 꼭 다시 올렸으면 그 경로를 무효화(invalidation)한다.
@@ -169,7 +169,7 @@
   - failover 때 2차 요청에서 한 번 더 불린다(확인, `CF:high_availability_origin_failover.html`). us-east-1 에서 만든다(확인, `CF:lambda-at-edge-function-restrictions.html`).
   - origin request 는 캐시 미스마다 돈다(확인, `CF:lambda-how-to-choose-event.html`). 기본 동작은 캐시하지 않으므로 모든 문서 요청에서 돈다.
   - NFR-102 「S3 하나 + CloudFront 하나」에 함수 하나를 더하는 개정이 필요하다. 함수 본문은 고른 뒤 시험과 함께 쓴다(R12).
-- **`/sitemap.xml`·`/robots.txt`**(4-D2a): 기본 동작으로 Spring 에 간다. failover 때는 S3 에 그 파일이 없어 오류가 난다(키가 없으면 OAC 는 403 — 확인, 같은 절). 크롤러는 robots 가 4xx 이면 제한이 없는 것으로 읽는다(추정). 장애가 길 것 같으면 S3 에 정적 `robots.txt` 를 두는 안이 있다(4-G 에서 정한다 — 사용자 확인 전).
+- **`/sitemap.xml`·`/robots.txt`**(4-D2a): 기본 동작으로 Spring 에 간다. failover 때는 S3 에 그 파일이 없어 오류가 난다(키가 없으면 OAC 는 403 — 확인, 같은 절). 크롤러는 robots 가 4xx 이면 제한이 없는 것으로 읽는다(추정). 장애가 길 것 같으면 S3 에 정적 `robots.txt` 를 두는 안이 있다(4-G 는 만들지 않았다 — 사용자 확인 전, decisions.md 「Phase 4-G 구현 결과」).
 - **버린 안**: 4-E 가 임시로 적은 viewer request CloudFront Function(확장자 없는 경로를 `/index.html` 로). CloudFront Functions 는 뷰어 이벤트에서만 돌아(확인, `CF:associate-function.html`) 원본이 S3 인지 모른다. 모든 문서를 `/index.html` 로 바꾸면 Spring 이 늘 홈 메타를 내므로 U7 (나)와 맞지 않는다(RD-1 (라)).
 
 **RD-17 — 원본 확인 값 바꾸기**(4-D1 이 (나)로 만들었다: 403 을 failover 로 가리지 않는다)
@@ -284,6 +284,6 @@
 | — | WAF 규칙·레이트 값·Block 으로 바꿀 때 | 10절 | 관리형 규칙 더하기 |
 | #9 | 동시 요청·큰 JSON 을 앞단에 | WAF 로 다 채우지 못한다 | 앱 쪽 상한(4-B 범위 밖) |
 | U6 (나) | 원본 TLS | Tomcat 8443 | (가) HTTP, (다) LB |
-| — | 판별 경로 이름 | `assets/shell/` | 4-G 가 정한다 |
+| — | 판별 경로 이름 | `assets/shell/`(4-G 빌드가 이 경로로 낸다) | 다른 이름(`vite.config.ts` 와 `ondolithj.shell-url` 을 함께 바꾼다) |
 | — | 표준 로그 | 켜면 쿠키·쿼리 필드를 뺀다 | 끈다 |
 | — | 원본 IPv6 | AAAA 없음, IPv6 의 8443 닫음 | dual-stack |

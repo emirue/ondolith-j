@@ -1,6 +1,6 @@
 # CHANGELOG
 
-판 체계는 아직 없다(jar 판 `0.0.1-SNAPSHOT`, Phase 4-G). 릴리즈가 생기면 판마다 절을 만든다.
+판은 릴리즈 때 jar(`-Drevision`)와 프런트(`ONDOLITHJ_VERSION`)에 같게 넣는다(Phase 4-G, `docs/deploy.md` 1절). 기본 판은 `0.0.1-SNAPSHOT` 이다. 릴리즈가 생기면 판마다 절을 만든다.
 
 ## 표시 규칙(NFR-307·308)
 

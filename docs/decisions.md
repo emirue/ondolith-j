@@ -8157,3 +8157,28 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 - XML 이스케이프에 넣어 볼 값이 없다: 주소는 site-url 의 origin(scheme·host·port)과 DB 의 slug·UUID 뿐이라, `XMLStreamWriter` 가 맡는 이스케이프는 엄격한 XML 파서로 읽히는 것만 보았다.
 - 장애 failover 때 `/robots.txt`·`/sitemap.xml` 은 같은 경로로 S3 에 간다. RD-1 (가)의 Lambda@Edge 는 마지막 마디에 `.` 이 있으면 바꾸지 않고(`docs/aws-config.md` 4절) S3 에 그 키가 없어 오류다(403 추정). 그동안 크롤러는 sitemap·robots 를 못 읽는다 — 4-F 몫, 실제 CloudFront 로 보지 않았다.
 - 메모리 재측정(Phase 측정 때 한 번에). R14 테마(4-D2b).
+
+## Phase 4-G 구현 결과 — 릴리즈 산출물 빌드 설정 (2026-12-16)
+
+개요 4-G(#10·#34~#37, U9, R7, R11)와 4-D 스펙 PD-6·7·13 대로 `src/back/pom.xml`·`src/front/vite.config.ts` 를 바꿨다(계획 문서 없음, 커밋 메시지로). 새 시험은 프런트 `src/build.test.ts`(실제 `vite build` 를 임시 폴더로 6번)와 `tests/version-default.test.sh` 다. 마무리 시험: 백엔드 전체 2303건, 프런트 `npm test` 1243건·`npm run typecheck`, 셸 시험 파일 6개가 모두 녹색이다. 변이 여덟(프런트 일곱 + pom 기본 판)은 모두 Red 를 보고 되돌렸다(`cmp` 로 확인).
+
+### 사용자 확인 항목
+
+- **jar 판은 Maven CI friendly `${revision}` 으로 넣는다(R11).** `./mvnw -Drevision=<판> package`, 기본값은 `0.0.1-SNAPSHOT` 그대로. 플러그인을 더하지 않았다 — Maven 가이드(`guides/mini/guide-maven-ci-friendly.html`)는 「To install or deploy artifacts by using the above setup, you have to use the Flatten Maven Plugin」이라 install·deploy 에만 flatten 을 요구하고, 이 jar 는 저장소에 install·deploy 하지 않는다(릴리즈 첨부, U1). Maven 은 wrapper 의 3.10.0(3.5.0-beta-1 부터 지원)이고 경고가 나오지 않았다.
+- **실제 jar**: `-Drevision=1.2.3 -DskipTests package` 로 만든 `ondolith-j-1.2.3.jar` 의 `java -jar … --version` 이 `ondolith-j 1.2.3`, jar 안 build-info 가 `build.version=1.2.3` 이었다. `target/` 에 두 번째 jar 가 남으면 E2E 의 jar 찾기(`e2e/stack.ts:20`)가 헷갈려 저장소 밖 복사본에서 만들었다.
+- **프런트 판은 환경변수 `ONDOLITHJ_VERSION` 하나다.** 기본값 `0.0.1-SNAPSHOT` 은 pom 의 `revision` 과 같은 글자여야 하고 셸 시험이 비교한다. 빈 값은 기본값으로 바꾸지 않고 빌드를 실패시킨다(`??`) — 릴리즈 스크립트가 빈 판을 넘기는 실수를 막는다.
+- **판 규칙 검사는 두 곳에 같은 글자로 있다**: `ShellSource.VERSION`(Java)과 `vite.config.ts` 의 `buildStart`. 언어가 달라 하나로 두지 못했다. 바꿀 때 함께 바꾼다.
+- **판별 경로는 `assets/shell/<판>/index.html` 이고 빌드가 `dist/` 안에 바로 만든다.** `dist/index.html` 과 같은 바이트다(Vite 의 HTML 은 자기 `generateBundle` 에서 나와 — 문서에 없어 `node_modules` 의 Vite 소스로 확인 — 그 뒤 `order: "post"` 에서 한 벌 더 낸다. 시험이 같은 바이트를 단언). `dist/assets/` 안이라 자산을 통째로 올리면 함께 올라간다.
+- **판은 `index.html` 에만 새긴다. `pay.html` 에는 없다.** `ShellSource` 는 `<jar 판>/index.html` 만 가져오고(PD-7) 결제 문서는 S3 가 바로 내 그 메타를 읽는 곳이 없다. 메타는 head 끝(`injectTo: "head"`)이라 CSP `<meta>` 는 head 첫 자식 그대로다(시험이 셋 다 단언).
+- **소스맵은 `build.sourcemap: false` 를 적었다(U9 (가)).** 기본값도 `false` 다(Vite 공식 문서 build options). 시험은 `.map` 파일과 JS·CSS 의 `sourceMappingURL`('inline' 꼴)이 없음을 본다.
+- **기본 판(`0.0.1-SNAPSHOT`)으로 만든 묶음을 운영 S3 에 올리지 않는다**고 `deploy.md` 1절에 적었다. 판 경로가 1년 불변 캐시라 같은 판을 다시 올리면 옛것이 나간다(RD-2). 막는 장치는 없다 — 4-H 스크립트 몫이다.
+- **만들지 않은 것**: `aws-config.md` 7절이 「4-G 에서 정한다」로 미룬 failover 때의 정적 `robots.txt`. 만들 일이 아니라 고를 일이라 남겼다(그 줄은 이 절을 가리키게 고쳤다).
+- **스펙과 다른 곳**: 기본 판이 맞는지는 셸 시험이 글자로 보고, 판을 준 빌드는 프런트 시험이 실제 `vite build`(tsc 없이)로 본다. 프런트 `npm test` 에 빌드 6번(이 기계에서 1초 남짓)이 더해졌다. 범위 밖 문서 `CHANGELOG.md` 3줄(「판 체계는 아직 없다」)도 고쳤다.
+- **E2E 가짜 S3**(`e2e/stack.ts`)는 그대로 어떤 판 경로에나 `dist/index.html` 을 낸다. 이제 같은 바이트의 판별 경로 파일이 있지만 바꾸지 않았다.
+
+### 미실행
+
+- 소스맵 시험은 기본값이 이미 `false` 라 Red 를 먼저 볼 수 없었다. 변이(`true`·`"inline"`)로만 Red 를 보았다.
+- 실제 jar 가 빌드 산출물을 HTTP 로 가져오는 것은 DB 가 필요해 하지 않았다. 대신 `ShellSourceTest` 에 일회성 시험(커밋하지 않음, `git checkout` 으로 되돌림)을 넣어 가짜 S3 가 실제 `vite build` 산출물을 요청 경로대로 내게 했다: 판 1.2.3·기본 판 모두 경로 `/assets/t/<판>/index.html`, 바이트가 `dist/index.html` 과 같고 `version()` 이 그 판, `render` 가 제목·메타를 제자리에 넣었다. jar 판 1.2.4 로 1.2.3 산출물을 찾으면 껍데기가 없다(실패를 확인).
+- 실제 S3 업로드·CloudFront·두 아키텍처·릴리즈 workflow(4-H)·E2E(CI 몫)·메모리 재측정.
+- context7 은 월 한도가 차서 Maven·Vite 는 공식 문서를 직접 읽었다(Maven CI friendly 가이드, Vite build options·plugin API).

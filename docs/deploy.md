@@ -30,9 +30,12 @@
   sudo -u postgres createuser --pwprompt ondolithj
   sudo -u postgres createdb -O ondolithj ondolithj
   ```
-- 릴리즈 묶음은 아직 없다(4-G·U1). 그동안은 소스에서 만든다.
-  - jar: `src/back` 에서 `./mvnw -B -DskipTests package` 를 돌리면 `target/ondolith-j-<판>.jar` 가 나온다. 시험은 Docker 가 있어야 돈다.
-  - 프런트: `src/front` 에서 `npm ci && npm run build` 를 돌리면 `dist/`(`index.html`·`pay.html`·`assets/`)가 나온다.
+- 릴리즈 묶음은 아직 없다(4-H·U1). 그동안은 소스에서 만든다. **jar 와 프런트에 같은 `<판>` 을 넣는다**(4-G). jar 는 자기 판의 껍데기를 가져온다(4절).
+  - jar: `src/back` 에서 `./mvnw -B -DskipTests -Drevision=<판> package` 를 돌리면 `target/ondolith-j-<판>.jar` 가 나온다. `--version` 이 `ondolith-j <판>` 이다. 시험은 Docker 가 있어야 돈다.
+  - 프런트: `src/front` 에서 `npm ci && ONDOLITHJ_VERSION=<판> npm run build` 를 돌리면 `dist/`(`index.html`·`pay.html`·`assets/`)가 나온다. 판별 경로의 껍데기 `assets/shell/<판>/index.html` 도 그 안에 있다. 소스맵은 내지 않는다(U9 (가)).
+  - 판 글자는 영문·숫자·`.+-` 1~64자이고 `.`·`..` 은 안 된다(4-D 스펙 PD-7). 어기면 프런트 빌드가 실패한다.
+  - 판을 빼면 둘 다 `0.0.1-SNAPSHOT` 이다. 이 판으로 만든 묶음은 운영 S3 에 올리지 않는다. 판 경로는 1년 불변 캐시라, 같은 판을 다시 올리면 CloudFront 가 옛것을 낸다(`docs/aws-config.md` 6절).
+  - 4-H 릴리즈 스크립트가 할 일 한 줄: 태그에서 얻은 `<판>` 하나를 `-Drevision=<판>` 과 `ONDOLITHJ_VERSION=<판>` 에 같게 넣고, `ondolith-j-<판>.jar` 와 `dist/` 를 묶는다.
 
 ## 2. systemd 와 설치
 
@@ -157,7 +160,7 @@ CloudFront·S3·WAF·Lightsail 방화벽·로그의 콘솔 값과 켜는 차례�
 ```properties
 ondolithj.shell-url=https://www.example.com/assets/shell/
 ```
-- 앱은 `<이 주소><jar 판>/index.html` 을 가져와 문서의 제목·메타를 채운다. 그 파일은 업그레이드 때 S3 에 올린다(`docs/aws-config.md` 6절, 경로 이름은 4-G 가 정한다).
+- 앱은 `<이 주소><jar 판>/index.html` 을 가져와 문서의 제목·메타를 채운다. 그 파일은 프런트 빌드가 `dist/assets/shell/<판>/index.html` 로 만들고(1절), 업그레이드 때 S3 에 올린다(`docs/aws-config.md` 6절).
 - https 이고 경로가 `/assets/` 로 시작해 `/` 로 끝나야 한다. 어기면 앱이 뜨지 않는다.
 - 비우면 `ondolithj.shell-url 이 없어 공개 HTML 껍데기가 꺼져 있습니다` WARN 이 찍히고, 문서 요청은 모두 503 이라 CloudFront 가 S3 의 SPA(메타 없음)를 낸다.
 
