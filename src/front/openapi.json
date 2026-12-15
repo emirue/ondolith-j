@@ -3673,6 +3673,12 @@
           "email_verification_required" : {
             "type" : "boolean"
           },
+          "hidden_menus" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "name" : {
             "type" : "string"
           },
@@ -3756,8 +3762,20 @@
           "email_verification_required" : {
             "type" : "boolean"
           },
+          "hidden_menus" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "mail_available" : {
             "type" : "boolean"
+          },
+          "menu_choices" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           },
           "name" : {
             "type" : "string"
@@ -7737,7 +7755,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)"
+            "description" : "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)"
           },
           "429" : {
             "content" : {

@@ -8,8 +8,10 @@ import dev.ondolithj.shared.AuthSettings;
 import dev.ondolithj.shared.Business;
 import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.FieldErrors;
+import dev.ondolithj.shared.HiddenMenus;
 import dev.ondolithj.shared.OperationLog;
 import dev.ondolithj.shared.Refused;
+import dev.ondolithj.shared.SiteMode;
 import dev.ondolithj.shared.SiteName;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -45,6 +47,8 @@ class SettingsController {
 
 	static final String BAD_METHOD = "고를 수 있는 값이 아닙니다";
 
+	static final String BAD_MENU = "고를 수 없는 메뉴가 있습니다";
+
 	// 값이 실제로 바뀌었을 때만 행을 돌려준다 — 문장 하나라 동시 저장에도 기록 수가 맞다. 유형 전환(SiteTypeController)도 쓴다
 	static final String UPSERT = """
 			INSERT INTO settings (key, value) VALUES (?, ?)
@@ -60,9 +64,10 @@ class SettingsController {
 	/**
 	 * 고정 레코드 — 다른 칸(type·mail.* 등)은 읽지 않는다(D86 2.5). 새 칸 셋은 빠지거나 null 이면 그대로다(N-21).
 	 * business 도 빠지거나 칸이 null 이면 그 키를 건드리지 않는다(3-A1 스펙 3절). description(기본 설명, 4-D PD-18)도 같다.
+	 * hiddenMenus(메뉴 숨김, 6-A)도 같다 — 보내면 이 모드에서 고를 수 있는 키만 받는다(HiddenMenus).
 	 */
 	record SettingsRequest(String name, Boolean emailVerificationRequired, String signupMethod, Boolean signupClosed,
-			Business business, String description) {
+			Business business, String description, List<String> hiddenMenus) {
 	}
 
 	private final JdbcClient jdbc;
@@ -73,11 +78,14 @@ class SettingsController {
 
 	private final TransactionTemplate tx;
 
-	SettingsController(JdbcClient jdbc, OperationLog operationLog, Reauth reauth, TransactionTemplate tx) {
+	private final SiteMode siteMode;
+
+	SettingsController(JdbcClient jdbc, OperationLog operationLog, Reauth reauth, TransactionTemplate tx, SiteMode siteMode) {
 		this.jdbc = jdbc;
 		this.operationLog = operationLog;
 		this.reauth = reauth;
 		this.tx = tx;
+		this.siteMode = siteMode;
 	}
 
 	/**
@@ -92,7 +100,7 @@ class SettingsController {
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음·CSRF 토큰 없음·이메일 인증을 끄는데 재인증 필요(type urn:ondolithj:problem:reauth-required)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "409", description = "이메일 인증을 켜는데 요청자 본인의 이메일 확인이 끝나지 않음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> save(@RequestBody SettingsRequest req, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
@@ -110,6 +118,10 @@ class SettingsController {
 				SiteName.optionalError(v, 200).ifPresent(m -> errors.put("business." + k, m));
 			}
 		});
+		List<String> choices = HiddenMenus.choices(siteMode);
+		if (req.hiddenMenus() != null && !req.hiddenMenus().stream().allMatch(k -> k != null && choices.contains(k))) {
+			errors.put("hidden_menus", BAD_MENU);
+		}
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
 		}
@@ -144,9 +156,21 @@ class SettingsController {
 				values.put("business." + k, SiteName.optional(v));
 			}
 		});
+		// 메뉴 숨김의 이전 값은 같은 트랜잭션에서 읽는다 — 기록에 이전 → 새 값을 남기고 cms 저장이 커머스 키를 남긴다
+		String[] menus = new String[2];
 		List<String> changed = tx.execute(s -> {
 			List<String> keys = new ArrayList<>();
 			values.forEach((k, v) -> jdbc.sql(UPSERT).params(k, v).query(String.class).optional().ifPresent(keys::add));
+			if (req.hiddenMenus() != null) {
+				String before = jdbc.sql("SELECT value FROM settings WHERE key = ? FOR UPDATE").param(HiddenMenus.KEY)
+					.query(String.class).optional().orElse("");
+				String after = HiddenMenus.merge(before, req.hiddenMenus(), siteMode);
+				if (jdbc.sql(UPSERT).params(HiddenMenus.KEY, after).query(String.class).optional().isPresent()
+						&& !before.equals(after)) {
+					menus[0] = before;
+					menus[1] = after;
+				}
+			}
 			if (turningOn) {
 				jdbc.sql(CUT_UNVERIFIED).update();
 			}
@@ -157,6 +181,15 @@ class SettingsController {
 			operationLog.record(actor, OperationLog.Action.SETTINGS_UPDATE, null, String.join(",", changed),
 					ClientIp.of(request));
 		}
+		// 메뉴 키는 개인정보가 아니라 값을 남긴다(FR-720 「이전·새 값」). 키 목록 요약과 섞이지 않게 따로 한 행
+		if (menus[1] != null) {
+			operationLog.record(actor, OperationLog.Action.SETTINGS_UPDATE, null,
+					HiddenMenus.KEY + ": " + shown(menus[0]) + " → " + shown(menus[1]), ClientIp.of(request));
+		}
 		return ResponseEntity.noContent().build();
+	}
+
+	private static String shown(String menus) {
+		return menus.isEmpty() ? "(없음)" : menus;
 	}
 }

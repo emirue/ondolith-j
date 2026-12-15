@@ -15,6 +15,8 @@ import { Button } from "@/shared/ui/button";
 import { ConfirmButton } from "@/shared/ui/confirm";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
+// 순환 import 다(AdminLayout 이 이 화면을 표에 넣는다). 표는 그릴 때만 읽어 모듈 평가 차례와 상관없다
+import { ADMIN_SCREENS } from "./AdminLayout";
 
 type Site = components["schemas"]["Site"];
 
@@ -27,6 +29,8 @@ const settingsSchema = z.object({
   description: z.string(),
   // 사업자 칸은 서버가 검사한다(200자·제어 문자). 422 의 errors["business.<키>"] 가 칸 이름과 같아 그 칸 옆에 보인다
   business: z.object(Object.fromEntries(BUSINESS.map((f) => [f.key, z.string()])) as Record<BusinessKey, z.ZodString>),
+  // 메뉴 숨김(FR-720). 고를 수 있는 키는 서버가 정한다(/api/site 의 menu_choices). 422 의 errors.hidden_menus 는 묶음 옆
+  hidden_menus: z.array(z.string()),
 });
 
 type SettingsValues = z.infer<typeof settingsSchema>;
@@ -78,18 +82,22 @@ function SettingsForm({ site }: { site: Site }) {
       signup_closed: site.signup_closed === true,
       description: site.description ?? "",
       business: Object.fromEntries(BUSINESS.map((f) => [f.key, site.business?.[f.key] ?? ""])) as Record<BusinessKey, string>,
+      hidden_menus: site.hidden_menus ?? [],
     },
   });
+  const savedMenus = site.hidden_menus ?? [];
+  const hidden = form.watch("hidden_menus");
   const required = form.watch("email_verification_required");
   const method = form.watch("signup_method");
   const save = useSave({
     // description·business 가 빠지면 서버는 그 칸을 그대로 둔다 — 저장된 값과 다를 때만 싣는다(사업자는 한 칸이라도 다르면 열 칸)
-    send: ({ description, business, ...rest }: SettingsValues) =>
+    send: ({ description, business, hidden_menus, ...rest }: SettingsValues) =>
       api.POST("/api/admin/settings", {
         body: {
           ...rest,
           ...(description !== (site.description ?? "") ? { description } : {}),
           ...(BUSINESS.some((f) => business[f.key] !== (site.business?.[f.key] ?? "")) ? { business } : {}),
+          ...(hidden_menus.length !== savedMenus.length || hidden_menus.some((k) => !savedMenus.includes(k)) ? { hidden_menus } : {}),
         },
       }),
     success: "사이트 설정을 저장했습니다",
@@ -98,6 +106,8 @@ function SettingsForm({ site }: { site: Site }) {
   const error = form.formState.errors.name?.message ?? save.fieldErrors.name;
   const methodError = save.fieldErrors.signup_method;
   const descriptionError = save.fieldErrors.description;
+  const menuError = save.fieldErrors.hidden_menus;
+  const menuChoices = ADMIN_SCREENS.filter((s) => s.menu && site.menu_choices?.includes(s.path));
   const verifyNotes = [
     required
       ? "켜면 가입한 사람은 메일로 주소를 확인해야 처음 로그인할 수 있습니다."
@@ -166,6 +176,22 @@ function SettingsForm({ site }: { site: Site }) {
           );
         })}
       </fieldset>
+      {menuChoices.length > 0 && (
+        <fieldset aria-describedby={menuError ? "menus-note menus-error" : "menus-note"} className="space-y-1">
+          <legend className="text-sm font-medium">메뉴 숨김</legend>
+          <p id="menus-note" className="text-sm text-muted-foreground">고른 메뉴는 모든 관리자의 메뉴에서 빠집니다. 화면은 주소로 그대로 열립니다. 대시보드·사이트 설정·역할·약관·결제 설정은 숨길 수 없습니다.</p>
+          {menuChoices.map((s) => {
+            const id = `hide-${s.path.replace("/", "-")}`;
+            return (
+              <div key={s.path} className="flex items-center gap-2">
+                <input id={id} type="checkbox" checked={hidden.includes(s.path)} onChange={(e) => form.setValue("hidden_menus", e.target.checked ? [...hidden, s.path] : hidden.filter((k) => k !== s.path))} />
+                <Label htmlFor={id}>{s.name}</Label>
+              </div>
+            );
+          })}
+          {menuError && <p id="menus-error" className="text-sm text-destructive">{menuError}</p>}
+        </fieldset>
+      )}
       <ConfirmButton submit label="저장" title="사이트 설정을 저장할까요?" description="이메일 인증을 끄려면 비밀번호를 다시 확인합니다" save={save} />
     </form>
   );

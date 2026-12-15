@@ -27,6 +27,26 @@ function renderLayout(can: Record<string, boolean>, route = "/admin") {
 }
 
 describe("관리자 셸 메뉴", () => {
+  it("숨긴 메뉴(/api/site 의 hidden_menus)는 최고 관리자에게도 빠지고 주소로는 열린다(FR-720)", async () => {
+    mockApi((req) => {
+      const path = new URL(req.url).pathname;
+      if (path === "/api/site") return json(200, { name: "t", type: "cms", hidden_menus: ["oplog", "mail"] });
+      if (path === "/api/admin/oplog") return json(200, { items: [], page: 1, page_size: 100, total: 0 });
+      return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "admin" }, can: { "admin.access": true, "settings.update": true, "log.view": true, "settings.view": true } });
+    });
+    renderWithQuery(
+      <Routes>
+        <Route path="/admin" element={<AdminLayout />}>{adminRoutes({ shop: false, orderView: false })}</Route>
+      </Routes>,
+      "/admin/oplog",
+      { notice: true },
+    );
+    expect(await screen.findByRole("heading", { name: "작업 로그" })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    await within(nav).findByRole("link", { name: "시스템 정보" });
+    await vi.waitFor(() => expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "시스템 정보"]));
+  });
+
   it("can 이 true 인 항목만 메뉴에 그린다", async () => {
     renderLayout({ "admin.access": true, "settings.update": true, "log.view": false, "settings.view": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });

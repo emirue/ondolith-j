@@ -3787,6 +3787,7 @@ export interface components {
             business?: components["schemas"]["Business"];
             description?: string;
             email_verification_required?: boolean;
+            hidden_menus?: string[];
             name?: string;
             signup_closed?: boolean;
             signup_method?: string;
@@ -3819,7 +3820,9 @@ export interface components {
             business?: components["schemas"]["Business"];
             description?: string;
             email_verification_required?: boolean;
+            hidden_menus?: string[];
             mail_available?: boolean;
+            menu_choices?: string[];
             name?: string;
             order_view?: boolean;
             signup_closed?: boolean;
@@ -6975,7 +6978,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.name·errors.signup_method·errors["business.<키>"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자) */
+            /** @description 입력 오류. errors.name·errors.signup_method·errors["business.<키>"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null) */
             422: {
                 headers: {
                     [name: string]: unknown;
