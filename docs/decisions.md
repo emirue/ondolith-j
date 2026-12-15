@@ -8244,3 +8244,36 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 - osv-scanner 가 실제로 발견을 보고하는 경우. 이 커밋에는 발견이 없어 가짜(종료 코드 1·127·128)로만 보았다.
 - linux/arm64 JRE 시험(R13, NFR-306)과 QEMU 대안.
 - `slsa-verifier` 로 osv-scanner 바이너리의 출처를 확인하는 것. lock 의 sha256 과 GitHub digest 대조만 했다.
+
+## Phase 4-D2b 구현 결과 — R14 테마를 공개 껍데기에 (2026-12-16)
+
+스펙 `docs/superpowers/specs/2026-12-15-phase4d-html-shell-design.md`(PD-15, P4D-15)대로 만들었다. 계획 문서는 없고 커밋 `4-D2b Task 1`(백엔드)·`Task 2`(프런트)의 메시지로 대신한다. 마무리 시험: 백엔드 전체 2310건, 프런트 `npm test` 1246건·`npm run typecheck`, 셸 시험 7파일이 녹색이다. `gen:api` 차이는 없다. 변이 여덟(허용 목록 빼기·색 검사 `find`·`style=` 로 쓰기·`/admin` 에도 싣기·사용자 정의 질의 빼기·`<html` 뒤 글자 검사 빼기·정리 빼기·첫 응답 전에도 지우기)이 모두 Red 였고 되돌렸다(`cmp` 로 확인).
+
+### 사용자 확인 항목
+
+- **RD-10 (가) 추천안대로 4-D2 에서 프런트를 바꿨다.** 바뀐 파일은 `PublicShell.tsx` 하나다. `applyTheme.ts` 와 html-sinks 예외 표는 그대로다.
+  - `/api/site` 응답이 오기 전에는 껍데기가 쓴 `<html>` 속성과 `#theme-boot` 를 지우지 않는다. 전에는 첫 그리기의 `applyTheme(root, undefined)` 가 지웠다.
+  - 응답이 오면 같은 layout 효과에서 `#theme-boot` 를 지우고 받은 값을 쓴다. 셸이 사라지면 모두 지운다.
+  - **`/api/site` 가 실패하면 껍데기의 테마가 남는다.** 스펙은 「받으면 지운다」만 적어서, 응답 값이 온 때를 「받음」으로 읽었다. 셸이 사라지면 지운다.
+  - 내용 표지(`data-theme-pending`, 상한 2초)는 남겼다. 머리글 배치(`layout`)는 응답 뒤에 정해지기 때문이다. 표지의 `ponytail:` 주석을 지금 상태로 고쳤다.
+- **U4·U5 판단**
+  - U4: 공개 경로에서는 색·글꼴·밀도·반경이 첫 응답부터 실린다. 그래서 U4 의 「빈 문서의 기본색 번쩍임을 받아들인다」가 공개 경로에서는 풀린다.
+  - **404 는 싣지 않는다.** 질의 없이 만드는 404(PD-4)를 지키려는 것이다. 그래서 404 화면의 첫 그리기는 기본색이고, 응답 뒤 테마로 바뀐다(내용은 표지가 가린다).
+  - U5: `/admin`·`/admin/**` 는 `app()` 에서 떼어 `admin()` 처리기로 두고 테마를 싣지 않는다. 질의 수는 1 그대로다.
+- **기본값은 싣지 않는다.** `light`·`sans`·`normal`·`medium` 은 CSS 규칙이 없는 값이라 화면이 같다. 그래서 기본 테마의 껍데기 바이트가 4-D1 과 같고, 기존 바이트 단언을 고치지 않았다. 내장 `dark` 는 `class="dark"` 만 싣는다.
+- **속성 위치**: 스펙의 「`<html` 시작 태그와 그 끝 위치」를 「`<html` 다섯 바이트 바로 뒤」로 읽었다.
+  - 이렇게 하면 따옴표 안의 `>` 를 헤아리지 않아도 된다. 껍데기에 같은 속성이 있으면 앞의 것(서버 값)이 이긴다.
+  - 시작 태그 조건은 셋이다: `<html` 이 정확히 한 번, 다음 바이트가 공백이나 `>`, `<title>` 보다 앞. 어기면 PD-6 실패(503)와 같다.
+- **허용 목록은 두 겹이다.**
+  - DB 값은 `Themes.effective` 가 `ThemeSpec` 으로 먼저 거른다. 그래서 악성 선언은 기본 테마가 된다(P4D-15 의 DB 시험은 회귀 지킴).
+  - 껍데기도 한 번 더 막는다. 글꼴·밀도·반경은 `ThemeSpec.FONTS`·`DENSITIES`·`RADII` 에 있어야 하고, 색은 `#[0-9a-f]{6}` 전체 일치여야 한다. 이 검사의 Red 는 손으로 만든 값(`ShellThemeTest`)으로만 낼 수 있다.
+  - 색 변수 표는 `ShellController.bootStyle` 에 있다. `ShellThemeTest` 가 `applyTheme.ts` 의 `COLOR_VARS`·`FONTS`·`DENSITIES`·`RADII` 를 읽어 차례까지 대조한다(키 7, 변수 16).
+- **질의 수**: 기본·내장 테마는 그대로다. 사용자 정의 테마는 내용 200 과 앱 경로에서 하나 늘고, `/admin` 과 404 는 늘지 않는다. `ShellApiTest.shellReads` 에 `themes` 질의를 더했다. 기본 테마에서는 이 질의가 돌지 않아 P4D_8 기대 표는 그대로다.
+
+### 미실행
+
+- E2E 를 쓰지 않았다(CI 몫). P4D-12 의 CSP 위반 수집기로 `<style id="theme-boot">` 를 보지 않았다. 빌드 CSP 의 `style-src 'self' 'unsafe-inline'` 이 허용한다고 추정한다(Radix 의 `<style>` 과 같은 꼴, vite.config.ts:7).
+- 실제 브라우저에서 FOUC 를 보지 않았다.
+  - `#theme-boot` 의 `:root{…}` 와 index.css 의 `.dark{…}` 는 우선순위가 같다. head 맨 끝(빌드 CSS `<link>` 뒤)이라 이긴다고 추정한다.
+  - jsdom 은 CSS 를 계산하지 않는다. 그래서 「응답 뒤 바꾸기가 한 커밋 안이라 그 사이 그리기가 없다」도 React 의 layout 효과 동작에 기댄 추정이다.
+- 메모리 재측정(Phase 측정 때 한 번에).
