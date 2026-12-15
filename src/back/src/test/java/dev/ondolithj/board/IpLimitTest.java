@@ -165,6 +165,21 @@ class IpLimitTest {
 	}
 
 	@Test
+	void P4B_5_올리기_IP_키는_계정_키의_상한_1만을_먹지_않는다() throws Exception {
+		try (AuthFixture fx = new AuthFixture().start(false)) {
+			AttachmentsApiTest.board(fx, "ip-cap", BoardMediaApiTest.PUBLIC);
+			Login a = BoardMediaApiTest.login(fx);
+			RateLimiter uploads = fx.ctx.getBean("uploadLimiter", RateLimiter.class);
+			for (int i = 0; i < 9_999; i++) {
+				uploads.hit("fill:" + i, 1);
+			}
+			// 남은 자리 하나는 이 계정의 키 몫이다 — IP 키가 같은 지도에 들면 429
+			HttpResponse<String> r = BoardMediaApiTest.photo(a.http(), "ip-cap", "image/png", png(4, 4));
+			assertThat(r.statusCode()).as(r.body()).isEqualTo(201);
+		}
+	}
+
+	@Test
 	void P4B_9_첨부_본문_읽기는_동시에_8개까지이고_아홉째는_본문_전에_503() throws Exception {
 		try (AuthFixture fx = new AuthFixture().start(false)) {
 			AttachmentsApiTest.board(fx, "ip-many", BoardMediaApiTest.PUBLIC);

@@ -258,6 +258,8 @@ class PostsController {
 	// 회원 사진 올리기 한도 전용(2-E1 해석 4) — 가입·재설정의 hourlyLimiter 가 아니다
 	private final RateLimiter uploads;
 
+	private final RateLimiter uploadIps;
+
 	// 상한이 없는 분당 제한기(@Primary) — 목록 read-ip·작성 post-ip(4-B 스펙 PB-3·4·7)
 	private final RateLimiter limiter;
 
@@ -268,7 +270,7 @@ class PostsController {
 	private final AttachmentFiles files;
 
 	PostsController(JdbcClient jdbc, Views views, JsonMapper json, PhotoStore photos,
-			@Qualifier("uploadLimiter") RateLimiter uploads, RateLimiter limiter, RateLimitProperties limits,
+			@Qualifier("uploadLimiter") RateLimiter uploads, @Qualifier("uploadIpLimiter") RateLimiter uploadIps, RateLimiter limiter, RateLimitProperties limits,
 			TransactionTemplate tx, AttachmentFiles files) {
 		this.jdbc = jdbc;
 		this.tx = tx;
@@ -277,6 +279,7 @@ class PostsController {
 		this.json = json;
 		this.photos = photos;
 		this.uploads = uploads;
+		this.uploadIps = uploadIps;
 		this.limiter = limiter;
 		this.limits = limits;
 	}
@@ -498,7 +501,7 @@ class PostsController {
 			return ApiErrors.tooMany(d.retryAfterSeconds());
 		}
 		String ip = "upload-ip:" + ClientIp.key(request);
-		ApiErrors.within(uploads.hit(ip, limits.uploadIpPerHour()));
+		ApiErrors.within(uploadIps.hit(ip, limits.uploadIpPerHour()));
 		try {
 			return ResponseEntity.status(HttpStatus.CREATED).body(photos.store(type, body, actor.id()));
 		}
@@ -508,7 +511,7 @@ class PostsController {
 			if (r.status() == HttpStatus.REQUEST_TIMEOUT) {
 				for (int i = 1; i < SLOW_WEIGHT; i++) {
 					uploads.hit("upload:" + actor.id(), limits.uploadPerHour());
-					uploads.hit(ip, limits.uploadIpPerHour());
+					uploadIps.hit(ip, limits.uploadIpPerHour());
 				}
 			}
 			throw r;

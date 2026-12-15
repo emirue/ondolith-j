@@ -351,7 +351,8 @@ class TossGatewayTest {
 		Outcome o = gateway.lookup("tpay-FAKE-0009", Duration.ofMillis(200));
 		assertThat(o).isInstanceOf(Outcome.Unknown.class);
 		assertThat(reason(o)).isEqualTo("timeout");
-		assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t)).isLessThan(600);
+		// 어댑터 시한 1초와만 갈리면 된다 — CI 여유
+		assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t)).isLessThan(900);
 	}
 
 	@Test

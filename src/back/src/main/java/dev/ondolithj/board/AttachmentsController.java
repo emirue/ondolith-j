@@ -125,6 +125,8 @@ class AttachmentsController {
 
 	private final RateLimiter uploads;
 
+	private final RateLimiter uploadIps;
+
 	private final RateLimitProperties limits;
 
 	private final Duration readLimit;
@@ -133,12 +135,13 @@ class AttachmentsController {
 	private final Semaphore reading = new Semaphore(READERS);
 
 	AttachmentsController(JdbcClient jdbc, TransactionTemplate tx, AttachmentFiles files,
-			@Qualifier("uploadLimiter") RateLimiter uploads, RateLimitProperties limits,
+			@Qualifier("uploadLimiter") RateLimiter uploads, @Qualifier("uploadIpLimiter") RateLimiter uploadIps, RateLimitProperties limits,
 			@Value("${ondolithj.attachments.read-limit:300s}") Duration readLimit) {
 		this.jdbc = jdbc;
 		this.tx = tx;
 		this.files = files;
 		this.uploads = uploads;
+		this.uploadIps = uploadIps;
 		this.limits = limits;
 		this.readLimit = readLimit;
 	}
@@ -204,7 +207,7 @@ class AttachmentsController {
 			return ApiErrors.tooMany(d.retryAfterSeconds());
 		}
 		String ip = "upload-ip:" + ClientIp.key(request);
-		ApiErrors.within(uploads.hit(ip, limits.uploadIpPerHour()));
+		ApiErrors.within(uploadIps.hit(ip, limits.uploadIpPerHour()));
 		Path dir = files.monthDir();
 		if (files.lowOnSpace(dir)) {
 			throw new Refused(HttpStatus.SERVICE_UNAVAILABLE, "서버 저장 공간이 모자랍니다. 관리자에게 알리세요");
@@ -227,7 +230,7 @@ class AttachmentsController {
 						// 시한을 넘긴 시도는 계정·IP 모두 열 번으로 센다(2-E1 최종 검토 I-1 과 같은 몫)
 						for (int i = 1; i < PostsController.SLOW_WEIGHT; i++) {
 							uploads.hit(key, limits.uploadPerHour());
-							uploads.hit(ip, limits.uploadIpPerHour());
+							uploadIps.hit(ip, limits.uploadIpPerHour());
 						}
 						throw new Refused(HttpStatus.REQUEST_TIMEOUT, "파일을 받는 데 시간이 너무 걸립니다. 다시 시도하세요");
 					}

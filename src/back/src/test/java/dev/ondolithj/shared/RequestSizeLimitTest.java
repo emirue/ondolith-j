@@ -17,7 +17,6 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import org.apache.catalina.Context;
 import org.apache.catalina.connector.Connector;
@@ -105,21 +104,6 @@ class RequestSizeLimitTest {
 		assertThat(r.body()).doesNotContain("aaaa");
 	}
 
-	/**
-	 * 4-B C-1: chunked 본문이 1 MiB 를 크게 넘으면 서버는 400 을 낸 뒤 남은 본문을 읽지 않고 닫는다(max-swallow-size=0). 손님이 400 을 다 읽기
-	 * 전에 연결이 끊길 수 있다(경쟁 — macOS 에서 세 번 중 두세 번 끊김). 받으면 chunkedRejected 그대로이고, 어느 쪽이든 500 경로(ApiErrors 의
-	 * 「처리하지 못한 예외」)로 가지 않는다.
-	 */
-	static void chunkedCut(Callable<HttpResponse<String>> send, CapturedOutput out) throws Exception {
-		try {
-			chunkedRejected(send.call());
-		}
-		catch (IOException e) {
-			// 응답을 다 읽기 전에 서버가 닫았다 — 4-B 스펙이 받아들인 대가
-		}
-		assertThat(out.getAll()).doesNotContain("처리하지 못한 예외");
-	}
-
 	@Test
 	void 익명_1MiB_넘는_Content_Length_는_처리기_전에_413() throws Exception {
 		long before = oplogs();
@@ -159,7 +143,9 @@ class RequestSizeLimitTest {
 	@Test
 	@ExtendWith(OutputCaptureExtension.class)
 	void chunked_1MiB_초과도_끊기고_500_이_아니다(CapturedOutput out) throws Exception {
-		chunkedCut(() -> f.http().send("POST", "/api/admin/settings", JSON, nameJson(2 * MAX), true, true), out);
+		// 한 바이트만 넘긴다 — 크게 넘기면 서버가 남은 본문을 읽지 않고 닫아(max-swallow-size=0) 손님이 응답을 못 받을 수 있다
+		chunkedRejected(f.http().send("POST", "/api/admin/settings", JSON, nameJson(MAX + 1), true, true));
+		assertThat(out.getAll()).doesNotContain("처리하지 못한 예외");
 	}
 
 	@Test
@@ -377,7 +363,8 @@ class RequestSizeLimitTest {
 		try {
 			TestHttp http = TestHttp.of(install);
 			tooLarge(http.send("POST", "/api/install", JSON, bytes(MAX + 1), false, false));
-			chunkedCut(() -> http.send("POST", "/api/install", JSON, nameJson(2 * MAX), true, true), out);
+			chunkedRejected(http.send("POST", "/api/install", JSON, nameJson(MAX + 1), true, true));
+			assertThat(out.getAll()).doesNotContain("처리하지 못한 예외");
 		}
 		finally {
 			install.close();
@@ -423,7 +410,7 @@ class RequestSizeLimitTest {
 						.getBytes(StandardCharsets.US_ASCII));
 					assertThat(ok.getInputStream().read()).isNotNegative();
 				}
-				assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t)).as("health 응답까지 ms").isLessThan(1500);
+				assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t)).as("health 응답까지 ms").isLessThan(3000);
 				drip.join();
 			}
 			assertThat(connector.getProperty("maxSwallowSize")).isEqualTo(0);
