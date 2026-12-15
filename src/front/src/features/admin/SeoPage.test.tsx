@@ -19,15 +19,18 @@ const SAVED = {
   og_image: PHOTO,
 };
 
-type Opts = { can?: Record<string, boolean>; seo?: Record<string, unknown>; upload?: () => Response; save?: () => Response };
+type Opts = { can?: Record<string, boolean>; seo?: Record<string, unknown>; after?: Record<string, unknown>; upload?: () => Response; save?: () => Response };
 
-/** /api/me·GET /api/admin/seo 는 고정, 사진 올리기·저장에는 upload·save 가 답한다. */
-function renderSeo({ can = { "settings.update": true, "page.update": true }, seo = SAVED, upload, save }: Opts = {}) {
+/** /api/me 는 고정, GET /api/admin/seo 는 seo(저장에 성공한 뒤로는 after 가 있으면 그것), 사진 올리기·저장에는 upload·save 가 답한다. */
+function renderSeo({ can = { "settings.update": true, "page.update": true }, seo = SAVED, after, upload, save }: Opts = {}) {
+  let saved = false;
   const f = mockApi((req) => {
     if (req.url.endsWith("/api/me")) return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can: { "admin.access": true, ...can } });
-    if (req.url.endsWith("/api/admin/seo") && req.method === "GET") return json(200, seo);
+    if (req.url.endsWith("/api/admin/seo") && req.method === "GET") return json(200, saved && after ? after : seo);
     if (req.url.endsWith("/api/admin/pages/media")) return upload ? upload() : json(201, { id: NEW_PHOTO, url: `/api/media/${NEW_PHOTO}` });
-    return save ? save() : new Response(null, { status: 204 });
+    const r = save ? save() : new Response(null, { status: 204 });
+    saved ||= r.ok;
+    return r;
   });
   renderWithQuery(
     <Routes>
@@ -68,6 +71,19 @@ describe("검색 노출(A-211)", () => {
     expect(calls(f, "/api/admin/pages/media")).toHaveLength(0);
     // 성공 뒤 다시 읽는다
     await waitFor(() => expect(calls(f, "/api/admin/seo", "GET")).toHaveLength(2));
+  });
+
+  it("저장_뒤에는_서버가_정리한_값으로_칸을_다시_채운다", async () => {
+    // 서버는 붙여 넣은 태그에서 값만 남기고 robots 줄의 공백·빈 줄을 걷는다(6-B 검토 M-3)
+    renderSeo({ after: { ...SAVED, naver_verification: "n-1", robots_extra: "Disallow: /tmp\nDisallow: /x" } });
+    const u = userEvent.setup();
+    const naver = await screen.findByLabelText("네이버 소유 확인");
+    await u.type(naver, '<meta name="naver-site-verification" content="n-1" />');
+    const robots = screen.getByLabelText("robots.txt 추가 규칙");
+    await u.type(robots, "\n\n   Disallow: /x  ");
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(naver).toHaveValue("n-1"));
+    expect(robots).toHaveValue("Disallow: /tmp\nDisallow: /x");
   });
 
   it("422_errors_는_칸_옆이고_aria_describedby_로_이어지며_알림은_없다", async () => {

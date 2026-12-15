@@ -67,6 +67,16 @@ export function SeoPage() {
   );
 }
 
+const valuesOf = (seo: Seo): SeoValues => ({
+  description: seo.description ?? "",
+  noindex: seo.noindex === true,
+  google_verification: seo.google_verification ?? "",
+  naver_verification: seo.naver_verification ?? "",
+  bing_verification: seo.bing_verification ?? "",
+  robots_extra: seo.robots_extra ?? "",
+  remove_image: false,
+});
+
 /**
  * 대표 이미지는 A-310 사진 올리기(/api/admin/pages/media, page.update)를 그대로 쓴다 — 기존 사진 처리를 거친 jpg·png 만 대표 이미지가 된다. 고른 파일은 저장할 때
  * 올리고, 받은 id 를 같은 저장에 싣는다(알림은 저장 하나). 올리기가 실패하면 저장하지 않고 그 실패를 그린다.
@@ -78,18 +88,7 @@ function SeoForm({ seo, canUpload }: { seo: Seo; canUpload: boolean }) {
   // 올린 파일과 받은 id — 저장이 422 로 돌아온 뒤 다시 저장해도 같은 파일을 또 올리지 않는다(실패마다 media 행이 남지 않게)
   const uploaded = useRef<{ file: File; id?: string } | null>(null);
   const image = seo.og_image ?? "";
-  const form = useForm<SeoValues>({
-    resolver: zodResolver(seoSchema),
-    defaultValues: {
-      description: seo.description ?? "",
-      noindex: seo.noindex === true,
-      google_verification: seo.google_verification ?? "",
-      naver_verification: seo.naver_verification ?? "",
-      bing_verification: seo.bing_verification ?? "",
-      robots_extra: seo.robots_extra ?? "",
-      remove_image: false,
-    },
-  });
+  const form = useForm<SeoValues>({ resolver: zodResolver(seoSchema), defaultValues: valuesOf(seo) });
   const save = useSave({
     send: async ({ remove_image, file, ...values }: SeoValues & { file: File | null }) => {
       let og_image = remove_image ? "" : undefined;
@@ -105,13 +104,14 @@ function SeoForm({ seo, canUpload }: { seo: Seo; canUpload: boolean }) {
     success: "검색 노출 설정을 저장했습니다",
     // og_image 오류는 사진을 올린 뒤에만 난다(빼기는 늘 받는다) — 파일 칸이 있다
     focus: (field) => (field === "og_image" ? fileInput.current?.focus() : form.setFocus(field as FieldPath<SeoValues>)),
-    onSuccess: () => {
+    onSuccess: async () => {
       setFile(null);
       if (fileInput.current) fileInput.current.value = "";
-      form.setValue("remove_image", false);
-      queries.invalidateQueries({ queryKey: ["admin", "seo"] });
       // 기본 설명은 /api/site 에도 있다
       queries.invalidateQueries({ queryKey: ["site"] });
+      // 서버가 정리한 값(태그에서 뽑은 소유 확인 값·공백을 걷은 robots 줄)을 칸에 다시 채운다(ProductVariants 와 같다)
+      await queries.invalidateQueries({ queryKey: ["admin", "seo"] });
+      form.reset(valuesOf(queries.getQueryData<Seo>(["admin", "seo"]) ?? seo));
     },
   });
   const err = save.fieldErrors;
