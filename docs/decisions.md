@@ -8031,3 +8031,38 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 - 헬스의 DB 반영(#11).
 - E2E, Linux CI.
 
+## Phase 4-D1 구현 결과 — 공개 HTML 껍데기 (2026-12-16)
+
+스펙 `docs/superpowers/specs/2026-12-15-phase4d-html-shell-design.md`, 계획 `docs/superpowers/plans/2026-12-15-phase4d1-html-shell.md` 대로 Task 1~7 을 했다(커밋 `4-D1 1`~`4-D1 7`, 그 뒤 이 문서). 마무리 시험: 백엔드 전체 2291건, 프런트 `npm test` 1234건·`npm run typecheck`, 셸 시험 파일 5개가 모두 녹색이다. 계획의 변이는 E2E 하나 밖에 모두 Red 를 보고 되돌렸다. 4-D2(sitemap·robots·기본 설명·R14)와 CloudFront·S3 설정(4-F)은 하지 않았다. 아래 항목은 **모두 사용자 확인 전**이다.
+
+### 사용자 확인 항목
+
+- **답 전에 추천안으로 만든 것**(주 세션 결정 — 스펙은 「U7 답 전에는 Task 1 을 시작하지 않는다」였다)
+  - RD-0a·U7 (나): 모든 문서 요청을 Spring 이 받고, 5xx 만 S3 로 failover 한다는 전제로 만들었다. (가)면 경로표(PD-4)·404·RD-1·5·17 이 바뀐다.
+  - U8 (나)·RD-13: 헬스는 `{state}` 만 낸다. A-602 가 jar 판과 가져온 껍데기의 판(`shell: {version, fetched_at}`, 못 가져왔으면 null)을 함께 보인다. 승인된 NFR-305 통과 기준을 바꿨다(D-3 표에 「4-D1 개정 — 사용자 확인 전」).
+  - R6(가져오기, `ondolithj.shell-url`)·R7(판별 경로 `<shell-url><jar 판>/index.html`).
+  - RD-0b·U12 (가): 글 본문 링크에 `nofollow` 를 붙이지 않는다(PD-19). 정화 설정과 짝 시험을 그대로 두었다 — 바꾼 코드가 없다.
+- **스펙 RD 의 추천안대로 만든 것**: RD-1 (가)(장애 때 S3 경로 바꾸기 — 4-F 몫이고 코드는 같다), RD-2 (가) `shell-url` + 고리 검사, RD-3 (가) 비공개는 404, RD-4 (가) 빌드 CSP + `frame-ancestors`, RD-5 (가) 설치 컨텍스트는 지금처럼 JSON 404 — curl 설치를 유일한 길로 굳히므로 decisions.md:39(FR-101~110)를 고쳐야 한다, RD-6 (가) 내부 주소를 막지 않는다, RD-7 (가) 대조 시험, RD-8 (가) origin 만, RD-12 (가) 판이 달라도 낸다, RD-14·15 (가), RD-16 (가) 껍데기에 IP 한도 없음, RD-17 (나) 원본 확인 403 이 모든 문서를 JSON 403 으로 만드는 것을 받아들인다(비밀 바꾸기 절차는 4-F).
+- **세션 시험 결과(Task 3)**: 깨졌거나 만료된 `SESSION` 쿠키에도 `Set-Cookie` 가 없다(스펙 3절의 「확인 못 함」 하나를 시험으로 보았다). 계획의 체인(요청 속성 저장소·STATELESS·requestCache 없음)만으로는 관리자 쿠키를 붙인 문서 요청이 Spring Session 의 `last_access_time`·`expiry_time` 을 늘렸다. 응답은 익명과 같았다. 원인은 DispatcherServlet 의 `SessionFlashMapManager` 가 요청마다 `getSession(false)` 를 부르는 것이다. 껍데기 체인 맨 앞에 요청 감싸기 필터(`getSession(false)` 는 null, 만들기는 예외)를 두어 세션 표가 그대로인 것을 시험으로 본다. 그래서 계획의 변이 「저장소를 세션 저장소로」는 감싸기가 있으면 녹색이다 — 「감싸기 빼기」와 「처리기에서 getSession()」 변이로 바꿨다(둘 다 Red).
+- **계획과 다른 곳**
+  - 껍데기 주소의 경로 검사를 더 좁혔다: 마디는 `[A-Za-z0-9_-][A-Za-z0-9._-]*` 이고 `.`·`..` 마디를 받지 않는다.
+  - `application.properties` 의 `ondolithj.shell-url=` 줄을 Task 3 에서 Task 2 로 당겼다(빈이 값을 요구한다).
+  - P4D-6(App.tsx 경로표 대조)을 Task 3 에서 Task 4 로 옮겼다. 내용 경로가 Task 4 에서 생긴다.
+  - `/admin` 을 앱 경로에 따로 적었다. PathPattern 은 `/admin/**` 를 `/{slug}` 보다 뒤로 놓는다.
+  - UUID 형식은 8-4-4-4-12 16진 정규식이다. 게시판 슬러그는 `Slug.valid`(100자)로 본다 — 65~100자는 질의 하나 뒤 404 다(DB 상한 64).
+  - `/shop` 제목은 프런트 목록과 같은 「상품」, 카테고리는 카테고리 이름이다. 상품 JSON-LD 의 description 은 자기 값만 쓴다.
+- **바꾼 기존 시험**
+  - `ReservedSlugsTest`: Task 3 뒤 백엔드 전체에서 1건 실패했다(앱 경로 `/exchange/success` 의 첫 마디 `exchange` 가 예약어가 아니다). 껍데기 문서 경로는 페이지 이름공간 그 자체라, 껍데기가 아닌 매핑은 지금 단언 그대로 두고 껍데기 매핑은 「한 마디 고정 경로는 예약어이거나 슬러그 형식이 아니다」로 본다. `exchange` 를 예약어에 넣을지는 정하지 않았다 — 두 마디 경로라 `/exchange` 페이지를 가리지 않는다.
+  - `BoardReadMatrixTest`: 마무리 백엔드 전체에서 1건 실패했다 — Task 4 의 껍데기가 `BoardAccess` 조각을 쓰면서 `@BoardScope` 를 달지 않았다(Task 4 커밋 때는 껍데기 시험만 돌렸다). 코드에 표시를 달고, 시험의 목록(PATHS·OTHER_SLUG·클래스 목록)에 껍데기 둘을 더했다. 불변식을 넓혔고 풀지 않았다. 껍데기는 익명 고정이라 요청자 열을 돌지 않고, `ShellApiTest` P4D_2 가 대조한다(다른 슬러그 포함).
+  - `SystemApiTest`(헬스 판과 A-602 판 비교 → A-602 판이 build-info 판이고 `shell` 이 null), `HealthControllerTest`(`version` 패턴 → 몸이 `{"state":"install"}`), `SystemPage.test.tsx`(응답에 `shell` 을 더하고 그 칸을 단언). 스펙 P4D-11 이 예외로 든 것과 U8 (나)가 부른 것이다.
+- **한계**
+  - 껍데기 처리기가 있는 문서 경로(앱 경로·`/{slug}`·게시판·상점)에 올바른 CSRF 토큰을 붙인 POST·PUT 은 404 가 아니라 405 다(GET 처리기가 경로를 잡는다).
+  - 끝 슬래시(`/about/`)는 404 껍데기다(RD-14).
+
+### 미실행
+
+- E2E `e2e/shell.spec.ts`(P4D-12): 로컬에서 돌리지 않았다(사용자 결정, CI 몫). `npm run typecheck` 만 돌렸다. 변이 「껍데기 체인 지우기 → CSP 위반」도 CI 에서만 볼 수 있다.
+- 실제 CloudFront·S3·Lightsail, 빌드가 판별 경로에 껍데기를 올리는 일(4-G). 그래서 스펙 3절의 「확인 못 함」은 그대로다: 원본 연결 실패에서 2차로 넘어가는지와 걸리는 시간, OAC S3 의 없는 키가 403 인지, 기본 루트 객체가 1차에도 `/index.html` 로 보내는지, CloudFront Functions 의 이벤트, `CachingDisabled` 의 오류 캐시, `cf.fetch`, 카카오·네이버 스크랩봇.
+- `application/ld+json` 데이터 블록이 CSP `script-src` 검사를 받지 않는지(HTML 표준 추정) — E2E 가 CI 에서 본다.
+- `%2F` 가 든 경로를 Tomcat·`StrictHttpFirewall` 이 처리기 앞에서 막는지 — 시험하지 않았다.
+- 메모리 재측정(코어에 기능을 붙였다 — Phase 측정 때 한 번에).
