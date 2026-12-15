@@ -8165,7 +8165,7 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 ### 사용자 확인 항목
 
 - **jar 판은 Maven CI friendly `${revision}` 으로 넣는다(R11).** `./mvnw -Drevision=<판> package`, 기본값은 `0.0.1-SNAPSHOT` 그대로. 플러그인을 더하지 않았다 — Maven 가이드(`guides/mini/guide-maven-ci-friendly.html`)는 「To install or deploy artifacts by using the above setup, you have to use the Flatten Maven Plugin」이라 install·deploy 에만 flatten 을 요구하고, 이 jar 는 저장소에 install·deploy 하지 않는다(릴리즈 첨부, U1). Maven 은 wrapper 의 3.10.0(3.5.0-beta-1 부터 지원)이고 경고가 나오지 않았다.
-- **실제 jar**: `-Drevision=1.2.3 -DskipTests package` 로 만든 `ondolith-j-1.2.3.jar` 의 `java -jar … --version` 이 `ondolith-j 1.2.3`, jar 안 build-info 가 `build.version=1.2.3` 이었다. `target/` 에 두 번째 jar 가 남으면 E2E 의 jar 찾기(`e2e/stack.ts:20`)가 헷갈려 저장소 밖 복사본에서 만들었다.
+- **실제 jar**: `-Drevision=1.2.3 -DskipTests package` 로 만든 `ondolith-j-1.2.3.jar` 의 `java -jar … --version` 이 `ondolith-j 1.2.3`, jar 안 build-info 가 `build.version=1.2.3` 이었다. `target/` 에 두 번째 jar 가 남으면 E2E 의 jar 찾기(`e2e/stack.ts:20`)가 헷갈려 저장소 밖 복사본에서 만들었다. 그 jar 의 `unzip -l` 에 `BOOT-INF/classes/{static,public,resources}/`·`index.html`·`pay.html`·`.woff2` 가 없다 — jar 에 프런트가 들지 않는다(#34).
 - **프런트 판은 환경변수 `ONDOLITHJ_VERSION` 하나다.** 기본값 `0.0.1-SNAPSHOT` 은 pom 의 `revision` 과 같은 글자여야 하고 셸 시험이 비교한다. 빈 값은 기본값으로 바꾸지 않고 빌드를 실패시킨다(`??`) — 릴리즈 스크립트가 빈 판을 넘기는 실수를 막는다.
 - **판 규칙 검사는 두 곳에 같은 글자로 있다**: `ShellSource.VERSION`(Java)과 `vite.config.ts` 의 `buildStart`. 언어가 달라 하나로 두지 못했다. 바꿀 때 함께 바꾼다.
 - **판별 경로는 `assets/shell/<판>/index.html` 이고 빌드가 `dist/` 안에 바로 만든다.** `dist/index.html` 과 같은 바이트다(Vite 의 HTML 은 자기 `generateBundle` 에서 나와 — 문서에 없어 `node_modules` 의 Vite 소스로 확인 — 그 뒤 `order: "post"` 에서 한 벌 더 낸다. 시험이 같은 바이트를 단언). `dist/assets/` 안이라 자산을 통째로 올리면 함께 올라간다.
