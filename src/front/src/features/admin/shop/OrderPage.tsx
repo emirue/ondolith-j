@@ -565,7 +565,10 @@ function RefundActions({ orderNo, cancelled, returning, refund: r, settled }: { 
   );
 }
 
-/** 환불 접수(A-507 /refunds). 요청 키 규칙은 손님 폼과 같다 — 폼이 열릴 때 하나, 닫고 열면 새 키. 접수하면 서버가 곧바로 결제사로 보낸다(결과는 result). */
+/**
+ * 환불 접수(A-507 /refunds). 요청 키 규칙은 손님 폼과 같다 — 폼이 열릴 때 하나, 닫고 열면 새 키. 접수하면 서버가 곧바로 결제사로 보낸다(결과는 result).
+ * 「접수」는 묻는다(FR-725 「환불 접수」, 6-A) — submit 꼴이 아니라 묻는 단추라 칸에서 Enter 로 보내지 않는다. 재인증은 같은 대화상자에서 묻는다.
+ */
 function AcceptRefund({ order, settled, onClose }: { order: Order; settled: Settled; onClose: () => void }) {
   const notice = useNotice();
   const [requestKey] = useState(() => crypto.randomUUID());
@@ -588,16 +591,7 @@ function AcceptRefund({ order, settled, onClose }: { order: Order; settled: Sett
     left: (l.quantity ?? 0) - (l.settled_quantity ?? 0),
   }));
   return (
-    <form
-      aria-label="환불 접수"
-      noValidate
-      className="space-y-3 rounded-md border p-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const items = lines.filter((l) => (picked[l.id] ?? 0) > 0).map((l) => ({ order_item_id: l.id, quantity: picked[l.id] }));
-        save.save({ request_key: requestKey, items, reason });
-      }}
-    >
+    <form aria-label="환불 접수" noValidate className="space-y-3 rounded-md border p-3" onSubmit={(e) => e.preventDefault()}>
       {/* I-5: 이 접수가 돌려주는 돈에 차액 결제는 들지 않는다(RX-2) */}
       {unrefunded && <p>{unrefunded}</p>}
       <fieldset id="accept-items" tabIndex={-1} aria-describedby={errors.items ? "accept-items-error" : undefined} className="space-y-2">
@@ -636,7 +630,14 @@ function AcceptRefund({ order, settled, onClose }: { order: Order; settled: Sett
       </div>
       {errors.request_key && <p id="accept-request_key" tabIndex={-1} className="text-sm text-destructive">{errors.request_key}</p>}
       <div className="flex gap-2">
-        <ConfirmButton submit label="접수" title="환불을 접수할까요?" description="관리자 비밀번호를 다시 확인한 뒤 접수합니다 — 접수하면 곧바로 결제사로 보냅니다" save={save} />
+        <ConfirmButton
+          ask
+          label="접수"
+          title="환불을 접수할까요?"
+          description="접수하면 곧바로 결제사로 보냅니다. 관리자 비밀번호를 다시 물을 수 있습니다"
+          save={save}
+          values={{ request_key: requestKey, items: lines.filter((l) => (picked[l.id] ?? 0) > 0).map((l) => ({ order_item_id: l.id, quantity: picked[l.id] })), reason }}
+        />
         <Button type="button" variant="outline" onClick={onClose}>닫기</Button>
       </div>
     </form>

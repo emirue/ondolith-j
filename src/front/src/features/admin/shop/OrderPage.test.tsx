@@ -315,7 +315,12 @@ describe("취소·환불 구역(A-505·A-507 — 3-G 6절)", () => {
     await u.click(await screen.findByRole("button", { name: "환불 접수" }));
     const form = screen.getByRole("form", { name: "환불 접수" });
     await u.type(within(form).getByRole("spinbutton", { name: "시험 상품 빨강 / S (남은 2개)" }), "1");
+    // 환불 접수는 묻는다(FR-725, 6-A). 취소면 요청 0
     await u.click(within(form).getByRole("button", { name: "접수" }));
+    await u.click(within(await screen.findByRole("alertdialog", { name: "환불을 접수할까요?" })).getByRole("button", { name: "취소" }));
+    expect(accepted.posts).toHaveLength(0);
+    await u.click(within(form).getByRole("button", { name: "접수" }));
+    await u.click(within(await screen.findByRole("alertdialog", { name: "환불을 접수할까요?" })).getByRole("button", { name: "확인" }));
     await waitFor(() => expect(accepted.posts).toHaveLength(1));
     await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent(/^환불을 접수했습니다 — 다른 환불을 보내고 있습니다$/));
   });
@@ -329,6 +334,11 @@ describe("취소·환불 구역(A-505·A-507 — 3-G 6절)", () => {
     ];
     const { posts } = renderOrder([order({ status: "in_transit", items })], { can: REFUNDER, answers: [json(422, { status: 422, errors: { items: "남은 수량을 넘습니다" } })] });
     const u = userEvent.setup();
+    // 접수는 묻는다(FR-725, 6-A)
+    const accept = async () => {
+      await u.click(within(form).getByRole("button", { name: "접수" }));
+      await u.click(within(await screen.findByRole("alertdialog", { name: "환불을 접수할까요?" })).getByRole("button", { name: "확인" }));
+    };
     const before = uuid.mock.calls.length;
     await u.click(await screen.findByRole("button", { name: "환불 접수" }));
     let form = screen.getByRole("form", { name: "환불 접수" });
@@ -339,9 +349,12 @@ describe("취소·환불 구역(A-505·A-507 — 3-G 6절)", () => {
     await u.type(mug, "7");
     expect(mug).toHaveValue(2);
     await u.type(within(form).getByRole("textbox", { name: "사유(선택)" }), "파손");
-    await u.click(within(form).getByRole("button", { name: "접수" }));
+    await accept();
     await waitFor(() => expect(within(form).getByRole("group", { name: "환불할 수량" })).toHaveAccessibleDescription("남은 수량을 넘습니다"));
-    await u.click(within(form).getByRole("button", { name: "접수" }));
+    // 422 면 대화가 닫히고 초점은 오류 칸
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(within(form).getByRole("group", { name: "환불할 수량" })).toHaveFocus());
+    await accept();
     await waitFor(() => expect(posts).toHaveLength(2));
     const [first, second] = posts.map((p) => p[1] as { request_key: string });
     expect(posts[0][0]).toBe(`/api/admin/shop/orders/${NO}/refunds`);
@@ -352,7 +365,7 @@ describe("취소·환불 구역(A-505·A-507 — 3-G 6절)", () => {
     await u.click(screen.getByRole("button", { name: "환불 접수" }));
     form = screen.getByRole("form", { name: "환불 접수" });
     await u.type(within(form).getByRole("spinbutton", { name: "접시 (남은 2개)" }), "1");
-    await u.click(within(form).getByRole("button", { name: "접수" }));
+    await accept();
     await waitFor(() => expect(posts).toHaveLength(3));
     expect((posts[2][1] as { request_key: string }).request_key).not.toBe(first.request_key);
     expect(uuid.mock.calls.length - before).toBe(2);
