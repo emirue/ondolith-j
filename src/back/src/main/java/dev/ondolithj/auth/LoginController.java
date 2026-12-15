@@ -7,17 +7,26 @@ import dev.ondolithj.shared.OperationLog;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.Content;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Base64;
 import java.util.Locale;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.InternalAuthenticationServiceException;
@@ -30,11 +39,18 @@ import org.springframework.security.web.authentication.logout.SecurityContextLog
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.util.WebUtils;
 
-/** POST /api/auth/login·logout(1-A 스펙 3.1·3.2). Spring 문서의 REST 로그인 방식을 따른다. */
+/**
+ * POST /api/auth/login·logout(1-A 스펙 3.1·3.2). Spring 문서의 REST 로그인 방식을 따른다.
+ * 아이디 저장(FR-218, 6-A R6): 로그인 성공 때만 쿠키 하나를 쓰거나 지운다. 값은 정규화한 이메일의 base64url 이다(쿠키에 쓸 수 없는 글자가 든
+ * 이메일도 있다). 로그인 화면(SPA)이 GET /api/auth/remembered 로 읽는다 — 원문 Path=/login 은 껍데기 문서라 읽어 줄 곳이 없어 경로를 /api/auth 로
+ * 옮겼다. 인증·세션 수명에 쓰지 않는다.
+ */
 @RestController
 class LoginController {
 
@@ -60,6 +76,16 @@ class LoginController {
 
 	private final ApplicationEventPublisher events;
 
+	private final boolean secureCookie;
+
+	static final String REMEMBER = "ondolithj_remember";
+
+	static final Duration REMEMBER_FOR = Duration.ofDays(30);
+
+	/** GET /api/auth/remembered. 저장된 값이 없거나 손댄 값이면 null. */
+	record Remembered(@Schema(nullable = true) String email) {
+	}
+
 	static final String UNVERIFIED = "이메일 확인이 끝나지 않았습니다. 받은 메일의 링크를 열고 비밀번호를 넣어 확인하세요. "
 			+ "확인 메일은 로그인을 시도할 때 다시 보냅니다(한 시간에 세 번까지). 메일이 오지 않으면 비밀번호 찾기를 쓰거나 사이트 관리자에게 문의하세요.";
 
@@ -67,7 +93,8 @@ class LoginController {
 
 	LoginController(AuthenticationManager authentication, SessionAuthenticationStrategy sessionStrategy,
 			SecurityContextRepository contexts, ActorQuery actors, RateLimiter limiter, RateLimitProperties limits,
-			OperationLog operationLog, Reauth reauth, EmailVerification verification, ApplicationEventPublisher events) {
+			OperationLog operationLog, Reauth reauth, EmailVerification verification, ApplicationEventPublisher events,
+			@Value("${server.servlet.session.cookie.secure:false}") boolean secureCookie) {
 		this.authentication = authentication;
 		this.sessionStrategy = sessionStrategy;
 		this.contexts = contexts;
@@ -78,12 +105,13 @@ class LoginController {
 		this.reauth = reauth;
 		this.verification = verification;
 		this.events = events;
+		this.secureCookie = secureCookie;
 	}
 
 	/** 응답 코드는 OpenApiFileTest 가 문서를 확인한다. 애너테이션은 실행 jar 에 없어도 무시된다. */
 	@PublicApi
 	@PostMapping("/api/auth/login")
-	@ApiResponse(responseCode = "204", description = "로그인됨. 세션 쿠키와 새 CSRF 토큰", content = @Content)
+	@ApiResponse(responseCode = "204", description = "로그인됨. 세션 쿠키와 새 CSRF 토큰. remember 가 참이면 ondolithj_remember(이메일, HttpOnly·SameSite=Lax·Path=/api/auth·30일, Secure 는 세션 쿠키와 같다)를 쓰고 아니면 지운다", content = @Content)
 	@ApiResponse(responseCode = "401", description = "이메일 또는 비밀번호가 맞지 않음(원인과 관계없이 같다)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음·이메일 확인 전(type urn:ondolithj:problem:email-unverified, 비밀번호가 맞을 때만)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "422", description = "입력 오류", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
@@ -145,7 +173,34 @@ class LoginController {
 		if (actor.get().permissions().contains(Permission.ADMIN_ACCESS)) {
 			operationLog.record(actor.get(), OperationLog.Action.AUTH_LOGIN, actor.get().id().toString(), "", ClientIp.of(request));
 		}
+		boolean remember = Boolean.TRUE.equals(req.remember());
+		String value = remember ? Base64.getUrlEncoder().withoutPadding().encodeToString(email.getBytes(StandardCharsets.UTF_8)) : "";
+		// 응답에 더한다 — ResponseEntity 의 Set-Cookie 는 앞서 쓴 CSRF 쿠키 줄을 덮는다
+		response.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie.from(REMEMBER, value).httpOnly(true).secure(secureCookie)
+			.sameSite("Lax").path("/api/auth").maxAge(remember ? REMEMBER_FOR : Duration.ZERO).build().toString());
 		return ResponseEntity.noContent().build();
+	}
+
+	/** 아이디 저장 쿠키의 이메일(FR-218). 로그인 칸 상한(254자)·정규형(앞뒤 공백 없음·소문자)·@·공백과 제어 문자 없음을 지나야 돌려준다. */
+	@PublicApi
+	@GetMapping("/api/auth/remembered")
+	@ApiResponse(responseCode = "200", description = "저장된 이메일. 쿠키가 없거나 손댄 값이면 null")
+	Remembered remembered(HttpServletRequest request) {
+		// @CookieValue 는 값을 URL 디코드해 손댄 % 에 500 을 낸다 — 쿠키를 그대로 읽는다
+		Cookie cookie = WebUtils.getCookie(request, REMEMBER);
+		if (cookie == null || cookie.getValue().isEmpty()) {
+			return new Remembered(null);
+		}
+		String email;
+		try {
+			email = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(Base64.getUrlDecoder().decode(cookie.getValue()))).toString();
+		}
+		catch (IllegalArgumentException | CharacterCodingException e) {
+			return new Remembered(null);
+		}
+		boolean ok = email.length() <= 254 && email.indexOf('@') > 0 && email.equals(email.strip().toLowerCase(Locale.ROOT))
+				&& email.codePoints().noneMatch(c -> Character.isISOControl(c) || Character.isWhitespace(c));
+		return new Remembered(ok ? email : null);
 	}
 
 	@PublicApi

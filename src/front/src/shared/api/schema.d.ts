@@ -1620,6 +1620,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/remembered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["remembered"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/boards/{slug}": {
         parameters: {
             query?: never;
@@ -2951,6 +2967,7 @@ export interface components {
         LoginRequest: {
             email: string;
             password: string;
+            remember?: boolean;
         };
         MailInput: {
             from?: string;
@@ -3649,6 +3666,9 @@ export interface components {
         };
         RejectInput: {
             reason?: string;
+        };
+        Remembered: {
+            email?: string | null;
         };
         ResolveInput: {
             direct?: boolean;
@@ -12239,7 +12259,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 로그인됨. 세션 쿠키와 새 CSRF 토큰 */
+            /** @description 로그인됨. 세션 쿠키와 새 CSRF 토큰. remember 가 참이면 ondolithj_remember(이메일, HttpOnly·SameSite=Lax·Path=/api/auth·30일, Secure 는 세션 쿠키와 같다)를 쓰고 아니면 지운다 */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -12307,6 +12327,26 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    remembered: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 저장된 이메일. 쿠키가 없거나 손댄 값이면 null */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Remembered"];
                 };
             };
         };

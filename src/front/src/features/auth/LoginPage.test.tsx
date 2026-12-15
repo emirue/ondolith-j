@@ -1,5 +1,5 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -180,5 +180,62 @@ describe("로그인 화면", () => {
     fireEvent.click(screen.getByRole("button", { name: "로그인" }));
     expect(await screen.findAllByText("필수입니다")).toHaveLength(2);
     expect(api.mock.calls.some(([r]) => r.url.endsWith("/api/auth/login"))).toBe(false);
+  });
+
+  describe("6-A 아이디 저장(FR-218, R6)", () => {
+    /** /api/auth/remembered 는 remembered 가 답하고, 로그인은 204, 나머지는 익명. */
+    function remember(remembered: () => Response | Promise<Response>) {
+      return mockApi((req) => {
+        const path = new URL(req.url).pathname;
+        if (path === "/api/auth/remembered") return remembered();
+        if (path === "/api/auth/login") return new Response(null, { status: 204 });
+        return json(200, { user: null, can: {} });
+      });
+    }
+    const loginBody = async (api: ReturnType<typeof mockApi>) => api.mock.calls.map(([r]) => r).find((r) => r.url.endsWith("/api/auth/login"))!.json();
+
+    it("저장된_이메일이_있으면_이메일_칸을_채우고_아이디_저장이_켜져_있다", async () => {
+      remember(() => json(200, { email: "saved@ondolith.test" }));
+      renderLogin();
+      await waitFor(() => expect(screen.getByLabelText("이메일")).toHaveValue("saved@ondolith.test"));
+      expect(screen.getByRole("checkbox", { name: "아이디 저장" })).toBeChecked();
+      // 비밀번호 칸은 비어 있다 — 비밀번호는 어디에도 저장하지 않는다
+      expect(screen.getByLabelText("비밀번호")).toHaveValue("");
+    });
+
+    it("저장된_값이_없으면_비어_있고_꺼져_있으며_켜고_로그인하면_remember_를_싣는다", async () => {
+      const api = remember(() => json(200, { email: null }));
+      renderLogin();
+      await waitFor(() => expect(api.mock.calls.some(([r]) => r.url.endsWith("/api/auth/remembered"))).toBe(true));
+      const box = screen.getByRole("checkbox", { name: "아이디 저장" });
+      expect(box).not.toBeChecked();
+      expect(screen.getByLabelText("이메일")).toHaveValue("");
+      await userEvent.setup().click(box);
+      await submit();
+      expect(await loginBody(api)).toEqual({ email: "admin@ondolith.test", password: "login-pass-4b2e", remember: true });
+    });
+
+    it("끄고_로그인하면_remember_를_싣지_않는다(서버가_지운다)", async () => {
+      const api = remember(() => json(200, { email: "admin@ondolith.test" }));
+      renderLogin();
+      const box = await screen.findByRole("checkbox", { name: "아이디 저장", checked: true });
+      const u = userEvent.setup();
+      await u.click(box);
+      await u.type(screen.getByLabelText("비밀번호"), "login-pass-4b2e");
+      await u.click(screen.getByRole("button", { name: "로그인" }));
+      expect(await loginBody(api)).toEqual({ email: "admin@ondolith.test", password: "login-pass-4b2e" });
+    });
+
+    it("늦게_온_저장값은_이미_쓴_이메일을_덮지_않는다", async () => {
+      let answer!: (r: Response) => void;
+      const api = remember(() => new Promise<Response>((r) => (answer = r)));
+      renderLogin();
+      await waitFor(() => expect(api.mock.calls.some(([r]) => r.url.endsWith("/api/auth/remembered"))).toBe(true));
+      await userEvent.setup().type(screen.getByLabelText("이메일"), "typed@ondolith.test");
+      answer(json(200, { email: "saved@ondolith.test" }));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(screen.getByLabelText("이메일")).toHaveValue("typed@ondolith.test");
+      expect(screen.getByRole("checkbox", { name: "아이디 저장" })).not.toBeChecked();
+    });
   });
 });

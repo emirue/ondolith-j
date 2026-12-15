@@ -1452,6 +1452,9 @@
             "maxLength" : 1000,
             "minLength" : 0,
             "type" : "string"
+          },
+          "remember" : {
+            "type" : "boolean"
           }
         },
         "required" : [ "email", "password" ],
@@ -3305,6 +3308,14 @@
         "properties" : {
           "reason" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Remembered" : {
+        "properties" : {
+          "email" : {
+            "type" : [ "string", "null" ]
           }
         },
         "type" : "object"
@@ -13825,7 +13836,7 @@
         },
         "responses" : {
           "204" : {
-            "description" : "로그인됨. 세션 쿠키와 새 CSRF 토큰"
+            "description" : "로그인됨. 세션 쿠키와 새 CSRF 토큰. remember 가 참이면 ondolithj_remember(이메일, HttpOnly·SameSite=Lax·Path=/api/auth·30일, Secure 는 세션 쿠키와 같다)를 쓰고 아니면 지운다"
           },
           "401" : {
             "content" : {
@@ -13887,6 +13898,24 @@
               }
             },
             "description" : "CSRF 토큰 없음"
+          }
+        },
+        "tags" : [ "login-controller" ]
+      }
+    },
+    "/api/auth/remembered" : {
+      "get" : {
+        "operationId" : "remembered",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Remembered"
+                }
+              }
+            },
+            "description" : "저장된 이메일. 쿠키가 없거나 손댄 값이면 null"
           }
         },
         "tags" : [ "login-controller" ]

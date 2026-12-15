@@ -266,7 +266,116 @@ class LoginTest {
 			secure.user(ADMIN, "admin");
 			HttpResponse<String> r = login(secure.http(), ADMIN, PASSWORD);
 			assertThat(r.headers().allValues("Set-Cookie")).anyMatch(v -> v.startsWith("SESSION=") && v.contains("Secure"));
+			// 아이디 저장 쿠키도 세션 쿠키와 같다(FR-218, 6-A R6)
+			assertThat(remembered(rememberLogin(secure.http(), ADMIN, true))).contains("Secure");
 		}
+	}
+
+	static final String REMEMBER = "ondolithj_remember";
+
+	/** 아이디 저장 칸을 실은 로그인(null 이면 칸을 싣지 않는다). */
+	static HttpResponse<String> rememberLogin(TestHttp http, String email, Boolean remember) throws Exception {
+		Map<String, Object> body = new java.util.LinkedHashMap<>(Map.of("email", email, "password", PASSWORD));
+		if (remember != null) {
+			body.put("remember", remember);
+		}
+		return http.post("/api/auth/login", ReauthApiTest.JSON.writeValueAsString(body));
+	}
+
+	/** 아이디 저장 쿠키의 Set-Cookie 줄(없으면 null). */
+	static String remembered(HttpResponse<String> r) {
+		List<String> lines = r.headers().allValues("Set-Cookie").stream().filter(v -> v.startsWith(REMEMBER + "=")).toList();
+		assertThat(lines).hasSizeLessThanOrEqualTo(1);
+		return lines.isEmpty() ? null : lines.get(0);
+	}
+
+	/** GET /api/auth/remembered 의 email(null 이면 null). */
+	static String rememberedEmail(TestHttp http) throws Exception {
+		HttpResponse<String> r = http.get("/api/auth/remembered");
+		assertThat(r.statusCode()).as("%s", r.body()).isEqualTo(200);
+		var email = ReauthApiTest.JSON.readTree(r.body()).get("email");
+		return email == null || email.isNull() ? null : email.asString();
+	}
+
+	static String b64(String s) {
+		return Base64.getUrlEncoder().withoutPadding().encodeToString(s.getBytes(StandardCharsets.UTF_8));
+	}
+
+	@Test
+	void 아이디_저장을_켜고_로그인하면_이메일만_담은_HttpOnly_SameSite_Lax_30일_쿠키를_auth_API_경로에_쓰고_조회가_돌려준다() throws Exception {
+		TestHttp http = f.http();
+		assertThat(rememberedEmail(http)).isNull();
+		HttpResponse<String> r = rememberLogin(http, "  Admin@Ondolith.test ", true);
+		assertThat(r.statusCode()).isEqualTo(204);
+		String line = remembered(r);
+		assertThat(line).isNotNull().contains("HttpOnly", "SameSite=Lax", "Path=/api/auth;", "Max-Age=2592000")
+			.doesNotContain("Secure").doesNotContain(PASSWORD).doesNotContain(b64(PASSWORD));
+		// 값은 정규화한 이메일 하나다(비밀번호·세션 값이 섞이지 않는다)
+		assertThat(line.substring(REMEMBER.length() + 1, line.indexOf(';'))).isEqualTo(b64(ADMIN));
+		assertThat(rememberedEmail(http)).isEqualTo(ADMIN);
+		// 로그아웃해도 남는다 — 인증·세션 수명에 쓰지 않는다
+		assertThat(http.post("/api/auth/logout", "").statusCode()).isEqualTo(204);
+		assertThat(rememberedEmail(http)).isEqualTo(ADMIN);
+	}
+
+	@Test
+	void 아이디_저장을_끄거나_칸_없이_로그인하면_같은_경로로_지운다() throws Exception {
+		for (Boolean off : new Boolean[] { false, null }) {
+			TestHttp http = f.http();
+			assertThat(remembered(rememberLogin(http, ADMIN, true))).isNotNull();
+			String line = remembered(rememberLogin(http, ADMIN, off));
+			assertThat(line).as("%s", off).startsWith(REMEMBER + "=;").contains("Max-Age=0", "Path=/api/auth;");
+			assertThat(rememberedEmail(http)).isNull();
+		}
+	}
+
+	@Test
+	void 실패한_로그인은_아이디_저장_쿠키를_쓰지도_지우지도_않는다() throws Exception {
+		String unverified = email();
+		unverified(unverified, "admin");
+		TestHttp http = f.http();
+		assertThat(remembered(rememberLogin(http, ADMIN, true))).isNotNull();
+		HttpResponse<String> wrong = http.post("/api/auth/login",
+				ReauthApiTest.JSON.writeValueAsString(Map.of("email", ADMIN, "password", "wrong-pass-7c1d", "remember", true)));
+		assertThat(wrong.statusCode()).isEqualTo(401);
+		assertThat(remembered(wrong)).isNull();
+		HttpResponse<String> blocked = rememberLogin(http, unverified, true);
+		unverified403(blocked);
+		assertThat(remembered(blocked)).isNull();
+		HttpResponse<String> invalid = http.post("/api/auth/login",
+				ReauthApiTest.JSON.writeValueAsString(Map.of("email", "", "password", PASSWORD, "remember", false)));
+		assertThat(invalid.statusCode()).isEqualTo(422);
+		assertThat(remembered(invalid)).isNull();
+		assertThat(rememberedEmail(http)).isEqualTo(ADMIN);
+	}
+
+	@Test
+	void 손댄_아이디_저장_쿠키는_무시한다() throws Exception {
+		String tooLong = "a".repeat(243) + "@ondolith.test";
+		for (String forged : List.of("%%%", "not base64!", b64(tooLong), b64("admin@ondolith.test\u0007"), b64("no-at-sign"),
+				b64("Admin@Ondolith.test"), b64(" admin@ondolith.test"), b64("a b@ondolith.test"), "_-_-", "")) {
+			TestHttp http = f.http();
+			http.plant(REMEMBER, forged);
+			assertThat(rememberedEmail(http)).as(forged).isNull();
+		}
+		// 바이트가 UTF-8 이 아니어도
+		TestHttp http = f.http();
+		http.plant(REMEMBER, Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[] { (byte) 0xff, '@', 'a' }));
+		assertThat(rememberedEmail(http)).isNull();
+		// 254자는 받는다(로그인 칸 상한과 같다)
+		TestHttp edge = f.http();
+		edge.plant(REMEMBER, b64("a".repeat(240) + "@ondolith.test"));
+		assertThat(rememberedEmail(edge)).hasSize(254);
+	}
+
+	@Test
+	void 쿠키에_쓸_수_없는_글자가_든_이메일도_로그인되고_저장된다() throws Exception {
+		String odd = "quo\"te,semi;colon" + SEQ.incrementAndGet() + "@ondolith.test";
+		f.user(odd, "admin");
+		TestHttp http = f.http();
+		HttpResponse<String> r = rememberLogin(http, odd, true);
+		assertThat(r.statusCode()).as("%s", r.body()).isEqualTo(204);
+		assertThat(rememberedEmail(http)).isEqualTo(odd);
 	}
 
 	/**
