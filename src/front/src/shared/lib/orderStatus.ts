@@ -54,3 +54,13 @@ const EXCHANGE_COLLECTED: Record<string, string> = { exchange_payment_pending: "
 export function exchangeLabel(status: string, orderStatus: string): string {
   return status === "collected" && Object.hasOwn(EXCHANGE_COLLECTED, orderStatus) ? EXCHANGE_COLLECTED[orderStatus] : label(EXCHANGE_STATUS, status);
 }
+
+/** 반품 행 품목의 줄(3-H3 스펙 6절). 교환품 수 b 가 0 이면 지금 글자 하나, 아니면 원래 옵션 a = q − b 줄(a > 0 일 때)과 교환품 줄. */
+export function returnItemLines(it: { product_name?: string; option_label?: string; quantity?: number; exchanged_quantity?: number; exchanged_option_label?: string | null }): string[] {
+  const q = it.quantity ?? 0;
+  const b = it.exchanged_quantity ?? 0;
+  const original = `${[it.product_name, it.option_label].filter(Boolean).join(" ")} × ${q - b}개`;
+  if (b === 0) return [original];
+  const swapped = `${[it.product_name, it.exchanged_option_label].filter(Boolean).join(" ")} (교환품) × ${b}개`;
+  return q - b > 0 ? [original, swapped] : [swapped];
+}

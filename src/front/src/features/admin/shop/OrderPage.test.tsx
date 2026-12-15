@@ -627,6 +627,32 @@ describe("반품 구역(A-505 — 3-H1 5절)", () => {
     await u.click(within(old).getByRole("checkbox", { name: DIRECT }));
     expect(rowButtons(old)).toEqual(["다시 확인", "결제사에서 확인함", "직접 돌려줌"]);
   });
+
+  it("P3H3_반품_구역은_원래_옵션과_교환품_수량을_나눠_보이고_접수된_반품에_대조_안내", async () => {
+    const CHECK = "부분 환불은 교환받은 옵션 수량부터 셈합니다. 교환품이 「원래 옵션」으로 적혀 올 수 있으니 그것만으로 거부하지 마세요";
+    const swapped = (quantity: number, exchanged: number) => [{ product_name: "시험 상품", option_label: "빨강 / S", quantity, exchanged_quantity: exchanged, exchanged_option_label: "파랑 / S" }];
+    // order.return 이 없는 관리자도 본다 — 동작 구역 밖이다(해석 4)
+    renderOrder([order({
+      status: "return_requested",
+      returns: [
+        returnRow({ id: "t1", items: swapped(2, 1) }),
+        // 원래 옵션만 고른 반품도 교환한 줄이라 안내가 있다
+        returnRow({ id: "t2", items: swapped(1, 0) }),
+        returnRow({ id: "t3", status: "collected", items: swapped(2, 1) }),
+        returnRow({ id: "t4", items: [{ product_name: "컵", option_label: "", quantity: 1, exchanged_quantity: 0, exchanged_option_label: null }] }),
+        exchangeRow({ id: "x1", items: swapped(1, 0) }),
+      ],
+    })]);
+    const rows = await returnRows();
+    const lines = (row: HTMLElement) => within(row.querySelector("ul") as HTMLElement).getAllByRole("listitem").map((li) => li.textContent);
+    expect(lines(rows[0])).toEqual(["시험 상품 빨강 / S × 1개", "시험 상품 파랑 / S (교환품) × 1개"]);
+    expect(lines(rows[1])).toEqual(["시험 상품 빨강 / S × 1개"]);
+    expect(lines(rows[2])).toEqual(["시험 상품 빨강 / S × 1개", "시험 상품 파랑 / S (교환품) × 1개"]);
+    expect(lines(rows[3])).toEqual(["컵 × 1개"]);
+    expect(lines(rows[4])).toEqual(["시험 상품 빨강 / S → 파랑 / S × 1개"]);
+    expect(rows.map((r) => r.textContent?.includes(CHECK))).toEqual([true, true, false, false, false]);
+    expect(RETURN_CONTROLS()).toEqual([]);
+  });
 });
 
 const XID = "5e700000-0000-4000-8000-00000000000c";

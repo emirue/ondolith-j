@@ -143,6 +143,10 @@ class ExchangePayAdminApiTest {
 		return http.post(path(d.placed(), d.returnId(), "paid-directly"), reason(why));
 	}
 
+	static HttpResponse<String> waive(TestHttp http, DiffPending d, String why) throws Exception {
+		return http.post(path(d.placed(), d.returnId(), "waive-difference"), reason(why));
+	}
+
 	static String status(DiffPending d) throws SQLException {
 		return one("SELECT status FROM orders WHERE id = ?", d.placed().orderId());
 	}
@@ -345,6 +349,25 @@ class ExchangePayAdminApiTest {
 		ledgerHolds(f, e.placed().orderId());
 	}
 
+	/** 최종 검토 I-1: 손님이 차액을 끝내 안 내면 면제하고 발송한다 — 문은 직접 받음과 같고(권한 둘·재인증·사유·결과 모르는 결제 없음) 로그만 「면제」다. */
+	@Test
+	void P3H2_9_차액_면제는_직접_받음과_같은_문_로그는_면제() throws Exception {
+		DiffPending d = diffPending(f, null, DIFF);
+		expect(waive(returnOnly, d, WHY), 403, NO_DIRECT);
+		TestHttp stale = login("operator");
+		f.reauthAt(stale, null);
+		reauthRequired(waive(stale, d, WHY));
+		field(waive(operator, d, "   "), "reason", CLOSE_REASON);
+		UUID pay = diffPayment(f, d.returnId(), "pending", DIFF);
+		expect(waive(operator, d, WHY), 409, CHECK_FIRST);
+		assertThat(untouched(d)).isEqualTo("exchange_payment_pending|pending|0");
+		f.sql("UPDATE payments SET status = 'failed' WHERE id = ?", pay);
+		assertThat(waive(operator, d, "  " + WHY + "  ").statusCode()).isEqualTo(204);
+		assertThat(status(d)).isEqualTo("exchange_shipped");
+		assertThat(logs(d.placed())).containsExactly("order.return|차액 면제 2000 · " + WHY + " · " + id8(d.returnId()));
+		ledgerHolds(f, d.placed().orderId());
+	}
+
 	// ── 미납(P3H2-7) ─────────────────────────────────────────────────────────────────
 
 	/**
@@ -406,7 +429,7 @@ class ExchangePayAdminApiTest {
 		diffPayment(f, d.returnId(), "pending", DIFF);
 		diffPayment(f, e.returnId(), "pending", DIFF);
 		pgSays(d, PgState.APPROVED);
-		for (String action : List.of("payment/recheck", "paid-directly")) {
+		for (String action : List.of("payment/recheck", "paid-directly", "waive-difference")) {
 			for (String p : List.of(path(d.placed(), e.returnId(), action), path(r, ret, action), path(d.placed(), UUID.randomUUID(), action),
 					ADMIN + GHOST + "/exchanges/" + d.returnId() + "/" + action)) {
 				expect(operator.post(p, reason(WHY)), 404, NOT_FOUND);
@@ -443,6 +466,49 @@ class ExchangePayAdminApiTest {
 		assertThat(FakeGateway.CANCEL_ARGS).isNotEmpty().allSatisfy(c -> assertThat(c.getFirst()).isEqualTo(p.paymentKey()));
 		assertThat(one("SELECT status || '|' || refunded_amount FROM payments WHERE return_id = ?", d.returnId())).isEqualTo("approved|0");
 		assertThat(one("SELECT refunded_amount FROM payments WHERE id = ?", p.paymentId())).isEqualTo(Long.toString(refund.get("amount").asLong()));
+		ledgerHolds(f, p.orderId());
+	}
+
+	// ── P3H3-6 양수 교환 뒤 교환 단위 반품(3-H3 스펙 3.4 P·W, 계획 해석 3) ─────────────────────────
+
+	/** 5,000 × 2 배송완료 주문(가짜 PG)에 1개 +3,000 교환(settled)을 SQL 로. 교환 id. */
+	static UUID plusExchanged(Placed p) throws SQLException {
+		UUID item = p.items().get(0);
+		UUID x = RefundFixture.exchangeRow(f, p.orderId(), "settled", item, 1, variant(f, item, 3000, 5), 3000);
+		RefundSendApiTest.pg(p);
+		return x;
+	}
+
+	/** 교환 단위 1개를 반품(e 1)·수거 확인(판매자 귀책)·정산하고 환불 칸. */
+	static JsonNode unitReturned(Member m, Placed p) throws Exception {
+		UUID ret = ReturnRequestApiTest.created(ReturnRequestApiTest.askSplit(m.http(), p, "사이즈가 맞지 않음", p.items().get(0), 1, 1));
+		json(ReturnSettleApiTest.collect(operator, p, ret, "seller"), 200);
+		return json(ReturnSettleApiTest.settle(operator, p, ret), 200).get("refund");
+	}
+
+	@Test
+	void P3H3_6_차액_결제_승인_뒤_교환_1개_반품은_5000_주문결제에서만() throws Exception {
+		Member m = member();
+		Placed p = placed(f, "delivered", m.id(), false, 0, new Line(5000, 2, 0));
+		UUID x = plusExchanged(p);
+		diffPayment(f, x, "approved", 3000);
+		JsonNode refund = unitReturned(m, p);
+		assertThat(refund.get("amount").asLong()).isEqualTo(5000);
+		assertThat(one("SELECT payment_id FROM refunds WHERE id = ?::uuid", refund.get("id").asString())).isEqualTo(p.paymentId().toString());
+		assertThat(FakeGateway.CANCEL_ARGS).isNotEmpty().allSatisfy(c -> assertThat(c.getFirst()).isEqualTo(p.paymentKey()));
+		assertThat(one("SELECT status || '|' || refunded_amount FROM payments WHERE return_id = ?", x)).isEqualTo("approved|0");
+		ledgerHolds(f, p.orderId());
+	}
+
+	/** 면제(ece0dfc)와 같은 장부 — 차액 결제·교환 차액 환불 행이 없다. */
+	@Test
+	void P3H3_6_차액_면제_뒤_교환_1개_반품은_5000() throws Exception {
+		Member m = member();
+		Placed p = placed(f, "delivered", m.id(), false, 0, new Line(5000, 2, 0));
+		plusExchanged(p);
+		assertThat(unitReturned(m, p).get("amount").asLong()).isEqualTo(5000);
+		assertThat(one("SELECT (SELECT count(*) FROM payments WHERE order_id = ? AND kind = 'exchange_diff') || '|' "
+				+ "|| (SELECT count(*) FROM refunds WHERE order_id = ? AND kind = 'exchange')", p.orderId(), p.orderId())).isEqualTo("0|0");
 		ledgerHolds(f, p.orderId());
 	}
 

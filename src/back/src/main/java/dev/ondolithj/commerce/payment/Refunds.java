@@ -100,6 +100,12 @@ class Refunds {
 	static final String LIVE = "SELECT coalesce(sum(ri.amount), 0) FROM refund_items ri JOIN refunds r ON r.id = ri.refund_id "
 			+ "WHERE ri.order_item_id = ? AND r.status <> 'rejected'";
 
+	// 3-H3 스펙 3.1: L·c·sx 와 거부되지 않은 교환 수량 x 를 한 번에(인자는 품목 id 둘). 교환이 품목당 하나여도 합으로 읽는다
+	static final String LEDGER = "SELECT coalesce(sum(ri.amount), 0) AS live, coalesce(sum(ri.amount) FILTER (WHERE r.kind = 'exchange'), 0) AS c, "
+			+ "coalesce(sum(ri.exchanged_quantity), 0) AS sx, (SELECT coalesce(sum(xi.quantity), 0) FROM returns t JOIN return_items xi "
+			+ "ON xi.return_id = t.id WHERE xi.order_item_id = ? AND t.kind = 'exchange' AND t.status <> 'rejected') AS exchanged "
+			+ "FROM refund_items ri JOIN refunds r ON r.id = ri.refund_id WHERE ri.order_item_id = ? AND r.status <> 'rejected'";
+
 	static final String LOCK_PAYMENT = "SELECT id, amount, refunded_amount FROM payments WHERE order_id = ? AND kind = 'order' "
 			+ "AND status = 'approved' FOR NO KEY UPDATE";
 
@@ -191,9 +197,30 @@ class Refunds {
 		this.operationLog = operationLog;
 	}
 
-	/** PG-7: max(0, floor(net × (s+q) / n) − L). 곱은 long(최대 2×10⁹ × 999). */
+	/** PG-7: max(0, floor(net × (s+q) / n) − L). 교환 없는 몫 — 교환 완료 상한(ExchangeController)이 부른다(3-H3 SP-7). */
 	static long amount(long net, int n, int settled, int q, long live) {
-		return Math.max(0, Math.floorDiv(net * (settled + q), n) - live);
+		return amount(net, n, settled, q, 0, new Ledger(live, 0, 0, 0));
+	}
+
+	/** 3-H3 스펙 3.1 의 L·c·x·sx — 품목의 살아 있는 금액 합, 그중 교환 차액 환불, 거부되지 않은 교환 수량, 살아 있는 교환 단위 수. */
+	record Ledger(long live, long c, int exchanged, int sx) {
+	}
+
+	/**
+	 * 3-H3 SP-3: max(0, min(N, floor(N(s+q)/n) + c − floor(c(sx+e)/x)) − L). 교환 차액 환불 c 는 교환 단위에만 c/x 씩 나눠 빼고(x = 0 이면 c 항 0),
+	 * min 은 교환 상한의 반올림 1원 넘침을 막는다(3.2). 곱은 long(최대 2×10⁹ × 999).
+	 */
+	static long amount(long net, int n, int settled, int q, int e, Ledger l) {
+		long unused = l.exchanged() == 0 ? 0 : l.c() - Math.floorDiv(l.c() * (l.sx() + e), l.exchanged());
+		return Math.max(0, Math.min(net, Math.floorDiv(net * (settled + q), n) + unused) - l.live());
+	}
+
+	/** 품목 하나의 장부를 한 번에 읽는다(스펙 3.1 SQL). 품목을 잠근 뒤 부른다. */
+	static Ledger ledger(JdbcClient jdbc, UUID itemId) {
+		return jdbc.sql(LEDGER)
+			.params(itemId, itemId)
+			.query((rs, k) -> new Ledger(rs.getLong("live"), rs.getLong("c"), rs.getInt("exchanged"), rs.getInt("sx")))
+			.single();
 	}
 
 	/** 부분 환불 접수(2.4 ①~⑩). admin 이 null 이면 손님(owner 술어), 아니면 관리(기록). */
@@ -236,17 +263,20 @@ class Refunds {
 				if (lines.size() != ids.length) {
 					throw new Refused(HttpStatus.NOT_FOUND, PaymentController.NOT_FOUND);
 				}
-				// ⑤ 남은 수량·L·식 ⑥ settled_quantity += q
+				// ⑤ 남은 수량·장부·식(교환 단위 먼저 — 3-H3 SP-4, 본문의 나눔 칸은 읽지 않는다) ⑥ settled_quantity += q
 				Map<UUID, Long> amounts = new LinkedHashMap<>();
+				Map<UUID, Integer> split = new LinkedHashMap<>();
 				long total = 0;
 				for (Line l : lines) {
 					int q = wanted.get(l.id());
 					if (q > l.quantity() - l.settled()) {
 						throw new FieldErrors(Map.of("items", REMAINING));
 					}
-					long live = jdbc.sql(LIVE).param(l.id()).query(Long.class).single();
-					long a = amount(l.net(), l.quantity(), l.settled(), q, live);
+					Ledger x = ledger(jdbc, l.id());
+					int e = Math.min(q, x.exchanged() - x.sx());
+					long a = amount(l.net(), l.quantity(), l.settled(), q, e, x);
 					amounts.put(l.id(), a);
+					split.put(l.id(), e);
 					total += a;
 					jdbc.sql("UPDATE order_items SET settled_quantity = settled_quantity + ? WHERE id = ?").params(q, l.id()).update();
 				}
@@ -260,8 +290,8 @@ class Refunds {
 					.query(UUID.class)
 					.single();
 				for (Map.Entry<UUID, Long> e : amounts.entrySet()) {
-					jdbc.sql("INSERT INTO refund_items (refund_id, order_item_id, quantity, amount) VALUES (?, ?, ?, ?)")
-						.params(id, e.getKey(), wanted.get(e.getKey()), e.getValue())
+					jdbc.sql("INSERT INTO refund_items (refund_id, order_item_id, quantity, exchanged_quantity, amount) VALUES (?, ?, ?, ?, ?)")
+						.params(id, e.getKey(), wanted.get(e.getKey()), split.get(e.getKey()), e.getValue())
 						.update();
 				}
 				// ⑨ 관리만 기록

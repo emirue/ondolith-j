@@ -177,6 +177,31 @@ describe("차액결제대기의 교환 행(A-505 — 3-H2 스펙 5절 3-H2b)", (
     }
   });
 
+  it("차액_면제는_직접_받음과_같은_조건에서_묻고_사유를_보낸다", async () => {
+    const cases: [Record<string, unknown> | null, boolean, boolean][] = [
+      // [diff_payment, refundable, 보임]
+      [{ status: "failed", amount: 2000 }, true, true],
+      [null, false, false],
+      [{ status: "pending", amount: 2000 }, true, false],
+    ];
+    for (const [payment, refundable, shown] of cases) {
+      renderActions(waiting({ diff_payment: payment }), { ...PENDING, refundable });
+      expect(!!screen.queryByRole("button", { name: "차액 면제" }), `${payment?.status} ${refundable}`).toBe(shown);
+      document.body.replaceChildren();
+      vi.unstubAllGlobals();
+    }
+
+    const t = renderActions(waiting(), { ...PENDING, answers: [new Response(null, { status: 204 })] });
+    await t.u.type(screen.getByRole("textbox", { name: "사유" }), "연락이 닿지 않음");
+    await t.u.click(screen.getByRole("button", { name: "차액 면제" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "차액을 받지 않고 발송할까요?" });
+    expect(dialog).toHaveTextContent("차액 2,000원을 받지 않고 발송합니다");
+    await t.u.click(within(dialog).getByRole("button", { name: "확인" }));
+    await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent(/^차액을 면제했습니다$/));
+    expect(t.posts).toEqual([[`${BASE}/waive-difference`, { reason: "연락이 닿지 않음" }]]);
+    expect(t.settledCalls()).toBe(1);
+  });
+
   it("직접_받음은_refundable_이고_pending_approved_가_없을_때만_확인란_사유_재인증", async () => {
     const cases: [Record<string, unknown> | null, boolean, string, boolean][] = [
       // [diff_payment, refundable, 주문 상태, 확인란]
