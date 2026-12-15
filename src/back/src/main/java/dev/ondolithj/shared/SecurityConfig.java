@@ -20,6 +20,7 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import tools.jackson.databind.json.JsonMapper;
 
 /** 두 컨텍스트 공통 보안(Phase 0 스펙 3절, Phase 1-A 스펙 5·6절). */
@@ -29,6 +30,9 @@ public class SecurityConfig {
 
 	/** API 응답의 CSP. 체인과, 체인보다 앞에서 413 을 쓰는 RequestSizeLimit 이 함께 쓴다. */
 	public static final String API_CSP = "default-src 'none'; frame-ancestors 'none'";
+
+	/** /api 와 그 아래(PathPattern 이라 MVC 와 같이 마디를 디코딩해 본다). 껍데기 체인과 ApiErrors 의 404 가르기가 함께 쓴다(4-D PD-2·4). */
+	public static final RequestMatcher API_PATHS = PathPatternRequestMatcher.pathPattern("/api/**");
 
 	/** @RequiresPermission(Permission.X) 의 {value} 를 채운다(Spring Security 애너테이션 템플릿). */
 	@Bean

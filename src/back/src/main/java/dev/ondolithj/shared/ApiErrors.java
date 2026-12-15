@@ -2,6 +2,8 @@ package dev.ondolithj.shared;
 
 import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.auth.Reauth;
+import dev.ondolithj.ops.ShellController;
+import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -9,6 +11,7 @@ import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.TypeMismatchException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -22,9 +25,11 @@ import org.springframework.web.bind.MissingPathVariableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * 오류 응답은 Problem Details. 폼 칸 오류는 422 + errors{칸(snake_case): 메시지}.
@@ -36,6 +41,29 @@ public class ApiErrors extends ResponseEntityExceptionHandler {
 	private static final Logger log = LoggerFactory.getLogger(ApiErrors.class);
 
 	private static final URI REAUTH_REQUIRED = URI.create("urn:ondolithj:problem:reauth-required");
+
+	/** 운영 컨텍스트에만 있다(ops 스캔). 설치 컨텍스트는 비어 있어 모르는 경로가 지금처럼 Problem Details 404 다. */
+	private final ObjectProvider<ShellController> shell;
+
+	public ApiErrors(ObjectProvider<ShellController> shell) {
+		this.shell = shell;
+	}
+
+	/**
+	 * 모르는 경로(4-D 스펙 PD-4). /api 아래·GET·HEAD 밖·껍데기 없는 컨텍스트는 지금 그대로 Problem Details 다. 그 밖의 문서 요청은 404 껍데기다.
+	 * /** 처리기를 두지 않는 까닭: /api/admin/… 의 모르는 경로까지 받는 처리기가 GuardCheck 의 경계 밖에 생긴다.
+	 */
+	@Override
+	protected ResponseEntity<Object> handleNoResourceFoundException(NoResourceFoundException ex, HttpHeaders headers,
+			HttpStatusCode status, WebRequest request) {
+		ShellController documents = shell.getIfAvailable();
+		HttpServletRequest r = ((ServletWebRequest) request).getRequest();
+		if (documents == null || SecurityConfig.API_PATHS.matches(r) || !("GET".equals(r.getMethod()) || "HEAD".equals(r.getMethod()))) {
+			return super.handleNoResourceFoundException(ex, headers, status, request);
+		}
+		ResponseEntity<byte[]> page = documents.notFound();
+		return new ResponseEntity<>(page.getBody(), page.getHeaders(), page.getStatusCode());
+	}
 
 	@Override
 	protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException ex,
