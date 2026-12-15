@@ -1562,6 +1562,23 @@ class ShellApiTest {
 	}
 
 	/** robots.txt 가 설정을 못 읽으면 기본 규칙을 낸다 — 5xx 면 크롤러가 사이트 전체를 읽지 않는다(원문 handler_seo.go robots). */
+	/** 422 의 errors 는 화면(SeoPage)의 칸 차례다 — 화면은 첫 오류 칸에 초점을 준다(6-B 검토 M-8). 한 칸이라도 틀리면 아무것도 저장하지 않는다. */
+	@Test
+	void P6B_5_오류는_화면의_칸_차례로_온다() throws Exception {
+		Seo op = seoAdmin();
+		try {
+			HttpResponse<String> r = op.save(Map.of("og_image", "x", "robots_extra", "Allow: /", "bing_verification", "a.b", "naver_verification", "a.b",
+					"google_verification", "a.b", "description", "가".repeat(301), "noindex", true));
+			assertThat(r.statusCode()).as(r.body()).isEqualTo(422);
+			assertThat(JSON.readTree(r.body()).get("errors").propertyNames()).containsExactly("description", "google_verification", "naver_verification",
+					"bing_verification", "robots_extra", "og_image");
+			assertThat(setting("seo.noindex")).isNull();
+		}
+		finally {
+			noSeo();
+		}
+	}
+
 	@Test
 	void P6B_1_robots_는_DB_가_죽어도_기본_규칙이다() throws Exception {
 		Flaky ds = new Flaky(f.ctx.getBean(javax.sql.DataSource.class));

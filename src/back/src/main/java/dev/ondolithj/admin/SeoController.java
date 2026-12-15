@@ -136,7 +136,8 @@ class SeoController {
 	@ApiResponse(responseCode = "422", description = "입력 오류. errors.description(300자 초과·제어 문자)·errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)·errors.google_verification·naver_verification·bing_verification(값 모양이 아님·다른 콘솔의 태그)·errors.og_image(올린 사진 id 가 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> save(@RequestBody SeoRequest req, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
-		Map<String, String> errors = new HashMap<>();
+		// 화면(SeoPage)의 칸 차례로 검사한다 — 화면은 첫 오류 칸에 초점을 준다
+		Map<String, String> errors = new LinkedHashMap<>();
 		Map<String, String> values = new LinkedHashMap<>();
 		if (req.description() != null) {
 			SiteName.optionalError(req.description(), 300).ifPresentOrElse(m -> errors.put("description", m),
@@ -145,13 +146,13 @@ class SeoController {
 		if (req.noindex() != null) {
 			values.put(NOINDEX, req.noindex().toString());
 		}
-		if (req.robotsExtra() != null) {
-			robots(req.robotsExtra(), errors, values);
-		}
 		// 메타 이름은 ShellController.home 과 같다
 		verification(req.googleVerification(), GOOGLE, "google-site-verification", errors, values);
 		verification(req.naverVerification(), NAVER, "naver-site-verification", errors, values);
 		verification(req.bingVerification(), BING, "msvalidate.01", errors, values);
+		if (req.robotsExtra() != null) {
+			robots(req.robotsExtra(), errors, values);
+		}
 		// 대표 이미지는 A-310 으로 올린 사진(기존 사진 처리를 거친 jpg·png)의 id 만이다. 빈 값은 빼기다
 		if (req.ogImage() != null) {
 			String id = req.ogImage().strip();
