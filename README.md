@@ -15,7 +15,7 @@ Phase 0(설치·뼈대·CI·보안 기본값) 구현 중. 결정은 [`docs/decis
 
 ## 개발
 
-도구 판은 [mise](https://mise.jdx.dev) 로 고정한다(Java 25, Node 26.13.0). Docker 가 있어야 시험이 돈다.
+도구 판은 [mise](https://mise.jdx.dev) 로 고정한다(Java 25, Node 26.13.0, 릴리즈용 OSV-Scanner 2.7.1). Docker 가 있어야 시험이 돈다.
 
 ```bash
 mise install --locked java node
@@ -25,6 +25,8 @@ mise run db       # 개발용 PostgreSQL(127.0.0.1:5432, 가짜 계정 dev/dev)
 ```
 
 로컬 실행: `src/back` 에서 `./mvnw spring-boot:run`(설정 파일이 없으면 설치 모드), `src/front` 에서 `npm run dev` 를 띄우고 Vite 주소로 들어간다.
+
+릴리즈 묶음(jar·프런트 zip·`SHA256SUMS`)은 `main` 에서 `scripts/release.sh <판>` 으로 만든다. 취약점 검사(OSV-Scanner)를 통과해야 만들어진다. 자세한 것은 [`docs/deploy.md`](docs/deploy.md) 12절.
 
 ## 설치할 때 주의
 

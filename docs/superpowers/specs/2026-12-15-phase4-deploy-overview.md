@@ -123,6 +123,7 @@ CloudFront·S3 자체의 동작은 어느 쪽으로도 검증되지 않는다. �
 - **4-H 릴리즈 workflow·취약점 게이트·두 아키텍처** (`.github/`·`scripts/`)
   - 무엇을: #37~#40, #46. 첫 릴리즈는 3-D·3-E·3-H3(V31)가 모두 든 `main` 커밋에서만 만든다.
   - 검증: (ㄱ)로 태그·릴리즈 스크립트를 시험한다. 실제 Release·push 는 U1·U2 의 답이 나온 뒤에 한다.
+  - 결과(2026-12-16): `scripts/release.sh <판>` 을 만들었다(U1 (가)·U3 (가) 추천안 — `.github/` 그대로, Secrets 0). 막는 것은 판·SNAPSHOT·dev, 더러운 트리, main 아님, 태그, V31 없음, `release/<판>` 있음, OSV-Scanner 2.7.1(mise 고정) 없음·0 아님이다. 셸 7파일이 녹색이고 변이 여덟이 Red 다. 임시 clone 에서 실제로 한 번 돌려 jar·zip·`SHA256SUMS` 와 자기 확인을 보았다. Release·태그·arm64(R13)는 미실행이다. 자세한 것은 decisions.md 「Phase 4-H 구현 결과」.
 - **4-I 측정과 실측** (개발 뒤 한 번)
   - 로컬 Docker 로 하는 것: 코어 다시 재기(#43), jar 교체 업그레이드의 앞뒤 해시 비교(#29). 512MB 는 VM swap 이 맞아야 잴 수 있다.
   - 미실행으로 남는 것: Lightsail·CloudFront 실측(#44·#45), W4-13.

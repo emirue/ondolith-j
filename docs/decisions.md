@@ -8182,3 +8182,55 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 - 실제 jar 가 빌드 산출물을 HTTP 로 가져오는 것은 DB 가 필요해 하지 않았다. 대신 `ShellSourceTest` 에 일회성 시험(커밋하지 않음, `git checkout` 으로 되돌림)을 넣어 가짜 S3 가 실제 `vite build` 산출물을 요청 경로대로 내게 했다: 판 1.2.3·기본 판 모두 경로 `/assets/t/<판>/index.html`, 바이트가 `dist/index.html` 과 같고 `version()` 이 그 판, `render` 가 제목·메타를 제자리에 넣었다. jar 판 1.2.4 로 1.2.3 산출물을 찾으면 껍데기가 없다(실패를 확인).
 - 실제 S3 업로드·CloudFront·두 아키텍처·릴리즈 workflow(4-H)·E2E(CI 몫)·메모리 재측정.
 - context7 은 월 한도가 차서 Maven·Vite 는 공식 문서를 직접 읽었다(Maven CI friendly 가이드, Vite build options·plugin API).
+
+## Phase 4-H 구현 결과 — 릴리즈 스크립트 (2026-12-16)
+
+개요 4-H(#37~#40·#46, U1·U2·U3, R10·R13)대로 `scripts/release.sh <판>` 을 만들었다. 계획 문서는 없고 커밋 메시지로 대신한다. 새 시험은 `tests/release.test.sh`(41건)다. 막는 것 각각을 먼저 Red 로 보았다(스크립트 없이 40건 실패). 마무리 시험은 셸 시험 7파일이 모두 녹색이고, `/bin/bash` 3.2 로도 41건이 녹색이다. 변이 여덟은 모두 Red 를 보고 되돌렸다(`cmp` 로 확인). 여덟은 OSV 128 통과·dev 검사 빼기·`<판>` 태그 안 보기·jar 를 `cp`·`.map` 검사 빼기·추적 안 하는 파일 무시·`release/<판>` 검사 빼기·`npm ci` 빼기다. 백엔드·프런트 코드는 바꾸지 않아 그 시험은 돌리지 않았다.
+
+### 사용자 확인 항목
+
+- **U1 (가)·U2·U3 (가) 추천안대로 만들었다.**
+  - U1 (가): `.github/` 를 건드리지 않았다. 공개 저장소에 릴리즈 workflow 가 없다.
+  - U2: 스크립트는 태그·Release 를 만들지 않고 안내만 찍는다.
+  - U3 (가): Secrets 는 0개다. 스크립트는 AWS 를 부르지 않는다.
+  - U1 이 (나)로 바뀌면 같은 스크립트를 workflow 에서 부르면 된다.
+- **R10 도구는 OSV-Scanner 2.7.1 이다.**
+  - GitHub API 로 본 최신 릴리즈다(2026-11-09, prerelease 아님). context7 은 월 한도가 차서 공식 문서(설치·Output·Supported Languages)와 GitHub API 를 직접 봤다.
+  - `mise.toml` 에 `osv-scanner = "2.7.1"` 을 넣었다(registry `aqua:google/osv-scanner`). `mise lock --platform linux-x64,macos-arm64` 로 `mise.lock` 에 두 플랫폼을 넣었다.
+  - lock 의 sha256 은 GitHub 자산 digest 와 같다: darwin_arm64 `b22c0287…`, linux_amd64 `fb7dab19…`. java·node 줄은 바뀌지 않았다.
+  - **범위 밖 파일 `mise.toml`·`mise.lock` 을 바꿨다.** 그래서 CI 의 `mise-action`(backend·frontend·e2e job)이 이제 osv-scanner(약 56 MB)도 받는다. `.github/` 는 그대로지만 CI 동작이 바뀐다. 원치 않으면 `mise.toml` 에서 빼고 deploy.md 12절의 다른 설치법만 남긴다.
+- **게이트는 종료 코드 0 만 통과한다.** 1(발견)·128(읽은 패키지 없음)·127(오류)은 모두 막힌다.
+  - 이 커밋의 실제 검사 결과는 「No issues found」였다.
+  - `--all-packages` JSON 으로 세어 보니 pom.xml 은 두 묶음이었다. 직접 의존성 24개(`lockfile`)와 deps.dev 로 푼 전이 의존성 164개(`unknown`, `tomcat-embed-core`·jackson 포함)다. package-lock.json 은 527개였다.
+  - 도구가 「enricher transitivedependency/pomxml may be risky when run on untrusted artifacts」 경고를 낸다. 검사 대상이 우리 소스라 받아들였다.
+- **바꿔 끼우는 환경 변수가 우회 통로가 될 수 있다.** `MVNW`·`NPM`·`JAVA`·`OSV` 는 시험의 가짜용이다. 검사를 끄는 스위치는 없지만 `OSV=true` 처럼 넣으면 게이트가 사실상 꺼진다. 그래서 쓴 osv-scanner 의 절대 경로와 `--version` 첫 줄을 출력 첫 줄에 찍는다.
+- **R13: arm64 시험은 만들지 않았다.** `.github/` 가 필요해 이번 범위 밖이다.
+  - 대안은 둘이다. `pull_request` CI 에 arm64 러너 job 을 더하거나(공개 저장소 무료인지는 추정), QEMU 로 `--platform linux/arm64` JRE 컨테이너에서 돌린다. 둘 다 사용자 확인 전이다.
+  - 확인한 것은 산출물의 중립성뿐이다. `0.0.0-rc.test` jar 와 그 안 `BOOT-INF/lib` 95개에 `.so`·`.dylib`·`.dll`·`.jnilib` 가 0개다. 묶음은 jar 하나와 정적 zip 이다.
+- **태그 이름은 `v<판>` 으로 안내한다.** 검사는 `v<판>`·`<판>` 둘 다 본다. 로컬 태그만 보므로 deploy.md 에 `git fetch --tags` 를 먼저 적었다.
+- **`SNAPSHOT`·`dev` 는 대소문자를 무시하고 끝 글자로 막는다.** 그래서 `1.0.0-snapshot` 도 막히고, `dev` 로 끝나는 모든 판(예: `1.0.0-kdev`)도 막힌다.
+- **스펙과 달라진 곳**
+  - `release/<판>/` 이 이미 있으면 막는다. 스크립트가 지우지 않는데, `zip -r` 은 있던 zip 에 덧붙인다. 같은 판을 다시 내는 것도 막을 일이다(1년 불변 캐시).
+  - 빌드 전에 `npm ci` 를 돌린다. OSV 가 본 `package-lock.json` 과 빌드에 들어간 의존성을 같게 하려는 것이다.
+  - jar 는 `target/` 에서 옮긴다(`mv`). `target/` 에 두 번째 jar 가 남으면 e2e 의 jar 찾기가 헷갈린다(4-G).
+  - 자기 확인에 `SHA256SUMS -c` 를 더했다.
+  - `GIT` 은 바꿔 끼우지 않는다. 시험이 임시 폴더에 진짜 git 저장소를 만든다. 원격을 보지 않으므로 개요 (ㄱ)의 bare origin 은 쓰지 않았다.
+  - 시험 파일은 임시 폴더를 `trap 'rm -rf …' EXIT` 로 지운다(`check-public.test.sh` 와 같은 관례). `release.sh` 안에는 `rm` 이 없다.
+- **실제 한 번 실행**(판 `0.0.0-rc.test`)
+  - 이 저장소를 scratchpad 에 clone 하고 그 안에서만 브랜치를 `main` 으로 두었다. 그다음 `nice -n 19 bash scripts/release.sh 0.0.0-rc.test` 를 검사 우회 없이 끝까지 돌렸다. exit 0, 1분 7초였다.
+  - 산출물은 `ondolith-j-0.0.0-rc.test.jar`(63 MB)·`ondolith-j-front-0.0.0-rc.test.zip`(43 항목)·`SHA256SUMS`(2줄)다.
+  - 따로 다시 보았다.
+    - `--version` 이 `ondolith-j 0.0.0-rc.test` 였다.
+    - zip 맨 위에 `index.html`·`pay.html` 이 있고 `assets/shell/0.0.0-rc.test/index.html` 이 있다. `.map` 은 0개다.
+    - `shasum -a 256 -c`·`sha256sum -c` 모두 OK 였다.
+    - `target/` 에는 `.jar.original` 만 남았다.
+  - 이 맥에는 `/sbin/sha256sum` 이 있어 스크립트가 그쪽을 썼다. `PATH=/usr/bin:/bin` 로 돌린 `shasum` 분기의 출력도 같은 `SHA256SUMS` 였다.
+
+### 미실행
+
+- 실제 태그·push·GitHub Release·S3 업로드·CloudFront 무효화(U1·U2 의 답 뒤, AWS 는 U4).
+- 원격 태그 확인. 스크립트는 로컬 태그만 본다.
+- CI 에서의 새 셸 시험과 `mise-action` 의 osv-scanner 설치. push 를 하지 않아 돌리지 않았다. 리눅스 러너의 `zip`·`unzip`·`shasum` 유무도 확인하지 않았다(추정: 있음).
+- osv-scanner 가 실제로 발견을 보고하는 경우. 이 커밋에는 발견이 없어 가짜(종료 코드 1·127·128)로만 보았다.
+- linux/arm64 JRE 시험(R13, NFR-306)과 QEMU 대안.
+- `slsa-verifier` 로 osv-scanner 바이너리의 출처를 확인하는 것. lock 의 sha256 과 GitHub digest 대조만 했다.
