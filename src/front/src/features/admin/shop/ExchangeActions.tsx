@@ -16,7 +16,7 @@ const RECHECKED: Record<string, string> = { paid: "차액 결제가 확인되었
 
 /**
  * 교환 한 건의 동작(3-H2 스펙 5절 — ReturnActions 꼴). 단추마다 useSave 하나(ConfirmButton). 응답마다 상세를 다시 읽는다(settled).
- * 수거 확인은 묻고 본문 없이 보낸다(교환은 귀책·배송비가 없다). 거부는 사유 칸이 있어 묻지 않는다 — 422 가 칸 옆에 보이게.
+ * 수거 확인은 묻고 본문 없이 보낸다(교환은 귀책·배송비가 없다). 거부는 묻는다(FR-725, 6-A) — 묻는 대화가 칸 오류 422 에 닫혀 사유 칸으로 간다.
  * 교환 완료는 수거한 교환·교환수거 주문에서만이다. 음수 차액은 환불이 나가 order.refund 도 있어야 하고 서버가 재인증을 묻는다. 양수 차액은 주문이 차액결제대기로 간다.
  * 차액결제대기(3-H2b): 「차액 미납 n일」, 결과를 모르는 차액 결제면 「차액 결제 다시 확인」, 없거나 실패면 「차액 직접 받음」(order.refund 도 — I-4, 확인란·사유·재인증 — 3-G 「직접 돌려줌」 꼴)과 「차액 면제」(받지 않고 발송 — 같은 사유 칸, 묻고 재인증).
  * 다시 읽어 단추가 사라져도 그 실패 문구는 남긴다.
@@ -93,7 +93,7 @@ export function ExchangeActions({ orderNo, ret: t, orderStatus, refundable, sett
             <Input id={`${id}-reason`} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby={described} />
             {error && <p id={`${id}-reason-error`} className="text-sm text-destructive">{error}</p>}
           </div>
-          <ConfirmButton label="거부" title="교환을 거부할까요?" save={reject} values={{ reason }} describedBy={described} />
+          <ConfirmButton label="거부" title="교환을 거부할까요?" ask save={reject} values={{ reason }} describedBy={described} />
         </div>
       )}
       {showComplete && (

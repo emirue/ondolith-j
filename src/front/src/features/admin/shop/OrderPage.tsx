@@ -370,7 +370,7 @@ function ReturnSection({ order, actions, refundable, settled }: { order: Order; 
 /**
  * 반품 한 건의 동작. 단추마다 useSave 하나(ConfirmButton). 응답마다 상세를 다시 읽는다(settled — 5xx 도 서버 글자로).
  * 수거 확인은 귀책을 고른 뒤에만 단추가 생기고, 확인 대화가 고른 귀책과 옮겨 적힐 배송비(A-512 의 지금 값, 판매자면 0)를 보인다(검토 I-3).
- * 거부는 사유 칸이 있어 묻지 않고 보낸다 — 묻는 대화는 422 에 닫히지 않는다(3-G R-T7-4 꼴). 환불 확정은 묻는 대화·재인증 대화에 환불 예정액을 보인다(검토 I-2).
+ * 거부는 묻는다(FR-725, 6-A) — 묻는 대화가 칸 오류 422 에 닫혀 사유 칸으로 간다(3-G R-T7-4 를 뒤집음). 환불 확정은 묻는 대화·재인증 대화에 환불 예정액을 보인다(검토 I-2).
  * 다시 읽어 단추가 사라져도 그 실패 문구는 남긴다.
  */
 function ReturnActions({ orderNo, fee, ret: t, refundable, settled }: { orderNo: string; fee?: components["schemas"]["ReturnFee"]; ret: Return; refundable: boolean; settled: Settled }) {
@@ -427,7 +427,7 @@ function ReturnActions({ orderNo, fee, ret: t, refundable, settled }: { orderNo:
             <Input id={`${id}-reason`} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby={described} />
             {error && <p id={`${id}-reason-error`} className="text-sm text-destructive">{error}</p>}
           </div>
-          <ConfirmButton label="거부" title="반품을 거부할까요?" save={reject} values={{ reason }} describedBy={described} />
+          <ConfirmButton label="거부" title="반품을 거부할까요?" ask save={reject} values={{ reason }} describedBy={described} />
         </div>
       )}
       {showSettle && (
@@ -484,7 +484,7 @@ function RefundTable({ order, actions, settled }: { order: Order; actions: boole
 }
 
 /**
- * 환불 한 줄의 동작(PG-13·31). 단추마다 useSave 하나(ConfirmButton). 사유 칸은 거부·결제사에서 확인함·직접 돌려줌이 함께 쓰고, 그 셋은 묻지 않고 보낸다 — 422 가 사유 칸 옆에 보이게.
+ * 환불 한 줄의 동작(PG-13·31). 단추마다 useSave 하나(ConfirmButton). 사유 칸은 거부·결제사에서 확인함·직접 돌려줌이 함께 쓰고 422 는 사유 칸 옆이다. 거부는 묻고(FR-725, 6-A), 나머지 둘은 묻지 않고 보낸다(직접 돌려줌은 확인란이 묻는 몫).
  * 거부는 취소된 주문·반품이 열린 주문·반품 환불·교환 차액 환불에서 없다(PG-13, 3-H1 PH-11·검토 I-4, 3-H2 5절 — 교환을 마쳤다).
  * 직접 돌려줌은 취소된 주문과 반품·교환 차액 환불의 requested·14일 지난 sent 에서 확인란을 고른 뒤에만이다.
  * 다시 읽어 단추가 사라져도 그 실패 문구는 남긴다(Review Focus 4).
@@ -550,7 +550,7 @@ function RefundActions({ orderNo, cancelled, returning, refund: r, settled }: { 
       <div className="flex flex-wrap gap-1">
         {showExecute && <ConfirmButton label="실행" title="환불을 실행할까요?" description="결제사에 먼저 조회한 뒤 보냅니다" ask save={execute} values={null} />}
         {showRecheck && <ConfirmButton label="다시 확인" title="결제사에 다시 확인할까요?" save={recheck} values={null} />}
-        {showReject && <ConfirmButton label="거부" title="환불을 거부할까요?" save={reject} values={{ reason }} describedBy={described} />}
+        {showReject && <ConfirmButton label="거부" title="환불을 거부할까요?" ask save={reject} values={{ reason }} describedBy={described} />}
         {showManual && <ConfirmButton label="결제사에서 확인함" title="결제사에서 확인한 것으로 닫을까요?" save={manual} values={{ reason, direct: false }} describedBy={described} />}
         {showDirect && <ConfirmButton label="직접 돌려줌" title="직접 돌려준 것으로 닫을까요?" save={direct} values={{ reason, direct: true }} describedBy={described} />}
       </div>

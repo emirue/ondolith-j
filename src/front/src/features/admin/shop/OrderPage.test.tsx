@@ -428,7 +428,9 @@ describe("취소·환불 구역(A-505·A-507 — 3-G 6절)", () => {
     const live = renderOrder([order({ status: "delivered", refunds: [refundRow()] })], { can: REFUNDER });
     const r = await rowOf(0);
     await u.type(within(r).getByRole("textbox", { name: "사유" }), "사용 흔적");
+    // 환불 거부는 묻는다(FR-725, 6-A — 3-G R-T7-4 를 뒤집음)
     await u.click(within(r).getByRole("button", { name: "거부" }));
+    await u.click(within(await screen.findByRole("alertdialog", { name: "환불을 거부할까요?" })).getByRole("button", { name: "확인" }));
     await waitFor(() => expect(live.posts).toHaveLength(1));
     await u.click(within(r).getByRole("button", { name: "결제사에서 확인함" }));
     await waitFor(() => expect(live.posts).toEqual([
@@ -553,18 +555,25 @@ describe("반품 구역(A-505 — 3-H1 5절)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(FEE_OVER);
   });
 
-  it("거부는_사유를_싣고_422_는_사유_칸_옆", async () => {
+  it("거부는_묻고_취소면_요청_0_확인하면_사유를_싣고_422_면_대화가_닫히고_사유_칸_옆(FR-725)", async () => {
     const { posts } = renderOrder([order({ status: "return_requested", return_fee: FEE, returns: [returnRow()] })], {
       can: RETURNER, answers: [json(422, { status: 422, errors: { reason: "사유를 1~500자로 적어 주세요" } }), new Response(null, { status: 204 })],
     });
     const u = userEvent.setup();
     const [row] = await returnRows();
-    await u.click(within(row).getByRole("button", { name: "거부" }));
+    const ask = async (answer: "확인" | "취소") => {
+      await u.click(within(row).getByRole("button", { name: "거부" }));
+      await u.click(within(await screen.findByRole("alertdialog", { name: "반품을 거부할까요?" })).getByRole("button", { name: answer }));
+    };
+    await ask("취소");
+    expect(posts).toHaveLength(0);
+    await ask("확인");
     const reason = within(row).getByRole("textbox", { name: "거부 사유" });
     await waitFor(() => expect(reason).toHaveAccessibleDescription("사유를 1~500자로 적어 주세요"));
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(reason).toHaveFocus());
     await u.type(reason, "사용 흔적이 있습니다");
-    await u.click(within(row).getByRole("button", { name: "거부" }));
+    await ask("확인");
     await waitFor(() => expect(posts).toHaveLength(2));
     expect(posts).toEqual([
       [`/api/admin/shop/orders/${NO}/returns/${TID}/reject`, { reason: "" }],
