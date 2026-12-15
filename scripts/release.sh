@@ -56,13 +56,14 @@ build_release() {
 	(cd "$out" && sha256 "ondolith-j-$v.jar" "ondolith-j-front-$v.zip" > SHA256SUMS)
 }
 
+# 실패해도 release/<판> 에 jar·zip·SHA256SUMS 가 완성본처럼 남는다(스크립트는 지우지 않는다) — 쓰지 말라고 알린다.
 verify_release() {
-	local v=$1 out=$ROOT/release/$1 names
-	[ "$("$JAVA" -jar "$out/ondolith-j-$v.jar" --version)" = "ondolith-j $v" ] || die "jar --version 이 'ondolith-j $v' 가 아니다"
+	local v=$1 out=$ROOT/release/$1 names bad="— release/$1 은 쓰지 말고 지운다"
+	[ "$("$JAVA" -jar "$out/ondolith-j-$v.jar" --version)" = "ondolith-j $v" ] || die "jar --version 이 'ondolith-j $v' 가 아니다 $bad"
 	names=$(unzip -Z1 "$out/ondolith-j-front-$v.zip")
-	grep -qxF "assets/shell/$v/index.html" <<<"$names" || die "zip 에 assets/shell/$v/index.html 이 없다"
-	if grep -q '\.map$' <<<"$names"; then die "zip 에 소스맵(.map)이 있다"; fi
-	(cd "$out" && sha256 -c SHA256SUMS >/dev/null) || die "SHA256SUMS 검증이 실패했다"
+	grep -qxF "assets/shell/$v/index.html" <<<"$names" || die "zip 에 assets/shell/$v/index.html 이 없다 $bad"
+	if grep -q '\.map$' <<<"$names"; then die "zip 에 소스맵(.map)이 있다 $bad"; fi
+	(cd "$out" && sha256 -c SHA256SUMS >/dev/null) || die "SHA256SUMS 검증이 실패했다 $bad"
 }
 
 main() {

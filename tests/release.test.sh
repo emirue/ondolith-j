@@ -79,6 +79,7 @@ blocked "점 하나"           '.'     "판 글자"
 blocked "점 둘"             '..'    "판 글자"
 blocked "65자"              "$(printf '1%.0s' {1..65})" "판 글자"
 blocked "공백"              '1.0 0' "판 글자"
+blocked "ASCII 밖 글자"       '1.0-é' "판 글자"
 blocked "SNAPSHOT 으로 끝남" '1.0.0-SNAPSHOT' "SNAPSHOT"
 blocked "기본 판"            '0.0.1-SNAPSHOT' "SNAPSHOT"
 blocked "소문자 snapshot"    '1.0.0-snapshot' "SNAPSHOT"
@@ -135,7 +136,7 @@ grep -qx 'assets/shell/1.2.3/index.html' <<<"$names"; ok "zip 에 판별 경로 
 
 # --- 자기 확인(어기면 실패)
 fresh; rel 1.2.3 FAKE_MAP=1
-[ "$CODE" -eq 1 ] && [[ $OUT == *".map"* ]]; ok "zip 에 .map 이 있으면 실패" $?
+[ "$CODE" -eq 1 ] && [[ $OUT == *".map"* && $OUT == *"release/1.2.3 은 쓰지 말고 지운다"* ]]; ok "zip 에 .map 이 있으면 실패(묶음을 쓰지 말라고 알린다)" $?
 fresh; rel 1.2.3 FAKE_NO_SHELL=1
 [ "$CODE" -eq 1 ] && [[ $OUT == *"assets/shell/1.2.3/index.html"* ]]; ok "판별 경로 껍데기가 없으면 실패" $?
 fresh; rel 1.2.3 FAKE_JAVA_SAYS="ondolith-j 0.0.1-SNAPSHOT"

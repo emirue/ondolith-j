@@ -8185,7 +8185,7 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 
 ## Phase 4-H 구현 결과 — 릴리즈 스크립트 (2026-12-16)
 
-개요 4-H(#37~#40·#46, U1·U2·U3, R10·R13)대로 `scripts/release.sh <판>` 을 만들었다. 계획 문서는 없고 커밋 메시지로 대신한다. 새 시험은 `tests/release.test.sh`(41건)다. 막는 것 각각을 먼저 Red 로 보았다(스크립트 없이 40건 실패). 마무리 시험은 셸 시험 7파일이 모두 녹색이고, `/bin/bash` 3.2 로도 41건이 녹색이다. 변이 여덟은 모두 Red 를 보고 되돌렸다(`cmp` 로 확인). 여덟은 OSV 128 통과·dev 검사 빼기·`<판>` 태그 안 보기·jar 를 `cp`·`.map` 검사 빼기·추적 안 하는 파일 무시·`release/<판>` 검사 빼기·`npm ci` 빼기다. 백엔드·프런트 코드는 바꾸지 않아 그 시험은 돌리지 않았다.
+개요 4-H(#37~#40·#46, U1·U2·U3, R10·R13)대로 `scripts/release.sh <판>` 을 만들었다. 계획 문서는 없고 커밋 메시지로 대신한다. 새 시험은 `tests/release.test.sh`(42건)다. 처음 Red(40건 실패)는 스크립트가 없어서 난 것이라 조건별 이유는 아니다. 조건별로 옳은 이유의 Red 는 변이 열여섯으로 보았고, 모두 Red 를 보고 되돌렸다(`cmp` 로 확인). 변이는 OSV 128 통과·dev 검사 빼기·SNAPSHOT 검사 빼기·`<판>` 태그 안 보기·main 검사 빼기·V31 검사 빼기·트리 검사 빼기·추적 안 하는 파일 무시·판 길이 65자 허용·판 정규식에 `/` 허용·`.`·`..` 검사 빼기·`release/<판>` 검사 빼기·jar 를 `cp`·`npm ci` 빼기·`.map` 검사 빼기·자기 확인 실패 문구 빼기다. 실패 문구 시험만은 단언을 먼저 더해 Red 를 보고 고쳤다. 마무리 시험은 셸 시험 7파일이 모두 녹색이고, `/bin/bash` 3.2 로도 42건이 녹색이다. 백엔드·프런트 코드는 바꾸지 않아 그 시험은 돌리지 않았다.
 
 ### 사용자 확인 항목
 
@@ -8213,17 +8213,19 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
   - `release/<판>/` 이 이미 있으면 막는다. 스크립트가 지우지 않는데, `zip -r` 은 있던 zip 에 덧붙인다. 같은 판을 다시 내는 것도 막을 일이다(1년 불변 캐시).
   - 빌드 전에 `npm ci` 를 돌린다. OSV 가 본 `package-lock.json` 과 빌드에 들어간 의존성을 같게 하려는 것이다.
   - jar 는 `target/` 에서 옮긴다(`mv`). `target/` 에 두 번째 jar 가 남으면 e2e 의 jar 찾기가 헷갈린다(4-G).
-  - 자기 확인에 `SHA256SUMS -c` 를 더했다.
+  - 자기 확인에 `SHA256SUMS -c` 를 더했다. 자기 확인이 실패해도 묶음이 완성본처럼 남으므로, 실패 문구에 「release/<판> 은 쓰지 말고 지운다」를 붙였다.
+  - deploy.md 의 실행 명령은 `nice -n 19 mise exec -- scripts/release.sh <판>` 이다. 실제 한 번은 같은 효과의 `eval "$(mise env -s bash)"` 뒤에 돌렸고, `mise exec` 꼴은 그 아래에서 osv-scanner·java 25 를 찾는 것만 확인했다.
+  - 판 글자 시험에 `1.0-é` 를 넣었다. 이 맥(`en_US.UTF-8`)에서 bash 정규식의 `[A-Za-z]` 는 `é`·전각 숫자와 맞지 않았다. 리눅스 로캘에서는 CI 의 이 시험이 본다(미실행).
   - `GIT` 은 바꿔 끼우지 않는다. 시험이 임시 폴더에 진짜 git 저장소를 만든다. 원격을 보지 않으므로 개요 (ㄱ)의 bare origin 은 쓰지 않았다.
   - 시험 파일은 임시 폴더를 `trap 'rm -rf …' EXIT` 로 지운다(`check-public.test.sh` 와 같은 관례). `release.sh` 안에는 `rm` 이 없다.
 - **실제 한 번 실행**(판 `0.0.0-rc.test`)
-  - 이 저장소를 scratchpad 에 clone 하고 그 안에서만 브랜치를 `main` 으로 두었다. 그다음 `nice -n 19 bash scripts/release.sh 0.0.0-rc.test` 를 검사 우회 없이 끝까지 돌렸다. exit 0, 1분 7초였다.
+  - 이 저장소를 scratchpad 에 clone 하고 그 안에서만 브랜치를 `main` 으로 두었다. 그다음 `nice -n 19 bash scripts/release.sh 0.0.0-rc.test` 를 검사 우회 없이 끝까지 돌렸다. exit 0, 1분 7초였다. 돌린 것은 커밋 `b83489c` 다. 그 뒤에는 자기 확인의 실패 문구만 바꿨고, 성공 경로는 그대로다.
   - 산출물은 `ondolith-j-0.0.0-rc.test.jar`(63 MB)·`ondolith-j-front-0.0.0-rc.test.zip`(43 항목)·`SHA256SUMS`(2줄)다.
   - 따로 다시 보았다.
     - `--version` 이 `ondolith-j 0.0.0-rc.test` 였다.
     - zip 맨 위에 `index.html`·`pay.html` 이 있고 `assets/shell/0.0.0-rc.test/index.html` 이 있다. `.map` 은 0개다.
     - `shasum -a 256 -c`·`sha256sum -c` 모두 OK 였다.
-    - `target/` 에는 `.jar.original` 만 남았다.
+    - `target/` 에는 `.jar.original` 만 남았다. 빌드 뒤 clone 의 `git status --porcelain` 은 0줄이라, 같은 체크아웃에서 다음 판을 내도 「깨끗하지 않다」에 걸리지 않는다.
   - 이 맥에는 `/sbin/sha256sum` 이 있어 스크립트가 그쪽을 썼다. `PATH=/usr/bin:/bin` 로 돌린 `shasum` 분기의 출력도 같은 `SHA256SUMS` 였다.
 
 ### 미실행

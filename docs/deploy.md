@@ -379,8 +379,10 @@ echo "복원 끝")
 ```bash
 git switch main && git pull --ff-only && git fetch --tags
 mise install --locked                       # java·node·osv-scanner
-nice -n 19 scripts/release.sh 1.0.0
+nice -n 19 mise exec -- scripts/release.sh 1.0.0
 ```
+
+- `mise exec --` 로 돌려야 mise 가 고정한 java·node·osv-scanner 가 쓰인다. PATH 의 `java` 가 25 가 아니면 `--version` 자기 확인이 엉뚱한 이유로 실패한다.
 
 - **시험은 다시 돌리지 않는다.** 그 커밋이 CI(`pull_request`)와 로컬 `mise run test` 를 통과했다고 본다.
 - 만드는 것은 `release/<판>/`(gitignored)에 셋이다.
