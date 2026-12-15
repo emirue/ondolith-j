@@ -7969,5 +7969,8 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 
 - **E2E**(`mise run e2e`): `stack.ts` 의 jar 인자에 새 키 셋 100000 만 더했다. 로컬에서 돌리지 않았다.
 - **Linux(CI·Lightsail)와 브라우저에서 swallow 0 의 끊김 빈도**: 위 실측은 macOS 의 JDK HttpClient 다.
+  - 서버가 본문을 읽지 않고 413 을 낸 뒤 닫는 시험은 macOS 에서만 녹색을 봤다. Linux 에서 응답 대신 연결 리셋을 볼 수 있다(확인 안 함). CI 에서 흔들리면 이 까닭이다: `RequestSizeLimitTest` 의 `익명_1MiB_넘는_Content_Length_는_처리기_전에_413`·`폼_Content_Length_초과는_413`·`설치_컨텍스트에도_걸린다`(첫 줄), `AttachmentsApiTest.P2E_11_20MiB_는_201_이고_한_바이트_넘으면_413_…`, `MediaApiTest.chunked_10MiB_초과는_413_이고_500_이_아니다`, `ProductImagesApiTest.P3A2_14_gif_선언은_415_이고_10MiB_넘으면_413`.
+  - 미리 `chunkedCut` 꼴로 바꾸지 않았다. 근거 없이 단언을 풀지 않는다.
+- **E2E 의 jar 기동은 `stack.ts` 한 곳**이다(`.github`·`scripts`·`mise.toml` grep 0). 서버 문구를 단언하는 큰 파일 E2E 는 없다(`setInputFiles` 셋 모두 작은 파일).
 - **실제 CloudFront·Lightsail**(U4). CloudFront 가 느린 본문을 모아 넘기는지(PB-2 를 뺀 위험이 여기에 달렸다).
 - **4-I 재측정**: `measure.sh` 의 목록·검색·상품 시나리오는 새 한도에 걸린다 — `public-read-ip` 를 크게 주고 잰다. 메모리 측정도 하지 않았다.
