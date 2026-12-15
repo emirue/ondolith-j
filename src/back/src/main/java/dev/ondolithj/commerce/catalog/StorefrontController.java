@@ -1,16 +1,21 @@
 package dev.ondolithj.commerce.catalog;
 
 import dev.ondolithj.auth.PublicApi;
+import dev.ondolithj.auth.RateLimitProperties;
+import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.board.SearchTerms;
 import dev.ondolithj.commerce.catalog.CategoriesController.CategoryItem;
 import dev.ondolithj.commerce.catalog.Options.OptionGroup;
 import dev.ondolithj.commerce.catalog.ProductsController.ImageItem;
+import dev.ondolithj.shared.ApiErrors;
+import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.Slug;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -91,9 +96,16 @@ class StorefrontController {
 
 	private final JsonMapper json;
 
-	StorefrontController(JdbcClient jdbc, JsonMapper json) {
+	// 상한이 없는 분당 제한기(@Primary) — 목록 read-ip 는 검색·글 목록과 한 키다(4-B 스펙 PB-3·7)
+	private final RateLimiter limiter;
+
+	private final RateLimitProperties limits;
+
+	StorefrontController(JdbcClient jdbc, JsonMapper json, RateLimiter limiter, RateLimitProperties limits) {
 		this.jdbc = jdbc;
 		this.json = json;
+		this.limiter = limiter;
+		this.limits = limits;
 	}
 
 	@PublicApi
@@ -101,8 +113,11 @@ class StorefrontController {
 	@ApiResponse(responseCode = "200", description = "공개 상품 한 쪽(20개). category 는 그 카테고리와 자손, q 는 이름·설명의 낱말 접두, sort 는 new(기본)·price·price_desc·name. 총수는 세지 않는다 — has_next 로 다음 쪽을 안다")
 	@ApiResponse(responseCode = "404", description = "없는 카테고리", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "422", description = "입력 오류. errors.page(1~100 정수가 아님)·errors.sort(허용 목록 밖)·errors.q(낱말이 없음)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "IP 의 분당 공개 읽기 한도(검색·글 목록·상품 목록 합산, 입력 검사보다 앞). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ProductPage list(@RequestParam(required = false) String category, @RequestParam(required = false) String q,
-			@RequestParam(required = false) String sort, @RequestParam(required = false) String page) {
+			@RequestParam(required = false) String sort, @RequestParam(required = false) String page,
+			HttpServletRequest request) {
+		ApiErrors.within(limiter.hit("read-ip:" + ClientIp.key(request), limits.publicReadIp()));
 		Map<String, String> errors = new HashMap<>();
 		int n = 1;
 		if (page != null) {

@@ -33,7 +33,10 @@ import tools.jackson.databind.json.JsonMapper;
 @EnableConfigurationProperties(RateLimitProperties.class)
 class AuthConfig {
 
-	/** 주입 여섯 곳(Login·Me·Reauth·Verify·WithdrawController, adminRateLimitFilter)은 이름 없이 받는다 — 둘째 빈이 생겨도 이쪽이 기본이다. */
+	/**
+	 * 주입 아홉 곳(Login·Me·Reauth·Verify·Withdraw·Search·Posts·StorefrontController, adminRateLimitFilter)은 이름 없이 받는다 — 둘째 빈이
+	 * 생겨도 이쪽이 기본이다. 키 상한이 없다 — 분당 창이라 키 수가 처리량 × 60초로 묶인다(4-B 스펙 PB-7).
+	 */
 	@Bean
 	@Primary
 	RateLimiter rateLimiter() {

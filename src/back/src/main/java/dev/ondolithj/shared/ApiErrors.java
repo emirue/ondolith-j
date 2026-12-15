@@ -1,5 +1,6 @@
 package dev.ondolithj.shared;
 
+import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.auth.Reauth;
 import java.net.URI;
 import java.util.LinkedHashMap;
@@ -81,6 +82,29 @@ public class ApiErrors extends ResponseEntityExceptionHandler {
 		return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
 			.header("Retry-After", Long.toString(retryAfterSeconds))
 			.body(ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, "잠시 뒤 다시 시도하세요"));
+	}
+
+	/** 429 를 예외로 내는 길 — 반환형이 레코드인 처리기용(4-B 스펙 M-1). 스택을 만들지 않는다. */
+	public static final class TooMany extends RuntimeException {
+
+		private final long retryAfterSeconds;
+
+		TooMany(long retryAfterSeconds) {
+			super(null, null, false, false);
+			this.retryAfterSeconds = retryAfterSeconds;
+		}
+	}
+
+	/** 한도를 넘었으면 TooMany 를 던진다. */
+	public static void within(RateLimiter.Decision d) {
+		if (!d.allowed()) {
+			throw new TooMany(d.retryAfterSeconds());
+		}
+	}
+
+	@ExceptionHandler(TooMany.class)
+	ResponseEntity<ProblemDetail> limited(TooMany ex) {
+		return tooMany(ex.retryAfterSeconds);
 	}
 
 	@ExceptionHandler(Refused.class)

@@ -5,10 +5,15 @@ import dev.ondolithj.auth.BoardAccess;
 import dev.ondolithj.auth.BoardScope;
 import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.PublicApi;
+import dev.ondolithj.auth.RateLimitProperties;
+import dev.ondolithj.auth.RateLimiter;
+import dev.ondolithj.shared.ApiErrors;
+import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.FieldErrors;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -26,7 +31,8 @@ import org.springframework.web.bind.annotation.RestController;
  * 건수·쪽 두 문장이 같은 bd JOIN·공개 모드 술어·검색 술어를 쓴다 — 읽은 뒤 Java 에서 거르지 않으므로 숨긴 글·읽을 수 없는 비밀글·읽을 수 없는
  * 게시판의 글은 결과·건수·요약 어디에도 없다(BQ2 (라)·BQ28). 최신순이고 고정 글을 앞에 두지 않는다. 요약은 평문 앞 150자이고 하이라이트는 없다.
  * <p>
- * ponytail: 요청 한도가 없다(공개 목록과 같다) — 흔한 낱말의 비용은 Phase 끝 측정에서 보고, 한도는 Phase 4 의 IP 단위 한도가 잇는다.
+ * 한도는 IP 마다 분당 public-read-ip 이고 글 목록·상품 목록과 한 키다(4-B 스펙 PB-3). 입력 검사보다 앞이라 422 도 센다.
+ * ponytail: 흔한 낱말의 비용은 IP 를 여럿 쓰면 그대로다 — 앞단 WAF(4-F)가 잇는다.
  */
 @RestController
 class SearchController {
@@ -61,8 +67,15 @@ class SearchController {
 
 	private final JdbcClient jdbc;
 
-	SearchController(JdbcClient jdbc) {
+	// 상한이 없는 분당 제한기(@Primary, 4-B 스펙 PB-7)
+	private final RateLimiter limiter;
+
+	private final RateLimitProperties limits;
+
+	SearchController(JdbcClient jdbc, RateLimiter limiter, RateLimitProperties limits) {
 		this.jdbc = jdbc;
+		this.limiter = limiter;
+		this.limits = limits;
 	}
 
 	@PublicApi
@@ -70,8 +83,10 @@ class SearchController {
 	@GetMapping("/api/search")
 	@ApiResponse(responseCode = "200", description = "읽을 수 있는 게시판의 공개 모드 글 가운데 제목·본문에 낱말이 모두 든 것(접두), 최신순 20개씩. 건수는 10,000 에서 멈춘다(capped). page 는 고쳐 받는다")
 	@ApiResponse(responseCode = "422", description = "입력 오류. errors.q(글자·숫자 낱말이 없음 — 빈 값·공백·연산자만)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "IP 의 분당 공개 읽기 한도(검색·글 목록·상품 목록 합산, 입력 검사보다 앞). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	SearchList search(@RequestParam(required = false) String q, @RequestParam(required = false) String page,
-			@AuthenticationPrincipal Actor actor) {
+			@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
+		ApiErrors.within(limiter.hit("read-ip:" + ClientIp.key(request), limits.publicReadIp()));
 		// 낱말이 없으면 질의를 보내지 않는다. 질의는 둘(건수·쪽)이고 결과 수와 무관하다(NFR-105)
 		String terms = SearchTerms.tsquery(q).orElseThrow(() -> new FieldErrors(Map.of("q", "검색어를 입력하세요")));
 		long n = jdbc.sql(COUNT).params(BoardAccess.binds(actor, terms)).query(Long.class).single();

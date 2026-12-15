@@ -9,6 +9,7 @@ import dev.ondolithj.auth.RateLimitProperties;
 import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.auth.SignedIn;
 import dev.ondolithj.shared.ApiErrors;
+import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.RequestSizeLimit;
@@ -18,6 +19,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -32,6 +34,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -55,15 +58,16 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 첨부 올리기·내려받기·자기 첨부 지우기(2-E2 스펙 6.3·6.5). 올리기(①~⑪)는 사진 처리 자리(PhotoStore)를 쓰지 않는다 — 본문을 힙에 싣지 않고 임시 파일로 흘려 쓴다(⑧). 시간당
- * 한도는 사진과 같은 uploadLimiter·키 upload:&lt;회원&gt; 이다(합산, P2E-16). 회원 자기 쓰기라 작업 로그가 없고, 파일 이름은 어떤 로그에도 남기지
+ * 한도는 사진과 같은 uploadLimiter·키 upload:&lt;회원&gt;·upload-ip:&lt;IP&gt; 다(합산, P2E-16, 4-B 스펙 PB-5). 회원 자기 쓰기라 작업 로그가 없고, 파일 이름은 어떤 로그에도 남기지
  * 않는다(스펙 1.8).
  * <p>
  * 본문 읽기에는 전체 시한(ondolithj.attachments.read-limit, 기본 300초)이 있다 — 바이트를 조금씩 보내는 요청이 작업 스레드와 임시 파일을
  * 끝없이 쥐지 않게(2-E2 계획 해석 4, 사용자 확인 전). 넘으면 408 이고 시간당 한도에서 열 번으로 센다. 대가: 5분 안에 20 MiB 를 못 보내는(약
  * 0.56 Mbps 미만) 망은 408.
  * <p>
- * ponytail: 한도가 본문 앞이라 한 계정이 동시에 한도(60)만큼 스레드를 쥘 수 있다 — Phase 4 의 IP 단위 한도가 잇는다. 판정은 읽기가 돌아온
- * 뒤라 상한은 「시한 + 소켓 읽기 대기 한 번」이다(사진과 같다).
+ * 본문을 읽는 첨부는 사이트 전체에서 동시에 {@link #READERS} 개까지다(4-B 스펙 PB-9) — 넘으면 본문 전에 503 이다. 한도는 요청을 시작할 때 세므로
+ * 이것이 없으면 창 경계에서 (계정, IP) 짝 둘이 작업 스레드 200개를 모두 쥔다. 503 뒤 남은 본문은 Tomcat 이 읽지 않는다(max-swallow-size=0).
+ * ponytail: 판정은 읽기가 돌아온 뒤라 상한은 「시한 + 소켓 읽기 대기 한 번」이다(사진과 같다).
  */
 @RestController
 class AttachmentsController {
@@ -80,6 +84,9 @@ class AttachmentsController {
 
 	/** 글마다 첨부 수 상한(원문 GAP-41). */
 	static final int PER_POST = 10;
+
+	/** 본문을 읽는 첨부의 사이트 전체 동시 수(4-B 스펙 PB-9). 작업 스레드(200)보다 작게. */
+	static final int READERS = 8;
 
 	private static final String PROBLEM = "application/problem+json";
 
@@ -121,6 +128,9 @@ class AttachmentsController {
 	private final RateLimitProperties limits;
 
 	private final Duration readLimit;
+
+	// 인스턴스 칸 — static 이면 한 JVM 의 컨텍스트들이 자리를 나눠 쓴다
+	private final Semaphore reading = new Semaphore(READERS);
 
 	AttachmentsController(JdbcClient jdbc, TransactionTemplate tx, AttachmentFiles files,
 			@Qualifier("uploadLimiter") RateLimiter uploads, RateLimitProperties limits,
@@ -166,16 +176,17 @@ class AttachmentsController {
 	@ApiResponse(responseCode = "409", description = "첨부를 받지 않는 게시판(관문 뒤)·글마다 10개를 넘음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "413", description = "본문이 20 MiB 를 넘음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "422", description = "errors.name(이름 규칙) 또는 detail 만(허용되지 않는 형식·빈 파일 — 어느 검사인지 말하지 않는다)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "429", description = "계정의 시간당 올리기 한도(사진과 합산, 형식 검사보다 앞이라 거절된 시도도 센다). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "503", description = "서버 저장 공간이 모자람", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "계정·IP 의 시간당 올리기 한도(사진과 합산, 형식 검사보다 앞이라 거절된 시도도 센다). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "503", description = "서버 저장 공간이 모자람·본문을 받는 첨부가 사이트 전체에서 8개(본문 전)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<?> upload(@PathVariable String slug, @PathVariable UUID id,
 			// 문서에 머리 매개변수로 내지 않는다 — 형식은 requestBody 가 말한다. consumes 를 쓰지 않는다(415 가 권한 앞이 된다, 1-C3 2.3)
 			@Parameter(hidden = true) @RequestHeader(value = "Content-Type", required = false) String type,
 			// 필수 머리로 받으면 Spring 400 이 404 보다 앞이 된다 — 없으면 422 「필수입니다」(해석 25)
 			@Parameter(description = "퍼센트 인코딩 UTF-8 원본 이름") @RequestHeader(value = "X-File-Name", required = false) String fileName,
-			@Parameter(hidden = true) InputStream body, @AuthenticationPrincipal Actor actor) throws IOException {
-		// 판정 순서(스펙 1.10·6.5, 해석 3): 404 → 관문 403 → 끔 409 → 한도 429 → 디스크 503 → 이름·형식 422 → 본문 413·408 → 내용 422 → 잠금 안
-		// 404·409. 본문은 형식 검사 뒤에만 읽는다
+			@Parameter(hidden = true) InputStream body, @AuthenticationPrincipal Actor actor, HttpServletRequest request)
+			throws IOException {
+		// 판정 순서(스펙 1.10·6.5, 해석 3): 404 → 관문 403 → 끔 409 → 한도 429 → 디스크 503 → 이름·형식 422 → 동시 수 503 → 본문 413·408 →
+		// 내용 422 → 잠금 안 404·409. 본문은 형식 검사 뒤에만 읽는다
 		if (BoardController.badSlug(slug)) {
 			throw new Refused(HttpStatus.NOT_FOUND, PostsController.NOT_FOUND);
 		}
@@ -192,6 +203,8 @@ class AttachmentsController {
 		if (!d.allowed()) {
 			return ApiErrors.tooMany(d.retryAfterSeconds());
 		}
+		String ip = "upload-ip:" + ClientIp.key(request);
+		ApiErrors.within(uploads.hit(ip, limits.uploadIpPerHour()));
 		Path dir = files.monthDir();
 		if (files.lowOnSpace(dir)) {
 			throw new Refused(HttpStatus.SERVICE_UNAVAILABLE, "서버 저장 공간이 모자랍니다. 관리자에게 알리세요");
@@ -202,15 +215,19 @@ class AttachmentsController {
 			.orElseThrow(() -> new Refused(HttpStatus.UNPROCESSABLE_CONTENT, BAD_TYPE));
 		Path tmp = files.temp(dir);
 		try {
+			if (!reading.tryAcquire()) {
+				throw new Refused(HttpStatus.SERVICE_UNAVAILABLE, "파일을 올리는 사람이 많습니다. 잠시 뒤 다시 시도하세요");
+			}
 			long size = 0;
 			long deadline = System.nanoTime() + readLimit.toNanos();
 			try (OutputStream out = Files.newOutputStream(tmp)) {
 				byte[] buf = new byte[65_536];
 				for (int n; (n = body.read(buf)) >= 0;) {
 					if (System.nanoTime() - deadline > 0) {
-						// 시한을 넘긴 시도는 열 번으로 센다(2-E1 최종 검토 I-1 과 같은 몫)
+						// 시한을 넘긴 시도는 계정·IP 모두 열 번으로 센다(2-E1 최종 검토 I-1 과 같은 몫)
 						for (int i = 1; i < PostsController.SLOW_WEIGHT; i++) {
 							uploads.hit(key, limits.uploadPerHour());
+							uploads.hit(ip, limits.uploadIpPerHour());
 						}
 						throw new Refused(HttpStatus.REQUEST_TIMEOUT, "파일을 받는 데 시간이 너무 걸립니다. 다시 시도하세요");
 					}
@@ -221,6 +238,9 @@ class AttachmentsController {
 			catch (RequestSizeLimit.TooLarge e) {
 				// chunked 본문이 요청 크기 필터의 상한(이 경로는 20 MiB)을 넘었다 — 그대로 두면 ApiErrors 의 500 이다
 				throw new Refused(HttpStatus.CONTENT_TOO_LARGE, "파일이 너무 큽니다 (한 파일에 20MB 까지)");
+			}
+			finally {
+				reading.release();
 			}
 			// 빈 파일은 판별 전에 거절한다 — byte_size CHECK 의 500 이 되지 않게(해석 23, 사용자 확인 전)
 			if (size == 0) {
