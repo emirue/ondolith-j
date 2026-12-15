@@ -109,6 +109,7 @@ CloudFront·S3 자체의 동작은 어느 쪽으로도 검증되지 않는다. �
 - **4-E 운영 문서** (문서만 — `docs/`, `CHANGELOG.md`)
   - 무엇을: #1·#2·#9·#19~#33, 그리고 #29 의 절차.
   - 실기동 로그에 비밀이 없는지는 로컬 Docker 의 jar 로 확인할 수 있다. Lightsail 에서의 확인은 미실행이다.
+  - 결과(2026-12-15): `docs/deploy.md`·`CHANGELOG.md` 를 썼다. 설치·백업·업그레이드(V31→V32)·복원·`origin.secret`·TLS·로그 검사는 로컬 Docker 로 돌려 확인했고, AWS·systemd 는 미실행이다. 기동 로그에 JDBC 주소가 찍히는 것 등 사용자 확인 항목은 decisions.md 「Phase 4-E 구현 결과」.
 - **4-F AWS 구성 기술** (문서 표 또는 스크립트 — R12·U4)
   - 무엇을: CloudFront 동작(behavior)·캐시·오리진 요청·응답 헤더 정책, S3 접근, Lightsail 방화벽. 쓸 수는 있지만 결과는 「미실행」이다.
 - **4-G 릴리즈 산출물 빌드 설정** (`pom.xml`·`vite.config.ts`)
