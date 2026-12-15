@@ -32,6 +32,9 @@ public enum Permission {
 	/** 타인 비밀번호 재설정 강제(A-402). */
 	USER_RESET_PASSWORD("user.reset_password", false, false),
 
+	/** 사용자 삭제(A-402). 되돌릴 수 없다 — 어느 내장 역할에도 주지 않는다(3-J PJ-3). */
+	USER_DELETE("user.delete", false, false),
+
 	/** 역할과 권한 구성 보기(A-403). */
 	ROLE_VIEW("role.view", false, false),
 

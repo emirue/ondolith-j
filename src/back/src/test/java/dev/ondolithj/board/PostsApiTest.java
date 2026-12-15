@@ -1435,6 +1435,30 @@ class PostsApiTest {
 		}
 	}
 
+	/** 3-J PJ-9: 작성 중 작성자 계정이 지워지면 작성자 FK 위반(23503)이다 — 게시판 FK 만 404 라 이쪽은 500 이고 문장째 되돌아간다. */
+	@Test
+	void P3J_8_작성_중_작성자_계정이_지워지면_404_가_아니라_500_이고_롤백() throws Exception {
+		UUID b = board("p3j-author", PUBLIC);
+		f.sql("CREATE FUNCTION p3j_author() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN DELETE FROM users WHERE id = NEW.author_id; "
+				+ "RETURN NEW; END $$");
+		f.sql("CREATE TRIGGER p3j_author BEFORE INSERT ON posts FOR EACH ROW WHEN (NEW.board_id = '" + b + "') "
+				+ "EXECUTE FUNCTION p3j_author()");
+		try {
+			Login w = login();
+			HttpResponse<String> r = write(w.http(), "p3j-author", input("시험 글"));
+			assertThat(r.statusCode()).as(r.body()).isEqualTo(500);
+			assertThat(r.body()).doesNotContain("게시판을 찾을 수 없습니다");
+			assertThat(one("SELECT count(*) FROM users WHERE id = ?", w.id())).isEqualTo(1L);
+			assertThat(one("SELECT count(*) FROM boards WHERE id = ?", b)).isEqualTo(1L);
+			assertThat(postCount(b)).isZero();
+		}
+		finally {
+			f.sql("DROP TRIGGER p3j_author ON posts");
+			f.sql("DROP FUNCTION p3j_author()");
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
 	/** 스펙 1.8: 자기 글의 수정·삭제는 작업 로그를 남기지 않는다. */
 	@Test
 	void 본인_수정은_204_updated_at_이_바뀌고_본인_삭제는_204_행이_없으며_둘_다_작업_로그가_없다() throws Exception {

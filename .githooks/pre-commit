@@ -9,5 +9,5 @@ case $(git config user.email || true) in
   *) echo "pre-commit: user.email 이 GitHub noreply 주소가 아닙니다. 설정을 확인하세요." >&2; exit 1 ;;
 esac
 
-git diff --cached --name-only --diff-filter=ACM -z |
+git diff --cached --name-only --diff-filter=ACMR -z |
   xargs -0 bash "$(dirname "$0")/../scripts/check-public.sh"

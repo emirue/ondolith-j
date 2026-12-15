@@ -978,6 +978,39 @@
         },
         "type" : "object"
       },
+      "Dashboard" : {
+        "properties" : {
+          "posts" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DashboardPost"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "DashboardPost" : {
+        "properties" : {
+          "author_name" : {
+            "type" : [ "string", "null" ]
+          },
+          "board_slug" : {
+            "type" : "string"
+          },
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Database" : {
         "properties" : {
           "server_version" : {
@@ -4436,6 +4469,14 @@
           }
         },
         "type" : "object"
+      },
+      "WithdrawInput" : {
+        "properties" : {
+          "password" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
       }
     }
   },
@@ -4864,7 +4905,7 @@
     },
     "/api/admin/attachments/{id}/delete" : {
       "post" : {
-        "operationId" : "delete_11",
+        "operationId" : "delete_12",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -5223,7 +5264,7 @@
     },
     "/api/admin/boards/{id}/delete" : {
       "post" : {
-        "operationId" : "delete_10",
+        "operationId" : "delete_11",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -5563,7 +5604,7 @@
     },
     "/api/admin/boards/{id}/fields/{fieldId}/delete" : {
       "post" : {
-        "operationId" : "delete_9",
+        "operationId" : "delete_10",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -5706,7 +5747,7 @@
     },
     "/api/admin/comments/delete" : {
       "post" : {
-        "operationId" : "delete_8",
+        "operationId" : "delete_9",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -5883,6 +5924,54 @@
           }
         },
         "tags" : [ "comments-mod-controller" ]
+      }
+    },
+    "/api/admin/dashboard" : {
+      "get" : {
+        "operationId" : "dashboard",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Dashboard"
+                }
+              }
+            },
+            "description" : "대시보드 최근 글: 요청자가 읽을 수 있는 게시판의 공개 모드 글(숨김·남의 비밀글 제외 — 비밀글은 작성자·post.read_secret 에게 보인다) 최신 다섯"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "admin.access 권한 없음"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "admin-controller" ]
       }
     },
     "/api/admin/mail" : {
@@ -6306,7 +6395,7 @@
     },
     "/api/admin/menus/{id}/delete" : {
       "post" : {
-        "operationId" : "delete_7",
+        "operationId" : "delete_8",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -6903,7 +6992,7 @@
     },
     "/api/admin/pages/{id}/delete" : {
       "post" : {
-        "operationId" : "delete_6",
+        "operationId" : "delete_7",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -7872,7 +7961,7 @@
     },
     "/api/admin/shop/categories/{id}/delete" : {
       "post" : {
-        "operationId" : "delete_5",
+        "operationId" : "delete_6",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -7942,7 +8031,7 @@
     },
     "/api/admin/shop/images/{id}/delete" : {
       "post" : {
-        "operationId" : "delete_4",
+        "operationId" : "delete_5",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -11055,7 +11144,7 @@
     },
     "/api/admin/shop/products/{id}/delete" : {
       "post" : {
-        "operationId" : "delete_3",
+        "operationId" : "delete_4",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -12751,7 +12840,7 @@
     },
     "/api/admin/user-fields/{id}/delete" : {
       "post" : {
-        "operationId" : "delete_2",
+        "operationId" : "delete_3",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -13162,6 +13251,76 @@
               }
             },
             "description" : "마지막 활성 관리자"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "users-controller" ]
+      }
+    },
+    "/api/admin/users/{id}/delete" : {
+      "post" : {
+        "operationId" : "delete_2",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "지움. 되돌릴 수 없다. 쓴 글·댓글은 남고 작성자는 비며, 그 계정의 세션은 다음 요청에서 끝난다"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "user.delete 권한 없음·재인증 필요·자기 계정·superuser 보유자(R6)·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "없는 사용자·UUID 가 아닌 경로"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "주문 기록이 있음(결제 실패·취소 포함)·마지막 활성 관리자"
           },
           "429" : {
             "content" : {
@@ -14948,6 +15107,87 @@
           }
         },
         "tags" : [ "me-controller" ]
+      }
+    },
+    "/api/me/withdraw" : {
+      "post" : {
+        "operationId" : "withdraw",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/WithdrawInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "탈퇴함(비활성화). 이 세션과 다른 기기의 로그인이 끝나고 재설정·확인 토큰이 지워진다. 주문·글은 남는다"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문을 읽을 수 없음"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함·쓰는 사이 계정이 지워짐"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "CSRF 토큰 없음"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "마지막 활성 관리자"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류·비밀번호 불일치. errors.password"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "시도가 너무 많음(재인증과 같은 계정당 셈). Retry-After"
+          }
+        },
+        "tags" : [ "withdraw-controller" ]
       }
     },
     "/api/media/{id}" : {

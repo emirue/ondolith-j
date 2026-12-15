@@ -36,6 +36,10 @@ const MePasswordPage = lazy(() =>
   import("@/features/auth/MePasswordPage").then((m) => ({ default: m.MePasswordPage })).catch(() => ({ default: () => <LoadFailed name="비밀번호 변경" /> })),
 );
 
+const MeDeletePage = lazy(() =>
+  import("@/features/auth/MeDeletePage").then((m) => ({ default: m.MeDeletePage })).catch(() => ({ default: () => <LoadFailed name="회원 탈퇴" /> })),
+);
+
 const PasswordNewPage = lazy(() =>
   import("@/features/account/PasswordNewPage").then((m) => ({ default: m.PasswordNewPage })).catch(() => ({ default: () => <LoadFailed name="새 비밀번호" /> })),
 );
@@ -89,6 +93,7 @@ function Running() {
           <Route path="/verify" element={<Suspense fallback={null}><VerifyPage /></Suspense>} />
           <Route path="/me" element={<Suspense fallback={null}><MePage /></Suspense>} />
           <Route path="/me/password" element={<Suspense fallback={null}><MePasswordPage /></Suspense>} />
+          <Route path="/me/delete" element={<Suspense fallback={null}><MeDeletePage /></Suspense>} />
           <Route path="/board/:slug" element={<BoardListPage />} />
           <Route path="/board/:slug/write" element={<Suspense fallback={null}><PostEditPage /></Suspense>} />
           <Route path="/board/:slug/:id" element={<PostView />} />

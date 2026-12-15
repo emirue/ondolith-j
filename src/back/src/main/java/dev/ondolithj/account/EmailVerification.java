@@ -17,7 +17,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * 이메일 확인 토큰의 수명(1-E 스펙 6.2·7.5, 16절 N-27): 발급·읽기 검사·소모와 확인 편지. 재설정 토큰과 같은 모양(43자, SHA-256 만
  * 저장, DB 시계)이고 표와 만료만 다르다. 이 토큰만으로는 비밀번호를 정할 수 없다 — 확인은 지금 비밀번호가 맞은 뒤에만 부른다.
- * 비활성화·P-109 는 이 표를 지우지 않는다(재활성화 뒤 살아나도 지금 비밀번호가 맞아야 한다).
+ * A-402 비활성화·P-109 는 이 표를 지우지 않는다(재활성화 뒤 살아나도 지금 비밀번호가 맞아야 한다). 탈퇴(P-110)는 {@link #revoke} 로 지운다.
  */
 @Component
 public class EmailVerification {
@@ -104,6 +104,11 @@ public class EmailVerification {
 			jdbc.sql(INSERT).params(userId, PasswordReset.hash(token)).update();
 		});
 		return token;
+	}
+
+	/** 탈퇴(3-J PJ-1)가 비활성화와 같은 트랜잭션에서 부른다 — 다시 켤 때 옛 링크가 살아나지 않게. */
+	public void revoke(UUID userId) {
+		jdbc.sql(DELETE).param(userId).update();
 	}
 
 	/** 「가입 확인」 일감의 발송 스레드: 활성 ∧ 인증 시각 NULL ∧ 비밀번호 있음일 때만 발급한다. 아니면 빈 값. */

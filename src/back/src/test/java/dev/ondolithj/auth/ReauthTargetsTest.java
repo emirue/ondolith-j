@@ -59,7 +59,9 @@ class ReauthTargetsTest {
 			// 3-H2b: 차액 직접 받음은 돈을 받았다고 적는다(스펙 PX-19 — order.refund + 재인증)
 			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/paid-directly",
 			// 3-H2 보완: 차액 면제는 받을 돈을 포기한다(직접 받음과 같은 문)
-			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/waive-difference");
+			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/waive-difference",
+			// 3-J: 되돌릴 수 없는 사용자 삭제(스펙 PJ-2)
+			"POST /api/admin/users/{id}/delete");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -198,6 +200,8 @@ class ReauthTargetsTest {
 					+ "@ondolith.test\", \"display_name\": \"새 사용자\"}");
 			case "POST /api/admin/users/{id}/deactivate" -> new Call("/api/admin/users/" + ids.user() + "/deactivate", "");
 			case "POST /api/admin/users/{id}/activate" -> new Call("/api/admin/users/" + ids.user() + "/activate", "");
+			// ids() 가 매번 새 사용자를 만들어 지워도 다른 키에 닿지 않는다
+			case "POST /api/admin/users/{id}/delete" -> new Call("/api/admin/users/" + ids.user() + "/delete", "");
 			// 강제 재설정은 대상이다(1-E 스펙 3.7·6.4)
 			case "POST /api/admin/users/{id}/reset-password" -> new Call("/api/admin/users/" + ids.user() + "/reset-password", "");
 			case "POST /api/admin/roles/{id}/permissions" -> new Call("/api/admin/roles/" + ids.role() + "/permissions",

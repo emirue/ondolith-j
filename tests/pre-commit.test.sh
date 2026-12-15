@@ -27,5 +27,12 @@ commit_with "tester@""example.com" "hello";              check "실제 메일이
 commit_with "tester@users.noreply.github.com" "/Use""rs/someone"; check "스테이지된 파일에 홈 경로가 있으면 차단" 1 $?
 commit_with "" "hello";                                  check "메일이 없으면 커밋 차단" 1 $?
 
+# 이름을 바꾸면서 내용을 고친 파일(R)도 검사한다
+commit_with "tester@users.noreply.github.com" "$(seq 1 40)"
+git -C "$tmp/repo" mv a.txt b.txt
+printf '%s\n' "/Use""rs/someone" >> "$tmp/repo/b.txt"
+git -C "$tmp/repo" add b.txt
+git -C "$tmp/repo" commit -q -m r >/dev/null 2>&1; check "이름을 바꾼 파일에 홈 경로를 넣으면 차단" 1 $?
+
 echo "pre-commit: 통과 $pass / 실패 $fail"
 [ "$fail" -eq 0 ]

@@ -25,7 +25,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import org.postgresql.util.PSQLException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -64,6 +67,11 @@ class UsersController {
 
 	static final String RESET_BAD_ADDRESS = "이 계정의 이메일 주소로는 메일을 보낼 수 없어 재설정할 수 없습니다";
 
+	static final String ORDERED = "주문 기록이 있어 삭제할 수 없습니다. 결제 실패·취소된 주문도 주문 기록입니다. 비활성화하세요";
+
+	// 주문의 RESTRICT(V23 이 이름을 단다). 주문을 미리 세지 않는다 — DB 가 막는다(3-J PJ-2)
+	private static final String ORDERS_FK = "orders_user_fkey";
+
 	private static final int PAGE_SIZE = 50;
 
 	// 전체 건수는 세지 않고 한 행 더 읽어 다음 쪽을 안다(원문 코드, D86 7.13). 역할 키는 같은 질의의 집계 — 질의는 행 수와 관계없이 하나다.
@@ -80,12 +88,6 @@ class UsersController {
 			LIMIT 51 OFFSET :offset""";
 
 	private static final String ROLE_COLUMNS = "r.id, r.key, r.name, " + ActorQuery.SUPERUSER_ROLE + " AS is_superuser";
-
-	// 기준 시각을 앞으로만 옮긴다 — 재활성화가 옛 세션을 살리지 않는다(스펙 4절, Q11)
-	private static final String DEACTIVATE = """
-			UPDATE users SET is_active = false,
-			    sessions_valid_from = GREATEST(now(), sessions_valid_from + interval '1 microsecond'), updated_at = now()
-			WHERE id = ?""";
 
 	static final String NO_MAIL = "메일 설정이 없어 계정을 만들 수 없습니다. 비밀번호를 정하는 링크를 메일로 보내야 합니다. "
 			+ "관리자 메뉴 「메일 설정」에서 먼저 설정하세요. "
@@ -277,7 +279,7 @@ class UsersController {
 		refuse(id, actor, Action.USER_DEACTIVATE, SELF, request);
 		// 위에서 읽은 보유 여부로 건너뛰지 않는다 — 잠금 아래서 다시 읽는다(스펙 5절). 기록은 커밋·롤백 뒤
 		switch (lastAdmin.run(id, actor.superuser(), () -> {
-			int n = jdbc.sql(DEACTIVATE).param(id).update();
+			int n = jdbc.sql(LastAdmin.DEACTIVATE).param(id).update();
 			// 같은 트랜잭션에서 재설정 토큰을 지운다 — 재활성화 뒤 옛 링크가 살아나지 않게(1-E 스펙 6.2.4, I-7)
 			if (n == 1) {
 				reset.revoke(id);
@@ -324,6 +326,50 @@ class UsersController {
 			throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
 		}
 		operationLog.record(actor, Action.USER_ACTIVATE, id.toString(), "", ClientIp.of(request));
+		return ResponseEntity.noContent().build();
+	}
+
+	@AdminPermission(Permission.USER_DELETE)
+	@PostMapping("/api/admin/users/{id}/delete")
+	@ApiResponse(responseCode = "204", description = "지움. 되돌릴 수 없다. 쓴 글·댓글은 남고 작성자는 비며, 그 계정의 세션은 다음 요청에서 끝난다", content = @Content)
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "user.delete 권한 없음·재인증 필요·자기 계정·superuser 보유자(R6)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "404", description = "없는 사용자·UUID 가 아닌 경로", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "409", description = "주문 기록이 있음(결제 실패·취소 포함)·마지막 활성 관리자", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<Void> delete(@PathVariable UUID id, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
+		reauth.require(request);
+		refuse(id, actor, Action.USER_DELETE, SELF, request);
+		String ip = ClientIp.of(request);
+		LastAdmin.Outcome outcome;
+		try {
+			outcome = lastAdmin.run(id, actor.superuser(), () -> {
+				int n = jdbc.sql("DELETE FROM users WHERE id = ?").param(id).update();
+				// 이 쓰기만 기록이 같은 트랜잭션이다 — 되돌릴 수 없고, 누가 지웠는지는 이 행 하나뿐이다(3-J PJ-2 ③)
+				if (n == 1) {
+					operationLog.recordInTx(actor, Action.USER_DELETE, id.toString(), "", ip);
+				}
+				return n;
+			});
+		}
+		// 주문의 RESTRICT(23001)는 상태를 보지 않는다 — 결제 실패·취소 주문도 막는다. 다른 무결성 오류는 500 그대로
+		catch (DataIntegrityViolationException e) {
+			if (e.getMostSpecificCause() instanceof PSQLException x && Set.of("23001", "23503").contains(x.getSQLState())
+					&& x.getServerErrorMessage() != null && ORDERS_FK.equals(x.getServerErrorMessage().getConstraint())) {
+				throw new Refused(HttpStatus.CONFLICT, ORDERED);
+			}
+			throw e;
+		}
+		switch (outcome) {
+			case R6 -> deny(actor, Action.USER_DELETE, id, "r6", DENIED, request);
+			case REFUSED -> {
+				operationLog.record(actor, Action.USER_DENIED, id.toString(), Action.USER_DELETE.key() + " last_admin", ip);
+				throw new Refused(HttpStatus.CONFLICT, "마지막 관리자는 비활성화·삭제할 수 없습니다");
+			}
+			case GONE -> throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
+			case DONE -> {
+			}
+		}
 		return ResponseEntity.noContent().build();
 	}
 

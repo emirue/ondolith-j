@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import { useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
 import { z } from "zod";
 import { useMe } from "@/features/auth/useMe";
 import { useSite } from "@/features/home/useSite";
@@ -35,7 +35,8 @@ const UNVERIFIED_LOGIN = "이메일 인증이 켜져 있는 동안에는 확인�
 export function UserDetailPage() {
   const { id = "" } = useParams();
   const heading = useFocusOnMount<HTMLHeadingElement>();
-  const can = useMe().data?.can;
+  const me = useMe().data;
+  const can = me?.can;
   const queries = useQueryClient();
   const user = useQuery({
     queryKey: ["admin", "user", id],
@@ -108,6 +109,8 @@ export function UserDetailPage() {
           {can?.["user.update"] === true && <DisplayNameForm id={id} value={u.display_name ?? ""} done={done} />}
           {/* key — 상태가 바뀌면 새 단추와 새 useSave(앞 동작의 done·failure 를 넘기지 않는다) */}
           {can?.["user.update"] === true && <StatusButton key={String(u.is_active)} id={id} active={u.is_active === true} done={done} />}
+          {/* 화면은 자기 id 를 모른다 — 저장된 이메일 글자로 가린다. 막는 것은 서버 403 이다(3-J 계획 해석 7) */}
+          {can?.["user.delete"] === true && me?.user?.email !== u.email && <DeleteButton id={id} />}
           {/* 자기 계정·R6 은 서버가 늘 거절한다 — can_reset_password 가 참일 때만 그린다(1-C1 M-12 선례). 상태가 바뀌면 새 단추 */}
           {u.can_reset_password === true && <ResetPasswordButton key={`reset-${u.is_active}`} id={id} active={u.is_active === true} done={done} />}
           <h3 className="mt-6 mb-2 font-semibold">역할</h3>
@@ -178,6 +181,33 @@ function StatusButton({ id, active, done }: { id: string; active: boolean; done:
       ) : (
         <ConfirmButton label="활성화" title="사용자를 활성화할까요?" save={save} values={null} />
       )}
+    </div>
+  );
+}
+
+/** A-402 삭제(3-J PJ-2). 되돌릴 수 없다 — 묻고, 재인증은 서버가 묻는다. 지운 사용자를 다시 읽지 않고 목록으로 가서 알린다. */
+function DeleteButton({ id }: { id: string }) {
+  const navigate = useNavigate();
+  const queries = useQueryClient();
+  const save = useSave({
+    send: () => api.POST("/api/admin/users/{id}/delete", { params: { path: { id } } }),
+    success: "사용자를 삭제했습니다",
+    noticePath: () => "/admin/users",
+    onSuccess: () => {
+      queries.invalidateQueries({ queryKey: ["admin", "users"] });
+      navigate("/admin/users");
+    },
+  });
+  return (
+    <div className="my-4">
+      <ConfirmButton
+        label="삭제"
+        title="사용자를 삭제할까요?"
+        description="되돌릴 수 없습니다. 쓴 글·댓글은 남고 작성자는 「이름 없음」이 됩니다. 결제 실패·취소된 주문을 포함해 주문 기록이 있으면 지울 수 없습니다 — 비활성화하세요."
+        destructive
+        save={save}
+        values={null}
+      />
     </div>
   );
 }

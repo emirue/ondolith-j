@@ -13,6 +13,7 @@ function renderLayout(can: Record<string, boolean>, route = "/admin") {
     if (path === "/api/admin/oplog") return json(200, { items: [], page: 1, page_size: 100, total: 0 });
     if (path === "/api/admin/system") return json(200, { version: "t", database: { server_version: "18" }, pending_count: 0, migrations: [] });
     if (path === "/api/admin/users") return json(200, { items: [], page: 1, page_size: 50, has_next: false });
+    if (path === "/api/admin/dashboard") return json(200, { posts: [] });
     return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can });
   });
   return renderWithQuery(
@@ -360,13 +361,12 @@ describe("관리자 셸 메뉴", () => {
     expect(screen.queryByRole("navigation", { name: "관리자 메뉴" })).toBeNull();
   });
 
-  it("/admin 은 경고 없이 빈 대시보드(M-4)", async () => {
+  it("/admin 은 경고 없이 대시보드 — 위젯이 없으면 안내 한 줄(M-4, 3-J PJ-8)", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       renderLayout({ "admin.access": true });
-      await vi.waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
-      await new Promise((r) => setTimeout(r, 0));
-      expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+      expect(await screen.findByRole("heading", { level: 2, name: "대시보드" })).toBeInTheDocument();
+      expect(await screen.findByText("위 메뉴에서 관리할 항목을 고르세요")).toBeInTheDocument();
       expect(warn).not.toHaveBeenCalled();
     } finally {
       warn.mockRestore();

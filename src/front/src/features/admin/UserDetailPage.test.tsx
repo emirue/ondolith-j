@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { Link, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { REAUTH_TYPE } from "@/shared/api/useSave";
-import { json, mockApi, renderWithQuery } from "@/test-api";
+import { json, LocationProbe, mockApi, renderWithQuery } from "@/test-api";
 import { UserDetailPage } from "./UserDetailPage";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -44,11 +44,11 @@ function Grab() {
 type State = { user: User; gate?: Promise<void>; sent: { path: string; body: string }[] };
 
 /** GET 은 state.user 를 낸다(state.gate 가 있으면 풀릴 때까지 기다린다). POST 는 post 가 답하고 state 를 바꿀 수 있다. */
-function renderDetail({ can = ALL as Record<string, boolean>, post = (_p: string, _s: State): Response | Promise<Response> => NO_CONTENT(), initial = user(), site = { mail_available: true } as Record<string, unknown> } = {}) {
+function renderDetail({ can = ALL as Record<string, boolean>, post = (_p: string, _s: State): Response | Promise<Response> => NO_CONTENT(), initial = user(), site = { mail_available: true } as Record<string, unknown>, me = undefined as { email: string } | undefined } = {}) {
   const state: State = { user: initial, sent: [] };
   const f = mockApi(async (req) => {
     const path = new URL(req.url).pathname;
-    if (path === "/api/me") return json(200, { can });
+    if (path === "/api/me") return json(200, { can, user: me });
     if (path === "/api/site") return json(200, site);
     if (req.method === "GET") {
       await state.gate;
@@ -62,6 +62,7 @@ function renderDetail({ can = ALL as Record<string, boolean>, post = (_p: string
       <Grab />
       <Routes>
         <Route path="/admin/users/:id" element={<UserDetailPage />} />
+        <Route path="/admin/users" element={<LocationProbe />} />
       </Routes>
     </>,
     `/admin/users/${ID}`,
@@ -494,6 +495,41 @@ describe("사용자 상세", () => {
     expect(screen.queryByRole("combobox", { name: "줄 역할" })).toBeNull();
     expect(screen.queryByRole("button", { name: "부여" })).toBeNull();
     expect(screen.queryByRole("button", { name: "빼기" })).toBeNull();
+  });
+
+  it("P3J_10_삭제_단추는_user_delete_이고_자기_계정이_아닐_때만_409_문구_성공하면_목록에서_알림", async () => {
+    const DELETE = `/api/admin/users/${ID}/delete`;
+    const ORDERED = "주문 기록이 있어 삭제할 수 없습니다. 결제 실패·취소된 주문도 주문 기록입니다. 비활성화하세요";
+    // 권한이 없거나 자기 계정이면 없다 — /api/me 가 온 뒤(비활성화 단추가 보인 뒤)에 본다
+    for (const [can, email] of [[ALL, "op@ondolith.test"], [{ ...ALL, "user.delete": true }, "target@ondolith.test"]] as const) {
+      renderDetail({ can, me: { email } });
+      await screen.findByRole("button", { name: "비활성화" });
+      expect(screen.queryByRole("button", { name: "삭제" }), email).toBeNull();
+      cleanup();
+      vi.unstubAllGlobals();
+    }
+    let status = 409;
+    const { state } = renderDetail({
+      can: { ...ALL, "user.delete": true },
+      me: { email: "op@ondolith.test" },
+      post: () => (status === 409 ? problem(409, { status: 409, detail: ORDERED }) : NO_CONTENT()),
+    });
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole("button", { name: "삭제" }));
+    const dialog = screen.getByRole("alertdialog", { name: "사용자를 삭제할까요?" });
+    expect(dialog).toHaveTextContent(
+      "되돌릴 수 없습니다. 쓴 글·댓글은 남고 작성자는 「이름 없음」이 됩니다. 결제 실패·취소된 주문을 포함해 주문 기록이 있으면 지울 수 없습니다 — 비활성화하세요.",
+    );
+    await u.click(within(dialog).getByRole("button", { name: "확인" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(ORDERED);
+    status = 204;
+    act(() => client.setQueryData(["admin", "users", 1, ""], { items: [] }));
+    await u.click(screen.getByRole("button", { name: "삭제" }));
+    await u.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "확인" }));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/admin\/users$/));
+    expect(screen.getByTestId("notice")).toHaveTextContent("사용자를 삭제했습니다");
+    expect(state.sent.map((s) => s.path)).toEqual([DELETE, DELETE]);
+    expect(client.getQueryState(["admin", "users", 1, ""])?.isInvalidated).toBe(true);
   });
 
   it("can_user_update_가_false_면_비활성화·활성화가_없다", async () => {

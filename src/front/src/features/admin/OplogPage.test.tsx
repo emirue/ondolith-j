@@ -164,6 +164,13 @@ describe("작업 로그", () => {
     expect(cells).toEqual(["피킹 대조"]);
   });
 
+  it("사용자_삭제_이름표", async () => {
+    renderOplog(() => json(200, { items: [row({ action: "user.delete", target_type: "user" })], page: 1, page_size: 100, total: 1 }));
+    const table = await screen.findByRole("table", { name: "작업 로그" });
+    const cells = within(table).getAllByRole("row").slice(1).map((tr) => within(tr).getAllByRole("cell")[2]!.textContent);
+    expect(cells).toEqual(["사용자 삭제"]);
+  });
+
   it("P3F_18_기간을_고르면_주소와_요청에_싣고_1쪽부터_쪽_링크도_기간을_싣는다", async () => {
     const f = mockApi((req) => json(200, { items: [row({})], page: Number(new URL(req.url).searchParams.get("page")), page_size: 100, total: 101 }));
     renderWithQuery(<><Routes><Route path="/admin/oplog" element={<OplogPage />} /></Routes><LocationProbe /></>, "/admin/oplog?page=2");

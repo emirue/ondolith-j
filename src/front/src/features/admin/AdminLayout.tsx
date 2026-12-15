@@ -10,6 +10,7 @@ import { BoardEditPage } from "./BoardEditPage";
 import { BoardFieldsPage } from "./BoardFieldsPage";
 import { BoardsPage } from "./BoardsPage";
 import { CommentsModPage } from "./CommentsModPage";
+import { DashboardPage } from "./DashboardPage";
 import { MailPage } from "./MailPage";
 import { MenusPage } from "./MenusPage";
 import { OplogPage } from "./OplogPage";
@@ -86,13 +87,13 @@ export const adminSite = (site?: { type?: string; order_view?: boolean }): Admin
 const opens = (s: (typeof ADMIN_SCREENS)[number], site: AdminSite) => (s.shop ? site.shop : s.orders ? site.orderView : true);
 
 /**
- * `/admin` 의 자식 라우트. 권한과 관계없이 모두 둔다 — 숨김은 메뉴만, 막는 것은 서버다. `/admin` 자체는 빈 대시보드(Q6, M-4: element 가 없으면 라우터가 경고한다).
+ * `/admin` 의 자식 라우트. 권한과 관계없이 모두 둔다 — 숨김은 메뉴만, 막는 것은 서버다. `/admin` 자체는 대시보드(A-101, 3-J PJ-8). 주문 위젯은 커머스 chunk 의 화면이다(PJ-6).
  * shop 이 아니면 shop 항목의 라우트가 없다 — 다른 없는 주소처럼 「찾을 수 없습니다」이고 커머스 chunk 를 받지 않는다(3-A1 스펙 5.3). orders 항목은 orderView 일 때.
  */
 export function adminRoutes(site: AdminSite): ReactElement {
   return (
     <>
-      <Route index element={null} />
+      <Route index element={<DashboardPage site={site} orders={<ShopScreen screen="dashboardOrders" />} />} />
       {ADMIN_SCREENS.filter((s) => opens(s, site)).map((s) => <Route key={s.path} path={s.path} element={s.element} />)}
     </>
   );
