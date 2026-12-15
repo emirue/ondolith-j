@@ -6,6 +6,7 @@ import type { components } from "@/shared/api/schema";
 import { useSave } from "@/shared/api/useSave";
 import { ConfirmButton } from "@/shared/ui/confirm";
 import { Label } from "@/shared/ui/label";
+import { useNotice } from "@/shared/ui/notice";
 
 type ProductDetail = components["schemas"]["ProductDetail"];
 
@@ -19,10 +20,12 @@ const UPLOAD_FAILED = "사진을 올리지 못했습니다. 다시 시도하세�
 /**
  * 사진 칸(A-503). 첫 장이 대표다. 고른 파일을 차례로 하나씩 보낸다 — 서버의 처리 자리가 하나다(1-C3).
  * 한 장이 거절되면 파일 이름과 서버 문구를 모아 보이고 다음 장으로 간다. 끝나면 상세를 다시 읽는다.
- * 올리기는 useSave 를 쓰지 않는다 — 한 번에 여러 요청이고 실패가 장마다다. 지우기는 사진마다 확인 단추와 useSave 하나다.
+ * 올리기는 useSave 를 쓰지 않는다 — 한 번에 여러 요청이고 실패가 장마다다. 그래서 올린 장 수를 직접 알린다(FR-724, 6-A — 모두 실패면 알리지 않는다).
+ * 지우기는 사진마다 확인 단추와 useSave 하나다.
  */
 export function ProductImages({ product }: { product: ProductDetail }) {
   const queries = useQueryClient();
+  const notice = useNotice();
   const manage = useMe().data?.can?.["product.manage"] === true;
   const [progress, setProgress] = useState<string | null>(null);
   const [failures, setFailures] = useState<string[]>([]);
@@ -32,6 +35,7 @@ export function ProductImages({ product }: { product: ProductDetail }) {
   const reread = () => queries.invalidateQueries({ queryKey: ["admin", "shop", "product", product.id] });
 
   const upload = async (files: File[]) => {
+    notice.clear();
     setFailures([]);
     const failed: string[] = [];
     for (const [i, file] of files.entries()) {
@@ -53,6 +57,7 @@ export function ProductImages({ product }: { product: ProductDetail }) {
     }
     setProgress(null);
     setFailures(failed);
+    if (failed.length < files.length) notice.show(`사진 ${files.length - failed.length}장을 올렸습니다`);
     await reread();
   };
 

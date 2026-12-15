@@ -92,6 +92,19 @@ describe("ProductImages(A-503 사진 칸)", () => {
     expect(await screen.findAllByRole("img")).toHaveLength(2);
   });
 
+  it("올린_장_수를_알린다(FR-724) — 실패한 장은 빼고, 다_실패하면_알리지_않는다", async () => {
+    renderImages({ upload: async (u, images) => (u.body === "b.png" ? problem(415, "jpg·png 사진만 올릴 수 있습니다") : (images.push(image(images.length + 1)), json(201, { id: U(399) }))) });
+    const u = userEvent.setup();
+    const input = await screen.findByLabelText(LABEL);
+    await waitFor(() => expect(input).toBeEnabled());
+    await u.upload(input, [png("a.png"), png("b.png"), png("c.png")]);
+    await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent(/^사진 2장을 올렸습니다$/));
+    await waitFor(() => expect(screen.getByLabelText(LABEL)).toBeEnabled());
+    await u.upload(screen.getByLabelText(LABEL), [png("b.png")]);
+    expect(await screen.findByRole("alert")).toHaveTextContent("b.png");
+    expect(screen.getByTestId("notice")).toHaveTextContent(/^$/);
+  });
+
   it("P3A2_23_첫_장에_대표_글자_10장이면_입력이_꺼지고_이유_글자", async () => {
     renderImages({ count: 10 });
     const items = await screen.findAllByRole("listitem");
