@@ -8122,7 +8122,7 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 
 ## Phase 4-D2a 구현 결과 — sitemap·robots·기본 설명 (2026-12-16)
 
-스펙 `docs/superpowers/specs/2026-12-15-phase4d-html-shell-design.md`(PD-16·17·18, P4D-13·14), 계획 `docs/superpowers/plans/2026-12-16-phase4d2a-sitemap.md` 대로 Task 1~4 를 했다(커밋 `4-D2a Task 1`~`4`, 그 뒤 이 문서). R14 테마(PD-15)는 4-D2b 로 남았다. 마무리 시험: 백엔드 전체 2300건, 프런트 `npm test` 1237건·`npm run typecheck`, 셸 시험 파일 5개가 모두 녹색이다. 계획의 변이 여덟은 모두 Red 를 보고 되돌렸다(`cmp` 로 확인).
+스펙 `docs/superpowers/specs/2026-12-15-phase4d-html-shell-design.md`(PD-16·17·18, P4D-13·14), 계획 `docs/superpowers/plans/2026-12-16-phase4d2a-sitemap.md` 대로 Task 1~4 를 했다(커밋 `4-D2a Task 1`~`4`, 그 뒤 이 문서). R14 테마(PD-15)는 4-D2b 로 남았다. 마무리 시험: 백엔드 전체 2300건, 프런트 `npm test` 1237건·`npm run typecheck`, 셸 시험 파일 5개가 모두 녹색이다. 변이 아홉(계획의 일곱 + 화면의 「늘 싣기」·「오류 칸 잇기 빼기」)은 모두 Red 를 보고 되돌렸다(`cmp` 로 확인).
 
 ### 사용자 확인 항목
 
@@ -8132,6 +8132,7 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 - **`/api/site` 에 `description` 칸을 더했다.** 스펙 4-D2 의 파일 목록 밖이다. 설정 화면이 처음 값을 `/api/site` 에서 읽는다(SettingsController 의 `ponytail:`). 메타에 실리는 공개 값이다.
 - **기본 설명 칸은 한 줄 입력이다.** 제어 문자(줄바꿈 포함)를 거부하므로 여러 줄 칸의 Enter 가 422 가 된다. 300자는 기존 `SiteName` 규칙대로 UTF-16 단위로 잰다(사업자 칸과 같다 — 이모지는 2자).
 - **화면은 저장된 값과 다를 때만 `description` 을 싣는다**(사업자 칸과 같은 꼴). 빠지면 서버가 그대로 둔다.
+- **저장은 300자, 메타는 앞 160 코드 포인트다.** 껍데기가 `site.description` 에도 4-D1 의 `describe()`(PD-10)를 걸어 자른다. 화면 안내는 「300자 이하」만 말한다 — 코드는 바꾸지 않았다.
 - **sitemap 의 차례와 모양**: 홈 → 발행 페이지(slug 순) → 익명이 읽는 게시판(slug 순)과 그 글(최근 순) → shop 이면 `/shop`·카테고리(slug 순)·노출 상품(최근 순). 전체 50,000 에 닿으면 뒤쪽(상점)부터 잘린다. `<loc>` 만 싣고 `lastmod` 는 싣지 않는다. 카테고리는 공개 판정이 없어 모두 담는다(껍데기와 같다). 페이지·상품 술어는 그쪽 상수가 private 이라 글자를 복사했다 — P4D-13 시험이 같은 대상의 익명 API 와 대조한다.
 - **robots 는 한도에 세지 않는다.** PD-17 에 그런 줄이 없고 질의도 없다.
 - **처리기는 새 파일 `ops/SitemapController.java` 다.** `ShellController` 에 두면 한도에 쓰는 `HttpServletRequest` 가 P4D-2 리플렉션 단언(매개변수는 경로 변수뿐)과 부딪힌다. 껍데기(`ShellSource`)를 쓰지 않아 `shell-url` 이 꺼져도 200 이다. 요청은 한도 키(IP)에만 쓴다.
@@ -8144,4 +8145,5 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 - 전체 상한 50,000 은 작은 값(3)으로만 보았다. 실제 5만 주소의 시간·메모리는 재지 않았다.
 - sitemap 만들기의 DB 오류 응답은 시험하지 않았다(처리기가 잡지 않아 기본 오류 처리로 간다 — 추정 500, 캐시하지 않는다).
 - XML 이스케이프에 넣어 볼 값이 없다: 주소는 site-url 의 origin(scheme·host·port)과 DB 의 slug·UUID 뿐이라, `XMLStreamWriter` 가 맡는 이스케이프는 엄격한 XML 파서로 읽히는 것만 보았다.
+- 장애 failover 때 `/robots.txt`·`/sitemap.xml` 은 같은 경로로 S3 에 간다. RD-1 (가)의 Lambda@Edge 는 마지막 마디에 `.` 이 있으면 바꾸지 않고(`docs/aws-config.md` 4절) S3 에 그 키가 없어 오류다(403 추정). 그동안 크롤러는 sitemap·robots 를 못 읽는다 — 4-F 몫, 실제 CloudFront 로 보지 않았다.
 - 메모리 재측정(Phase 측정 때 한 번에). R14 테마(4-D2b).

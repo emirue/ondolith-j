@@ -311,14 +311,15 @@ describe("사이트 설정", () => {
     });
 
     it("422_errors_description_은_칸_옆이고_알림은_없다", async () => {
-      renderSettings(() => json(422, { status: 422, detail: "입력이 올바르지 않습니다", errors: { description: "300자 이하" } }));
+      // 오류 글은 안내(…300자 이하)에 없는 글이어야 접근 가능한 설명이 오류 칸을 잇는지 가른다
+      renderSettings(() => json(422, { status: 422, detail: "입력이 올바르지 않습니다", errors: { description: "쓸 수 없는 문자가 있습니다" } }));
       const u = userEvent.setup();
       const box = await screen.findByLabelText("기본 설명");
       await u.type(box, "설명");
       await u.click(screen.getByRole("button", { name: "저장" }));
-      expect(await screen.findByText("300자 이하")).toHaveAttribute("id", "description-error");
+      expect(await screen.findByText("쓸 수 없는 문자가 있습니다")).toHaveAttribute("id", "description-error");
       expect(box).toHaveAttribute("aria-invalid", "true");
-      expect(box).toHaveAccessibleDescription(/300자 이하$/);
+      expect(box).toHaveAccessibleDescription(/쓸 수 없는 문자가 있습니다$/);
       expect(screen.queryByRole("alert")).toBeNull();
     });
   });
