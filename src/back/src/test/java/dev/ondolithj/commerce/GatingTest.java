@@ -227,6 +227,29 @@ class GatingTest {
 		assertThat(real.body().replace(resolve.substring(5), "{p}")).isEqualTo(made.body().replace("shop/nope-3e", "{p}"));
 	}
 
+	/** 3-I P3I-10: 재고·입고·조사·라벨·피킹(GET·POST) 여섯. cms 에는 처리기가 없어 처음부터 Green — 회귀 방지. */
+	@Test
+	void P3I_10_cms_에서_재고_라벨_피킹_경로_여섯은_지어낸_경로와_같은_404_몸() throws Exception {
+		TestHttp anon = cms.http();
+		String pick = "/api/admin/shop/orders/20261215-3467934679/pick";
+		for (String path : List.of("/api/admin/shop/stock", "/api/admin/shop/products/" + UUID.randomUUID() + "/labels", pick)) {
+			HttpResponse<String> real = anon.get(path);
+			HttpResponse<String> made = anon.get("/api/shop/nope-3i");
+			assertThat(real.statusCode()).as(path).isEqualTo(404);
+			assertThat(made.statusCode()).isEqualTo(404);
+			assertThat(real.body().replace(path.substring(5), "{p}")).as(path)
+				.isEqualTo(made.body().replace("shop/nope-3i", "{p}"));
+		}
+		for (String path : List.of("/api/admin/shop/stock/receive", "/api/admin/shop/stock/count", pick)) {
+			HttpResponse<String> real = anon.post(path, "{}");
+			HttpResponse<String> made = anon.post("/api/shop/nope-3i", "{}");
+			assertThat(real.statusCode()).as(path).isEqualTo(404);
+			assertThat(made.statusCode()).isEqualTo(404);
+			assertThat(real.body().replace(path.substring(5), "{p}")).as(path)
+				.isEqualTo(made.body().replace("shop/nope-3i", "{p}"));
+		}
+	}
+
 	/**
 	 * 3-E P3E-12: cms 에도 CSRF 제외(코어)는 걸리므로 토큰 없는 웹훅 POST 는 404 다. 지어낸 경로는 토큰 없이 보내면 403 이라 견줄 대상은 토큰을 실은
 	 * POST 다(경로 치환 뒤 같은 몸).

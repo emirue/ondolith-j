@@ -54,7 +54,8 @@ public class OperationLog {
 		MAIL_FAILED("mail.failed", "user"),
 		PAYMENT_RESOLVE("payment.resolve", "payment"),
 		ORDER_TRANSITION("order.transition", "order"), ORDER_SHIPMENT("order.shipment", "order"),
-		ORDER_CANCEL("order.cancel", "order"), ORDER_REFUND("order.refund", "order"), ORDER_RETURN("order.return", "order");
+		ORDER_CANCEL("order.cancel", "order"), ORDER_REFUND("order.refund", "order"), ORDER_RETURN("order.return", "order"),
+		ORDER_PICK("order.pick", "order");
 
 		private final String key;
 

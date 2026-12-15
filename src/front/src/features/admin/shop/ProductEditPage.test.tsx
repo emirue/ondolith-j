@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -174,6 +174,18 @@ describe("ProductEditPage(A-502 기본 정보)", () => {
     await u.click(screen.getByRole("button", { name: "만들기" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]!.body).toMatchObject({ base_price: 12000 });
+  });
+
+  it("P3I_4_있는_상품에_QR_라벨과_이_상품의_재고_링크_새_상품에는_없다", async () => {
+    renderEdit();
+    expect(await screen.findByRole("link", { name: "QR 라벨" })).toHaveAttribute("href", `/admin/shop/products/${ID}/labels`);
+    expect(screen.getByRole("link", { name: "이 상품의 재고" })).toHaveAttribute("href", `/admin/shop/stock?product=${ID}`);
+    cleanup();
+    vi.unstubAllGlobals();
+    renderEdit({ route: "/admin/shop/products/new" });
+    await ready("만들기");
+    expect(screen.queryByRole("link", { name: "QR 라벨" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "이 상품의 재고" })).toBeNull();
   });
 
   it("P3A2_21_product_manage_가_없으면_입력이_꺼지고_저장_단추가_없다", async () => {

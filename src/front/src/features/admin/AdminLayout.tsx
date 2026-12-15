@@ -34,9 +34,9 @@ const ShopScreen = lazy(() => import("./shop").catch(() => ({ default: () => <Lo
  * orders 항목(A-504·A-505)은 /api/site 의 order_view 일 때 — shop 과 「cms + 주문 있음」(3-F PF-27). 그 화면도 커머스 chunk 안이다(3-F Ruling 1).
  */
 export const ADMIN_SCREENS: {
-  path: "settings" | "mail" | "oplog" | "system" | "users" | "user-fields" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "posts" | "comments" | "attachments" | "menus" | "themes" | "shop/products" | "shop/categories" | "shop/products/new" | "shop/products/:id" | "shop/terms" | "shop/policy" | "shop/payment" | "shop/payments" | "shop/webhooks" | "shop/orders" | "shop/orders/:orderNo";
+  path: "settings" | "mail" | "oplog" | "system" | "users" | "user-fields" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "posts" | "comments" | "attachments" | "menus" | "themes" | "shop/products" | "shop/categories" | "shop/products/new" | "shop/products/:id" | "shop/terms" | "shop/policy" | "shop/payment" | "shop/payments" | "shop/webhooks" | "shop/orders" | "shop/orders/:orderNo" | "shop/stock" | "shop/products/:id/labels" | "shop/orders/:orderNo/pick";
   name: string;
-  perm: "settings.update" | "log.view" | "settings.view" | "user.view" | "role.view" | "user.create" | "user.update" | "page.view" | "page.create" | "board.view" | "board.manage" | "comment.moderate" | "post.moderate" | "menu.manage" | "theme.view" | "product.view" | "product.manage" | "payment.view" | "order.view";
+  perm: "settings.update" | "log.view" | "settings.view" | "user.view" | "role.view" | "user.create" | "user.update" | "page.view" | "page.create" | "board.view" | "board.manage" | "comment.moderate" | "post.moderate" | "menu.manage" | "theme.view" | "product.view" | "product.manage" | "payment.view" | "order.view" | "order.update";
   menu: boolean;
   shop?: true;
   orders?: true;
@@ -63,6 +63,7 @@ export const ADMIN_SCREENS: {
   { path: "shop/terms", name: "약관", perm: "settings.update", menu: true, shop: true, element: <ShopScreen screen="terms" /> },
   { path: "shop/policy", name: "커머스 정책", perm: "settings.update", menu: true, shop: true, element: <ShopScreen screen="policy" /> },
   { path: "shop/products", name: "상품", perm: "product.view", menu: true, shop: true, element: <ShopScreen screen="products" /> },
+  { path: "shop/stock", name: "재고", perm: "product.view", menu: true, shop: true, element: <ShopScreen screen="stock" /> },
   { path: "shop/categories", name: "카테고리", perm: "product.manage", menu: true, shop: true, element: <ShopScreen screen="categories" /> },
   { path: "users/new", name: "새 사용자", perm: "user.create", menu: false, element: <UserNewPage /> },
   { path: "users/:id", name: "사용자 상세", perm: "user.update", menu: false, element: <UserDetailPage /> },
@@ -73,7 +74,10 @@ export const ADMIN_SCREENS: {
   { path: "boards/:id/fields", name: "게시판 필드", perm: "board.manage", menu: false, element: <BoardFieldsPage /> },
   { path: "shop/products/new", name: "새 상품", perm: "product.manage", menu: false, shop: true, element: <ShopScreen screen="productNew" /> },
   { path: "shop/products/:id", name: "상품 편집", perm: "product.view", menu: false, shop: true, element: <ShopScreen screen="product" /> },
+  { path: "shop/products/:id/labels", name: "QR 라벨", perm: "product.view", menu: false, shop: true, element: <ShopScreen screen="labels" /> },
   { path: "shop/orders/:orderNo", name: "주문 상세", perm: "order.view", menu: false, orders: true, element: <ShopScreen screen="order" /> },
+  // 피킹은 cms + 주문 있음에 없다 — 서버 경로가 shop 에서만 등록된다(3-I PI-1)
+  { path: "shop/orders/:orderNo/pick", name: "피킹 대조", perm: "order.update", menu: false, shop: true, element: <ShopScreen screen="pick" /> },
 ];
 
 /** 사이트 응답에서 관리 화면 표지 둘. 읽기 실패·읽는 중은 둘 다 거짓이다. 라우트(AdminGate)와 메뉴(AdminLayout)가 같은 판정을 쓴다. */
@@ -103,9 +107,10 @@ export function AdminLayout() {
   const site = adminSite(useSite().data);
   return (
     <main className="mx-auto max-w-3xl p-6">
-      <h1 ref={heading} tabIndex={-1} className="mb-4 text-2xl font-semibold outline-none">관리자</h1>
-      <Button type="button" variant="outline" onClick={logout}>로그아웃</Button>
-      <nav aria-label="관리자 메뉴" className="my-4">
+      <h1 ref={heading} tabIndex={-1} className="mb-4 text-2xl font-semibold outline-none print:hidden">관리자</h1>
+      {/* 인쇄(QR 라벨)에는 화면만 찍는다 — 셸을 숨긴다 */}
+      <Button type="button" variant="outline" className="print:hidden" onClick={logout}>로그아웃</Button>
+      <nav aria-label="관리자 메뉴" className="my-4 print:hidden">
         <ul className="flex flex-wrap gap-x-4 gap-y-1">
           {ADMIN_SCREENS.filter((s) => s.menu && can?.[s.perm] === true && opens(s, site)).map((s) => (
             <li key={s.path}>

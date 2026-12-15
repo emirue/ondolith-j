@@ -93,7 +93,9 @@ class ReauthTargetsTest {
 			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/collect",
 			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/reject",
 			// 3-H2b: 차액 결제 다시 확인은 결과를 PG 가 정한다(3-E R-11 과 같다)
-			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/payment/recheck");
+			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/payment/recheck",
+			// 3-I: 입고·조사는 A-503 조합 저장과 같은 재고 동작이고(스펙 PI-9) 피킹은 아무 행도 바꾸지 않는다(PI-8) — 돈이 오가지 않고 개요 재인증 행에 없다
+			"POST /api/admin/shop/stock/receive", "POST /api/admin/shop/stock/count", "POST /api/admin/shop/orders/{orderNo}/pick");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -377,6 +379,17 @@ class ReauthTargetsTest {
 				yield new Call("/api/admin/shop/orders/" + d.placed().orderNo() + "/exchanges/" + d.returnId() + "/waive-difference",
 						"{\"reason\":\"시험\"}");
 			}
+			// 입고·조사·피킹은 대상 아님(3-I). 입고는 rt-prod 조합에 1, 조사는 보내기 직전 재고를 장부·실측으로(조정 0)
+			case "POST /api/admin/shop/stock/receive" -> new Call("/api/admin/shop/stock/receive",
+					"{\"variant_id\":\"" + ids.productVariant() + "\",\"quantity\":1}");
+			case "POST /api/admin/shop/stock/count" -> {
+				String stock = ProductsApiTest.one(f, "SELECT stock::text FROM product_variants WHERE id = ?", ids.productVariant());
+				yield new Call("/api/admin/shop/stock/count",
+						"{\"variant_id\":\"" + ids.productVariant() + "\",\"counted\":" + stock + ",\"ledger\":" + stock + "}");
+			}
+			// 피킹은 paid() 주문(rt-prod 조합 1개)을 조합 id 로 한 번 — 다 세어 200 complete
+			case "POST /api/admin/shop/orders/{orderNo}/pick" -> new Call("/api/admin/shop/orders/" + paid()[0] + "/pick",
+					"{\"code\":\"" + ids.productVariant() + "\",\"counted\":{}}");
 			default -> throw new IllegalStateException("표에 요청을 더한다: " + key);
 		};
 	}
