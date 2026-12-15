@@ -937,6 +937,46 @@ class ShellApiTest {
 		assertThat(sitemapBuilds() - before).isEqualTo(3);
 	}
 
+	/**
+	 * P4D-14: 설정 API 로 저장한 기본 설명이 PD-10 규칙대로 실린다 — 홈·게시판·/shop·카테고리와 자기 값이 빈 내용. 앱 경로·404 에는 없다.
+	 * 값은 제어 문자를 뺀 공격 글자다(저장이 제어 문자를 거부한다). 끝에 키를 지운다 — 다른 시험이 순서에 흔들리지 않게.
+	 */
+	@Test
+	void P4D_14_저장한_기본_설명이_홈_게시판_shop_카테고리와_빈_내용에_실리고_앱_경로와_404_에는_없다() throws Exception {
+		String desc = ATTACK.replace("\u0001", "");
+		page("p-empty", "빈 본문", "<p></p>", "published");
+		UUID bare = product("pr-bare", "설명 없는 상품", "", 100, true);
+		// 이른 시각 — 상품 상한 시험의 「가장 새 노출 상품」을 바꾸지 않는다
+		shop.sql("UPDATE products SET created_at = now() - interval '1 day' WHERE id = ?", bare);
+		try {
+			for (var x : List.of(Map.entry(f, admin()), Map.entry(shop, shopAdmin()))) {
+				HttpResponse<String> r = x.getValue().post("/api/admin/settings", JSON.writeValueAsString(Map.of("name", SITE, "description", desc)));
+				assertThat(r.statusCode()).as(r.body()).isEqualTo(204);
+			}
+			for (var t : List.of(Map.entry(f, "/"), Map.entry(f, "/board/b-pub"), Map.entry(f, "/p-empty"), Map.entry(shop, "/"),
+					Map.entry(shop, "/shop"), Map.entry(shop, "/shop/c/c-one"), Map.entry(shop, "/shop/p/pr-bare"))) {
+				HttpResponse<byte[]> r = get(t.getKey().http(), t.getValue());
+				assertThat(r.statusCode()).as(t.getValue()).isEqualTo(200);
+				Document d = doc(r);
+				assertThat(metaContent(d, "meta[name=description]")).as(t.getValue()).isEqualTo(desc);
+				assertThat(metaContent(d, "meta[property=og:description]")).as(t.getValue()).isEqualTo(desc);
+				assertThat(d.select("title")).as(t.getValue()).hasSize(1);
+				assertThat(d.select("img")).as(t.getValue()).isEmpty();
+				outsideIsShell(body(r));
+			}
+			// 자기 값이 있으면 자기 값이다
+			assertThat(metaContent(doc(get(f.http(), "/about")), "meta[name=description]")).isEqualTo("소개 본문 글자");
+			for (String p : List.of("/login", "/no-such")) {
+				assertThat(body(get(f.http(), p))).as(p).doesNotContain("name=\"description\"").doesNotContain("og:description");
+			}
+		}
+		finally {
+			for (AuthFixture x : List.of(f, shop)) {
+				x.sql("DELETE FROM settings WHERE key = 'site.description'");
+			}
+		}
+	}
+
 	@Test
 	void P4D_14_robots_는_PD_17_줄_그대로이고_Sitemap_은_site_url_기준이다() throws Exception {
 		String rules = "User-agent: *\nDisallow: /admin/\nDisallow: /me\nDisallow: /search\n";

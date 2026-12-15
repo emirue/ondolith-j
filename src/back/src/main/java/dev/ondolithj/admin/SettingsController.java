@@ -59,10 +59,10 @@ class SettingsController {
 
 	/**
 	 * 고정 레코드 — 다른 칸(type·mail.* 등)은 읽지 않는다(D86 2.5). 새 칸 셋은 빠지거나 null 이면 그대로다(N-21).
-	 * business 도 빠지거나 칸이 null 이면 그 키를 건드리지 않는다(3-A1 스펙 3절).
+	 * business 도 빠지거나 칸이 null 이면 그 키를 건드리지 않는다(3-A1 스펙 3절). description(기본 설명, 4-D PD-18)도 같다.
 	 */
 	record SettingsRequest(String name, Boolean emailVerificationRequired, String signupMethod, Boolean signupClosed,
-			Business business) {
+			Business business, String description) {
 	}
 
 	private final JdbcClient jdbc;
@@ -92,7 +92,7 @@ class SettingsController {
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음·CSRF 토큰 없음·이메일 인증을 끄는데 재인증 필요(type urn:ondolithj:problem:reauth-required)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "409", description = "이메일 인증을 켜는데 요청자 본인의 이메일 확인이 끝나지 않음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> save(@RequestBody SettingsRequest req, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
@@ -100,6 +100,9 @@ class SettingsController {
 		SiteName.error(req.name(), 100).ifPresent(m -> errors.put("name", m));
 		if (req.signupMethod() != null && !List.of("link", "password").contains(req.signupMethod())) {
 			errors.put("signup_method", BAD_METHOD);
+		}
+		if (req.description() != null) {
+			SiteName.optionalError(req.description(), 300).ifPresent(m -> errors.put("description", m));
 		}
 		Map<String, String> business = req.business() == null ? Map.of() : req.business().byKey();
 		business.forEach((k, v) -> {
@@ -122,6 +125,9 @@ class SettingsController {
 		// 요약 차례: site.name 다음 3.1 표 차례(AuthSettings.KEYS)
 		Map<String, String> values = new LinkedHashMap<>();
 		values.put("site.name", SiteName.strip(req.name()));
+		if (req.description() != null) {
+			values.put("site.description", SiteName.optional(req.description()));
+		}
 		if (req.emailVerificationRequired() != null) {
 			values.put("auth.email_verification_required", req.emailVerificationRequired().toString());
 		}
