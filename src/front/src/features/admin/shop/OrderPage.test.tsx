@@ -131,7 +131,12 @@ describe("주문 상세(A-505·A-506·A-510)", () => {
     expect(within(carrier).getAllByRole("option").filter((o) => (o as HTMLOptionElement).value).map((o) => [(o as HTMLOptionElement).value, o.textContent])).toEqual([["lotte", "롯데택배"], ["zz", "<b>지역 택배</b>"]]);
     await u.selectOptions(carrier, "zz");
     await u.type(screen.getByRole("textbox", { name: "송장번호" }), "1234-5678-9012");
+    // 발송 처리는 배송준비 → 배송중으로 상태를 옮겨 묻는다(FR-725 「주문 상태 변경」, 6-A). 취소면 요청 0
     await u.click(screen.getByRole("button", { name: "발송 처리" }));
+    await u.click(within(await screen.findByRole("alertdialog", { name: "발송 처리할까요?" })).getByRole("button", { name: "취소" }));
+    expect(posts).toHaveLength(0);
+    await u.click(screen.getByRole("button", { name: "발송 처리" }));
+    await u.click(within(await screen.findByRole("alertdialog", { name: "발송 처리할까요?" })).getByRole("button", { name: "확인" }));
     await waitFor(() => expect(posts).toEqual([[`/api/admin/shop/orders/${NO}/shipment`, { from: "preparing", carrier: "zz", tracking_no: "1234-5678-9012" }]]));
     expect(await screen.findByRole("button", { name: "배송 완료로" })).toBeInTheDocument();
   });
@@ -148,6 +153,8 @@ describe("주문 상세(A-505·A-506·A-510)", () => {
     await u.type(tracking, "12 34");
     await u.click(screen.getByRole("button", { name: "송장 고치기" }));
     await waitFor(() => expect(tracking).toHaveAccessibleDescription("영문·숫자·- 만 64자까지 쓸 수 있습니다"));
+    // 송장 고치기는 상태를 옮기지 않아 묻지 않는다
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(posts).toEqual([[`/api/admin/shop/orders/${NO}/shipment`, { from: "in_transit", carrier: "hanjin", tracking_no: "12 34" }]]);
     await u.click(screen.getByRole("button", { name: "배송 완료로" }));
     await u.click(within(await screen.findByRole("alertdialog", { name: "배송 완료로 바꿀까요?" })).getByRole("button", { name: "확인" }));

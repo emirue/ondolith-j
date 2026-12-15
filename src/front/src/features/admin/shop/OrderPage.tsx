@@ -264,6 +264,8 @@ function OrderView({ order: o }: { order: Order }) {
 /**
  * A-510 송장 칸. 배송준비면 빈 칸과 「발송 처리」(첫 입력), 배송중이면 지금 송장과 「송장 고치기」, 교환발송이면 교환 송장(없으면 빈 칸과 「교환 송장 넣기」).
  * 택배사 선택지는 응답의 carriers 그대로다(화면이 목록을 두지 않는다).
+ * 「발송 처리」만 묻는다 — 배송준비 → 배송중으로 상태를 옮긴다(FR-725 「주문 상태 변경」, 6-A). 송장 고치기·교환 송장 넣기는 상태를 옮기지 않아 묻지 않는다.
+ * 단추가 묻는 단추라 칸에서 Enter 로 보내지 않는다.
  */
 function ShipmentForm({ order, save }: { order: Order; save: Save<Shipment> }) {
   const first = order.status === "preparing";
@@ -280,14 +282,7 @@ function ShipmentForm({ order, save }: { order: Order; save: Save<Shipment> }) {
   });
   const errorLine = (field: string) => errors[field] && <p id={`order-${field}-error`} className="text-sm text-destructive">{errors[field]}</p>;
   return (
-    <form
-      noValidate
-      className="flex flex-wrap items-end gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save.save({ from: order.status, carrier, tracking_no: trackingNo });
-      }}
-    >
+    <form noValidate className="flex flex-wrap items-end gap-2" onSubmit={(e) => e.preventDefault()}>
       <div className="space-y-1">
         <Label htmlFor="order-carrier">택배사</Label>
         <select
@@ -307,7 +302,14 @@ function ShipmentForm({ order, save }: { order: Order; save: Save<Shipment> }) {
         <Input id="order-tracking_no" value={trackingNo} onChange={(e) => setTrackingNo(e.target.value)} autoComplete="off" {...described("tracking_no")} />
         {errorLine("tracking_no")}
       </div>
-      <Button type="submit" aria-disabled={save.pending || undefined}>{save.pending ? "처리 중…" : first ? "발송 처리" : swap && !now ? "교환 송장 넣기" : "송장 고치기"}</Button>
+      <ConfirmButton
+        label={first ? "발송 처리" : swap && !now ? "교환 송장 넣기" : "송장 고치기"}
+        title={first ? "발송 처리할까요?" : "송장을 저장할까요?"}
+        description={first ? "주문이 배송중으로 바뀝니다" : undefined}
+        ask={first}
+        save={save}
+        values={{ from: order.status, carrier, tracking_no: trackingNo }}
+      />
     </form>
   );
 }
