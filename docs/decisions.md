@@ -8107,6 +8107,13 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
   - 4-D 스펙 PD-2 가 기댄 「쿠키를 넘기지 않으면 `Set-Cookie` 를 지운다」는 레거시 캐시 설정 문맥의 문장이다. 정책 방식에서도 같은지는 확인 안 함이다. 그래서 HTML 의 쿠키 안전은 `CachingDisabled` 와 껍데기 체인(P4D-1)에 기대게 썼다.
 - **끊긴 줄 번호 참조**: 4-D 스펙·4-D1 계획이 가리키던 deploy.md 줄 번호(:155·:202·:206-219·:343)는 이번에 4절을 줄이면서 어긋났다. 스펙은 고치지 않았다. 옮긴 내용은 aws-config.md 1·3·4·6절에 있고, 헬스 예시는 deploy.md 10절에 그대로 있다.
 
+### 독립 검토 — 고친 것과 남긴 것
+
+검토(fable, AWS 원문 대조): Critical 0, Important 6, Minor 12. 쿠키·세션이 캐시되어 남에게 가는 조합, S3 공개, `X-Origin-Verify` 가 2차 원본으로 가는 길은 없었다.
+
+- **고침**: R9 대안 캐시 정책을 `/api/*` 에 붙이지 않는다는 경고, `paymentKey` 가 `Referer`·WAF `args` 로 로그에 남는 길, 웹훅 전용 레이트 규칙, Lambda@Edge 가 `X-Origin-Verify` 를 이벤트로 받는다는 경고, 같은 도메인 원본 둘의 동작 묶임 확인 절차, failover 문서의 OPTIONS 주의를 「확인 안 함」으로, 응답 시한·포트 범위 문장.
+- **남긴 Minor**: 몇 가지 출처 표기, U6 (가)면 `/api/*` 에도 HSTS 정책을 붙여야 한다는 줄, CloudFront 자체 오류에 헤더 정책이 붙는지, web ACL 기본 동작(Allow) 표기, 13절 결정 표에 빠진 셋(기본 동작 GET·HEAD, 8443 을 모든 IP 로, 방문자 IPv6), 4-D 스펙 RD-9 의 오류 캐시 문장. 「확인 안 함」 중 문서로 풀리는 것(SSE-KMS 키 정책 문장, Lightsail 은 접두사 목록 불가·규칙 60개)은 검토 보고에 있다.
+
 ### 미실행
 
 - 실제 CloudFront·S3·WAF·Lightsail·ACM·DNS(U4). 문서의 값과 켜는 차례는 돌려 보지 않은 추천안이다.

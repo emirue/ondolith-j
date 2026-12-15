@@ -21,12 +21,12 @@
 | 사용자 정의 헤더 | `X-Origin-Verify: <값>` | **같은 이름·같은 값** | 없음 |
 | 연결 시도 | 3(기본) | **1** | 3(기본) |
 | 연결 시한 | 10초(기본) | **3초** | 10초(기본) |
-| 응답 시한 | **60초** | **10초** | 바꿀 수 없다 |
+| 응답 시한 | **60초** | **10초** | 확인 안 함(문서끼리 어긋남) |
 | keep-alive 시한 | 5초(기본) | 5초(기본) | — |
 | 응답 완료 시한 | 비움 | 비움 | — |
 | IP 주소 종류 | IPv4 only(기본) | IPv4 only(기본) | — |
 
-- **원본 항목을 둘로 나누는 까닭**(PD-1): 연결 시도와 시한은 원본 항목의 설정이다. 문서는 빨리 S3 로 넘겨야 하고 API 는 60초를 기다려야 해서, 한 항목으로는 둘을 맞출 수 없다. 같은 도메인으로 원본 항목 둘을 둘 수 있는지는 확인 안 함이다.
+- **원본 항목을 둘로 나누는 까닭**(PD-1): 연결 시도와 시한은 원본 항목의 설정이다. 문서는 빨리 S3 로 넘겨야 하고 API 는 60초를 기다려야 해서, 한 항목으로는 둘을 맞출 수 없다. 같은 도메인으로 원본 항목 둘을 둘 수 있는지는 확인 안 함이다(한 KB 글은 콘솔의 동작 편집이 같은 도메인의 첫 원본에 묶인다고 한다 — 2차 자료). **배포를 만든 뒤 각 동작의 원본 이름이 표와 같은지 다시 연다.** 어긋나면 `/api/*` 가 `spring-html`(응답 10초·시도 1회)을 타서 결제 POST 가 10초에 504 가 된다. 그때는 DNS 이름을 둘(`origin`·`origin-html`, 같은 IP, 인증서 SAN 둘)로 나눈다.
 - **`spring-html` 의 값**(추정 — 실측 없음)
   - 연결 1번 × 3초라 서버가 멈췄으면 약 3초 안에 S3 로 넘어간다(계산). 시도가 1번이라 문서 GET 을 다시 보내지 않는다.
   - 응답 10초: 껍데기는 옛 값이 없을 때 가져오기를 최대 3초 기다리고(`ShellSource.TIMEOUT`), 질의는 둘까지다. 넘으면 504 → failover 다.
@@ -34,7 +34,7 @@
   - 범위가 1–120초라 할당량 요청이 필요 없다(확인, `CF:cloudfront-limits.html`).
   - GET 은 응답 시한을 넘으면 연결 시도 수만큼 다시 보낸다(확인, `CF:RequestAndResponseBehaviorS3Origin.html`). A-508 은 최악 약 25초라(PB-6, 계산) 닿지 않는다.
 - **keep-alive** 는 Tomcat 유휴 시한(20초, PB-1)보다 짧게 둔다. 원본이 먼저 끊은 연결을 다시 쓸 수 있다는 추정에 기댄 권고다(4-B).
-- 사용자 정의 원본의 도메인은 DNS 이름이어야 하고 IP 는 안 된다. 포트는 443 또는 1024–65535 다(확인, `CF:lambda-event-structure.html`).
+- 사용자 정의 원본의 도메인은 DNS 이름이어야 하고 IP 는 안 된다. 포트는 80, 443, 1024–65535 다(확인, `CF:DownloadDistValuesOrigin.html`).
 - 원본 연결은 IPv4 only 가 기본이다(확인, `CF:cloudfront-enable-ipv6.html`). 그래서 IPv6 방화벽에 8443 을 열지 않는다(9절).
 - OAC 는 S3 REST 끝점에서만 동작한다. 웹사이트 끝점을 쓰지 않는다(확인, `CF:ecommerce-security-checklist.html`).
 
@@ -46,7 +46,7 @@
 | failover 상태 코드 | **500, 502, 503, 504** |
 | 원본 선택 기준 | Default |
 
-- **넘어가는 조건**(확인, `CF:high_availability_origin_failover.html`): 1차가 목록의 상태 코드를 낼 때, 1차에 연결하지 못할 때(503 이 목록에 있을 때), 1차가 시한을 넘길 때(504 가 목록에 있을 때). GET·HEAD·OPTIONS 만 넘어가고, 2차에는 같은 요청이 간다.
+- **넘어가는 조건**(확인, `CF:high_availability_origin_failover.html`): 1차가 목록의 상태 코드를 낼 때, 1차에 연결하지 못할 때(503 이 목록에 있을 때), 1차가 시한을 넘길 때(504 가 목록에 있을 때). GET·HEAD·OPTIONS 만 넘어가고, 2차에는 같은 요청이 간다. 원문에는 「OPTIONS 를 캐시하는 메서드로 두지 않으면 failover 하지 않는다」는 주의가 있다 — OPTIONS 요청에만 해당한다고 읽었으나(추정) GET·HEAD 만 허용한 기본 동작의 failover 에도 걸리는지는 **실측 전 확인 안 함**이다(`CF:high_availability_origin_failover.html`).
 - **넣지 않는 코드**
   - 404: Spring 의 HTML 404 껍데기가 S3 로 넘어가 버린다(PD-1).
   - 403: 원본 확인 403 을 넘기면 설정 실수가 「메타만 조용히 사라짐」으로 가려진다(RD-17 (나), 7절).
@@ -83,6 +83,7 @@
 - **오류 캐시**: `CachingDisabled` 는 4xx·5xx 를 캐시하지 않는다(확인, `CF:HTTPStatusCodes.html`). 배포 전체의 사용자 정의 오류 응답은 두지 않는다(4-E 결론).
 - **`CachingOptimized`** 는 최소 TTL 1초라 원본이 `no-cache` 여도 엣지가 1초는 캐시한다(확인, 같은 문서). 쿼리·쿠키는 캐시 키에도 원본 요청에도 없다. `/pay.html?order=…` 의 쿼리는 브라우저가 읽는다.
 - **압축**(R9 — 사용자 확인 전): CloudFront 압축은 캐시 정책에 Gzip·Brotli 가 켜져 있어야 하는데 `CachingDisabled` 는 꺼져 있다(확인, `CF:ServingCompressedFiles.html`). 그래서 문서와 API JSON 은 압축되지 않는다(문서 해석, 미실행). 앱도 압축하지 않는다. TTL 0 인 사용자 정의 정책에서 압축을 켤 수 있는지는 확인 안 함이다.
+  - **사용자 정의 캐시 정책(R9 대안)을 `/api/*` 에 붙이지 않는다.** 최소 TTL 이 0 보다 크면 원본이 `no-store` 여도 캐시하고, `CachingDisabled` 가 아니면 같은 캐시 키의 동시 요청을 한 응답으로 합친다. 쿠키가 캐시 키에 없으면 한 사람의 API 응답이 다른 방문자에게 나간다(확인, `CF:cache-key-understand-cache-policy.html`·`CF:RequestAndResponseBehaviorCustomOrigin.html`). API 압축이 필요하면 Tomcat 압축뿐이다.
 
 ## 4. 응답 헤더 정책 `ondolithj-static`(사용자 정의)
 
@@ -163,6 +164,7 @@
 **RD-1 — 장애 때 깊은 주소**(사용자 확인 전. 4-D 스펙 추천은 (가), NFR-102 개정을 원하지 않으면 (나))
 - **(나) 함수 없음 — 1~6절의 표가 이 값이다.** failover 는 같은 경로를 S3 에 보낸다. `/board/x/<uuid>` 같은 키는 없으므로 S3 의 XML 403 이 보인다(확인, `S3:API_GetObject.html`). `/` 만 기본 루트 객체로 대기 화면이 뜬다.
 - **(가) Lambda@Edge 하나를 기본 동작의 origin request 이벤트에 단다.**
+  - **함수는 이벤트 전체를 로그로 찍지 않는다.** origin request 이벤트의 `request.origin.custom.customHeaders` 에 `X-Origin-Verify` 값이 들어 있다(확인, `CF:lambda-event-structure.html`). `console.log(event)` 한 줄이면 비밀이 CloudWatch Logs 에 남는다. 함수의 로그 그룹과 수정 권한은 `origin.secret` 과 같은 수준으로 다룬다.
   - 규칙: 요청의 원본이 S3(`request.origin.s3` 가 있음)이고 마지막 마디에 `.` 이 없을 때만 경로를 `/index.html` 로 바꾼다. Spring 으로 가는 요청은 건드리지 않는다.
   - failover 때 2차 요청에서 한 번 더 불린다(확인, `CF:high_availability_origin_failover.html`). us-east-1 에서 만든다(확인, `CF:lambda-at-edge-function-restrictions.html`).
   - origin request 는 캐시 미스마다 돈다(확인, `CF:lambda-how-to-choose-event.html`). 기본 동작은 캐시하지 않으므로 모든 문서 요청에서 돈다.
@@ -223,10 +225,11 @@
 | 차례 | 규칙 | 동작 | 범위(scope-down) |
 |---|---|---|---|
 | 1 | 관리형 `AWSManagedRulesCommonRuleSet` | 처음에는 **그룹 전체 Count**, 샘플을 본 뒤 Block. **`SizeRestrictions_BODY` 는 늘 Count** | 경로가 `/api/webhooks/payment/` 로 시작하지 않고, `/assets/` 로 시작하지 않는다 |
-| 2 | 레이트 규칙, 집계 키 IP, 창 300초 | Count 로 시작해 Block | 1과 같다 |
+| 2 | 레이트 규칙, 집계 키 IP, 창 300초 | Count 로 시작해 Block | `/assets/` 로 시작하지 않는다(웹훅은 뺀다 — 아래 3번) |
+| 3 | 레이트 규칙(웹훅 전용), 집계 키 IP, 창 300초 | Count 로 시작 | 경로가 `/api/webhooks/payment/` 로 시작한다. 한도는 2번보다 크게(결제사 IP 가 적다) |
 
 - **`SizeRestrictions_BODY`** 는 8 KB 넘는 본문을 막는다(확인, `WAF:aws-managed-rule-groups-baseline.html`). 사진·첨부 올리기와 긴 글 저장이 403 이 된다.
-- **웹훅을 빼는 까닭**: 결제사 서버는 브라우저가 아니고, 같은 묶음에 `NoUserAgent_HEADER` 도 있다. 막히면 입금이 주문에 반영되지 않고 A-603 에도 흔적이 없다.
+- **웹훅을 CRS(1번)에서 빼는 까닭**: 결제사 서버는 브라우저가 아니고, 같은 묶음에 `NoUserAgent_HEADER` 도 있다. 막히면 입금이 주문에 반영되지 않고 A-603 에도 흔적이 없다. 레이트 규칙은 `User-Agent` 를 보지 않으므로 웹훅 경로도 별도 레이트 규칙(3번)으로 센다 — 웹훅 처리기는 서명 검사 앞에 설정 질의 하나를 하고(`WebhookController.java:164`) 앱에는 IP 한도가 없어, 이 규칙이 없으면 횟수 한도가 어디에도 없는 DB 접근 경로가 된다.
 - **`/assets/` 를 빼는 까닭**: 서버의 껍데기 가져오기(JDK `HttpClient`)가 같은 배포·WAF 를 지난다. 막히면 모든 문서가 503 → failover 라 메타만 조용히 사라진다. JDK 기본 `User-Agent` 가 관리형 규칙에 걸리는지는 확인 안 함이다. 자산은 S3 의 GET 이라 이 규칙들로 얻는 것이 적다.
 - **Count 로 시작하는 까닭**: 글 본문은 HTML 이 든 JSON 이다. CRS 의 XSS·LFI 본문 규칙이 정상 저장을 막는지 확인 안 함이다.
 - **레이트 값**: 최소 10, 창은 60·120·300·600초다(확인, `WAFAPI:API_RateBasedStatement.html`).
@@ -239,12 +242,12 @@
 
 - **CloudFront 표준 로그**를 켤지는 사용자 몫이다. 켜면 아래를 지킨다.
   - **Cookie logging 을 끈다.** 배포 전체 설정이고, 켜면 쿠키를 넘기지 않는 동작의 쿠키까지 남긴다(확인, `CF:DownloadDistValuesGeneral.html`). 재설정 쿠키 `ondolithj_reset` 의 값은 토큰 원문이고, 세션 쿠키도 남는다.
-  - CloudWatch 배달(v2)로 필드를 고르면 `cs(Cookie)` 와 `cs-uri-query` 를 뺀다(확인, `CF:standard-logging.html`). 토스가 `/checkout/success`·`/exchange/success` 로 돌려보낼 때 쿼리에 `paymentKey`·`orderId`·`amount` 를 싣기 때문이다(확인, `PaymentResult.tsx`). `paymentKey` 만으로 할 수 있는 일은 확인 안 함이다(토스 문서를 열지 않았다).
+  - CloudWatch 배달(v2)로 필드를 고르면 `cs(Cookie)`·`cs-uri-query`·`cs(Referer)` 를 뺀다(확인, `CF:standard-logging.html`). 토스가 `/checkout/success`·`/exchange/success` 로 돌려보낼 때 쿼리에 `paymentKey`·`orderId`·`amount` 를 싣기 때문이다(확인, `PaymentResult.tsx`). `/checkout/success?paymentKey=…` 문서가 뜰 때 나가는 `/assets/*` 요청의 `Referer` 에 쿼리 전체가 실리므로(같은 출처라 전체 주소가 간다) `cs(Referer)` 도 뺀다(`PaymentResult.tsx` 가 주소를 바꾸는 것은 마운트 뒤다). `paymentKey` 만으로 할 수 있는 일은 확인 안 함이다(토스 문서를 열지 않았다).
   - 레거시 로그는 필드를 고를 수 없다. 로그 버킷의 읽기 권한을 좁힌다.
 - **실시간 로그**는 쓰지 않는다. 쓰게 되면 `cs-headers`(방문자 요청 헤더) 필드를 고르지 않는다(확인, `CF:real-time-logs.html`).
-- **WAF 로그와 샘플 요청**에는 방문자의 `cookie` 헤더 값이 실린다(확인, `WAF:data-protection-examples.html`). web ACL 의 데이터 보호로 `cookie` 헤더(SINGLE_HEADER) 값을 치환한다 — 로그와 샘플 둘 다에 걸린다. 로깅의 RedactedFields 는 샘플에 영향이 없다(확인, `WAFAPI:API_LoggingConfiguration.html`).
+- **WAF 로그와 샘플 요청**에는 방문자의 `cookie` 헤더 값이 실린다(확인, `WAF:data-protection-examples.html`). web ACL 의 데이터 보호로 `cookie`·`referer` 헤더(SINGLE_HEADER)와 쿼리 문자열(QUERY_STRING) 값을 치환한다 — 로그와 샘플 둘 다에 걸린다(WAF 로그의 `args` 필드와 `Referer` 에 `paymentKey` 가 실린다, `WAF:logging-fields.html`). 로깅의 RedactedFields 는 샘플에 영향이 없다(확인, `WAFAPI:API_LoggingConfiguration.html`).
 - 메일의 재설정·인증 토큰은 URL 조각(`#…`)에 있다(확인, `MailLinks.link`·`PasswordReset`). 브라우저가 서버로 보내지 않으므로 로그·`Referer` 에 실리지 않는다.
-- `X-Origin-Verify` 는 CloudFront 가 원본 요청에 붙이는 헤더다. 방문자 요청에는 없으므로 CloudFront·WAF 로그에 남지 않는다(추정). 서버 쪽 로그 금지 설정은 `deploy.md` 3절이다.
+- `X-Origin-Verify` 는 CloudFront 가 원본 요청에 붙이는 헤더다. 방문자 요청에는 없으므로 CloudFront·WAF 로그에 남지 않는다(추정). 단 RD-1 (가)의 Lambda@Edge 는 이 값을 이벤트로 받는다(7절). 서버 쪽 로그 금지 설정은 `deploy.md` 3절이다.
 
 ## 12. 확인 못 한 것
 
@@ -252,6 +255,8 @@
 |---|---|
 | 실제 CloudFront·S3·WAF·Lightsail 전부(미실행, U4) | 이 문서 전체 |
 | 같은 도메인으로 원본 항목 둘을 둘 수 있는지 | 1절 |
+| failover 문서의 OPTIONS 캐시 주의가 GET·HEAD 만 허용한 동작에도 걸리는지 | 2절 — 문서 전체의 전제 |
+| CloudFront 가 직접 내는 오류(메서드 403, 원본 둘 다 실패한 502·504)에 응답 헤더 정책이 붙는지 | 4절 |
 | 정책 방식 동작에서도 `Set-Cookie` 를 지우는지 | 3절 — 기대지 않게 썼다 |
 | TTL 0 인 사용자 정의 캐시 정책에서 압축을 켤 수 있는지 | R9 |
 | 배포 설정이 엣지에 퍼지는 시간 | RD-17 의 403 틈 |
