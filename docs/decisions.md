@@ -8033,7 +8033,7 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 
 ## Phase 4-D1 구현 결과 — 공개 HTML 껍데기 (2026-12-16)
 
-스펙 `docs/superpowers/specs/2026-12-15-phase4d-html-shell-design.md`, 계획 `docs/superpowers/plans/2026-12-15-phase4d1-html-shell.md` 대로 Task 1~7 을 했다(커밋 `4-D1 1`~`4-D1 7`, 그 뒤 이 문서). 마무리 시험: 백엔드 전체 2291건, 프런트 `npm test` 1234건·`npm run typecheck`, 셸 시험 파일 5개가 모두 녹색이다. 계획의 변이는 E2E 하나 밖에 모두 Red 를 보고 되돌렸다. 4-D2(sitemap·robots·기본 설명·R14)와 CloudFront·S3 설정(4-F)은 하지 않았다. 아래 항목은 **모두 사용자 확인 전**이다.
+스펙 `docs/superpowers/specs/2026-12-15-phase4d-html-shell-design.md`, 계획 `docs/superpowers/plans/2026-12-15-phase4d1-html-shell.md` 대로 Task 1~7 을 했다(커밋 `4-D1 1`~`4-D1 7`, 그 뒤 이 문서). 마무리 시험: 백엔드 전체 2291건, 프런트 `npm test` 1234건·`npm run typecheck`, 셸 시험 파일 5개가 모두 녹색이다. 계획의 변이는 둘을 빼고 모두 Red 를 보고 되돌렸다. 뺀 둘은 E2E 의 변이(CI 에서만 볼 수 있다)와 Task 3 의 「저장소를 세션 저장소로」다 — 뒤의 것은 감싸기 필터가 있으면 녹색이라 다른 변이 둘로 바꿨다(아래 세션 시험 결과). 4-D2(sitemap·robots·기본 설명·R14)와 CloudFront·S3 설정(4-F)은 하지 않았다. 아래 항목은 **모두 사용자 확인 전**이다.
 
 ### 사용자 확인 항목
 
@@ -8051,6 +8051,7 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
   - `/admin` 을 앱 경로에 따로 적었다. PathPattern 은 `/admin/**` 를 `/{slug}` 보다 뒤로 놓는다.
   - UUID 형식은 8-4-4-4-12 16진 정규식이다. 게시판 슬러그는 `Slug.valid`(100자)로 본다 — 65~100자는 질의 하나 뒤 404 다(DB 상한 64).
   - `/shop` 제목은 프런트 목록과 같은 「상품」, 카테고리는 카테고리 이름이다. 상품 JSON-LD 의 description 은 자기 값만 쓴다.
+  - Task 4 변이 둘을 바꿔 만들었다: 「`views.hit` 부르기」는 `UPDATE posts SET view_count …` 문으로(`Views.hit` 는 board 패키지 밖에서 부를 수 없다), 「이스케이프 뒤 자르기」는 이스케이프 → 자르기 → 되풀기(속성 이스케이프가 한 번 더 걸린다) 꼴로. 둘 다 Red 였다.
 - **바꾼 기존 시험**
   - `ReservedSlugsTest`: Task 3 뒤 백엔드 전체에서 1건 실패했다(앱 경로 `/exchange/success` 의 첫 마디 `exchange` 가 예약어가 아니다). 껍데기 문서 경로는 페이지 이름공간 그 자체라, 껍데기가 아닌 매핑은 지금 단언 그대로 두고 껍데기 매핑은 「한 마디 고정 경로는 예약어이거나 슬러그 형식이 아니다」로 본다. `exchange` 를 예약어에 넣을지는 정하지 않았다 — 두 마디 경로라 `/exchange` 페이지를 가리지 않는다.
   - `BoardReadMatrixTest`: 마무리 백엔드 전체에서 1건 실패했다 — Task 4 의 껍데기가 `BoardAccess` 조각을 쓰면서 `@BoardScope` 를 달지 않았다(Task 4 커밋 때는 껍데기 시험만 돌렸다). 코드에 표시를 달고, 시험의 목록(PATHS·OTHER_SLUG·클래스 목록)에 껍데기 둘을 더했다. 불변식을 넓혔고 풀지 않았다. 껍데기는 익명 고정이라 요청자 열을 돌지 않고, `ShellApiTest` P4D_2 가 대조한다(다른 슬러그 포함).

@@ -40,6 +40,8 @@ import tools.jackson.databind.json.JsonMapper;
  * 공개 HTML 껍데기(4-D 스펙 PD-3·4·10~12). 요청자를 보지 않는다 — 처리기의 매개변수는 경로 변수 String 뿐이고 모든 판정이 익명이다. 경로표는 셋이다:
  * 내용 경로, 앱 경로(App.tsx 의 나머지 — 200 + noindex), 나머지(404 껍데기 — 여러 마디는 ApiErrors 가 넘겨받는다). 껍데기가 없거나 DB 가
  * 실패하면 503 이다(CloudFront failover). 응답은 Content-Type 을 정해 둔다 — 크롤러의 Accept 와 협상하지 않는다.
+ * ponytail: 처리기가 GET 만이라 이 경로들에 올바른 CSRF 토큰을 붙인 POST·PUT 은 404 가 아니라 405 다. 문서 경로에 쓰기 요청을 보내는 화면이 생기면
+ * 405 를 404 껍데기로 바꾼다.
  */
 @RestController
 @Hidden
