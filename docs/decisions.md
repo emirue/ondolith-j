@@ -8395,3 +8395,63 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 - M-6 쿠키 값의 폭 0 문자: `/api/auth/remembered` 는 제어 문자·공백은 거르지만 폭 0 문자(U+200B 등)는 거르지 않는다. 손댄 값이 이메일 칸에 채워질 뿐이고 로그인은 서버가 다시 검사한다.
 - M-7 로그아웃 뒤 쿠키: 로그아웃해도 아이디 저장 쿠키는 남는다(30일, 또는 끄고 로그인할 때까지). 공용 PC 에서는 끄고 로그인해야 지워진다.
 - M-8 Enter 무반응: 환불 접수·송장 칸에서 Enter 는 아무 일도 하지 않고 안내도 없다(묻는 단추로 바꾼 대가).
+
+## Phase 6-B 구현 결과 — 검색 노출 마무리 A-211 (2026-12-16)
+
+개요 6-B(`docs/superpowers/specs/2026-12-16-phase6-overview.md`)를 U11 (가) 추천안대로 만들었다. 계획 문서는 없고 `6-B` 로 시작하는 커밋의 메시지로 대신한다. GA4 는 CSP 때문에 6-G 에 남았다.
+
+### 사용자 확인 항목
+
+- **U11 (가) 를 받았다고 보고 만들었다.** A-211 「검색 노출」 화면을 따로 두고(`/admin/seo`, `GET`·`POST /api/admin/seo`, `settings.update`), 끄기·robots 추가 규칙·소유 확인 셋·대표 이미지·기본 설명을 받는다. 답이 (나)·(다) 면 화면을 A-201 로 합치거나 끄기만 남긴다.
+- **끄기(noindex)가 걸리는 곳** — 키 `seo.noindex`(`"true"`·`"false"`)
+  - 켜면: 내용 경로 200 에 robots 메타(4-D `NOINDEX` 상수 그대로)와 `X-Robots-Tag: noindex`, 테마를 싣는 공개 앱 경로·`/robots.txt`·`/sitemap.xml` 에 헤더. robots.txt 의 몸은 바꾸지 않는다 — 막으면 크롤러가 noindex 를 못 읽는다(원문 A-211).
+  - 앱 경로·404 의 메타는 4-D 가 늘 싣는 상수라 켜도 하나다(겹치지 않는다). 그래서 「끄면 둘 다 없다」는 내용 경로·robots·sitemap 에만 맞는다.
+  - **404 껍데기는 설정과 상관없이 늘 헤더를 붙인다.** 404 는 질의 없이 만든다(P4D-8 이 0 을 단언) — 설정을 읽으면 아무 주소로나 질의를 일으킨다. 메타가 이미 늘 noindex 라 같은 뜻이다.
+  - `/admin`·`/api` 에는 헤더를 걸지 않는다. 원문은 공개 화면을 그리는 `renderPage` 에서만 건다(`internal/app/handler_public.go`). `/admin` 껍데기의 메타는 4-D 그대로다.
+  - robots.txt·sitemap 의 헤더는 원문에 없다(브리프대로 넓혔다). sitemap 은 noindex 를 바이트와 같이 60초 캐시한다 — 켜고 끈 뒤 sitemap 의 헤더는 최대 60초 늦다. 따로 읽으면 DB 가 죽었을 때 옛 바이트 대신 503 이 된다.
+- **robots 추가 규칙의 허용 지시어: User-agent·Disallow·Crawl-delay·Sitemap·# 주석. 원문 목록에서 Allow 를 뺐다.**
+  - 이유(RFC 9309, 이번에 본문 확인): 2.2.2 「가장 긴 일치가 이기고, Allow 와 Disallow 가 같으면 Allow」라 `Allow: /admin/` 이 기본 Disallow 를 덮는다. `*`·`$`·퍼센트 인코딩까지 따지면 어느 Allow 가 덮는지 가를 수 없다.
+  - 이름 붙은 그룹(`User-agent: GPTBot`)이 있으면 그 크롤러는 `*` 그룹을 읽지 않는다(2.2.1). 그래서 추가 규칙에 나온 이름을 robots.txt 첫 그룹의 User-agent 줄에도 적는다 — 같은 이름의 그룹은 합쳐지므로(2.2.1) 기본 Disallow 가 그 크롤러에게도 걸린다. User-agent 값은 product-token(영문·`-`·`_` 또는 `*`)만 받는다.
+  - `Sitemap:` 은 site-url origin 뒤 `/` 로 시작할 때만 받는다(PD-12·17 — 다른 주소의 사이트맵을 이 사이트 이름으로 알리지 않는다). 원문은 주소를 보지 않는다.
+  - 원문 그대로: CR 하나도 줄 끝, 줄마다 앞뒤 공백을 걷고 빈 줄을 버린다, 몇째 줄인지 알린다, 붙는 자리는 기본 규칙 뒤·`Sitemap:` 앞, 설정을 못 읽으면 기본 규칙만 낸다(5xx 면 크롤러가 사이트 전체를 읽지 않는다).
+  - 줄 길이 상한은 따로 두지 않았다. 전체 2000 코드 포인트(원문)가 상한이다. 제어 문자(탭 밖)는 422.
+- **소유 확인은 홈(`/`·`/index.html`)에만 싣는다.** 원문은 `partials/seo.html` 로 모든 공개 화면에 싣고, 주석은 「홈 `<head>` 에서 찾는다」다. 질의 수는 어느 쪽이든 같다.
+  - 값은 칸마다 그 이름의 meta(`google-site-verification`·`naver-site-verification`·`msvalidate.01`)의 `content` 만 Jsoup 으로 뽑는다. 원문은 정규식으로 아무 `content` 나 뽑는다 — 여기서는 다른 콘솔의 태그를 붙이면 422 다.
+  - 값 검사는 원문 `^[A-Za-z0-9_=-]{1,100}$` 이고, 껍데기는 서버가 만든 meta 의 속성으로만 싣는다(PD-11 ②, DB 에 공격 글자를 넣은 시험).
+- **기본 설명은 화면만 옮겼다.** 키 `site.description`, A-201 저장 API 의 `description`, 4-D2a 시험(`SettingsApiTest`·`ShellApiTest` P4D_14)은 그대로다. A-211 저장도 같은 `SiteName` 규칙(300자·제어 문자)으로 받아, 같은 키를 쓰는 저장 API 가 둘이다. A-201 화면은 이제 `description` 을 보내지 않는다.
+- **대표 이미지**
+  - 사진은 A-310 올리기(`/api/admin/pages/media`, `page.update`)를 그대로 쓴다. 화면은 고른 파일을 저장할 때 올리고 받은 id 를 같은 저장에 싣는다(알림 하나). 올리기가 실패하면 저장하지 않는다.
+  - **`settings.update` 만 있고 `page.update` 가 없는 역할은 사진을 올릴 수 없다**(칸 대신 안내). 기본 역할 가운데 A-211 을 여는 운영자·관리자는 둘 다 있다.
+  - 저장은 `media` 행의 id 만 받는다(상품 사진은 아니다). UUID 모양이 아니거나 행이 없으면 422(`errors.og_image`), 빈 값은 빼기다. 키는 `seo.og_image` 다. 원문은 `site.og_image` 에 링크 주소(http·https·`/` 경로)를 받는다(`internal/admin/handlers_seo.go`) — 개요 6-B 의 「A-310 으로 올려」를 따라 사진 id 로 바꿨다. 다른 사이트의 그림 주소는 못 쓴다.
+  - 「삭제·비공개면 싣지 않는다」: `media` 에는 공개 여부 열이 없고(uuid 를 아는 누구나 — 1-C3) 앱에는 `media` 행을 지우는 코드가 없다. 그래서 「행이 없음」 하나만 본다 — 껍데기의 설정 질의 안 `EXISTS`(질의 수 그대로). 깨진 값은 캐스트 전에 정규식으로 걸러 모든 문서가 503 이 되지 않는다.
+  - og:image 가 실리는 곳(글 표지·상품 사진 포함)에 `twitter:image` 를 같은 주소로 더했다. `twitter:card` 는 `summary` 그대로다. 트위터(X)가 og:image 를 대신 읽는다면 없어도 되는 태그다(추정 — X 문서를 이번에 다시 열지 않았다).
+- **숨길 수 있는 메뉴로 두었다** — `HiddenMenus.CORE` 에 `seo`. 원문 FR-720 의 고정 다섯에 A-211 이 없다.
+- **재인증 없음, 작업 로그는 바뀐 키 이름만.** 값이 모두 공개 문서에 실리고 원문 A-211 에 재인증이 없다(A-201 과 같다). 원문도 값은 GA4 만 남긴다.
+
+### 만든 것
+
+- 서버: `admin/SeoController.java`(새 파일 — 조회·저장·칸 검사), `ops/ShellController.java`(설정 질의에 키 다섯·대표 이미지 `EXISTS`, noindex 메타·헤더, 홈의 소유 확인, 기본 og:image·twitter:image), `ops/SitemapController.java`(robots 추가 규칙·그룹 이름·noindex 헤더·DB 실패 때 기본 규칙, sitemap noindex 캐시), `shared/HiddenMenus.java`(`seo`).
+- 프런트: `features/admin/SeoPage.tsx`(새 화면), `AdminLayout.tsx`(메뉴 항목), `SettingsPage.tsx`(기본 설명 칸 뺌). `openapi.json`·`schema.d.ts` 는 `npm run gen:api` 로 다시 만들었다.
+- 시험: `ShellApiTest` 의 `P6B_*` 여덟, `SeoPage.test.tsx`, 그리고 새 경로·메뉴를 아는 기존 시험의 목록 갱신 — `ReauthTargetsTest`(NOT_TARGETS·호출), `OpenApiFileTest`(경로 목록), `adminContract.test.ts`(PLAIN), `HiddenMenusApiTest`(CORE), `AdminLayout.test.tsx`(메뉴 목록·개수·자리 기대값), `SettingsPage.test.tsx`(설명 시험 셋을 `SeoPage.test` 로 옮기고 「A-201 에 칸이 없다」 하나), E2E `admin.spec.ts`·`users.spec.ts`(메뉴 목록).
+
+### 검증
+
+- 마무리 시험: 백엔드 전체 2330건(실패·오류·건너뜀 0), 프런트 `npm test` 1274건·`npm run typecheck`, 셸 시험 7파일이 녹색이다. `gen:api` 차이는 없다.
+- 변이(모두 Red 를 확인하고 `cmp` 로 되돌림)
+  - 끄기: robots 의 DB 실패 잡기 제거·내용 경로 메타 제거·`/admin` 에도 헤더·sitemap 헤더 제거·404 헤더 제거
+  - robots: Allow 받기·첫 그룹 이름 빼기·Sitemap 주소 검사 끄기·제어 문자 검사 끄기·User-agent 값 검사 끄기·길이를 UTF-16 으로·바뀌지 않아도 기록·`\n` 으로만 나누기
+  - 소유 확인: 태그에서 뽑기 끄기·아무 meta 의 content·값 모양 검사 넓히기·모든 내용 경로에 싣기·이스케이프 없이 싣기
+  - 대표 이미지: `EXISTS` 빼기·정규식 가드 없이 캐스트(모든 문서 503)·자기 사진보다 기본 먼저·행 확인 없이 받기·twitter:image 빼기
+  - 기본 설명: 앞뒤 공백 그대로 저장·검사 빼기
+  - 화면: 사진 올리기 건너뛰기·올리기 실패에도 저장·오류 칸 `aria-describedby` 빼기·빼기 체크 무시·서버 `HiddenMenus` 에서 `seo` 빼기(6-A 연결 시험)
+- 화면은 실제 구현을 빈 자리로 바꿔 Red 를 먼저 보고 되돌렸다(구현을 시험보다 먼저 썼다 — 순서를 지키려고 그렇게 확인했다).
+- 기존 시험 단언은 약하게 하지 않았다. `ShellApiTest` 의 질의 수(P4D_8·P4D_15)는 그대로 녹색이다 — 새 키는 껍데기의 설정 질의 하나에 더했다.
+
+### 미실행
+
+- E2E 를 쓰지 않았고 로컬에서 돌리지 않았다(CI 몫). 고친 것은 메뉴 목록 두 줄(`admin.spec.ts`·`users.spec.ts`)뿐이다.
+- 실제 크롤러·구글 서치 콘솔·네이버 서치어드바이저·빙 웹마스터 도구로 확인하지 않았다(소유 확인 통과, noindex 반영, 그룹 합치기를 실제 크롤러가 따르는지).
+- RFC 9309 를 따르지 않고 같은 이름의 그룹을 합치지 않는 크롤러는 이름 붙은 그룹에서 기본 Disallow 를 못 볼 수 있다. 그래도 `/admin`·`/me`·`/search` 는 앱 껍데기라 메타 noindex 가 늘 있다.
+- **failover 때 S3 SPA 에는 noindex 메타·`X-Robots-Tag`·robots 추가 규칙·소유 확인·대표 이미지가 없다**(U11 에서 받아들임 — 장애가 짧다는 가정, 추정). S3 에는 robots.txt 도 없다(`docs/aws-config.md:172`).
+- A-211 화면을 실제 브라우저에서 열어 보지 않았다(jsdom 시험만). 사진 미리보기는 `/api/media/{id}` 원본을 그대로 줄여 보인다.
+- 메모리 재측정(Phase 6 끝난 뒤 한 번에).

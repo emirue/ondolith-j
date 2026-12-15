@@ -109,6 +109,7 @@
   - 왜 이 자리: 4-D 껍데기(`ops/ShellController.java:58` NOINDEX, `ops/SitemapController.java:51` ROBOTS)에 얹는 일이고 CSP 를 건드리지 않는다.
   - 검증: 끄기를 켜면 모든 공개 문서에 noindex 메타와 `X-Robots-Tag`, 끄면 둘 다 없음. 붙여 넣은 태그에서 값만 뽑고 PD-11 벡터로 이스케이프. robots 추가 규칙의 개행·지시어 밖 줄은 422 이고 통과한 줄은 `/robots.txt` 끝에 붙는다.
   - 사용자 확인 전: U11.
+  - 결과(2026-12-16): U11 (가)대로 A-211(`/admin/seo`, `POST /api/admin/seo`)을 만들고 기본 설명 칸을 옮겼다. robots 추가 규칙은 기본 규칙을 덮지 못하게 원문 목록에서 Allow 를 뺐고, 소유 확인은 홈에만 싣는다. 404 는 설정과 상관없이 늘 헤더를 붙인다. 자세한 것은 `docs/decisions.md` 「Phase 6-B 구현 결과」.
 - **6-C 스팸 방지 ① honeypot** (서버 + 프런트, 작다)
   - 무엇을: 05 의 앞 절반. 가입·재설정 요청·글·댓글 네 폼의 숨은 칸. 채운 제출은 저장하지 않는다.
   - 검증: 네 API 에 그 칸을 채워 보내면 행이 늘지 않는다. 지금은 모르는 칸을 버리고 저장하므로 Red 가 선다. Jackson 설정은 이름 규칙 한 줄뿐이고(`application.properties:3`), 모르는 칸 무시를 `PagesApiTest:411`·`MenusApiTest:396` 이 단언한다. 네 API 각각은 확인 안 함.
