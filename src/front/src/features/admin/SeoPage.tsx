@@ -78,7 +78,7 @@ const valuesOf = (seo: Seo): SeoValues => ({
 });
 
 /**
- * 대표 이미지는 A-310 사진 올리기(/api/admin/pages/media, page.update)를 그대로 쓴다 — 기존 사진 처리를 거친 jpg·png 만 대표 이미지가 된다. 고른 파일은 저장할 때
+ * 대표 이미지는 A-310 사진 올리기(/api/admin/pages/media, page.update)를 그대로 쓴다 — 고른 파일은 기존 사진 처리(jpg·png 재인코딩)를 거친다. 고른 파일은 저장할 때
  * 올리고, 받은 id 를 같은 저장에 싣는다(알림은 저장 하나). 올리기가 실패하면 저장하지 않고 그 실패를 그린다.
  */
 function SeoForm({ seo, canUpload }: { seo: Seo; canUpload: boolean }) {

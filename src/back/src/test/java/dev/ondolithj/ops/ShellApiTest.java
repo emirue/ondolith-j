@@ -1422,8 +1422,9 @@ class ShellApiTest {
 	}
 
 	/**
-	 * 소유 확인(구글·네이버·빙): 붙여 넣은 태그에서 그 이름의 meta 의 content 만 HTML 파서로 뽑고, 값은 영문·숫자·-·_·= 100자(원문 A-211)라 아니면 422 다.
-	 * 다른 콘솔의 태그·스크립트 섞인 태그는 422 다. 홈(/·/index.html) 에만 서버가 만든 meta 로 싣고, 다른 경로에는 없다. 빈 값은 끄기다.
+	 * 소유 확인(구글·네이버·빙): 붙여 넣은 글에 < 가 있으면 HTML 파서로 그 이름의 meta 의 content 만 뽑고 나머지(다른 태그·스크립트)는 버린다 — 같은 이름
+	 * 태그가 여럿이면 첫 값이고, 태그·속성 이름의 대소문자는 가리지 않는다. 그 이름의 meta 가 없으면(다른 콘솔의 태그·스크립트뿐) 붙여 넣은 글 그대로 값 검사를
+	 * 받아 422 다. 값은 영문·숫자·-·_·= 100자(원문 A-211). 홈(/·/index.html) 에만 서버가 만든 meta 로 싣고, 다른 경로에는 없다. 빈 값은 끄기다.
 	 */
 	@Test
 	void P6B_3_소유_확인은_붙여_넣은_태그에서_값만_뽑아_홈에_싣는다() throws Exception {
@@ -1461,6 +1462,9 @@ class ShellApiTest {
 			assertThat(op.logs()).containsExactly("seo.google_verification,seo.naver_verification,seo.bing_verification");
 			assertThat(op.save(Map.of("naver_verification", "")).statusCode()).isEqualTo(204);
 			assertThat(doc(get(f.http(), "/")).select("meta[name=naver-site-verification]")).isEmpty();
+			assertThat(op.save(Map.of("google_verification", "<META NAME=\"google-site-verification\" CONTENT=\"first\">"
+					+ "<meta name=\"google-site-verification\" content=\"second\"><script>x()</script>")).statusCode()).isEqualTo(204);
+			assertThat(setting("seo.google_verification")).isEqualTo("first");
 		}
 		finally {
 			noSeo();

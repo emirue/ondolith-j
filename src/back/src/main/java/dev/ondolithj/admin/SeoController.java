@@ -153,7 +153,8 @@ class SeoController {
 		if (req.robotsExtra() != null) {
 			robots(req.robotsExtra(), errors, values);
 		}
-		// 대표 이미지는 A-310 으로 올린 사진(기존 사진 처리를 거친 jpg·png)의 id 만이다. 빈 값은 빼기다
+		// 대표 이미지는 media 행이 있는 사진의 id 다. 화면은 A-310 으로 올리지만 회원이 게시판에 올린 사진(P-214)도 같은 표라 받는다 — 사진은 id 를 아는
+		// 누구나 이미 본다(MediaController, 1-C3)라 볼 수 있는 범위가 넓어지지 않는다. 빈 값은 빼기다
 		if (req.ogImage() != null) {
 			String id = req.ogImage().strip();
 			if (id.isEmpty()) {
