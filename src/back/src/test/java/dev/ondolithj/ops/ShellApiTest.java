@@ -1378,6 +1378,70 @@ class ShellApiTest {
 		}
 	}
 
+	/**
+	 * 소유 확인(구글·네이버·빙): 붙여 넣은 태그에서 그 이름의 meta 의 content 만 HTML 파서로 뽑고, 값은 영문·숫자·-·_·= 100자(원문 A-211)라 아니면 422 다.
+	 * 다른 콘솔의 태그·스크립트 섞인 태그는 422 다. 홈(/·/index.html) 에만 서버가 만든 meta 로 싣고, 다른 경로에는 없다. 빈 값은 끄기다.
+	 */
+	@Test
+	void P6B_3_소유_확인은_붙여_넣은_태그에서_값만_뽑아_홈에_싣는다() throws Exception {
+		Seo op = seoAdmin();
+		try {
+			for (var b : List.of(Map.entry("google_verification", "<meta name=\"naver-site-verification\" content=\"abc\" />"),
+					Map.entry("naver_verification", "<meta name=\"naver-site-verification\" content=\"a&quot;&gt;&lt;script&gt;x()&lt;/script&gt;\">"),
+					Map.entry("bing_verification", "<meta name=\"msvalidate.01\" content=\"" + "A".repeat(101) + "\">"),
+					Map.entry("google_verification", "a.b"), Map.entry("google_verification", "<script>x()</script>"))) {
+				unprocessable(op.save(Map.of(b.getKey(), b.getValue(), "noindex", true)), b.getKey());
+				assertThat(setting("seo." + b.getKey())).as(b.getValue()).isNull();
+				assertThat(setting("seo.noindex")).isNull();
+			}
+			HttpResponse<String> ok = op.save(Map.of("google_verification",
+					"  <meta name=\"google-site-verification\" content=\" Ab_9-z= \" />\n", "naver_verification",
+					"<meta name=\"naver-site-verification\" content=\"0123456789abcdef0123456789abcdef01234567\" />",
+					"bing_verification", " 0123456789ABCDEF0123456789ABCDEF "));
+			assertThat(ok.statusCode()).as(ok.body()).isEqualTo(204);
+			assertThat(setting("seo.google_verification")).isEqualTo("Ab_9-z=");
+			assertThat(setting("seo.naver_verification")).isEqualTo("0123456789abcdef0123456789abcdef01234567");
+			assertThat(setting("seo.bing_verification")).isEqualTo("0123456789ABCDEF0123456789ABCDEF");
+			JsonNode v = op.view();
+			assertThat(v.get("google_verification").asString()).isEqualTo("Ab_9-z=");
+			assertThat(v.get("bing_verification").asString()).isEqualTo("0123456789ABCDEF0123456789ABCDEF");
+			for (String home : List.of("/", "/index.html")) {
+				Document d = doc(get(f.http(), home));
+				assertThat(metaContent(d, "meta[name=google-site-verification]")).isEqualTo("Ab_9-z=");
+				assertThat(metaContent(d, "meta[name=naver-site-verification]")).isEqualTo("0123456789abcdef0123456789abcdef01234567");
+				assertThat(metaContent(d, "meta[name=msvalidate.01]")).isEqualTo("0123456789ABCDEF0123456789ABCDEF");
+				assertThat(d.select("meta[name$=verification], meta[name=msvalidate.01]")).hasSize(3);
+			}
+			for (String p : List.of("/about", "/board/b-pub", "/login", "/no-such")) {
+				assertThat(body(get(f.http(), p))).as(p).doesNotContain("verification").doesNotContain("msvalidate");
+			}
+			assertThat(op.logs()).containsExactly("seo.google_verification,seo.naver_verification,seo.bing_verification");
+			assertThat(op.save(Map.of("naver_verification", "")).statusCode()).isEqualTo(204);
+			assertThat(doc(get(f.http(), "/")).select("meta[name=naver-site-verification]")).isEmpty();
+		}
+		finally {
+			noSeo();
+		}
+	}
+
+	/** DB 에 저장 검사를 거치지 않은 값이 있어도 서버가 만든 meta 의 속성으로만 실린다(PD-11 ② 벡터). */
+	@Test
+	void P6B_3_소유_확인_값은_속성으로_이스케이프된다() throws Exception {
+		try {
+			int scripts = doc(get(f.http(), "/")).select("script").size();
+			seo(f, "seo.google_verification", ATTACK);
+			HttpResponse<byte[]> r = get(f.http(), "/");
+			Document d = doc(r);
+			assertThat(metaContent(d, "meta[name=google-site-verification]")).isEqualTo(ATTACK.replace("\u0001", " "));
+			assertThat(d.select("script")).hasSize(scripts);
+			assertThat(d.select("img")).isEmpty();
+			outsideIsShell(body(r));
+		}
+		finally {
+			noSeo();
+		}
+	}
+
 	/** robots.txt 가 설정을 못 읽으면 기본 규칙을 낸다 — 5xx 면 크롤러가 사이트 전체를 읽지 않는다(원문 handler_seo.go robots). */
 	@Test
 	void P6B_1_robots_는_DB_가_죽어도_기본_규칙이다() throws Exception {

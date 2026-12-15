@@ -66,7 +66,7 @@ public class ShellController {
 
 	// 질의 하나로 제목·설명·JSON-LD 의 공개 값과 활성 테마 키를 읽는다(/api/site 와 같은 공개 값). 사용자 정의 테마면 Themes 가 한 번 더 읽는다
 	private static final String SETTINGS = "SELECT key, value FROM settings WHERE key IN ('site.name', 'site.description', 'business.name', "
-			+ "'theme.active', 'seo.noindex')";
+			+ "'theme.active', 'seo.noindex', 'seo.google_verification', 'seo.naver_verification', 'seo.bing_verification')";
 
 	// 전체 일치로 본다 — find() 의 $ 는 끝 개행 앞에서도 맞는다(ThemeSpec 과 같다)
 	private static final Pattern HEX = Pattern.compile("#[0-9a-f]{6}");
@@ -318,11 +318,24 @@ public class ShellController {
 			meta.append(meta("property", "og:image", url(c.image())));
 		}
 		meta.append(site(name));
+		// 소유 확인은 콘솔이 홈 <head> 에서 찾는다 — 홈에만 싣는다. 메타 이름은 admin SeoController 와 같다
+		if (c.path().equals("/")) {
+			verification(meta, settings, "seo.google_verification", "google-site-verification");
+			verification(meta, settings, "seo.naver_verification", "naver-site-verification");
+			verification(meta, settings, "seo.bing_verification", "msvalidate.01");
+		}
 		if (c.ld() != null) {
 			meta.append("<script type=\"application/ld+json\">").append(ld(c.ld())).append("</script>");
 		}
 		return respond(HttpStatus.OK, shell.get(), themes.effective(settings.get("theme.active")),
 				c.title() == null ? name : c.title() + " – " + name, meta.toString(), noindex(settings));
+	}
+
+	private static void verification(StringBuilder meta, Map<String, String> settings, String key, String name) {
+		String value = settings.get(key);
+		if (value != null && !value.isEmpty()) {
+			meta.append(meta("name", name, value));
+		}
 	}
 
 	private Map<String, Object> thing(String type, String name) {

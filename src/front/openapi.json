@@ -3675,6 +3675,15 @@
       },
       "SeoRequest" : {
         "properties" : {
+          "bing_verification" : {
+            "type" : "string"
+          },
+          "google_verification" : {
+            "type" : "string"
+          },
+          "naver_verification" : {
+            "type" : "string"
+          },
           "noindex" : {
             "type" : "boolean"
           },
@@ -3686,6 +3695,15 @@
       },
       "SeoView" : {
         "properties" : {
+          "bing_verification" : {
+            "type" : "string"
+          },
+          "google_verification" : {
+            "type" : "string"
+          },
+          "naver_verification" : {
+            "type" : "string"
+          },
           "noindex" : {
             "type" : "boolean"
           },
@@ -7814,7 +7832,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)"
+            "description" : "입력 오류. errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)·errors.google_verification·naver_verification·bing_verification(값 모양이 아님·다른 콘솔의 태그)"
           },
           "429" : {
             "content" : {

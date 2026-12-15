@@ -19,6 +19,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Element;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -42,7 +44,13 @@ class SeoController {
 
 	private static final String ROBOTS = "seo.robots_extra";
 
-	private static final List<String> KEYS = List.of(NOINDEX, ROBOTS);
+	private static final String GOOGLE = "seo.google_verification";
+
+	private static final String NAVER = "seo.naver_verification";
+
+	private static final String BING = "seo.bing_verification";
+
+	private static final List<String> KEYS = List.of(NOINDEX, ROBOTS, GOOGLE, NAVER, BING);
 
 	private static final int ROBOTS_MAX = 2000;
 
@@ -58,13 +66,18 @@ class SeoController {
 	/** 줄을 나눈 뒤 남은 제어 문자(탭은 공백이다). */
 	private static final Pattern CONTROL = Pattern.compile("[\\p{Cc}&&[^\\t]]");
 
+	/** 콘솔이 주는 소유 확인 값의 모양(원문 A-211: 구글은 base64url, 네이버는 16진 40자, 빙은 16진 32자). 100자는 원문 상한이다. */
+	private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_=-]{1,100}");
+
+	static final String BAD_TOKEN = "콘솔이 준 태그나 그 content 값을 넣으세요 (영문·숫자·-·_·= 100자 이하)";
+
 	static final String BAD_ROBOTS = "User-agent(영문·-·_ 이름 또는 *)·Disallow·Crawl-delay·Sitemap(이 사이트 주소) 줄과 # 주석만 적을 수 있습니다 (%d번째 줄)";
 
-	record SeoView(boolean noindex, String robotsExtra) {
+	record SeoView(boolean noindex, String robotsExtra, String googleVerification, String naverVerification, String bingVerification) {
 	}
 
 	/** 고정 레코드(D86 2.5). 빠지거나 null 인 칸은 그대로다. */
-	record SeoRequest(Boolean noindex, String robotsExtra) {
+	record SeoRequest(Boolean noindex, String robotsExtra, String googleVerification, String naverVerification, String bingVerification) {
 	}
 
 	private final JdbcClient jdbc;
@@ -92,7 +105,8 @@ class SeoController {
 		jdbc.sql("SELECT key, value FROM settings WHERE key IN (:keys)").param("keys", KEYS).query(rs -> {
 			v.put(rs.getString(1), rs.getString(2));
 		});
-		return new SeoView("true".equals(v.get(NOINDEX)), v.getOrDefault(ROBOTS, ""));
+		return new SeoView("true".equals(v.get(NOINDEX)), v.getOrDefault(ROBOTS, ""), v.getOrDefault(GOOGLE, ""), v.getOrDefault(NAVER, ""),
+				v.getOrDefault(BING, ""));
 	}
 
 	@AdminPermission(Permission.SETTINGS_UPDATE)
@@ -101,7 +115,7 @@ class SeoController {
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·noindex 가 참거짓이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)·errors.google_verification·naver_verification·bing_verification(값 모양이 아님·다른 콘솔의 태그)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> save(@RequestBody SeoRequest req, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		Map<String, String> errors = new HashMap<>();
@@ -112,6 +126,10 @@ class SeoController {
 		if (req.robotsExtra() != null) {
 			robots(req.robotsExtra(), errors, values);
 		}
+		// 메타 이름은 ShellController.home 과 같다
+		verification(req.googleVerification(), GOOGLE, "google-site-verification", errors, values);
+		verification(req.naverVerification(), NAVER, "naver-site-verification", errors, values);
+		verification(req.bingVerification(), BING, "msvalidate.01", errors, values);
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
 		}
@@ -125,6 +143,27 @@ class SeoController {
 			operationLog.record(actor, OperationLog.Action.SETTINGS_UPDATE, null, String.join(",", changed), ClientIp.of(request));
 		}
 		return ResponseEntity.noContent().build();
+	}
+
+	/**
+	 * 소유 확인 값. 붙여 넣은 태그면 그 이름의 meta 의 content 만 HTML 파서로 뽑는다(정규식으로 태그를 읽지 않는다). 다른 콘솔의 태그·태그가 아닌 HTML 은 원래
+	 * 글자가 남아 값 모양 검사에서 422 다. 빈 값은 끄기다.
+	 */
+	private static void verification(String raw, String key, String meta, Map<String, String> errors, Map<String, String> values) {
+		if (raw == null) {
+			return;
+		}
+		String v = raw.strip();
+		if (v.contains("<")) {
+			Element e = Jsoup.parse(v).selectFirst("meta[name=\"" + meta + "\"][content]");
+			v = e == null ? v : e.attr("content").strip();
+		}
+		String field = key.substring("seo.".length());
+		if (!v.isEmpty() && !TOKEN.matcher(v).matches()) {
+			errors.put(field, BAD_TOKEN);
+			return;
+		}
+		values.put(key, v);
 	}
 
 	/** 줄 끝(CRLF·CR·LF — RFC 9309)을 \n 으로 맞추고 줄마다 앞뒤 공백을 걷어 빈 줄을 버린다. 받지 않는 줄이 있으면 몇째 줄인지 알린다(원문 A-211). */

@@ -3820,10 +3820,16 @@ export interface components {
             total?: number;
         };
         SeoRequest: {
+            bing_verification?: string;
+            google_verification?: string;
+            naver_verification?: string;
             noindex?: boolean;
             robots_extra?: string;
         };
         SeoView: {
+            bing_verification?: string;
+            google_verification?: string;
+            naver_verification?: string;
             noindex?: boolean;
             robots_extra?: string;
         };
@@ -7051,7 +7057,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지) */
+            /** @description 입력 오류. errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)·errors.google_verification·naver_verification·bing_verification(값 모양이 아님·다른 콘솔의 태그) */
             422: {
                 headers: {
                     [name: string]: unknown;
