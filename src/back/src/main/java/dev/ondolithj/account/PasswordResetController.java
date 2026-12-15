@@ -1,5 +1,6 @@
 package dev.ondolithj.account;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import dev.ondolithj.auth.PublicApi;
 import dev.ondolithj.auth.RateLimitProperties;
 import dev.ondolithj.auth.RateLimiter;
@@ -9,6 +10,7 @@ import dev.ondolithj.shared.ApiErrors;
 import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.EmailCheck;
 import dev.ondolithj.shared.FieldErrors;
+import dev.ondolithj.shared.Honeypot;
 import dev.ondolithj.shared.OperationLog;
 import dev.ondolithj.shared.Password;
 import dev.ondolithj.shared.Refused;
@@ -52,7 +54,9 @@ class PasswordResetController {
 
 	static final String COMPLETE = "/api/account/password/complete";
 
-	record ForgotInput(String email) {
+	/** websiteUrl 은 숨은 칸이다(6-C). */
+	record ForgotInput(String email,
+			@JsonProperty(Honeypot.FIELD) @Schema(description = "숨은 칸 — 사람은 비워 둔다. 채우면 메일·토큰 없이 정상과 같은 204") String websiteUrl) {
 	}
 
 	record TokenInput(String token) {
@@ -125,6 +129,11 @@ class PasswordResetController {
 		Optional<String> error = emails.error(in.email());
 		if (error.isPresent()) {
 			throw new FieldErrors(Map.of("email", error.get()));
+		}
+		// 숨은 칸(6-C): 버킷 뒤라 한도를 쓰고, 큐 앞이다. 계정을 보지 않으니 어느 주소에나 정상과 같은 204 다
+		if (Honeypot.filled(in.websiteUrl())) {
+			log.info("재설정 요청 — 숨은 칸이 채워져 보내지 않음");
+			return ResponseEntity.noContent().build();
 		}
 		String email = EmailCheck.normalize(in.email());
 		queue.enqueue(MailQueue.Kind.PASSWORD_RESET, null, site -> reset.issueFor(email)

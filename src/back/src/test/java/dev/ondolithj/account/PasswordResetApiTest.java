@@ -223,6 +223,24 @@ class PasswordResetApiTest {
 		assertThat(tokens(off)).isZero();
 	}
 
+	/** 6-C: 숨은 칸(website-url)을 채운 요청은 있는 주소·없는 주소 모두 정상과 같은 204 이고 토큰·메일이 없다. 정상 요청은 그대로 메일이 간다. */
+	@Test
+	void 숨은_칸을_채운_요청은_있는_주소_없는_주소_모두_정상과_같은_204_이고_토큰과_메일이_없다() throws Exception {
+		String normal = email();
+		String active = email();
+		String none = email();
+		f.user(normal);
+		UUID id = f.user(active);
+		String trapped = "http://spam.example/";
+		same204(List.of(forgot(normal), f.http().post(PATH, JSON.writeValueAsString(Map.of("email", active, "website-url", trapped))),
+				f.http().post(PATH, JSON.writeValueAsString(Map.of("email", none, "website-url", trapped)))));
+		f.drainMail();
+		assertThat(smtp.await(normal, WAIT).rcpts()).containsExactly(normal);
+		assertThat(rcpt(smtp, active)).isFalse();
+		assertThat(rcpt(smtp, none)).isFalse();
+		assertThat(tokens(id)).isZero();
+	}
+
 	@Test
 	void 재설정_메일은_text_plain_한_파트_첫_주소가_토큰_링크이고_그_줄_전체가_링크() throws Exception {
 		String to = email();
