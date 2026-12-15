@@ -1,5 +1,6 @@
 package dev.ondolithj.account;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import dev.ondolithj.auth.PublicApi;
 import dev.ondolithj.auth.RateLimitProperties;
 import dev.ondolithj.auth.RateLimiter;
@@ -13,6 +14,7 @@ import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.CustomFields;
 import dev.ondolithj.shared.EmailCheck;
 import dev.ondolithj.shared.FieldErrors;
+import dev.ondolithj.shared.Honeypot;
 import dev.ondolithj.shared.Password;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.Seal;
@@ -63,11 +65,12 @@ class SignupController {
 	private static final String FIND = "SELECT id, email FROM users WHERE email = ?";
 
 	/**
-	 * 고정 레코드 — 역할·is_active·인증 시각·id 는 받지 않는다(T19). customFields 는 회원 항목 값이다(Phase 2 스펙 8.3). {@code toString} 은
-	 * 비밀번호를 가린다.
+	 * 고정 레코드 — 역할·is_active·인증 시각·id 는 받지 않는다(T19). customFields 는 회원 항목 값이다(Phase 2 스펙 8.3). websiteUrl 은 숨은
+	 * 칸이다(6-C). {@code toString} 은 비밀번호를 가린다.
 	 */
 	record SignupInput(String email, String displayName, String password,
-			@Schema(implementation = Map.class) JsonNode customFields) {
+			@Schema(implementation = Map.class) JsonNode customFields,
+			@JsonProperty(Honeypot.FIELD) @Schema(description = "숨은 칸 — 사람은 비워 둔다. 채우면 저장하지 않고 정상과 같은 204") String websiteUrl) {
 
 		@Override
 		public String toString() {
@@ -153,6 +156,11 @@ class SignupController {
 		}
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
+		}
+		// 숨은 칸(6-C): 버킷 뒤라 한도를 쓰고, BCrypt·INSERT·메일 앞이다(원문 「해시 전에」). 응답은 정상과 같다 — 걸린 것을 알리지 않는다
+		if (Honeypot.filled(in.websiteUrl())) {
+			log.info("가입 요청 — 숨은 칸이 채워져 저장하지 않음");
+			return ResponseEntity.noContent().build();
 		}
 		String email = EmailCheck.normalize(in.email());
 		// 비밀번호·끔 갈래는 새 주소·중복 모두 BCrypt 한 번(T2). 트랜잭션 밖에서 먼저 한다
