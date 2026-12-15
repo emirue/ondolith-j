@@ -1,7 +1,8 @@
 import { expect as baseExpect, test as base, type BrowserContext, type CDPSession, type Page } from "@playwright/test";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync } from "node:fs";
-import { createConnection } from "node:net";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { createConnection, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -33,6 +34,28 @@ async function until(what: string, seconds: number, check: () => Promise<boolean
     await new Promise((r) => setTimeout(r, 500));
   }
   throw new Error(`${seconds}초 안에 ${what} 되지 않음`);
+}
+
+/**
+ * 루프백 가짜 S3(4-D 스펙 P4D-12): `GET /assets/shell/<판>/index.html` 에 그때 읽은 `dist/index.html` 을 낸다. 나머지는 404.
+ * jar 가 `--ondolithj.shell-url` 로 여기서 공개 HTML 껍데기를 가져온다. 다른 spec 의 문서는 여전히 Vite preview 가 낸다.
+ */
+async function fakeS3(): Promise<Server> {
+  const dist = path.resolve(import.meta.dirname, "../dist/index.html");
+  const server = createServer((req, res) => {
+    let body: Buffer | undefined;
+    if (req.method === "GET" && /^\/assets\/shell\/[^/]+\/index\.html$/.test(req.url ?? "")) {
+      try {
+        body = readFileSync(dist);
+      } catch {
+        // 빌드 전 — 404 로 둔다(던지면 작업자가 죽는다). jar 는 껍데기 없이 문서 요청에 503 을 낸다
+      }
+    }
+    if (body) res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(body);
+    else res.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return server;
 }
 
 const portOpen = (port: number) =>
@@ -94,6 +117,7 @@ export const test = base.extend<{ stack: Stack; guard: Watch }>({
     mkdirSync(path.dirname(log), { recursive: true });
     const logFd = openSync(log, "w");
     let app: ChildProcess | undefined;
+    const s3 = await fakeS3();
     try {
       docker("run", "-d", "--rm", "--name", name, "-p", "127.0.0.1::5432", "-e", "POSTGRES_USER=app",
         "-e", `POSTGRES_PASSWORD=${DB_PASS}`, "-e", "POSTGRES_DB=app", "postgres:18-alpine");
@@ -106,7 +130,8 @@ export const test = base.extend<{ stack: Stack; guard: Watch }>({
       // 4-B IP 한도: 모든 시험이 한 IP(127.0.0.1)에서 돈다 — 목록·검색·글 작성·올리기 한도를 크게 준다
       app = spawn("java", ["-jar", jar, "--server.port=8080", "--server.address=127.0.0.1", "--spring.main.log-startup-info=false",
         "--ondolithj.rate-limit.public-read-ip=100000", "--ondolithj.rate-limit.post-ip=100000",
-        "--ondolithj.rate-limit.upload-ip-per-hour=100000"],
+        "--ondolithj.rate-limit.upload-ip-per-hour=100000",
+        `--ondolithj.shell-url=http://127.0.0.1:${(s3.address() as AddressInfo).port}/assets/shell/`],
         { cwd: work, stdio: ["ignore", logFd, logFd] });
       await until("jar 가 health 에 응답", 90, async () => (await fetch("http://127.0.0.1:8080/api/health")).ok);
       await use({
@@ -126,6 +151,7 @@ export const test = base.extend<{ stack: Stack; guard: Watch }>({
       }
       rmSync(work, { recursive: true, force: true });
       closeSync(logFd);
+      s3.close();
     }
   },
 });
