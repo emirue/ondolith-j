@@ -123,7 +123,9 @@ rm -f /tmp/install.json /tmp/cj
 
 이 값이 없으면 앱은 기동 때 `origin.secret 이 없어 원본 확인이 꺼져 있습니다` 를 WARN 으로 찍고, 두 가지가 생긴다.
 - CloudFront 를 거치지 않은 요청도 받는다.
-- 방문자 IP 를 알 수 없다. 그래서 IP 한도가 모두 사이트 전체에서 버킷 하나가 된다(로그인·관리자·재설정·가입·담기·비회원 주문·조회·공개 읽기·글 작성·올리기). 예를 들어 누군가 분당 10번 로그인에 실패하면, 관리자를 포함한 모든 사람의 로그인이 1분 동안 막힌다.
+- 방문자 IP 를 알 수 없다. CloudFront 뒤에서는 엣지 IP 가 키가 되어, 같은 엣지를 지나는 방문자가 IP 한도를 함께 쓴다(로그인·관리자·재설정·가입·담기·비회원 주문·조회·공개 읽기·글 작성·올리기). 예를 들어 누군가 분당 10번 로그인에 실패하면, 관리자를 포함한 모든 사람의 로그인이 1분 동안 막힌다.
+
+**4번 확인이 끝나기 전에는 `server.address=127.0.0.1` 을 지우지 않고, 방화벽의 원본 포트도 열지 않는다.**
 
 **켜는 차례** — 이 순서를 지킨다. 1~3 사이에는 사이트가 잠기지 않는다. 앱은 재시작 전까지 헤더를 보지 않는다.
 1. 값을 만든다: `openssl rand -base64 32`(44자). 허용 문자는 `A-Z a-z 0-9 + / = _ -` 이고 32자 이상이어야 한다.
@@ -170,19 +172,33 @@ rm -f /tmp/install.json /tmp/cj
 - Tomcat 이 직접 TLS 를 한다. 아래 설정은 로컬에서 자체 서명 인증서로 확인했다.
   - https 요청은 200, 같은 포트의 평문 요청은 400 이었다.
   - 인증서 파일을 바꾸자 약 13초 뒤 새 인증서로 응답했다.
-- 이때 `server.address` 줄은 지운다. 모든 인터페이스에서 듣는다.
+- 이때 `server.address` 줄은 지운다(3절 4번을 확인한 뒤). 모든 인터페이스에서 듣는다.
   ```properties
   server.port=8443
   server.ssl.bundle=origin
-  spring.ssl.bundle.pem.origin.keystore.certificate=file:/etc/letsencrypt/live/origin.example.com/fullchain.pem
-  spring.ssl.bundle.pem.origin.keystore.private-key=file:/etc/letsencrypt/live/origin.example.com/privkey.pem
+  spring.ssl.bundle.pem.origin.keystore.certificate=file:/opt/ondolith-j/tls/fullchain.pem
+  spring.ssl.bundle.pem.origin.keystore.private-key=file:/opt/ondolith-j/tls/privkey.pem
   spring.ssl.bundle.pem.origin.reload-on-update=true
   ```
 - CloudFront 쪽 조건(AWS 문서):
   - 원본 인증서는 공인 CA 가 서명해야 한다. 자체 서명이면 502 다.
   - 인증서가 원본 도메인과 맞아야 하고, 전체 체인이 필요하다. HTTPS 포트는 443 또는 1024–65535 를 쓸 수 있다.
   - 앱 계정은 1024 아래 포트를 열 수 없으므로 8443 을 쓴다.
-- 확인 안 함: certbot 발급·갱신, 그리고 앱 계정(`ondolithj`)이 `/etc/letsencrypt/live` 의 키를 읽을 수 있는지. 읽지 못하면 앱이 뜨지 않는다.
+- 앱 계정은 `/etc/letsencrypt` 의 키를 읽지 못한다(`live`·`archive` 는 root 만 — certbot 문서). 그래서 발급·갱신 때마다 복사한다(certbot 은 **미실행**).
+  ```bash
+  sudo install -d -o ondolithj -g ondolithj -m 700 /opt/ondolith-j/tls
+  sudo tee /etc/letsencrypt/renewal-hooks/deploy/ondolith-j.sh >/dev/null <<'EOF'
+  #!/bin/sh
+  set -e
+  for f in fullchain.pem privkey.pem; do
+    install -o ondolithj -g ondolithj -m 600 "$RENEWED_LINEAGE/$f" "/opt/ondolith-j/tls/$f"
+  done
+  EOF
+  sudo chmod 755 /etc/letsencrypt/renewal-hooks/deploy/ondolith-j.sh
+  # 처음 발급한 뒤에는 한 번 직접 돌린다
+  sudo RENEWED_LINEAGE=/etc/letsencrypt/live/origin.example.com /etc/letsencrypt/renewal-hooks/deploy/ondolith-j.sh
+  ```
+- 인증서는 DNS-01 로 받거나, HTTP-01 이면 발급·갱신을 위해 80 포트를 열어 둔다(certbot 문서). 갱신에 실패하면 만료 뒤 CloudFront 가 502 를 낸다.
 - TLS 로 받은 요청의 응답에는 앱이 `Strict-Transport-Security: max-age=31536000 ; includeSubDomains` 를 붙인다(Spring Security 기본, 로컬 확인).
   - `includeSubDomains` 라서 방문자 도메인의 모든 하위 도메인이 https 여야 한다.
 - (가)처럼 원본을 HTTP 로 두면 CloudFront 와 서버 사이에서 세션 쿠키·`X-Origin-Verify` 가 평문으로 다닌다.
@@ -192,7 +208,7 @@ rm -f /tmp/install.json /tmp/cj
 
   | 헤더 | 값 |
   |---|---|
-  | `Strict-Transport-Security` | `max-age=31536000` |
+  | `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` |
   | `X-Frame-Options` | `DENY` |
   | `X-Content-Type-Options` | `nosniff` |
   | `Referrer-Policy` | `strict-origin-when-cross-origin` |
@@ -224,14 +240,15 @@ rm -f /tmp/install.json /tmp/cj
 - 웹훅 경로 `/api/webhooks/payment/toss` 는 봇·관리형 규칙에서 뺀다.
   - 결제사 서버는 브라우저가 아니라 막히기 쉽다.
   - 막히면 입금이 주문에 반영되지 않고, A-603 에도 흔적이 남지 않는다.
-- 확인 안 함: 규칙 이름, 그리고 WAF 의 본문 검사가 사진·첨부 올리기를 막지 않는지.
+- AWS 관리형 Core rule set(`AWSManagedRulesCommonRuleSet`)을 쓰면 `SizeRestrictions_BODY` 를 Count 로 바꾼다. 8 KB 넘는 본문을 막아(AWS 문서) 사진·첨부 올리기와 긴 글 저장이 403 이 된다.
+- 확인 안 함: 그 밖의 관리형 규칙이 정상 요청을 막는지.
 - 앱은 거절한 요청의 남은 본문을 읽지 않는다(`server.tomcat.max-swallow-size=0`, RB-10).
   - 그래서 본문을 보내는 도중에 거절된 손님은 문구 대신 연결 끊김을 볼 수 있다. 해당 상태는 413·429·503·401·403 이고, 첨부 422·409·404 와 사진 415 도 그럴 수 있다(추정).
   - 상품 사진 화면은 올리기 전에 크기를 보지 않는다. 그래서 10 MiB 를 넘는 사진은 「너무 큼」 대신 일반 실패로 보일 수 있다.
   - 실측은 macOS 에서만 했다. Linux·실제 브라우저에서 얼마나 자주 끊기는지는 확인 안 함이다.
 
 **Lightsail 방화벽**
-- 열 포트: 22(관리자 IP 만), 원본 포트(TLS 면 8443).
+- 열 포트: 22(관리자 IP 만), 원본 포트(TLS 면 8443, 3절 4번을 확인한 뒤), certbot HTTP-01 을 쓰면 80.
 - IPv4 와 IPv6 규칙은 따로 있다. 둘 다 설정한다.
 - CloudFront 대역만 여는 것은 `origin.secret` 위에 겹치는 방어다. Lightsail 규칙이 AWS 관리형 접두사 목록을 받는지는 확인 안 함이다.
 - 나가는 방향은 모두 열려 있다. 다만 **25번 포트는 Lightsail 이 막는다**(5절).
@@ -276,22 +293,31 @@ IP 로 세는 한도의 기본값이다(`ondolithj.rate-limit.*`). 사무실처�
 
 ## 7. 백업
 
-업그레이드 전마다, 그리고 정기적으로 세 가지를 함께 뜬다.
+업그레이드 전마다, 그리고 정기적으로 아래를 함께 뜬다.
 - DB 만 뜨면 첨부 없는 글이 되살아난다.
 - 설정 파일이 없으면 봉인된 SMTP 비밀번호·PG 키를 풀 수 없다. 테마는 DB 에 있다.
 
+통째로 붙여 넣는다. 하나라도 실패하면 거기서 멈추고, 마지막 「백업 끝」 줄이 없으면 그 백업은 쓰지 않는다. 파일 이름의 시각(`<시각>`)이 복원 때의 짝이다.
+
 ```bash
+(set -eo pipefail
+T=$(date +%F-%H%M%S)
 sudo install -d -m 700 /backup
-sudo -u postgres pg_dump -Fc ondolithj | sudo tee /backup/ondolithj-$(date +%F).dump >/dev/null
-sudo cp -p /opt/ondolith-j/ondolith-j.properties /backup/
-sudo tar czf /backup/uploads-$(date +%F).tgz -C /opt/ondolith-j uploads
+sudo -u ondolithj mkdir -p /opt/ondolith-j/uploads
+sudo -u postgres pg_dump -Fc ondolithj | sudo tee /backup/ondolithj-$T.dump >/dev/null
+sudo pg_restore -l /backup/ondolithj-$T.dump >/dev/null
+sudo cp -p /opt/ondolith-j/ondolith-j.properties /backup/ondolith-j-$T.properties
+sudo cp -p /opt/ondolith-j/config/application.properties /backup/application-$T.properties
+sudo cp -p /opt/ondolith-j/ondolith-j.jar /backup/ondolith-j-$T.jar
+sudo tar czf /backup/uploads-$T.tgz -C /opt/ondolith-j uploads
+echo "백업 끝: $T")
 ```
 
 - `sudo` 가 필요한 까닭: 설정 파일은 `ondolithj` 의 0600 이고, `pg_dump` 는 `postgres` 계정의 peer 인증으로 들어간다(원문 ondolith 의 Lightsail 실측).
   - 로컬은 `docker exec <db> pg_dump -U <계정> -Fc` 로 같은 꼴을 떴다.
-- 업로드가 아직 없으면 `uploads` 폴더가 없어 `tar` 가 실패한다.
+- `/backup` 은 같은 디스크다. 뜬 파일은 서버 밖으로도 옮긴다.
 - `/backup` 은 0700 이다. 덤프에는 비밀번호 해시가, 업로드 묶음에는 비공개 첨부가 있다.
-- `pg_dump` 는 앱이 도는 중에 떠도 일관된 스냅숏이고 읽기·쓰기를 막지 않는다(PostgreSQL 문서).
+- `pg_dump` 는 앱이 도는 중에 떠도 일관된 스냅숏이고 읽기·쓰기를 막지 않는다(PostgreSQL 문서). 다만 그 뒤의 주문은 담기지 않으므로 **업그레이드 전 백업은 앱을 멈추고 뜬다**(8절).
 - 서버 밖으로 옮길 때 **덤프와 설정 파일을 같은 곳에 두지 않는다.** 둘이 함께 새면 봉인한 비밀이 풀린다.
 - 정기 백업은 Lightsail 자동 스냅숏을 켠다(AWS 문서, 미실행).
   - 매일 뜨고 최근 7개만 남는다.
@@ -300,13 +326,13 @@ sudo tar czf /backup/uploads-$(date +%F).tgz -C /opt/ondolith-j uploads
 
 ## 8. 업그레이드 — 3단계(NFR-301)
 
-1. **백업**(7절).
+1. **앱을 멈추고 백업한다**: `sudo systemctl stop ondolith-j` 뒤에 7절. 지금 S3 에 올라가 있는 프런트 묶음(`dist/`)도 따로 보관한다.
 2. **프런트 묶음을 S3 에 올린다.**
    - 옛 `assets/` 를 지우지 않는다. 옛 `index.html` 을 받은 브라우저가 옛 자산을 찾는다.
-3. **jar 를 바꾸고 재시작한다.**
+3. **jar 를 바꾸고 시작한다.**
    ```bash
    sudo install -o ondolithj -g ondolithj -m 644 ondolith-j-<새 판>.jar /opt/ondolith-j/ondolith-j.jar
-   sudo systemctl restart ondolith-j
+   sudo systemctl start ondolith-j
    journalctl -u ondolith-j -n 80 --no-pager | grep -E 'migration|Started Launcher|ERROR'
    ```
    - 마이그레이션은 기동 때 돈다. 로컬 로그는 `Current version of schema "public": 31` → `Successfully applied 1 migration … v32` 였다.
@@ -322,25 +348,28 @@ sudo tar czf /backup/uploads-$(date +%F).tgz -C /opt/ondolith-j uploads
 
 ## 9. 복원과 되돌리기
 
-옛 판으로 돌아가는 길은 **업그레이드 전 백업의 복원뿐이다.** 아래 순서는 로컬에서 새 DB 에 복원하고 옛 jar 로 띄워 확인했다(사이트 이름·유형·테마·사진·로그인이 그대로, `No migration necessary`).
+옛 판으로 돌아가는 길은 **업그레이드 전 백업의 복원뿐이다.** 백업 뒤에 들어온 주문·결제·가입은 사라진다. 결제사에는 승인이 남으므로 A-508 로 대사한다.
 
 ```bash
 sudo systemctl stop ondolith-j
+(set -eo pipefail
+T=<시각>   # 7절의 「백업 끝」 값
 sudo -u postgres createdb -O ondolithj ondolithj_restored
-sudo cat /backup/ondolithj-<날짜>.dump | sudo -u postgres pg_restore --no-owner --role=ondolithj -d ondolithj_restored
-sudo -u ondolithj mv /opt/ondolith-j/uploads /opt/ondolith-j/uploads.before-restore
-sudo tar xzf /backup/uploads-<날짜>.tgz -C /opt/ondolith-j
-sudo install -o ondolithj -g ondolithj -m 644 ondolith-j-<옛 판>.jar /opt/ondolith-j/ondolith-j.jar
+sudo cat /backup/ondolithj-$T.dump | sudo -u postgres pg_restore --exit-on-error --no-owner --role=ondolithj -d ondolithj_restored
+sudo -u postgres psql -v ON_ERROR_STOP=1 -c 'ALTER DATABASE ondolithj RENAME TO ondolithj_before_restore' -c 'ALTER DATABASE ondolithj_restored RENAME TO ondolithj'
+sudo -u ondolithj mv /opt/ondolith-j/uploads /opt/ondolith-j/uploads.before-$T
+sudo tar xzf /backup/uploads-$T.tgz -C /opt/ondolith-j
+sudo chown -R ondolithj:ondolithj /opt/ondolith-j/uploads
+sudo install -o ondolithj -g ondolithj -m 644 /backup/ondolith-j-$T.jar /opt/ondolith-j/ondolith-j.jar
+echo "복원 끝")
 ```
 
-1. 위 명령을 돌린다. 업로드는 백업으로 바꾸고, 지금 것은 `uploads.before-restore` 로 남긴다. jar 는 옛 판으로 바꾼다.
-2. 설정 파일의 `db.url` 을 새 DB 로 고친다: `jdbc:postgresql://127.0.0.1:5432/ondolithj_restored?sslmode=disable`.
-3. 묶음을 푼 파일의 주인이 `ondolithj` 인지 본다. 아니면 `sudo chown -R ondolithj:ondolithj /opt/ondolith-j/uploads`.
-4. `sudo systemctl start ondolith-j` 를 하고 로그·사이트를 본다.
-5. 옛 DB 와 `uploads.before-restore` 는 확인이 끝난 뒤 지운다.
+1. 「복원 끝」이 보이면 프런트도 S3 에 보관한 옛 묶음으로 되돌린다.
+2. `sudo systemctl start ondolith-j` 를 하고 로그·사이트를 본다. DB 이름이 그대로라 `db.url` 은 고치지 않는다.
+3. 확인이 끝나면 `ondolithj_before_restore` DB 와 `uploads.before-<시각>` 를 지운다. 그 DB 를 남겨 두면 다음 복원의 이름 바꾸기가 실패한다.
 
-- 설정 파일을 잃었으면 백업의 설정 파일을 쓴다. `seal.key` 가 DB 와 맞지 않으면 SMTP 비밀번호(A-205)와 PG 키를 다시 넣는다(`저장된 SMTP 비밀번호를 열 수 없습니다…` WARN).
-- 다른 서버로 옮길 때도 같은 순서다. `upload.dir` 이 옛 절대 경로면 고친다.
+- 설정 파일을 잃었으면 백업의 `ondolith-j-<시각>.properties`·`application-<시각>.properties` 를 되돌려 놓는다. `seal.key` 가 DB 와 맞지 않으면 SMTP 비밀번호(A-205), PG 키와 웹훅 보안 키(A-209)를 다시 넣는다(`저장된 SMTP 비밀번호를 열 수 없습니다…` WARN).
+- 다른 서버로 옮길 때는 1·2절의 계정·폴더·DB(`createuser` 포함)와 인증서를 먼저 만들고 위 순서를 밟는다. `upload.dir` 이 옛 절대 경로면 고친다.
 
 ## 10. 로그와 점검
 

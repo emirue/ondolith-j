@@ -8005,6 +8005,13 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
   - HTML 라우팅과 껍데기(4-D·U7)가 정해지지 않았다. 그래서 `docs/deploy.md` 4절의 SPA 경로는 임시다.
 - **원문과 다른 곳**: 관리자 화면 백업(원문 A-604)이 없다(Phase 6). 그래서 손으로 뜨는 백업 3종과 Lightsail 자동 스냅숏만 적었다.
 
+### 독립 검토 — 고친 것과 남긴 것
+
+검토(fable, 읽기 전용): Critical 4, Important 7. 설정 키·기본값·로그 문구·CHANGELOG 근거는 코드와 맞았다.
+
+- **고침**: 업그레이드 전 백업은 앱을 멈추고 뜬다, 백업 파일 이름에 시각·실패하면 멈춤·덤프 검사, 복원은 DB 이름을 되바꿔 `db.url` 을 그대로 둔다, 옛 jar·설정·프런트 묶음 보관, WAF `SizeRestrictions_BODY`, certbot 의 80 포트와 키 복사, 원본 확인 전에는 포트를 열지 않는다, HSTS 값을 API 와 맞춤.
+- **남긴 Minor**: 자동 스냅숏에서 되살리는 절차가 없다. jar 가 앱 계정 소유다(root 소유가 낫다). 설치 JSON 의 비밀번호 이스케이프 안내와 기동 대기 재시도 안내가 없다. `CHANGELOG.md` 에 4-A·4-B 의 운영자 변화(`origin.secret`, IP 한도)가 없다.
+
 ### 미실행
 
 - 실제 Lightsail·CloudFront·S3·WAF·Route 53, `timedatectl`, certbot, aws CLI, 실제 SMTP 업체, 토스 웹훅. 문서의 해당 절차는 공식 문서로 확인한 내용이거나 추천안이다.
