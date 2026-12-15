@@ -8074,3 +8074,41 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 - `application/ld+json` 데이터 블록이 CSP `script-src` 검사를 받지 않는지(HTML 표준 추정) — E2E 가 CI 에서 본다.
 - `%2F` 가 든 경로를 Tomcat·`StrictHttpFirewall` 이 처리기 앞에서 막는지 — 시험하지 않았다.
 - 메모리 재측정(코어에 기능을 붙였다 — Phase 측정 때 한 번에).
+
+## Phase 4-F 구현 결과 — AWS 구성 기술 (2026-12-16)
+
+산출물은 `docs/aws-config.md` 다. 콘솔에 넣을 값을 표로 적었고, CloudFormation·CLI 스크립트는 두지 않았다(R12). `docs/deploy.md` 의 머리·3·4·8절을 그 문서로 이었다. 문서만 바꿨다(코드·설정·빌드·`.github/` 없음). AWS 자원을 만들지 않았고 AWS API 도 부르지 않았다. AWS 동작은 context7 의 CloudFront·WAF·S3·Lightsail 공식 문서로 확인했다. 아래 항목은 **모두 사용자 확인 전**이다.
+
+### 사용자 확인 항목
+
+- **4-D1 과 어긋나 문서로 바로잡은 것**
+  - 4-E 의 임시안(viewer request CloudFront Function 이 확장자 없는 경로를 `/index.html` 로 바꾸는 것)을 버렸다. 모든 문서를 Spring 이 받는 U7 (나)와 맞지 않는다(RD-1 (라)). deploy.md 4절에서 지웠다. 4-E 결과의 「U7: SPA 경로는 CloudFront Function」 줄은 이것으로 대체된다.
+  - 4-D1 검토 M-3(문서 경로 OPTIONS 의 `XSRF-TOKEN`)과 「토큰 붙은 POST 는 405」 한계: 기본 동작의 허용 메서드를 GET, HEAD 로 두었다. CloudFront 가 403(Invalid method)으로 끊어 원본에 닿지 않는다.
+  - 서버 원본 항목을 둘(`spring-api`·`spring-html`)로 나눴다(PD-1). `X-Origin-Verify` 를 둘 다에 넣고, 값 바꾸기 절차를 「원본 둘을 함께」로 고쳤다(deploy.md 3절, RD-17 (나)).
+- **추천안으로 쓴 값**
+  - HTML 원본: 연결 1회·3초, 응답 10초(추정, 실측 없음). API 원본: 응답 60초(RB-9).
+  - origin group 의 failover 코드는 500·502·503·504 다. 404·403 은 넣지 않았다.
+  - 응답 헤더 정책은 하나(`ondolithj-static`)이고, 헤더마다 origin override 를 껐다. CSP 는 `frame-ancestors 'none'` 하나다(RD-4). S3 정책을 껍데기 CSP 로 올리지 않은 까닭: `/pay.html` 의 결제 CSP 와 교집합이 되어 토스 SDK 가 막힌다.
+  - RD-1 은 표를 (나)(함수 없음)로 쓰고, (가)(Lambda@Edge)를 더하는 길을 적었다.
+  - WAF: 관리형 CRS 를 Count 로 시작한다. `SizeRestrictions_BODY` 는 늘 Count 다. 웹훅 경로와 `/assets/` 는 규칙에서 뺀다 — `/assets/` 는 서버의 껍데기 가져오기가 지나는 길이다. 레이트 값은 정하지 않았다(하한은 5분 600, 계산).
+  - 판별 경로 이름은 `assets/shell/<판>/index.html`(예시 — 4-G 가 정한다)이다. 이 객체는 `Content-Type: text/html` 이 필수다. 아니면 모든 문서가 503 → failover 로 메타만 사라진다.
+  - 원본 IPv6: AAAA 를 두지 않고, IPv6 방화벽의 8443 을 열지 않는다(CloudFront 의 원본 연결은 기본 IPv4).
+- **WAF 로 채우지 못하는 것(개요 #9)**: 동시 요청의 합을 묶는 WAF 규칙을 찾지 못했다(확인 안 함). 1 MiB 안의 큰 JSON 의 해석 비용도 WAF 규칙으로 줄일 수 없다. 남는 방어는 앱의 1 MiB 상한·IP 한도·Tomcat 스레드 200 이다.
+- **다른 결정을 기다리는 개정**(이번에 고치지 않음): RD-1 (가)를 고르면 NFR-102 「S3 하나 + CloudFront 하나」, RD-5 (가)는 decisions.md:39(FR-101~110).
+- **4-D 스펙 3절의 「확인 못 함」 가운데 문서로 풀린 것**(스펙은 고치지 않았다)
+  - 1차 연결 실패는 503 이 failover 목록에 있을 때, 시한 초과는 504 가 있을 때 2차로 넘어간다(`high_availability_origin_failover.html`).
+  - OAC S3 에 ListBucket 이 없으면 없는 키는 403 이다(S3 `API_GetObject.html`). 그래서 RD-1 (나)의 깊은 주소는 S3 의 XML 403 을 본다.
+  - `CachingDisabled` 는 오류 응답을 캐시하지 않는다(`HTTPStatusCodes.html`).
+  - CloudFront Functions 는 뷰어 이벤트에서만 돈다(`associate-function.html`).
+- **새로 찾은 것**
+  - 새 Ubuntu 인스턴스는 IPv4·IPv6 방화벽 둘 다에 22·80 이 모든 IP 로 열려 있다. 4-E 의 「열 포트」 대신 「지우고 좁힐 규칙」으로 썼다.
+  - WAF 로그와 샘플 요청에 방문자의 `cookie` 헤더 값이 실린다. web ACL 의 데이터 보호로 치환하게 썼다.
+  - 토스 결제 성공 주소의 쿼리(`paymentKey`·`orderId`·`amount`)가 CloudFront 표준 로그의 `cs-uri-query` 에 남는다. 메일 토큰은 URL 조각이라 남지 않는다.
+  - 4-D 스펙 PD-2 가 기댄 「쿠키를 넘기지 않으면 `Set-Cookie` 를 지운다」는 레거시 캐시 설정 문맥의 문장이다. 정책 방식에서도 같은지는 확인 안 함이다. 그래서 HTML 의 쿠키 안전은 `CachingDisabled` 와 껍데기 체인(P4D-1)에 기대게 썼다.
+- **끊긴 줄 번호 참조**: 4-D 스펙·4-D1 계획이 가리키던 deploy.md 줄 번호(:155·:202·:206-219·:343)는 이번에 4절을 줄이면서 어긋났다. 스펙은 고치지 않았다. 옮긴 내용은 aws-config.md 1·3·4·6절에 있고, 헬스 예시는 deploy.md 10절에 그대로 있다.
+
+### 미실행
+
+- 실제 CloudFront·S3·WAF·Lightsail·ACM·DNS(U4). 문서의 값과 켜는 차례는 돌려 보지 않은 추천안이다.
+- 확인 안 함으로 남은 것: 같은 도메인으로 원본 항목 둘, 정책 방식의 `Set-Cookie` 제거, TTL 0 사용자 정의 정책의 압축(R9), 엣지 전파 시간(RA-3 의 403 틈), CloudFront 가 느린 본문을 모아 넘기는지(PB-2), WAF 의 동시 수 규칙·CRS 의 글 본문 오탐·JDK `User-Agent` 판정, Lightsail 방화벽의 접두사 목록·규칙 수 상한, certbot HTTP-01 의 IPv6, SSE-KMS 와 OAC, `paymentKey` 의 민감도.
+- 문서만 바꿔 백엔드·프런트 시험은 돌리지 않았다. 커밋 전 `scripts/check-public.sh` 를 바꾼 파일에 돌렸다.

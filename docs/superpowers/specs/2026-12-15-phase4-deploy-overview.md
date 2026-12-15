@@ -114,6 +114,7 @@ CloudFront·S3 자체의 동작은 어느 쪽으로도 검증되지 않는다. �
   - 결과(2026-12-15): `docs/deploy.md`·`CHANGELOG.md` 를 썼다. 설치·백업·업그레이드(V31→V32)·복원·`origin.secret`·TLS·로그 검사는 로컬 Docker 로 돌려 확인했고, AWS·systemd 는 미실행이다. 기동 로그에 JDBC 주소가 찍히는 것 등 사용자 확인 항목은 decisions.md 「Phase 4-E 구현 결과」.
 - **4-F AWS 구성 기술** (문서 표 또는 스크립트 — R12·U4)
   - 무엇을: CloudFront 동작(behavior)·캐시·오리진 요청·응답 헤더 정책, S3 접근, Lightsail 방화벽. 쓸 수는 있지만 결과는 「미실행」이다.
+  - 결과(2026-12-16): `docs/aws-config.md` 에 콘솔 값을 표로 썼다(스크립트 없음 — R12). 원본 둘·origin group·동작 넷·S3·WAF·Lightsail·로그·켜는 차례를 담았고, `docs/deploy.md` 의 4절 임시안(CloudFront Function)을 걷어 냈다. AWS 는 모두 미실행이고 값은 사용자 확인 전이다. 자세한 것은 decisions.md 「Phase 4-F 구현 결과」.
 - **4-G 릴리즈 산출물 빌드 설정** (`pom.xml`·`vite.config.ts`)
   - 무엇을: jar 판(#35), 프런트 판 새기기(#10), 소스맵(#36), 판별 경로(R7).
   - 서버 쪽 판 보고(4-C)와 단계를 나눈 것은 순서 규칙 때문이다.
