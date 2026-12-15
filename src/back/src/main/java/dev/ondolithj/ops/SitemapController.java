@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.xml.stream.XMLOutputFactory;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamWriter;
@@ -50,10 +52,13 @@ class SitemapController {
 	private static final String NS = "http://www.sitemaps.org/schemas/sitemap/0.9";
 
 	// /me·/search 는 접두가 아니라 그 경로와 하위만 막는다 — /menu·/members 같은 발행 페이지가 sitemap 에 실린 채 막히지 않게(4-D2a 검토 I-1). $ 는 RFC 9309
-	private static final String ROBOTS = "User-agent: *\nDisallow: /admin/\nDisallow: /me$\nDisallow: /me/\nDisallow: /search$\nDisallow: /search?\n";
+	private static final String ROBOTS = "Disallow: /admin/\nDisallow: /me$\nDisallow: /me/\nDisallow: /search$\nDisallow: /search?\n";
 
 	// A-211 설정(6-B). ShellController 의 설정 질의와 따로 둔다 — 문서 하나에 질의 하나
-	private static final String SEO = "SELECT key, value FROM settings WHERE key IN ('seo.noindex')";
+	private static final String SEO = "SELECT key, value FROM settings WHERE key IN ('seo.noindex', 'seo.robots_extra')";
+
+	// A-211 추가 규칙의 그룹 이름(SeoController 가 저장 때 product-token 만 받았다)
+	private static final Pattern AGENT = Pattern.compile("(?i)user-agent\\s*:\\s*([A-Za-z_-]+)");
 
 	// PageController·ShellController PAGE 와 같은 술어
 	private static final String PAGES = "SELECT slug FROM pages WHERE status = 'published' ORDER BY slug LIMIT ?";
@@ -139,7 +144,22 @@ class SitemapController {
 		}
 		return noindex(ResponseEntity.ok(), ShellController.noindex(seo))
 			.contentType(new MediaType("text", "plain", StandardCharsets.UTF_8))
-			.body(ROBOTS + "Sitemap: " + links.link("/sitemap.xml", null) + "\n");
+			.body(robots(seo.getOrDefault("seo.robots_extra", "")));
+	}
+
+	/**
+	 * 기본 규칙 뒤·Sitemap 앞에 A-211 추가 규칙(원문 P-902). 추가 규칙의 그룹 이름은 첫 그룹의 User-agent 에도 적는다 — 이름 붙은 그룹이 있으면 그 크롤러는
+	 * * 그룹을 읽지 않지만, 같은 이름의 그룹은 합쳐지므로(RFC 9309 2.2.1) 기본 Disallow 가 그 크롤러에게도 걸린다. Allow 는 저장 때 거부했다.
+	 */
+	private String robots(String extra) {
+		StringBuilder b = new StringBuilder("User-agent: *\n");
+		extra.lines().map(AGENT::matcher).filter(Matcher::matches).map(m -> m.group(1)).distinct()
+			.forEach(a -> b.append("User-agent: ").append(a).append('\n'));
+		b.append(ROBOTS);
+		if (!extra.isEmpty()) {
+			b.append(extra).append('\n');
+		}
+		return b.append("Sitemap: ").append(links.link("/sitemap.xml", null)).append('\n').toString();
 	}
 
 	private static ResponseEntity.BodyBuilder noindex(ResponseEntity.BodyBuilder b, boolean on) {

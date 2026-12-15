@@ -1,0 +1,170 @@
+package dev.ondolithj.admin;
+
+import dev.ondolithj.auth.Actor;
+import dev.ondolithj.auth.AdminPermission;
+import dev.ondolithj.auth.Permission;
+import dev.ondolithj.mail.MailLinks;
+import dev.ondolithj.shared.ClientIp;
+import dev.ondolithj.shared.FieldErrors;
+import dev.ondolithj.shared.OperationLog;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * A-211 검색 노출 조회·저장(6-B, FR-718). 값은 모두 공개 문서·robots.txt 에 실리는 공개 값이라 재인증 없이 settings.update 로 연다(원문 A-211, A-201 과
+ * 같다). 저장 차례는 SettingsController 와 같다: 칸 검사 → 한 트랜잭션에서 키마다 UPSERT → 커밋 뒤 바뀐 키 이름을 기록. 보내지 않은 칸(null)은 그대로다.
+ */
+@RestController
+class SeoController {
+
+	private static final String PROBLEM = "application/problem+json";
+
+	private static final String NOINDEX = "seo.noindex";
+
+	private static final String ROBOTS = "seo.robots_extra";
+
+	private static final List<String> KEYS = List.of(NOINDEX, ROBOTS);
+
+	private static final int ROBOTS_MAX = 2000;
+
+	/**
+	 * 받는 줄: RFC 9309 의 User-agent·Disallow 와 Sitemap·Crawl-delay, 그리고 # 주석. 원문 목록에서 Allow 를 뺐다 — 가장 긴 일치가 이기고 길이가 같으면 Allow 가
+	 * 이겨(2.2.2) 기본 Disallow 를 덮을 수 있고, *·$·퍼센트 인코딩까지 따지면 어느 Allow 가 덮는지 가를 수 없다.
+	 */
+	private static final Pattern DIRECTIVE = Pattern.compile("(?i)(user-agent|disallow|crawl-delay|sitemap)\\s*:\\s*(.*)");
+
+	/** RFC 9309 2.2.1 의 product-token. robots.txt 의 첫 그룹에도 이 이름을 적는다(SitemapController). */
+	private static final Pattern AGENT = Pattern.compile("\\*|[A-Za-z_-]+");
+
+	/** 줄을 나눈 뒤 남은 제어 문자(탭은 공백이다). */
+	private static final Pattern CONTROL = Pattern.compile("[\\p{Cc}&&[^\\t]]");
+
+	static final String BAD_ROBOTS = "User-agent(영문·-·_ 이름 또는 *)·Disallow·Crawl-delay·Sitemap(이 사이트 주소) 줄과 # 주석만 적을 수 있습니다 (%d번째 줄)";
+
+	record SeoView(boolean noindex, String robotsExtra) {
+	}
+
+	/** 고정 레코드(D86 2.5). 빠지거나 null 인 칸은 그대로다. */
+	record SeoRequest(Boolean noindex, String robotsExtra) {
+	}
+
+	private final JdbcClient jdbc;
+
+	private final OperationLog operationLog;
+
+	private final TransactionTemplate tx;
+
+	private final MailLinks links;
+
+	SeoController(JdbcClient jdbc, OperationLog operationLog, TransactionTemplate tx, MailLinks links) {
+		this.jdbc = jdbc;
+		this.operationLog = operationLog;
+		this.tx = tx;
+		this.links = links;
+	}
+
+	@AdminPermission(Permission.SETTINGS_UPDATE)
+	@GetMapping("/api/admin/seo")
+	@ApiResponse(responseCode = "200", description = "저장된 값. 없으면 끔·빈 글자")
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	SeoView view() {
+		Map<String, String> v = new HashMap<>();
+		jdbc.sql("SELECT key, value FROM settings WHERE key IN (:keys)").param("keys", KEYS).query(rs -> {
+			v.put(rs.getString(1), rs.getString(2));
+		});
+		return new SeoView("true".equals(v.get(NOINDEX)), v.getOrDefault(ROBOTS, ""));
+	}
+
+	@AdminPermission(Permission.SETTINGS_UPDATE)
+	@PostMapping("/api/admin/seo")
+	@ApiResponse(responseCode = "204", description = "저장됨(값이 같아도)", content = @Content)
+	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·noindex 가 참거짓이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<Void> save(@RequestBody SeoRequest req, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
+		Map<String, String> errors = new HashMap<>();
+		Map<String, String> values = new LinkedHashMap<>();
+		if (req.noindex() != null) {
+			values.put(NOINDEX, req.noindex().toString());
+		}
+		if (req.robotsExtra() != null) {
+			robots(req.robotsExtra(), errors, values);
+		}
+		if (!errors.isEmpty()) {
+			throw new FieldErrors(errors);
+		}
+		List<String> changed = tx.execute(s -> {
+			List<String> keys = new ArrayList<>();
+			values.forEach((k, v) -> jdbc.sql(SettingsController.UPSERT).params(k, v).query(String.class).optional().ifPresent(keys::add));
+			return keys;
+		});
+		// 기록기는 커밋 뒤 트랜잭션 밖이다 — 기록 실패가 저장을 되돌리지 않게. 요약은 키 이름뿐이다(원문 A-211)
+		if (!changed.isEmpty()) {
+			operationLog.record(actor, OperationLog.Action.SETTINGS_UPDATE, null, String.join(",", changed), ClientIp.of(request));
+		}
+		return ResponseEntity.noContent().build();
+	}
+
+	/** 줄 끝(CRLF·CR·LF — RFC 9309)을 \n 으로 맞추고 줄마다 앞뒤 공백을 걷어 빈 줄을 버린다. 받지 않는 줄이 있으면 몇째 줄인지 알린다(원문 A-211). */
+	private void robots(String raw, Map<String, String> errors, Map<String, String> values) {
+		if (raw.codePointCount(0, raw.length()) > ROBOTS_MAX) {
+			errors.put("robots_extra", ROBOTS_MAX + "자 이하");
+			return;
+		}
+		String[] lines = raw.split("\r\n|\r|\n", -1);
+		List<String> out = new ArrayList<>();
+		for (int i = 0; i < lines.length; i++) {
+			String line = lines[i].strip();
+			if (line.isEmpty()) {
+				continue;
+			}
+			if (!rule(line)) {
+				errors.put("robots_extra", BAD_ROBOTS.formatted(i + 1));
+				return;
+			}
+			out.add(line);
+		}
+		values.put(ROBOTS, String.join("\n", out));
+	}
+
+	private boolean rule(String line) {
+		if (CONTROL.matcher(line).find()) {
+			return false;
+		}
+		if (line.startsWith("#")) {
+			return true;
+		}
+		Matcher m = DIRECTIVE.matcher(line);
+		if (!m.matches()) {
+			return false;
+		}
+		return switch (m.group(1).toLowerCase(Locale.ROOT)) {
+			case "user-agent" -> AGENT.matcher(m.group(2)).matches();
+			// 다른 주소의 사이트맵을 이 사이트 이름으로 알리지 않는다 — site-url 의 origin 아래만(PD-12·17)
+			case "sitemap" -> m.group(2).startsWith(links.base() + "/");
+			default -> true;
+		};
+	}
+}

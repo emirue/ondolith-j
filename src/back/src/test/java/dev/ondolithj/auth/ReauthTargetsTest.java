@@ -97,7 +97,9 @@ class ReauthTargetsTest {
 			// 3-H2b: 차액 결제 다시 확인은 결과를 PG 가 정한다(3-E R-11 과 같다)
 			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/payment/recheck",
 			// 3-I: 입고·조사는 A-503 조합 저장과 같은 재고 동작이고(스펙 PI-9) 피킹은 아무 행도 바꾸지 않는다(PI-8) — 돈이 오가지 않고 개요 재인증 행에 없다
-			"POST /api/admin/shop/stock/receive", "POST /api/admin/shop/stock/count", "POST /api/admin/shop/orders/{orderNo}/pick");
+			"POST /api/admin/shop/stock/receive", "POST /api/admin/shop/stock/count", "POST /api/admin/shop/orders/{orderNo}/pick",
+			// 6-B: A-211 검색 노출은 공개 값뿐이고 원문 A-211 에 재인증이 없다(A-201 과 같다)
+			"POST /api/admin/seo");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -195,6 +197,7 @@ class ReauthTargetsTest {
 	static Call call(String key, Ids ids, TestHttp http) throws Exception {
 		return switch (key) {
 			case "POST /api/admin/settings" -> new Call("/api/admin/settings", "{\"name\": \"이름-" + SEQ.incrementAndGet() + "\"}");
+			case "POST /api/admin/seo" -> new Call("/api/admin/seo", "{\"noindex\": false}");
 			case "POST /api/admin/reauth" -> new Call("/api/admin/reauth", "{\"password\": \"" + PASSWORD + "\"}");
 			case "POST /api/admin/users" -> new Call("/api/admin/users", "{\"email\": \"created" + SEQ.incrementAndGet()
 					+ "@ondolith.test\", \"display_name\": \"새 사용자\"}");

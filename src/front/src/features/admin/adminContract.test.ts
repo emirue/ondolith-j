@@ -77,6 +77,8 @@ const PLAIN = new Set([
   "/api/admin/pages/{id}/unpublish",
   "/api/admin/reauth",
   "/api/admin/roles/{id}/permissions",
+  // 6-B A-211 검색 노출 저장 — 공개 설정 값 저장이라 A-201 과 같다
+  "/api/admin/seo",
   "/api/admin/settings",
   "/api/admin/shop/categories",
   "/api/admin/shop/categories/{id}",

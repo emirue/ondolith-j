@@ -1251,6 +1251,133 @@ class ShellApiTest {
 		}
 	}
 
+	/** A-211 을 저장하는 운영자(작업 로그를 계정마다 센다 — operation_logs 는 비울 수 없다). */
+	record Seo(String email, TestHttp http) {
+
+		HttpResponse<String> save(Map<String, ?> body) throws Exception {
+			return http.post("/api/admin/seo", JSON.writeValueAsString(body));
+		}
+
+		JsonNode view() throws Exception {
+			HttpResponse<String> r = http.get("/api/admin/seo");
+			assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+			return JSON.readTree(r.body());
+		}
+
+		List<String> logs() throws Exception {
+			List<String> out = new ArrayList<>();
+			try (var c = f.db(); var s = c.prepareStatement(
+					"SELECT summary FROM operation_logs WHERE action = 'settings.update' AND actor_email = ? ORDER BY created_at, id")) {
+				s.setString(1, email);
+				try (ResultSet r = s.executeQuery()) {
+					while (r.next()) {
+						out.add(r.getString(1));
+					}
+				}
+			}
+			return out;
+		}
+	}
+
+	static Seo seoAdmin() throws Exception {
+		String email = "seo" + SEQ.incrementAndGet() + "@ondolith.test";
+		f.user(email, "operator");
+		return new Seo(email, f.loginAs(email));
+	}
+
+	static String setting(String key) throws Exception {
+		try (var c = f.db(); var s = c.prepareStatement("SELECT value FROM settings WHERE key = ?")) {
+			s.setString(1, key);
+			try (ResultSet r = s.executeQuery()) {
+				return r.next() ? r.getString(1) : null;
+			}
+		}
+	}
+
+	static void unprocessable(HttpResponse<String> r, String field) throws Exception {
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(422);
+		assertThat(JSON.readTree(r.body()).at("/errors/" + field).isString()).as(r.body()).isTrue();
+	}
+
+	/** 기본 규칙(PD-17). 이름 붙은 그룹이 생기면 그 이름이 첫 그룹의 User-agent 에 더해진다. */
+	static final String DISALLOWS = "Disallow: /admin/\nDisallow: /me$\nDisallow: /me/\nDisallow: /search$\nDisallow: /search?\n";
+
+	/**
+	 * robots 추가 규칙(A-211): 지시어(User-agent·Disallow·Crawl-delay·Sitemap)와 # 주석 줄만, 앞뒤 공백을 걷고 빈 줄을 버려 기본 규칙 뒤·Sitemap 앞에 붙는다.
+	 * 기본 규칙을 덮지 못한다 — Allow 는 받지 않고(RFC 9309 2.2.2: 가장 긴 일치, 같으면 Allow), 이름 붙은 그룹의 이름은 첫 그룹에도 적는다(2.2.1: 같은 이름의
+	 * 그룹은 합쳐진다 — 이름 붙은 그룹만 읽는 크롤러에게도 기본 Disallow 가 걸린다). Sitemap 은 이 사이트 주소만. 한 칸이 틀리면 422 이고 아무것도 저장하지 않는다.
+	 */
+	@Test
+	void P6B_2_robots_추가_규칙은_검사해_기본_규칙_뒤에_붙고_기본_규칙을_덮지_못한다() throws Exception {
+		Seo op = seoAdmin();
+		String base = "http://site.ondolith.test";
+		try {
+			for (String bad : List.of("Allow: /admin/", "Disallow: /x\nAllow: /", "Disallow: /x\rAllow: /me", "Host: example.test",
+					"Disallow: /x\u0000y", "Disallow: /x\u0085", "User-agent: bad bot", "User-agent: 봇", "Sitemap: https://evil.example.test/s.xml",
+					"Sitemap: http://site.ondolith.test.evil.example.test/s.xml", "Sitemap: http://site.ondolith.test@evil.example.test/s.xml",
+					"noindex", "D".repeat(2001))) {
+				HttpResponse<String> r = op.save(Map.of("robots_extra", bad, "noindex", true));
+				unprocessable(r, "robots_extra");
+				assertThat(setting("seo.robots_extra")).as(bad).isNull();
+				assertThat(setting("seo.noindex")).as(bad).isNull();
+			}
+			HttpResponse<String> line = op.save(Map.of("robots_extra", "# 주석\n\nDisallow: /x\r\nAllow: /admin/"));
+			assertThat(JSON.readTree(line.body()).at("/errors/robots_extra").asString()).contains("4번째 줄");
+
+			String extra = "Disallow: /tmp\n  User-agent: GPTBot \r\n\r\nDisallow: /\n# 주석 줄\rCrawl-delay: 5\nuser-agent : CCBot\nDisallow: /\n"
+					+ "Sitemap: " + base + "/extra.xml";
+			assertThat(op.save(Map.of("robots_extra", extra)).statusCode()).isEqualTo(204);
+			String stored = "Disallow: /tmp\nUser-agent: GPTBot\nDisallow: /\n# 주석 줄\nCrawl-delay: 5\nuser-agent : CCBot\nDisallow: /\nSitemap: " + base
+					+ "/extra.xml";
+			assertThat(setting("seo.robots_extra")).isEqualTo(stored);
+			assertThat(op.view().get("robots_extra").asString()).isEqualTo(stored);
+			HttpResponse<String> robots = f.http().get("/robots.txt");
+			documentHeaders(robots, "text/plain;charset=UTF-8");
+			assertThat(robots.body()).isEqualTo("User-agent: *\nUser-agent: GPTBot\nUser-agent: CCBot\n" + DISALLOWS + stored + "\nSitemap: " + base
+					+ "/sitemap.xml\n");
+			// 「2000자」는 코드 포인트다 — UTF-16 으로 3,998자인 이모지 줄도 받는다
+			assertThat(op.save(Map.of("robots_extra", "# " + "😀".repeat(1998))).statusCode()).isEqualTo(204);
+			// 빈 값은 지우기다 — 기본 규칙만 남는다
+			assertThat(op.save(Map.of("robots_extra", " \n ")).statusCode()).isEqualTo(204);
+			assertThat(f.http().get("/robots.txt").body()).isEqualTo("User-agent: *\n" + DISALLOWS + "Sitemap: " + base + "/sitemap.xml\n");
+			assertThat(op.logs()).containsExactly("seo.robots_extra", "seo.robots_extra", "seo.robots_extra");
+			// 같은 값이면 기록하지 않는다
+			assertThat(op.save(Map.of("robots_extra", "")).statusCode()).isEqualTo(204);
+			assertThat(op.logs()).hasSize(3);
+		}
+		finally {
+			noSeo();
+		}
+	}
+
+	/** A-211 은 settings.update 다 — 편집자 403, 익명 401. 끄기는 참거짓만이다. 보내지 않은 칸은 그대로다. */
+	@Test
+	void P6B_2_검색_노출_저장은_settings_update_이고_끄기를_저장한다() throws Exception {
+		String email = "seo-editor" + SEQ.incrementAndGet() + "@ondolith.test";
+		f.user(email, "editor");
+		TestHttp editor = f.loginAs(email);
+		assertThat(editor.post("/api/admin/seo", "{\"noindex\": true}").statusCode()).isEqualTo(403);
+		assertThat(editor.get("/api/admin/seo").statusCode()).isEqualTo(403);
+		assertThat(f.http().get("/api/admin/seo").statusCode()).isEqualTo(401);
+		Seo op = seoAdmin();
+		try {
+			assertThat(op.view().get("noindex").asBoolean()).isFalse();
+			assertThat(op.save(Map.of("noindex", true)).statusCode()).isEqualTo(204);
+			assertThat(setting("seo.noindex")).isEqualTo("true");
+			assertThat(op.view().get("noindex").asBoolean()).isTrue();
+			assertThat(robotsTag(get(f.http(), "/about"))).containsExactly("noindex");
+			assertThat(op.save(Map.of("robots_extra", "Disallow: /x")).statusCode()).isEqualTo(204);
+			assertThat(setting("seo.noindex")).isEqualTo("true");
+			assertThat(op.http().post("/api/admin/seo", "{\"noindex\": \"maybe\"}").statusCode()).isEqualTo(400);
+			assertThat(op.save(Map.of("noindex", false)).statusCode()).isEqualTo(204);
+			assertThat(robotsTag(get(f.http(), "/about"))).isEmpty();
+			assertThat(op.logs()).containsExactly("seo.noindex", "seo.robots_extra", "seo.noindex");
+		}
+		finally {
+			noSeo();
+		}
+	}
+
 	/** robots.txt 가 설정을 못 읽으면 기본 규칙을 낸다 — 5xx 면 크롤러가 사이트 전체를 읽지 않는다(원문 handler_seo.go robots). */
 	@Test
 	void P6B_1_robots_는_DB_가_죽어도_기본_규칙이다() throws Exception {
