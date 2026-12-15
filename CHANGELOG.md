@@ -22,7 +22,7 @@
 - 근거(2026-12-15 grep):
   - `CONCURRENTLY`·`ADD VALUE`·`VACUUM`·`executeInTransaction` 이 든 파일이 0개다.
   - 마이그레이션 폴더에 `.sql` 말고 다른 파일(스크립트 설정 `*.sql.conf`)이 없다.
-  - `application.properties` 에 `spring.flyway.*` 설정이 없다.
+  - `application.properties` 와 Java 코드에 `spring.flyway.*` 설정이 없다. 설치는 `Flyway.configure()` 에 데이터 소스와 위치만 주어 돌린다(`InstallService`).
 
 ### 참고 — 데이터 손실이 아닌 것
 
