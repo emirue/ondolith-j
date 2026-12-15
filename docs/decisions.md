@@ -7982,3 +7982,39 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 - **E2E 의 jar 기동은 `stack.ts` 한 곳**이다(`.github`·`scripts`·`mise.toml` grep 0). 서버 문구를 단언하는 큰 파일 E2E 는 없다(`setInputFiles` 셋 모두 작은 파일).
 - **실제 CloudFront·Lightsail**(U4). CloudFront 가 느린 본문을 모아 넘기는지(PB-2 를 뺀 위험이 여기에 달렸다).
 - **4-I 재측정**: `measure.sh` 의 목록·검색·상품 시나리오는 새 한도에 걸린다 — `public-read-ip` 를 크게 주고 잰다. 메모리 측정도 하지 않았다.
+
+## Phase 4-E 구현 결과 (2026-12-15)
+
+산출물은 `docs/deploy.md` 와 `CHANGELOG.md` 다. 문서만 바꿨다(코드·설정·빌드·`.github/` 없음). 로컬 Docker 로 돌려 확인한 절차는 `docs/deploy.md` 머리에 적었다. 아래 항목은 **모두 사용자 확인 전**이다.
+
+### 사용자 확인 항목
+
+- **추천안으로 쓴 곳**
+  - 설치는 서버 안에서 루프백 curl 로 한다. 화면 설치는 프런트를 CloudFront 로 먼저 열어야 하는데, 그러면 설치 API 도 밖에서 닿는다.
+  - U6 (나): Tomcat 이 8443 에서 PEM TLS 를 한다. U5: 힙 옵션을 두지 않고 1GB 를 쓴다. RB-9: 원본 응답 시한 60초.
+  - U7: SPA 경로는 CloudFront Function 으로 `/index.html` 에 보낸다. 배포 전체의 오류 응답은 쓰지 않는다.
+  - 프런트 응답 헤더 정책: `X-Frame-Options: DENY`, CSP 헤더는 `frame-ancestors 'none'` 하나.
+- **코드와 어긋나 문서로 쓰지 못한 것**
+  - `--version` 과 헬스의 DB 확인이 없다(4-C). 업그레이드 성공은 로그(`Started Launcher`, ERROR 없음)로 보게 썼다.
+  - **기동 로그에 JDBC 주소가 찍힌다.** Flyway·Hibernate 의 INFO 두 줄이고, 자격증명 없이 호스트·포트·DB 이름만 담긴다. 원문 W4-12 의 「DSN 없음」과 다르다.
+    - 문서에는 로그 수준 두 줄로 숨기는 법을 적었다(로컬 확인).
+    - jar 기본값에서 숨길지 정한다.
+  - `backup.dir` 은 설치가 적지만 쓰는 코드가 없다. 문서에는 「쓰지 않는다」고 적었다.
+  - TLS 원본의 응답에는 앱이 HSTS `includeSubDomains` 를 붙인다(Spring Security 기본, 로컬 확인). 하위 도메인 가운데 https 가 아닌 곳이 있으면 문제가 된다.
+  - **R9**: `/api/*` 를 `CachingDisabled` 로 두면 CloudFront 가 압축하지 않을 가능성이 크다(AWS 문서 해석, 미실행). 앱도 압축하지 않으므로 API JSON 은 압축 없이 나간다. Tomcat 압축으로 바꿀지 정한다.
+  - HTML 라우팅과 껍데기(4-D·U7)가 정해지지 않았다. 그래서 `docs/deploy.md` 4절의 SPA 경로는 임시다.
+- **원문과 다른 곳**: 관리자 화면 백업(원문 A-604)이 없다(Phase 6). 그래서 손으로 뜨는 백업 3종과 Lightsail 자동 스냅숏만 적었다.
+
+### 독립 검토 — 고친 것과 남긴 것
+
+검토(fable, 읽기 전용): Critical 4, Important 7. 설정 키·기본값·로그 문구·CHANGELOG 근거는 코드와 맞았다.
+
+- **고침**: 업그레이드 전 백업은 앱을 멈추고 뜬다, 백업 파일 이름에 시각·실패하면 멈춤·덤프 검사, 복원은 DB 이름을 되바꿔 `db.url` 을 그대로 둔다, 옛 jar·설정·프런트 묶음 보관, WAF `SizeRestrictions_BODY`, certbot 의 80 포트와 키 복사, 원본 확인 전에는 포트를 열지 않는다, HSTS 값을 API 와 맞춤.
+- **남긴 Minor**: 자동 스냅숏에서 되살리는 절차가 없다. jar 가 앱 계정 소유다(root 소유가 낫다). 설치 JSON 의 비밀번호 이스케이프 안내와 기동 대기 재시도 안내가 없다. `CHANGELOG.md` 에 4-A·4-B 의 운영자 변화(`origin.secret`, IP 한도)가 없다.
+
+### 미실행
+
+- 실제 Lightsail·CloudFront·S3·WAF·Route 53, `timedatectl`, certbot, aws CLI, 실제 SMTP 업체, 토스 웹훅. 문서의 해당 절차는 공식 문서로 확인한 내용이거나 추천안이다.
+- systemd 유닛. `ProtectSystem=strict` 아래에서 쓰기 경로가 충분한지, 앱 계정이 Let's Encrypt 키를 읽을 수 있는지 확인하지 않았다.
+- 실제 512MB·1GB 서버에서 JVM 기본 힙(보이는 메모리의 25%)으로 도는지(U5, 4-I).
+- `sudo -u postgres` 의 peer 인증 백업·복원. 로컬은 컨테이너 안의 `pg_dump`·`pg_restore` 로 같은 꼴을 돌렸다.

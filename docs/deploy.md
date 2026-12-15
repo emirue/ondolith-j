@@ -1,0 +1,418 @@
+# 배포·운영 안내 — Lightsail 한 대 + CloudFront
+
+서버 한 대(Lightsail)에 jar 와 PostgreSQL 을 올리고, CloudFront 하나가 S3 의 프런트와 서버의 `/api/*` 를 함께 낸다(같은 출처). 주소·이름·값은 모두 예시다(`example.com`, `<...>`).
+
+**확인 범위(2026-12-15)**
+- 로컬에서 돌려 확인했다(맥 Docker 의 `postgres:18-alpine`, 루프백, 이 저장소의 jar):
+  - 설정 파일로 기동, curl 설치(superuser 가 아닌 DB 주인 계정, 마이그레이션 32개 적용)
+  - 백업 3종, jar 교체 업그레이드(V31 → V32. 설정 파일·업로드의 sha256 이 같고 테마가 그대로)
+  - `origin.secret` 켜기와 잘못된 값의 종료, `config/application.properties` 로 포트·한도·로그 수준 바꾸기
+  - Tomcat PEM TLS 와 인증서 다시 읽기, `pg_restore` 로 새 DB 에 복원하고 옛 jar 로 기동
+  - 기동 로그의 비밀 검사, Linux JRE 25(`eclipse-temurin:25-jre`)의 기본 시간대와 바꾸는 법, SIGTERM 종료 코드 143
+- **미실행**: 실제 Lightsail·CloudFront·S3·WAF, systemd 유닛, `timedatectl`, certbot, aws CLI, 실제 SMTP 업체, 토스 웹훅. 이 부분은 공식 문서(Spring Boot·systemd·AWS·PostgreSQL)로 확인한 내용이거나 추천안이다.
+- 「확인 안 함」은 문서로도 확인하지 못한 것이다. 「사용자 확인 전」은 아직 정하지 않은 선택의 추천안이다(번호는 `docs/superpowers/specs/2026-12-15-phase4-deploy-overview.md` 의 U·R).
+
+## 1. 서버 준비
+
+- 플랜은 **1GB 를 추천한다**(D-4 보류, U5 — 사용자 확인 전). 512MB 로 올린다면 **swap 1GB 가 필수다**(2026-11-25 사용자 결정, `docs/measure-lightsail.md`).
+- 배포판은 Ubuntu LTS, 설치할 것은 JRE 25 와 PostgreSQL 18 이다. 둘의 설치 명령은 확인 안 함이다(원문 ondolith 는 PostgreSQL 18 을 PGDG 저장소에서 받았다).
+- **시간대를 먼저 맞춘다.** 서울 리전도 기본은 `Etc/UTC` 다(원문 ondolith 의 Lightsail 실측). 관리자 기간 조회와 주문번호의 날짜는 JVM 기본 시간대를 따른다.
+  ```bash
+  sudo timedatectl set-timezone Asia/Seoul
+  ```
+  - JRE 25 는 `/etc/localtime` 을 따른다(로컬 컨테이너에서 확인: 기본 `Etc/UTC`, 바꾸면 `Asia/Seoul +09:00`).
+  - 환경 변수 `TZ=Asia/Seoul` 이나 `-Duser.timezone=Asia/Seoul` 도 같은 결과였다. 바꾼 뒤에는 앱을 다시 시작한다.
+- 계정·폴더·DB 를 만든다. DB 계정은 superuser 가 아니라 DB 의 주인이면 된다(로컬에서 확인).
+  ```bash
+  sudo useradd --system --home-dir /opt/ondolith-j --shell /usr/sbin/nologin ondolithj
+  sudo install -d -o ondolithj -g ondolithj -m 700 /opt/ondolith-j /opt/ondolith-j/config
+  sudo install -o ondolithj -g ondolithj -m 644 ondolith-j-<판>.jar /opt/ondolith-j/ondolith-j.jar
+  sudo -u postgres createuser --pwprompt ondolithj
+  sudo -u postgres createdb -O ondolithj ondolithj
+  ```
+- 릴리즈 묶음은 아직 없다(4-G·U1). 그동안은 소스에서 만든다.
+  - jar: `src/back` 에서 `./mvnw -B -DskipTests package` 를 돌리면 `target/ondolith-j-<판>.jar` 가 나온다. 시험은 Docker 가 있어야 돈다.
+  - 프런트: `src/front` 에서 `npm ci && npm run build` 를 돌리면 `dist/`(`index.html`·`pay.html`·`assets/`)가 나온다.
+
+## 2. systemd 와 설치
+
+앱은 작업 폴더의 `ondolith-j.properties` 를 읽는다(`--config=<경로>` 로 바꿀 수 있다). 파일이 없으면 **설치 모드**로, 있으면 운영 모드로 뜬다. 파일이 잘못됐으면 종료 코드 1 로 끝난다.
+
+작업 폴더의 `config/application.properties` 는 Spring Boot 가 jar 안의 설정보다 나중에 읽는다(Boot 문서·로컬 확인). 주소·포트·TLS·한도·로그 수준은 이 파일에 둔다. 비밀 값은 여기가 아니라 `ondolith-j.properties` 에 둔다. 설치하는 동안은 루프백에만 연다.
+
+```properties
+# /opt/ondolith-j/config/application.properties
+server.address=127.0.0.1
+server.port=8080
+```
+
+```ini
+# /etc/systemd/system/ondolith-j.service
+[Unit]
+Description=ondolith-j
+After=network.target postgresql.service
+
+[Service]
+User=ondolithj
+Group=ondolithj
+WorkingDirectory=/opt/ondolith-j
+# java 경로는 `command -v java` 로 확인해 적는다
+ExecStart=/usr/bin/java -jar /opt/ondolith-j/ondolith-j.jar
+# SIGTERM 으로 멈추면 JVM 이 143 으로 끝난다(로컬 확인). 실패로 세지 않게 한다
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/ondolith-j
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now ondolith-j
+```
+
+- `ProtectSystem=strict` 를 켜면 `/dev`·`/proc`·`/sys` 를 뺀 파일 시스템이 모두 읽기 전용이 된다. 쓸 수 있는 곳은 `ReadWritePaths` 뿐이다. `PrivateTmp=true` 와 함께 쓰면 `/tmp` 는 쓸 수 있다(systemd 문서). 설정 파일 쓰기(설치)와 업로드가 모두 `/opt/ondolith-j` 안에서 일어난다.
+- 비밀 값(DB 비밀번호·`origin.secret`)을 `ExecStart` 인자로 주지 않는다. `ps` 에 보인다.
+- JVM 힙·스택 옵션은 두지 않는다(U5 — 사용자 확인 전).
+  - 측정은 1GB(S5)와 512MB+swap(S6)을 JVM 기본값으로 통과했다. 512MB 는 `-Xss512k -XX:TieredStopAtLevel=1`(S7)로도 통과했다.
+  - 다만 측정은 컨테이너 메모리 상한 아래에서 했다. JRE 25 의 기본 최대 힙은 JVM 이 보는 메모리의 25% 다(`MaxRAMPercentage` 기본값, 확인). 실제 서버에서 같은 결과가 나오는지는 미실행이다.
+
+**설치 — 서버 안에서 curl 로 한다(추천안, 사용자 확인 전).**
+- 설치 화면은 프런트에 있다. 그런데 프런트를 CloudFront 로 먼저 열면 설치 API 도 밖에서 닿는다(README 「설치할 때 주의」).
+- 그래서 설치가 끝날 때까지 Lightsail 방화벽은 SSH(22)만 열고, SSH 로 들어가 루프백으로 설치한다. 아래 순서는 로컬에서 그대로 돌려 202 를 받았다.
+
+```bash
+umask 077   # 아래 두 임시 파일에는 비밀번호와 CSRF 토큰이 든다
+cat > /tmp/install.json <<'EOF'
+{"db_host":"127.0.0.1","db_port":5432,"db_user":"ondolithj","db_password":"<DB 비밀번호>","db_name":"ondolithj","db_sslmode":"disable",
+ "site_name":"<사이트 이름>","site_type":"shop","site_url":"https://www.example.com",
+ "admin_email":"<관리자 메일>","admin_password":"<10자 이상>","admin_password_confirm":"<같은 값>"}
+EOF
+curl -s -c /tmp/cj http://127.0.0.1:8080/api/health          # {"state":"install",...} 와 XSRF-TOKEN 쿠키
+T=$(awk '$6=="XSRF-TOKEN"{print $7}' /tmp/cj)
+curl -s -b /tmp/cj -H "X-XSRF-TOKEN: $T" -H 'Content-Type: application/json' \
+  --data @/tmp/install.json -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/api/install   # 202
+sleep 5; curl -s http://127.0.0.1:8080/api/health             # {"state":"running",...}
+rm -f /tmp/install.json /tmp/cj
+```
+
+- `site_type` 은 `cms` 또는 `shop`, `db_sslmode` 는 `disable`·`require`·`verify-ca`·`verify-full` 이다. 같은 서버의 DB 라 루프백이면 `disable` 이다.
+- **`site_url` 은 방문자가 쓰는 https 주소로 준다.** 그러면 쿠키가 `Secure` 가 되고(`cookies.secure=true`), 메일 링크가 이 주소로 만들어진다.
+- 설치가 끝나면 설치 API 는 닫힌다(404). 설치는 `ondolith-j.properties` 를 0600 으로 만든다. 키는 아래와 같다.
+
+| 키 | 뜻 |
+|---|---|
+| `db.url`·`db.user`·`db.password` | DB 접속. `db.url` 은 `jdbc:postgresql://` 로 시작한다 |
+| `site.url` | 공개 주소(http·https 절대 주소) |
+| `cookies.secure` | `site.url` 이 https 면 `true` |
+| `seal.key` | 봉인 키(base64 32바이트). SMTP 비밀번호와 PG 키를 이것으로 봉인한다 |
+| `upload.dir` | 업로드 폴더. 설치는 설정 파일 옆의 `uploads` 를 절대 경로로 적는다. 상대 경로를 쓰면 설정 파일 폴더가 기준이다 |
+| `backup.dir` | 지금은 아무 코드도 쓰지 않는다(앱 안 백업은 Phase 6) |
+| `installed.at` | 설치 시각(UTC) |
+| `origin.secret` | 원본 확인 값. 설치는 쓰지 않는다 — 3절에서 직접 더한다 |
+
+- 파일은 Java properties 꼴이라 `:`·`=` 앞에 `\` 가 붙어 저장된다. 손으로 고칠 때는 `\` 없이 써도 읽힌다.
+- 이 파일은 앱이 다시 쓰지 않는다(설치 때 한 번). 고친 값은 `sudo systemctl restart ondolith-j` 뒤에 반영된다. 관리자 화면의 사이트 유형 전환이 하는 재시작은 이 파일을 다시 읽지 않는다.
+
+## 3. 원본 확인 켜기 — `origin.secret` (필수)
+
+이 값이 없으면 앱은 기동 때 `origin.secret 이 없어 원본 확인이 꺼져 있습니다` 를 WARN 으로 찍고, 두 가지가 생긴다.
+- CloudFront 를 거치지 않은 요청도 받는다.
+- 방문자 IP 를 알 수 없다. CloudFront 뒤에서는 엣지 IP 가 키가 되어, 같은 엣지를 지나는 방문자가 IP 한도를 함께 쓴다(로그인·관리자·재설정·가입·담기·비회원 주문·조회·공개 읽기·글 작성·올리기). 예를 들어 누군가 분당 10번 로그인에 실패하면, 관리자를 포함한 모든 사람의 로그인이 1분 동안 막힌다.
+
+**4번 확인이 끝나기 전에는 `server.address=127.0.0.1` 을 지우지 않고, 방화벽의 원본 포트도 열지 않는다.**
+
+**켜는 차례** — 이 순서를 지킨다. 1~3 사이에는 사이트가 잠기지 않는다. 앱은 재시작 전까지 헤더를 보지 않는다.
+1. 값을 만든다: `openssl rand -base64 32`(44자). 허용 문자는 `A-Z a-z 0-9 + / = _ -` 이고 32자 이상이어야 한다.
+2. CloudFront 의 서버 원본(origin) 설정에 사용자 정의 헤더 `X-Origin-Verify: <값>` 을 더한다. 배포를 아직 만들지 않았다면 4절에서 만들 때 함께 넣는다.
+3. `ondolith-j.properties` 끝에 `origin.secret=<값>` 한 줄을 더한다(`sudo -u ondolithj` 로 연다. 권한 0600 은 그대로 둔다).
+4. `sudo systemctl restart ondolith-j` 를 한 뒤 확인한다. 아래는 로컬에서 확인한 결과다.
+   - WARN 줄이 없다.
+   - 헤더 없는 `GET /api/health` 는 200 이다. 이 경로 하나만 예외다.
+   - 헤더 없는 `/api/site` 는 403 「CloudFront 를 거친 요청만 받습니다」다.
+   - 헤더는 맞는데 `X-Forwarded-For` 가 없으면 400 이다.
+
+- 값이 규칙에 맞지 않으면 앱은 뜨지 않는다(종료 코드 1). stderr 에 `설정 파일이 잘못됐습니다: <경로>: origin.secret: …` 가 찍히고, 값 자체는 찍히지 않는다(로컬 확인).
+- 값을 바꿀 때는 2 → 3 → 4 를 다시 한다. 값이 하나뿐이라 2와 4 사이에는 403 이 난다. 끌 때는 그 줄을 지우고 재시작한다.
+- 값이 새는 곳은 설정 파일과 그 백업, AWS 콘솔, 원본 구간이 평문일 때의 네트워크다.
+- 방문자 IP 는 `X-Forwarded-For` 의 **마지막** 값이다(CloudFront 가 덧붙인 값). IPv6 은 /64 로 묶어 센다.
+  - CloudFront 와 서버 사이에 로드밸런서를 두면 이 판정이 틀린다. 그 구성은 코드를 고쳐야 한다(끝에서 둘째 값).
+- `config/application.properties` 에 다음 설정을 넣지 않는다.
+  - `server.tomcat.remoteip.remote-ip-header`·`server.tomcat.remoteip.protocol-header`: 넣으면 Tomcat 의 원격 IP 처리가 켜져 IP 를 위조할 수 있게 된다.
+  - `server.forward-headers-strategy`: jar 의 값 `none` 을 그대로 둔다.
+  - 요청 헤더를 찍는 설정: `spring.mvc.log-request-details`, `org.apache.coyote` DEBUG, 접근 로그의 `%{X-Origin-Verify}i`.
+
+## 4. CloudFront·S3·방화벽
+
+모두 **미실행**이다. 값은 AWS 문서로 확인했다. 콘솔 단계별 값은 4-F 에서 정한다.
+
+**동작(behavior) 둘**
+- 기본 동작 → S3(프런트 `dist/`). S3 는 OAC 로만 읽게 한다.
+- `/api/*` → 서버 원본. 설정은 아래와 같다.
+  - 허용 메서드: `GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE`
+  - 캐시 정책: 관리형 `CachingDisabled`
+  - 원본 요청 정책: 관리형 `AllViewerExceptHostHeader`(Host 를 뺀 헤더·쿠키·쿼리를 모두 넘긴다)
+  - Host 를 빼는 까닭: 넘기면 원본 인증서가 방문자 도메인과 맞아야 한다. 세션·CSRF 쿠키(`XSRF-TOKEN`)와 `X-XSRF-TOKEN` 헤더는 이 정책으로 넘어간다.
+- 방문자 프로토콜은 두 동작 모두 `Redirect HTTP to HTTPS` 로 둔다.
+
+**서버 원본**
+- 원본 도메인은 DNS 이름이어야 한다. CloudFront 사용자 정의 원본은 IP 를 받지 않는다(예: `origin.example.com` → Lightsail 고정 IP).
+- 사용자 정의 헤더 `X-Origin-Verify` 를 둔다(3절).
+- 응답 시한은 기본 30초다. **60초로 올린다**(RB-9 — 사용자 확인 전).
+  - 결제 승인·환불·대사 반영의 POST 가 30초를 넘을 수 있다. CloudFront 는 POST 를 다시 보내지 않으므로 손님은 504 를 본다.
+  - A-508 대사 조회는 4-B 에서 30초 안으로 줄였다.
+- keep-alive 시한은 **20초 이하로 둔다**(기본 5초면 그대로 둔다). 앱의 유휴 시한(`server.tomcat.connection-timeout=20s`)보다 길면 끊긴 연결을 다시 쓸 수 있다는 추정에 기댄 권고다.
+
+**원본 TLS(U6 — 추천 (나), 사용자 확인 전)**
+- Tomcat 이 직접 TLS 를 한다. 아래 설정은 로컬에서 자체 서명 인증서로 확인했다.
+  - https 요청은 200, 같은 포트의 평문 요청은 400 이었다.
+  - 인증서 파일을 바꾸자 약 13초 뒤 새 인증서로 응답했다.
+- 이때 `server.address` 줄은 지운다(3절 4번을 확인한 뒤). 모든 인터페이스에서 듣는다.
+  ```properties
+  server.port=8443
+  server.ssl.bundle=origin
+  spring.ssl.bundle.pem.origin.keystore.certificate=file:/opt/ondolith-j/tls/fullchain.pem
+  spring.ssl.bundle.pem.origin.keystore.private-key=file:/opt/ondolith-j/tls/privkey.pem
+  spring.ssl.bundle.pem.origin.reload-on-update=true
+  ```
+- CloudFront 쪽 조건(AWS 문서):
+  - 원본 인증서는 공인 CA 가 서명해야 한다. 자체 서명이면 502 다.
+  - 인증서가 원본 도메인과 맞아야 하고, 전체 체인이 필요하다. HTTPS 포트는 443 또는 1024–65535 를 쓸 수 있다.
+  - 앱 계정은 1024 아래 포트를 열 수 없으므로 8443 을 쓴다.
+- 앱 계정은 `/etc/letsencrypt` 의 키를 읽지 못한다(`live`·`archive` 는 root 만 — certbot 문서). 그래서 발급·갱신 때마다 복사한다(certbot 은 **미실행**).
+  ```bash
+  sudo install -d -o ondolithj -g ondolithj -m 700 /opt/ondolith-j/tls
+  sudo tee /etc/letsencrypt/renewal-hooks/deploy/ondolith-j.sh >/dev/null <<'EOF'
+  #!/bin/sh
+  set -e
+  for f in fullchain.pem privkey.pem; do
+    install -o ondolithj -g ondolithj -m 600 "$RENEWED_LINEAGE/$f" "/opt/ondolith-j/tls/$f"
+  done
+  EOF
+  sudo chmod 755 /etc/letsencrypt/renewal-hooks/deploy/ondolith-j.sh
+  # 처음 발급한 뒤에는 한 번 직접 돌린다
+  sudo RENEWED_LINEAGE=/etc/letsencrypt/live/origin.example.com /etc/letsencrypt/renewal-hooks/deploy/ondolith-j.sh
+  ```
+- 인증서는 DNS-01 로 받거나, HTTP-01 이면 발급·갱신을 위해 80 포트를 열어 둔다(certbot 문서). 갱신에 실패하면 만료 뒤 CloudFront 가 502 를 낸다.
+- TLS 로 받은 요청의 응답에는 앱이 `Strict-Transport-Security: max-age=31536000 ; includeSubDomains` 를 붙인다(Spring Security 기본, 로컬 확인).
+  - `includeSubDomains` 라서 방문자 도메인의 모든 하위 도메인이 https 여야 한다.
+- (가)처럼 원본을 HTTP 로 두면 CloudFront 와 서버 사이에서 세션 쿠키·`X-Origin-Verify` 가 평문으로 다닌다.
+
+**응답 헤더 정책**
+- 기본 동작(S3)에 사용자 정의 응답 헤더 정책을 붙인다. 값은 API 와 맞춘다(`SecurityConfig`).
+
+  | 헤더 | 값 |
+  |---|---|
+  | `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` |
+  | `X-Frame-Options` | `DENY` |
+  | `X-Content-Type-Options` | `nosniff` |
+  | `Referrer-Policy` | `strict-origin-when-cross-origin` |
+  | `Content-Security-Policy` | `frame-ancestors 'none'` |
+
+  - 마지막 줄이 필요한 까닭: 빌드가 넣는 `<meta>` CSP 는 `frame-ancestors` 를 걸지 못한다. 이 헤더는 그 한 지시만 더한다.
+  - 관리형 `SecurityHeadersPolicy` 는 `X-Frame-Options` 가 `SAMEORIGIN` 이라 API 와 다르다.
+- `/api/*` 는 앱이 같은 헤더(API 용 CSP `default-src 'none'; frame-ancestors 'none'`)를 직접 낸다. 정책을 붙인다면 원본 덮어쓰기(origin override)를 끈다. 끄면 원본 헤더가 이긴다.
+
+**압축(R9 — 확인 안 함)**
+- 앱은 압축하지 않는다. CloudFront 는 캐시 정책에서 Gzip·Brotli 를 켠 동작만 압축하므로 `CachingDisabled` 인 `/api/*` 의 JSON 은 압축되지 않을 가능성이 크다(문서 해석, 미실행). 사용자 확인 항목이다.
+
+**SPA 경로와 HTML(U7·4-D — 사용자 확인 전)**
+- `/admin/...` 같은 화면 경로는 S3 에 파일이 없다.
+- 추천안: 기본 동작에 viewer-request CloudFront Function 을 붙여, 확장자 없는 경로를 `/index.html` 로 바꾼다. AWS 예제(`url-rewrite-single-page-apps`)를 고쳐 쓴다.
+- 배포 전체의 사용자 정의 오류 응답(403·404 → `index.html`)은 쓰지 않는다. `/api/*` 의 403·404 본문까지 바뀔 수 있다(추정).
+- 공개 HTML 에 메타를 넣는 껍데기(D-2 ①)는 4-D 에서 만들며, 그때 이 절이 바뀐다.
+- `index.html`·`pay.html` 은 오래 캐시되지 않게 한다(방법은 4-F). `assets/` 는 이름에 해시가 있다.
+
+**로그**
+- CloudFront 표준 로그의 쿠키 기록(Cookie logging)을 끈다. 배포 전체 설정이다.
+- 끄는 까닭: 비밀번호 재설정 쿠키 `ondolithj_reset` 의 값은 토큰 원문이다. 세션 쿠키도 로그에 남는다.
+
+**WAF·앞단 한도**
+- 앱의 한도는 요청 하나 단위다: 본문 1 MiB, IP 별 횟수. 다음은 앞단(AWS WAF)에 맡긴다.
+  - 동시 요청의 합
+  - 1 MiB 안의 큰 JSON 을 해석하는 비용
+  - 레이트 규칙
+- 웹훅 경로 `/api/webhooks/payment/toss` 는 봇·관리형 규칙에서 뺀다.
+  - 결제사 서버는 브라우저가 아니라 막히기 쉽다.
+  - 막히면 입금이 주문에 반영되지 않고, A-603 에도 흔적이 남지 않는다.
+- AWS 관리형 Core rule set(`AWSManagedRulesCommonRuleSet`)을 쓰면 `SizeRestrictions_BODY` 를 Count 로 바꾼다. 8 KB 넘는 본문을 막아(AWS 문서) 사진·첨부 올리기와 긴 글 저장이 403 이 된다.
+- 확인 안 함: 그 밖의 관리형 규칙이 정상 요청을 막는지.
+- 앱은 거절한 요청의 남은 본문을 읽지 않는다(`server.tomcat.max-swallow-size=0`, RB-10).
+  - 그래서 본문을 보내는 도중에 거절된 손님은 문구 대신 연결 끊김을 볼 수 있다. 해당 상태는 413·429·503·401·403 이고, 첨부 422·409·404 와 사진 415 도 그럴 수 있다(추정).
+  - 상품 사진 화면은 올리기 전에 크기를 보지 않는다. 그래서 10 MiB 를 넘는 사진은 「너무 큼」 대신 일반 실패로 보일 수 있다.
+  - 실측은 macOS 에서만 했다. Linux·실제 브라우저에서 얼마나 자주 끊기는지는 확인 안 함이다.
+
+**Lightsail 방화벽**
+- 열 포트: 22(관리자 IP 만), 원본 포트(TLS 면 8443, 3절 4번을 확인한 뒤), certbot HTTP-01 을 쓰면 80.
+- IPv4 와 IPv6 규칙은 따로 있다. 둘 다 설정한다.
+- CloudFront 대역만 여는 것은 `origin.secret` 위에 겹치는 방어다. Lightsail 규칙이 AWS 관리형 접두사 목록을 받는지는 확인 안 함이다.
+- 나가는 방향은 모두 열려 있다. 다만 **25번 포트는 Lightsail 이 막는다**(5절).
+
+**두지 않는 것(R8)**: 메트릭 엔드포인트와 Docker 이미지.
+
+## 5. 메일
+
+- 메일 설정은 관리자 A-205 에 있다(DB). SMTP 비밀번호는 `seal.key` 로 봉인된다.
+- Lightsail 은 모든 인스턴스에서 나가는 25번 포트를 막는다(해제 요청은 가능, AWS 문서). 587(`STARTTLS`, 기본) 또는 465(TLS)를 쓴다.
+  - 나가는 방향이라 방화벽 규칙은 필요 없다.
+- 발신 도메인에 SPF·DKIM·DMARC 를 메일 업체 안내대로 건다.
+- `site.url` 은 https 공개 주소여야 한다. 재설정·인증 메일의 링크가 이 값으로 만들어진다. A-205 에 보인다. 틀렸으면 설정 파일을 고치고 재시작한다.
+- 설치 직후 기본값은 「이메일 인증 필수」 켜짐, 가입 방식 「메일 링크로 비밀번호 정하기」다(로컬 복원 시험의 `/api/site` 로 확인).
+  - 메일을 설정하기 전에는 가입이 닫힌다. 비밀번호 찾기는 안내만 하고, 강제 재설정·관리자 계정 생성은 409 다.
+  - 메일을 설정하면 바로 가입이 열린다. 가입이 필요 없는 사이트는 A-201 「회원가입 받지 않음」으로 닫는다.
+- 「이메일 인증 필수」를 끈 동안 가입한 계정은 관리자 상세에 「이메일을 확인하지 않은 계정」으로 보인다. 역할을 주기 전에 본인인지 따로 확인한다.
+  - 인증 필수를 다시 켜면 그 계정들은 로그아웃된다. 확인 메일(로그인을 시도하면 보낸다)이나 비밀번호 찾기를 거쳐야 다시 로그인한다.
+  - 끄는 저장은 비밀번호를 다시 묻는다. 켜는 사람 본인이 확인 전이면 켤 수 없다.
+- 메일 큐는 메모리에 있다. **재시작하면 보내지 못한 메일이 사라진다.**
+
+## 6. 한도 바꾸기
+
+IP 로 세는 한도의 기본값이다(`ondolithj.rate-limit.*`). 사무실처럼 여러 사람이 공인 IP 하나로 나가면 그 IP 가 함께 센다. 그런 곳은 `config/application.properties` 에서 올리고 재시작한다. 로컬에서 `public-read-ip=3` 으로 확인했다: 한 IP 는 네 번째에 429, 다른 IP 는 200.
+
+| 키 | 기본 | 센다 |
+|---|---|---|
+| `login-ip` | 분당 10 | 로그인·인증 확인 |
+| `admin-ip` | 분당 60 | `/api/admin/**` 전체(상품 썸네일 GET 제외) |
+| `public-read-ip` | 분당 120 | 검색·글 목록·상품 목록 |
+| `post-ip` | 분당 10 | 글 작성 |
+| `upload-ip-per-hour` | 시간당 300 | 사진·첨부 올리기 |
+| `reset-ip-per-hour`·`signup-ip-per-hour` | 시간당 3·5 | 비밀번호 찾기·가입 |
+| `cart-guest-ip`·`cart-anon-ip` | 분당 10·60 | 새 세션 첫 담기·익명 담기 |
+| `order-guest-ip`·`guest-lookup-ip` | 분당 10·5 | 비회원 주문·비회원 주문 조회 |
+
+- **`admin-ip`(RI-4)**: 창고에서 QR 스캔·재고 작업을 여러 사람이 같은 IP 로 하면 관리자 화면 전체가 분당 60 을 나눠 쓴다. 예: `ondolithj.rate-limit.admin-ip=300`.
+- **`public-read-ip`(RB-4)**: 사무실 안의 손님·직원이 목록을 함께 본다면 올린다.
+- 계정 단위 한도(`login-account` 등)도 같은 꼴로 바꿀 수 있다. 전체 목록은 `RateLimitProperties.java` 에 있다.
+- 한 제한기의 키(대개 1만 개)가 가득 차면 `시간 창 키가 상한에 닿았습니다…` WARN 이 찍히고, 새 키는 창이 끝날 때까지 막힌다.
+  - `upload-ip-per-hour` 만은 가득 차면 새 키를 세지 않고 통과시킨다. 이때는 WARN 이 없다.
+
+## 7. 백업
+
+업그레이드 전마다, 그리고 정기적으로 아래를 함께 뜬다.
+- DB 만 뜨면 첨부 없는 글이 되살아난다.
+- 설정 파일이 없으면 봉인된 SMTP 비밀번호·PG 키를 풀 수 없다. 테마는 DB 에 있다.
+
+통째로 붙여 넣는다. 하나라도 실패하면 거기서 멈추고, 마지막 「백업 끝」 줄이 없으면 그 백업은 쓰지 않는다. 파일 이름의 시각(`<시각>`)이 복원 때의 짝이다.
+
+```bash
+(set -eo pipefail
+T=$(date +%F-%H%M%S)
+sudo install -d -m 700 /backup
+sudo -u ondolithj mkdir -p /opt/ondolith-j/uploads
+sudo -u postgres pg_dump -Fc ondolithj | sudo tee /backup/ondolithj-$T.dump >/dev/null
+sudo pg_restore -l /backup/ondolithj-$T.dump >/dev/null
+sudo cp -p /opt/ondolith-j/ondolith-j.properties /backup/ondolith-j-$T.properties
+sudo cp -p /opt/ondolith-j/config/application.properties /backup/application-$T.properties
+sudo cp -p /opt/ondolith-j/ondolith-j.jar /backup/ondolith-j-$T.jar
+sudo tar czf /backup/uploads-$T.tgz -C /opt/ondolith-j uploads
+echo "백업 끝: $T")
+```
+
+- `sudo` 가 필요한 까닭: 설정 파일은 `ondolithj` 의 0600 이고, `pg_dump` 는 `postgres` 계정의 peer 인증으로 들어간다(원문 ondolith 의 Lightsail 실측).
+  - 로컬은 `docker exec <db> pg_dump -U <계정> -Fc` 로 같은 꼴을 떴다.
+- `/backup` 은 같은 디스크다. 뜬 파일은 서버 밖으로도 옮긴다.
+- `/backup` 은 0700 이다. 덤프에는 비밀번호 해시가, 업로드 묶음에는 비공개 첨부가 있다.
+- `pg_dump` 는 앱이 도는 중에 떠도 일관된 스냅숏이고 읽기·쓰기를 막지 않는다(PostgreSQL 문서). 다만 그 뒤의 주문은 담기지 않으므로 **업그레이드 전 백업은 앱을 멈추고 뜬다**(8절).
+- 서버 밖으로 옮길 때 **덤프와 설정 파일을 같은 곳에 두지 않는다.** 둘이 함께 새면 봉인한 비밀이 풀린다.
+- 정기 백업은 Lightsail 자동 스냅숏을 켠다(AWS 문서, 미실행).
+  - 매일 뜨고 최근 7개만 남는다.
+  - **인스턴스를 지우면 자동 스냅숏도 지워진다.** 남길 것은 수동 스냅숏으로 복사한다.
+- 관리자 화면의 백업 기능은 없다(Phase 6).
+
+## 8. 업그레이드 — 3단계(NFR-301)
+
+1. **앱을 멈추고 백업한다**: `sudo systemctl stop ondolith-j` 뒤에 7절. 지금 S3 에 올라가 있는 프런트 묶음(`dist/`)도 따로 보관한다.
+2. **프런트 묶음을 S3 에 올린다.**
+   - 옛 `assets/` 를 지우지 않는다. 옛 `index.html` 을 받은 브라우저가 옛 자산을 찾는다.
+3. **jar 를 바꾸고 시작한다.**
+   ```bash
+   sudo install -o ondolithj -g ondolithj -m 644 ondolith-j-<새 판>.jar /opt/ondolith-j/ondolith-j.jar
+   sudo systemctl start ondolith-j
+   journalctl -u ondolith-j -n 80 --no-pager | grep -E 'migration|Started Launcher|ERROR'
+   ```
+   - 마이그레이션은 기동 때 돈다. 로컬 로그는 `Current version of schema "public": 31` → `Successfully applied 1 migration … v32` 였다.
+   - 마이그레이션이 실패하면 앱이 뜨지 않는다. 그때는 9절로 되돌린다.
+
+- **바뀌지 않는 것**(NFR-304): 설정 파일·업로드·테마. 로컬에서 업그레이드 앞뒤의 sha256 이 같았고, 고른 테마(`dark`)와 올린 사진이 그대로였다.
+- **헬스는 DB 를 보지 않는다.**
+  - `GET /api/health` 는 `{"state":"running","version":"<판>"}` 만 낸다.
+  - DB 연결 확인과 `--version` 은 아직 없다(4-C).
+  - 그래서 기동 성공은 로그의 `Started Launcher` 와 ERROR 없음으로 본다.
+  - TLS 원본이면 서버 안에서 이렇게 부른다: `curl -s --resolve origin.example.com:8443:127.0.0.1 https://origin.example.com:8443/api/health`
+- 마이그레이션은 앞으로만 간다(NFR-303). 되돌릴 수 없는 것은 `CHANGELOG.md` 에 표시한다.
+
+## 9. 복원과 되돌리기
+
+옛 판으로 돌아가는 길은 **업그레이드 전 백업의 복원뿐이다.** 백업 뒤에 들어온 주문·결제·가입은 사라진다. 결제사에는 승인이 남으므로 A-508 로 대사한다.
+
+```bash
+sudo systemctl stop ondolith-j
+(set -eo pipefail
+T=<시각>   # 7절의 「백업 끝」 값
+sudo -u postgres createdb -O ondolithj ondolithj_restored
+sudo cat /backup/ondolithj-$T.dump | sudo -u postgres pg_restore --exit-on-error --no-owner --role=ondolithj -d ondolithj_restored
+sudo -u postgres psql -v ON_ERROR_STOP=1 -c 'ALTER DATABASE ondolithj RENAME TO ondolithj_before_restore' -c 'ALTER DATABASE ondolithj_restored RENAME TO ondolithj'
+sudo -u ondolithj mv /opt/ondolith-j/uploads /opt/ondolith-j/uploads.before-$T
+sudo tar xzf /backup/uploads-$T.tgz -C /opt/ondolith-j
+sudo chown -R ondolithj:ondolithj /opt/ondolith-j/uploads
+sudo install -o ondolithj -g ondolithj -m 644 /backup/ondolith-j-$T.jar /opt/ondolith-j/ondolith-j.jar
+echo "복원 끝")
+```
+
+1. 「복원 끝」이 보이면 프런트도 S3 에 보관한 옛 묶음으로 되돌린다.
+2. `sudo systemctl start ondolith-j` 를 하고 로그·사이트를 본다. DB 이름이 그대로라 `db.url` 은 고치지 않는다.
+3. 확인이 끝나면 `ondolithj_before_restore` DB 와 `uploads.before-<시각>` 를 지운다. 그 DB 를 남겨 두면 다음 복원의 이름 바꾸기가 실패한다.
+
+- 설정 파일을 잃었으면 백업의 `ondolith-j-<시각>.properties`·`application-<시각>.properties` 를 되돌려 놓는다. `seal.key` 가 DB 와 맞지 않으면 SMTP 비밀번호(A-205), PG 키와 웹훅 보안 키(A-209)를 다시 넣는다(`저장된 SMTP 비밀번호를 열 수 없습니다…` WARN).
+- 다른 서버로 옮길 때는 1·2절의 계정·폴더·DB(`createuser` 포함)와 인증서를 먼저 만들고 위 순서를 밟는다. `upload.dir` 이 옛 절대 경로면 고친다.
+
+## 10. 로그와 점검
+
+`journalctl -u ondolith-j -f` 로 본다. 앱은 표준 출력에만 쓴다.
+
+| 보이는 것 | 뜻·조치 |
+|---|---|
+| `Started Launcher in N seconds` | 정상 기동 |
+| `origin.secret 이 없어 원본 확인이 꺼져 있습니다`(WARN) | 3절을 한다 |
+| `설정 파일이 잘못됐습니다: …`(stderr, 종료 1) | 그 키를 고친다 |
+| `메일 발송 실패: …`·`메일 큐가 넘쳐 버렸습니다: …` | A-205 시험 발송으로 SMTP 를 확인한다 |
+| `저장된 SMTP 비밀번호를 열 수 없습니다…` | `seal.key` 가 바뀌었다. A-205 에서 다시 넣는다 |
+| `웹훅 거부: 사유 …`·`웹훅 거부 N건을 줄였습니다` | 형식·서명이 맞지 않는 요청. 대개 스캔이다. 실제 알림이 거부되면 남는 흔적은 이 줄뿐이다 |
+| `웹훅 처리 실패: 행 …`·`웹훅 큐가 넘쳤습니다: 행 …` | A-603 에서 그 행을 본다 |
+| `결제 결과를 기록하지 못했습니다…`·`조회 금액이 주문과 다름…` | A-508 에서 그 결제를 본다 |
+| `작업 로그를 남기지 못했습니다…` | 감사 기록이 빠졌다. DB 쓰기를 확인한다 |
+| `사이트 유형을 바꿔 다시 띄우지 못했습니다…` | DB `settings` 의 `site.type` 을 되돌리고 재시작한다 |
+| `처리하지 못한 예외` | 버그다. 앞뒤 줄과 함께 알린다 |
+
+**로그의 비밀(로컬 실기동 로그로 확인)**
+- 다음 값은 설치·업그레이드·복원·TLS 등 로컬 기동 로그 9개 어디에도 나오지 않았다.
+  - DB·관리자 비밀번호, `seal.key`, `origin.secret`(잘못된 값 포함)
+  - `X-Origin-Verify`, 관리자 메일
+- **JDBC 주소는 나온다.** Flyway(`FlywayExecutor`)와 Hibernate(`org.hibernate.orm.connections.pooling`)의 INFO 두 줄이다.
+  - 자격증명 없이 호스트·포트·DB 이름·`sslmode` 만 담긴다.
+  - 숨기려면 `config/application.properties` 에 아래 두 줄을 넣는다(로컬에서 0줄 확인).
+    ```properties
+    logging.level.org.flywaydb.core.FlywayExecutor=WARN
+    logging.level.org.hibernate.orm.connections.pooling=WARN
+    ```
+- 기동 첫 줄 `Starting Launcher … with PID …` 는 jar 경로와 OS 계정을 찍는다. 감추려면 `spring.main.log-startup-info=false` 를 둔다.
+- 디스크 남은 공간이 1 GiB(`ondolithj.media.min-free`) 아래면 사진·첨부 올리기를 거부한다. 업로드 폴더가 있는 디스크를 본다.
+
+## 11. 결제를 운영하기 전에(사람이 할 것)
+
+- 웹훅 주소를 토스 상점관리자 개발자센터에 등록한다. 이벤트는 `PAYMENT_STATUS_CHANGED`·`DEPOSIT_CALLBACK` 둘이다.
+  - 주소는 방문자 도메인이다: `https://www.example.com/api/webhooks/payment/toss`. 원본 도메인이 아니다.
+  - 보안 키는 A-209 에 넣는다.
+- 첫 실결제 하나가 A-603 에 `done` 행을 남기는지 본다.
+- 운영 첫 주에 개발자센터의 「다시 시도」 한 번과 자연 재전송이 400 이 되지 않는지 본다(재전송 시각 헤더는 미확인).
+- 결제창·CSP·웹훅의 수동 실측(CQ2, U16)은 사용자 몫이고 아직 미실행이다.
+- A-508 안내
+  - PG 키를 바꾼 직후에는 `pg_not_found` 닫기를 누르지 않는다.
+  - `refund_mismatch` 는 상점관리자에서 금액을 맞춘 뒤 확인한다.
+- 주문이 있는 사이트를 cms 로 바꾼 뒤에는 웹훅 경로가 404 다. 결제 변동은 토스 상점관리자에서 본다.
+- 택배사 조회 주소 다섯은 미확인이다. 실제 송장 하나씩으로 열어 본다.
