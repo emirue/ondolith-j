@@ -50,7 +50,7 @@ public class AdminRateLimitFilter extends OncePerRequestFilter {
 	@Override
 	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
 			throws ServletException, IOException {
-		RateLimiter.Decision d = limiter.hit("admin-ip:" + ClientIp.of(request), limits.adminIp());
+		RateLimiter.Decision d = limiter.hit("admin-ip:" + ClientIp.key(request), limits.adminIp());
 		if (!d.allowed()) {
 			response.setStatus(429);
 			response.setHeader("Retry-After", Long.toString(d.retryAfterSeconds()));

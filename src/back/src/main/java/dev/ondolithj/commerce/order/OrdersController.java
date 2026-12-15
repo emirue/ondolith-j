@@ -46,7 +46,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 손님 주문 — 내 주문 P-501·주문 상세 P-502(배송 칸이 P-505)·비회원 조회 P-504·구매확정 P-510(3-F 스펙 PF-2~8·15·24, 2.2). 소유권은 SQL 술어다 —
  * 남의 주문·없는 주문·grant 없는 비회원 주문·꼴이 아닌 번호가 같은 404 다(3-D 결제 준비와 같은 글자). grant 는 getSession(false) 로만 읽는다.
  * 비회원 조회의 실패는 모두 errors 칸 없는 한 몸 404 이고 세션을 만들지 않으며 로그 줄을 쓰지 않는다(PF-3). 성공 때만 세션을 옮기고 grant 에 더한다(PF-4).
- * ponytail: IP 는 ClientIp(원격 주소)라 프록시 뒤에서는 사이트 전체가 분당 5 다(D86 1.12 — Phase 4 필수, R-16). 번호 한도의 시간 창 키 1만 개는 꼴
+ * ponytail: IP 키는 ClientIp.key 이고 origin.secret 이 없으면 CloudFront 뒤에서 사이트 전체가 분당 5 다(D86 1.12, R-16, 4-A RA-2). 번호 한도의 시간 창 키 1만 개는 꼴
  * 맞는 무작위 번호로 채울 수 있고 차면 창이 끝날 때까지 모든 비회원 조회가 429 다(R-15) — 보이면 키 상한을 올리거나 번호 한도를 DB 로 옮긴다.
  */
 @RestController
@@ -212,7 +212,7 @@ class OrdersController {
 	@ApiResponse(responseCode = "429", description = "조회가 너무 많음(IP 분당·주문번호 시간당). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<?> lookup(@RequestBody GuestLookup in, HttpServletRequest request) {
 		// ① IP 한도 — 세션을 읽지도 만들지도 않는다
-		RateLimiter.Decision ip = lookupIp.hit("guest-lookup-ip:" + ClientIp.of(request), limits.guestLookupIp());
+		RateLimiter.Decision ip = lookupIp.hit("guest-lookup-ip:" + ClientIp.key(request), limits.guestLookupIp());
 		if (!ip.allowed()) {
 			return ApiErrors.tooMany(ip.retryAfterSeconds());
 		}

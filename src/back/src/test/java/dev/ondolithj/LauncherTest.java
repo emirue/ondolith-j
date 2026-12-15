@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.config.ConfigFile;
+import dev.ondolithj.shared.Restart;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -14,8 +15,13 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
@@ -23,6 +29,7 @@ import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -108,6 +115,73 @@ class LauncherTest {
 	void 설치_컨텍스트에는_작업_로그_기록기가_없다() {
 		try (var ctx = Launcher.startInstall(dir.resolve("ondolith-j.properties"), "--server.port=0")) {
 			assertThat(ctx.getBeanNamesForType(dev.ondolithj.shared.OperationLog.class)).isEmpty();
+		}
+	}
+
+	@Test
+	void 설치_컨텍스트에는_원본_확인_필터가_없다() {
+		try (var ctx = Launcher.startInstall(dir.resolve("ondolith-j.properties"), "--server.port=0")) {
+			assertThat(ctx.getBeanNamesForType(dev.ondolithj.shared.OriginCheck.class)).isEmpty();
+		}
+	}
+
+	/** 관리자를 만들어 headers 로 로그인하고(204) 그 로그인 작업 로그의 host(ip). */
+	static String adminLoginIp(AuthFixture f, String email, Map<String, String> headers) throws Exception {
+		UUID id = f.user(email, "admin");
+		assertThat(f.http().post("/api/auth/login", AuthFixture.loginBody(email, AuthFixture.PASSWORD), headers).statusCode())
+			.isEqualTo(204);
+		try (Connection c = f.db();
+				PreparedStatement s = c
+					.prepareStatement("SELECT host(ip) FROM operation_logs WHERE action = 'auth.login' AND actor_user_id = ?")) {
+			s.setObject(1, id);
+			try (ResultSet r = s.executeQuery()) {
+				assertThat(r.next()).isTrue();
+				return r.getString(1);
+			}
+		}
+	}
+
+	/**
+	 * 4-A 스펙 2절 「켜는 차례」(P4A-8)와 재시작(P4A-13). 같은 pg 에서 설정 없는 ConfigFile 로 띄웠다가, 같은 값을 넣은 ConfigFile 로 다시
+	 * 띄우고, 사이트 유형 전환이 타는 재시작(Restart 빈 → restartRunning)을 한 번 거친다. 값은 설정 파일에서 Launcher 를 거쳐 온다(기동 인자 아님).
+	 */
+	@Test
+	@Timeout(180)
+	void P4A_8_P4A_13_같은_값을_넣고_다시_띄우면_XFF_를_보고_재시작에도_남는다() throws Exception {
+		AtomicInteger code = new AtomicInteger(-1);
+		Launcher.exitHandler = code::set;
+		String secret = "not-a-real-origin-secret-1111111111";
+		Map<String, String> via = Map.of("X-Origin-Verify", secret, "X-Forwarded-For", "203.0.113.66, 198.51.100.7");
+		AuthFixture f = new AuthFixture();
+		try {
+			f.pg.start();
+			ConfigFile off = new ConfigFile(f.pg.getJdbcUrl(), f.pg.getUsername(), f.pg.getPassword(),
+					URI.create("http://site.ondolith.test"), false, ConfigFile.newSealKey(), dir.resolve("u"), dir.resolve("b"),
+					Instant.now());
+			f.ctx = Launcher.startRunning(off, "--server.port=0", "--server.address=127.0.0.1");
+			// 1. 설정 없음: CloudFront 헤더를 먼저 붙여도 지금 그대로다(잠기지 않는다) — 키는 TCP 피어
+			assertThat(adminLoginIp(f, "p4a8-a@ondolith.test", via)).isEqualTo("127.0.0.1");
+			// 2. 같은 값을 설정 파일에 넣고 다시 띄운다
+			f.ctx.close();
+			ConfigFile on = new ConfigFile(off.dbUrl(), off.dbUser(), off.dbPassword(), off.siteUrl(), off.secureCookies(),
+					off.sealKey(), off.uploadDir(), off.backupDir(), off.installedAt(), secret);
+			f.ctx = Launcher.startRunning(on, "--server.port=0", "--server.address=127.0.0.1");
+			assertThat(adminLoginIp(f, "p4a8-b@ondolith.test", via)).isEqualTo("198.51.100.7");
+			assertThat(f.http().get("/api/me").statusCode()).isEqualTo(403);
+			// 3. 사이트 유형 전환과 같은 재시작 — 설정 파일을 다시 읽지 않고 같은 ConfigFile 로 띄운다
+			var before = f.ctx;
+			assertThat(before.getBean(Restart.class).request()).isTrue();
+			for (int i = 0; i < 300 && Launcher.current() == before; i++) {
+				Thread.sleep(100);
+			}
+			assertThat(Launcher.current()).isNotSameAs(before);
+			f.ctx = Launcher.current();
+			assertThat(f.http().get("/api/me").statusCode()).isEqualTo(403);
+			assertThat(adminLoginIp(f, "p4a13@ondolith.test", via)).isEqualTo("198.51.100.7");
+			assertThat(code.get()).isEqualTo(-1);
+		}
+		finally {
+			f.close();
 		}
 	}
 

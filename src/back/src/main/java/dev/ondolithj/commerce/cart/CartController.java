@@ -43,7 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
  * 장바구니(3-B 스펙 B-7~B-11, 2절). 공개 처리기이고 주인은 SQL 술어가 가른다: 회원은 user_id, 비회원은 세션 속성의 별도 난수 키다.
  * 세션은 성공한 비회원 담기의 커밋 뒤 한 자리에서만 만든다(CQ3). 거절과 비회원 키는 로그에 남기지 않는다. 쓰기는 TransactionTemplate 안이다.
  * 제한기는 전용 인스턴스다(Views 꼴, S-10) — 다른 버킷과 키 상한을 함께 세지 않는다.
- * ponytail: IP 는 ClientIp 한 곳이고 프록시 뒤에서는 사이트 전체가 한 버킷이다(D86 1.12, R-4) — Phase 4 배포 전에 믿을 프록시를 정한다.
+ * ponytail: IP 키는 ClientIp.key 다. origin.secret 이 없으면 CloudFront 뒤에서 사이트 전체가 한 버킷이다(D86 1.12, R-4, 4-A RA-2) — 배포에서 켠다.
  */
 @RestController
 class CartController {
@@ -165,7 +165,7 @@ class CartController {
 		}
 		// 칸 검사 뒤·조합 판정 앞에 센다 — 실패할 시도도 세어 그 질의를 묶는다. 새 세션 담기가 막히면 익명 셈은 하지 않는다(B-8 ①)
 		if (actor == null) {
-			String ip = ClientIp.of(request);
+			String ip = ClientIp.key(request);
 			if (newKey != null) {
 				RateLimiter.Decision d = limiter.hit("new|" + ip, limits.cartGuestIp());
 				if (!d.allowed()) {

@@ -130,7 +130,7 @@ class SignupController {
 			throw new Refused(HttpStatus.FORBIDDEN, CLOSED);
 		}
 		// 계정 조회·BCrypt·INSERT 앞이다(3.5)
-		RateLimiter.Decision d = hourly.hit("signup-ip:" + ClientIp.of(request), limits.signupIpPerHour());
+		RateLimiter.Decision d = hourly.hit("signup-ip:" + ClientIp.key(request), limits.signupIpPerHour());
 		if (!d.allowed()) {
 			return ApiErrors.tooMany(d.retryAfterSeconds());
 		}

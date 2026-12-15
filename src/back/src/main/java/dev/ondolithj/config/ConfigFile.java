@@ -1,5 +1,6 @@
 package dev.ondolithj.config;
 
+import dev.ondolithj.shared.OriginCheck;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
@@ -22,9 +23,15 @@ import java.util.Properties;
  * 사이트 이름·유형은 DB(settings)에 있다.
  */
 public record ConfigFile(String dbUrl, String dbUser, String dbPassword, URI siteUrl, boolean secureCookies,
-		String sealKey, Path uploadDir, Path backupDir, Instant installedAt) {
+		String sealKey, Path uploadDir, Path backupDir, Instant installedAt, String originSecret) {
 
 	private static final SecureRandom RANDOM = new SecureRandom();
+
+	/** 원본 확인 값 없이(설치·시험). originSecret 이 "" 이면 원본 확인이 꺼진다(4-A 스펙 PA-2). */
+	public ConfigFile(String dbUrl, String dbUser, String dbPassword, URI siteUrl, boolean secureCookies, String sealKey,
+			Path uploadDir, Path backupDir, Instant installedAt) {
+		this(dbUrl, dbUser, dbPassword, siteUrl, secureCookies, sealKey, uploadDir, backupDir, installedAt, "");
+	}
 
 	public static ConfigLoad load(Path file) {
 		String text;
@@ -45,7 +52,7 @@ public record ConfigFile(String dbUrl, String dbUser, String dbPassword, URI sit
 			Path base = file.toAbsolutePath().getParent();
 			return new ConfigLoad.Loaded(new ConfigFile(dbUrl(p), required(p, "db.user"), p.getProperty("db.password", ""),
 					siteUrl(p), bool(p, "cookies.secure"), sealKey(p), dir(p, "upload.dir", base, "uploads"),
-					dir(p, "backup.dir", base, "backups"), instant(p)));
+					dir(p, "backup.dir", base, "backups"), instant(p), originSecret(p)));
 		} catch (IllegalArgumentException e) {
 			return new ConfigLoad.Broken(e.getMessage());
 		}
@@ -88,6 +95,9 @@ public record ConfigFile(String dbUrl, String dbUser, String dbPassword, URI sit
 		p.setProperty("upload.dir", uploadDir.toString());
 		p.setProperty("backup.dir", backupDir.toString());
 		p.setProperty("installed.at", installedAt.toString());
+		if (!originSecret.isEmpty()) {
+			p.setProperty("origin.secret", originSecret);
+		}
 		StringWriter w = new StringWriter();
 		try {
 			p.store(w, "ondolith-j 설정. 설치가 만들었다. 권한 0600 을 유지한다");
@@ -151,6 +161,12 @@ public record ConfigFile(String dbUrl, String dbUser, String dbPassword, URI sit
 			// 아래에서 같은 오류로 알린다
 		}
 		throw new IllegalArgumentException("seal.key: base64 32바이트가 아님");
+	}
+
+	/** 선택 키(4-A 스펙 PA-2): 키가 없으면 "" 로 꺼지고, 키가 있으면 빈 값도 깨진 설정이다. */
+	private static String originSecret(Properties p) {
+		String v = p.getProperty("origin.secret");
+		return v == null ? "" : OriginCheck.check(v.strip());
 	}
 
 	private static Path dir(Properties p, String key, Path base, String fallback) {

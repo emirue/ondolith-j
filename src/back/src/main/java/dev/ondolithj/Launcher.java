@@ -120,6 +120,8 @@ public final class Launcher {
 					"ondolithj.upload-dir", config.uploadDir().toString(),
 					// 메일 링크 기준 주소와 SMTP 비밀번호 봉인 키(1-E1 스펙 3.2). 시험은 같은 이름을 -- 인자로 덮는다
 					"ondolithj.site-url", config.siteUrl().toString(), "ondolithj.seal-key", config.sealKey(),
+					// 원본 확인 값(4-A 스펙 PA-2). "" 이면 꺼진다 — Map.of 는 10쌍이 끝이라 값이 없어도 늘 넘긴다
+					"ondolithj.origin-secret", config.originSecret(),
 					// 세션 쿠키(스펙 3절). 세션은 Phase 1 에서 생긴다
 					"server.servlet.session.cookie.http-only", "true", "server.servlet.session.cookie.same-site", "lax",
 					"server.servlet.session.cookie.secure", Boolean.toString(config.secureCookies())))

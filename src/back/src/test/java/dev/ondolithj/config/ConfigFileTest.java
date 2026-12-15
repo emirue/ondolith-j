@@ -128,4 +128,59 @@ class ConfigFileTest {
 		ConfigFile c = ((ConfigLoad.Loaded) ConfigFile.load(write(valid()))).config();
 		assertThat(c.toString()).doesNotContain("not-a-real-password").doesNotContain(KEY);
 	}
+
+	/** 가짜 원본 확인 값, 정확히 32자(4-A 스펙 PA-2). */
+	static final String ORIGIN = "not-a-real-origin-secret-0000000";
+
+	ConfigFile loaded(String body) throws IOException {
+		ConfigLoad r = ConfigFile.load(write(body));
+		assertThat(r).isInstanceOf(ConfigLoad.Loaded.class);
+		return ((ConfigLoad.Loaded) r).config();
+	}
+
+	@Test
+	void P4A_12_origin_secret_키가_없으면_꺼짐이다() throws IOException {
+		assertThat(ORIGIN).hasSize(32);
+		assertThat(loaded(valid()).originSecret()).isEmpty();
+	}
+
+	@Test
+	void P4A_12_origin_secret_32자면_그_값이고_앞뒤_공백은_뗀다() throws IOException {
+		assertThat(loaded(valid() + "origin.secret=" + ORIGIN + "\n").originSecret()).isEqualTo(ORIGIN);
+		assertThat(loaded(valid() + "origin.secret=  " + ORIGIN + "  \n").originSecret()).isEqualTo(ORIGIN);
+	}
+
+	@Test
+	void P4A_12_P4A_6_origin_secret_꼴이_틀리면_Broken_이고_문구에_값이_없다() throws IOException {
+		assertBroken(valid() + "origin.secret=\n", "origin.secret");
+		for (String bad : new String[] { ORIGIN.substring(0, 31), "not-a-real origin-secret-0000000",
+				"not-a-real-origin-secret-000000가",
+				ORIGIN + "${zz}", ORIGIN + "#{1}", ORIGIN + "\\\\", ORIGIN + "!" }) {
+			ConfigLoad r = ConfigFile.load(write(valid() + "origin.secret=" + bad + "\n"));
+			assertThat(r).as(bad).isInstanceOf(ConfigLoad.Broken.class);
+			assertThat(((ConfigLoad.Broken) r).reason()).as(bad).contains("origin.secret").doesNotContain(bad);
+		}
+	}
+
+	@Test
+	void P4A_12_origin_secret_은_commit_뒤_load_해도_같고_9인자_생성자가_쓴_파일에는_키가_없다() throws IOException {
+		ConfigFile c = loaded(valid());
+		ConfigFile with = new ConfigFile(c.dbUrl(), c.dbUser(), c.dbPassword(), c.siteUrl(), c.secureCookies(), c.sealKey(),
+				c.uploadDir(), c.backupDir(), c.installedAt(), ORIGIN);
+		Path a = dir.resolve("with.properties");
+		with.commit(ConfigFile.reserve(a), a);
+		assertThat(ConfigFile.load(a)).isEqualTo(new ConfigLoad.Loaded(with));
+		// 설치(InstallService)는 9인자 생성자를 쓴다
+		ConfigFile install = new ConfigFile(c.dbUrl(), c.dbUser(), c.dbPassword(), c.siteUrl(), c.secureCookies(),
+				c.sealKey(), c.uploadDir(), c.backupDir(), c.installedAt());
+		Path b = dir.resolve("install.properties");
+		install.commit(ConfigFile.reserve(b), b);
+		assertThat(Files.readString(b)).doesNotContain("origin.secret");
+		assertThat(install.originSecret()).isEmpty();
+	}
+
+	@Test
+	void P4A_6_toString_에_origin_secret_이_없다() throws IOException {
+		assertThat(loaded(valid() + "origin.secret=" + ORIGIN + "\n").toString()).doesNotContain(ORIGIN);
+	}
 }

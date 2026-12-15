@@ -118,7 +118,7 @@ class PasswordResetController {
 			throw new Refused(HttpStatus.CONFLICT, NO_MAIL);
 		}
 		// 계정 유무와 무관하게 센다(3.5)
-		RateLimiter.Decision d = hourly.hit("reset-ip:" + ClientIp.of(request), limits.resetIpPerHour());
+		RateLimiter.Decision d = hourly.hit("reset-ip:" + ClientIp.key(request), limits.resetIpPerHour());
 		if (!d.allowed()) {
 			return ApiErrors.tooMany(d.retryAfterSeconds());
 		}

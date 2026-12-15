@@ -73,7 +73,7 @@ class VerifyController {
 	@ApiResponse(responseCode = "429", description = "시도가 너무 많음(로그인과 같은 버킷). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<?> verify(@RequestBody VerifyInput in, HttpServletRequest request) {
 		// 로그인과 같은 키다 — 다르면 로그인·확인 두 창구로 비밀번호 시도 수가 두 배가 된다(3.5)
-		RateLimiter.Decision byIp = limiter.hit("login-ip:" + ClientIp.of(request), limits.loginIp());
+		RateLimiter.Decision byIp = limiter.hit("login-ip:" + ClientIp.key(request), limits.loginIp());
 		if (!byIp.allowed()) {
 			return ApiErrors.tooMany(byIp.retryAfterSeconds());
 		}

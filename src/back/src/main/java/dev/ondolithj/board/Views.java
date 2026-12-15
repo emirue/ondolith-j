@@ -19,7 +19,7 @@ import org.springframework.stereotype.Component;
  * 쓴다. 쿠키를 쓰지 않는다. 제한기는 전용 인스턴스다 — 가입·재설정의 hourlyLimiter 와 키 상한을 함께 세면 조회 크롤러 하나가 한 시간 동안
  * 가입을 막는다(S-10). 키 상한에 닿으면 세지 않는다. 응답의 조회수는 DB 값이다(최대 30초 늦다).
  * ponytail: 비정상 종료 때 최대 30초 몫을 잃는다 — 조회수는 정확성 요구가 낮다. 문제가 되면 간격을 줄인다.
- * ponytail: IP 는 ClientIp 한 곳이고, 프록시 뒤에서는 한 IP 로 뭉친다(D86 1.12) — Phase 4 배포 전에 믿을 프록시를 정한다.
+ * ponytail: IP 키는 ClientIp.key 이고, origin.secret 이 없으면 CloudFront 뒤에서 한 IP 로 뭉친다(D86 1.12, 4-A RA-2) — 배포에서 켠다.
  */
 @Component
 class Views implements DisposableBean {

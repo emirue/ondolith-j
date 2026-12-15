@@ -78,7 +78,7 @@ public class RequestSizeLimit extends OncePerRequestFilter {
 			throws ServletException, IOException {
 		long limit = limit(request);
 		if (request.getContentLengthLong() > limit) {
-			refuse(response);
+			refuse(response, json, HttpStatus.CONTENT_TOO_LARGE, "요청 본문이 너무 큽니다");
 			return;
 		}
 		try {
@@ -92,20 +92,21 @@ public class RequestSizeLimit extends OncePerRequestFilter {
 				throw e;
 			}
 			response.reset();
-			refuse(response);
+			refuse(response, json, HttpStatus.CONTENT_TOO_LARGE, "요청 본문이 너무 큽니다");
 		}
 	}
 
 	/**
-	 * 413 을 쓰는 한 곳. 보안 체인보다 앞이라(또는 reset 이 지워서) 체인의 헤더 필터가 단 헤더가 없다 — 보통 응답의 넷을 직접 단다(1-C2 스펙 6.4).
+	 * 보안 체인 앞의 거부를 쓰는 한 곳(413, OriginCheck 의 403·400 — 4-A 스펙 PA-3). 보안 체인보다 앞이라(또는 reset 이 지워서) 체인의 헤더 필터가
+	 * 단 헤더가 없다 — 보통 응답의 넷을 직접 단다(1-C2 스펙 6.4).
 	 * Cache-Control 은 Spring Security 의 CacheControlHeadersWriter 값과 같다(RequestSizeLimitTest 가 보통 응답과 비교한다).
 	 */
-	private void refuse(HttpServletResponse response) throws IOException {
+	static void refuse(HttpServletResponse response, JsonMapper json, HttpStatus status, String detail) throws IOException {
 		response.setHeader("X-Content-Type-Options", "nosniff");
 		response.setHeader("Content-Security-Policy", SecurityConfig.API_CSP);
 		response.setHeader("X-Frame-Options", "DENY");
 		response.setHeader("Cache-Control", "no-cache, no-store, max-age=0, must-revalidate");
-		SecurityConfig.problem(response, json, HttpStatus.CONTENT_TOO_LARGE, "요청 본문이 너무 큽니다");
+		SecurityConfig.problem(response, json, status, detail);
 	}
 
 	static long limit(HttpServletRequest r) {
