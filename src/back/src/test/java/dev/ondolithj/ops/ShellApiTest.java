@@ -6,7 +6,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.ondolithj.Launcher;
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.mail.MailLinks;
 import dev.ondolithj.shared.SecurityConfig;
+import dev.ondolithj.shared.SiteMode;
+import java.io.ByteArrayInputStream;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.net.http.HttpResponse;
@@ -23,6 +26,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.xml.parsers.DocumentBuilderFactory;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -35,10 +39,12 @@ import org.springframework.boot.info.BuildProperties;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import org.springframework.web.util.HtmlUtils;
+import org.w3c.dom.NodeList;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -767,6 +773,97 @@ class ShellApiTest {
 		assertThat(r.headers().firstValue("Content-Type")).hasValue(contentType);
 		assertThat(r.headers().firstValue("Cache-Control")).hasValueSatisfying(v -> assertThat(v).contains("no-store"));
 		assertThat(r.headers().allValues("Set-Cookie")).isEmpty();
+	}
+
+	static final String SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9";
+
+	/** JDK DOM 파서(이름공간)로 읽은 <loc> 들. 잘못된 XML 이면 예외다. */
+	static List<String> locs(byte[] xml) throws Exception {
+		DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
+		dbf.setNamespaceAware(true);
+		org.w3c.dom.Document d = dbf.newDocumentBuilder().parse(new ByteArrayInputStream(xml));
+		assertThat(d.getDocumentElement().getLocalName()).isEqualTo("urlset");
+		assertThat(d.getDocumentElement().getNamespaceURI()).isEqualTo(SITEMAP_NS);
+		NodeList n = d.getElementsByTagNameNS(SITEMAP_NS, "loc");
+		List<String> out = new ArrayList<>();
+		for (int i = 0; i < n.getLength(); i++) {
+			out.add(n.item(i).getTextContent());
+		}
+		return out;
+	}
+
+	/** 「sitemap 에 있다 ⇔ 같은 대상의 익명 API 가 200」(P4D-13). 값은 API 경로다. */
+	static void sameAsApi(AuthFixture x, String base, List<String> locs, Map<String, String> pairs) throws Exception {
+		for (var p : pairs.entrySet()) {
+			int api = x.http().get(p.getValue()).statusCode();
+			assertThat(api).as(p.getValue()).isIn(200, 404);
+			assertThat(locs.contains(base + p.getKey())).as(p.getKey()).isEqualTo(api == 200);
+		}
+	}
+
+	/** 시험이 직접 만든 인스턴스(차가운 캐시, 작은 상한). */
+	static SitemapController sitemap(AuthFixture x, int perBoard, int products, int total) {
+		return new SitemapController(x.ctx.getBean(JdbcClient.class), x.ctx.getBean(MailLinks.class), x.ctx.getBean(SiteMode.class),
+				perBoard, products, total);
+	}
+
+	@Test
+	void P4D_13_sitemap_은_같은_대상의_익명_API_가_200_일_때만_담고_cms_에는_상점_주소가_없다() throws Exception {
+		HttpResponse<byte[]> r = get(f.http(), "/sitemap.xml");
+		documentHeaders(r, "application/xml");
+		String base = "http://site.ondolith.test";
+		List<String> locs = locs(r.body());
+		assertThat(locs).doesNotHaveDuplicates().allSatisfy(l -> assertThat(l).startsWith(base + "/"))
+			.contains(base + "/", base + "/about", base + "/board/b-pub2", base + "/board/b-pub/" + visible)
+			.doesNotContain(base + "/p-draft", base + "/board/b-mem", base + "/board/b-pub/" + secret)
+			.noneMatch(l -> l.startsWith(base + "/shop"));
+		assertThat(body(r)).doesNotContain("x()");
+		// counted 는 API 단건이 조회수를 세므로 쌍에 넣지 않는다(P4D_8) — 아래 껍데기 대조가 본다
+		Map<String, String> pairs = new java.util.LinkedHashMap<>();
+		for (String page : List.of("about", "p-draft", "evil")) {
+			pairs.put("/" + page, "/api/pages/" + page);
+		}
+		for (String board : List.of("b-pub", "b-pub2", "b-mem")) {
+			pairs.put("/board/" + board, "/api/boards/" + board);
+		}
+		for (UUID id : List.of(visible, hidden, secret, cut, emoji)) {
+			pairs.put("/board/b-pub/" + id, "/api/boards/b-pub/posts/" + id);
+		}
+		pairs.put("/board/b-mem/" + members, "/api/boards/b-mem/posts/" + members);
+		sameAsApi(f, base, locs, pairs);
+		for (String l : locs) {
+			assertThat(get(f.http(), l.substring(base.length())).statusCode()).as(l).isEqualTo(200);
+		}
+	}
+
+	/** 이 메서드만 shop 의 sitemap 을 HTTP 로 부른다 — 첫 요청(evil 머리)이 캐시를 만든다. */
+	@Test
+	void P4D_13_shop_sitemap_은_site_url_기준이고_요청_머리를_읽지_않으며_익명_API_와_같다() throws Exception {
+		HttpResponse<String> r = shop.http().get("/sitemap.xml", EVIL);
+		documentHeaders(r, "application/xml");
+		assertThat(r.body()).doesNotContain("evil.example").doesNotContain("u:p").doesNotContain("/x?y").doesNotContain("x()");
+		String base = "https://ex.test:8443";
+		List<String> locs = locs(r.body().getBytes(StandardCharsets.UTF_8));
+		assertThat(locs).doesNotHaveDuplicates().allSatisfy(l -> assertThat(l).startsWith(base + "/"))
+			.contains(base + "/", base + "/shop", base + "/shop/c/c-one", base + "/shop/p/pr-ok")
+			.doesNotContain(base + "/shop/p/pr-hidden");
+		Map<String, String> pairs = new java.util.LinkedHashMap<>();
+		for (String p : List.of("pr-ok", "pr-stopped", "pr-hidden", "pr-evil")) {
+			pairs.put("/shop/p/" + p, "/api/shop/products/" + p);
+		}
+		pairs.put("/shop/c/c-one", "/api/shop/products?category=c-one");
+		sameAsApi(shop, base, locs, pairs);
+	}
+
+	@Test
+	void P4D_13_게시판_상한과_상품_상한과_전체_상한() throws Exception {
+		String b = "http://site.ondolith.test/board/b-pub/";
+		List<String> posts = locs(sitemap(f, 2, 1, 50_000).bytes()).stream().filter(l -> l.startsWith(b)).toList();
+		// 공개 모드 글 넷(visible·cut·emoji·counted) 가운데 가장 새로운 둘
+		assertThat(posts).containsExactlyInAnyOrder(b + counted, b + emoji);
+		List<String> products = locs(sitemap(shop, 2, 1, 50_000).bytes()).stream().filter(l -> l.contains("/shop/p/")).toList();
+		assertThat(products).containsExactly("https://ex.test:8443/shop/p/pr-evil");
+		assertThat(locs(sitemap(f, 500, 5_000, 3).bytes())).hasSize(3).startsWith("http://site.ondolith.test/");
 	}
 
 	@Test

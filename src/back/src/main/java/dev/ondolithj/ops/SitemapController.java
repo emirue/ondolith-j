@@ -1,28 +1,88 @@
 package dev.ondolithj.ops;
 
+import dev.ondolithj.auth.BoardAccess;
+import dev.ondolithj.auth.BoardScope;
+import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.PublicApi;
 import dev.ondolithj.mail.MailLinks;
+import dev.ondolithj.shared.SiteMode;
 import io.swagger.v3.oas.annotations.Hidden;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import javax.xml.stream.XMLOutputFactory;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamWriter;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * robots.txt(4-D 스펙 PD-17). 껍데기 체인(ShellSecurity)을 타서 쿠키·세션이 없고 Cache-Control 은 no-store 다. 껍데기(ShellSource)를 쓰지 않아
- * shell-url 이 꺼져도 낸다. 주소 기준은 site-url 의 origin 이다(PD-12) — 요청의 Host·X-Forwarded-* 를 읽지 않는다.
+ * sitemap.xml·robots.txt(4-D 스펙 PD-16·17). 껍데기 체인(ShellSecurity)을 타서 쿠키·세션이 없고 Cache-Control 은 no-store 다. 껍데기(ShellSource)를
+ * 쓰지 않아 shell-url 이 꺼져도 낸다. 주소 기준은 site-url 의 origin 이고 경로는 DB 의 slug·UUID 다(PD-12) — 요청의 Host·X-Forwarded-* 를 읽지 않는다.
+ * sitemap 은 익명 판정(PD-3 과 같은 조각)으로 홈·발행 페이지·익명이 읽는 게시판과 그 글(게시판마다 최근 500)·shop 이면 /shop·카테고리·노출 상품(5,000)을
+ * 담고 50,000 주소에서 멈춘다. 같은 대상의 익명 API 와 대조하는 시험은 ShellApiTest P4D_13 이다.
  */
 @RestController
 @Hidden
 class SitemapController {
 
+	private static final String NS = "http://www.sitemaps.org/schemas/sitemap/0.9";
+
 	private static final String ROBOTS = "User-agent: *\nDisallow: /admin/\nDisallow: /me\nDisallow: /search\n";
+
+	// PageController·ShellController PAGE 와 같은 술어
+	private static final String PAGES = "SELECT slug FROM pages WHERE status = 'published' ORDER BY slug LIMIT ?";
+
+	// 익명이 읽는 게시판 모두(통합 검색과 같은 bd)와 그 공개 모드 글, 게시판마다 최근 perBoard. 바인드는 binds(null, perBoard, total)
+	private static final String POSTS = BoardAccess.ACTOR + BoardAccess.readable("TRUE")
+			+ " SELECT bd.slug, p.id FROM bd CROSS JOIN actor a LEFT JOIN LATERAL (SELECT p.id, p.created_at FROM posts p "
+			+ "WHERE p.board_id = bd.id AND " + BoardAccess.postVisible("p") + " ORDER BY p.created_at DESC, p.id DESC LIMIT ?) p ON TRUE "
+			+ "ORDER BY bd.slug, p.created_at DESC, p.id DESC LIMIT ?";
+
+	// ShellController CATEGORY 와 같다 — 카테고리에는 공개 판정이 없다
+	private static final String CATEGORIES = "SELECT slug FROM categories ORDER BY slug LIMIT ?";
+
+	// StorefrontController detail 과 같은 술어. 판매 중지 조합만 있는 상품도 상세가 200 이라 담는다
+	private static final String PRODUCTS = "SELECT slug FROM products WHERE is_visible ORDER BY created_at DESC, id DESC LIMIT ?";
+
+	private final JdbcClient jdbc;
 
 	private final MailLinks links;
 
-	SitemapController(MailLinks links) {
+	private final SiteMode mode;
+
+	private final int perBoard;
+
+	private final int products;
+
+	private final int total;
+
+	@Autowired
+	SitemapController(JdbcClient jdbc, MailLinks links, SiteMode mode) {
+		this(jdbc, links, mode, 500, 5_000, 50_000);
+	}
+
+	SitemapController(JdbcClient jdbc, MailLinks links, SiteMode mode, int perBoard, int products, int total) {
+		this.jdbc = jdbc;
 		this.links = links;
+		this.mode = mode;
+		this.perBoard = perBoard;
+		this.products = products;
+		this.total = total;
+	}
+
+	// READABLE 이 canOn 으로 묻는 키 둘(BoardScope 규칙). 요청자는 늘 익명이다
+	@PublicApi
+	@BoardScope({ Permission.POST_READ, Permission.POST_READ_SECRET })
+	@GetMapping("/sitemap.xml")
+	ResponseEntity<byte[]> sitemap() {
+		return ResponseEntity.ok().contentType(MediaType.APPLICATION_XML).body(bytes());
 	}
 
 	@PublicApi
@@ -31,5 +91,59 @@ class SitemapController {
 		return ResponseEntity.ok()
 			.contentType(new MediaType("text", "plain", StandardCharsets.UTF_8))
 			.body(ROBOTS + "Sitemap: " + links.link("/sitemap.xml", null) + "\n");
+	}
+
+	byte[] bytes() {
+		return build();
+	}
+
+	private byte[] build() {
+		record Row(String board, UUID post) {
+		}
+		List<String> paths = new ArrayList<>(List.of("/"));
+		paths.addAll(jdbc.sql(PAGES).param(total).query((rs, n) -> "/" + rs.getString(1)).list());
+		String last = null;
+		for (Row r : jdbc.sql(POSTS).params(BoardAccess.binds(null, perBoard, total))
+			.query((rs, n) -> new Row(rs.getString(1), rs.getObject(2, UUID.class)))
+			.list()) {
+			if (!r.board().equals(last)) {
+				paths.add("/board/" + r.board());
+				last = r.board();
+			}
+			if (r.post() != null) {
+				paths.add("/board/" + r.board() + "/" + r.post());
+			}
+		}
+		if (mode == SiteMode.SHOP) {
+			paths.add("/shop");
+			paths.addAll(jdbc.sql(CATEGORIES).param(total).query((rs, n) -> "/shop/c/" + rs.getString(1)).list());
+			paths.addAll(jdbc.sql(PRODUCTS).param(Math.min(products, total)).query((rs, n) -> "/shop/p/" + rs.getString(1)).list());
+		}
+		return xml(paths.subList(0, Math.min(paths.size(), total)));
+	}
+
+	/** JDK XMLStreamWriter 가 글자를 이스케이프한다. */
+	private byte[] xml(List<String> paths) {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		try {
+			XMLStreamWriter w = XMLOutputFactory.newDefaultFactory().createXMLStreamWriter(out, "UTF-8");
+			w.writeStartDocument("UTF-8", "1.0");
+			w.writeStartElement("urlset");
+			w.writeDefaultNamespace(NS);
+			for (String p : paths) {
+				w.writeStartElement("url");
+				w.writeStartElement("loc");
+				w.writeCharacters(links.link(p, null).toString());
+				w.writeEndElement();
+				w.writeEndElement();
+			}
+			w.writeEndElement();
+			w.writeEndDocument();
+			w.close();
+		}
+		catch (XMLStreamException e) {
+			throw new IllegalStateException(e);
+		}
+		return out.toByteArray();
 	}
 }
