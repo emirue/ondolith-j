@@ -287,40 +287,13 @@ describe("사이트 설정", () => {
     });
   });
 
-  describe("4-D2a 기본 설명", () => {
-    const NO_CONTENT = () => new Response(null, { status: 204 });
-    const SAVED = { name: "옛 이름", type: "cms", description: "옛 설명" };
-
-    it("처음_값은_site_의_description_이고_바꾸면_본문에_싣는다", async () => {
-      const f = renderSettings(NO_CONTENT, true, SAVED);
-      const u = userEvent.setup();
-      const box = await screen.findByLabelText("기본 설명");
-      expect(box).toHaveValue("옛 설명");
-      await u.clear(box);
-      await u.type(box, "새 설명");
-      await u.click(screen.getByRole("button", { name: "저장" }));
-      await waitFor(() => expect(saves(f)).toHaveLength(1));
-      expect((await saves(f)[0]![0].json()).description).toBe("새 설명");
-    });
-
-    it("저장된_값과_같으면_description_을_싣지_않는다", async () => {
-      const f = renderSettings(NO_CONTENT, true, SAVED);
+  describe("기본 설명은 A-211 로 옮겼다(6-B)", () => {
+    it("A_201_폼에_기본_설명_칸이_없고_description_을_보내지_않는다", async () => {
+      const f = renderSettings(() => new Response(null, { status: 204 }), true, { name: "옛 이름", type: "cms", description: "옛 설명" });
       await userEvent.setup().click(await screen.findByRole("button", { name: "저장" }));
       await waitFor(() => expect(saves(f)).toHaveLength(1));
+      expect(screen.queryByLabelText("기본 설명")).toBeNull();
       expect(await saves(f)[0]![0].json()).not.toHaveProperty("description");
-    });
-
-    it("422_errors_description_은_칸_옆이고_알림은_없다", async () => {
-      // 오류 글은 안내(…300자 이하)에 없는 글이어야 접근 가능한 설명이 오류 칸을 잇는지 가른다
-      renderSettings(() => json(422, { status: 422, detail: "입력이 올바르지 않습니다", errors: { description: "쓸 수 없는 문자가 있습니다" } }));
-      const u = userEvent.setup();
-      const box = await screen.findByLabelText("기본 설명");
-      await u.type(box, "설명");
-      await u.click(screen.getByRole("button", { name: "저장" }));
-      expect(await screen.findByText("쓸 수 없는 문자가 있습니다")).toHaveAttribute("id", "description-error");
-      expect(box).toHaveAttribute("aria-invalid", "true");
-      expect(box).toHaveAccessibleDescription(/쓸 수 없는 문자가 있습니다$/);
-      expect(screen.queryByRole("alert")).toBeNull();
     });
   });
 

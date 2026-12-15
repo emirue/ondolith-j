@@ -18,6 +18,7 @@ import { PageEditPage } from "./PageEditPage";
 import { PagesPage } from "./PagesPage";
 import { PostsModPage } from "./PostsModPage";
 import { RolesPage } from "./RolesPage";
+import { SeoPage } from "./SeoPage";
 import { SettingsPage } from "./SettingsPage";
 import { SystemPage } from "./SystemPage";
 import { ThemesPage } from "./ThemesPage";
@@ -35,7 +36,7 @@ const ShopScreen = lazy(() => import("./shop").catch(() => ({ default: () => <Lo
  * orders 항목(A-504·A-505)은 /api/site 의 order_view 일 때 — shop 과 「cms + 주문 있음」(3-F PF-27). 그 화면도 커머스 chunk 안이다(3-F Ruling 1).
  */
 export const ADMIN_SCREENS: {
-  path: "settings" | "mail" | "oplog" | "system" | "users" | "user-fields" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "posts" | "comments" | "attachments" | "menus" | "themes" | "shop/products" | "shop/categories" | "shop/products/new" | "shop/products/:id" | "shop/terms" | "shop/policy" | "shop/payment" | "shop/payments" | "shop/webhooks" | "shop/orders" | "shop/orders/:orderNo" | "shop/stock" | "shop/products/:id/labels" | "shop/orders/:orderNo/pick";
+  path: "settings" | "seo" | "mail" | "oplog" | "system" | "users" | "user-fields" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "posts" | "comments" | "attachments" | "menus" | "themes" | "shop/products" | "shop/categories" | "shop/products/new" | "shop/products/:id" | "shop/terms" | "shop/policy" | "shop/payment" | "shop/payments" | "shop/webhooks" | "shop/orders" | "shop/orders/:orderNo" | "shop/stock" | "shop/products/:id/labels" | "shop/orders/:orderNo/pick";
   name: string;
   perm: "settings.update" | "log.view" | "settings.view" | "user.view" | "role.view" | "user.create" | "user.update" | "page.view" | "page.create" | "board.view" | "board.manage" | "comment.moderate" | "post.moderate" | "menu.manage" | "theme.view" | "product.view" | "product.manage" | "payment.view" | "order.view" | "order.update";
   menu: boolean;
@@ -44,6 +45,7 @@ export const ADMIN_SCREENS: {
   element: ReactElement;
 }[] = [
   { path: "settings", name: "사이트 설정", perm: "settings.update", menu: true, element: <SettingsPage /> },
+  { path: "seo", name: "검색 노출", perm: "settings.update", menu: true, element: <SeoPage /> },
   { path: "mail", name: "메일 설정", perm: "settings.update", menu: true, element: <MailPage /> },
   { path: "oplog", name: "작업 로그", perm: "log.view", menu: true, element: <OplogPage /> },
   { path: "system", name: "시스템 정보", perm: "settings.view", menu: true, element: <SystemPage /> },

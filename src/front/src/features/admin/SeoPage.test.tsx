@@ -1,0 +1,135 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Route, Routes } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { json, mockApi, renderWithQuery } from "@/test-api";
+import { SeoPage } from "./SeoPage";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const PHOTO = "11111111-2222-4333-8444-555555555555";
+const NEW_PHOTO = "99999999-2222-4333-8444-555555555555";
+const SAVED = {
+  description: "옛 설명",
+  noindex: false,
+  google_verification: "g-1",
+  naver_verification: "",
+  bing_verification: "",
+  robots_extra: "Disallow: /tmp",
+  og_image: PHOTO,
+};
+
+type Opts = { can?: Record<string, boolean>; seo?: Record<string, unknown>; upload?: () => Response; save?: () => Response };
+
+/** /api/me·GET /api/admin/seo 는 고정, 사진 올리기·저장에는 upload·save 가 답한다. */
+function renderSeo({ can = { "settings.update": true, "page.update": true }, seo = SAVED, upload, save }: Opts = {}) {
+  const f = mockApi((req) => {
+    if (req.url.endsWith("/api/me")) return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can: { "admin.access": true, ...can } });
+    if (req.url.endsWith("/api/admin/seo") && req.method === "GET") return json(200, seo);
+    if (req.url.endsWith("/api/admin/pages/media")) return upload ? upload() : json(201, { id: NEW_PHOTO, url: `/api/media/${NEW_PHOTO}` });
+    return save ? save() : new Response(null, { status: 204 });
+  });
+  renderWithQuery(
+    <Routes>
+      <Route path="/admin/seo" element={<SeoPage />} />
+    </Routes>,
+    "/admin/seo",
+    { notice: true },
+  );
+  return f;
+}
+
+const calls = (f: ReturnType<typeof mockApi>, path: string, method = "POST") => f.mock.calls.filter(([req]) => req.url.endsWith(path) && req.method === method);
+
+const submit = async () => userEvent.setup().click(await screen.findByRole("button", { name: "저장" }));
+
+describe("검색 노출(A-211)", () => {
+  it("처음_값은_GET_api_admin_seo_이고_저장하면_칸을_모두_보내고_알린다", async () => {
+    const f = renderSeo();
+    const u = userEvent.setup();
+    expect(await screen.findByLabelText("기본 설명")).toHaveValue("옛 설명");
+    expect(screen.getByLabelText("구글 소유 확인")).toHaveValue("g-1");
+    expect(screen.getByLabelText("robots.txt 추가 규칙")).toHaveValue("Disallow: /tmp");
+    expect(screen.getByLabelText("검색 노출 끄기")).not.toBeChecked();
+    expect(screen.getByRole("img", { name: "지금 대표 이미지" })).toHaveAttribute("src", `/api/media/${PHOTO}`);
+    await u.click(screen.getByLabelText("검색 노출 끄기"));
+    await u.type(screen.getByLabelText("네이버 소유 확인"), '<meta name="naver-site-verification" content="n-1" />');
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("검색 노출 설정을 저장했습니다"));
+    expect(await calls(f, "/api/admin/seo")[0]![0].json()).toEqual({
+      description: "옛 설명",
+      noindex: true,
+      google_verification: "g-1",
+      naver_verification: '<meta name="naver-site-verification" content="n-1" />',
+      bing_verification: "",
+      robots_extra: "Disallow: /tmp",
+    });
+    // 사진을 고르지 않았으면 올리지 않고 og_image 를 보내지 않는다(그대로)
+    expect(calls(f, "/api/admin/pages/media")).toHaveLength(0);
+    // 성공 뒤 다시 읽는다
+    await waitFor(() => expect(calls(f, "/api/admin/seo", "GET")).toHaveLength(2));
+  });
+
+  it("422_errors_는_칸_옆이고_aria_describedby_로_이어지며_알림은_없다", async () => {
+    renderSeo({
+      save: () => json(422, { status: 422, detail: "입력이 올바르지 않습니다", errors: { description: "쓸 수 없는 문자가 있습니다", robots_extra: "2번째 줄 오류", bing_verification: "값 모양 오류" } }),
+    });
+    await submit();
+    expect(await screen.findByText("쓸 수 없는 문자가 있습니다")).toHaveAttribute("id", "description-error");
+    expect(screen.getByLabelText("기본 설명")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("기본 설명")).toHaveAccessibleDescription(/쓸 수 없는 문자가 있습니다$/);
+    expect(screen.getByLabelText("robots.txt 추가 규칙")).toHaveAccessibleDescription(/2번째 줄 오류$/);
+    expect(screen.getByLabelText("빙 소유 확인")).toHaveAccessibleDescription("값 모양 오류");
+    expect(screen.getByLabelText("빙 소유 확인")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByTestId("notice")).toBeEmptyDOMElement();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("고른_사진은_저장할_때_A_310_으로_올리고_받은_id_를_og_image_로_싣는다", async () => {
+    const f = renderSeo();
+    const u = userEvent.setup();
+    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "a.png", { type: "image/png" });
+    await u.upload(await screen.findByLabelText("새 대표 이미지"), file);
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(calls(f, "/api/admin/seo")).toHaveLength(1));
+    const [up] = calls(f, "/api/admin/pages/media")[0]!;
+    expect(up.headers.get("Content-Type")).toBe("image/png");
+    expect(new Uint8Array(await up.arrayBuffer())).toEqual(new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+    expect((await calls(f, "/api/admin/seo")[0]![0].json()).og_image).toBe(NEW_PHOTO);
+    await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("검색 노출 설정을 저장했습니다"));
+  });
+
+  it("사진_올리기가_실패하면_저장하지_않고_그_실패를_알린다", async () => {
+    const f = renderSeo({ upload: () => json(422, { status: 422, detail: "사진 형식이 선언과 다릅니다" }) });
+    const u = userEvent.setup();
+    await u.upload(await screen.findByLabelText("새 대표 이미지"), new File(["x"], "a.png", { type: "image/png" }));
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("사진 형식이 선언과 다릅니다");
+    expect(calls(f, "/api/admin/seo")).toHaveLength(0);
+    expect(screen.getByTestId("notice")).toBeEmptyDOMElement();
+  });
+
+  it("대표_이미지_빼기는_og_image_를_빈_값으로_보낸다", async () => {
+    const f = renderSeo();
+    const u = userEvent.setup();
+    await u.click(await screen.findByLabelText("대표 이미지 빼기"));
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(calls(f, "/api/admin/seo")).toHaveLength(1));
+    expect((await calls(f, "/api/admin/seo")[0]![0].json()).og_image).toBe("");
+  });
+
+  it("page_update_가_없으면_사진_칸_대신_안내이고_대표_이미지가_없으면_미리보기가_없다", async () => {
+    renderSeo({ can: { "settings.update": true }, seo: { ...SAVED, og_image: "" } });
+    expect(await screen.findByText("사진을 올리려면 페이지 편집 권한(page.update)이 있어야 합니다")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/대표 이미지 파일|새 대표 이미지/)).toBeNull();
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.queryByLabelText("대표 이미지 빼기")).toBeNull();
+  });
+
+  it("settings_update_가_없으면_폼_대신_권한이_없습니다이고_읽지_않는다", async () => {
+    const f = renderSeo({ can: { "settings.update": false } });
+    expect(await screen.findByText("권한이 없습니다")).toBeInTheDocument();
+    expect(screen.queryByLabelText("기본 설명")).toBeNull();
+    expect(calls(f, "/api/admin/seo", "GET")).toHaveLength(0);
+  });
+});

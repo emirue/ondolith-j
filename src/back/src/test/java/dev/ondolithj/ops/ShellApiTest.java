@@ -1495,6 +1495,29 @@ class ShellApiTest {
 		}
 	}
 
+	/** 기본 설명은 A-211 화면으로 옮겼다 — 키(site.description)와 규칙(300자·제어 문자, SettingsController 와 같은 SiteName)이 같다. A-201 저장도 그대로 받는다. */
+	@Test
+	void P6B_5_기본_설명을_A_211_로_저장한다() throws Exception {
+		Seo op = seoAdmin();
+		try {
+			unprocessable(op.save(Map.of("description", "가".repeat(301), "noindex", true)), "description");
+			unprocessable(op.save(Map.of("description", "a\u0001b")), "description");
+			assertThat(setting("site.description")).isNull();
+			assertThat(setting("seo.noindex")).isNull();
+			assertThat(op.save(Map.of("description", " " + "가".repeat(300) + " ")).statusCode()).isEqualTo(204);
+			assertThat(setting("site.description")).isEqualTo("가".repeat(300));
+			assertThat(op.view().get("description").asString()).isEqualTo("가".repeat(300));
+			assertThat(metaContent(doc(get(f.http(), "/")), "meta[name=description]")).isEqualTo("가".repeat(160));
+			assertThat(op.logs()).containsExactly("site.description");
+			assertThat(op.save(Map.of("noindex", false)).statusCode()).isEqualTo(204);
+			assertThat(setting("site.description")).isEqualTo("가".repeat(300));
+		}
+		finally {
+			noSeo();
+			f.sql("DELETE FROM settings WHERE key = 'site.description'");
+		}
+	}
+
 	/** robots.txt 가 설정을 못 읽으면 기본 규칙을 낸다 — 5xx 면 크롤러가 사이트 전체를 읽지 않는다(원문 handler_seo.go robots). */
 	@Test
 	void P6B_1_robots_는_DB_가_죽어도_기본_규칙이다() throws Exception {

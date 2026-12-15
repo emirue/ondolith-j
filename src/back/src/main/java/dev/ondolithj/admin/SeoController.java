@@ -7,6 +7,7 @@ import dev.ondolithj.mail.MailLinks;
 import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.OperationLog;
+import dev.ondolithj.shared.SiteName;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -41,6 +42,9 @@ class SeoController {
 
 	private static final String PROBLEM = "application/problem+json";
 
+	/** 기본 설명(4-D PD-18). 키와 규칙은 A-201 저장과 같다 — 화면만 A-211 로 옮겼다(6-B). */
+	private static final String DESCRIPTION = "site.description";
+
 	private static final String NOINDEX = "seo.noindex";
 
 	private static final String ROBOTS = "seo.robots_extra";
@@ -53,7 +57,7 @@ class SeoController {
 
 	private static final String IMAGE = "seo.og_image";
 
-	private static final List<String> KEYS = List.of(NOINDEX, ROBOTS, GOOGLE, NAVER, BING, IMAGE);
+	private static final List<String> KEYS = List.of(DESCRIPTION, NOINDEX, ROBOTS, GOOGLE, NAVER, BING, IMAGE);
 
 	private static final Pattern UUID_FORMAT = Pattern
 		.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
@@ -82,12 +86,12 @@ class SeoController {
 	static final String BAD_ROBOTS = "User-agent(영문·-·_ 이름 또는 *)·Disallow·Crawl-delay·Sitemap(이 사이트 주소) 줄과 # 주석만 적을 수 있습니다 (%d번째 줄)";
 
 	/** ogImage 는 사진(media) id, 없으면 빈 글자. */
-	record SeoView(boolean noindex, String robotsExtra, String googleVerification, String naverVerification, String bingVerification,
+	record SeoView(String description, boolean noindex, String robotsExtra, String googleVerification, String naverVerification, String bingVerification,
 			String ogImage) {
 	}
 
 	/** 고정 레코드(D86 2.5). 빠지거나 null 인 칸은 그대로다. */
-	record SeoRequest(Boolean noindex, String robotsExtra, String googleVerification, String naverVerification, String bingVerification,
+	record SeoRequest(String description, Boolean noindex, String robotsExtra, String googleVerification, String naverVerification, String bingVerification,
 			String ogImage) {
 	}
 
@@ -116,7 +120,7 @@ class SeoController {
 		jdbc.sql("SELECT key, value FROM settings WHERE key IN (:keys)").param("keys", KEYS).query(rs -> {
 			v.put(rs.getString(1), rs.getString(2));
 		});
-		return new SeoView("true".equals(v.get(NOINDEX)), v.getOrDefault(ROBOTS, ""), v.getOrDefault(GOOGLE, ""), v.getOrDefault(NAVER, ""),
+		return new SeoView(v.getOrDefault(DESCRIPTION, ""), "true".equals(v.get(NOINDEX)), v.getOrDefault(ROBOTS, ""), v.getOrDefault(GOOGLE, ""), v.getOrDefault(NAVER, ""),
 				v.getOrDefault(BING, ""), v.getOrDefault(IMAGE, ""));
 	}
 
@@ -126,11 +130,15 @@ class SeoController {
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·noindex 가 참거짓이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)·errors.google_verification·naver_verification·bing_verification(값 모양이 아님·다른 콘솔의 태그)·errors.og_image(올린 사진 id 가 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.description(300자 초과·제어 문자)·errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)·errors.google_verification·naver_verification·bing_verification(값 모양이 아님·다른 콘솔의 태그)·errors.og_image(올린 사진 id 가 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> save(@RequestBody SeoRequest req, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		Map<String, String> errors = new HashMap<>();
 		Map<String, String> values = new LinkedHashMap<>();
+		if (req.description() != null) {
+			SiteName.optionalError(req.description(), 300).ifPresentOrElse(m -> errors.put("description", m),
+					() -> values.put(DESCRIPTION, SiteName.optional(req.description())));
+		}
 		if (req.noindex() != null) {
 			values.put(NOINDEX, req.noindex().toString());
 		}

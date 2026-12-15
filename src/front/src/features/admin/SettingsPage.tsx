@@ -25,8 +25,6 @@ const settingsSchema = z.object({
   email_verification_required: z.boolean(),
   signup_method: z.enum(["link", "password"]),
   signup_closed: z.boolean(),
-  // 기본 설명(300자·제어 문자)도 서버가 검사한다. 422 의 errors.description 이 칸 옆에 보인다
-  description: z.string(),
   // 사업자 칸은 서버가 검사한다(200자·제어 문자). 422 의 errors["business.<키>"] 가 칸 이름과 같아 그 칸 옆에 보인다
   business: z.object(Object.fromEntries(BUSINESS.map((f) => [f.key, z.string()])) as Record<BusinessKey, z.ZodString>),
   // 메뉴 숨김(FR-720). 고를 수 있는 키는 서버가 정한다(/api/site 의 menu_choices). 422 의 errors.hidden_menus 는 묶음 옆
@@ -80,7 +78,6 @@ function SettingsForm({ site }: { site: Site }) {
       email_verification_required: saved,
       signup_method: site.signup_method === "password" ? "password" : "link",
       signup_closed: site.signup_closed === true,
-      description: site.description ?? "",
       business: Object.fromEntries(BUSINESS.map((f) => [f.key, site.business?.[f.key] ?? ""])) as Record<BusinessKey, string>,
       hidden_menus: site.hidden_menus ?? [],
     },
@@ -90,12 +87,11 @@ function SettingsForm({ site }: { site: Site }) {
   const required = form.watch("email_verification_required");
   const method = form.watch("signup_method");
   const save = useSave({
-    // description·business 가 빠지면 서버는 그 칸을 그대로 둔다 — 저장된 값과 다를 때만 싣는다(사업자는 한 칸이라도 다르면 열 칸)
-    send: ({ description, business, hidden_menus, ...rest }: SettingsValues) =>
+    // business 가 빠지면 서버는 그 칸을 그대로 둔다 — 저장된 값과 다를 때만 싣는다(사업자는 한 칸이라도 다르면 열 칸). 기본 설명은 A-211(SeoPage)로 옮겼다
+    send: ({ business, hidden_menus, ...rest }: SettingsValues) =>
       api.POST("/api/admin/settings", {
         body: {
           ...rest,
-          ...(description !== (site.description ?? "") ? { description } : {}),
           ...(BUSINESS.some((f) => business[f.key] !== (site.business?.[f.key] ?? "")) ? { business } : {}),
           ...(hidden_menus.length !== savedMenus.length || hidden_menus.some((k) => !savedMenus.includes(k)) ? { hidden_menus } : {}),
         },
@@ -105,7 +101,6 @@ function SettingsForm({ site }: { site: Site }) {
   });
   const error = form.formState.errors.name?.message ?? save.fieldErrors.name;
   const methodError = save.fieldErrors.signup_method;
-  const descriptionError = save.fieldErrors.description;
   const menuError = save.fieldErrors.hidden_menus;
   const menuChoices = ADMIN_SCREENS.filter((s) => s.menu && site.menu_choices?.includes(s.path));
   const verifyNotes = [
@@ -125,12 +120,6 @@ function SettingsForm({ site }: { site: Site }) {
         <Label htmlFor="name">사이트 이름</Label>
         <Input id="name" aria-invalid={error ? true : undefined} aria-describedby={error ? "name-error" : undefined} {...form.register("name")} />
         {error && <p id="name-error" className="text-sm text-destructive">{error}</p>}
-      </div>
-      <div className="space-y-1">
-        <Label htmlFor="description">기본 설명</Label>
-        <Input id="description" autoComplete="off" aria-invalid={descriptionError ? true : undefined} aria-describedby={descriptionError ? "description-note description-error" : "description-note"} {...form.register("description")} />
-        <p id="description-note" className="text-sm text-muted-foreground">검색 결과와 링크 미리보기에 나오는 사이트 설명입니다. 홈·게시판·상품 목록처럼 자기 설명이 없는 화면에 쓰입니다. 300자 이하</p>
-        {descriptionError && <p id="description-error" className="text-sm text-destructive">{descriptionError}</p>}
       </div>
       <div className="space-y-1">
         <div className="flex items-center gap-2">
