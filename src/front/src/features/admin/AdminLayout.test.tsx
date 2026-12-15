@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, mockApi, renderWithQuery } from "@/test-api";
-import { AdminLayout, adminRoutes } from "./AdminLayout";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { ADMIN_SCREENS, AdminLayout, adminRoutes } from "./AdminLayout";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -25,6 +27,22 @@ function renderLayout(can: Record<string, boolean>, route = "/admin") {
     { notice: true },
   );
 }
+
+describe("메뉴 숨김 키(FR-720, 6-A 독립 검토 M-5)", () => {
+  it("서버_HiddenMenus_의_CORE·COMMERCE_와_고정_화면이_메뉴_화면과_꼭_맞는다", () => {
+    const java = readFileSync(path.resolve(import.meta.dirname, "../../../../back/src/main/java/dev/ondolithj/shared/HiddenMenus.java"), "utf8");
+    const list = (name: string) => [...(java.match(new RegExp(`List<String> ${name} = List\\.of\\(([^)]*)\\)`))?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    const core = list("CORE");
+    const commerce = list("COMMERCE");
+    // 숨길 수 없는 메뉴(대시보드는 표 밖)
+    const fixed = ["settings", "roles", "shop/payment", "shop/terms"];
+    const menu = ADMIN_SCREENS.filter((s) => s.menu).map((s) => s.path as string);
+    expect(core.length).toBeGreaterThan(5);
+    expect(commerce.every((p) => p.startsWith("shop/")) && !core.some((p) => p.startsWith("shop/"))).toBe(true);
+    expect(fixed.every((p) => menu.includes(p))).toBe(true);
+    expect(menu.filter((p) => !fixed.includes(p)).sort()).toEqual([...core, ...commerce].sort());
+  });
+});
 
 describe("파일 끌어 놓기(FR-721, 6-A 독립 검토 I-3)", () => {
   it("파일을_끄는_동안_칸_밖에_놓아도_브라우저가_열지_않고_파일이_아닌_끌기와_칸이_받은_놓기는_건드리지_않는다", async () => {
