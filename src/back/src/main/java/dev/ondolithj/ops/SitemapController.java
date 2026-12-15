@@ -22,10 +22,14 @@ import java.util.concurrent.locks.ReentrantLock;
 import javax.xml.stream.XMLOutputFactory;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamWriter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -39,9 +43,12 @@ import org.springframework.web.bind.annotation.RestController;
 @Hidden
 class SitemapController {
 
+	private static final Logger log = LoggerFactory.getLogger(SitemapController.class);
+
 	private static final String NS = "http://www.sitemaps.org/schemas/sitemap/0.9";
 
-	private static final String ROBOTS = "User-agent: *\nDisallow: /admin/\nDisallow: /me\nDisallow: /search\n";
+	// /me·/search 는 접두가 아니라 그 경로와 하위만 막는다 — /menu·/members 같은 발행 페이지가 sitemap 에 실린 채 막히지 않게(4-D2a 검토 I-1). $ 는 RFC 9309
+	private static final String ROBOTS = "User-agent: *\nDisallow: /admin/\nDisallow: /me$\nDisallow: /me/\nDisallow: /search$\nDisallow: /search?\n";
 
 	// PageController·ShellController PAGE 와 같은 술어
 	private static final String PAGES = "SELECT slug FROM pages WHERE status = 'published' ORDER BY slug LIMIT ?";
@@ -139,14 +146,30 @@ class SitemapController {
 		try {
 			c = cached;
 			if (c == null || System.nanoTime() - c.at() >= ttl) {
-				c = new Built(build(), System.nanoTime());
-				cached = c;
+				try {
+					c = new Built(build(), System.nanoTime());
+					cached = c;
+				}
+				catch (DataAccessException e) {
+					// 옛 바이트가 있으면 그것을 낸다 — 캐시는 그대로라 다음 요청이 다시 시도한다. 처음이면 아래 처리기가 503
+					if (c == null) {
+						throw e;
+					}
+					log.error("sitemap 다시 만들기가 실패했습니다 — 옛 바이트를 냅니다", e);
+				}
 			}
 			return c.bytes();
 		}
 		finally {
 			building.unlock();
 		}
+	}
+
+	/** DB 오류는 껍데기와 같은 503 고정 문구다(→ failover). */
+	@ExceptionHandler(DataAccessException.class)
+	ResponseEntity<byte[]> dbFailed(DataAccessException e) {
+		log.error("sitemap 질의가 실패했습니다", e);
+		return ShellController.unavailable();
 	}
 
 	private byte[] build() {

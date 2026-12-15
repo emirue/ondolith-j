@@ -169,6 +169,7 @@
   - failover 때 2차 요청에서 한 번 더 불린다(확인, `CF:high_availability_origin_failover.html`). us-east-1 에서 만든다(확인, `CF:lambda-at-edge-function-restrictions.html`).
   - origin request 는 캐시 미스마다 돈다(확인, `CF:lambda-how-to-choose-event.html`). 기본 동작은 캐시하지 않으므로 모든 문서 요청에서 돈다.
   - NFR-102 「S3 하나 + CloudFront 하나」에 함수 하나를 더하는 개정이 필요하다. 함수 본문은 고른 뒤 시험과 함께 쓴다(R12).
+- **`/sitemap.xml`·`/robots.txt`**(4-D2a): 기본 동작으로 Spring 에 간다. failover 때는 S3 에 그 파일이 없어 오류가 난다(키가 없으면 OAC 는 403 — 확인, 같은 절). 크롤러는 robots 가 4xx 이면 제한이 없는 것으로 읽는다(추정). 장애가 길 것 같으면 S3 에 정적 `robots.txt` 를 두는 안이 있다(4-G 에서 정한다 — 사용자 확인 전).
 - **버린 안**: 4-E 가 임시로 적은 viewer request CloudFront Function(확장자 없는 경로를 `/index.html` 로). CloudFront Functions 는 뷰어 이벤트에서만 돌아(확인, `CF:associate-function.html`) 원본이 S3 인지 모른다. 모든 문서를 `/index.html` 로 바꾸면 Spring 이 늘 홈 메타를 내므로 U7 (나)와 맞지 않는다(RD-1 (라)).
 
 **RD-17 — 원본 확인 값 바꾸기**(4-D1 이 (나)로 만들었다: 403 을 failover 로 가리지 않는다)

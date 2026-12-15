@@ -318,7 +318,7 @@ public class ShellController {
 		return ResponseEntity.status(status).contentType(HTML).body(shell.render(text(title), meta));
 	}
 
-	private static ResponseEntity<byte[]> unavailable() {
+	static ResponseEntity<byte[]> unavailable() {
 		return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).contentType(new MediaType("text", "plain", StandardCharsets.UTF_8))
 			.body("잠시 뒤 다시 시도하세요".getBytes(StandardCharsets.UTF_8));
 	}

@@ -937,6 +937,86 @@ class ShellApiTest {
 		assertThat(sitemapBuilds() - before).isEqualTo(3);
 	}
 
+	/** 최종 검토 I-2: 옛 바이트가 있으면 만들기 중인 다른 요청은 기다리지 않고 옛 바이트를 쓴다. 잠금을 빼면 둘째 요청이 막혀 시한을 넘긴다. */
+	@Test
+	void P4D_13_옛_바이트가_있으면_만드는_동안_다른_요청은_기다리지_않는다() throws Exception {
+		SitemapController s = sitemap(f, 500, 5_000, 50_000, Duration.ZERO);
+		byte[] old = s.bytes();
+		ExecutorService pool = Executors.newFixedThreadPool(2);
+		try (var lock = f.db()) {
+			lock.setAutoCommit(false);
+			lock.createStatement().execute("LOCK TABLE pages IN ACCESS EXCLUSIVE MODE");
+			Future<byte[]> builder = pool.submit(s::bytes);
+			awaitPagesLockWait();
+			assertThat(pool.submit(s::bytes).get(2, TimeUnit.SECONDS)).isEqualTo(old);
+			lock.commit();
+			assertThat(builder.get(10, TimeUnit.SECONDS)).isEqualTo(old);
+		}
+		finally {
+			pool.shutdownNow();
+		}
+	}
+
+	/** 켜 두면 연결을 못 얻는 데이터소스 — DB 가 죽은 때를 결정적으로 만든다(테이블 이름을 바꾸는 방법은 서버 준비 문장이 OID 로 버텨 흔들린다). */
+	static final class Flaky extends org.springframework.jdbc.datasource.AbstractDataSource {
+
+		final javax.sql.DataSource real;
+
+		volatile boolean down;
+
+		Flaky(javax.sql.DataSource real) {
+			this.real = real;
+		}
+
+		@Override
+		public java.sql.Connection getConnection() throws java.sql.SQLException {
+			if (down) {
+				throw new java.sql.SQLException("DB 가 죽었다");
+			}
+			return real.getConnection();
+		}
+
+		@Override
+		public java.sql.Connection getConnection(String u, String p) throws java.sql.SQLException {
+			return getConnection();
+		}
+	}
+
+	static SitemapController sitemapOn(AuthFixture x, javax.sql.DataSource ds, Duration ttl) {
+		return new SitemapController(JdbcClient.create(ds), x.ctx.getBean(MailLinks.class), x.ctx.getBean(SiteMode.class),
+				x.ctx.getBean(RateLimiter.class), x.ctx.getBean(RateLimitProperties.class), 500, 5_000, 50_000, ttl);
+	}
+
+	/** 최종 검토 I-3: 다시 만들기가 실패해도 옛 바이트가 있으면 그것을 내고, 오류를 캐시하지 않는다(DB 가 돌아오면 새로 만든다). */
+	@Test
+	void P4D_13_다시_만들기가_실패해도_옛_바이트를_낸다() throws Exception {
+		Flaky ds = new Flaky(f.ctx.getBean(javax.sql.DataSource.class));
+		SitemapController s = sitemapOn(f, ds, Duration.ZERO);
+		byte[] old = s.bytes();
+		ds.down = true;
+		assertThat(s.bytes()).isEqualTo(old);
+		assertThat(s.bytes()).isEqualTo(old);
+		ds.down = false;
+		assertThat(locs(s.bytes())).contains("http://site.ondolith.test/about");
+	}
+
+	/** 최종 검토 I-3: 처음 만들기가 DB 오류면 예외가 나가고, 그 예외의 처리기는 껍데기와 같은 503 고정 문구다(500 problem+json 이 아니다). */
+	@Test
+	void P4D_13_처음_만들기가_DB_오류면_503_고정_문구다() throws Exception {
+		Flaky ds = new Flaky(f.ctx.getBean(javax.sql.DataSource.class));
+		ds.down = true;
+		SitemapController s = sitemapOn(f, ds, Duration.ofSeconds(60));
+		assertThatThrownBy(s::bytes).isInstanceOf(org.springframework.dao.DataAccessException.class);
+		var e = new org.springframework.dao.DataAccessResourceFailureException("x");
+		var handler = new org.springframework.web.method.annotation.ExceptionHandlerMethodResolver(SitemapController.class)
+			.resolveMethodByThrowable(e);
+		assertThat(handler).isNotNull();
+		var r = s.dbFailed(e);
+		assertThat(r.getStatusCode().value()).isEqualTo(503);
+		assertThat(r.getHeaders().getContentType().toString()).doesNotContain("problem+json");
+		assertThat(r.getBody()).isEqualTo(ShellController.unavailable().getBody());
+	}
+
 	/**
 	 * P4D-14: 설정 API 로 저장한 기본 설명이 PD-10 규칙대로 실린다 — 홈·게시판·/shop·카테고리와 자기 값이 빈 내용. 앱 경로·404 에는 없다.
 	 * 값은 제어 문자를 뺀 공격 글자다(저장이 제어 문자를 거부한다). 끝에 키를 지운다 — 다른 시험이 순서에 흔들리지 않게.
@@ -979,7 +1059,8 @@ class ShellApiTest {
 
 	@Test
 	void P4D_14_robots_는_PD_17_줄_그대로이고_Sitemap_은_site_url_기준이다() throws Exception {
-		String rules = "User-agent: *\nDisallow: /admin/\nDisallow: /me\nDisallow: /search\n";
+		// /me·/search 를 접두로 막으면 /menu·/members·/search-tips 같은 발행 페이지가 sitemap 에 실린 채 막힌다(4-D2a 최종 검토 I-1)
+		String rules = "User-agent: *\nDisallow: /admin/\nDisallow: /me$\nDisallow: /me/\nDisallow: /search$\nDisallow: /search?\n";
 		HttpResponse<String> s = shop.http().get("/robots.txt", EVIL);
 		documentHeaders(s, "text/plain;charset=UTF-8");
 		assertThat(s.body()).isEqualTo(rules + "Sitemap: https://ex.test:8443/sitemap.xml\n");

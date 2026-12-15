@@ -8139,6 +8139,13 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 - **바꾼 기존 시험(목록에 더함, 단언을 풀지 않음)**: `BoardReadMatrixTest` 의 `PATHS` 에 `GET /sitemap.xml`, `BoardAccess` 를 쓰는 클래스 목록에 `SitemapController`(4-D1 의 `/board/…` 와 같은 꼴). `SiteThemeApiTest`·`OpenApiFileTest` 의 `Site` 칸 목록에 `description`.
 - **시험 방법**: 「처음 동시 열 개에 만들기 한 번」은 시험 연결이 `pages` 를 `ACCESS EXCLUSIVE` 로 잠근 동안 직접 만든 인스턴스를 스레드 열로 부른다. 잠금을 빼는 변이는 열이 모두 DB 에서 막혔다가 모두 만들어 결정적으로 Red 다(만들기 10). `read-ip` 는 `IpLimitTest` 에 둔다(원본 확인 + 방문자 IP 셋).
 
+### 독립 최종 검토 — 고친 것과 남긴 것
+
+검토(fable, 일부 재현): Critical 0, Important 3, Minor 7. 누출·주소 주입·세션 차단은 문제가 나오지 않았다. 구현자의 「판매 중지 조합만 있는 상품도 sitemap 에 담는다」는 익명 상세 API(`is_visible` 만 봄)와 같아 맞다.
+
+- **고침**: I-1 robots 의 `Disallow: /me`·`/search` 가 접두로 일치해 sitemap 에 실린 `/menu`·`/members` 를 막던 것 → `/me$`·`/me/`·`/search$`·`/search?` (PD-17 줄이 바뀌었다 — 사용자 확인 전). I-2 「옛 바이트가 있으면 기다리지 않는다」를 지키는 시험 추가(잠금을 빼면 Red). I-3 다시 만들기가 실패하면 옛 바이트를 내고(캐시는 그대로라 다음 요청이 재시도), 처음 실패면 껍데기와 같은 503 고정 문구(시험은 연결을 못 얻는 데이터소스로 결정적으로 만든다 — 테이블 이름을 바꾸는 방법은 서버 준비 문장이 OID 로 버텨 흔들려 버렸다).
+- **남긴 Minor**: 예약어 슬러그 페이지(DB 에 직접 넣은 `login` 등)가 sitemap 에 실림(API 로는 못 만든다). 처음 만들기를 기다리는 요청에 시한이 없음. 최악 5만 주소의 메모리 미측정. 설명 300자는 UTF-16 단위(사업자 칸과 같다). 화면 안내는 「300자 이하」만 말하고 메타는 160 코드 포인트에서 잘림. `lastmod` 없음. `aws-config.md` 에는 두 경로의 failover 한 줄만 더했다.
+
 ### 미실행
 
 - E2E 미작성(이번은 단위·통합 시험으로 보았다). 실제 크롤러·Search Console 로 sitemap·robots 를 읽혀 보지 않았다.
