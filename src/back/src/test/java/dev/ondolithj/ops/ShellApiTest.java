@@ -1177,4 +1177,89 @@ class ShellApiTest {
 			noTheme();
 		}
 	}
+
+	// ---- 6-B 검색 노출(A-211, FR-718)
+
+	/** 설정 한 키. 부른 시험은 finally 에서 noSeo() 로 지운다 — 다른 시험의 바이트·질의 수가 흔들리지 않게(noTheme 과 같다). */
+	static void seo(AuthFixture x, String key, String value) throws Exception {
+		x.sql("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", key, value);
+	}
+
+	static void noSeo() throws Exception {
+		for (AuthFixture x : List.of(f, shop)) {
+			x.sql("DELETE FROM settings WHERE key LIKE 'seo.%'");
+		}
+	}
+
+	static List<String> robotsTag(HttpResponse<?> r) {
+		return r.headers().allValues("X-Robots-Tag");
+	}
+
+	/** 차가운 sitemap 인스턴스의 처리기 응답(HTTP 로 부르면 앞 시험이 데운 60초 캐시를 읽는다). */
+	static org.springframework.http.ResponseEntity<byte[]> coldSitemap() {
+		return sitemap(f, 500, 5_000, 50_000, Duration.ZERO).sitemap(new org.springframework.mock.web.MockHttpServletRequest());
+	}
+
+	/**
+	 * 「검색 노출 끄기」: 켜면 내용 경로·앱 경로·404·robots·sitemap 에 X-Robots-Tag: noindex 이고 HTML 에는 robots 메타가 하나다. 끄면 내용 경로·앱 경로·
+	 * robots·sitemap 에 헤더가 없고 내용 경로에 메타가 없다. 앱 경로·404 의 메타는 4-D 상수라 늘 하나이고(겹치지 않는다), 404 는 설정을 읽지 않아 헤더도 늘
+	 * 붙는다. /admin·/api 에는 헤더가 없다. robots.txt 의 몸은 바뀌지 않는다(막으면 크롤러가 noindex 를 못 읽는다 — 원문 A-211).
+	 */
+	@Test
+	void P6B_1_검색_노출_끄기는_공개_문서에_noindex_메타와_X_Robots_Tag_를_싣는다() throws Exception {
+		List<String> content = List.of("/", "/about", "/board/b-pub", "/board/b-pub/" + visible);
+		List<String> app = List.of("/login", "/me", "/board/b-pub/write");
+		TestHttp admin = admin();
+		String robotsOff = f.http().get("/robots.txt").body();
+		try {
+			for (boolean on : List.of(false, true)) {
+				if (on) {
+					seo(f, "seo.noindex", "true");
+				}
+				List<String> header = on ? List.of("noindex") : List.of();
+				for (String p : content) {
+					HttpResponse<byte[]> r = get(f.http(), p);
+					assertThat(r.statusCode()).as(p).isEqualTo(200);
+					assertThat(doc(r).select("meta[name=robots]")).as(p).hasSize(on ? 1 : 0);
+					assertThat(robotsTag(r)).as(p).isEqualTo(header);
+					outsideIsShell(body(r));
+					// 쿠키가 붙어도 익명과 같다(껍데기 체인 그대로)
+					same(r, get(admin, p));
+				}
+				for (String p : app) {
+					HttpResponse<byte[]> r = get(f.http(), p);
+					assertThat(doc(r).select("meta[name=robots]")).as(p).hasSize(1);
+					assertThat(metaContent(doc(r), "meta[name=robots]")).as(p).isEqualTo("noindex");
+					assertThat(robotsTag(r)).as(p).isEqualTo(header);
+				}
+				HttpResponse<byte[]> missing = get(f.http(), "/no-such");
+				assertThat(missing.statusCode()).isEqualTo(404);
+				assertThat(doc(missing).select("meta[name=robots]")).hasSize(1);
+				assertThat(robotsTag(missing)).containsExactly("noindex");
+				HttpResponse<String> robots = f.http().get("/robots.txt");
+				assertThat(robotsTag(robots)).isEqualTo(header);
+				assertThat(robots.body()).isEqualTo(robotsOff);
+				assertThat(coldSitemap().getHeaders().get("X-Robots-Tag")).isEqualTo(on ? header : null);
+				assertThat(robotsTag(get(f.http(), "/admin/users"))).as("/admin").isEmpty();
+				assertThat(robotsTag(f.http().get("/api/site"))).as("/api").isEmpty();
+			}
+			seo(f, "seo.noindex", "false");
+			assertThat(robotsTag(get(f.http(), "/about"))).isEmpty();
+		}
+		finally {
+			noSeo();
+		}
+	}
+
+	/** robots.txt 가 설정을 못 읽으면 기본 규칙을 낸다 — 5xx 면 크롤러가 사이트 전체를 읽지 않는다(원문 handler_seo.go robots). */
+	@Test
+	void P6B_1_robots_는_DB_가_죽어도_기본_규칙이다() throws Exception {
+		Flaky ds = new Flaky(f.ctx.getBean(javax.sql.DataSource.class));
+		SitemapController s = sitemapOn(f, ds, Duration.ZERO);
+		String base = s.robots().getBody();
+		ds.down = true;
+		var r = s.robots();
+		assertThat(r.getStatusCode().value()).isEqualTo(200);
+		assertThat(r.getBody()).isEqualTo(base);
+	}
 }

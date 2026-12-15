@@ -16,7 +16,9 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 import javax.xml.stream.XMLOutputFactory;
@@ -49,6 +51,9 @@ class SitemapController {
 
 	// /me·/search 는 접두가 아니라 그 경로와 하위만 막는다 — /menu·/members 같은 발행 페이지가 sitemap 에 실린 채 막히지 않게(4-D2a 검토 I-1). $ 는 RFC 9309
 	private static final String ROBOTS = "User-agent: *\nDisallow: /admin/\nDisallow: /me$\nDisallow: /me/\nDisallow: /search$\nDisallow: /search?\n";
+
+	// A-211 설정(6-B). ShellController 의 설정 질의와 따로 둔다 — 문서 하나에 질의 하나
+	private static final String SEO = "SELECT key, value FROM settings WHERE key IN ('seo.noindex')";
 
 	// PageController·ShellController PAGE 와 같은 술어
 	private static final String PAGES = "SELECT slug FROM pages WHERE status = 'published' ORDER BY slug LIMIT ?";
@@ -84,8 +89,8 @@ class SitemapController {
 
 	private final long ttl;
 
-	/** at 은 만든 때의 System.nanoTime 이다. */
-	private record Built(byte[] bytes, long at) {
+	/** at 은 만든 때의 System.nanoTime 이다. noindex(「검색 노출 끄기」)도 같이 캐시한다 — 처리기가 따로 읽으면 DB 가 죽었을 때 옛 바이트 대신 503 이 된다. */
+	private record Built(byte[] bytes, boolean noindex, long at) {
 	}
 
 	private volatile Built cached;
@@ -117,28 +122,53 @@ class SitemapController {
 	ResponseEntity<byte[]> sitemap(HttpServletRequest request) {
 		// 캐시보다 앞이다 — 적중도 센다
 		ApiErrors.within(limiter.hit("read-ip:" + ClientIp.key(request), limits.publicReadIp()));
-		return ResponseEntity.ok().contentType(MediaType.APPLICATION_XML).body(bytes());
+		Built b = built();
+		return noindex(ResponseEntity.ok(), b.noindex()).contentType(MediaType.APPLICATION_XML).body(b.bytes());
 	}
 
+	/** 설정을 못 읽으면 기본 규칙만 낸다 — robots.txt 가 5xx 면 크롤러는 사이트 전체를 읽지 않는다(원문 handler_seo.go robots). */
 	@PublicApi
 	@GetMapping("/robots.txt")
 	ResponseEntity<String> robots() {
-		return ResponseEntity.ok()
+		Map<String, String> seo = Map.of();
+		try {
+			seo = seo();
+		}
+		catch (DataAccessException e) {
+			log.error("robots.txt 의 설정을 읽지 못했습니다 — 기본 규칙만 냅니다", e);
+		}
+		return noindex(ResponseEntity.ok(), ShellController.noindex(seo))
 			.contentType(new MediaType("text", "plain", StandardCharsets.UTF_8))
 			.body(ROBOTS + "Sitemap: " + links.link("/sitemap.xml", null) + "\n");
+	}
+
+	private static ResponseEntity.BodyBuilder noindex(ResponseEntity.BodyBuilder b, boolean on) {
+		return on ? b.header(ShellController.ROBOTS_TAG, "noindex") : b;
+	}
+
+	private Map<String, String> seo() {
+		Map<String, String> values = new HashMap<>();
+		jdbc.sql(SEO).query(rs -> {
+			values.put(rs.getString(1), rs.getString(2));
+		});
+		return values;
+	}
+
+	byte[] bytes() {
+		return built().bytes();
 	}
 
 	/**
 	 * 만든 바이트를 ttl 동안 쓴다(PD-16, RD-11 (가)). 만들기는 한 번에 하나다: 옛 바이트가 있으면 다른 요청은 기다리지 않고 옛 바이트를 쓰고, 처음이면
 	 * 진행 중인 만들기를 기다린다. 만들기가 실패(DB 오류)하면 캐시하지 않는다.
 	 */
-	byte[] bytes() {
+	private Built built() {
 		Built c = cached;
 		if (c != null && System.nanoTime() - c.at() < ttl) {
-			return c.bytes();
+			return c;
 		}
 		if (c != null && !building.tryLock()) {
-			return c.bytes();
+			return c;
 		}
 		if (c == null) {
 			building.lock();
@@ -147,7 +177,7 @@ class SitemapController {
 			c = cached;
 			if (c == null || System.nanoTime() - c.at() >= ttl) {
 				try {
-					c = new Built(build(), System.nanoTime());
+					c = new Built(build(), ShellController.noindex(seo()), System.nanoTime());
 					cached = c;
 				}
 				catch (DataAccessException e) {
@@ -158,7 +188,7 @@ class SitemapController {
 					log.error("sitemap 다시 만들기가 실패했습니다 — 옛 바이트를 냅니다", e);
 				}
 			}
-			return c.bytes();
+			return c;
 		}
 		finally {
 			building.unlock();

@@ -57,6 +57,8 @@ public class ShellController {
 
 	private static final String NOINDEX = "<meta name=\"robots\" content=\"noindex\">";
 
+	static final String ROBOTS_TAG = "X-Robots-Tag";
+
 	private static final int DESCRIPTION_MAX = 160;
 
 	private static final Pattern UUID_FORMAT = Pattern
@@ -64,7 +66,7 @@ public class ShellController {
 
 	// 질의 하나로 제목·설명·JSON-LD 의 공개 값과 활성 테마 키를 읽는다(/api/site 와 같은 공개 값). 사용자 정의 테마면 Themes 가 한 번 더 읽는다
 	private static final String SETTINGS = "SELECT key, value FROM settings WHERE key IN ('site.name', 'site.description', 'business.name', "
-			+ "'theme.active')";
+			+ "'theme.active', 'seo.noindex')";
 
 	// 전체 일치로 본다 — find() 의 $ 는 끝 개행 앞에서도 맞는다(ThemeSpec 과 같다)
 	private static final Pattern HEX = Pattern.compile("#[0-9a-f]{6}");
@@ -261,13 +263,22 @@ public class ShellController {
 		Map<String, String> settings = settings();
 		String name = settings.getOrDefault("site.name", "");
 		Resolved theme = themed ? themes.effective(settings.get("theme.active")) : Themes.DEFAULT;
-		return respond(HttpStatus.OK, shell.get(), theme, name, NOINDEX + site(name));
+		// 메타는 4-D 상수라 늘 있다 — 「검색 노출 끄기」는 헤더만 더한다(관리 화면은 원문처럼 걸지 않는다)
+		return respond(HttpStatus.OK, shell.get(), theme, name, NOINDEX + site(name), themed && noindex(settings));
 	}
 
-	/** 404 껍데기(PD-4). 질의 없이 만든다 — 없음과 비공개가 바이트까지 같다. 요청 경로·테마를 싣지 않는다. 껍데기가 없으면 503. */
+	/**
+	 * 404 껍데기(PD-4). 질의 없이 만든다 — 없음과 비공개가 바이트까지 같다. 요청 경로·테마를 싣지 않는다. 껍데기가 없으면 503. 메타가 늘 noindex 라 헤더도 늘
+	 * 붙인다(설정을 읽으면 404 에 질의가 생긴다 — P4D-8).
+	 */
 	public ResponseEntity<byte[]> notFound() {
-		return shells.current().map(s -> respond(HttpStatus.NOT_FOUND, s, Themes.DEFAULT, "찾을 수 없습니다", NOINDEX))
+		return shells.current().map(s -> respond(HttpStatus.NOT_FOUND, s, Themes.DEFAULT, "찾을 수 없습니다", NOINDEX, true))
 			.orElseGet(ShellController::unavailable);
+	}
+
+	/** 「검색 노출 끄기」(A-211, FR-718). */
+	static boolean noindex(Map<String, String> settings) {
+		return "true".equals(settings.get("seo.noindex"));
 	}
 
 	/** DB 오류는 503(→ failover). 몸은 고정 문구다. */
@@ -291,6 +302,9 @@ public class ShellController {
 		String title = c.title() == null ? name : c.title();
 		String url = url(c.path());
 		StringBuilder meta = new StringBuilder();
+		if (noindex(settings)) {
+			meta.append(NOINDEX);
+		}
 		if (!description.isEmpty()) {
 			meta.append(meta("name", "description", description));
 		}
@@ -308,7 +322,7 @@ public class ShellController {
 			meta.append("<script type=\"application/ld+json\">").append(ld(c.ld())).append("</script>");
 		}
 		return respond(HttpStatus.OK, shell.get(), themes.effective(settings.get("theme.active")),
-				c.title() == null ? name : c.title() + " – " + name, meta.toString());
+				c.title() == null ? name : c.title() + " – " + name, meta.toString(), noindex(settings));
 	}
 
 	private Map<String, Object> thing(String type, String name) {
@@ -339,8 +353,14 @@ public class ShellController {
 		return values;
 	}
 
-	private static ResponseEntity<byte[]> respond(HttpStatus status, Shell shell, Resolved theme, String title, String meta) {
-		return ResponseEntity.status(status).contentType(HTML).body(shell.render(htmlAttrs(theme), text(title), meta + bootStyle(theme)));
+	/** noindex 면 X-Robots-Tag 도 붙인다 — 메타를 못 읽는 크롤러·HTML 밖 처리에도 걸린다(원문 renderPage). */
+	private static ResponseEntity<byte[]> respond(HttpStatus status, Shell shell, Resolved theme, String title, String meta,
+			boolean noindex) {
+		ResponseEntity.BodyBuilder b = ResponseEntity.status(status).contentType(HTML);
+		if (noindex) {
+			b.header(ROBOTS_TAG, "noindex");
+		}
+		return b.body(shell.render(htmlAttrs(theme), text(title), meta + bootStyle(theme)));
 	}
 
 	/**
