@@ -1315,7 +1315,7 @@ class ShellApiTest {
 			for (String bad : List.of("Allow: /admin/", "Disallow: /x\nAllow: /", "Disallow: /x\rAllow: /me", "Host: example.test",
 					"Disallow: /x\u0000y", "Disallow: /x\u0085", "User-agent: bad bot", "User-agent: 봇", "Sitemap: https://evil.example.test/s.xml",
 					"Sitemap: http://site.ondolith.test.evil.example.test/s.xml", "Sitemap: http://site.ondolith.test@evil.example.test/s.xml",
-					"noindex", "D".repeat(2001),
+					"noindex", "Disallow: /" + "a".repeat(1990),
 					// 줄 구분 문자(U+2028·U+2029)로 주석 줄 안에 숨긴 지시어 — splitlines() 처럼 나누는 파서는 Zed 그룹의 Allow 를 읽는다(6-B 검토 I-1).
 					// 지시어 줄은 DIRECTIVE 의 . 가 두 문자를 받지 않아 이미 422 였다
 					"# c Allow: /admin/ User-agent: Zed Allow: /me", "# c Allow: /admin/", "# c User-agent: Zed Allow: /me")) {
@@ -1340,13 +1340,15 @@ class ShellApiTest {
 					+ "/sitemap.xml\n");
 			// 「2000자」는 코드 포인트다 — UTF-16 으로 3,998자인 이모지 줄도 받는다
 			assertThat(op.save(Map.of("robots_extra", "# " + "😀".repeat(1998))).statusCode()).isEqualTo(204);
+			// 상한 그 길이는 받는다 — 위 나쁜 값 목록의 2001자는 지시어로는 맞는 줄이라 길이 검사만 거른다(6-B 검토 I-2)
+			assertThat(op.save(Map.of("robots_extra", "Disallow: /" + "a".repeat(1989))).statusCode()).isEqualTo(204);
 			// 빈 값은 지우기다 — 기본 규칙만 남는다
 			assertThat(op.save(Map.of("robots_extra", " \n ")).statusCode()).isEqualTo(204);
 			assertThat(f.http().get("/robots.txt").body()).isEqualTo("User-agent: *\n" + DISALLOWS + "Sitemap: " + base + "/sitemap.xml\n");
-			assertThat(op.logs()).containsExactly("seo.robots_extra", "seo.robots_extra", "seo.robots_extra");
+			assertThat(op.logs()).containsExactly("seo.robots_extra", "seo.robots_extra", "seo.robots_extra", "seo.robots_extra");
 			// 같은 값이면 기록하지 않는다
 			assertThat(op.save(Map.of("robots_extra", "")).statusCode()).isEqualTo(204);
-			assertThat(op.logs()).hasSize(3);
+			assertThat(op.logs()).hasSize(4);
 		}
 		finally {
 			noSeo();
