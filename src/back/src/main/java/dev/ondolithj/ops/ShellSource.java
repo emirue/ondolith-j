@@ -36,16 +36,21 @@ import org.springframework.stereotype.Component;
 public class ShellSource {
 
 	/**
-	 * 가져온 껍데기. 위치 셋은 title 내용의 시작·끝과 </head> 의 시작이다(바이트). version 은 껍데기의 ondolith-version 메타(규칙 밖이면 null),
-	 * fetchedAt 은 마지막으로 받거나 304 로 확인한 시각, checkedAt 은 그때의 System.nanoTime 이다(TTL).
+	 * 가져온 껍데기. 위치 넷은 `<html` 바로 뒤, title 내용의 시작·끝과 </head> 의 시작이다(바이트). version 은 껍데기의 ondolith-version
+	 * 메타(규칙 밖이면 null), fetchedAt 은 마지막으로 받거나 304 로 확인한 시각, checkedAt 은 그때의 System.nanoTime 이다(TTL).
 	 */
-	public record Shell(byte[] bytes, int titleStart, int titleEnd, int headEnd, String version, String etag, Instant fetchedAt,
-			long checkedAt) {
+	public record Shell(byte[] bytes, int htmlAt, int titleStart, int titleEnd, int headEnd, String version, String etag,
+			Instant fetchedAt, long checkedAt) {
 
-		/** 위치로 잘라 이어 붙인다: 앞 + title + 가운데 + meta + 뒤. 둘 다 부르는 쪽이 이스케이프한 글이다. 다시 직렬화하지 않는다(PD-8). */
-		public byte[] render(String title, String meta) {
+		/**
+		 * 위치로 잘라 이어 붙인다: 앞 + html 속성 + 그다음 + title + 가운데 + meta + 뒤. 셋 다 부르는 쪽이 만든 글이다. 다시 직렬화하지 않는다(PD-8).
+		 * html 속성은 `<html` 바로 뒤에 들어간다 — 따옴표 안의 > 를 헤아리지 않고, 껍데기에 같은 속성이 있으면 앞의 것(우리 값)이 이긴다(PD-15).
+		 */
+		public byte[] render(String html, String title, String meta) {
 			ByteArrayOutputStream out = new ByteArrayOutputStream(bytes.length + 4096);
-			out.write(bytes, 0, titleStart);
+			out.write(bytes, 0, htmlAt);
+			out.writeBytes(html.getBytes(StandardCharsets.UTF_8));
+			out.write(bytes, htmlAt, titleStart - htmlAt);
 			out.writeBytes(title.getBytes(StandardCharsets.UTF_8));
 			out.write(bytes, titleEnd, headEnd - titleEnd);
 			out.writeBytes(meta.getBytes(StandardCharsets.UTF_8));
@@ -54,7 +59,7 @@ public class ShellSource {
 		}
 
 		Shell checked() {
-			return new Shell(bytes, titleStart, titleEnd, headEnd, version, etag, Instant.now(), System.nanoTime());
+			return new Shell(bytes, htmlAt, titleStart, titleEnd, headEnd, version, etag, Instant.now(), System.nanoTime());
 		}
 	}
 
@@ -245,16 +250,21 @@ public class ShellSource {
 			return fail("Content-Type 이 text/html 이 아님");
 		}
 		byte[] b = r.body();
+		int html = once(b, "<html");
 		int open = once(b, "<title>");
 		int close = once(b, "</title>");
 		int head = once(b, "</head>");
-		if (open < 0 || close < 0 || head < 0 || !(open < close && close < head)) {
-			return fail("<title>·</title>·</head> 가 한 번씩 차례대로 있지 않음");
+		// <html 뒤가 공백이나 > 여야 시작 태그다(<htmlx 가 아니다)
+		int at = html + "<html".length();
+		if (html < 0 || open < 0 || close < 0 || head < 0 || !(at < open && open < close && close < head)
+				|| !(b[at] == '>' || b[at] == ' ' || b[at] == '\t' || b[at] == '\n' || b[at] == '\r' || b[at] == '\f')) {
+			return fail("<html·<title>·</title>·</head> 가 한 번씩 차례대로 있지 않음");
 		}
 		Element meta = Jsoup.parse(new String(b, StandardCharsets.UTF_8)).selectFirst("meta[name=ondolith-version]");
 		String version = meta == null ? null : meta.attr("content");
-		return new Shell(b, open + "<title>".length(), close, head, version != null && VERSION.matcher(version).matches() ? version : null,
-				r.headers().firstValue("ETag").orElse(null), Instant.now(), System.nanoTime());
+		return new Shell(b, at, open + "<title>".length(), close, head,
+				version != null && VERSION.matcher(version).matches() ? version : null, r.headers().firstValue("ETag").orElse(null),
+				Instant.now(), System.nanoTime());
 	}
 
 	/** needle(소문자 ASCII)이 정확히 한 번 있으면 그 위치, 아니면 -1. ASCII 대소문자를 무시한다. */

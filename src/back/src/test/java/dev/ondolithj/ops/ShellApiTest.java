@@ -701,8 +701,9 @@ class ShellApiTest {
 	static long shellReads() throws Exception {
 		long n = 0;
 		// pg_stat_statements 는 상수를 $n 으로 바꿔 적는다 — 상수 밖의 글자로 고른다
+		// 끝의 themes 는 사용자 정의 테마일 때만 돈다(PD-15) — 기본 테마의 기대는 그대로다
 		for (String like : List.of("%SELECT key, value FROM settings WHERE key IN%", "%SELECT slug, title, body_html FROM pages%",
-				"%SELECT bd.slug, bd.name FROM bd%", "%p.cover_media_id FROM posts p%")) {
+				"%SELECT bd.slug, bd.name FROM bd%", "%p.cover_media_id FROM posts p%", "%SELECT definition::text FROM themes WHERE key%")) {
 			try (var c = f.db(); var s = c.prepareStatement(
 					"SELECT coalesce(sum(calls), 0) FROM pg_stat_statements WHERE query ILIKE ? AND query NOT ILIKE '%pg_stat_statements%'")) {
 				s.setString(1, like);
@@ -1067,5 +1068,112 @@ class ShellApiTest {
 		HttpResponse<String> c = f.http().get("/robots.txt");
 		documentHeaders(c, "text/plain;charset=UTF-8");
 		assertThat(c.body()).isEqualTo(rules + "Sitemap: http://site.ondolith.test/sitemap.xml\n");
+	}
+
+	// ---- P4D-15 테마(4-D2) — 허용 목록과 applyTheme.ts 짝은 ShellThemeTest
+
+	/** 어두운 바탕의 사용자 정의 테마(색 일곱·serif·relaxed·large). */
+	static final String THEME = SiteThemeApiTest.OCEAN.replace("\"key\": \"ocean\"", "\"key\": \"shell-ocean\"")
+		.replace("\"base\": \"light\"", "\"base\": \"dark\"");
+
+	static final String THEME_ATTRS = " class=\"dark\" data-font=\"serif\" data-density=\"relaxed\" data-radius=\"large\"";
+
+	static final String THEME_BOOT = ":root{--background:#fbfdff;--card:#fbfdff;--popover:#fbfdff;--foreground:#0b1b2b;"
+			+ "--card-foreground:#0b1b2b;--popover-foreground:#0b1b2b;--secondary-foreground:#0b1b2b;--accent-foreground:#0b1b2b;"
+			+ "--muted:#e6eef7;--secondary:#e6eef7;--accent:#e6eef7;--muted-foreground:#3a4d63;--primary:#0b5cad;"
+			+ "--primary-foreground:#ffffff;--border:#b8c7d9;--input:#b8c7d9;}";
+
+	/** 테마 행(definition 이 null 이면 넣지 않는다)을 두고 켠다. 부른 시험은 finally 에서 noTheme() 으로 지운다 — 다른 시험의 바이트·질의 수가 흔들리지 않게. */
+	static void theme(String key, String definition) throws Exception {
+		if (definition != null) {
+			f.sql("INSERT INTO themes (key, definition) VALUES (?, ?::jsonb)", key, definition);
+		}
+		f.sql("INSERT INTO settings (key, value) VALUES ('theme.active', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", key);
+	}
+
+	static void noTheme() throws Exception {
+		f.sql("DELETE FROM settings WHERE key = 'theme.active'");
+		f.sql("DELETE FROM themes");
+	}
+
+	/** 공개 경로(내용 200·앱)에는 <html> 속성과 head 의 #theme-boot 하나, /admin·404 에는 없다. style= 속성은 0개다. */
+	@Test
+	void P4D_15_사용자_정의_테마는_공개_경로에만_실리고_admin_과_404_에는_없다() throws Exception {
+		String s = FakeS3.SHELL;
+		int html = s.indexOf("<html") + 5;
+		theme("shell-ocean", THEME);
+		try {
+			for (String p : List.of("/", "/about", "/board/b-pub", "/board/b-pub/" + visible, "/login", "/orders/x")) {
+				HttpResponse<byte[]> r = get(f.http(), p);
+				assertThat(r.statusCode()).as(p).isEqualTo(200);
+				// <html 바로 뒤에 넣고 그 밖의 바이트는 그대로다(PD-8)
+				assertThat(body(r)).as(p)
+					.startsWith(s.substring(0, html) + THEME_ATTRS + s.substring(html, s.indexOf("<title>") + "<title>".length()));
+				Document d = doc(r);
+				assertThat(d.selectFirst("html").classNames()).as(p).containsExactly("dark");
+				assertThat(d.selectFirst("html").dataset()).as(p)
+					.isEqualTo(Map.of("font", "serif", "density", "relaxed", "radius", "large"));
+				assertThat(d.select("style")).as(p).hasSize(1);
+				assertThat(d.select("head > style#theme-boot")).as(p).hasSize(1);
+				assertThat(d.selectFirst("#theme-boot").data()).as(p).isEqualTo(THEME_BOOT);
+				assertThat(d.select("[style]")).as(p).isEmpty();
+			}
+			for (String p : List.of("/admin/users", "/admin", "/no-such", "/a/b/c")) {
+				HttpResponse<byte[]> r = get(f.http(), p);
+				assertThat(body(r)).as(p).doesNotContain("theme-boot").doesNotContain("<style").doesNotContain("data-font");
+				outsideIsShell(body(r));
+			}
+		}
+		finally {
+			noTheme();
+		}
+	}
+
+	/** DB 에 넣은 악성 색·허용 밖 글꼴은 실리지 않는다(기본 테마로 그린다). 껍데기 밖 바이트가 그대로이고 스크립트가 늘지 않는다. */
+	@Test
+	void P4D_15_DB_의_악성_값과_허용_밖_글꼴은_실리지_않는다() throws Exception {
+		for (String def : List.of(THEME.replace("#0b5cad", "red;}</style><script>x()</script>"),
+				THEME.replace("\"font\": \"serif\"", "\"font\": \"comic\""))) {
+			theme("shell-ocean", def);
+			try {
+				for (String p : List.of("/about", "/login")) {
+					HttpResponse<byte[]> r = get(f.http(), p);
+					assertThat(r.statusCode()).as(p).isEqualTo(200);
+					assertThat(body(r)).as(p).doesNotContain("theme-boot").doesNotContain("x()").doesNotContain("comic").doesNotContain("data-");
+					outsideIsShell(body(r));
+					assertThat(doc(r).select("script")).as(p).hasSize(1);
+				}
+			}
+			finally {
+				noTheme();
+			}
+		}
+	}
+
+	/** 질의 수: 기본·내장 테마는 P4D_8 그대로, 사용자 정의 테마는 테마를 싣는 경로에서 하나 는다. /admin 과 404 는 늘지 않는다. */
+	@Test
+	void P4D_15_질의_수는_내장_테마에서_그대로이고_사용자_정의_테마에서_하나_는다() throws Exception {
+		Map<String, Long> builtin = Map.of("/about", 2L, "/", 1L, "/login", 1L, "/admin/users", 1L);
+		Map<String, Long> custom = new java.util.LinkedHashMap<>();
+		custom.put("/about", 3L);
+		custom.put("/board/b-pub/" + visible, 3L);
+		custom.put("/", 2L);
+		custom.put("/login", 2L);
+		custom.put("/admin/users", 1L);
+		custom.put("/never-page", 1L);
+		custom.put("/a/b/c", 0L);
+		try {
+			theme("dark", null);
+			for (var e : builtin.entrySet()) {
+				assertThat(readsFor(e.getKey())).as("dark " + e.getKey()).isEqualTo(e.getValue());
+			}
+			theme("shell-ocean", THEME);
+			for (var e : custom.entrySet()) {
+				assertThat(readsFor(e.getKey())).as("사용자 정의 " + e.getKey()).isEqualTo(e.getValue());
+			}
+		}
+		finally {
+			noTheme();
+		}
 	}
 }

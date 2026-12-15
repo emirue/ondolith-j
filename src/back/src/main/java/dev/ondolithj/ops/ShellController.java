@@ -9,6 +9,10 @@ import dev.ondolithj.ops.ShellSource.Shell;
 import dev.ondolithj.shared.RichText;
 import dev.ondolithj.shared.SiteMode;
 import dev.ondolithj.shared.Slug;
+import dev.ondolithj.shared.ThemeSpec;
+import dev.ondolithj.shared.ThemeSpec.Colors;
+import dev.ondolithj.shared.ThemeSpec.Resolved;
+import dev.ondolithj.shared.Themes;
 import io.swagger.v3.oas.annotations.Hidden;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -37,7 +41,7 @@ import org.springframework.web.util.HtmlUtils;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 공개 HTML 껍데기(4-D 스펙 PD-3·4·10~12). 요청자를 보지 않는다 — 처리기의 매개변수는 경로 변수 String 뿐이고 모든 판정이 익명이다. 경로표는 셋이다:
+ * 공개 HTML 껍데기(4-D 스펙 PD-3·4·10~12·15). 요청자를 보지 않는다 — 처리기의 매개변수는 경로 변수 String 뿐이고 모든 판정이 익명이다. 경로표는 셋이다:
  * 내용 경로, 앱 경로(App.tsx 의 나머지 — 200 + noindex), 나머지(404 껍데기 — 여러 마디는 ApiErrors 가 넘겨받는다). 껍데기가 없거나 DB 가
  * 실패하면 503 이다(CloudFront failover). 응답은 Content-Type 을 정해 둔다 — 크롤러의 Accept 와 협상하지 않는다.
  * ponytail: 처리기가 GET 만이라 이 경로들에 올바른 CSRF 토큰을 붙인 POST·PUT 은 404 가 아니라 405 다. 문서 경로에 쓰기 요청을 보내는 화면이 생기면
@@ -58,8 +62,12 @@ public class ShellController {
 	private static final Pattern UUID_FORMAT = Pattern
 		.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
 
-	// 질의 하나로 제목·설명·JSON-LD 의 공개 값을 읽는다(/api/site 와 같은 공개 값)
-	private static final String SETTINGS = "SELECT key, value FROM settings WHERE key IN ('site.name', 'site.description', 'business.name')";
+	// 질의 하나로 제목·설명·JSON-LD 의 공개 값과 활성 테마 키를 읽는다(/api/site 와 같은 공개 값). 사용자 정의 테마면 Themes 가 한 번 더 읽는다
+	private static final String SETTINGS = "SELECT key, value FROM settings WHERE key IN ('site.name', 'site.description', 'business.name', "
+			+ "'theme.active')";
+
+	// 전체 일치로 본다 — find() 의 $ 는 끝 개행 앞에서도 맞는다(ThemeSpec 과 같다)
+	private static final Pattern HEX = Pattern.compile("#[0-9a-f]{6}");
 
 	// PageController 와 같은 술어(그쪽은 질의 글자를 상수로 두지 않는다) — P4D-2 가 같은 대상의 API 와 대조한다
 	private static final String PAGE = "SELECT slug, title, body_html FROM pages WHERE slug = ? AND status = 'published'";
@@ -90,12 +98,15 @@ public class ShellController {
 
 	private final SiteMode mode;
 
-	ShellController(ShellSource shells, JdbcClient jdbc, JsonMapper json, MailLinks links, SiteMode mode) {
+	private final Themes themes;
+
+	ShellController(ShellSource shells, JdbcClient jdbc, JsonMapper json, MailLinks links, SiteMode mode, Themes themes) {
 		this.shells = shells;
 		this.jdbc = jdbc;
 		this.json = json;
 		this.links = links;
 		this.mode = mode;
+		this.themes = themes;
 	}
 
 	/** 내용 한 건(PD-10): 제목(null 이면 사이트 이름), 자기 설명, DB 값으로 만든 경로, og:type, 사진 경로, JSON-LD(없으면 null). */
@@ -225,24 +236,37 @@ public class ShellController {
 		}).optional().map(c -> content(settings(), c)).orElseGet(this::notFound);
 	}
 
-	/** 앱 경로(PD-4 ②): 제목은 사이트 이름, noindex. 설명·canonical·내용 OG 는 싣지 않는다. /admin 은 /{slug} 보다 앞서게 따로 적는다. */
+	/** 앱 경로(PD-4 ②): 제목은 사이트 이름, noindex. 설명·canonical·내용 OG 는 싣지 않는다. 테마는 싣는다(PD-15). */
 	@PublicApi
 	@GetMapping({ "/login", "/password/reset", "/password/new", "/signup", "/verify", "/me", "/me/password", "/me/delete",
 			"/board/{slug}/write", "/board/{slug}/{id}/edit", "/search", "/cart", "/checkout", "/checkout/success",
 			"/checkout/fail", "/exchange/success", "/exchange/fail", "/shop/terms/{id}", "/orders", "/orders/guest",
-			"/orders/{orderNo}", "/orders/{orderNo}/receipt", "/admin", "/admin/**" })
+			"/orders/{orderNo}", "/orders/{orderNo}/receipt" })
 	ResponseEntity<byte[]> app() {
+		return app(true);
+	}
+
+	/** 관리 화면은 앱 경로와 같되 테마를 싣지 않는다 — 코어 모양이다(PD-15, 1-D U5). /{slug} 보다 앞서게 따로 적는다. */
+	@PublicApi
+	@GetMapping({ "/admin", "/admin/**" })
+	ResponseEntity<byte[]> admin() {
+		return app(false);
+	}
+
+	private ResponseEntity<byte[]> app(boolean themed) {
 		Optional<Shell> shell = shells.current();
 		if (shell.isEmpty()) {
 			return unavailable();
 		}
-		String name = settings().getOrDefault("site.name", "");
-		return respond(HttpStatus.OK, shell.get(), name, NOINDEX + site(name));
+		Map<String, String> settings = settings();
+		String name = settings.getOrDefault("site.name", "");
+		Resolved theme = themed ? themes.effective(settings.get("theme.active")) : Themes.DEFAULT;
+		return respond(HttpStatus.OK, shell.get(), theme, name, NOINDEX + site(name));
 	}
 
-	/** 404 껍데기(PD-4). 질의 없이 만든다 — 없음과 비공개가 바이트까지 같다. 요청 경로를 싣지 않는다. 껍데기가 없으면 503. */
+	/** 404 껍데기(PD-4). 질의 없이 만든다 — 없음과 비공개가 바이트까지 같다. 요청 경로·테마를 싣지 않는다. 껍데기가 없으면 503. */
 	public ResponseEntity<byte[]> notFound() {
-		return shells.current().map(s -> respond(HttpStatus.NOT_FOUND, s, "찾을 수 없습니다", NOINDEX))
+		return shells.current().map(s -> respond(HttpStatus.NOT_FOUND, s, Themes.DEFAULT, "찾을 수 없습니다", NOINDEX))
 			.orElseGet(ShellController::unavailable);
 	}
 
@@ -283,7 +307,8 @@ public class ShellController {
 		if (c.ld() != null) {
 			meta.append("<script type=\"application/ld+json\">").append(ld(c.ld())).append("</script>");
 		}
-		return respond(HttpStatus.OK, shell.get(), c.title() == null ? name : c.title() + " – " + name, meta.toString());
+		return respond(HttpStatus.OK, shell.get(), themes.effective(settings.get("theme.active")),
+				c.title() == null ? name : c.title() + " – " + name, meta.toString());
 	}
 
 	private Map<String, Object> thing(String type, String name) {
@@ -314,8 +339,58 @@ public class ShellController {
 		return values;
 	}
 
-	private static ResponseEntity<byte[]> respond(HttpStatus status, Shell shell, String title, String meta) {
-		return ResponseEntity.status(status).contentType(HTML).body(shell.render(text(title), meta));
+	private static ResponseEntity<byte[]> respond(HttpStatus status, Shell shell, Resolved theme, String title, String meta) {
+		return ResponseEntity.status(status).contentType(HTML).body(shell.render(htmlAttrs(theme), text(title), meta + bootStyle(theme)));
+	}
+
+	/**
+	 * 테마의 <html> 속성(PD-15). applyTheme.ts 와 같은 허용 목록(ShellThemeTest 가 대조한다)에 있는 값만 싣는다. 기본값(light·sans·normal·medium)은
+	 * CSS 규칙이 없어 싣지 않는다 — 기본 테마는 껍데기 바이트 그대로다. 앞에 공백이 붙는다.
+	 */
+	static String htmlAttrs(Resolved t) {
+		StringBuilder a = new StringBuilder();
+		if ("dark".equals(t.base())) {
+			a.append(" class=\"dark\"");
+		}
+		attr(a, "data-font", t.font(), ThemeSpec.FONTS, "sans");
+		attr(a, "data-density", t.density(), ThemeSpec.DENSITIES, "normal");
+		attr(a, "data-radius", t.radius(), ThemeSpec.RADII, "medium");
+		return a.toString();
+	}
+
+	private static void attr(StringBuilder a, String name, String value, List<String> allowed, String fallback) {
+		if (allowed.contains(value) && !value.equals(fallback)) {
+			a.append(' ').append(name).append("=\"").append(value).append('"');
+		}
+	}
+
+	/**
+	 * 테마 색의 <style id="theme-boot">(PD-15). 변수 표는 applyTheme.ts 의 COLOR_VARS 와 같다(ShellThemeTest 가 대조한다). <style> 안은 이스케이프가
+	 * 듣지 않으므로 #rrggbb 소문자 검사가 둑이다. 통과한 색이 없으면 싣지 않는다. style= 속성은 빌드 CSP(style-src-attr 'none')가 막아 쓰지 않는다.
+	 */
+	static String bootStyle(Resolved t) {
+		Colors c = t.colors();
+		if (c == null) {
+			return "";
+		}
+		StringBuilder css = new StringBuilder();
+		vars(css, c.background(), "--background", "--card", "--popover");
+		vars(css, c.foreground(), "--foreground", "--card-foreground", "--popover-foreground", "--secondary-foreground",
+				"--accent-foreground");
+		vars(css, c.muted(), "--muted", "--secondary", "--accent");
+		vars(css, c.mutedForeground(), "--muted-foreground");
+		vars(css, c.primary(), "--primary");
+		vars(css, c.primaryForeground(), "--primary-foreground");
+		vars(css, c.border(), "--border", "--input");
+		return css.isEmpty() ? "" : "<style id=\"theme-boot\">:root{" + css + "}</style>";
+	}
+
+	private static void vars(StringBuilder css, String hex, String... names) {
+		if (HEX.matcher(hex).matches()) {
+			for (String name : names) {
+				css.append(name).append(':').append(hex).append(';');
+			}
+		}
 	}
 
 	static ResponseEntity<byte[]> unavailable() {
