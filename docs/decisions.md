@@ -7948,3 +7948,26 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
   - P4A-2·10 은 IPv4 만 써서 `key` 와 `of` 가 같은 값이다. 관리 한도(AdminRateLimitFilter)는 방문자 IP 를 쓰는 것만 P4A-10 이 지킨다. `key` 를 쓰는지는 가르지 못한다(판단 — 변이로 확인하지 않았다).
 - **`MessageDigest.isEqual` 대조**: 검토 항목이고 시험이 아니다(P4A-6).
 - **메모리 측정**: 하지 않았다.
+
+## Phase 4-B 구현 결과 (2026-12-15)
+
+스펙 `docs/superpowers/specs/2026-12-15-phase4b-limits-design.md`, 계획 `docs/superpowers/plans/2026-12-15-phase4b-limits.md`. 커밋은 스펙·계획 `4d54db5`, 구현 `167b6e3`·`242567a`·`13bece7`·`db94b10` 과 이 절의 커밋이다. 서버 코드·시험·E2E 기동 인자 한 줄·생성 파일만 바꿨다(마이그레이션·의존성·프런트 손 코드·`.github/`·빌드 설정 없음). 아래 항목은 **모두 사용자 확인 전**이다.
+
+### 사용자 확인 항목
+
+- **검토 반영으로 정한 셋**: RB-1 (나) 첨부 동시 8(PB-9), RB-3 (가) 1 MiB 본문 전체 시한 없음(PB-2 뺌, `ponytail:`), RB-6 (가) `upload-ip-per-hour` 300. RB-2(20초)·RB-4(120)·RB-7·RB-8·RB-9 는 추천안 그대로다.
+- **RB-5 는 (가)만 만들었다.** 글 작성은 IP 분당 10 뿐이다. 계정 시간당 30 을 더할지(추천 (나)) 답을 받는다.
+- **`max-swallow-size=0`(PB-8)의 대가가 실측으로 보였다.** chunked 2 MiB 본문은 400 을 다 읽기 전에 끊겼다(설치 컨텍스트 3/3, 운영 2/3, macOS).
+  - 두 시험(`RequestSizeLimitTest` 의 chunked 2 MiB)을 「받으면 기존 단언, 끊기면 통과, 어느 쪽이든 「처리하지 못한 예외」 로그 없음」으로 바꿨다(스펙 P4B-8 의 예외).
+  - Content-Length 1 MiB + 1 의 413 과 작은 본문의 429·422 는 응답을 받았다(여섯 클래스 110건 세 번).
+  - 상품 사진 화면(`ProductImages.tsx:49`)은 올리기 전에 크기를 보지 않는다. 10 MiB 를 넘는 사진은 「너무 큼」 대신 일반 실패로 보일 수 있다(RB-10).
+- **계획과 달리한 곳**: Task 2·3 을 한 커밋으로 했다(같은 처리기를 함께 바꾼다). 스펙과 달리한 곳은 없다.
+- **변이로 본 것과 못 본 것**: swallow 줄·`tryAcquire`·read-ip 셋(한 번에)·post-ip·사진 408 의 IP 반복·첨부 408 의 IP 반복을 하나씩 뺀 변이 여섯이 모두 Red 다. read-ip 는 세 처리기를 한 변이로 뺐다 — 하나씩 뺀 Red 는 보지 않았다.
+- **검토 I-3·M-3·M-4** 는 내용이 구현 쪽에 전달되지 않아 반영하지 않았다.
+
+### 미실행
+
+- **E2E**(`mise run e2e`): `stack.ts` 의 jar 인자에 새 키 셋 100000 만 더했다. 로컬에서 돌리지 않았다.
+- **Linux(CI·Lightsail)와 브라우저에서 swallow 0 의 끊김 빈도**: 위 실측은 macOS 의 JDK HttpClient 다.
+- **실제 CloudFront·Lightsail**(U4). CloudFront 가 느린 본문을 모아 넘기는지(PB-2 를 뺀 위험이 여기에 달렸다).
+- **4-I 재측정**: `measure.sh` 의 목록·검색·상품 시나리오는 새 한도에 걸린다 — `public-read-ip` 를 크게 주고 잰다. 메모리 측정도 하지 않았다.
