@@ -84,6 +84,8 @@ class ShellApiTest {
 		page("evil", ATTACK, "<p>" + HtmlUtils.htmlEscape(ATTACK.replace("\u0001", "")) + "</p>", "published");
 		UUID pub = board("b-pub", "공개게시판", "anonymous", "member");
 		UUID mem = board("b-mem", "회원게시판표지", "member");
+		// 익명이 읽는 다른 게시판 — 글은 자기 게시판의 슬러그로만 열린다(주소 묶음, BoardReadMatrixTest 「다른 슬러그」)
+		board("b-pub2", "공개게시판둘", "anonymous");
 		cover = UUID.randomUUID();
 		f.sql("INSERT INTO media (id, stored_path, mime_type, width, height, byte_size) VALUES (?, ?, 'image/png', 1, 1, 1)", cover,
 				"media/2026/12/" + cover);
@@ -416,6 +418,7 @@ class ShellApiTest {
 		targets.put("/board/b-pub/" + secret, "비밀");
 		targets.put("/board/b-mem", "회원게시판");
 		targets.put("/board/b-mem/" + members, "회원");
+		targets.put("/board/b-pub2/" + visible, "보이는");
 		targets.put("/board/never-board/" + UUID.randomUUID(), "never");
 		targets.put("/board/b-pub/" + UUID.randomUUID(), "never");
 		targets.put("/shop/p/cms-prod", "cms상품");

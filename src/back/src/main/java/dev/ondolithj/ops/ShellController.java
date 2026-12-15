@@ -1,6 +1,8 @@
 package dev.ondolithj.ops;
 
 import dev.ondolithj.auth.BoardAccess;
+import dev.ondolithj.auth.BoardScope;
+import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.PublicApi;
 import dev.ondolithj.mail.MailLinks;
 import dev.ondolithj.ops.ShellSource.Shell;
@@ -128,7 +130,9 @@ public class ShellController {
 			.orElseGet(this::notFound);
 	}
 
+	// READABLE 이 canOn 으로 묻는 키 둘(BoardScope 규칙). 요청자는 늘 익명이다 — 요청자 표 대신 ShellApiTest P4D_2 가 대조한다
 	@PublicApi
+	@BoardScope({ Permission.POST_READ, Permission.POST_READ_SECRET })
 	@GetMapping("/board/{slug}")
 	ResponseEntity<byte[]> board(@PathVariable String slug) {
 		if (!Slug.valid(slug)) {
@@ -142,6 +146,7 @@ public class ShellController {
 	}
 
 	@PublicApi
+	@BoardScope({ Permission.POST_READ, Permission.POST_READ_SECRET })
 	@GetMapping("/board/{slug}/{id}")
 	ResponseEntity<byte[]> post(@PathVariable String slug, @PathVariable String id) {
 		if (!Slug.valid(slug) || !UUID_FORMAT.matcher(id).matches()) {
