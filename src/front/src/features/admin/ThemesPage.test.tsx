@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { REAUTH_TYPE } from "@/shared/api/useSave";
@@ -371,6 +371,35 @@ describe("ThemesPage", () => {
       return json(201, { key: b.key });
     };
     const pick = async (user: ReturnType<typeof userEvent.setup>, file: File) => user.upload(await input(), file);
+    const drop = async (...files: File[]) => fireEvent.drop(await input(), { dataTransfer: { files, types: ["Files"] } });
+
+    it("끌어다_놓아도_고른_것과_같다_확장자만_json_이어도_받는다(FR-721, 6-A)", async () => {
+      const { state } = renderThemes({ post: accept });
+      const user = userEvent.setup();
+      // 놓을 자리를 연다(dragover 의 기본 동작을 막아야 drop 이 온다)
+      expect(fireEvent.dragOver(await input(), { dataTransfer: { types: ["Files"] } })).toBe(false);
+      await drop(new File([JSON.stringify(DECL)], "MINE.JSON", { type: "" }));
+      await user.click(await send());
+      expect(await screen.findByText("테마를 올렸습니다")).toBeInTheDocument();
+      expect(state.sent).toEqual([{ path: "/api/admin/themes", body: DECL }]);
+    });
+
+    it("JSON_이_아니거나_1_MiB_를_넘는_파일을_놓으면_칸_오류이고_앞서_고른_선언은_그대로_올라간다", async () => {
+      const { state } = renderThemes({ post: accept });
+      const user = userEvent.setup();
+      await pick(user, declFile());
+      await send();
+      await drop(new File(["x"], "a.png", { type: "image/png" }));
+      expect(await screen.findByText("JSON 파일만 놓을 수 있습니다")).toBeInTheDocument();
+      expect(await input()).toHaveAccessibleDescription("JSON 파일만 놓을 수 있습니다");
+      await drop(declFile(`{"a":"${"x".repeat(MiB)}"}`, "big.json"));
+      expect(await screen.findByText("파일이 너무 큽니다(1 MiB 까지)")).toBeInTheDocument();
+      await user.click(await send());
+      expect(await screen.findByText("테마를 올렸습니다")).toBeInTheDocument();
+      expect(state.sent).toEqual([{ path: "/api/admin/themes", body: DECL }]);
+      // 올리면 놓기 오류도 지운다
+      expect(screen.queryByText("파일이 너무 큽니다(1 MiB 까지)")).toBeNull();
+    });
 
     it("정상_업로드는_본문이_파일의_JSON_과_같고_알림_목록_갱신_초점은_h2_켜지_않는다", async () => {
       const { state } = renderThemes({ post: accept });

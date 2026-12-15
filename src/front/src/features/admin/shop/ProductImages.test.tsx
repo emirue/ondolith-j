@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/shared/api/client";
@@ -58,6 +58,9 @@ function renderImages({
 }
 
 const png = (name: string) => new File([name], name, { type: "image/png" });
+const drop = (target: Element, ...files: File[]) => fireEvent.drop(target, { dataTransfer: { files, types: ["Files"] } });
+/** 10 MiB 를 1바이트 넘는 png(바이트를 만들지 않고 크기만) */
+const big = (name: string) => Object.defineProperty(png(name), "size", { value: 10 * 1024 * 1024 + 1 });
 
 describe("ProductImages(A-503 사진 칸)", () => {
   it("P3A2_23_세_장은_차례로_보내고_둘째_415_면_파일_이름_알림_뒤_셋째를_보낸다", async () => {
@@ -103,6 +106,45 @@ describe("ProductImages(A-503 사진 칸)", () => {
     await u.upload(screen.getByLabelText(LABEL), [png("b.png")]);
     expect(await screen.findByRole("alert")).toHaveTextContent("b.png");
     expect(screen.getByTestId("notice")).toHaveTextContent(/^$/);
+  });
+
+  it("끌어다_놓으면_올리고_jpg_png_가_아니거나_10MiB_를_넘는_파일은_보내지_않고_이름과_이유(FR-721, 6-A)", async () => {
+    const { uploads } = renderImages({ count: 2 });
+    const input = await screen.findByLabelText(LABEL);
+    await waitFor(() => expect(input).toBeEnabled());
+    // 놓을 자리를 연다(dragover 의 기본 동작을 막아야 drop 이 온다)
+    expect(fireEvent.dragOver(input, { dataTransfer: { types: ["Files"] } })).toBe(false);
+    drop(input, png("a.png"), new File(["g"], "b.gif", { type: "image/gif" }), big("c.png"));
+    await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent(/^사진 1장을 올렸습니다$/));
+    expect(uploads.map((x) => x.body)).toEqual(["a.png"]);
+    expect(within(screen.getByRole("alert")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "b.gif: jpg·png 사진만 올릴 수 있습니다",
+      "c.png: 사진이 너무 큽니다 (한 장에 10MB 까지)",
+    ]);
+    expect(await screen.findAllByRole("img")).toHaveLength(3);
+  });
+
+  it("받을_수_없는_파일만_놓으면_요청_없이_이유만_앞서_올린_사진은_그대로", async () => {
+    const { uploads, gets } = renderImages({ count: 2 });
+    const input = await screen.findByLabelText(LABEL);
+    await waitFor(() => expect(input).toBeEnabled());
+    drop(input, new File(["t"], "a.txt", { type: "text/plain" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("a.txt: jpg·png 사진만 올릴 수 있습니다");
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect(uploads).toHaveLength(0);
+    expect(gets()).toBe(1);
+    expect(screen.getAllByRole("img")).toHaveLength(2);
+    expect(screen.getByTestId("notice")).toHaveTextContent(/^$/);
+  });
+
+  it("10장이면_놓아도_보내지_않는다", async () => {
+    const { uploads } = renderImages({ count: 10 });
+    const input = await screen.findByLabelText(LABEL);
+    await waitFor(() => expect(input).toBeDisabled());
+    drop(input, png("a.png"));
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect(uploads).toHaveLength(0);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("P3A2_23_첫_장에_대표_글자_10장이면_입력이_꺼지고_이유_글자", async () => {

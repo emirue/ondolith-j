@@ -16,12 +16,16 @@ const FULL = "사진은 상품마다 10장까지입니다";
 // 413 은 요청 크기 필터의 문구가 섞여 화면 문구로 바꾼다(RichEditor 와 같다)
 const TOO_BIG = "사진이 너무 큽니다 (한 장에 10MB 까지)";
 const UPLOAD_FAILED = "사진을 올리지 못했습니다. 다시 시도하세요";
+// 끌어다 놓은 파일은 accept 가 거르지 않아 화면이 거른다 — 서버 415 문구·요청 크기 필터의 사진 한도(10 MiB)와 같다
+const NOT_IMAGE = "jpg·png 사진만 올릴 수 있습니다";
+const IMAGE_TYPES = ["image/jpeg", "image/png"];
+const MAX_BYTES = 10 * 1024 * 1024;
 
 /**
  * 사진 칸(A-503). 첫 장이 대표다. 고른 파일을 차례로 하나씩 보낸다 — 서버의 처리 자리가 하나다(1-C3).
  * 한 장이 거절되면 파일 이름과 서버 문구를 모아 보이고 다음 장으로 간다. 끝나면 상세를 다시 읽는다.
  * 올리기는 useSave 를 쓰지 않는다 — 한 번에 여러 요청이고 실패가 장마다다. 그래서 올린 장 수를 직접 알린다(FR-724, 6-A — 모두 실패면 알리지 않는다).
- * 지우기는 사진마다 확인 단추와 useSave 하나다.
+ * 지우기는 사진마다 확인 단추와 useSave 하나다. 올리기 칸에 파일을 끌어다 놓아도 된다(FR-721, 6-A) — 받을 수 없는 파일은 보내지 않고 이름과 이유를 함께 보인다.
  */
 export function ProductImages({ product }: { product: ProductDetail }) {
   const queries = useQueryClient();
@@ -34,9 +38,10 @@ export function ProductImages({ product }: { product: ProductDetail }) {
   const full = images.length >= MAX_IMAGES;
   const reread = () => queries.invalidateQueries({ queryKey: ["admin", "shop", "product", product.id] });
 
-  const upload = async (files: File[]) => {
+  const upload = async (files: File[], refused: string[] = []) => {
     notice.clear();
-    setFailures([]);
+    setFailures(refused);
+    if (!files.length) return;
     const failed: string[] = [];
     for (const [i, file] of files.entries()) {
       setProgress(`사진 ${i + 1}/${files.length} 올리는 중`);
@@ -56,7 +61,7 @@ export function ProductImages({ product }: { product: ProductDetail }) {
       }
     }
     setProgress(null);
-    setFailures(failed);
+    setFailures([...refused, ...failed]);
     if (failed.length < files.length) notice.show(`사진 ${files.length - failed.length}장을 올렸습니다`);
     await reread();
   };
@@ -74,7 +79,18 @@ export function ProductImages({ product }: { product: ProductDetail }) {
         ))}
       </ul>
       {manage && (
-        <div className="mt-4 space-y-1">
+        <div
+          className="mt-4 space-y-1"
+          // 가득 찼거나 올리는 중이어도 기본 동작은 막는다 — 막지 않으면 브라우저가 놓은 파일을 열어 화면을 떠난다
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (full || progress !== null) return;
+            const files = [...e.dataTransfer.files];
+            const ok = files.filter((f) => IMAGE_TYPES.includes(f.type) && f.size <= MAX_BYTES);
+            void upload(ok, files.filter((f) => !ok.includes(f)).map((f) => `${f.name}: ${IMAGE_TYPES.includes(f.type) ? TOO_BIG : NOT_IMAGE}`));
+          }}
+        >
           <Label htmlFor="product-images">사진 올리기 (jpg·png, 한 장 10MB, 상품마다 10장)</Label>
           <input
             id="product-images"
