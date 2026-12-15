@@ -754,4 +754,29 @@ class ShellApiTest {
 			}
 		}
 	}
+
+	// ---- 4-D2a sitemap·robots(P4D-13·14)
+
+	/** 주소를 바꾸려는 요청 머리(P4D-4 와 같은 값). */
+	static final Map<String, String> EVIL = Map.of("Host", "evil.example", "X-Forwarded-Host", "evil.example", "X-Forwarded-Proto",
+			"http", "Forwarded", "host=evil.example;proto=https");
+
+	/** 문서 응답의 공통 머리: 체인 기본값 no-store, 쿠키 없음. */
+	static void documentHeaders(HttpResponse<?> r, String contentType) {
+		assertThat(r.statusCode()).isEqualTo(200);
+		assertThat(r.headers().firstValue("Content-Type")).hasValue(contentType);
+		assertThat(r.headers().firstValue("Cache-Control")).hasValueSatisfying(v -> assertThat(v).contains("no-store"));
+		assertThat(r.headers().allValues("Set-Cookie")).isEmpty();
+	}
+
+	@Test
+	void P4D_14_robots_는_PD_17_줄_그대로이고_Sitemap_은_site_url_기준이다() throws Exception {
+		String rules = "User-agent: *\nDisallow: /admin/\nDisallow: /me\nDisallow: /search\n";
+		HttpResponse<String> s = shop.http().get("/robots.txt", EVIL);
+		documentHeaders(s, "text/plain;charset=UTF-8");
+		assertThat(s.body()).isEqualTo(rules + "Sitemap: https://ex.test:8443/sitemap.xml\n");
+		HttpResponse<String> c = f.http().get("/robots.txt");
+		documentHeaders(c, "text/plain;charset=UTF-8");
+		assertThat(c.body()).isEqualTo(rules + "Sitemap: http://site.ondolith.test/sitemap.xml\n");
+	}
 }
