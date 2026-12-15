@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactElement } from "react";
+import { lazy, Suspense, useEffect, type ReactElement } from "react";
 import { NavLink, Outlet, Route } from "react-router";
 import { useLogout, useMe } from "@/features/auth/useMe";
 import { useSite } from "@/features/home/useSite";
@@ -108,6 +108,20 @@ export function AdminLayout() {
   // site 읽기에 실패하면 쇼핑몰이 아니고 주문도 없고 숨긴 메뉴도 없는 것으로 본다
   const site = adminSite(siteData);
   const hidden = siteData?.hidden_menus ?? [];
+  // FR-721: 파일을 끄는 동안 칸 밖에 놓아도 브라우저가 파일을 열지 않게. 칸이 먼저 받은 끌기(기본 동작을 막음)와 파일이 아닌 끌기는 건드리지 않는다
+  useEffect(() => {
+    const guard = (e: DragEvent) => {
+      if (e.defaultPrevented || !e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "none";
+    };
+    window.addEventListener("dragover", guard);
+    window.addEventListener("drop", guard);
+    return () => {
+      window.removeEventListener("dragover", guard);
+      window.removeEventListener("drop", guard);
+    };
+  }, []);
   return (
     <main className="mx-auto max-w-3xl p-6">
       <h1 ref={heading} tabIndex={-1} className="mb-4 text-2xl font-semibold outline-none print:hidden">관리자</h1>

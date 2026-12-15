@@ -1,4 +1,4 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -25,6 +25,32 @@ function renderLayout(can: Record<string, boolean>, route = "/admin") {
     { notice: true },
   );
 }
+
+describe("파일 끌어 놓기(FR-721, 6-A 독립 검토 I-3)", () => {
+  it("파일을_끄는_동안_칸_밖에_놓아도_브라우저가_열지_않고_파일이_아닌_끌기와_칸이_받은_놓기는_건드리지_않는다", async () => {
+    renderLayout({ "admin.access": true });
+    const heading = await screen.findByRole("heading", { name: "관리자" });
+    // 칸 밖: 기본 동작(파일 열기)을 막고 놓을 수 없다고 보인다
+    const outside = { types: ["Files"], dropEffect: "copy" };
+    expect(fireEvent.dragOver(heading, { dataTransfer: outside })).toBe(false);
+    expect(outside.dropEffect).toBe("none");
+    expect(fireEvent.drop(heading, { dataTransfer: { types: ["Files"] } })).toBe(false);
+    // 파일이 아닌 끌기(글자 등)는 그대로
+    expect(fireEvent.dragOver(heading, { dataTransfer: { types: ["text/plain"] } })).toBe(true);
+    expect(fireEvent.drop(heading, { dataTransfer: { types: ["text/plain"] } })).toBe(true);
+    // 칸이 먼저 받은 끌기는 칸의 몫 — 놓을 수 있다는 표시를 바꾸지 않는다
+    const zone = document.createElement("div");
+    zone.addEventListener("dragover", (e) => e.preventDefault());
+    document.body.append(zone);
+    const inside = { types: ["Files"], dropEffect: "copy" };
+    fireEvent.dragOver(zone, { dataTransfer: inside });
+    expect(inside.dropEffect).toBe("copy");
+    zone.remove();
+    // 셸이 사라지면 막지 않는다
+    cleanup();
+    expect(fireEvent.dragOver(document.body, { dataTransfer: { types: ["Files"] } })).toBe(true);
+  });
+});
 
 describe("관리자 셸 메뉴", () => {
   it("숨긴 메뉴(/api/site 의 hidden_menus)는 최고 관리자에게도 빠지고 주소로는 열린다(FR-720)", async () => {

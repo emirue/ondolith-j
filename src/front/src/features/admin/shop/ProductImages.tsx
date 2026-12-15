@@ -44,7 +44,8 @@ export function ProductImages({ product }: { product: ProductDetail }) {
     if (!files.length) return;
     const failed: string[] = [];
     for (const [i, file] of files.entries()) {
-      setProgress(`사진 ${i + 1}/${files.length} 올리는 중`);
+      // 고르면 곧바로 올려 칸에 머물지 않는다 — 올리는 파일 이름을 여기 보인다(FR-721)
+      setProgress(`사진 ${i + 1}/${files.length} 올리는 중 (${file.name})`);
       try {
         // 몸통은 파일 바이트 그대로(생성 형은 string — binary). CSRF 헤더는 api 클라이언트가 붙인다
         const { response, error } = await api.POST("/api/admin/shop/products/{id}/images", {

@@ -79,7 +79,8 @@ describe("ProductImages(A-503 사진 칸)", () => {
     await waitFor(() => expect(screen.getByLabelText(LABEL)).toBeEnabled());
     await u.upload(screen.getByLabelText(LABEL), [png("a.png"), png("b.png"), png("c.png")]);
     await waitFor(() => expect(uploads).toHaveLength(1));
-    expect(screen.getByText("사진 1/3 올리는 중")).toHaveAttribute("role", "status");
+    // 올리는 파일 이름을 보인다(FR-721 「고른 파일 이름」 — 고르면 곧바로 올려 칸에 머물지 않는다)
+    expect(screen.getByText("사진 1/3 올리는 중 (a.png)")).toHaveAttribute("role", "status");
     // 첫째 응답 전에는 둘째를 보내지 않는다
     await act(() => new Promise((r) => setTimeout(r, 30)));
     expect(uploads).toHaveLength(1);

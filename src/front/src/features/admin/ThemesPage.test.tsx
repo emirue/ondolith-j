@@ -371,7 +371,34 @@ describe("ThemesPage", () => {
       return json(201, { key: b.key });
     };
     const pick = async (user: ReturnType<typeof userEvent.setup>, file: File) => user.upload(await input(), file);
-    const drop = async (...files: File[]) => fireEvent.drop(await input(), { dataTransfer: { files, types: ["Files"] } });
+    /** 칸의 files 를 받아 둔다 — jsdom 은 FileList 가 아닌 값을 넣지 못하고, user.upload 는 읽기만 되는 files 를 남긴다 */
+    const drop = async (...files: File[]) => {
+      const el = await input();
+      let held: unknown = (el as HTMLInputElement).files;
+      Object.defineProperty(el, "files", { configurable: true, get: () => held, set: (v) => (held = v) });
+      return fireEvent.drop(el, { dataTransfer: { files, types: ["Files"] } });
+    };
+    const names = async () => Array.from(((await input()) as HTMLInputElement).files ?? [], (f) => f.name);
+
+    it("고른_a_json_뒤에_b_json_을_놓으면_칸의_이름과_올라가는_선언이_b_이고_받을_수_없는_놓기는_칸을_그대로_둔다(FR-721)", async () => {
+      const { state } = renderThemes({ post: accept });
+      const user = userEvent.setup();
+      const B = { ...DECL, key: "other", name: "다른 테마" };
+      await pick(user, declFile(JSON.stringify(DECL), "a.json"));
+      await send();
+      await drop(new File(["x"], "c.png", { type: "image/png" }));
+      expect(await names()).toEqual(["a.json"]);
+      // 칸은 하나만 받는다(multiple 아님)
+      await drop(declFile(JSON.stringify(B), "b1.json"), declFile(JSON.stringify(B), "b2.json"));
+      expect(await screen.findByText("파일 하나만 놓을 수 있습니다")).toBeInTheDocument();
+      expect(await names()).toEqual(["a.json"]);
+      await drop(declFile(JSON.stringify(B), "b.json"));
+      expect(await names()).toEqual(["b.json"]);
+      await waitFor(() => expect(screen.queryByText("파일 하나만 놓을 수 있습니다")).toBeNull());
+      await user.click(await send());
+      expect(await screen.findByText("테마를 올렸습니다")).toBeInTheDocument();
+      expect(state.sent).toEqual([{ path: "/api/admin/themes", body: B }]);
+    });
 
     it("끌어다_놓아도_고른_것과_같다_확장자만_json_이어도_받는다(FR-721, 6-A)", async () => {
       const { state } = renderThemes({ post: accept });
