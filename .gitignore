@@ -4,6 +4,8 @@ build/
 *.iml
 .DS_Store
 starter.zip
+# 릴리즈 묶음(scripts/release.sh). Release 에 손으로 붙인다
+/release/
 .claude/settings.local.json
 
 # 비밀·운영 데이터 (*.example 만 커밋)

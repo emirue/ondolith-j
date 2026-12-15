@@ -2,6 +2,7 @@
 [tools]
 java = "temurin-25"
 node = "26.13.0"
+osv-scanner = "2.7.1"  # 릴리즈 취약점 게이트(R10, scripts/release.sh)
 
 # 무거운 작업은 nice 19 로, 한 번에 하나씩(CLAUDE.md 「CPU·메모리」).
 [tasks.test]
