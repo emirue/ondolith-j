@@ -8,6 +8,7 @@ import dev.ondolithj.config.ConfigFile;
 import dev.ondolithj.shared.Restart;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -27,6 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
+import java.util.Properties;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -43,6 +45,29 @@ class LauncherTest {
 	@AfterEach
 	void restoreExit() {
 		Launcher.exitHandler = System::exit;
+	}
+
+	/** NFR-305: {@code --version} 은 설정 파일을 읽지 않고 판만 찍는다. 깨진 설정을 함께 줘서, 읽으면 1 이 되게 한다. */
+	@Test
+	void version_인자는_설정을_읽지_않고_판_한_줄() throws IOException {
+		Path config = dir.resolve("ondolith-j.properties");
+		Files.writeString(config, "db.user=app\n");
+		Properties build = new Properties();
+		try (InputStream in = getClass().getResourceAsStream("/META-INF/build-info.properties")) {
+			build.load(in);
+		}
+		PrintStream original = System.out;
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		System.setOut(new PrintStream(out, true, StandardCharsets.UTF_8));
+		int code;
+		try {
+			code = Launcher.run(new String[] { "--version", "--config=" + config });
+		} finally {
+			System.setOut(original);
+		}
+		assertThat(code).isZero();
+		assertThat(out.toString(StandardCharsets.UTF_8))
+			.isEqualTo("ondolith-j " + build.getProperty("build.version") + System.lineSeparator());
 	}
 
 	@Test
