@@ -66,7 +66,10 @@ public class ShellController {
 
 	// 질의 하나로 제목·설명·JSON-LD 의 공개 값과 활성 테마 키를 읽는다(/api/site 와 같은 공개 값). 사용자 정의 테마면 Themes 가 한 번 더 읽는다
 	private static final String SETTINGS = "SELECT key, value FROM settings WHERE key IN ('site.name', 'site.description', 'business.name', "
-			+ "'theme.active', 'seo.noindex', 'seo.google_verification', 'seo.naver_verification', 'seo.bing_verification')";
+			+ "'theme.active', 'seo.noindex', 'seo.google_verification', 'seo.naver_verification', 'seo.bing_verification', 'seo.og_image') "
+			// 대표 이미지는 사진 행이 있을 때만 싣는다. 깨진 값은 캐스트 전에 거른다 — 캐스트가 실패하면 모든 문서가 503 이다
+			+ "AND (key <> 'seo.og_image' OR EXISTS (SELECT 1 FROM media m WHERE m.id = "
+			+ "CASE WHEN value ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN value::uuid END))";
 
 	// 전체 일치로 본다 — find() 의 $ 는 끝 개행 앞에서도 맞는다(ThemeSpec 과 같다)
 	private static final Pattern HEX = Pattern.compile("#[0-9a-f]{6}");
@@ -314,8 +317,10 @@ public class ShellController {
 			meta.append(meta("property", "og:description", description));
 		}
 		meta.append(meta("property", "og:url", url)).append(meta("property", "og:type", c.type()));
-		if (c.image() != null) {
-			meta.append(meta("property", "og:image", url(c.image())));
+		// 자기 사진이 먼저, 없으면 A-211 대표 이미지(PD-10). 트위터(X)도 같은 사진이다
+		String image = c.image() != null ? c.image() : settings.containsKey("seo.og_image") ? "/api/media/" + settings.get("seo.og_image") : null;
+		if (image != null) {
+			meta.append(meta("property", "og:image", url(image))).append(meta("name", "twitter:image", url(image)));
 		}
 		meta.append(site(name));
 		// 소유 확인은 콘솔이 홈 <head> 에서 찾는다 — 홈에만 싣는다. 메타 이름은 admin SeoController 와 같다

@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jsoup.Jsoup;
@@ -50,7 +51,14 @@ class SeoController {
 
 	private static final String BING = "seo.bing_verification";
 
-	private static final List<String> KEYS = List.of(NOINDEX, ROBOTS, GOOGLE, NAVER, BING);
+	private static final String IMAGE = "seo.og_image";
+
+	private static final List<String> KEYS = List.of(NOINDEX, ROBOTS, GOOGLE, NAVER, BING, IMAGE);
+
+	private static final Pattern UUID_FORMAT = Pattern
+		.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+
+	static final String BAD_IMAGE = "올린 사진이 아닙니다";
 
 	private static final int ROBOTS_MAX = 2000;
 
@@ -73,11 +81,14 @@ class SeoController {
 
 	static final String BAD_ROBOTS = "User-agent(영문·-·_ 이름 또는 *)·Disallow·Crawl-delay·Sitemap(이 사이트 주소) 줄과 # 주석만 적을 수 있습니다 (%d번째 줄)";
 
-	record SeoView(boolean noindex, String robotsExtra, String googleVerification, String naverVerification, String bingVerification) {
+	/** ogImage 는 사진(media) id, 없으면 빈 글자. */
+	record SeoView(boolean noindex, String robotsExtra, String googleVerification, String naverVerification, String bingVerification,
+			String ogImage) {
 	}
 
 	/** 고정 레코드(D86 2.5). 빠지거나 null 인 칸은 그대로다. */
-	record SeoRequest(Boolean noindex, String robotsExtra, String googleVerification, String naverVerification, String bingVerification) {
+	record SeoRequest(Boolean noindex, String robotsExtra, String googleVerification, String naverVerification, String bingVerification,
+			String ogImage) {
 	}
 
 	private final JdbcClient jdbc;
@@ -106,7 +117,7 @@ class SeoController {
 			v.put(rs.getString(1), rs.getString(2));
 		});
 		return new SeoView("true".equals(v.get(NOINDEX)), v.getOrDefault(ROBOTS, ""), v.getOrDefault(GOOGLE, ""), v.getOrDefault(NAVER, ""),
-				v.getOrDefault(BING, ""));
+				v.getOrDefault(BING, ""), v.getOrDefault(IMAGE, ""));
 	}
 
 	@AdminPermission(Permission.SETTINGS_UPDATE)
@@ -115,7 +126,7 @@ class SeoController {
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·noindex 가 참거짓이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)·errors.google_verification·naver_verification·bing_verification(값 모양이 아님·다른 콘솔의 태그)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)·errors.google_verification·naver_verification·bing_verification(값 모양이 아님·다른 콘솔의 태그)·errors.og_image(올린 사진 id 가 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> save(@RequestBody SeoRequest req, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		Map<String, String> errors = new HashMap<>();
@@ -130,6 +141,20 @@ class SeoController {
 		verification(req.googleVerification(), GOOGLE, "google-site-verification", errors, values);
 		verification(req.naverVerification(), NAVER, "naver-site-verification", errors, values);
 		verification(req.bingVerification(), BING, "msvalidate.01", errors, values);
+		// 대표 이미지는 A-310 으로 올린 사진(기존 사진 처리를 거친 jpg·png)의 id 만이다. 빈 값은 빼기다
+		if (req.ogImage() != null) {
+			String id = req.ogImage().strip();
+			if (id.isEmpty()) {
+				values.put(IMAGE, "");
+			}
+			else if (UUID_FORMAT.matcher(id).matches() && jdbc.sql("SELECT EXISTS (SELECT 1 FROM media WHERE id = ?)")
+				.param(UUID.fromString(id)).query(Boolean.class).single()) {
+				values.put(IMAGE, UUID.fromString(id).toString());
+			}
+			else {
+				errors.put("og_image", BAD_IMAGE);
+			}
+		}
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
 		}

@@ -3824,6 +3824,7 @@ export interface components {
             google_verification?: string;
             naver_verification?: string;
             noindex?: boolean;
+            og_image?: string;
             robots_extra?: string;
         };
         SeoView: {
@@ -3831,6 +3832,7 @@ export interface components {
             google_verification?: string;
             naver_verification?: string;
             noindex?: boolean;
+            og_image?: string;
             robots_extra?: string;
         };
         SettingsRequest: {
@@ -7057,7 +7059,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)·errors.google_verification·naver_verification·bing_verification(값 모양이 아님·다른 콘솔의 태그) */
+            /** @description 입력 오류. errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)·errors.google_verification·naver_verification·bing_verification(값 모양이 아님·다른 콘솔의 태그)·errors.og_image(올린 사진 id 가 아님) */
             422: {
                 headers: {
                     [name: string]: unknown;

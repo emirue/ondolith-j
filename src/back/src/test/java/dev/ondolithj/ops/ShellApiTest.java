@@ -1442,6 +1442,59 @@ class ShellApiTest {
 		}
 	}
 
+	static UUID media() throws Exception {
+		UUID id = UUID.randomUUID();
+		f.sql("INSERT INTO media (id, stored_path, mime_type, width, height, byte_size) VALUES (?, ?, 'image/jpeg', 1, 1, 1)", id,
+				"media/2026/12/" + id);
+		return id;
+	}
+
+	/**
+	 * 대표 이미지: A-310 사진(media 행)의 id 만 받고(아니면 422), 자기 사진이 없는 내용 경로의 og:image·twitter:image 가 site-url 기준 절대 주소가 된다. 글의
+	 * 표지처럼 자기 사진이 있으면 그것이 먼저다(PD-10). 앱 경로·404 에는 없다. 사진 행이 없어지거나 DB 값이 깨져도 싣지 않고 503 이 아니다.
+	 */
+	@Test
+	void P6B_4_대표_이미지는_사진_id_이고_자기_사진이_없는_내용의_og_image_다() throws Exception {
+		Seo op = seoAdmin();
+		UUID photo = media();
+		String url = "http://site.ondolith.test/api/media/" + photo;
+		try {
+			for (String bad : List.of("not-a-uuid", UUID.randomUUID().toString(), "../" + photo, photo + " x")) {
+				unprocessable(op.save(Map.of("og_image", bad, "noindex", true)), "og_image");
+				assertThat(setting("seo.og_image")).as(bad).isNull();
+				assertThat(setting("seo.noindex")).isNull();
+			}
+			assertThat(op.save(Map.of("og_image", " " + photo.toString().toUpperCase(java.util.Locale.ROOT) + " ")).statusCode()).isEqualTo(204);
+			assertThat(setting("seo.og_image")).isEqualTo(photo.toString());
+			assertThat(op.view().get("og_image").asString()).isEqualTo(photo.toString());
+			for (String p : List.of("/", "/about", "/board/b-pub")) {
+				Document d = doc(get(f.http(), p));
+				assertThat(metaContent(d, "meta[property=og:image]")).as(p).isEqualTo(url);
+				assertThat(metaContent(d, "meta[name=twitter:image]")).as(p).isEqualTo(url);
+			}
+			Document post = doc(get(f.http(), "/board/b-pub/" + visible));
+			assertThat(metaContent(post, "meta[property=og:image]")).isEqualTo("http://site.ondolith.test/api/media/" + cover);
+			assertThat(metaContent(post, "meta[name=twitter:image]")).isEqualTo("http://site.ondolith.test/api/media/" + cover);
+			for (String p : List.of("/login", "/no-such", "/admin")) {
+				assertThat(body(get(f.http(), p))).as(p).doesNotContain(photo.toString());
+			}
+			assertThat(op.logs()).containsExactly("seo.og_image");
+			f.sql("DELETE FROM media WHERE id = ?", photo);
+			assertThat(doc(get(f.http(), "/")).select("meta[property=og:image]")).isEmpty();
+			for (String broken : List.of("x')::uuid", "00000000-0000-0000-0000-00000000000g", "")) {
+				seo(f, "seo.og_image", broken);
+				HttpResponse<byte[]> r = get(f.http(), "/");
+				assertThat(r.statusCode()).as(broken).isEqualTo(200);
+				assertThat(doc(r).select("meta[property=og:image], meta[name=twitter:image]")).as(broken).isEmpty();
+			}
+			assertThat(op.save(Map.of("og_image", "")).statusCode()).isEqualTo(204);
+			assertThat(op.view().get("og_image").asString()).isEmpty();
+		}
+		finally {
+			noSeo();
+		}
+	}
+
 	/** robots.txt 가 설정을 못 읽으면 기본 규칙을 낸다 — 5xx 면 크롤러가 사이트 전체를 읽지 않는다(원문 handler_seo.go robots). */
 	@Test
 	void P6B_1_robots_는_DB_가_죽어도_기본_규칙이다() throws Exception {
