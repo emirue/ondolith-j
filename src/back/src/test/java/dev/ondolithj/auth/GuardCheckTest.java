@@ -273,6 +273,28 @@ class GuardCheckTest {
 		}
 	}
 
+	/** 4-D PD-5·P4D-9: 패턴 전체가 이름 있는 변수 한 마디일 때만 허용한다(껍데기의 /{slug}). 여러 마디를 받는 꼴은 그대로 문제다. */
+	@Test
+	void 첫_마디_변수는_패턴_전체가_한_마디일_때만_통과한다() throws Exception {
+		HandlerMethod h = handler(ClassLevel.class);
+		var ok = RequestMappingInfo.paths("/{slug}").build();
+		assertThat(GuardCheck.checkApiRoot(Map.of(ok, h))).isEmpty();
+		for (String bad : List.of("/{x}/admin/y", "/**", "/api/{x}", "/admi?/x", "/{*x}", "/{x:.+}")) {
+			var info = RequestMappingInfo.paths(bad).build();
+			assertThat(GuardCheck.checkApiRoot(Map.of(info, h))).as(bad).singleElement().asString()
+				.contains("바로 다음 마디").contains("ClassLevel#m");
+		}
+	}
+
+	/** 껍데기 처리기는 ops 패키지다 — /shop/p/{slug} 는 /api/shop 아래가 아니라 커머스 경로가 아니다(PD-5). */
+	@Test
+	void ops_의_shop_문서_경로는_checkCommerce_에_걸리지_않는다() throws Exception {
+		HandlerMethod h = new HandlerMethod(new dev.ondolithj.ops.OpsProbe(), dev.ondolithj.ops.OpsProbe.class.getMethod("m"));
+		for (String p : List.of("/shop", "/shop/c/{slug}", "/shop/p/{slug}")) {
+			assertThat(GuardCheck.checkCommerce(Map.of(RequestMappingInfo.paths(p).build(), h), true)).as(p).isEmpty();
+		}
+	}
+
 	@Test
 	void 쓰는_권한에_AdminPermission_의_값도_센다() throws Exception {
 		assertThat(GuardCheck.used(List.of(handler(LogView.class)))).containsExactly(Permission.LOG_VIEW);

@@ -50,6 +50,9 @@ public class GuardCheck implements SmartInitializingSingleton {
 
 	private static final Pattern API_ROOT_VARIABLE = Pattern.compile("^/(api/)?[^/]*[{*?]");
 
+	/** 패턴 전체가 이름 있는 변수 한 마디(껍데기의 /{slug}, 4-D PD-5). 이 꼴은 /api/admin/x 를 받을 수 없다. */
+	private static final Pattern SINGLE_VARIABLE = Pattern.compile("^/\\{[A-Za-z][A-Za-z0-9]*\\}$");
+
 	private final ListableBeanFactory beans;
 
 	private final ObjectProvider<DataSource> dataSource;
@@ -178,12 +181,13 @@ public class GuardCheck implements SmartInitializingSingleton {
 	 * 첫 마디나 /api/ 바로 다음 마디의 변수·와일드카드(/{x}/admin/y, /**, /api/{area}/x, /api/**, /api/admi?/x 처럼 { · * · ? 가
 	 * 든 것 — PathPattern 에서 ? 는 한 글자 와일드카드다)는 /api/admin/x 요청을 받지만
 	 * 관리자 경로로 세지 않는다 — checkAdminPaths 를 비켜 간다(1-B2 스펙 7절 M-7, 1-C1 스펙 9절 M-11). 더 깊은 마디의 변수는 된다.
-	 * ponytail: 첫 마디는 통째로 막는다. Phase 4 의 껍데기 처리기(/{slug})가 생기면 「/api 아래를 받을 수 없는 꼴」로 좁혀 다시 정한다.
+	 * 예외는 패턴 전체가 이름 있는 변수 한 마디일 때뿐이다(4-D PD-5). /{*x}·/{x:.+} 는 여러 마디를 받아 그대로 막는다.
 	 */
 	static List<String> checkApiRoot(Map<RequestMappingInfo, HandlerMethod> mappings) {
 		List<String> problems = new ArrayList<>();
 		mappings.forEach((info, h) -> {
-			if (info.getPatternValues().stream().anyMatch(p -> API_ROOT_VARIABLE.matcher(p).find())) {
+			if (info.getPatternValues().stream()
+				.anyMatch(p -> API_ROOT_VARIABLE.matcher(p).find() && !SINGLE_VARIABLE.matcher(p).matches())) {
 				problems.add(h.getBeanType().getName() + "#" + h.getMethod().getName()
 						+ ": 첫 마디나 /api/ 바로 다음 마디에 변수·와일드카드를 쓸 수 없다");
 			}
