@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { type FieldPath, useForm } from "react-hook-form";
 import { z } from "zod";
 import { useMe } from "@/features/auth/useMe";
 import { api } from "@/shared/api/client";
@@ -75,6 +75,8 @@ function SeoForm({ seo, canUpload }: { seo: Seo; canUpload: boolean }) {
   const queries = useQueryClient();
   const fileInput = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  // 올린 파일과 받은 id — 저장이 422 로 돌아온 뒤 다시 저장해도 같은 파일을 또 올리지 않는다(실패마다 media 행이 남지 않게)
+  const uploaded = useRef<{ file: File; id?: string } | null>(null);
   const image = seo.og_image ?? "";
   const form = useForm<SeoValues>({
     resolver: zodResolver(seoSchema),
@@ -91,15 +93,18 @@ function SeoForm({ seo, canUpload }: { seo: Seo; canUpload: boolean }) {
   const save = useSave({
     send: async ({ remove_image, file, ...values }: SeoValues & { file: File | null }) => {
       let og_image = remove_image ? "" : undefined;
-      if (file) {
+      if (file && uploaded.current?.file !== file) {
         // 몸통은 파일 바이트 그대로(생성 형은 string — binary). CSRF 헤더는 api 클라이언트가 붙인다
         const up = await api.POST("/api/admin/pages/media", { body: file as unknown as string, bodySerializer: (b) => b, headers: { "Content-Type": file.type } });
         if (!up.response.ok || !up.data) return up;
-        og_image = up.data.id;
+        uploaded.current = { file, id: up.data.id };
       }
+      if (file) og_image = uploaded.current!.id;
       return api.POST("/api/admin/seo", { body: { ...values, ...(og_image === undefined ? {} : { og_image }) } });
     },
     success: "검색 노출 설정을 저장했습니다",
+    // og_image 오류는 사진을 올린 뒤에만 난다(빼기는 늘 받는다) — 파일 칸이 있다
+    focus: (field) => (field === "og_image" ? fileInput.current?.focus() : form.setFocus(field as FieldPath<SeoValues>)),
     onSuccess: () => {
       setFile(null);
       if (fileInput.current) fileInput.current.value = "";

@@ -83,6 +83,24 @@ describe("검색 노출(A-211)", () => {
     expect(screen.getByLabelText("빙 소유 확인")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByTestId("notice")).toBeEmptyDOMElement();
     expect(screen.queryByRole("alert")).toBeNull();
+    // 알림이 없으니 첫 오류 칸으로 초점이 가야 읽힌다(useSave 의 focus 관례)
+    await waitFor(() => expect(screen.getByLabelText("기본 설명")).toHaveFocus());
+  });
+
+  it("대표_이미지_오류는_파일_칸에_초점이고_다시_저장하면_올린_사진을_다시_올리지_않는다", async () => {
+    let n = 0;
+    const f = renderSeo({ save: () => (++n === 1 ? json(422, { status: 422, detail: "입력이 올바르지 않습니다", errors: { og_image: "올린 사진이 아닙니다" } }) : new Response(null, { status: 204 })) });
+    const u = userEvent.setup();
+    const input = await screen.findByLabelText("새 대표 이미지");
+    await u.upload(input, new File(["x"], "a.png", { type: "image/png" }));
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByText("올린 사진이 아닙니다")).toBeInTheDocument();
+    await waitFor(() => expect(input).toHaveFocus());
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("검색 노출 설정을 저장했습니다"));
+    // 422 뒤 다시 저장은 앞서 받은 id 를 쓴다 — 실패마다 media 행이 하나씩 남지 않게
+    expect(calls(f, "/api/admin/pages/media")).toHaveLength(1);
+    expect((await calls(f, "/api/admin/seo")[1]![0].json()).og_image).toBe(NEW_PHOTO);
   });
 
   it("고른_사진은_저장할_때_A_310_으로_올리고_받은_id_를_og_image_로_싣는다", async () => {
