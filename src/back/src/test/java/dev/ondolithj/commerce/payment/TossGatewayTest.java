@@ -340,6 +340,20 @@ class TossGatewayTest {
 		assertThat(((Outcome.Done) gateway.lookup("tpay-FAKE-0007")).payment().secret()).isNull();
 	}
 
+	/** 4-B PB-6: 시한을 받은 조회는 그 시한으로 끝난다(어댑터 시한 1초보다 짧게). */
+	@Test
+	void P4B_6_조회는_받은_시한으로_Unknown_timeout() {
+		reply = x -> {
+			Thread.sleep(3000);
+			respond(x, 200, done("tpay-FAKE-0009", "20261212-3467934679", "DONE", 5500));
+		};
+		long t = System.nanoTime();
+		Outcome o = gateway.lookup("tpay-FAKE-0009", Duration.ofMillis(200));
+		assertThat(o).isInstanceOf(Outcome.Unknown.class);
+		assertThat(reason(o)).isEqualTo("timeout");
+		assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t)).isLessThan(600);
+	}
+
 	@Test
 	void P3D_2_머리를_늦게_주면_Unknown() {
 		reply = x -> {
