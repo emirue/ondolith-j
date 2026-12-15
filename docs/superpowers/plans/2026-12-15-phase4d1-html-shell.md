@@ -17,7 +17,7 @@
   - push 하지 않는다. 트레일러는 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - E2E 는 로컬에서 돌리지 않는다(사용자 결정). `npm run typecheck` 만 돌리고 「미실행 — CI 에서 돈다」로 적는다.
 - 가짜 S3 는 시험 안의 `com.sun.net.httpserver.HttpServer`(127.0.0.1, 포트 0)다. 받은 요청(경로·`If-None-Match`·시각)을 적고, 시험이 지연·상태 코드·몸을 정한다.
-- 스펙의 변이가 Red 가 되지 않으면 단언을 바꾸고, 바꾼 사실과 까닭을 결과 문서에 적는다. 단언을 느슨하게 해서 녹색을 만들지 않는다.
+- 스펙의 변이가 Red 가 되지 않으면 단언은 회귀 지킴으로 남기고, 그 단언이 잡아야 할 결함을 직접 넣는 변이로 바꿔 Red 를 확인한다(스펙 2절 머리). 사실과 까닭을 결과 문서에 적는다. 단언을 느슨하게 해서 녹색을 만들지 않는다.
 
 ## 파일
 
@@ -56,8 +56,7 @@
    - ⓙ 주소 검사 함수: http 비루프백·userinfo·쿼리·조각·끝 `/` 없음·`/assets/` 밖(다른 호스트 포함)은 오류이고, 메시지에 값이 없다.
    - ⓛ 판 `.`·`..`·`<x>` 거부. 껍데기 판 `<meta>` 를 읽는다.
    - 위치 셋으로 이어 붙인 결과가, 같은 자리에 손으로 넣은 문자열과 같다.
-   - TTL·쉬기 시간은 생성자 인자로 준다.
-   - Red: 클래스 없음(컴파일).
+   - TTL·쉬기 시간은 생성자 인자로 준다. 먼저 빈 `ShellSource`(생성자, `current()` 는 늘 비어 있음, 주소 검사는 늘 통과)를 넣어 컴파일되게 한다. Red: ⓐ~ⓛ 의 단언.
 2. `ShellSource` 구현. 꼴은 `TossGateway.call`(:309-317)이다. 재확인은 `CompletableFuture` 하나를 뒤에서 돌리고, 요청 쪽은 옛 값이 있으면 기다리지 않는다. Green.
 3. 변이(스펙 P4D-7 의 오른쪽 칸 아홉): `Redirect.NORMAL`, `limiting` 빼기, `HttpRequest.timeout` 만, 304 형식 검사, 재확인을 요청 스레드에서, 5초 쉬기 빼기, 잠금 빼기, 고리 검사를 같은 호스트에만, 판 `.` 거부 빼기 → 각각 해당 칸 Red.
 
@@ -101,7 +100,7 @@
      - `view_count` 시험은 API 를 부르지 않는다. API 의 단건 조회는 조회수를 센다.
    - Red: 제목·메타가 없다, 비공개 대상이 200 이다.
 2. 구현한다.
-   - 게시판·글은 `BoardAccess` 상수를 `binds(null, …)` 로 쓴다.
+   - 경로 변수는 모두 `String` 으로 받고 형식(Slug·UUID)은 직접 본다. `UUID` 타입이면 `/board/x/not-uuid` 가 `ApiErrors.handleTypeMismatch`(:57-62)의 JSON 404 가 된다. 게시판·글은 `BoardAccess` 상수를 `binds(null, …)` 로 쓴다.
    - 페이지·상품·조합 술어와 최저가·품절 식은 복사한다. 그 자리에 「`StorefrontController` CARDS 와 같은 글자 — P4D-2 가 대조한다」 주석을 단다.
    - 제목·속성은 `HtmlUtils.htmlEscape`, JSON-LD 는 `JsonMapper` 출력 뒤 다섯 치환이다.
    - 자르기(코드 포인트)를 이스케이프보다 먼저 한다.
@@ -130,7 +129,7 @@
 2. `e2e/shell.spec.ts`: 발행 페이지 하나를 SQL 로 넣는다.
    - `page.route` 가 `resourceType() === "document"` 만 jar(`http://127.0.0.1:8080` + 같은 경로)에서 `route.fetch` 로 받아 `route.fulfill` 한다.
    - 단언: CSP 위반 0건(stack 의 수집기), 받은 문서의 `<title>` 이 서버 값, 그린 뒤 React 제목과 본문 글자.
-3. 로컬은 `npm run typecheck` 만 돌린다. 결과 문서에 「E2E 미실행 — CI」를 적는다.
+3. 변이: 껍데기 체인 지우기 → CSP 위반 Red(CI 에서만 확인된다). 로컬은 `npm run typecheck` 만 돌리고, 결과 문서에 「E2E 미실행 — CI」를 적는다.
 
 ## Task 7 — 마무리
 
