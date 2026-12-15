@@ -1299,13 +1299,43 @@ class ShellApiTest {
 		assertThat(JSON.readTree(r.body()).at("/errors/" + field).isString()).as(r.body()).isTrue();
 	}
 
-	/** 기본 규칙(PD-17). 이름 붙은 그룹이 생기면 그 이름이 첫 그룹의 User-agent 에 더해진다. */
+	/** 기본 규칙(PD-17). 추가 규칙의 User-agent 줄 묶음 뒤마다 되풀이된다. */
 	static final String DISALLOWS = "Disallow: /admin/\nDisallow: /me$\nDisallow: /me/\nDisallow: /search$\nDisallow: /search?\n";
 
 	/**
+	 * 그룹을 합치지 않는 파서처럼 읽는다(6-B 검토 M-1 — 파이썬 robotparser 꼴): User-agent 줄 묶음 하나(사이의 주석은 건너뜀)가 그룹 하나이고, 다음 묶음까지의
+	 * Disallow 가 그 그룹 것이다. Sitemap 은 그룹 밖이다.
+	 */
+	static List<List<String>> groupDisallows(String robots) {
+		List<List<String>> groups = new ArrayList<>();
+		boolean agents = false;
+		for (String line : robots.lines().toList()) {
+			String l = line.toLowerCase(java.util.Locale.ROOT);
+			if (l.startsWith("user-agent")) {
+				if (!agents) {
+					groups.add(new ArrayList<>());
+				}
+				agents = true;
+			}
+			else if (!l.startsWith("#") && !l.startsWith("sitemap")) {
+				agents = false;
+				if (l.startsWith("disallow")) {
+					groups.getLast().add(line);
+				}
+			}
+		}
+		return groups;
+	}
+
+	/** 그룹마다 기본 Disallow 다섯이 있다 — 합치는 파서(RFC 9309 2.2.1)든 합치지 않는 파서든 기본 규칙을 잃지 않는다. */
+	static void defaultsInEveryGroup(String robots, int groups) {
+		assertThat(groupDisallows(robots)).as(robots).hasSize(groups).allSatisfy(g -> assertThat(g).containsAll(DISALLOWS.lines().toList()));
+	}
+
+	/**
 	 * robots 추가 규칙(A-211): 지시어(User-agent·Disallow·Crawl-delay·Sitemap)와 # 주석 줄만, 앞뒤 공백을 걷고 빈 줄을 버려 기본 규칙 뒤·Sitemap 앞에 붙는다.
-	 * 기본 규칙을 덮지 못한다 — Allow 는 받지 않고(RFC 9309 2.2.2: 가장 긴 일치, 같으면 Allow), 이름 붙은 그룹의 이름은 첫 그룹에도 적는다(2.2.1: 같은 이름의
-	 * 그룹은 합쳐진다 — 이름 붙은 그룹만 읽는 크롤러에게도 기본 Disallow 가 걸린다). Sitemap 은 이 사이트 주소만. 한 칸이 틀리면 422 이고 아무것도 저장하지 않는다.
+	 * 기본 규칙을 덮지 못한다 — Allow 는 받지 않고(RFC 9309 2.2.2: 가장 긴 일치, 같으면 Allow), 추가 규칙의 User-agent 줄 묶음 뒤마다 기본 Disallow 를 되풀이한다
+	 * (이름 붙은 그룹만 읽는 크롤러에게도 걸린다 — 그룹을 합치는 파서든 아니든). Sitemap 은 이 사이트 주소만. 한 칸이 틀리면 422 이고 아무것도 저장하지 않는다.
 	 */
 	@Test
 	void P6B_2_robots_추가_규칙은_검사해_기본_규칙_뒤에_붙고_기본_규칙을_덮지_못한다() throws Exception {
@@ -1336,8 +1366,16 @@ class ShellApiTest {
 			assertThat(op.view().get("robots_extra").asString()).isEqualTo(stored);
 			HttpResponse<String> robots = f.http().get("/robots.txt");
 			documentHeaders(robots, "text/plain;charset=UTF-8");
-			assertThat(robots.body()).isEqualTo("User-agent: *\nUser-agent: GPTBot\nUser-agent: CCBot\n" + DISALLOWS + stored + "\nSitemap: " + base
-					+ "/sitemap.xml\n");
+			assertThat(robots.body()).isEqualTo("User-agent: *\n" + DISALLOWS + "Disallow: /tmp\nUser-agent: GPTBot\n" + DISALLOWS + "Disallow: /\n# 주석 줄\n"
+					+ "Crawl-delay: 5\nuser-agent : CCBot\n" + DISALLOWS + "Disallow: /\nSitemap: " + base + "/extra.xml\nSitemap: " + base + "/sitemap.xml\n");
+			defaultsInEveryGroup(robots.body(), 3);
+			// 묶음 사이의 주석은 묶음을 끊지 않는다(RFC 9309 — 주석은 없는 줄). 추가 규칙의 * 그룹과 규칙 없이 끝나는 묶음도 기본 규칙을 받는다
+			assertThat(op.save(Map.of("robots_extra", "User-agent: Abot\n# 사이\nUser-agent: Bbot\nDisallow: /x\nSitemap: " + base
+					+ "/x.xml\nUser-agent: *\nCrawl-delay: 1\nUser-agent: Cbot")).statusCode()).isEqualTo(204);
+			String grouped = f.http().get("/robots.txt").body();
+			assertThat(grouped).isEqualTo("User-agent: *\n" + DISALLOWS + "User-agent: Abot\n# 사이\nUser-agent: Bbot\n" + DISALLOWS + "Disallow: /x\nSitemap: "
+					+ base + "/x.xml\nUser-agent: *\n" + DISALLOWS + "Crawl-delay: 1\nUser-agent: Cbot\n" + DISALLOWS + "Sitemap: " + base + "/sitemap.xml\n");
+			defaultsInEveryGroup(grouped, 4);
 			// 「2000자」는 코드 포인트다 — UTF-16 으로 3,998자인 이모지 줄도 받는다
 			assertThat(op.save(Map.of("robots_extra", "# " + "😀".repeat(1998))).statusCode()).isEqualTo(204);
 			// 상한 그 길이는 받는다 — 위 나쁜 값 목록의 2001자는 지시어로는 맞는 줄이라 길이 검사만 거른다(6-B 검토 I-2)
@@ -1345,10 +1383,10 @@ class ShellApiTest {
 			// 빈 값은 지우기다 — 기본 규칙만 남는다
 			assertThat(op.save(Map.of("robots_extra", " \n ")).statusCode()).isEqualTo(204);
 			assertThat(f.http().get("/robots.txt").body()).isEqualTo("User-agent: *\n" + DISALLOWS + "Sitemap: " + base + "/sitemap.xml\n");
-			assertThat(op.logs()).containsExactly("seo.robots_extra", "seo.robots_extra", "seo.robots_extra", "seo.robots_extra");
+			assertThat(op.logs()).containsExactly("seo.robots_extra", "seo.robots_extra", "seo.robots_extra", "seo.robots_extra", "seo.robots_extra");
 			// 같은 값이면 기록하지 않는다
 			assertThat(op.save(Map.of("robots_extra", "")).statusCode()).isEqualTo(204);
-			assertThat(op.logs()).hasSize(4);
+			assertThat(op.logs()).hasSize(5);
 		}
 		finally {
 			noSeo();

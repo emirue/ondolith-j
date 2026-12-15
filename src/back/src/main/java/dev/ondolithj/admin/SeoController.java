@@ -72,7 +72,7 @@ class SeoController {
 	 */
 	private static final Pattern DIRECTIVE = Pattern.compile("(?i)(user-agent|disallow|crawl-delay|sitemap)\\s*:\\s*(.*)");
 
-	/** RFC 9309 2.2.1 의 product-token. robots.txt 의 첫 그룹에도 이 이름을 적는다(SitemapController). */
+	/** RFC 9309 2.2.1 의 product-token. robots.txt 는 User-agent 줄 묶음 뒤마다 기본 규칙을 되풀이한다(SitemapController). */
 	private static final Pattern AGENT = Pattern.compile("\\*|[A-Za-z_-]+");
 
 	/**

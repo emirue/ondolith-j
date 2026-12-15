@@ -21,7 +21,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.xml.stream.XMLOutputFactory;
 import javax.xml.stream.XMLStreamException;
@@ -57,8 +56,8 @@ class SitemapController {
 	// A-211 설정(6-B). ShellController 의 설정 질의와 따로 둔다 — 문서 하나에 질의 하나
 	private static final String SEO = "SELECT key, value FROM settings WHERE key IN ('seo.noindex', 'seo.robots_extra')";
 
-	// A-211 추가 규칙의 그룹 이름(SeoController 가 저장 때 product-token 만 받았다)
-	private static final Pattern AGENT = Pattern.compile("(?i)user-agent\\s*:\\s*([A-Za-z_-]+)");
+	// A-211 추가 규칙의 User-agent 줄(SeoController 가 저장 때 검사했다)
+	private static final Pattern AGENT = Pattern.compile("(?i)user-agent\\s*:.*");
 
 	// PageController·ShellController PAGE 와 같은 술어
 	private static final String PAGES = "SELECT slug FROM pages WHERE status = 'published' ORDER BY slug LIMIT ?";
@@ -148,16 +147,24 @@ class SitemapController {
 	}
 
 	/**
-	 * 기본 규칙 뒤·Sitemap 앞에 A-211 추가 규칙(원문 P-902). 추가 규칙의 그룹 이름은 첫 그룹의 User-agent 에도 적는다 — 이름 붙은 그룹이 있으면 그 크롤러는
-	 * * 그룹을 읽지 않지만, 같은 이름의 그룹은 합쳐지므로(RFC 9309 2.2.1) 기본 Disallow 가 그 크롤러에게도 걸린다. Allow 는 저장 때 거부했다.
+	 * 기본 규칙 뒤·Sitemap 앞에 A-211 추가 규칙(원문 P-902). 이름 붙은 그룹이 있으면 그 크롤러는 * 그룹을 읽지 않으므로, 추가 규칙의 User-agent 줄 묶음(사이의
+	 * 주석은 묶음을 끊지 않는다) 바로 뒤마다 기본 Disallow 를 되풀이한다 — 그룹을 합치는 파서(RFC 9309 2.2.1)에는 같은 규칙이 겹칠 뿐이고, 합치지 않는 파서
+	 * (파이썬 robotparser 등)도 그 그룹에서 기본 규칙을 읽는다(6-B 검토 M-1). Allow 는 저장 때 거부했다.
 	 */
 	private String robots(String extra) {
-		StringBuilder b = new StringBuilder("User-agent: *\n");
-		extra.lines().map(AGENT::matcher).filter(Matcher::matches).map(m -> m.group(1)).distinct()
-			.forEach(a -> b.append("User-agent: ").append(a).append('\n'));
-		b.append(ROBOTS);
-		if (!extra.isEmpty()) {
-			b.append(extra).append('\n');
+		StringBuilder b = new StringBuilder("User-agent: *\n").append(ROBOTS);
+		boolean agents = false;
+		for (String line : extra.lines().toList()) {
+			boolean agent = AGENT.matcher(line).matches();
+			if (agents && !agent && !line.startsWith("#")) {
+				b.append(ROBOTS);
+				agents = false;
+			}
+			b.append(line).append('\n');
+			agents |= agent;
+		}
+		if (agents) {
+			b.append(ROBOTS);
 		}
 		return b.append("Sitemap: ").append(links.link("/sitemap.xml", null)).append('\n').toString();
 	}
