@@ -258,6 +258,11 @@ class PostsController {
 	// 회원 사진 올리기 한도 전용(2-E1 해석 4) — 가입·재설정의 hourlyLimiter 가 아니다
 	private final RateLimiter uploads;
 
+	private final RateLimiter uploadIps;
+
+	// 상한이 없는 분당 제한기(@Primary) — 목록 read-ip·작성 post-ip(4-B 스펙 PB-3·4·7)
+	private final RateLimiter limiter;
+
 	private final RateLimitProperties limits;
 
 	private final TransactionTemplate tx;
@@ -265,8 +270,8 @@ class PostsController {
 	private final AttachmentFiles files;
 
 	PostsController(JdbcClient jdbc, Views views, JsonMapper json, PhotoStore photos,
-			@Qualifier("uploadLimiter") RateLimiter uploads, RateLimitProperties limits, TransactionTemplate tx,
-			AttachmentFiles files) {
+			@Qualifier("uploadLimiter") RateLimiter uploads, @Qualifier("uploadIpLimiter") RateLimiter uploadIps, RateLimiter limiter, RateLimitProperties limits,
+			TransactionTemplate tx, AttachmentFiles files) {
 		this.jdbc = jdbc;
 		this.tx = tx;
 		this.files = files;
@@ -274,6 +279,8 @@ class PostsController {
 		this.json = json;
 		this.photos = photos;
 		this.uploads = uploads;
+		this.uploadIps = uploadIps;
+		this.limiter = limiter;
 		this.limits = limits;
 	}
 
@@ -351,9 +358,11 @@ class PostsController {
 	@GetMapping("/api/boards/{slug}/posts")
 	@ApiResponse(responseCode = "200", description = "공개 모드 글 한 쪽. 고정 글이 먼저다. sort 는 latest·views·title(밖이면 latest), page 는 고쳐 받는다(1 미만·정수가 아니면 1, 마지막 너머면 마지막). q 는 제목·본문 낱말 검색(글자·숫자 낱말 10개까지 접두 & — 낱말이 없으면 q 가 없는 것과 같다)이고 건수는 10,000 에서 멈춘다(capped)")
 	@ApiResponse(responseCode = "404", description = "없는 게시판·읽을 수 없는 게시판·형식이 틀린 슬러그(모두 같은 몸)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "IP 의 분당 공개 읽기 한도(검색·글 목록·상품 목록 합산, 404 보다 앞). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	PostList list(@PathVariable String slug, @RequestParam(required = false) String page,
 			@RequestParam(required = false) String sort, @RequestParam(required = false) String q,
-			@AuthenticationPrincipal Actor actor) {
+			@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
+		ApiErrors.within(limiter.hit("read-ip:" + ClientIp.key(request), limits.publicReadIp()));
 		if (BoardController.badSlug(slug)) {
 			throw new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND);
 		}
@@ -420,9 +429,10 @@ class PostsController {
 	@ApiResponse(responseCode = "403", description = "이메일 인증 전 계정(인증 필수 켬)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "없는 게시판·읽거나 쓸 수 없는 게시판·형식이 틀린 슬러그(모두 같은 몸, 관문·입력 검사보다 앞)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "422", description = "입력 오류. errors.title·errors.body_html·errors.secret·errors.custom_fields(객체가 아님·키 꼴이 아님·16,384바이트 초과)·errors['custom_fields.<키>'](모르는 키·값 형식·필수)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "IP 의 분당 글 작성 한도(계정과 무관, 입력 검사보다 앞이라 422 도 센다). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<PostCreated> create(@PathVariable String slug, @RequestBody PostInput in,
-			@AuthenticationPrincipal Actor actor) {
-		// 판정 순서(스펙 1.10): 존재 404 → 관문 403 → 입력 422
+			@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
+		// 판정 순서(스펙 1.10, 4-B 스펙 PB-4): 존재 404 → 관문 403 → IP 한도 429 → 입력 422
 		if (BoardController.badSlug(slug)) {
 			throw new Refused(HttpStatus.NOT_FOUND, BoardController.NOT_FOUND);
 		}
@@ -433,6 +443,7 @@ class PostsController {
 		if (Unverified.blocks(jdbc, actor.id())) {
 			throw new Refused(HttpStatus.FORBIDDEN, Unverified.MESSAGE);
 		}
+		ApiErrors.within(limiter.hit("post-ip:" + ClientIp.key(request), limits.postIp()));
 		Saved s = checked(in, board.allowSecret(), defs(board.id()), JsonNodeFactory.instance.objectNode());
 		try {
 			UUID id = jdbc.sql("INSERT INTO posts (board_id, author_id, title, body, body_html, is_secret, custom_fields, cover_media_id) "
@@ -468,12 +479,12 @@ class PostsController {
 	@ApiResponse(responseCode = "413", description = "본문이 10 MiB 를 넘음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "415", description = "Content-Type 이 정확히 image/jpeg·image/png 가 아님(한도 뒤)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "422", description = "형식이 선언과 다름·화소가 너무 많음·메모리가 모자람·읽을 수 없음(detail 만, 칸 오류 없음)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "429", description = "계정의 시간당 올리기 한도(형식 검사보다 앞이라 거절된 시도도 센다). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "계정·IP 의 시간당 올리기 한도(첨부와 합산, 형식 검사보다 앞이라 거절된 시도도 센다). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "503", description = "처리 중인 사진이 있음(관리자 올리기와 같은 자리)·서버 저장 공간이 모자람", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<?> photo(@PathVariable String slug,
 			// 문서에 머리 매개변수로 내지 않는다 — 형식은 requestBody 의 두 미디어 형이 말한다(A-310 과 같다)
 			@Parameter(hidden = true) @RequestHeader(value = "Content-Type", required = false) String type,
-			@Parameter(hidden = true) InputStream body, @AuthenticationPrincipal Actor actor)
+			@Parameter(hidden = true) InputStream body, @AuthenticationPrincipal Actor actor, HttpServletRequest request)
 			throws IOException, InterruptedException {
 		// 판정 순서(스펙 1.10·6.5, 해석 3): 존재 404 → 관문 403 → 한도 429 → PhotoStore(415 → 503 → 413·408 → 422). 본문은 PhotoStore
 		// 만 읽는다. consumes 를 쓰지 않는다 — 그러면 핸들러 고르기에서 415 가 나 권한보다 앞이 된다(1-C3 2.3)
@@ -489,15 +500,18 @@ class PostsController {
 		if (!d.allowed()) {
 			return ApiErrors.tooMany(d.retryAfterSeconds());
 		}
+		String ip = "upload-ip:" + ClientIp.key(request);
+		ApiErrors.within(uploadIps.hit(ip, limits.uploadIpPerHour()));
 		try {
 			return ResponseEntity.status(HttpStatus.CREATED).body(photos.store(type, body, actor.id()));
 		}
 		catch (Refused r) {
 			// 본문을 느리게 보내 처리 자리를 시한(60초)까지 쥔 시도는 열 번으로 센다 — 안 그러면 한 계정이 시간당 60번 × 60초로 한 시간 내내
-			// 사이트의 모든 올리기를 막는다(2-E1 최종 검토 I-1). 계정을 여럿 쓰면 막을 수 있다 — 한도는 Phase 4 의 IP 단위 한도가 잇는다
+			// 사이트의 모든 올리기를 막는다(2-E1 최종 검토 I-1). IP 키도 같은 몫이라 계정을 여럿 써도 IP 하나의 몫이다(4-B 스펙 PB-5)
 			if (r.status() == HttpStatus.REQUEST_TIMEOUT) {
 				for (int i = 1; i < SLOW_WEIGHT; i++) {
 					uploads.hit("upload:" + actor.id(), limits.uploadPerHour());
+					uploadIps.hit(ip, limits.uploadIpPerHour());
 				}
 			}
 			throw r;

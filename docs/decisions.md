@@ -7948,3 +7948,37 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
   - P4A-2·10 은 IPv4 만 써서 `key` 와 `of` 가 같은 값이다. 관리 한도(AdminRateLimitFilter)는 방문자 IP 를 쓰는 것만 P4A-10 이 지킨다. `key` 를 쓰는지는 가르지 못한다(판단 — 변이로 확인하지 않았다).
 - **`MessageDigest.isEqual` 대조**: 검토 항목이고 시험이 아니다(P4A-6).
 - **메모리 측정**: 하지 않았다.
+
+## Phase 4-B 구현 결과 (2026-12-15)
+
+스펙 `docs/superpowers/specs/2026-12-15-phase4b-limits-design.md`, 계획 `docs/superpowers/plans/2026-12-15-phase4b-limits.md`. 커밋은 스펙·계획 `4d54db5`, 구현 `167b6e3`·`242567a`·`13bece7`·`db94b10` 과 이 절의 커밋이다. 서버 코드·시험·E2E 기동 인자 한 줄·생성 파일만 바꿨다(마이그레이션·의존성·프런트 손 코드·`.github/`·빌드 설정 없음). 아래 항목은 **모두 사용자 확인 전**이다.
+
+### 사용자 확인 항목
+
+- **검토 반영으로 정한 셋**: RB-1 (나) 첨부 동시 8(PB-9), RB-3 (가) 1 MiB 본문 전체 시한 없음(PB-2 뺌, `ponytail:`), RB-6 (가) `upload-ip-per-hour` 300. RB-2(20초)·RB-4(120)·RB-7·RB-8·RB-9 는 추천안 그대로다.
+- **RB-5 는 (가)만 만들었다.** 글 작성은 IP 분당 10 뿐이다. 계정 시간당 30 을 더할지(추천 (나)) 답을 받는다.
+- **`max-swallow-size=0`(PB-8)의 대가가 실측으로 보였다.** chunked 2 MiB 본문은 400 을 다 읽기 전에 끊겼다(설치 컨텍스트 3/3, 운영 2/3, macOS).
+  - 두 시험(`RequestSizeLimitTest` 의 chunked 2 MiB)을 「받으면 기존 단언, 끊기면 통과, 어느 쪽이든 「처리하지 못한 예외」 로그 없음」으로 바꿨다(스펙 P4B-8 의 예외).
+  - Content-Length 1 MiB + 1 의 413 과 작은 본문의 429·422 는 응답을 받았다(여섯 클래스 110건 세 번).
+  - 상품 사진 화면(`ProductImages.tsx:49`)은 올리기 전에 크기를 보지 않는다. 10 MiB 를 넘는 사진은 「너무 큼」 대신 일반 실패로 보일 수 있다(RB-10).
+- **계획과 달리한 곳**: Task 2·3 을 한 커밋으로 했다(같은 처리기를 함께 바꾼다). 스펙과 달리한 곳은 없다.
+- **변이로 본 것과 못 본 것**: swallow 줄·`tryAcquire`·read-ip 셋(한 번에)·post-ip·사진 408 의 IP 반복·첨부 408 의 IP 반복을 하나씩 뺀 변이 여섯이 모두 Red 다. read-ip 는 세 처리기를 한 변이로 뺐다 — 하나씩 뺀 Red 는 보지 않았다.
+- **검토 I-3·M-3·M-4** 는 내용이 구현 쪽에 전달되지 않아 반영하지 않았다.
+
+### 독립 최종 검토 — 고친 것과 남긴 것
+
+검토(fable, 읽기 전용): Critical 0, Important 4, Minor 6. 첨부 자리가 새는 길과 정상 흐름이 한도에 걸리는 길은 찾지 못했다.
+
+- **고침**: I-1(약해진 chunked 시험 둘을 `MAX + 1` 의 엄격한 단언으로), I-3(올리기 IP 키가 계정 키의 상한 1만을 먹던 것 — 별도 제한기. 1만 키까지, 가득 차면 새 IP 는 통과), 시간 단언 둘의 CI 여유.
+- **적기만 함(사용자 확인)**: 머리만 보낸 요청은 유휴 시한까지 스레드를 쥔다(I-2). 첨부 자리 8개는 계정 둘이 쥘 수 있다(I-4) — 지금: 그대로. 대안: 계정별 동시 1~2개. 그 밖의 한계는 4-B 스펙 「한계」.
+- **남긴 Minor**: 임시 파일을 자리 확인보다 먼저 만든다. 대사의 「예산 + 시한 ≤ 25초」 단언이 시험이 넣은 값을 본다.
+
+### 미실행
+
+- **E2E**(`mise run e2e`): `stack.ts` 의 jar 인자에 새 키 셋 100000 만 더했다. 로컬에서 돌리지 않았다.
+- **Linux(CI·Lightsail)와 브라우저에서 swallow 0 의 끊김 빈도**: 위 실측은 macOS 의 JDK HttpClient 다.
+  - 서버가 본문을 읽지 않고 413 을 낸 뒤 닫는 시험은 macOS 에서만 녹색을 봤다. Linux 에서 응답 대신 연결 리셋을 볼 수 있다(확인 안 함). CI 에서 흔들리면 이 까닭이다: `RequestSizeLimitTest` 의 `익명_1MiB_넘는_Content_Length_는_처리기_전에_413`·`폼_Content_Length_초과는_413`·`설치_컨텍스트에도_걸린다`(첫 줄), `AttachmentsApiTest.P2E_11_20MiB_는_201_이고_한_바이트_넘으면_413_…`, `MediaApiTest.chunked_10MiB_초과는_413_이고_500_이_아니다`, `ProductImagesApiTest.P3A2_14_gif_선언은_415_이고_10MiB_넘으면_413`.
+  - 미리 `chunkedCut` 꼴로 바꾸지 않았다. 근거 없이 단언을 풀지 않는다.
+- **E2E 의 jar 기동은 `stack.ts` 한 곳**이다(`.github`·`scripts`·`mise.toml` grep 0). 서버 문구를 단언하는 큰 파일 E2E 는 없다(`setInputFiles` 셋 모두 작은 파일).
+- **실제 CloudFront·Lightsail**(U4). CloudFront 가 느린 본문을 모아 넘기는지(PB-2 를 뺀 위험이 여기에 달렸다).
+- **4-I 재측정**: `measure.sh` 의 목록·검색·상품 시나리오는 새 한도에 걸린다 — `public-read-ip` 를 크게 주고 잰다. 메모리 측정도 하지 않았다.

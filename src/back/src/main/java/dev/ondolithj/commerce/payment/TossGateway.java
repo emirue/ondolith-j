@@ -127,7 +127,7 @@ final class TossGateway implements PaymentGateway {
 		body.put("paymentKey", paymentKey);
 		body.put("orderId", orderNo);
 		body.put("amount", amount);
-		return call("confirm", paymentKey, post("/v1/payments/confirm", body, idempotencyKey));
+		return call("confirm", paymentKey, post("/v1/payments/confirm", body, idempotencyKey), timeout);
 	}
 
 	@Override
@@ -137,12 +137,18 @@ final class TossGateway implements PaymentGateway {
 		if (amount != null) {
 			body.put("cancelAmount", amount);
 		}
-		return call("cancel", paymentKey, post("/v1/payments/" + segment(paymentKey) + "/cancel", body, idempotencyKey));
+		return call("cancel", paymentKey, post("/v1/payments/" + segment(paymentKey) + "/cancel", body, idempotencyKey), timeout);
 	}
 
 	@Override
 	public Outcome lookup(String paymentKey) {
-		return call("lookup", paymentKey, HttpRequest.newBuilder(URI.create(base + "/v1/payments/" + segment(paymentKey))).GET());
+		return lookup(paymentKey, timeout);
+	}
+
+	@Override
+	public Outcome lookup(String paymentKey, Duration limit) {
+		return call("lookup", paymentKey, HttpRequest.newBuilder(URI.create(base + "/v1/payments/" + segment(paymentKey))).GET(),
+				limit);
 	}
 
 	@Override
@@ -303,12 +309,12 @@ final class TossGateway implements PaymentGateway {
 	 * 시한 하나가 머리와 본문을 함께 덮는다 — HttpRequest.timeout 은 본문 읽기를 덮지 않는다(Task 1 실측 4). 본문은 1 MiB 까지만 받고 넘으면
 	 * 결과 불명이다(JDK 25 BodyHandlers.limiting).
 	 */
-	private Outcome call(String action, String paymentKey, HttpRequest.Builder request) {
+	private Outcome call(String action, String paymentKey, HttpRequest.Builder request, Duration limit) {
 		CompletableFuture<HttpResponse<byte[]>> f = http.sendAsync(request.header("Authorization", authorization).build(),
 				HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofByteArray(), MAX_BODY));
 		HttpResponse<byte[]> r;
 		try {
-			r = f.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
+			r = f.get(limit.toNanos(), TimeUnit.NANOSECONDS);
 		}
 		catch (TimeoutException e) {
 			f.cancel(true);

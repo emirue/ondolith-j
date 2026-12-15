@@ -103,7 +103,10 @@ export const test = base.extend<{ stack: Stack; guard: Watch }>({
         return true;
       });
       // 기동 정보 줄은 jar 절대 경로와 OS 사용자 이름을 찍는다 — 로그 파일에 홈 경로가 남지 않게 끈다
-      app = spawn("java", ["-jar", jar, "--server.port=8080", "--server.address=127.0.0.1", "--spring.main.log-startup-info=false"],
+      // 4-B IP 한도: 모든 시험이 한 IP(127.0.0.1)에서 돈다 — 목록·검색·글 작성·올리기 한도를 크게 준다
+      app = spawn("java", ["-jar", jar, "--server.port=8080", "--server.address=127.0.0.1", "--spring.main.log-startup-info=false",
+        "--ondolithj.rate-limit.public-read-ip=100000", "--ondolithj.rate-limit.post-ip=100000",
+        "--ondolithj.rate-limit.upload-ip-per-hour=100000"],
         { cwd: work, stdio: ["ignore", logFd, logFd] });
       await until("jar 가 health 에 응답", 90, async () => (await fetch("http://127.0.0.1:8080/api/health")).ok);
       await use({

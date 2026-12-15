@@ -48,7 +48,8 @@ import tools.jackson.databind.json.JsonMapper;
  * 결제 목록 A-508·PG 결과로 반영·웹훅 이력 A-603(3-E 스펙 PE-17~22, 2.5). 목록은 쪽의 행마다 차례로 조회한다 — 예산·키 거부·결제 사용 안 함이면 남은
  * 행은 not_checked(조회하지 않은 행을 일치로 그리지 않는다). 반영은 결제 id 만 받고 결과는 PG 조회가 정한다(PaymentLedger.settle). 목록·반영은 관리자마다
  * 같은 분당 한도에 센다. A-603 은 PG 를 부르지 않아 세지 않는다.
- * ponytail: 한 조회가 30초까지 걸리면 그 쪽은 예산 + 30초다 — CloudFront 뒤에서 끊기면 그때 공장에 시한 인자를 더한다.
+ * 목록의 조회는 하나에 {@link #LOOKUP_LIMIT} 이라 쪽 하나는 예산 + 5초다 — CloudFront 기본 응답 시한 30초 안이다(4-B 스펙 PB-6, 원문 8.9).
+ * ponytail: 반영(POST)의 조회는 어댑터 시한(30초) 그대로다 — CloudFront 는 POST 를 다시 보내지 않고 504 만 낸다(4-B 스펙 RB-9).
  */
 @RestController
 class ReconcileController {
@@ -136,6 +137,9 @@ class ReconcileController {
 	/** 쪽의 조회 예산(원문 ReconcileBudget). 시험이 줄인다. */
 	volatile Duration budget = Duration.ofSeconds(20);
 
+	/** 목록의 조회 하나의 시한(4-B 스펙 PB-6). */
+	static final Duration LOOKUP_LIMIT = Duration.ofSeconds(5);
+
 	/** 「오늘」과 하루 경계의 시간대(서버 — CQ22 (가)). 시험이 고정한다. */
 	volatile Clock clock = Clock.systemDefaultZone();
 
@@ -214,7 +218,7 @@ class ReconcileController {
 			// 시작 전 경과가 예산을 넘었거나 키 거부 뒤면 남은 행은 조회하지 않는다
 			stop = stop || Duration.ofNanos(System.nanoTime() - started).compareTo(budget) > 0;
 			if (!stop) {
-				lookup = gateway.lookup(r.paymentKey());
+				lookup = gateway.lookup(r.paymentKey(), LOOKUP_LIMIT);
 				stop = lookup instanceof Outcome.BadKey;
 			}
 			String diff = diff(r.status(), r.orderStatus(), r.pgOrderId(), r.paymentKey(), r.amount(), r.refundDone(), r.refundSent(), lookup);

@@ -537,6 +537,16 @@ class ReconcileApiTest {
 		assertThat(FakeGateway.LOOKUP_KEYS).containsExactly(newest.key(), bad.key());
 	}
 
+	/** 4-B PB-6: 목록의 조회는 하나에 5초다 — 예산 20초와 합쳐 CloudFront 기본 응답 시한 30초 안이다(원문 8.9). */
+	@Test
+	void P4B_6_목록의_조회_시한은_5초이고_예산과_합쳐_25초_이하() throws Exception {
+		row("paid", "approved", "order", kst("2026-12-11T10:00:00"), null);
+		row("paid", "approved", "order", kst("2026-12-10T10:00:00"), null);
+		list(admin, "");
+		assertThat(FakeGateway.LOOKUP_LIMITS).hasSize(2).containsOnly(Duration.ofSeconds(5));
+		assertThat(controller.budget.plus(FakeGateway.LOOKUP_LIMITS.getFirst())).isLessThanOrEqualTo(Duration.ofSeconds(25));
+	}
+
 	@Test
 	void P3E_7_예산을_넘으면_뒤_행은_not_checked() throws Exception {
 		Row newest = row("paid", "approved", "order", kst("2026-12-11T10:00:00"), null);

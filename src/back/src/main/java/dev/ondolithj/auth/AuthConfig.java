@@ -33,7 +33,10 @@ import tools.jackson.databind.json.JsonMapper;
 @EnableConfigurationProperties(RateLimitProperties.class)
 class AuthConfig {
 
-	/** 주입 여섯 곳(Login·Me·Reauth·Verify·WithdrawController, adminRateLimitFilter)은 이름 없이 받는다 — 둘째 빈이 생겨도 이쪽이 기본이다. */
+	/**
+	 * 주입 아홉 곳(Login·Me·Reauth·Verify·Withdraw·Search·Posts·StorefrontController, adminRateLimitFilter)은 이름 없이 받는다 — 둘째 빈이
+	 * 생겨도 이쪽이 기본이다. 키 상한이 없다 — 분당 창이라 키 수가 처리량 × 60초로 묶인다(4-B 스펙 PB-7).
+	 */
 	@Bean
 	@Primary
 	RateLimiter rateLimiter() {
@@ -53,6 +56,15 @@ class AuthConfig {
 	@Bean
 	RateLimiter uploadLimiter() {
 		return new RateLimiter(Clock.systemUTC(), Duration.ofHours(1), 10_000);
+	}
+
+	/**
+	 * 올리기의 IP 키({@code upload-ip:}) 전용. uploadLimiter 에 두면 IP 를 바꿔 가며 만든 키가 상한 1만을 채워 처음 올리는 계정을 막는다
+	 * (4-B 최종 검토 I-3). 메모리는 1만 키로 묶고, 가득 차면 창이 끝날 때까지 새 IP 는 세지 않고 통과시킨다 — 계정 한도는 이미 지난 요청이다.
+	 */
+	@Bean
+	RateLimiter uploadIpLimiter() {
+		return new RateLimiter(Clock.systemUTC(), Duration.ofHours(1), 10_000, true);
 	}
 
 	@Bean

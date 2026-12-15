@@ -456,7 +456,9 @@ class BoardMediaApiTest {
 		try (AuthFixture slowFx = new AuthFixture().start(false, "--ondolithj.media.wait=PT0S", "--ondolithj.media.read-limit=PT1S")) {
 			Connector connector = ((TomcatWebServer) ((WebServerApplicationContext) slowFx.ctx).getWebServer()).getTomcat()
 				.getConnector();
-			assertThat(connector.getProperty("connectionTimeout")).isEqualTo(60000);
+			// 4-B P4B-1: 유휴 시한 20초가 요청 줄·본문 읽기·쓰기·keep-alive 에 함께 걸린다
+			assertThat(connector.getProperty("connectionTimeout")).isEqualTo(20000);
+			assertThat(connector.getProperty("keepAliveTimeout")).isEqualTo(20000);
 			board(slowFx, "bm-slow", PUBLIC);
 			Login member = login(slowFx);
 			Login editor = login(slowFx, "editor");

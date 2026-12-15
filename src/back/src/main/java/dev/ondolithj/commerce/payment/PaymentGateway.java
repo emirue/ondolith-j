@@ -1,5 +1,6 @@
 package dev.ondolithj.commerce.payment;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 
@@ -12,6 +13,11 @@ public interface PaymentGateway {
 	Outcome cancel(String paymentKey, String reason, Long amount, String idempotencyKey);
 
 	Outcome lookup(String paymentKey);
+
+	/** 시한을 받는 조회 — A-508 목록이 쓴다(4-B 스펙 PB-6). 기본은 어댑터의 시한 그대로다. */
+	default Outcome lookup(String paymentKey, Duration limit) {
+		return lookup(paymentKey);
+	}
 
 	/** 서명·발송 시각·꼴을 본다(3-E PE-4·5). headers 는 소문자 이름. 서명이 맞기 전에는 본문을 해석하지 않는다. */
 	WebhookCheck verifyWebhook(String webhookKey, Map<String, String> headers, byte[] body, Instant now);

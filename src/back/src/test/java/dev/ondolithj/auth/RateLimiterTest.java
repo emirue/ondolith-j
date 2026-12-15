@@ -101,7 +101,7 @@ class RateLimiterTest {
 	@Test
 	void IP_한도를_넘은_로그인은_계정_키를_세지_않는다() {
 		RateLimiter limiter = new RateLimiter(new FakeClock(0));
-		RateLimitProperties limits = new RateLimitProperties(1, 1, 60, 5, 5, 3, 5, 3, 60, 10, 60, 10, 10, 5, 5, 10, 5, 3);
+		RateLimitProperties limits = new RateLimitProperties(1, 1, 60, 5, 5, 3, 5, 3, 60, 10, 60, 10, 10, 5, 5, 10, 5, 3, 120, 10, 300);
 		assertThat(LoginController.limit(limiter, limits, "10.0.0.1", "a@ondolith.test")).isEmpty();
 		assertThat(LoginController.limit(limiter, limits, "10.0.0.1", "b@ondolith.test")).isPresent(); // IP 에서 막힘
 		// b 는 세지 않았으므로 다른 IP 에서 b 의 첫 시도는 허용된다
@@ -164,5 +164,19 @@ class RateLimiterTest {
 		assertThat(minute.hit("k", 1).allowed()).isTrue();
 		assertThat(minute.hit("k", 1).allowed()).isFalse();
 		assertThat(hour.hit("k", 1).allowed()).isTrue();
+	}
+
+	/** 4-B: 올리기 IP 키 제한기는 메모리를 1만 키로 묶고, 가득 차면 새 IP 는 통과시킨다(계정 한도는 이미 지난 요청이다). */
+	@Test
+	void 올리기_IP_제한기는_1만_키까지만_기억하고_넘는_새_키는_통과시킨다() {
+		RateLimiter ips = new AuthConfig().uploadIpLimiter();
+		for (int i = 0; i < 10_000; i++) {
+			assertThat(ips.hit("ip:" + i, 1).allowed()).isTrue();
+		}
+		// 상한 밖의 키는 기억하지 않으므로 몇 번을 와도 통과한다 — 기억했다면 둘째가 한도 1 에 걸린다
+		assertThat(ips.hit("ip:over", 1).allowed()).isTrue();
+		assertThat(ips.hit("ip:over", 1).allowed()).isTrue();
+		// 이미 기억한 키는 그대로 센다
+		assertThat(ips.hit("ip:0", 1).allowed()).isFalse();
 	}
 }

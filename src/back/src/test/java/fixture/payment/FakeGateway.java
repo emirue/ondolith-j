@@ -4,6 +4,7 @@ import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.commerce.payment.PaymentGateway;
 import dev.ondolithj.shared.Seal;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -43,6 +44,9 @@ public final class FakeGateway implements PaymentGateway {
 	public static final List<List<Object>> CONFIRM_ARGS = new CopyOnWriteArrayList<>();
 
 	public static final List<String> LOOKUP_KEYS = new CopyOnWriteArrayList<>();
+
+	/** 시한을 받은 lookup 의 시한(4-B 스펙 PB-6). 시한 없는 lookup 은 남기지 않는다. */
+	public static final List<Duration> LOOKUP_LIMITS = new CopyOnWriteArrayList<>();
 
 	/** cancel 마다 [paymentKey, reason, amount, idempotencyKey] — amount 는 null 일 수 있다. */
 	public static final List<List<Object>> CANCEL_ARGS = new CopyOnWriteArrayList<>();
@@ -87,6 +91,7 @@ public final class FakeGateway implements PaymentGateway {
 		SECRETS.clear();
 		CONFIRM_ARGS.clear();
 		LOOKUP_KEYS.clear();
+		LOOKUP_LIMITS.clear();
 		CANCEL_ARGS.clear();
 		VERIFY_KEYS.clear();
 		onConfirm = null;
@@ -186,6 +191,12 @@ public final class FakeGateway implements PaymentGateway {
 			}
 		}
 		return onCancel.apply(paymentKey);
+	}
+
+	@Override
+	public Outcome lookup(String paymentKey, Duration limit) {
+		LOOKUP_LIMITS.add(limit);
+		return lookup(paymentKey);
 	}
 
 	@Override

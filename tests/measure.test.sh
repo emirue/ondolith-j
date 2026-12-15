@@ -137,6 +137,10 @@ chk "둘 다 Non-2xx 면 사유 둘" "1|FAIL: ab 목록 실패, ab 단건 실패
 CORE_CFG=$'db.url=jdbc:postgresql://bench-db:5432/m\ndb.user=m\ndb.password=m\nsite.url=http://measure.ondolith.test\ncookies.secure=false\nseal.key=KEY\nupload.dir=/tmp/uploads\nbackup.dir=/tmp/backups\ninstalled.at=2026-11-14T00:00:00Z'
 chk "코어 설정 파일" "0|$CORE_CFG" "$(run core_config bench-db KEY 2026-11-14T00:00:00Z)"
 
+# 4-B IP 한도: 부하는 한 IP 에서 수천 번 목록을 부른다 — 코어를 띄울 때 크게 준다
+o=$(CORE_DIR=/c jar=/j.jar JOPTS=-Xmx180m APP=a NET=n PLATFORM=p APP_MF= JRE_IMAGE=img; docker() { echo "$*" >&2; }; core_app 2>&1 >/dev/null)
+chk "코어는 목록 IP 한도를 크게 주고 띄운다" "yes" "$([[ $o == *"--ondolithj.rate-limit.public-read-ip=1000000"* ]] && echo yes || echo no)"
+
 # --- platform_ok <검사값> <PLATFORM>: 이미지·Docker 서버의 os/arch 가 PLATFORM 과 같아야 한다
 chk "플랫폼 같으면 통과" "0|" "$(run platform_ok linux/arm64 linux/arm64)"
 chk "아키텍처가 다르면 실패" "1|" "$(run platform_ok linux/amd64 linux/arm64)"

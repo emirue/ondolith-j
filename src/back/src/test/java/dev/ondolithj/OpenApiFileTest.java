@@ -298,11 +298,14 @@ class OpenApiFileTest {
 		assertThat(written.at("/components/schemas/PublicBoard/properties/can/$ref").asString())
 			.isEqualTo("#/components/schemas/BoardCan");
 		assertThat(fieldNames(written.at("/components/schemas/BoardCan/properties"))).containsExactly("comment", "write");
-		// 공개 글 목록·보기(Phase 2 스펙 3.3). 못 읽음·다른 게시판의 슬러그는 없는 것과 같은 404 다
+		// 공개 글 목록·보기(Phase 2 스펙 3.3). 못 읽음·다른 게시판의 슬러그는 없는 것과 같은 404 다. 목록만 IP 한도 429(4-B PB-3)
+		assertThat(fieldNames(written.at("/paths/~1api~1boards~1{slug}~1posts/get/responses"))).containsExactlyInAnyOrder("200",
+				"404", "429");
+		assertThat(fieldNames(written.at("/paths/~1api~1boards~1{slug}~1posts~1{id}/get/responses")))
+			.containsExactlyInAnyOrder("200", "404");
 		for (String path : java.util.List.of("/paths/~1api~1boards~1{slug}~1posts/get/responses",
 				"/paths/~1api~1boards~1{slug}~1posts~1{id}/get/responses")) {
 			JsonNode r = written.at(path);
-			assertThat(fieldNames(r)).as(path).containsExactlyInAnyOrder("200", "404");
 			assertThat(r.at("/404/content/application~1problem+json/schema/$ref").asString()).as(path)
 				.isEqualTo("#/components/schemas/ProblemDetail");
 		}
@@ -315,7 +318,7 @@ class OpenApiFileTest {
 		assertThat(written.at("/components/schemas/PostItem/properties/cover").toString()).contains("null");
 		// 통합 검색 P-212(Phase 2 스펙 7.2). 낱말이 없으면 422 errors.q
 		JsonNode search = written.at("/paths/~1api~1search/get/responses");
-		assertThat(fieldNames(search)).containsExactlyInAnyOrder("200", "422");
+		assertThat(fieldNames(search)).containsExactlyInAnyOrder("200", "422", "429");
 		assertThat(search.at("/422/content/application~1problem+json/schema/$ref").asString())
 			.isEqualTo("#/components/schemas/ProblemDetail");
 		assertThat(fieldNames(written.at("/components/schemas/SearchList/properties"))).containsExactlyInAnyOrder("items", "total",
@@ -762,7 +765,7 @@ class OpenApiFileTest {
 		});
 		// 공개 상품 목록·상세·카테고리(3-B 스펙 3절). 카테고리는 관리 목록과 같은 CategoryItem 의 배열
 		JsonNode shopList = written.at("/paths/~1api~1shop~1products/get/responses");
-		assertThat(fieldNames(shopList)).containsExactlyInAnyOrder("200", "404", "422");
+		assertThat(fieldNames(shopList)).containsExactlyInAnyOrder("200", "404", "422", "429");
 		JsonNode shopDetail = written.at("/paths/~1api~1shop~1products~1{slug}/get/responses");
 		assertThat(fieldNames(shopDetail)).containsExactlyInAnyOrder("200", "404");
 		JsonNode shopCategories = written.at("/paths/~1api~1shop~1categories/get/responses");
