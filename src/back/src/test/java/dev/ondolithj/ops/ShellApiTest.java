@@ -639,6 +639,20 @@ class ShellApiTest {
 		assertThat(server).containsAll(routes);
 	}
 
+	// ---- P4D-10 판
+
+	@Test
+	void P4D_10_헬스는_state_하나이고_A_602_가_jar_판과_껍데기_판을_보인다() throws Exception {
+		assertThat(f.http().get("/api/health").body()).isEqualTo("{\"state\":\"running\"}");
+		// 문서 요청 하나로 미리 가져오기가 끝났음을 보장한다(옛 값이 없으면 요청이 진행 중인 가져오기를 기다린다)
+		assertThat(get(f.http(), "/login").statusCode()).isEqualTo(200);
+		JsonNode s = JSON.readTree(admin().get("/api/admin/system").body());
+		assertThat(s.get("version").asString()).isEqualTo(version());
+		// 가짜 S3 껍데기의 <meta name="ondolith-version" content="1.2.3"> — jar 판과 달라도 그대로 낸다(PD-7)
+		assertThat(s.at("/shell/version").asString()).isEqualTo("1.2.3");
+		java.time.OffsetDateTime.parse(s.at("/shell/fetched_at").asString());
+	}
+
 	// ---- P4D-8 질의·조회수
 
 	static long shellReads() throws Exception {

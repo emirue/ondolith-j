@@ -1256,6 +1256,18 @@
         },
         "type" : "object"
       },
+      "FrontShell" : {
+        "properties" : {
+          "fetched_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Grant" : {
         "properties" : {
           "board_id" : {
@@ -1296,9 +1308,6 @@
       "Health" : {
         "properties" : {
           "state" : {
-            "type" : "string"
-          },
-          "version" : {
             "type" : "string"
           }
         },
@@ -3890,6 +3899,9 @@
           "pending_count" : {
             "format" : "int32",
             "type" : "integer"
+          },
+          "shell" : {
+            "$ref" : "#/components/schemas/FrontShell"
           },
           "version" : {
             "type" : "string"
@@ -12206,7 +12218,7 @@
                 }
               }
             },
-            "description" : "jar 버전·적용된 마이그레이션·대기 수·DB 서버 판"
+            "description" : "jar 버전·가져온 프런트 껍데기의 판(shell — 못 가져왔으면 null)·적용된 마이그레이션·대기 수·DB 서버 판"
           },
           "401" : {
             "content" : {

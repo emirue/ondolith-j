@@ -2,6 +2,7 @@ package dev.ondolithj.admin;
 
 import dev.ondolithj.auth.AdminPermission;
 import dev.ondolithj.auth.Permission;
+import dev.ondolithj.ops.ShellSource;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -32,7 +33,12 @@ class SystemController {
 	record Database(String serverVersion) {
 	}
 
-	record SystemInfo(String version, List<MigrationRow> migrations, int pendingCount, Database database) {
+	/** 가져온 공개 HTML 껍데기(4-D 스펙 PD-13): 껍데기 안 ondolith-version 값(없거나 틀리면 null)과 가져온 시각. */
+	record FrontShell(String version, Instant fetchedAt) {
+	}
+
+	/** shell 은 껍데기를 한 번도 못 가져왔으면 null 이다. */
+	record SystemInfo(String version, FrontShell shell, List<MigrationRow> migrations, int pendingCount, Database database) {
 	}
 
 	private final Flyway flyway;
@@ -41,16 +47,19 @@ class SystemController {
 
 	private final String version;
 
-	SystemController(Flyway flyway, JdbcClient jdbc, ObjectProvider<BuildProperties> build) {
+	private final ShellSource shells;
+
+	SystemController(Flyway flyway, JdbcClient jdbc, ObjectProvider<BuildProperties> build, ShellSource shells) {
 		this.flyway = flyway;
 		this.jdbc = jdbc;
+		this.shells = shells;
 		BuildProperties b = build.getIfAvailable();
 		this.version = b == null ? "dev" : b.getVersion();
 	}
 
 	@AdminPermission(Permission.SETTINGS_VIEW)
 	@GetMapping("/api/admin/system")
-	@ApiResponse(responseCode = "200", description = "jar 버전·적용된 마이그레이션·대기 수·DB 서버 판")
+	@ApiResponse(responseCode = "200", description = "jar 버전·가져온 프런트 껍데기의 판(shell — 못 가져왔으면 null)·적용된 마이그레이션·대기 수·DB 서버 판")
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "settings.view 권한 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
@@ -62,6 +71,7 @@ class SystemController {
 					!m.getState().isFailed()))
 			.toList();
 		String server = jdbc.sql("SHOW server_version").query(String.class).single();
-		return new SystemInfo(version, rows, info.pending().length, new Database(server));
+		FrontShell shell = shells.last().map(s -> new FrontShell(s.version(), s.fetchedAt())).orElse(null);
+		return new SystemInfo(version, shell, rows, info.pending().length, new Database(server));
 	}
 }

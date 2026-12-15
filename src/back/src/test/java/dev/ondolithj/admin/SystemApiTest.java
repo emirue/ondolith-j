@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.info.BuildProperties;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -49,8 +50,10 @@ class SystemApiTest {
 	@Test
 	void 버전_적용_목록_대기_수_DB_판() throws Exception {
 		JsonNode s = json.readTree(as("operator").get("/api/admin/system").body());
-		String health = json.readTree(f.http().get("/api/health").body()).get("version").asString();
-		assertThat(s.get("version").asString()).isEqualTo(health);
+		// 4-D1(PD-13, U8 (나) — 사용자 확인 전): 헬스는 판을 싣지 않는다. jar 판은 build-info 값이고, 껍데기 주소가 없는 사이트라 shell 은 null 이다
+		BuildProperties b = f.ctx.getBeanProvider(BuildProperties.class).getIfAvailable();
+		assertThat(s.get("version").asString()).isEqualTo(b == null ? "dev" : b.getVersion());
+		assertThat(s.get("shell").isNull()).isTrue();
 		List<String> versions = new ArrayList<>();
 		for (JsonNode m : s.get("migrations")) {
 			versions.add(m.get("version").asString());

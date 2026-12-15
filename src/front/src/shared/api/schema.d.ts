@@ -2885,6 +2885,11 @@ export interface components {
         ForgotInput: {
             email?: string;
         };
+        FrontShell: {
+            /** Format: date-time */
+            fetched_at?: string;
+            version?: string;
+        };
         Grant: {
             /** Format: uuid */
             board_id?: string | null;
@@ -2901,7 +2906,6 @@ export interface components {
         };
         Health: {
             state?: string;
-            version?: string;
         };
         ImageItem: {
             /** Format: int32 */
@@ -3867,6 +3871,7 @@ export interface components {
             migrations?: components["schemas"]["MigrationRow"][];
             /** Format: int32 */
             pending_count?: number;
+            shell?: components["schemas"]["FrontShell"];
             version?: string;
         };
         TermsChoice: {
@@ -10799,7 +10804,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description jar 버전·적용된 마이그레이션·대기 수·DB 서버 판 */
+            /** @description jar 버전·가져온 프런트 껍데기의 판(shell — 못 가져왔으면 null)·적용된 마이그레이션·대기 수·DB 서버 판 */
             200: {
                 headers: {
                     [name: string]: unknown;
