@@ -114,7 +114,8 @@ describe("ProductImages(A-503 사진 칸)", () => {
     await waitFor(() => expect(input).toBeEnabled());
     // 놓을 자리를 연다(dragover 의 기본 동작을 막아야 drop 이 온다)
     expect(fireEvent.dragOver(input, { dataTransfer: { types: ["Files"] } })).toBe(false);
-    drop(input, png("a.png"), new File(["g"], "b.gif", { type: "image/gif" }), big("c.png"));
+    // 놓기의 기본 동작(브라우저가 파일을 연다)을 막는다
+    expect(drop(input, png("a.png"), new File(["g"], "b.gif", { type: "image/gif" }), big("c.png"))).toBe(false);
     await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent(/^사진 1장을 올렸습니다$/));
     expect(uploads.map((x) => x.body)).toEqual(["a.png"]);
     expect(within(screen.getByRole("alert")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([

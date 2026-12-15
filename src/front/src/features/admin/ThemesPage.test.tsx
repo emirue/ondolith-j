@@ -378,7 +378,8 @@ describe("ThemesPage", () => {
       const user = userEvent.setup();
       // 놓을 자리를 연다(dragover 의 기본 동작을 막아야 drop 이 온다)
       expect(fireEvent.dragOver(await input(), { dataTransfer: { types: ["Files"] } })).toBe(false);
-      await drop(new File([JSON.stringify(DECL)], "MINE.JSON", { type: "" }));
+      // 놓기의 기본 동작(브라우저가 파일을 연다)을 막는다
+      expect(await drop(new File([JSON.stringify(DECL)], "MINE.JSON", { type: "" }))).toBe(false);
       await user.click(await send());
       expect(await screen.findByText("테마를 올렸습니다")).toBeInTheDocument();
       expect(state.sent).toEqual([{ path: "/api/admin/themes", body: DECL }]);
