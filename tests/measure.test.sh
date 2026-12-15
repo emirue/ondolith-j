@@ -117,7 +117,7 @@ chk "프로필 빈 값은 기존 경로" "0|/api/site /api/site /api/health" "$(
 chk "모르는 프로필은 거부" "1|" "$(TARGET=core LOAD_PROFILE=public-x run target_paths)"
 chk "측정 앱에 프로필은 거부" "1|" "$(TARGET=bench LOAD_PROFILE=public-s run target_paths)"
 chk "TARGET 미지정(측정 앱)에 프로필은 거부" "1|" "$(LOAD_PROFILE=public-s run target_paths)"
-chk "measure 는 프로필 오류를 docker 전에 하네스 실패로" "하네스 실패: TARGET·LOAD_PROFILE 조합이 틀리다 (TARGET=bench|core, LOAD_PROFILE 은 core 에서 public-s|public-m|public-l|board|board-q|search-wide)" \
+chk "measure 는 프로필 오류를 docker 전에 하네스 실패로" "하네스 실패: TARGET·LOAD_PROFILE 조합이 틀리다 (TARGET=bench|core, LOAD_PROFILE 은 core 에서 public-s|public-m|public-l|board|board-q|search-wide|shop|shop-q)" \
 	"$(export TARGET=bench LOAD_PROFILE=public-s JAR=/nonexistent/p.jar; docker() { echo "docker 호출됨" >&2; return 1; }; measure S6 1 2>&1 >/dev/null)"
 
 # --- size_gt <실제> <하한>: 부하 앞 점검의 응답 바이트 판정(하한만 본다 — 정확한 JSON 바이트 식은 쓰지 않는다)
@@ -371,6 +371,53 @@ chk "보기 하한이 비면 실패" "1|" "$(run board_floors 'board|2000|40|5|6
 chk "모르는 프로필은 실패" "1|" "$(run board_floors "$BSEED" public-s)"
 chk "measure 가 게시판 시드를 넣는다" "1" "$(grep -c '<"$ROOT/scripts/measure-board-seed.sql"' measure.sh)"
 chk "measure 가 부하 뒤 EXPLAIN 을 남긴다" "1" "$(grep -c '<"$ROOT/scripts/measure-board-explain.sql"' measure.sh)"
+
+# --- Phase 3 끝 측정: 쇼핑몰 프로필(코어만, 익명 GET). shop = 상품 목록 1쪽·상세, shop-q = 상품 검색(한 글자 접두 열 개·구절)
+chk "프로필 shop(목록 1쪽, 상품 1000 상세)" "0|/api/site /api/shop/products /api/shop/products/measure-p-1000" "$(TARGET=core LOAD_PROFILE=shop run target_paths)"
+chk "프로필 shop-q(검색 a~j, 구절)" "0|/api/site /api/shop/products?q=a%20b%20c%20d%20e%20f%20g%20h%20i%20j /api/shop/products?q=2026-1" "$(TARGET=core LOAD_PROFILE=shop-q run target_paths)"
+chk "측정 앱에 shop 은 거부" "1|" "$(TARGET=bench LOAD_PROFILE=shop run target_paths)"
+for p in shop shop-q; do chk "$p 경로는 칸 셋" "3" "$(TARGET=core LOAD_PROFILE=$p target_paths | wc -w | tr -d ' ')"; done
+# site_type: 커머스는 Launcher 가 기동 전에 읽은 site.type 이 shop 일 때만 등록된다 — 쇼핑몰 프로필만 shop
+for p in shop shop-q; do chk "$p 는 유형 shop" "shop" "$(LOAD_PROFILE=$p site_type)"; done
+for p in '' public-s board board-q search-wide; do chk "[$p] 는 유형 cms" "cms" "$(LOAD_PROFILE=$p site_type)"; done
+# board_floors 의 쇼핑몰 줄: shop 의 단건 칸(상세)만 상세 하한, shop-q 는 두 칸 모두 쪽 하한. 프로필과 다른 시드의 줄은 읽지 않는다
+SSEED=$'shop|2000|40|24000|2000|6000|1038-1965|720|1416\nsearch|1937|486'
+chk "shop 하한" "0|720 1416" "$(run board_floors "$SSEED" shop)"
+chk "shop-q 하한" "0|720 720" "$(run board_floors "$SSEED" shop-q)"
+chk "shop 에 게시판 시드는 실패" "1|" "$(run board_floors "$BSEED" shop)"
+chk "board 에 쇼핑몰 시드는 실패" "1|" "$(run board_floors "$SSEED" board)"
+chk "상세 하한이 비면 실패" "1|" "$(run board_floors 'shop|2000|40|24000|2000|6000|1038-1965|720|' shop)"
+chk "measure 가 쇼핑몰 시드를 넣는다" "1" "$(grep -c '<"$ROOT/scripts/measure-shop-seed.sql"' measure.sh)"
+# measure 의 순서: 첫 기동(빈 DB 마이그레이션) 뒤 유형을 넣고, 쇼핑몰이면 앱 컨테이너를 지우고 새로 띄워 다시 기동을 확인한다.
+# docker 는 가짜 — 기동 확인은 첫 번만 200 이고, 그 뒤는 실패해 finish(FAIL)·하네스 실패로 끝난다. 기록: 앱 시작·유형 넣기·앱 지우기
+T=$(mktemp -d); : >"$T/p.jar"
+seq_of() {
+	: >"$T/seq"; : >"$T/boots"
+	( export TARGET=core LOAD_PROFILE=$1 JAR=$T/p.jar PLATFORM=linux/arm64; ROOT=$T
+	trap cleanup EXIT  # measure 가 만든 코어 설정 임시 폴더를 지운다
+	docker() {
+		case $1 in
+			version | image) echo linux/arm64 ;;
+			pull | network | logs | inspect) ;;
+			exec) case "$*" in *"('site.type', 'shop')"*) echo "유형 shop" >>"$T/seq" ;; *"('site.type', 'cms')"*) echo "유형 cms" >>"$T/seq" ;; esac ;;
+			rm) [ "$2" = -f ] && echo "지움 $3" >>"$T/seq"; return 0 ;;
+			run) case " $* " in
+				*" cat /proc/meminfo "*) printf 'SwapFree: 1126400 kB\n' ;;
+				*" --name bench-app "*) echo "앱 시작" >>"$T/seq" ;;
+				*" -d "*) ;;
+				*) echo x >>"$T/boots"; [ "$(wc -l <"$T/boots")" -eq 1 ] ;;
+			esac ;;
+			*) return 1 ;;
+		esac
+	}
+	measure S5 1 >/dev/null 2>&1 )
+	tr '\n' ' ' <"$T/seq"
+}
+chk "shop: 유형 shop 을 넣고 앱을 새로 띄운다" "앱 시작 유형 shop 지움 bench-app 앱 시작 " "$(seq_of shop)"
+chk "shop-q 도 같다" "앱 시작 유형 shop 지움 bench-app 앱 시작 " "$(seq_of shop-q)"
+chk "board 는 유형 cms, 다시 띄우지 않는다" "앱 시작 유형 cms " "$(seq_of board)"
+chk "public-s 도 유형 cms, 다시 띄우지 않는다" "앱 시작 유형 cms " "$(seq_of public-s)"
+rm -rf "$T"
 
 # --- A5: 코어 jar 첨부 Tika 첫 사용·썸네일(Phase 2 끝 측정). 자원은 S5, 대상은 코어만
 chk "A5 는 S5 와 같은 자원" "$(run scenario S5)" "$(run scenario A5)"

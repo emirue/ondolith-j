@@ -7,6 +7,7 @@
 #   ./measure.sh clean               bench-* 컨테이너·네트워크·gradle 볼륨 삭제
 #   LOAD_PROFILE=public-s|m|l        코어의 부하 경로를 공개 API 로(스펙 1-C 끝 측정 1.2)
 #   LOAD_PROFILE=board|board-q|search-wide  코어의 부하 경로를 게시판 목록·글 보기·검색으로(Phase 2 끝 측정)
+#   LOAD_PROFILE=shop|shop-q         코어를 쇼핑몰(site.type=shop)로 띄우고 부하 경로를 상품 목록·상세·검색으로(Phase 3 끝 측정)
 # 위쪽 함수는 tests/measure.test.sh 가 source 해서 검증한다(Docker 불필요).
 
 AB_N=5000  # ab 요청 수. 판정 기준이기도 하다
@@ -158,6 +159,9 @@ target_paths() {
 				board) echo "/api/site /api/boards/measure-board/posts /api/boards/measure-board/posts/00000000-0000-4000-8000-000000001000" ;;
 				board-q) echo "/api/site /api/boards/measure-board/posts?q=%EA%B2%8C%EC%8B%9C /api/search?q=a" ;;
 				search-wide) echo "/api/site /api/search?q=a%20b%20c%20d%20e%20f%20g%20h%20i%20j /api/search?q=2026-1" ;;
+				# Phase 3 끝 측정: 시드(scripts/measure-shop-seed.sql)의 공개 상품. 상품 1000 은 숨김 아님, 검색은 search-wide 와 같은 두 꼴
+				shop) echo "/api/site /api/shop/products /api/shop/products/measure-p-1000" ;;
+				shop-q) echo "/api/site /api/shop/products?q=a%20b%20c%20d%20e%20f%20g%20h%20i%20j /api/shop/products?q=2026-1" ;;
 				*) return 1 ;;
 			esac ;;
 		*) return 1 ;;
@@ -182,19 +186,24 @@ seed_floors() {
 	echo "$mt $want"
 }
 
-# board_floors <시드 출력> <프로필>: 게시판 프로필의 부하 앞 점검 하한 "<목록 하한> <단건 하한>". 시드의 board 줄 여덟째 칸(쪽 하한)과
-# 아홉째 칸(보기 하한) — board 의 단건 칸(글 보기)만 보기 하한이고 다른 칸(목록·검색 쪽)은 쪽 하한이다. 줄이 없거나 숫자가 아니면 실패.
+# board_floors <시드 출력> <프로필>: 게시판·쇼핑몰 프로필의 부하 앞 점검 하한 "<목록 하한> <단건 하한>". 시드의 board(쇼핑몰은 shop) 줄
+# 여덟째 칸(쪽 하한)과 아홉째 칸(보기·상세 하한) — board·shop 의 단건 칸(글 보기·상품 상세)만 그 하한이고 다른 칸(목록·검색 쪽)은 쪽 하한이다.
+# 줄이 없거나 숫자가 아니면 실패.
 board_floors() {
-	local pg view
-	read -r pg view <<<"$(printf '%s\n' "$1" | awk -F'|' '$1 == "board" { print $8, $9; exit }')"
+	local pg view key=board
+	case $2 in shop | shop-q) key=shop ;; esac
+	read -r pg view <<<"$(printf '%s\n' "$1" | awk -F'|' -v k="$key" '$1 == k { print $8, $9; exit }')"
 	case $pg in '' | *[!0-9]*) return 1 ;; esac
 	case $view in '' | *[!0-9]*) return 1 ;; esac
 	case $2 in
-		board) echo "$pg $view" ;;
-		board-q | search-wide) echo "$pg $pg" ;;
+		board | shop) echo "$pg $view" ;;
+		board-q | search-wide | shop-q) echo "$pg $pg" ;;
 		*) return 1 ;;
 	esac
 }
+
+# 사이트 유형. 커머스는 Launcher 가 컨텍스트를 띄우기 전에 읽은 site.type 이 shop 일 때만 등록된다 — 쇼핑몰 프로필만 shop
+site_type() { case ${LOAD_PROFILE:-} in shop | shop-q) echo shop ;; *) echo cms ;; esac; }
 
 # core_config <DB 호스트> <seal.key> <installed.at>: 코어를 운영 모드로 띄울 설정 파일.
 # 계정 m/m 은 일회용 측정 DB 용이다. 파일은 results/ 밖 임시 폴더에 두고 끝나면 지운다.
@@ -344,6 +353,21 @@ state() { docker inspect -f '{{.State.Running}} {{.State.OOMKilled}}' "$1" 2>/de
 
 # wait_for <초> <명령...>: 1초 간격으로 성공할 때까지.
 wait_for() { local n=$1 i=0; shift; while [ "$i" -lt "$n" ]; do "$@" >/dev/null 2>&1 && return 0; i=$((i + 1)); sleep 1; done; return 1; }
+
+# core_app: 코어 앱 컨테이너를 띄운다. measure 의 지역 변수(APP_MF·JOPTS·jar)를 쓴다(bash 의 local 은 동적 범위). 쇼핑몰 프로필은 두 번 부른다
+core_app() {
+	# shellcheck disable=SC2086
+	docker run -d --platform "$PLATFORM" --name "$APP" --network "$NET" --cpus=1 $APP_MF \
+		-v "$jar":/app.jar:ro -v "$CORE_DIR":/conf:ro \
+		"$JRE_IMAGE" java $JOPTS -jar /app.jar --config=/conf/ondolith-j.properties >/dev/null
+}
+
+# boot_ok: 기동 확인 경로(measure 의 BOOT_PATH)가 200 일 때까지 90초.
+# ponytail: 앱이 일찍 죽어도 90초까지 기다린다. 길어지면 루프 안에서 state 를 본다.
+boot_ok() {
+	docker run --rm --platform "$PLATFORM" --network "$NET" -e P="$BOOT_PATH" "$HTTPD" sh -c \
+		'i=0; while [ $i -lt 90 ]; do wget -q -T 2 -O /dev/null "http://bench-app:8080$P" 2>/dev/null && exit 0; i=$((i+1)); sleep 1; done; exit 1'
+}
 
 # preflight <경로> <하한>: 부하 앞 점검(스펙 2절). 한 번 받아 200 과 응답 바이트(하한 초과)를 본다 — 시드 오류가 제품 FAIL 로 읽히지 않게 hf 로 멈춘다.
 # 정확한 JSON 바이트 식은 쓰지 않는다(Jackson 이스케이프는 확인 안 된 가정). 실제 바이트는 기록만 한다.
@@ -590,7 +614,7 @@ attach_run() {
 
 measure() {
 	local id=$1 run=${2:-1} cfg DB_MEM SB APP_MEM J TIER JOPTS jar paths BOOT_PATH LOAD_LIST LOAD_ONE
-	local SWAP_MIB SWAP_NOTE DB_MF APP_MF VM_SWAP_FREE meminfo SWAP_PEAK PUBLIC_SEED BOARD_SEED floors
+	local SWAP_MIB SWAP_NOTE DB_MF APP_MF VM_SWAP_FREE meminfo SWAP_PEAK PUBLIC_SEED BOARD_SEED SHOP_SEED floors
 	if [ "$id" = M7 ]; then
 		m7_target_ok || hf "M7 은 TARGET=core 만"
 		# 진단 회차(계획 「다르게 정한 것」 6): gc 로그를 앱 stdout 으로
@@ -599,7 +623,7 @@ measure() {
 	if [ "$id" = A5 ]; then
 		{ [ "${TARGET:-bench}" = core ] && [ -z "${LOAD_PROFILE:-}" ]; } || hf "A5 는 TARGET=core·LOAD_PROFILE 없이"
 	fi
-	paths=$(target_paths) || hf "TARGET·LOAD_PROFILE 조합이 틀리다 (TARGET=bench|core, LOAD_PROFILE 은 core 에서 public-s|public-m|public-l|board|board-q|search-wide)"
+	paths=$(target_paths) || hf "TARGET·LOAD_PROFILE 조합이 틀리다 (TARGET=bench|core, LOAD_PROFILE 은 core 에서 public-s|public-m|public-l|board|board-q|search-wide|shop|shop-q)"
 	read -r BOOT_PATH LOAD_LIST LOAD_ONE <<<"$paths"
 	cfg=$(scenario "$id") || hf "알 수 없는 시나리오: $id (S1~S7·M7·A5)"
 	read -r DB_MEM SB APP_MEM J TIER <<<"$cfg"
@@ -641,11 +665,7 @@ measure() {
 		# 코어는 빈 DB 에 스스로 마이그레이션한다. DB 접속값은 설정 파일에서만 온다(환경변수를 주지 않는다).
 		core_config "$DB" "$(openssl rand -base64 32)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$CORE_DIR/ondolith-j.properties" \
 			|| hf "코어 설정 파일"
-		# shellcheck disable=SC2086
-		docker run -d --platform "$PLATFORM" --name "$APP" --network "$NET" --cpus=1 $APP_MF \
-			-v "$jar":/app.jar:ro -v "$CORE_DIR":/conf:ro \
-			"$JRE_IMAGE" java $JOPTS -jar /app.jar --config=/conf/ondolith-j.properties >/dev/null \
-			|| hf "앱 컨테이너 시작"
+		core_app || hf "앱 컨테이너 시작"
 	else
 		docker exec -i "$DB" psql -h 127.0.0.1 -U m -d m -v ON_ERROR_STOP=1 -q <"$ROOT/bench/seed.sql" >/dev/null || hf "seed.sql 적용"
 		# shellcheck disable=SC2086
@@ -656,12 +676,23 @@ measure() {
 			"$JRE_IMAGE" java $JOPTS -jar /app.jar >/dev/null || hf "앱 컨테이너 시작"
 	fi
 
-	# 4. 「떴다」는 프로세스가 아니라 응답이다: 기동 확인 경로가 200 일 때까지 90초.
-	# ponytail: 앱이 일찍 죽어도 90초까지 기다린다. 길어지면 루프 안에서 state 를 본다.
-	local booted=yes
-	docker run --rm --platform "$PLATFORM" --network "$NET" -e P="$BOOT_PATH" "$HTTPD" sh -c \
-		'i=0; while [ $i -lt 90 ]; do wget -q -T 2 -O /dev/null "http://bench-app:8080$P" 2>/dev/null && exit 0; i=$((i+1)); sleep 1; done; exit 1' \
-		|| booted=no
+	# 4. 「떴다」는 프로세스가 아니라 응답이다: 기동 확인 경로가 200 일 때까지 90초(boot_ok). 코어는 떴으면 사이트 설정을 넣는다
+	local booted=yes st
+	boot_ok || booted=no
+	if [ "$booted" = yes ] && [ "${TARGET:-bench}" = core ]; then
+		st=$(site_type)
+		docker exec "$DB" psql -h 127.0.0.1 -U m -d m -v ON_ERROR_STOP=1 -q \
+			-c "INSERT INTO settings (key, value) VALUES ('site.name', '측정 사이트'), ('site.type', '$st')" \
+			|| hf "사이트 설정 넣기"
+		# 쇼핑몰: 빈 DB 의 첫 기동은 cms 다(SiteMode — 표 없음). 마이그레이션을 마친 지금 앱 컨테이너를 새로 띄워 shop 으로 기동한다.
+		# 새 컨테이너라 cgroup·로그가 새로 시작한다 — 이 회차의 기동 시간에는 마이그레이션이 없다(다른 프로필과 나란히 읽지 않는다)
+		if [ "$st" = shop ]; then
+			log "첫 기동(cms, 마이그레이션) $(startup_seconds "$(docker logs "$APP" 2>&1)" || echo 읽지못함)s — site.type=shop 으로 앱을 새로 띄운다"
+			docker rm -f "$APP" >/dev/null || hf "앱 컨테이너 지우기"
+			core_app || hf "앱 컨테이너 다시 시작"
+			boot_ok || booted=no
+		fi
+	fi
 	docker logs "$APP" 2>&1 | redact | tail -n 40 >"$OUT/app-log-tail.txt"
 	if [ "$booted" = no ]; then
 		log "상태: $(state "$APP")  (로그 끝: app-log-tail.txt)"
@@ -671,11 +702,8 @@ measure() {
 	local startup
 	startup=$(startup_seconds "$(docker logs "$APP" 2>&1)") || startup="읽지 못함"
 
-	# 5. 데우기: 측정 앱은 목록 page 0~9, 단건 1~10 을 한 번씩. 코어는 사이트 설정을 넣고 두 경로를 10번씩
+	# 5. 데우기: 측정 앱은 목록 page 0~9, 단건 1~10 을 한 번씩. 코어는 시드를 넣고(사이트 설정은 4단계) 두 경로를 10번씩
 	if [ "${TARGET:-bench}" = core ]; then
-		docker exec "$DB" psql -h 127.0.0.1 -U m -d m -v ON_ERROR_STOP=1 -q \
-			-c "INSERT INTO settings (key, value) VALUES ('site.name', '측정 사이트'), ('site.type', 'cms')" \
-			|| hf "사이트 설정 넣기"
 		case ${LOAD_PROFILE:-}:$id in
 			public-*)
 				PUBLIC_SEED=$(docker exec -i "$DB" psql -h 127.0.0.1 -U m -d m -v ON_ERROR_STOP=1 -q -At <"$ROOT/scripts/measure-public-seed.sql") \
@@ -688,6 +716,12 @@ measure() {
 				log "게시판 시드 (board|글|비밀|공지|댓글|본문최소|본문최대바이트|쪽하한|보기하한, search|q=게시|a|a~j|2026-1): $(printf '%s' "$BOARD_SEED" | tr '\n' ' ')"
 				[ "$id" = A5 ] || floors=$(board_floors "$BOARD_SEED" "$LOAD_PROFILE") \
 					|| hf "게시판 시드 출력에서 점검 하한을 읽지 못했다: $(printf '%s' "$BOARD_SEED" | tr '\n' ' ')" ;;
+			shop:* | shop-q:*)
+				SHOP_SEED=$(docker exec -i "$DB" psql -h 127.0.0.1 -U m -d m -v ON_ERROR_STOP=1 -q -At <"$ROOT/scripts/measure-shop-seed.sql") \
+					|| hf "쇼핑몰 시드 적용"
+				log "쇼핑몰 시드 (shop|상품|숨김|조합|판매중지|사진|설명바이트|쪽하한|상세하한, search|q=a~j|2026-1): $(printf '%s' "$SHOP_SEED" | tr '\n' ' ')"
+				floors=$(board_floors "$SHOP_SEED" "$LOAD_PROFILE") \
+					|| hf "쇼핑몰 시드 출력에서 점검 하한을 읽지 못했다: $(printf '%s' "$SHOP_SEED" | tr '\n' ' ')" ;;
 		esac
 		docker run --rm --platform "$PLATFORM" --network "$NET" -e A="$LOAD_LIST" -e B="$LOAD_ONE" "$HTTPD" sh -c \
 			'for i in 1 2 3 4 5 6 7 8 9 10; do wget -q -O /dev/null "http://bench-app:8080$A"; wget -q -O /dev/null "http://bench-app:8080$B"; done' \
