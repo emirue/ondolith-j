@@ -271,6 +271,33 @@ class ShellApiTest {
 		assertThat(sessions()).containsExactly(before);
 	}
 
+	/** 세션 표를 읽는 SELECT 의 호출 수(pg_stat_statements). */
+	static long sessionSelects() throws Exception {
+		try (var c = f.db(); var s = c.prepareStatement("SELECT coalesce(sum(calls), 0) FROM pg_stat_statements "
+				+ "WHERE query ILIKE 'select%spring_session%' AND query NOT ILIKE '%pg_stat_statements%'");
+				ResultSet r = s.executeQuery()) {
+			r.next();
+			return r.getLong(1);
+		}
+	}
+
+	/** 최종 검토 I-1: SESSION 쿠키(깨진 값·관리자)를 붙여도 껍데기 요청은 세션 표를 읽지 않는다 — 쿠키만으로 DB 질의를 일으키지 못한다. */
+	@Test
+	void P4D_1_SESSION_쿠키를_붙여도_세션_표를_읽지_않는다() throws Exception {
+		TestHttp broken = f.http();
+		broken.plant("SESSION", "bm90LWEtc2Vzc2lvbg==");
+		TestHttp admin = admin();
+		long before = sessionSelects();
+		for (TestHttp http : List.of(broken, admin)) {
+			for (String path : List.of("/a/b/c", "/about", "/login")) {
+				for (int i = 0; i < 3; i++) {
+					get(http, path);
+				}
+			}
+		}
+		assertThat(sessionSelects() - before).isZero();
+	}
+
 	@Test
 	void P4D_1_API_는_지금_체인_그대로다() throws Exception {
 		HttpResponse<String> health = f.http().get("/api/health");
