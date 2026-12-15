@@ -8228,6 +8228,14 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
     - `target/` 에는 `.jar.original` 만 남았다. 빌드 뒤 clone 의 `git status --porcelain` 은 0줄이라, 같은 체크아웃에서 다음 판을 내도 「깨끗하지 않다」에 걸리지 않는다.
   - 이 맥에는 `/sbin/sha256sum` 이 있어 스크립트가 그쪽을 썼다. `PATH=/usr/bin:/bin` 로 돌린 `shasum` 분기의 출력도 같은 `SHA256SUMS` 였다.
 
+### 독립 최종 검토 — 고친 것과 남긴 것
+
+검토(fable, 변이 10개·가짜 저장소 탐침 10개 재현): Critical 1, Important 4, Minor 7.
+
+- **고침**: C1 jar 를 `clean` 없이 `package` 해서 다른 브랜치에서 남은 `target/classes`(아직 없는 마이그레이션 등)가 운영 jar 에 묶일 수 있던 것. I1 `set -e` 를 빼도 시험이 녹색이던 것(가짜 mvnw·npm 이 jar·dist 를 만든 뒤 실패하는 시험 둘 — `set -e` 를 빼면 Red). I2 만들다 실패하면 `release/<판>` 에 찌꺼기가 남던 것(`release/.building-<판>` 에 만들고 자기 확인 뒤 한 번에 옮김). I3 CI 를 거치지 않은 커밋·빌드 중 바뀐 추적 파일을 못 보던 것(`origin/main` 조상 검사, 빌드 뒤 `git status`, 끝에 커밋 해시 출력). 변이: `clean` 빼기·`set -e` 빼기·origin 검사 빼기·빌드 뒤 검사 빼기 모두 Red. 시험 50건(bash 3.2 포함).
+- **사용자 확인 전(I4)**: osv-scanner 를 `mise.toml` 에 넣어 CI 의 mise-action job 셋(backend·frontend·e2e)이 PR 마다 약 58 MB 를 더 받는다. 고정(체크섬)은 남길 가치가 있어 두었고, 빼려면 `.github/` 에 `install_args` 가 필요해 승인 사항이다. arm64 러너(R13)를 더하면 lock 의 플랫폼 항목이 모자랄 수 있다(mise 동작 확인 못 함).
+- **남긴 Minor**: `OSV=true` 로 게이트가 꺼진다(환경을 쥔 사람의 몫, 출력 첫 줄에 경로를 찍는다). pom.xml 전이 의존성 해석(deps.dev)이 닿지 않을 때의 종료 코드 확인 못 함. 자기 확인의 `SHA256SUMS -c` 는 방금 만든 것을 검증하는 동어반복. zip 은 `dist/` 의 모든 것을 담는다(Vite `emptyOutDir` 기본값이 비운다고 코드로만 확인). `-rf`·`--help` 꼴의 판은 통과하나 모든 경로·인자에 접두와 따옴표가 있어 주입은 없다. 묶음이 재현 가능하지 않다(문서에 적음). `unzip -Z1` 실패는 문구 없이 죽는다.
+
 ### 미실행
 
 - 실제 태그·push·GitHub Release·S3 업로드·CloudFront 무효화(U1·U2 의 답 뒤, AWS 는 U4).

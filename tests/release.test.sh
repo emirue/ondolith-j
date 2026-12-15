@@ -9,12 +9,13 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
 bin=$tmp/bin; mkdir -p "$bin"
 
-# 가짜 mvnw: -Drevision=<판> 을 읽어 target/ondolith-j-<판>.jar 를 만든다(내용은 판 글자)
+# 가짜 mvnw: -Drevision=<판> 을 읽어 target/ondolith-j-<판>.jar 를 만든다(내용은 판 글자). FAKE_MVNW_FAIL=1 이면 jar 를 만든 뒤 3 으로 끝난다(set -e 가 꺼지면 성공으로 이어진다)
 cat > "$bin/mvnw" <<'EOF'
 #!/usr/bin/env bash
-echo mvnw >> "$CALLS"
+echo "mvnw $*" >> "$CALLS"
 for a; do case $a in -Drevision=*) v=${a#-Drevision=} ;; esac; done
 mkdir -p target && printf '%s' "$v" > "target/ondolith-j-$v.jar"
+[ -z "${FAKE_MVNW_FAIL:-}" ] || exit 3
 EOF
 # 가짜 npm: run build 면 dist/ 와 판별 경로 껍데기를 만든다. FAKE_MAP=1 이면 .map, FAKE_NO_SHELL=1 이면 껍데기를 빼먹는다
 cat > "$bin/npm" <<'EOF'
@@ -24,6 +25,8 @@ echo "npm $*" >> "$CALLS"
 mkdir -p dist/assets && echo '<html>' > dist/index.html && echo js > dist/assets/app.js
 [ -n "${FAKE_NO_SHELL:-}" ] || { mkdir -p "dist/assets/shell/$ONDOLITHJ_VERSION" && cp dist/index.html "dist/assets/shell/$ONDOLITHJ_VERSION/"; }
 [ -z "${FAKE_MAP:-}" ] || echo map > dist/assets/app.js.map
+[ -z "${FAKE_DIRTY:-}" ] || echo x >> package-lock.json
+[ -z "${FAKE_NPM_FAIL:-}" ] || exit 4
 EOF
 # 가짜 java: java -jar <jar> --version 에 jar 안의 판(또는 FAKE_JAVA_SAYS)을 찍는다
 cat > "$bin/java" <<'EOF'
@@ -50,6 +53,7 @@ fresh() {
 	echo pom > "$R/src/back/pom.xml"; echo lock > "$R/src/front/package-lock.json"
 	printf '/release/\n/src/back/target/\n/src/front/dist/\n' > "$R/.gitignore"
 	git -C "$R" init -q -b main && git -C "$R" add -A && commit init
+	git -C "$R" update-ref refs/remotes/origin/main HEAD
 }
 commit() { git -C "$R" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --no-verify -m "$1"; }
 
@@ -102,6 +106,14 @@ blocked "태그 <판> 있음" '1.2.3' "태그"
 fresh; git -C "$R" mv src/back/src/main/resources/db/migration/V31__return_split.sql src/back/src/main/resources/db/migration/V30__x.sql; commit "no v31"
 blocked "V31 없음" '1.2.3' "V31"
 
+fresh; echo y > "$R/y.txt"; git -C "$R" add -A; commit "local only"
+blocked "HEAD 가 origin/main 에 없음(push·CI 전)" '1.2.3' "origin/main"
+fresh; git -C "$R" update-ref -d refs/remotes/origin/main
+blocked "origin/main 이 없음" '1.2.3' "origin/main"
+fresh; mkdir -p "$R/release/.building-1.2.3"
+rel 1.2.3
+[ "$CODE" -eq 1 ] && [[ $OUT == *".building-1.2.3"* ]] && [ ! -s "$CALLS" ] && [ ! -e "$R/release/1.2.3" ]; ok "지난 실패의 .building 이 남아 있으면 막는다" $?
+
 # --- 취약점 게이트(0 만 통과)
 fresh
 blocked "osv-scanner 없음" '1.2.3' "osv-scanner" OSV="$tmp/없음/osv-scanner"
@@ -114,12 +126,23 @@ fresh; mkdir -p "$R/release/1.2.3"
 rel 1.2.3
 [ "$CODE" -eq 1 ] && [[ $OUT == *"이미 있다"* ]] && [ ! -s "$CALLS" ] && [ -z "$(ls "$R/release/1.2.3")" ]; ok "release/<판> 이 있으면 막는다" $?
 
+# --- 만들다 실패하면(set -e) release/<판> 은 생기지 않고 .building 이 남는다
+fresh; rel 1.2.3 FAKE_MVNW_FAIL=1
+[ "$CODE" -ne 0 ] && [ ! -e "$R/release/1.2.3" ] && [ -d "$R/release/.building-1.2.3" ]; ok "mvnw 실패는 멈춘다(완성본처럼 남지 않는다)" $?
+fresh; rel 1.2.3 FAKE_NPM_FAIL=1
+[ "$CODE" -ne 0 ] && [ ! -e "$R/release/1.2.3" ] && [ -d "$R/release/.building-1.2.3" ]; ok "npm run build 실패는 멈춘다" $?
+fresh; rel 1.2.3 FAKE_DIRTY=1
+[ "$CODE" -eq 1 ] && [[ $OUT == *"추적 파일을 바꿨다"* ]] && [ ! -e "$R/release/1.2.3" ]; ok "빌드가 추적 파일을 바꾸면 실패" $?
+fresh; rel 1.2.3
+grep -q -- "clean" "$CALLS"; ok "jar 는 clean package 다(옛 target/ 자원이 묶이지 않게)" $?
+[[ $OUT == *"커밋 $(git -C "$R" rev-parse HEAD)"* ]]; ok "끝에 커밋 해시를 찍는다" $?
+
 # --- 만드는 것(가짜 빌드)
 fresh; rel 1.2.3
 d=$R/release/1.2.3
 [ "$CODE" -eq 0 ]; ok "정상 실행은 0" $?
 [ "$CODE" -eq 0 ] || echo "  출력: $OUT"
-[ "$(cat "$CALLS")" = $'mvnw\nnpm ci\nnpm run build' ]; ok "빌드 차례: mvnw → npm ci → npm run build" $?
+[ "$(cut -d' ' -f1,2 "$CALLS" | sed 's/^mvnw .*/mvnw/' | tr '\n' ' ')" = "mvnw npm ci npm run " ]; ok "빌드 차례: mvnw → npm ci → npm run build" $?
 grep -q -- "--lockfile=$R/src/back/pom.xml" "$OSV_ARGS"; ok "OSV 가 pom.xml 을 본다" $?
 grep -q -- "--lockfile=$R/src/front/package-lock.json" "$OSV_ARGS"; ok "OSV 가 package-lock.json 을 본다" $?
 [ "$(LC_ALL=C ls "$d" 2>/dev/null | tr '\n' ' ')" = "SHA256SUMS ondolith-j-1.2.3.jar ondolith-j-front-1.2.3.zip " ]; ok "산출물 세 개" $?
@@ -136,7 +159,7 @@ grep -qx 'assets/shell/1.2.3/index.html' <<<"$names"; ok "zip 에 판별 경로 
 
 # --- 자기 확인(어기면 실패)
 fresh; rel 1.2.3 FAKE_MAP=1
-[ "$CODE" -eq 1 ] && [[ $OUT == *".map"* && $OUT == *"release/1.2.3 은 쓰지 말고 지운다"* ]]; ok "zip 에 .map 이 있으면 실패(묶음을 쓰지 말라고 알린다)" $?
+[ "$CODE" -eq 1 ] && [[ $OUT == *".map"* && $OUT == *"release/.building-1.2.3 은 쓰지 말고 지운다"* ]]; ok "zip 에 .map 이 있으면 실패(묶음을 쓰지 말라고 알린다)" $?
 fresh; rel 1.2.3 FAKE_NO_SHELL=1
 [ "$CODE" -eq 1 ] && [[ $OUT == *"assets/shell/1.2.3/index.html"* ]]; ok "판별 경로 껍데기가 없으면 실패" $?
 fresh; rel 1.2.3 FAKE_JAVA_SAYS="ondolith-j 0.0.1-SNAPSHOT"

@@ -390,7 +390,7 @@ nice -n 19 mise exec -- scripts/release.sh 1.0.0
   - `ondolith-j-front-<판>.zip`: `npm ci` 뒤 `ONDOLITHJ_VERSION=<판> npm run build` 의 `dist/` 안(맨 위가 `index.html`). 8절 ②에서 S3 에 올린다.
   - `SHA256SUMS`: 위 둘. 받는 쪽은 `sha256sum -c SHA256SUMS`(맥은 `shasum -a 256 -c SHA256SUMS`).
 - 끝에 스스로 확인하고, 어기면 실패한다: jar `--version` 이 `ondolith-j <판>`, zip 에 `assets/shell/<판>/index.html` 이 있음, `.map` 없음, `SHA256SUMS` 검증.
-- **막는 것**: 하나라도 걸리면 아무것도 만들지 않고 이유 한 줄과 함께 exit 1 이다. 건너뛰는 스위치는 없다.
+- **막는 것**: 하나라도 걸리면 아무것도 만들지 않고 이유 한 줄과 함께 exit 1 이다. 건너뛰는 스위치는 없다. 막는 검사를 통과한 뒤 만들다 실패하면 `release/<판>/` 은 생기지 않고 `release/.building-<판>/` 이 남는다 — 쓰지 말고 확인한 뒤 지운다.
 
   | 조건 | 왜 |
   |---|---|
@@ -398,9 +398,10 @@ nice -n 19 mise exec -- scripts/release.sh 1.0.0
   | `SNAPSHOT`·`dev` 로 끝나거나 같은 판(대소문자 무시) | 기본 판 묶음이 운영에 가지 않게(1절) |
   | 작업 트리가 깨끗하지 않음(추적 안 하는 파일 포함) | 커밋된 것만 묶는다 |
   | `main` 이 아님 | |
+  | `HEAD` 가 `origin/main` 에 올라가 있지 않음 | 스크립트는 시험을 돌리지 않는다 — push·CI 를 거친 커밋에서만. 먼저 `git fetch` |
   | 태그 `v<판>` 또는 `<판>` 이 이미 있음 | 같은 판을 두 번 내지 않는다. 로컬 태그만 보므로 먼저 `git fetch --tags` |
   | `V31__*.sql` 마이그레이션이 없음 | 첫 릴리즈는 3-D·3-E·3-H3(V31)가 든 커밋에서만 |
-  | `release/<판>/` 이 이미 있음 | 판 경로는 1년 불변 캐시다. 확인하고 지운 뒤 다시 실행한다 |
+  | `release/<판>/` 또는 `release/.building-<판>/` 이 이미 있음 | 판 경로는 1년 불변 캐시다. 확인하고 지운 뒤 다시 실행한다 |
   | `osv-scanner` 가 없거나 종료 코드가 0 이 아님 | 취약점 게이트(R10) |
 
 - **취약점 게이트**: `osv-scanner scan source --lockfile=src/back/pom.xml --lockfile=src/front/package-lock.json`
@@ -409,6 +410,7 @@ nice -n 19 mise exec -- scripts/release.sh 1.0.0
   - 설치는 `mise install --locked osv-scanner` 다(2.7.1). `mise.lock` 의 sha256 은 GitHub 릴리즈 자산의 digest 와 같다.
   - mise 를 쓰지 않으면 `brew install osv-scanner` 나 릴리즈 바이너리를 쓴다. 바이너리의 출처는 `slsa-verifier` 로 확인한다(OSV-Scanner 설치 문서). 스크립트는 도구를 설치하지 않는다.
   - 쓴 `osv-scanner` 의 경로와 판을 출력 첫 줄에 찍는다.
+- jar 는 `clean package` 로 만든다(옛 `target/` 자원이 묶이지 않게). 빌드가 추적 파일(`package-lock.json` 등)을 바꾸면 실패하고, 끝에 묶음의 커밋 해시를 출력한다. 묶음은 재현 가능하지 않다 — zip 항목 시각과 `build-info.properties` 의 빌드 시각 때문에 같은 커밋을 다시 만들면 체크섬이 다르다.
 - 그 밖에 필요한 것: git, zip·unzip, `sha256sum` 또는 `shasum`.
 - **아키텍처**: 묶음을 JRE 아키텍처별로 나누지 않는다. jar 하나와 정적 파일 zip 이다.
   - 판 `0.0.0-rc.test` 로 만든 jar 를 확인했다. jar 와 그 안 라이브러리 95개에 네이티브 파일(`.so`·`.dylib`·`.dll`·`.jnilib`)이 0개다.
