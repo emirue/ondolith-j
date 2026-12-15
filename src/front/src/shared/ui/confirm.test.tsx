@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { api } from "@/shared/api/client";
 import { REAUTH_TYPE, useSave, type Save } from "@/shared/api/useSave";
@@ -59,6 +59,25 @@ function SubmitHarness({ onOuter, send = false }: { onOuter: () => void; send?: 
       </label>
       <ConfirmButton submit label="비활성화" title="사용자를 비활성화할까요?" description="로그인할 수 없게 됩니다." save={save} />
     </form>
+  );
+}
+
+/** 사유 칸이 있는 묻는 동작(거부 꼴, FR-725·6-A). 422 의 칸 오류는 칸 옆이고 useSave 의 focus 가 칸으로 옮긴다. */
+function ReasonHarness() {
+  const [reason, setReason] = useState("");
+  const save = useSave<{ reason: string }>({
+    send: () => api.POST("/api/admin/users/{id}/deactivate", { params: { path: { id: ID } } }),
+    success: "거부했습니다",
+    focus: () => document.getElementById("reason")?.focus(),
+  });
+  const error = save.fieldErrors.reason;
+  return (
+    <>
+      <label htmlFor="reason">사유</label>
+      <input id="reason" value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby={error ? "reason-error" : undefined} />
+      {error && <p id="reason-error">{error}</p>}
+      <ConfirmButton ask label="거부" title="거부할까요?" save={save} values={{ reason }} describedBy={error ? "reason-error" : undefined} />
+    </>
   );
 }
 
@@ -240,6 +259,26 @@ describe("ConfirmButton", () => {
     expect(screen.getByTestId("notice")).toHaveTextContent("사용자를 비활성화했습니다");
     // Radix 는 닫힌 뒤 setTimeout 으로 초점을 돌린다
     await waitFor(() => expect(trigger()).toHaveFocus());
+  });
+
+  it("ask_대화상자는_칸_오류_422_에_닫히고_초점은_그_칸이며_고쳐_다시_누르면_묻는다", async () => {
+    const { answer, paths } = pendingApi();
+    renderWithQuery(<ReasonHarness />, "/", { notice: true });
+    const u = userEvent.setup();
+    await u.click(screen.getByRole("button", { name: "거부" }));
+    await u.click(screen.getByRole("button", { name: "확인" }));
+    await answer(problem(422, { status: 422, errors: { reason: "사유를 적어 주세요" } }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    const box = screen.getByLabelText("사유");
+    expect(box).toHaveAccessibleDescription("사유를 적어 주세요");
+    // Radix 는 닫힌 뒤 setTimeout 으로 초점을 연 단추로 돌린다 — 칸에 남아야 한다
+    await settle();
+    expect(box).toHaveFocus();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await u.type(box, "사용 흔적");
+    await u.click(screen.getByRole("button", { name: "거부" }));
+    expect(await screen.findByRole("alertdialog", { name: "거부할까요?" })).toBeInTheDocument();
+    expect(paths()).toEqual([DEACTIVATE]);
   });
 
   it("409_면_닫고_밖에_서버_detail_다시_누르면_열린다", async () => {

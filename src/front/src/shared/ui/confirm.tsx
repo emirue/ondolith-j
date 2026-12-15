@@ -23,7 +23,8 @@ import { Label } from "@/shared/ui/label";
  * submit 꼴은 바깥 폼의 제출 단추다 — 누름을 가로채지 않아 폼 검증과 Enter 제출이 그대로 돌고(값은 폼이 save.save 로 보낸다), 대화상자는 서버가 재인증을 물을 때만 열린다.
  * 대화상자 폼의 제출은 stopPropagation 한다 — 포털이어도 React 이벤트는 React 트리를 따라 바깥 폼으로 올라, 막지 않으면 원 요청이 두 번 나간다.
  * children 은 설명 아래에 그린다(발행 미리보기). 대화상자에는 칸이 없다 — 422 의 칸 옆 오류는 부르는 화면이 그리고 describedBy 로 넘긴다. 재인증 뒤 422 면 대화상자가 닫히며
- * (reauthNeeded 가 꺼진다) 초점이 이 단추로 돌아와 그 오류를 읽는다. destructive 대화상자의 422 는 닫지 않는다 — 빼기의 422 는 칸 null 과 모르는 권한 키뿐이고(RolesController), 화면은 읽어 온 값만 보낸다. 낡은 줄(지운 게시판)은 404 — 실패 알림이고 대화상자가 닫힌다.
+ * (reauthNeeded 가 꺼진다) 초점이 이 단추로 돌아와 그 오류를 읽는다. 묻는 대화상자도 칸 오류 422 에 닫는다(6-A) — 사유 칸이 있는 거부를 묻게 하려고(FR-725, 3-G R-T7-4 를 뒤집음).
+ * 그때 초점은 useSave 의 focus 가 옮긴 칸에 남긴다(Radix 가 연 단추로 되돌리지 못하게). 낡은 줄(지운 게시판)은 404 — 실패 알림이고 대화상자가 닫힌다.
  */
 export function ConfirmButton<V>({
   label,
@@ -48,19 +49,23 @@ export function ConfirmButton<V>({
 } & ({ submit: true; values?: never; ask?: never; destructive?: never } | { submit?: false; values: V })) {
   const id = useId();
   const [asked, setAsked] = useState(false);
+  // 연 때의 칸 오류. 그 뒤 새 칸 오류(422)가 오면 같은 그리기에서 닫는다 — effect 로 닫으면 useSave 가 칸으로 옮긴 초점을 열린 대화상자의 초점 가둠이 되돌린다
+  const [openedWith, setOpenedWith] = useState(save.fieldErrors);
   const [missing, setMissing] = useState(false);
   const password = useRef<HTMLInputElement>(null);
-  const open = asked || save.reauthNeeded;
+  const fieldError = Object.keys(save.fieldErrors).length > 0;
+  const rejected = fieldError && save.fieldErrors !== openedWith;
+  const open = (asked && !rejected) || save.reauthNeeded;
 
   const close = () => {
     setAsked(false);
     setMissing(false);
   };
 
-  // 성공했거나 재인증이 아닌 실패면 닫는다(실패 알림은 대화상자 밖에 있다)
+  // 성공했거나 재인증이 아닌 실패·칸 오류면 닫는다(실패 알림·칸 오류는 대화상자 밖에 있다)
   useEffect(() => {
-    if (save.done || save.failure) close();
-  }, [save.done, save.failure]);
+    if (save.done || save.failure || rejected) close();
+  }, [save.done, save.failure, rejected]);
 
   // 칸은 서버가 물을 때만 생긴다. 열려 있던 대화상자에 칸이 더해지면 여기서 옮긴다(새로 열 때는 onOpenAutoFocus)
   useEffect(() => {
@@ -91,7 +96,10 @@ export function ConfirmButton<V>({
         open={open}
         onOpenChange={(next) => {
           if (next) {
-            if (ask) setAsked(true);
+            if (ask) {
+              setAsked(true);
+              setOpenedWith(save.fieldErrors);
+            }
             return;
           }
           // Esc·「취소」. 보내는 동안에는 닫지 않는다 — 늦게 온 재인증 403 이 다시 열게 된다
@@ -118,8 +126,10 @@ export function ConfirmButton<V>({
         <AlertDialogContent
           {...(description ? {} : { "aria-describedby": undefined })}
           onCloseAutoFocus={(e) => {
-            // submit 꼴: 재인증 뒤 422 면 useSave 가 오류 칸으로 옮긴 초점을 Radix 가 연 단추로 되돌리지 못하게 한다
-            if (viaForm && Object.keys(save.fieldErrors).length) e.preventDefault();
+            // submit 꼴·묻는 대화상자의 422: useSave 의 focus 가 오류 칸으로 옮긴 초점을 Radix 가 연 단추로 되돌리지 못하게 한다(옮긴 곳이 없으면 연 단추로).
+            // 재인증만 물은 단추(부여 등)는 연 단추로 돌아와 describedBy 로 오류를 읽는다(RolesPage.test)
+            const moved = document.activeElement;
+            if (fieldError && (viaForm || ask) && moved && moved !== document.body && moved.isConnected) e.preventDefault();
           }}
           onOpenAutoFocus={(e) => {
             // Radix 는 열 때 「취소」에 초점을 준다. 비밀번호 칸이 있으면 칸으로
