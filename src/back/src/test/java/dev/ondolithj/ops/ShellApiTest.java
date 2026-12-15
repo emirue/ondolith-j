@@ -1315,7 +1315,10 @@ class ShellApiTest {
 			for (String bad : List.of("Allow: /admin/", "Disallow: /x\nAllow: /", "Disallow: /x\rAllow: /me", "Host: example.test",
 					"Disallow: /x\u0000y", "Disallow: /x\u0085", "User-agent: bad bot", "User-agent: 봇", "Sitemap: https://evil.example.test/s.xml",
 					"Sitemap: http://site.ondolith.test.evil.example.test/s.xml", "Sitemap: http://site.ondolith.test@evil.example.test/s.xml",
-					"noindex", "D".repeat(2001))) {
+					"noindex", "D".repeat(2001),
+					// 줄 구분 문자(U+2028·U+2029)로 주석 줄 안에 숨긴 지시어 — splitlines() 처럼 나누는 파서는 Zed 그룹의 Allow 를 읽는다(6-B 검토 I-1).
+					// 지시어 줄은 DIRECTIVE 의 . 가 두 문자를 받지 않아 이미 422 였다
+					"# c Allow: /admin/ User-agent: Zed Allow: /me", "# c Allow: /admin/", "# c User-agent: Zed Allow: /me")) {
 				HttpResponse<String> r = op.save(Map.of("robots_extra", bad, "noindex", true));
 				unprocessable(r, "robots_extra");
 				assertThat(setting("seo.robots_extra")).as(bad).isNull();

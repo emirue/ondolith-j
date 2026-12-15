@@ -75,8 +75,11 @@ class SeoController {
 	/** RFC 9309 2.2.1 의 product-token. robots.txt 의 첫 그룹에도 이 이름을 적는다(SitemapController). */
 	private static final Pattern AGENT = Pattern.compile("\\*|[A-Za-z_-]+");
 
-	/** 줄을 나눈 뒤 남은 제어 문자(탭은 공백이다). */
-	private static final Pattern CONTROL = Pattern.compile("[\\p{Cc}&&[^\\t]]");
+	/**
+	 * 줄을 나눈 뒤 남은 제어 문자(탭은 공백이다)와 줄·문단 구분 문자(U+2028·U+2029). 줄 끝은 CR·LF 만이지만(RFC 9309) 다른 줄 끝도 줄로 나누는 파서가 있어(파이썬
+	 * splitlines 는 U+0085·U+2028·U+2029·FS·GS·RS 도) 한 줄 안에 지시어를 숨길 수 있다(6-B 검토 I-1). U+0085·FS 등은 Cc 다.
+	 */
+	private static final Pattern CONTROL = Pattern.compile("[[\\p{Cc}\\p{Zl}\\p{Zp}]&&[^\\t]]");
 
 	/** 콘솔이 주는 소유 확인 값의 모양(원문 A-211: 구글은 base64url, 네이버는 16진 40자, 빙은 16진 32자). 100자는 원문 상한이다. */
 	private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_=-]{1,100}");
