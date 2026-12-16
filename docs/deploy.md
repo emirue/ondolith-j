@@ -30,9 +30,12 @@
   sudo -u postgres createuser --pwprompt ondolithj
   sudo -u postgres createdb -O ondolithj ondolithj
   ```
-- 릴리즈 묶음은 아직 없다(4-G·U1). 그동안은 소스에서 만든다.
-  - jar: `src/back` 에서 `./mvnw -B -DskipTests package` 를 돌리면 `target/ondolith-j-<판>.jar` 가 나온다. 시험은 Docker 가 있어야 돈다.
-  - 프런트: `src/front` 에서 `npm ci && npm run build` 를 돌리면 `dist/`(`index.html`·`pay.html`·`assets/`)가 나온다.
+- 릴리즈 묶음은 `scripts/release.sh` 가 만든다(12절). 내려받을 Release 는 아직 없으니(U2) 그동안은 소스에서 만든다. **jar 와 프런트에 같은 `<판>` 을 넣는다**(4-G). jar 는 자기 판의 껍데기를 가져온다(4절).
+  - jar: `src/back` 에서 `./mvnw -B -DskipTests -Drevision=<판> package` 를 돌리면 `target/ondolith-j-<판>.jar` 가 나온다. `--version` 이 `ondolith-j <판>` 이다. 시험은 Docker 가 있어야 돈다.
+  - 프런트: `src/front` 에서 `npm ci && ONDOLITHJ_VERSION=<판> npm run build` 를 돌리면 `dist/`(`index.html`·`pay.html`·`assets/`)가 나온다. 판별 경로의 껍데기 `assets/shell/<판>/index.html` 도 그 안에 있다. 소스맵은 내지 않는다(U9 (가)).
+  - 판 글자는 영문·숫자·`.+-` 1~64자이고 `.`·`..` 은 안 된다(4-D 스펙 PD-7). 어기면 프런트 빌드가 실패한다.
+  - 판을 빼면 둘 다 `0.0.1-SNAPSHOT` 이다. 이 판으로 만든 묶음은 운영 S3 에 올리지 않는다. 판 경로는 1년 불변 캐시라, 같은 판을 다시 올리면 CloudFront 가 옛것을 낸다(`docs/aws-config.md` 6절).
+  - 같은 일을 검사와 함께 하는 것이 12절의 `scripts/release.sh` 다. `SNAPSHOT`·`dev` 판은 거기서 막힌다.
 
 ## 2. systemd 와 설치
 
@@ -157,7 +160,7 @@ CloudFront·S3·WAF·Lightsail 방화벽·로그의 콘솔 값과 켜는 차례�
 ```properties
 ondolithj.shell-url=https://www.example.com/assets/shell/
 ```
-- 앱은 `<이 주소><jar 판>/index.html` 을 가져와 문서의 제목·메타를 채운다. 그 파일은 업그레이드 때 S3 에 올린다(`docs/aws-config.md` 6절, 경로 이름은 4-G 가 정한다).
+- 앱은 `<이 주소><jar 판>/index.html` 을 가져와 문서의 제목·메타를 채운다. 그 파일은 프런트 빌드가 `dist/assets/shell/<판>/index.html` 로 만들고(1절), 업그레이드 때 S3 에 올린다(`docs/aws-config.md` 6절).
 - https 이고 경로가 `/assets/` 로 시작해 `/` 로 끝나야 한다. 어기면 앱이 뜨지 않는다.
 - 비우면 `ondolithj.shell-url 이 없어 공개 HTML 껍데기가 꺼져 있습니다` WARN 이 찍히고, 문서 요청은 모두 503 이라 CloudFront 가 S3 의 SPA(메타 없음)를 낸다.
 
@@ -368,3 +371,52 @@ echo "복원 끝")
   - `refund_mismatch` 는 상점관리자에서 금액을 맞춘 뒤 확인한다.
 - 주문이 있는 사이트를 cms 로 바꾼 뒤에는 웹훅 경로가 404 다. 결제 변동은 토스 상점관리자에서 본다.
 - 택배사 조회 주소 다섯은 미확인이다. 실제 송장 하나씩으로 열어 본다.
+
+## 12. 릴리즈 만들기(만드는 사람용, 4-H)
+
+`scripts/release.sh <판>` 이 로컬에서 묶음을 만든다. 공개 저장소에는 릴리즈 workflow 와 Secrets 를 두지 않는다(U1 (가)·U3 (가) — 사용자 확인 전). 스크립트는 태그·Release·S3 올리기·CloudFront 무효화를 하지 않는다.
+
+```bash
+git switch main && git pull --ff-only && git fetch --tags
+mise install --locked                       # java·node·osv-scanner
+nice -n 19 mise exec -- scripts/release.sh 1.0.0
+```
+
+- `mise exec --` 로 돌려야 mise 가 고정한 java·node·osv-scanner 가 쓰인다. PATH 의 `java` 가 25 가 아니면 `--version` 자기 확인이 엉뚱한 이유로 실패한다.
+
+- **시험은 다시 돌리지 않는다.** 그 커밋이 CI(`pull_request`)와 로컬 `mise run test` 를 통과했다고 본다.
+- 만드는 것은 `release/<판>/`(gitignored)에 셋이다.
+  - `ondolith-j-<판>.jar`: `./mvnw -Drevision=<판> -DskipTests package`. `target/` 에서 옮겨 온다(e2e 의 jar 찾기가 헷갈리지 않게).
+  - `ondolith-j-front-<판>.zip`: `npm ci` 뒤 `ONDOLITHJ_VERSION=<판> npm run build` 의 `dist/` 안(맨 위가 `index.html`). 8절 ②에서 S3 에 올린다.
+  - `SHA256SUMS`: 위 둘. 받는 쪽은 `sha256sum -c SHA256SUMS`(맥은 `shasum -a 256 -c SHA256SUMS`).
+- 끝에 스스로 확인하고, 어기면 실패한다: jar `--version` 이 `ondolith-j <판>`, zip 에 `assets/shell/<판>/index.html` 이 있음, `.map` 없음, `SHA256SUMS` 검증.
+- **막는 것**: 하나라도 걸리면 아무것도 만들지 않고 이유 한 줄과 함께 exit 1 이다. 건너뛰는 스위치는 없다. 막는 검사를 통과한 뒤 만들다 실패하면 `release/<판>/` 은 생기지 않고 `release/.building-<판>/` 이 남는다 — 쓰지 말고 확인한 뒤 지운다.
+
+  | 조건 | 왜 |
+  |---|---|
+  | 판 글자가 규칙(영문·숫자·`.+-` 1~64자, `.`·`..` 제외) 밖 | 껍데기 경로 규칙(4-D PD-7, 1절)과 같은 글자 |
+  | `SNAPSHOT`·`dev` 로 끝나거나 같은 판(대소문자 무시) | 기본 판 묶음이 운영에 가지 않게(1절) |
+  | 작업 트리가 깨끗하지 않음(추적 안 하는 파일 포함) | 커밋된 것만 묶는다 |
+  | `main` 이 아님 | |
+  | `HEAD` 가 `origin/main` 에 올라가 있지 않음 | 스크립트는 시험을 돌리지 않는다 — push·CI 를 거친 커밋에서만. 먼저 `git fetch` |
+  | 태그 `v<판>` 또는 `<판>` 이 이미 있음 | 같은 판을 두 번 내지 않는다. 로컬 태그만 보므로 먼저 `git fetch --tags` |
+  | `V31__*.sql` 마이그레이션이 없음 | 첫 릴리즈는 3-D·3-E·3-H3(V31)가 든 커밋에서만 |
+  | `release/<판>/` 또는 `release/.building-<판>/` 이 이미 있음 | 판 경로는 1년 불변 캐시다. 확인하고 지운 뒤 다시 실행한다 |
+  | `osv-scanner` 가 없거나 종료 코드가 0 이 아님 | 취약점 게이트(R10) |
+
+- **취약점 게이트**: `osv-scanner scan source --lockfile=src/back/pom.xml --lockfile=src/front/package-lock.json`
+  - 0 만 통과한다. 1 은 발견, 128 은 읽은 패키지 없음, 127 은 오류다(OSV-Scanner 문서 「Output」).
+  - pom.xml 은 전이 의존성을 deps.dev 로 풀어서 본다. 네트워크가 필요하고, 시험 범위 의존성은 풀지 않는다(OSV-Scanner 문서 「Supported Languages and Lockfiles」).
+  - 설치는 `mise install --locked osv-scanner` 다(2.7.1). `mise.lock` 의 sha256 은 GitHub 릴리즈 자산의 digest 와 같다.
+  - mise 를 쓰지 않으면 `brew install osv-scanner` 나 릴리즈 바이너리를 쓴다. 바이너리의 출처는 `slsa-verifier` 로 확인한다(OSV-Scanner 설치 문서). 스크립트는 도구를 설치하지 않는다.
+  - 쓴 `osv-scanner` 의 경로와 판을 출력 첫 줄에 찍는다.
+- jar 는 `clean package` 로 만든다(옛 `target/` 자원이 묶이지 않게). 빌드가 추적 파일(`package-lock.json` 등)을 바꾸면 실패하고, 끝에 묶음의 커밋 해시를 출력한다. 묶음은 재현 가능하지 않다 — zip 항목 시각과 `build-info.properties` 의 빌드 시각 때문에 같은 커밋을 다시 만들면 체크섬이 다르다.
+- 그 밖에 필요한 것: git, zip·unzip, `sha256sum` 또는 `shasum`.
+- **아키텍처**: 묶음을 JRE 아키텍처별로 나누지 않는다. jar 하나와 정적 파일 zip 이다.
+  - 판 `0.0.0-rc.test` 로 만든 jar 를 확인했다. jar 와 그 안 라이브러리 95개에 네이티브 파일(`.so`·`.dylib`·`.dll`·`.jnilib`)이 0개다.
+  - linux/arm64 JRE 에서 같은 시험을 돌리는 것(NFR-306)은 아직 없다(R13 — 사용자 확인 전).
+- 환경 변수 `MVNW`·`NPM`·`JAVA`·`OSV` 는 시험(`tests/release.test.sh`)이 가짜를 끼우는 자리다. 릴리즈 때는 비워 둔다. 여기에 다른 명령을 넣으면 게이트가 바뀐다.
+- **손으로 할 일**: 스크립트가 마지막에 안내만 찍는다.
+  1. 태그: `git tag -a v<판> -m "ondolith-j <판>"`, `git push origin v<판>`. push 는 승인 뒤에 한다.
+  2. GitHub Release 는 U2 의 답이 나온 뒤에 만든다. 붙일 것은 jar·zip·`SHA256SUMS` 다.
+  3. S3 올리기·CloudFront 무효화는 설치처가 한다(8절, `docs/aws-config.md` 6절).

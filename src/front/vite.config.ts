@@ -13,6 +13,8 @@ const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inl
 // form-action 은 넓히지 않는다 — SDK 가 form 을 만들지 않고 결제창은 location.href 이동이다(9절 9). frame-src 'none' 그대로(windowTarget self). 실제 결제창의 위반은 미실행(CQ2 (나))
 const PAY_CSP = "default-src 'self'; script-src 'self' https://js.tosspayments.com; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; "
   + "connect-src 'self' https://*.tosspayments.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-src 'none'; style-src-attr 'none'";
+// 판(4-G). 릴리즈는 jar 의 -Drevision 과 같은 판을 넣는다. 기본값은 pom.xml 의 revision 과 같은 글자다(tests/version-default.test.sh)
+const VERSION = process.env.ONDOLITHJ_VERSION ?? "0.0.1-SNAPSHOT";
 
 export default defineConfig({
   plugins: [
@@ -26,10 +28,35 @@ export default defineConfig({
         { tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content: ctx.path === "/pay.html" ? PAY_CSP : CSP }, injectTo: "head-prepend" },
       ],
     },
+    {
+      // jar 는 <shell-url><jar 판>/index.html 을 가져와 그 안의 판 <meta> 를 A-602 에 보인다(4-D PD-7, 개요 R7)
+      name: "version",
+      apply: "build",
+      buildStart() {
+        // ShellSource.VERSION 과 같은 규칙. 밖이면 jar 가 껍데기를 끄므로 빌드에서 막는다
+        if (!/^(?!\.{1,2}$)[0-9A-Za-z.+-]{1,64}$/.test(VERSION)) throw new Error("ONDOLITHJ_VERSION 이 판 규칙(4-D PD-7) 밖입니다");
+      },
+      // 껍데기(index.html)에만 새긴다. 결제 문서는 S3 가 바로 내고 jar 가 가져오지 않는다. head 끝에 — CSP 는 첫 자식 그대로
+      transformIndexHtml: (_html, ctx) =>
+        ctx.path === "/index.html" ? [{ tag: "meta", attrs: { name: "ondolith-version", content: VERSION }, injectTo: "head" }] : [],
+      // HTML 은 Vite 의 build-html 이 자기 generateBundle 에서 낸다 — 그 뒤(post)에 같은 바이트를 판별 경로로 한 벌 더
+      generateBundle: {
+        order: "post",
+        handler(_options, bundle) {
+          const html = bundle["index.html"];
+          if (html?.type !== "asset") throw new Error("index.html 이 산출물에 없습니다");
+          this.emitFile({ type: "asset", fileName: `assets/shell/${VERSION}/index.html`, source: html.source });
+        },
+      },
+    },
   ],
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
-  // 입구 둘: SPA 와 결제 문서(3-D PD-3). 빌드에만 — 개발 서버는 파일을 그대로 낸다
-  build: { rolldownOptions: { input: [path.resolve(import.meta.dirname, "index.html"), path.resolve(import.meta.dirname, "pay.html")] } },
+  // 입구 둘: SPA 와 결제 문서(3-D PD-3). 빌드에만 — 개발 서버는 파일을 그대로 낸다.
+  // U9 (가): 소스맵을 올리지 않는다(쓸 오류 수집 도구가 없다). 기본값도 false 지만 기대지 않는다
+  build: {
+    sourcemap: false,
+    rolldownOptions: { input: [path.resolve(import.meta.dirname, "index.html"), path.resolve(import.meta.dirname, "pay.html")] },
+  },
   // 개발·E2E: Vite 가 화면을 내고 /api 는 jar(8080)로 넘긴다(스펙 2.5). vite preview 도 이 값을 물려받는다(preview.proxy 기본값)
   server: { proxy: { "/api": "http://127.0.0.1:8080" } },
   test: { environment: "jsdom", setupFiles: ["./src/test-setup.ts"], include: ["src/**/*.test.{ts,tsx}"] },

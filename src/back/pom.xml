@@ -10,9 +10,12 @@
 	</parent>
 	<groupId>dev.ondolithj</groupId>
 	<artifactId>ondolith-j</artifactId>
-	<version>0.0.1-SNAPSHOT</version>
+	<!-- 판은 릴리즈 태그에서 넣는다: ./mvnw -Drevision=<판> package(4-G R11, Maven CI friendly). 이 jar 는 install·deploy 하지 않아 flatten 플러그인이 필요 없다 -->
+	<version>${revision}</version>
 	<name>ondolithj</name>
 	<properties>
+		<!-- 기본 판. vite.config.ts 의 ONDOLITHJ_VERSION 기본값과 같은 글자여야 한다(tests/version-default.test.sh) -->
+		<revision>0.0.1-SNAPSHOT</revision>
 		<java.version>25</java.version>
 	</properties>
 	<dependencies>
