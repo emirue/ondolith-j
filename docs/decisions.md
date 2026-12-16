@@ -9149,8 +9149,9 @@ J1 검토 I-1 을 사용자가 「테마 키를 부여에 포함」(추천안)�
   - `admin/RolesController.java`: `PermissionRequest`·`Grant` 에 `themeKey`, 목록 grants 와 정렬에 `theme_key`, `RolesView.theme`(`ActiveTheme`), 부여의 켜진 테마 검사와 저장, 빼기의 짝 조건, 기록 summary `theme.edit_content theme=<테마> screen=<화면>`.
 - 프런트
   - `RolesPage.tsx`: `theme.edit_content` 를 고르면 「테마 화면」 고르기(「모든 화면」 + 서버가 준 `제목 (키)`). 화면을 고르면 `theme_key`·`theme_screen` 을 함께 보낸다. 빼기도 줄의 둘을 보낸다. 줄 key 에 `theme_key`. `theme_key`·`theme_screen` 422 는 화면 고르기 옆 칸 오류이고 초점도 거기다. 보유 판정(전역 줄만)은 그대로다.
-  - `ThemeScreenPage.tsx`: 저장 본문에 `theme_key`. 409 면 `onStale` — 부모가 409 횟수를 올려 안내를 보이고 다시 읽는다. 폼 key 에 그 횟수를 넣어, 다시 읽기가 실패해 선언이 그대로여도 앞 폼의 입력·실패가 남지 않는다.
+  - `ThemeScreenPage.tsx`: 저장 본문에 `theme_key`. 409 면 `onStale` — 부모가 409 횟수를 올려 안내를 보이고 다시 읽는다. 폼 key 에 그 횟수를 넣어, 다시 읽기가 실패해 선언이 그대로여도 앞 폼의 입력·실패가 남지 않는다. 다시 읽은 폼으로 저장에 성공하면 안내를 거둔다(advisor 검토 — 저장 알림과 「새로 고침해 주세요」가 함께 남았다).
 - 생성물: `openapi.json`(`OpenApiFileTest`)·`schema.d.ts`(`npm run gen:api`). 새 스키마는 `ActiveTheme` 하나다.
+- E2E·측정 스크립트(`src/front/e2e`·`scripts/measure-board-*.sql`)는 `role_permissions` 에 전역·게시판 범위 행만 넣고 테마 화면 API 를 부르지 않는다(grep). 두 칸이 NULL 이라 짝 CHECK 를 지난다.
 - 시험
   - `MigrationTest`: V34 새 하나(V33 까지 올려 짝 없는 행과 전역 행을 넣고 최신으로 — 짝 없는 행만 지워짐, 짝 위반 둘, 꼴, 게시판과 함께, 테마만 다른 같은 화면 둘, 중복). V33 시험은 `target("33")` 으로 V33 모양을 본다(V34 가 짝 없는 행을 막으므로). 판 번호·유일성 정의 기대값.
   - `ThemeScreensApiTest`: 새 둘(I-1 재현, 409). 화면 범위 시험 넷을 (테마, 화면)으로 확장했다 — 부여는 다른 테마에서 준 같은 화면 줄을 더하고 그 짝만 빼는지, 짝 없는 빼기가 404 인지, 목록의 `theme`. 422 시험에 짝 없음·다른 테마 키·내장 테마를 더했다. 목록 시험에 「다른 테마의 hero 범위」를 더했다. `scopedRole`·`save` 도우미가 테마 키를 싣는다.
@@ -9189,7 +9190,7 @@ J1 검토 표를 다시 만들어 줄마다 봤다(줄 번호는 J1 검토 때�
   - Red 를 먼저 보지 않은 것: `OpenApiFileTest` 기대값(구현 뒤 처음 돌림), 「켜진 테마에 화면이 없으면 고르기 없음」(고르기가 없을 때 녹색인 지킴 시험), 「409 뒤 다시 읽기 실패」(구현 뒤에 더함 — 아래 변이로 Red 확인).
 - 변이(Red 확인 뒤 `cmp` 로 되돌림, 백업은 세션 scratchpad)
   - 서버: `SCOPED` 의 `theme_key` 조건 무력화(재현·목록 둘 Red), 409 비교 제거(409 시험 Red), 빼기의 `theme_key` 조건 무력화(부여·빼기 시험 Red), 부여의 켜진 테마 검사 제거(422 시험 Red), V34 짝 CHECK 제거(`MigrationTest` V34 Red).
-  - 프런트: 줄 key 에서 `theme_key` 제거, 빼기 본문에서 `theme_key` 제거, 부여 본문에서 `theme_key` 제거, 다른 테마 표시 제거, 화면 오류 초점 제거 — 각각 `RolesPage` 1 Red. 409 처리 제거 2 Red, 저장 본문 `theme_key` 제거 5 Red, 폼 key 에서 409 횟수 제거 1 Red(다시 읽기 실패 시험).
+  - 프런트: 줄 key 에서 `theme_key` 제거, 빼기 본문에서 `theme_key` 제거, 부여 본문에서 `theme_key` 제거, 다른 테마 표시 제거, 화면 오류 초점 제거 — 각각 `RolesPage` 1 Red. 409 처리 제거 2 Red, 저장 본문 `theme_key` 제거 5 Red, 폼 key 에서 409 횟수 제거 1 Red(다시 읽기 실패 시험), 저장 성공에서 안내 거두기 제거 1 Red(고치기 전에도 Red 였다).
 - 마무리 시험
   - 백엔드 전체 2,381건(140 클래스)이 녹색이다(실패·오류·건너뜀 0). J2 끝의 2,378건에 이번에 더한 3건(`MigrationTest` 1·`ThemeScreensApiTest` 2)이다. 시험 보고서 폴더는 덮어써지므로 시작 시각보다 새 보고서만 세었다.
   - 프런트 `npm test` 1,319건(105파일, J2 끝 1,314 + 새 5)과 `npm run typecheck` 가 녹색이다.

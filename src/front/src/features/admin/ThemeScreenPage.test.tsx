@@ -262,6 +262,9 @@ describe("테마 화면(A-212)", () => {
     await waitFor(() => expect(saves(f)).toHaveLength(2));
     expect(await sent(f, 0)).toEqual({ theme_key: "ocean", values: { headline: "오션 제목 고침", more: "/ocean" } });
     expect(await sent(f, 1)).toEqual({ theme_key: "dusk", values: { more: "/dusk", headline: "황혼" } });
+    // 다시 읽은 폼으로 저장하면 409 안내를 거둔다 — 저장 알림과 「새로 고침해 주세요」가 함께 남지 않게
+    await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("테마 화면을 저장했습니다"));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("409_뒤_다시_읽기가_실패해도_안내는_하나이고_앞_폼의_입력은_남지_않는다", async () => {

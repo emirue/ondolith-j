@@ -42,8 +42,9 @@ function ThemeScreen({ screenKey }: { screenKey: string }) {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   const can = useMe().data?.can;
   // 409(폼을 연 뒤 테마가 바뀜) 횟수. 폼 key 에 넣어 늘 다시 마운트한다 — 다시 읽기가 실패해 선언이 그대로여도 앞 폼의 입력·실패가 남지 않게.
-  // 안내는 폼 밖에 둔다 — 폼 안 SaveAlert 는 다시 마운트하면 사라진다
+  // 안내는 폼 밖에 둔다 — 폼 안 SaveAlert 는 다시 마운트하면 사라진다. 다시 읽은 폼으로 저장하면 거둔다(staleShown)
   const [stale, setStale] = useState(0);
+  const [staleShown, setStaleShown] = useState(false);
   const staleAlert = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (stale) staleAlert.current?.focus();
@@ -64,7 +65,7 @@ function ThemeScreen({ screenKey }: { screenKey: string }) {
   return (
     <>
       <h2 ref={heading} tabIndex={-1} className="mb-4 text-xl font-semibold outline-none">{screen.data?.title ?? "테마 화면"}</h2>
-      {stale > 0 && (
+      {staleShown && (
         <p ref={staleAlert} tabIndex={-1} role="alert" className="my-4 rounded-md border border-destructive p-3 text-sm text-destructive outline-none">
           테마가 바뀌었습니다. 새로 고침해 주세요
         </p>
@@ -77,8 +78,10 @@ function ThemeScreen({ screenKey }: { screenKey: string }) {
           canUpload={can?.["page.update"] === true}
           onStale={() => {
             setStale((n) => n + 1);
+            setStaleShown(true);
             void screen.refetch();
           }}
+          onSaved={() => setStaleShown(false)}
         />
       ) : (
         screen.isError && <LoadFailure error={screen.error} failed="테마 화면을 불러오지 못했습니다. 테마가 바뀌었으면 메뉴에서 다시 고르세요" />
@@ -92,7 +95,7 @@ function ThemeScreen({ screenKey }: { screenKey: string }) {
  * 사진 올리기는 SeoPage 와 같다 — 저장할 때 올리고, 422 뒤 다시 저장하면 같은 파일을 또 올리지 않는다. 화면 범위만 받은 역할은 page.update 가 없어 사진을 올릴 수 없다.
  * 폼을 연 테마 키(theme_key)를 함께 보낸다 — 그 사이 테마가 바뀌었으면 서버가 저장하지 않고 409 다(onStale: 부모가 알리고 다시 읽는다).
  */
-function ThemeScreenForm({ screen, canUpload, onStale }: { screen: Screen; canUpload: boolean; onStale: () => void }) {
+function ThemeScreenForm({ screen, canUpload, onStale, onSaved }: { screen: Screen; canUpload: boolean; onStale: () => void; onSaved: () => void }) {
   const queries = useQueryClient();
   const fields = screen.fields ?? [];
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
@@ -132,6 +135,7 @@ function ThemeScreenForm({ screen, canUpload, onStale }: { screen: Screen; canUp
       else form.setFocus(`values.${i}`);
     },
     onSuccess: async () => {
+      onSaved();
       setFiles([]);
       for (const input of inputs.current) if (input) input.value = "";
       // 서버가 정리한 값(앞뒤 공백)과 새 사진으로 다시 채운다
