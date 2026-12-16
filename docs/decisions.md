@@ -9541,10 +9541,12 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 
 - 가짜 버킷 `FakeBucket`(루프백 JDK `HttpServer`, R4)은 엄격하다: SigV4 `Authorization` 의 access key·리전·서비스·서명 머리 목록을 보고, 몸을 `x-amz-content-sha256` 갈래대로 푼다(16진 해시는 대조, `STREAMING-AWS4-HMAC-SHA256-PAYLOAD` 는 aws-chunked 를 청크 서명 줄째 풀고 `x-amz-decoded-content-length` 대조, 그 밖 400). 체크섬 머리·`Content-MD5`·`x-amz-trailer`·`Range` 는 400. `FakeBucketTest` 2건이 너그럽지 않음을 지킨다.
 - SDK 는 http 엔드포인트에 aws-chunked(청크 서명)로 보냈고, 저장 바이트가 원본과 SHA-256 이 같다.
-- 단위: `MetadataAddressTest` 4, `SmtpTransportTest` 19(+1), `FakeBucketTest` 2, `S3StorageTest` 13. API: `StorageApiTest` 17, `ReauthTargetsTest` 8(대상 둘 더함), `HiddenMenusApiTest` 7, `OpenApiFileTest` 1.
-- 변이(Red 확인 뒤 `cmp` 로 복구): 판정 빼기(IP 리터럴·이름 둘 Red), 옛 SMTP 판정, `WHEN_REQUIRED` 빼기, 기본 모드 명시 빼기, 프록시 끄기 빼기, AWS 주소 명시 빼기, `abort` 빼기, get 에서 몸까지 열기, ListBucket 판정 빼기, 코드 거르기 빼기, S3 인데 로컬에도 두기, superuser 검사 빼기, 재인증 빼기, 버킷 먼저 읽기, 지우기를 로컬만, 열리지 않는 시크릿이면 로컬로 쓰기, 저장 전 연결 확인 빼기, 작업 로그에 액세스 키 넣기 — 모두 Red.
+- 단위: `MetadataAddressTest` 4, `SmtpTransportTest` 19(+1), `FakeBucketTest` 2, `S3StorageTest` 13. API: `StorageApiTest` 18, `ReauthTargetsTest` 8(대상 둘 더함), `HiddenMenusApiTest` 7, `OpenApiFileTest` 1.
+- 변이(Red 확인 뒤 `cmp` 로 복구): 판정 빼기(IP 리터럴·이름 둘 Red), 옛 SMTP 판정, `WHEN_REQUIRED` 빼기, 기본 모드 명시 빼기, 프록시 끄기 빼기, AWS 주소 명시 빼기, `abort` 빼기, get 에서 몸까지 열기, ListBucket 판정 빼기, 코드 거르기 빼기, S3 인데 로컬에도 두기, superuser 검사 빼기, 재인증 빼기, 버킷 먼저 읽기, 지우기를 로컬만, 열리지 않는 시크릿이면 로컬로 쓰기, 저장 전 연결 확인 빼기, 작업 로그에 액세스 키 넣기, 설정이 바뀌어도 옛 클라이언트 쓰기 — 모두 Red.
+  - 마지막 변이는 처음엔 녹색이었다. 그래서 「버킷 설정을 바꾸면 다음 올리기부터 새 버킷」 시험을 더했고, 그 시험에서 Red 를 봤다.
+  - 바뀔 때 옛 클라이언트를 닫는지는 시험하지 않았다.
 - 프런트: `StoragePage.test` 11건, `useSave` 502 1건(Red 먼저), 백업 안내 단언, 메뉴 기대값(`AdminLayout.test`·e2e `admin.spec.ts`·`users.spec.ts`), `adminContract` PLAIN 둘. `npm test` 107파일 1,347건, `npm run typecheck` 통과.
-- 백엔드 전체(`nice -n 19 ./mvnw -q -B test`): 두 번째 실행에서 148 클래스 2,475건, 실패·오류·건너뜀 0, 종료 0.
+- 백엔드 전체(`nice -n 19 ./mvnw -q -B test`): 마지막 실행(클라이언트 교체 시험을 더한 뒤)은 148 클래스 2,476건, 실패·오류·건너뜀 0, 종료 0. 그 앞 두 번째 실행(2,475건)도 녹색이었다.
   - 첫 실행은 1건이 실패했다. `SecurityDefaultsTest` 「헬스_응답에_보안_헤더」에서 `X-Frame-Options` 가 비었고, 따로 다시 돌리면 6/6 통과했다.
   - 그 회차의 로그에는 이 시험의 Tomcat 이 요청을 받은 흔적(`DispatcherServlet` 초기화)이 없다. 그래서 요청이 다른 리스너에 갔다고 **추정**한다.
   - 추정한 까닭: 시험 앱은 `--server.port=0` 으로 모든 주소에 뜨고, 시험은 `127.0.0.1` 로 보낸다. macOS 에서는 다른 소켓이 이미 `127.0.0.1` 로 잡은 포트를 받을 수 있다.

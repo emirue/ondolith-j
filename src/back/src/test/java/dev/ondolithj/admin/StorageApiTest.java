@@ -355,6 +355,19 @@ class StorageApiTest {
 	}
 
 	@Test
+	void 버킷_설정을_바꾸면_다음_올리기부터_새_버킷에_둔다() throws Exception {
+		try (FakeBucket other = new FakeBucket(BUCKET, KEY_ID, REGION)) {
+			useBucket();
+			UUID first = media();
+			saved(save(admin, with(s3(), "endpoint", other.endpoint())));
+			UUID second = media();
+			assertThat(bucket.object(mediaKey(first))).isPresent();
+			assertThat(other.object(mediaKey(second))).isPresent();
+			assertThat(bucket.object(mediaKey(second))).isEmpty();
+		}
+	}
+
+	@Test
 	void 지우기는_로컬과_버킷_양쪽이다() throws Exception {
 		TestHttp member = login("member");
 		String[] post = post(member, PUBLIC);
