@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useParams } from "react-router";
 import { useMe } from "@/features/auth/useMe";
@@ -41,6 +41,13 @@ export function ThemeScreenPage() {
 function ThemeScreen({ screenKey }: { screenKey: string }) {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   const can = useMe().data?.can;
+  // 409(폼을 연 뒤 테마가 바뀜) 횟수. 폼 key 에 넣어 늘 다시 마운트한다 — 다시 읽기가 실패해 선언이 그대로여도 앞 폼의 입력·실패가 남지 않게.
+  // 안내는 폼 밖에 둔다 — 폼 안 SaveAlert 는 다시 마운트하면 사라진다
+  const [stale, setStale] = useState(0);
+  const staleAlert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (stale) staleAlert.current?.focus();
+  }, [stale]);
   const screen = useQuery({
     // ["admin", "themes"] 아래 — 테마 켜기·올리기·지우기(ThemesPage)가 함께 다시 읽게 한다
     queryKey: ["admin", "themes", "screen", screenKey],
@@ -57,9 +64,22 @@ function ThemeScreen({ screenKey }: { screenKey: string }) {
   return (
     <>
       <h2 ref={heading} tabIndex={-1} className="mb-4 text-xl font-semibold outline-none">{screen.data?.title ?? "테마 화면"}</h2>
+      {stale > 0 && (
+        <p ref={staleAlert} tabIndex={-1} role="alert" className="my-4 rounded-md border border-destructive p-3 text-sm text-destructive outline-none">
+          테마가 바뀌었습니다. 새로 고침해 주세요
+        </p>
+      )}
       {screen.data ? (
         // 폼 값은 선언 순번이다 — 다시 읽은 선언(테마·칸 키·종류)이 다르면 다시 마운트해 값이 다른 칸 키로 나가지 않게 한다
-        <ThemeScreenForm key={[screen.data.theme_key, ...(screen.data.fields ?? []).map((f) => `${f.key}:${f.type}`)].join(" ")} screen={screen.data} canUpload={can?.["page.update"] === true} />
+        <ThemeScreenForm
+          key={[stale, screen.data.theme_key, ...(screen.data.fields ?? []).map((f) => `${f.key}:${f.type}`)].join(" ")}
+          screen={screen.data}
+          canUpload={can?.["page.update"] === true}
+          onStale={() => {
+            setStale((n) => n + 1);
+            void screen.refetch();
+          }}
+        />
       ) : (
         screen.isError && <LoadFailure error={screen.error} failed="테마 화면을 불러오지 못했습니다. 테마가 바뀌었으면 메뉴에서 다시 고르세요" />
       )}
@@ -70,8 +90,9 @@ function ThemeScreen({ screenKey }: { screenKey: string }) {
 /**
  * 글 칸은 모두 보내고(빈 글자는 그 칸을 지운다), 사진 칸은 고른 파일이 있으면 A-310(/api/admin/pages/media, page.update)으로 올린 id, 빼기면 "", 아니면 보내지 않는다.
  * 사진 올리기는 SeoPage 와 같다 — 저장할 때 올리고, 422 뒤 다시 저장하면 같은 파일을 또 올리지 않는다. 화면 범위만 받은 역할은 page.update 가 없어 사진을 올릴 수 없다.
+ * 폼을 연 테마 키(theme_key)를 함께 보낸다 — 그 사이 테마가 바뀌었으면 서버가 저장하지 않고 409 다(onStale: 부모가 알리고 다시 읽는다).
  */
-function ThemeScreenForm({ screen, canUpload }: { screen: Screen; canUpload: boolean }) {
+function ThemeScreenForm({ screen, canUpload, onStale }: { screen: Screen; canUpload: boolean; onStale: () => void }) {
   const queries = useQueryClient();
   const fields = screen.fields ?? [];
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
@@ -98,7 +119,9 @@ function ThemeScreenForm({ screen, canUpload }: { screen: Screen; canUpload: boo
         if (file) body[key] = uploaded.current[i]?.id ?? "";
         else if (remove[i]) body[key] = "";
       }
-      return api.POST("/api/admin/theme-screens/{key}", { params: { path: { key: screen.key ?? "" } }, body: { values: body } });
+      const saved = await api.POST("/api/admin/theme-screens/{key}", { params: { path: { key: screen.key ?? "" } }, body: { theme_key: screen.theme_key, values: body } });
+      if (saved.response.status === 409) onStale();
+      return saved;
     },
     success: "테마 화면을 저장했습니다",
     // 오류 키는 values.<칸 키>(칸 차례) 또는 values(선언에 없는 칸 — 테마가 바뀐 뒤의 낡은 폼)

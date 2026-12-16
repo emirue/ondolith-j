@@ -66,7 +66,8 @@ function renderScreen({ can = { "theme.edit_content": true, "page.update": true 
 
 const saves = (f: ReturnType<typeof mockApi>, key = "hero") => f.mock.calls.filter(([req]) => req.method === "POST" && req.url.endsWith(`/api/admin/theme-screens/${key}`));
 const uploads = (f: ReturnType<typeof mockApi>) => f.mock.calls.filter(([req]) => req.url.endsWith("/api/admin/pages/media"));
-const sent = async (f: ReturnType<typeof mockApi>, n = 0) => (await saves(f)[n]![0].clone().json()) as { values: Record<string, string> };
+const sent = async (f: ReturnType<typeof mockApi>, n = 0) => (await saves(f)[n]![0].clone().json()) as { theme_key: string; values: Record<string, string> };
+const gets = (f: ReturnType<typeof mockApi>) => f.mock.calls.filter(([req]) => req.method === "GET" && req.url.endsWith("/api/admin/theme-screens/hero"));
 
 describe("테마 화면(A-212)", () => {
   it("선언대로_칸을_그리고_처음_값을_채우며_값이_공개된다고_알린다", async () => {
@@ -93,7 +94,8 @@ describe("테마 화면(A-212)", () => {
     await u.type(screen.getByLabelText("더 보기"), "/about");
     await u.click(screen.getByRole("button", { name: "저장" }));
     await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("테마 화면을 저장했습니다"));
-    expect(await sent(f)).toEqual({ values: { headline: "환영합니다", intro: "", more: "/about" } });
+    // 폼을 연 테마 키를 함께 싣는다 — 그 사이 테마가 바뀌었으면 서버가 409 로 막는다
+    expect(await sent(f)).toEqual({ theme_key: "ocean", values: { headline: "환영합니다", intro: "", more: "/about" } });
     expect(uploads(f)).toHaveLength(0);
   });
 
@@ -177,7 +179,7 @@ describe("테마 화면(A-212)", () => {
     await u.type(screen.getByLabelText("생성자"), "가");
     await u.click(screen.getByRole("button", { name: "저장" }));
     await waitFor(() => expect(saves(f)).toHaveLength(1));
-    expect(await sent(f)).toEqual({ values: { constructor: "가" } });
+    expect(await sent(f)).toEqual({ theme_key: "ocean", values: { constructor: "가" } });
   });
 
   it("칸_키가_public_이어도_라벨이_그_입력칸에_이어지고_공개_안내는_폼_설명이다", async () => {
@@ -213,7 +215,7 @@ describe("테마 화면(A-212)", () => {
     await settle();
     await u.click(screen.getByRole("button", { name: "저장" }));
     await waitFor(() => expect(saves(f)).toHaveLength(1));
-    expect(await sent(f)).toEqual({ values: { headline: "오션 제목 고침", more: "/ocean" } });
+    expect(await sent(f)).toEqual({ theme_key: "ocean", values: { headline: "오션 제목 고침", more: "/ocean" } });
   });
 
   it("다시_읽은_선언이_바뀌면_폼을_새_선언으로_다시_채워_값이_다른_칸_키로_나가지_않는다", async () => {
@@ -228,7 +230,38 @@ describe("테마 화면(A-212)", () => {
     expect(screen.getByLabelText("황혼 링크")).toHaveValue("/dusk");
     await u.click(screen.getByRole("button", { name: "저장" }));
     await waitFor(() => expect(saves(f)).toHaveLength(1));
-    expect(await sent(f)).toEqual({ values: { more: "/dusk", headline: "황혼" } });
+    expect(await sent(f)).toEqual({ theme_key: "dusk", values: { more: "/dusk", headline: "황혼" } });
+  });
+
+  it("409_면_테마가_바뀌었다고_알리고_다시_읽어_새_테마의_폼으로_바꾸며_안내는_남는다", async () => {
+    let current: unknown = OCEAN_HERO;
+    let n = 0;
+    const f = renderScreen({
+      get: () => json(200, current),
+      // 폼을 연 뒤 다른 관리자가 dusk 를 켰다 — 서버는 저장하지 않고 409
+      save: () => {
+        current = DUSK_HERO;
+        return ++n === 1 ? json(409, { status: 409, detail: "테마가 바뀌었습니다. 새로 고침해 주세요" }) : new Response(null, { status: 204 });
+      },
+    });
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText("큰 제목"), " 고침");
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("테마가 바뀌었습니다. 새로 고침해 주세요");
+    await waitFor(() => expect(screen.getByLabelText("황혼 제목")).toHaveValue("황혼"));
+    expect(gets(f)).toHaveLength(2);
+    // 다시 마운트한 뒤에도 안내가 남고 초점은 안내에 있다. 안내는 하나다
+    await settle();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("테마가 바뀌었습니다. 새로 고침해 주세요");
+    expect(screen.getByRole("alert")).toHaveFocus();
+    expect(screen.getByTestId("notice")).toBeEmptyDOMElement();
+    // 다시 읽은 폼은 새 테마 키로 보낸다 — 앞 폼의 「고침」은 넘어가지 않는다
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(saves(f)).toHaveLength(2));
+    expect(await sent(f, 0)).toEqual({ theme_key: "ocean", values: { headline: "오션 제목 고침", more: "/ocean" } });
+    expect(await sent(f, 1)).toEqual({ theme_key: "dusk", values: { more: "/dusk", headline: "황혼" } });
   });
 
   it("권한이_없으면_폼_대신_권한이_없다고_한다", async () => {
