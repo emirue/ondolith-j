@@ -141,6 +141,19 @@ describe("테마 화면(A-212)", () => {
     await waitFor(() => expect(values).toHaveFocus());
   });
 
+  it("422_뒤_다시_저장하면_같은_사진을_또_올리지_않고_앞서_받은_id_를_싣는다", async () => {
+    let n = 0;
+    const f = renderScreen({ save: () => (++n === 1 ? json(422, { status: 422, detail: "입력이 올바르지 않습니다", errors: { "values.more": "링크 꼴 오류" } }) : new Response(null, { status: 204 })) });
+    const u = userEvent.setup();
+    await u.upload(await screen.findByLabelText("새 배경 사진"), new File(["x"], "a.png", { type: "image/png" }));
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByText("링크 꼴 오류")).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(saves(f)).toHaveLength(2));
+    expect(uploads(f)).toHaveLength(1);
+    expect((await sent(f, 1)).values.photo).toBe(NEW_PHOTO);
+  });
+
   it("사진_올리기가_실패하면_저장하지_않고_실패를_알린다", async () => {
     const f = renderScreen({ upload: () => json(422, { status: 422, detail: "사진 형식이 선언과 다릅니다" }) });
     const u = userEvent.setup();
