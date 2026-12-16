@@ -1,6 +1,6 @@
 # 배포·운영 안내 — Lightsail 한 대 + CloudFront
 
-서버 한 대(Lightsail)에 jar 와 PostgreSQL 을 올리고, CloudFront 하나가 S3 의 프런트와 서버의 `/api/*` 를 함께 낸다(같은 출처). 주소·이름·값은 모두 예시다(`example.com`, `<...>`).
+서버 한 대(Lightsail)에 jar 와 PostgreSQL 을 올리고, CloudFront 하나가 서버(문서·`/api/*`)와 S3(자산·결제 문서, 서버 장애 때의 SPA)를 함께 낸다(같은 출처). 콘솔 값은 `docs/aws-config.md` 에 있다. 주소·이름·값은 모두 예시다(`example.com`, `<...>`).
 
 **확인 범위(2026-12-15)**
 - 로컬에서 돌려 확인했다(맥 Docker 의 `postgres:18-alpine`, 루프백, 이 저장소의 jar):
@@ -129,7 +129,7 @@ rm -f /tmp/install.json /tmp/cj
 
 **켜는 차례** — 이 순서를 지킨다. 1~3 사이에는 사이트가 잠기지 않는다. 앱은 재시작 전까지 헤더를 보지 않는다.
 1. 값을 만든다: `openssl rand -base64 32`(44자). 허용 문자는 `A-Z a-z 0-9 + / = _ -` 이고 32자 이상이어야 한다.
-2. CloudFront 의 서버 원본(origin) 설정에 사용자 정의 헤더 `X-Origin-Verify: <값>` 을 더한다. 배포를 아직 만들지 않았다면 4절에서 만들 때 함께 넣는다.
+2. CloudFront 의 서버 원본 항목 **둘**(`spring-api`·`spring-html`, `docs/aws-config.md` 1절)에 사용자 정의 헤더 `X-Origin-Verify: <값>` 을 더한다. 배포를 아직 만들지 않았다면 만들 때 함께 넣는다.
 3. `ondolith-j.properties` 끝에 `origin.secret=<값>` 한 줄을 더한다(`sudo -u ondolithj` 로 연다. 권한 0600 은 그대로 둔다).
 4. `sudo systemctl restart ondolith-j` 를 한 뒤 확인한다. 아래는 로컬에서 확인한 결과다.
    - WARN 줄이 없다.
@@ -138,7 +138,7 @@ rm -f /tmp/install.json /tmp/cj
    - 헤더는 맞는데 `X-Forwarded-For` 가 없으면 400 이다.
 
 - 값이 규칙에 맞지 않으면 앱은 뜨지 않는다(종료 코드 1). stderr 에 `설정 파일이 잘못됐습니다: <경로>: origin.secret: …` 가 찍히고, 값 자체는 찍히지 않는다(로컬 확인).
-- 값을 바꿀 때는 2 → 3 → 4 를 다시 한다. 값이 하나뿐이라 2와 4 사이에는 403 이 난다. 끌 때는 그 줄을 지우고 재시작한다.
+- 값을 바꿀 때는 2 → 3 → 4 를 다시 한다(`docs/aws-config.md` 7절). 값이 하나뿐이라 2와 4 사이에는 403 이 난다. 문서 요청도 서버가 받으므로 사이트 전체가 JSON 403 이다(4-D RD-17). 끌 때는 그 줄을 지우고 재시작한다.
 - 값이 새는 곳은 설정 파일과 그 백업, AWS 콘솔, 원본 구간이 평문일 때의 네트워크다.
 - 방문자 IP 는 `X-Forwarded-For` 의 **마지막** 값이다(CloudFront 가 덧붙인 값). IPv6 은 /64 로 묶어 센다.
   - CloudFront 와 서버 사이에 로드밸런서를 두면 이 판정이 틀린다. 그 구성은 코드를 고쳐야 한다(끝에서 둘째 값).
@@ -149,24 +149,17 @@ rm -f /tmp/install.json /tmp/cj
 
 ## 4. CloudFront·S3·방화벽
 
-모두 **미실행**이다. 값은 AWS 문서로 확인했다. 콘솔 단계별 값은 4-F 에서 정한다.
+CloudFront·S3·WAF·Lightsail 방화벽·로그의 콘솔 값과 켜는 차례는 **`docs/aws-config.md`** 에 있다(4-F). 모두 **미실행**이다. 이 절에는 서버 안의 설정만 둔다.
 
-**동작(behavior) 둘**
-- 기본 동작 → S3(프런트 `dist/`). S3 는 OAC 로만 읽게 한다.
-- `/api/*` → 서버 원본. 설정은 아래와 같다.
-  - 허용 메서드: `GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE`
-  - 캐시 정책: 관리형 `CachingDisabled`
-  - 원본 요청 정책: 관리형 `AllViewerExceptHostHeader`(Host 를 뺀 헤더·쿠키·쿼리를 모두 넘긴다)
-  - Host 를 빼는 까닭: 넘기면 원본 인증서가 방문자 도메인과 맞아야 한다. 세션·CSRF 쿠키(`XSRF-TOKEN`)와 `X-XSRF-TOKEN` 헤더는 이 정책으로 넘어간다.
-- 방문자 프로토콜은 두 동작 모두 `Redirect HTTP to HTTPS` 로 둔다.
+- 문서 요청(`/`·`/board/…`·`/admin/…`)은 서버가 받고, 서버가 5xx 를 내거나 닿지 않으면 CloudFront 가 S3 의 SPA 를 낸다(U7 (나) — 사용자 확인 전). `/api/*` 는 서버, `/assets/*`·`/pay.html` 은 S3 다.
 
-**서버 원본**
-- 원본 도메인은 DNS 이름이어야 한다. CloudFront 사용자 정의 원본은 IP 를 받지 않는다(예: `origin.example.com` → Lightsail 고정 IP).
-- 사용자 정의 헤더 `X-Origin-Verify` 를 둔다(3절).
-- 응답 시한은 기본 30초다. **60초로 올린다**(RB-9 — 사용자 확인 전).
-  - 결제 승인·환불·대사 반영의 POST 가 30초를 넘을 수 있다. CloudFront 는 POST 를 다시 보내지 않으므로 손님은 504 를 본다.
-  - A-508 대사 조회는 4-B 에서 30초 안으로 줄였다.
-- keep-alive 시한은 **20초 이하로 둔다**(기본 5초면 그대로 둔다). 앱의 유휴 시한(`server.tomcat.connection-timeout=20s`)보다 길면 끊긴 연결을 다시 쓸 수 있다는 추정에 기댄 권고다.
+**껍데기 주소** — `config/application.properties` 에 한 줄을 둔다. 비밀이 아니다(CloudFront 공개 주소).
+```properties
+ondolithj.shell-url=https://www.example.com/assets/shell/
+```
+- 앱은 `<이 주소><jar 판>/index.html` 을 가져와 문서의 제목·메타를 채운다. 그 파일은 업그레이드 때 S3 에 올린다(`docs/aws-config.md` 6절, 경로 이름은 4-G 가 정한다).
+- https 이고 경로가 `/assets/` 로 시작해 `/` 로 끝나야 한다. 어기면 앱이 뜨지 않는다.
+- 비우면 `ondolithj.shell-url 이 없어 공개 HTML 껍데기가 꺼져 있습니다` WARN 이 찍히고, 문서 요청은 모두 503 이라 CloudFront 가 S3 의 SPA(메타 없음)를 낸다.
 
 **원본 TLS(U6 — 추천 (나), 사용자 확인 전)**
 - Tomcat 이 직접 TLS 를 한다. 아래 설정은 로컬에서 자체 서명 인증서로 확인했다.
@@ -203,55 +196,13 @@ rm -f /tmp/install.json /tmp/cj
   - `includeSubDomains` 라서 방문자 도메인의 모든 하위 도메인이 https 여야 한다.
 - (가)처럼 원본을 HTTP 로 두면 CloudFront 와 서버 사이에서 세션 쿠키·`X-Origin-Verify` 가 평문으로 다닌다.
 
-**응답 헤더 정책**
-- 기본 동작(S3)에 사용자 정의 응답 헤더 정책을 붙인다. 값은 API 와 맞춘다(`SecurityConfig`).
-
-  | 헤더 | 값 |
-  |---|---|
-  | `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` |
-  | `X-Frame-Options` | `DENY` |
-  | `X-Content-Type-Options` | `nosniff` |
-  | `Referrer-Policy` | `strict-origin-when-cross-origin` |
-  | `Content-Security-Policy` | `frame-ancestors 'none'` |
-
-  - 마지막 줄이 필요한 까닭: 빌드가 넣는 `<meta>` CSP 는 `frame-ancestors` 를 걸지 못한다. 이 헤더는 그 한 지시만 더한다.
-  - 관리형 `SecurityHeadersPolicy` 는 `X-Frame-Options` 가 `SAMEORIGIN` 이라 API 와 다르다.
-- `/api/*` 는 앱이 같은 헤더(API 용 CSP `default-src 'none'; frame-ancestors 'none'`)를 직접 낸다. 정책을 붙인다면 원본 덮어쓰기(origin override)를 끈다. 끄면 원본 헤더가 이긴다.
-
-**압축(R9 — 확인 안 함)**
-- 앱은 압축하지 않는다. CloudFront 는 캐시 정책에서 Gzip·Brotli 를 켠 동작만 압축하므로 `CachingDisabled` 인 `/api/*` 의 JSON 은 압축되지 않을 가능성이 크다(문서 해석, 미실행). 사용자 확인 항목이다.
-
-**SPA 경로와 HTML(U7·4-D — 사용자 확인 전)**
-- `/admin/...` 같은 화면 경로는 S3 에 파일이 없다.
-- 추천안: 기본 동작에 viewer-request CloudFront Function 을 붙여, 확장자 없는 경로를 `/index.html` 로 바꾼다. AWS 예제(`url-rewrite-single-page-apps`)를 고쳐 쓴다.
-- 배포 전체의 사용자 정의 오류 응답(403·404 → `index.html`)은 쓰지 않는다. `/api/*` 의 403·404 본문까지 바뀔 수 있다(추정).
-- 공개 HTML 에 메타를 넣는 껍데기(D-2 ①)는 4-D 에서 만들며, 그때 이 절이 바뀐다.
-- `index.html`·`pay.html` 은 오래 캐시되지 않게 한다(방법은 4-F). `assets/` 는 이름에 해시가 있다.
-
-**로그**
-- CloudFront 표준 로그의 쿠키 기록(Cookie logging)을 끈다. 배포 전체 설정이다.
-- 끄는 까닭: 비밀번호 재설정 쿠키 `ondolithj_reset` 의 값은 토큰 원문이다. 세션 쿠키도 로그에 남는다.
-
-**WAF·앞단 한도**
-- 앱의 한도는 요청 하나 단위다: 본문 1 MiB, IP 별 횟수. 다음은 앞단(AWS WAF)에 맡긴다.
-  - 동시 요청의 합
-  - 1 MiB 안의 큰 JSON 을 해석하는 비용
-  - 레이트 규칙
-- 웹훅 경로 `/api/webhooks/payment/toss` 는 봇·관리형 규칙에서 뺀다.
-  - 결제사 서버는 브라우저가 아니라 막히기 쉽다.
-  - 막히면 입금이 주문에 반영되지 않고, A-603 에도 흔적이 남지 않는다.
-- AWS 관리형 Core rule set(`AWSManagedRulesCommonRuleSet`)을 쓰면 `SizeRestrictions_BODY` 를 Count 로 바꾼다. 8 KB 넘는 본문을 막아(AWS 문서) 사진·첨부 올리기와 긴 글 저장이 403 이 된다.
-- 확인 안 함: 그 밖의 관리형 규칙이 정상 요청을 막는지.
+**앱의 한도와 앞단**
+- 앱의 한도는 요청 하나 단위다: 본문 1 MiB, IP 별 횟수. 레이트 규칙과 웹훅 경로 예외는 WAF 에 둔다(`docs/aws-config.md` 10절).
+  - 동시 요청의 합과 1 MiB 안의 큰 JSON 을 해석하는 비용은 WAF 로도 다 묶지 못한다(같은 절 — 사용자 확인 전).
 - 앱은 거절한 요청의 남은 본문을 읽지 않는다(`server.tomcat.max-swallow-size=0`, RB-10).
   - 그래서 본문을 보내는 도중에 거절된 손님은 문구 대신 연결 끊김을 볼 수 있다. 해당 상태는 413·429·503·401·403 이고, 첨부 422·409·404 와 사진 415 도 그럴 수 있다(추정).
   - 상품 사진 화면은 올리기 전에 크기를 보지 않는다. 그래서 10 MiB 를 넘는 사진은 「너무 큼」 대신 일반 실패로 보일 수 있다.
   - 실측은 macOS 에서만 했다. Linux·실제 브라우저에서 얼마나 자주 끊기는지는 확인 안 함이다.
-
-**Lightsail 방화벽**
-- 열 포트: 22(관리자 IP 만), 원본 포트(TLS 면 8443, 3절 4번을 확인한 뒤), certbot HTTP-01 을 쓰면 80.
-- IPv4 와 IPv6 규칙은 따로 있다. 둘 다 설정한다.
-- CloudFront 대역만 여는 것은 `origin.secret` 위에 겹치는 방어다. Lightsail 규칙이 AWS 관리형 접두사 목록을 받는지는 확인 안 함이다.
-- 나가는 방향은 모두 열려 있다. 다만 **25번 포트는 Lightsail 이 막는다**(5절).
 
 **두지 않는 것(R8)**: 메트릭 엔드포인트와 Docker 이미지.
 
@@ -329,6 +280,7 @@ echo "백업 끝: $T")
 1. **앱을 멈추고 백업한다**: `sudo systemctl stop ondolith-j` 뒤에 7절. 지금 S3 에 올라가 있는 프런트 묶음(`dist/`)도 따로 보관한다.
 2. **프런트 묶음을 S3 에 올린다.**
    - 옛 `assets/` 를 지우지 않는다. 옛 `index.html` 을 받은 브라우저가 옛 자산을 찾는다.
+   - 새 판의 껍데기(`assets/shell/<새 판>/index.html`)도 함께 올린다. 올리는 차례와 메타데이터는 `docs/aws-config.md` 6절이다.
 3. **jar 를 바꾸고 시작한다.**
    ```bash
    sudo install -o ondolithj -g ondolithj -m 644 ondolith-j-<새 판>.jar /opt/ondolith-j/ondolith-j.jar

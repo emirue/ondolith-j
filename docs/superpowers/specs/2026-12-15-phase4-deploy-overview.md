@@ -108,12 +108,14 @@ CloudFront·S3 자체의 동작은 어느 쪽으로도 검증되지 않는다. �
   - 크다. 스펙에서 껍데기·메타·404 와 sitemap·robots·설정으로 둘로 나눌 수 있다.
   - 선행: U7.
   - 결과(2026-12-16): 4-D1 을 구현했다(껍데기 가져오기·전용 체인·내용 메타·404 껍데기·판 보고). U7 (나)·U8 (나)·R6·R7 은 추천안으로 만들었고 사용자 확인 전이다. 백엔드 전체 2291건·프런트 1234건이 녹색이고, 변이는 E2E 것과 감싸기 필터로 녹색이 된 Task 3 의 하나를 빼고 Red 다. E2E(CI 몫)·실제 CloudFront·S3 는 미실행이고, 4-D2(sitemap·robots·기본 설명·R14)는 남았다. 자세한 것은 decisions.md 「Phase 4-D1 구현 결과」.
+  - 결과(2026-12-16, 4-D2a): sitemap·robots·A-201 기본 설명을 구현했다(RD-11 (가) 추천안 — 사용자 확인 전). 백엔드 전체 2300건·프런트 1237건이 녹색이고 변이 아홉이 모두 Red 다. E2E 미작성, R14 테마는 4-D2b 로 남았다. 자세한 것은 decisions.md 「Phase 4-D2a 구현 결과」.
 - **4-E 운영 문서** (문서만 — `docs/`, `CHANGELOG.md`)
   - 무엇을: #1·#2·#9·#19~#33, 그리고 #29 의 절차.
   - 실기동 로그에 비밀이 없는지는 로컬 Docker 의 jar 로 확인할 수 있다. Lightsail 에서의 확인은 미실행이다.
   - 결과(2026-12-15): `docs/deploy.md`·`CHANGELOG.md` 를 썼다. 설치·백업·업그레이드(V31→V32)·복원·`origin.secret`·TLS·로그 검사는 로컬 Docker 로 돌려 확인했고, AWS·systemd 는 미실행이다. 기동 로그에 JDBC 주소가 찍히는 것 등 사용자 확인 항목은 decisions.md 「Phase 4-E 구현 결과」.
 - **4-F AWS 구성 기술** (문서 표 또는 스크립트 — R12·U4)
   - 무엇을: CloudFront 동작(behavior)·캐시·오리진 요청·응답 헤더 정책, S3 접근, Lightsail 방화벽. 쓸 수는 있지만 결과는 「미실행」이다.
+  - 결과(2026-12-16): `docs/aws-config.md` 에 콘솔 값을 표로 썼다(스크립트 없음 — R12). 원본 둘·origin group·동작 넷·S3·WAF·Lightsail·로그·켜는 차례를 담았고, `docs/deploy.md` 의 4절 임시안(CloudFront Function)을 걷어 냈다. AWS 는 모두 미실행이고 값은 사용자 확인 전이다. 자세한 것은 decisions.md 「Phase 4-F 구현 결과」.
 - **4-G 릴리즈 산출물 빌드 설정** (`pom.xml`·`vite.config.ts`)
   - 무엇을: jar 판(#35), 프런트 판 새기기(#10), 소스맵(#36), 판별 경로(R7).
   - 서버 쪽 판 보고(4-C)와 단계를 나눈 것은 순서 규칙 때문이다.

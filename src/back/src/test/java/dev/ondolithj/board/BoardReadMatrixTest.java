@@ -59,12 +59,14 @@ class BoardReadMatrixTest {
 	 * 시험 표의 경로 열(스펙 1.6). 2-A1 은 정의 API, 2-A2 가 공개 메뉴, 2-B 가 글 목록·단건, 2-D 가 댓글 목록과 A-308 셋, 3-J 가 대시보드를 더했다.
 	 * 4-D1 이 껍데기 문서 둘(GET /board/…)을 더했다. 껍데기는 익명 고정(binds(null, …))이라 요청자 열을 돌지 않는다 — ops.ShellApiTest 의
 	 * P4D_2 가 익명·관리자 쿠키에서 같은 대상의 익명 API 와 상태·값을, 없던 대상과 바이트를 대조한다(다른 슬러그 포함).
+	 * 4-D2a 가 GET /sitemap.xml 을 더했다. 역시 익명 고정이고, ops.ShellApiTest 의 P4D_13 이 담긴 주소와 같은 대상의 익명 API 를 대조한다.
 	 */
 	static final Set<String> PATHS = Set.of("GET /api/boards/{slug}", "GET /api/menus", "GET /api/boards/{slug}/posts",
 			"GET /api/boards/{slug}/posts/{id}", "GET /api/boards/{slug}/posts/{id}/comments", "GET /api/admin/comments",
 			"POST /api/admin/comments/delete", "POST /api/admin/comments/{id}", "GET /api/attachments/{id}",
 			"GET /api/admin/attachments", "POST /api/admin/attachments/{id}/delete", "GET /api/search",
-			"GET /api/admin/posts", "POST /api/admin/posts/action", "GET /api/admin/dashboard", "GET /board/{slug}", "GET /board/{slug}/{id}");
+			"GET /api/admin/posts", "POST /api/admin/posts/action", "GET /api/admin/dashboard", "GET /board/{slug}", "GET /board/{slug}/{id}",
+			"GET /sitemap.xml");
 
 	/**
 	 * 표 밖 쓰기 경로 → 그 경로를 단언하는 시험 클래스(같은 패키지). 쓰기는 읽기 표의 요청자 열로 돌지 않고, 소유·관문·주소 묶음을 그 클래스가
@@ -1621,6 +1623,6 @@ class BoardReadMatrixTest {
 			}
 		}
 		assertThat(access).isEqualTo(scoped).containsExactly("AdminController", "AttachmentsController", "AttachmentsModController", "BoardController", "CommentsController",
-				"CommentsModController", "MenuController", "PostsController", "PostsModController", "SearchController", "ShellController");
+				"CommentsModController", "MenuController", "PostsController", "PostsModController", "SearchController", "ShellController", "SitemapController");
 	}
 }

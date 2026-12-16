@@ -3785,6 +3785,7 @@ export interface components {
         };
         SettingsRequest: {
             business?: components["schemas"]["Business"];
+            description?: string;
             email_verification_required?: boolean;
             name?: string;
             signup_closed?: boolean;
@@ -3816,6 +3817,7 @@ export interface components {
         };
         Site: {
             business?: components["schemas"]["Business"];
+            description?: string;
             email_verification_required?: boolean;
             mail_available?: boolean;
             name?: string;
@@ -6973,7 +6975,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.name·errors.signup_method·errors["business.<키>"](200자 초과·제어 문자) */
+            /** @description 입력 오류. errors.name·errors.signup_method·errors["business.<키>"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자) */
             422: {
                 headers: {
                     [name: string]: unknown;

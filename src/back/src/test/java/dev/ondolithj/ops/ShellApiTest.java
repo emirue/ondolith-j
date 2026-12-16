@@ -6,7 +6,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.ondolithj.Launcher;
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.auth.RateLimitProperties;
+import dev.ondolithj.auth.RateLimiter;
+import dev.ondolithj.mail.MailLinks;
 import dev.ondolithj.shared.SecurityConfig;
+import dev.ondolithj.shared.SiteMode;
+import java.io.ByteArrayInputStream;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.net.http.HttpResponse;
@@ -14,15 +19,21 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.ResultSet;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.xml.parsers.DocumentBuilderFactory;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -35,10 +46,12 @@ import org.springframework.boot.info.BuildProperties;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import org.springframework.web.util.HtmlUtils;
+import org.w3c.dom.NodeList;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -753,5 +766,306 @@ class ShellApiTest {
 				return r.getLong(1);
 			}
 		}
+	}
+
+	// ---- 4-D2a sitemap·robots(P4D-13·14)
+
+	/** 주소를 바꾸려는 요청 머리(P4D-4 와 같은 값). */
+	static final Map<String, String> EVIL = Map.of("Host", "evil.example", "X-Forwarded-Host", "evil.example", "X-Forwarded-Proto",
+			"http", "Forwarded", "host=evil.example;proto=https");
+
+	/** 문서 응답의 공통 머리: 체인 기본값 no-store, 쿠키 없음. */
+	static void documentHeaders(HttpResponse<?> r, String contentType) {
+		assertThat(r.statusCode()).isEqualTo(200);
+		assertThat(r.headers().firstValue("Content-Type")).hasValue(contentType);
+		assertThat(r.headers().firstValue("Cache-Control")).hasValueSatisfying(v -> assertThat(v).contains("no-store"));
+		assertThat(r.headers().allValues("Set-Cookie")).isEmpty();
+	}
+
+	static final String SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9";
+
+	/** JDK DOM 파서(이름공간)로 읽은 <loc> 들. 잘못된 XML 이면 예외다. */
+	static List<String> locs(byte[] xml) throws Exception {
+		DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
+		dbf.setNamespaceAware(true);
+		org.w3c.dom.Document d = dbf.newDocumentBuilder().parse(new ByteArrayInputStream(xml));
+		assertThat(d.getDocumentElement().getLocalName()).isEqualTo("urlset");
+		assertThat(d.getDocumentElement().getNamespaceURI()).isEqualTo(SITEMAP_NS);
+		NodeList n = d.getElementsByTagNameNS(SITEMAP_NS, "loc");
+		List<String> out = new ArrayList<>();
+		for (int i = 0; i < n.getLength(); i++) {
+			out.add(n.item(i).getTextContent());
+		}
+		return out;
+	}
+
+	/** 「sitemap 에 있다 ⇔ 같은 대상의 익명 API 가 200」(P4D-13). 값은 API 경로다. */
+	static void sameAsApi(AuthFixture x, String base, List<String> locs, Map<String, String> pairs) throws Exception {
+		for (var p : pairs.entrySet()) {
+			int api = x.http().get(p.getValue()).statusCode();
+			assertThat(api).as(p.getValue()).isIn(200, 404);
+			assertThat(locs.contains(base + p.getKey())).as(p.getKey()).isEqualTo(api == 200);
+		}
+	}
+
+	/** 시험이 직접 만든 인스턴스(차가운 캐시, 작은 상한). */
+	static SitemapController sitemap(AuthFixture x, int perBoard, int products, int total, Duration ttl) {
+		return new SitemapController(x.ctx.getBean(JdbcClient.class), x.ctx.getBean(MailLinks.class), x.ctx.getBean(SiteMode.class),
+				x.ctx.getBean(RateLimiter.class), x.ctx.getBean(RateLimitProperties.class), perBoard, products, total, ttl);
+	}
+
+	@Test
+	void P4D_13_sitemap_은_같은_대상의_익명_API_가_200_일_때만_담고_cms_에는_상점_주소가_없다() throws Exception {
+		HttpResponse<byte[]> r = get(f.http(), "/sitemap.xml");
+		documentHeaders(r, "application/xml");
+		String base = "http://site.ondolith.test";
+		List<String> locs = locs(r.body());
+		assertThat(locs).doesNotHaveDuplicates().allSatisfy(l -> assertThat(l).startsWith(base + "/"))
+			.contains(base + "/", base + "/about", base + "/board/b-pub2", base + "/board/b-pub/" + visible)
+			.doesNotContain(base + "/p-draft", base + "/board/b-mem", base + "/board/b-pub/" + secret)
+			.noneMatch(l -> l.startsWith(base + "/shop"));
+		assertThat(body(r)).doesNotContain("x()");
+		// counted 는 API 단건이 조회수를 세므로 쌍에 넣지 않는다(P4D_8) — 아래 껍데기 대조가 본다
+		Map<String, String> pairs = new java.util.LinkedHashMap<>();
+		for (String page : List.of("about", "p-draft", "evil")) {
+			pairs.put("/" + page, "/api/pages/" + page);
+		}
+		for (String board : List.of("b-pub", "b-pub2", "b-mem")) {
+			pairs.put("/board/" + board, "/api/boards/" + board);
+		}
+		for (UUID id : List.of(visible, hidden, secret, cut, emoji)) {
+			pairs.put("/board/b-pub/" + id, "/api/boards/b-pub/posts/" + id);
+		}
+		pairs.put("/board/b-mem/" + members, "/api/boards/b-mem/posts/" + members);
+		sameAsApi(f, base, locs, pairs);
+		for (String l : locs) {
+			assertThat(get(f.http(), l.substring(base.length())).statusCode()).as(l).isEqualTo(200);
+		}
+	}
+
+	/** 이 메서드만 shop 의 sitemap 을 HTTP 로 부른다 — 첫 요청(evil 머리)이 캐시를 만든다. */
+	@Test
+	void P4D_13_shop_sitemap_은_site_url_기준이고_요청_머리를_읽지_않으며_익명_API_와_같다() throws Exception {
+		HttpResponse<String> r = shop.http().get("/sitemap.xml", EVIL);
+		documentHeaders(r, "application/xml");
+		assertThat(r.body()).doesNotContain("evil.example").doesNotContain("u:p").doesNotContain("/x?y").doesNotContain("x()");
+		String base = "https://ex.test:8443";
+		List<String> locs = locs(r.body().getBytes(StandardCharsets.UTF_8));
+		assertThat(locs).doesNotHaveDuplicates().allSatisfy(l -> assertThat(l).startsWith(base + "/"))
+			.contains(base + "/", base + "/shop", base + "/shop/c/c-one", base + "/shop/p/pr-ok")
+			.doesNotContain(base + "/shop/p/pr-hidden");
+		Map<String, String> pairs = new java.util.LinkedHashMap<>();
+		for (String p : List.of("pr-ok", "pr-stopped", "pr-hidden", "pr-evil")) {
+			pairs.put("/shop/p/" + p, "/api/shop/products/" + p);
+		}
+		pairs.put("/shop/c/c-one", "/api/shop/products?category=c-one");
+		sameAsApi(shop, base, locs, pairs);
+	}
+
+	@Test
+	void P4D_13_게시판_상한과_상품_상한과_전체_상한() throws Exception {
+		String b = "http://site.ondolith.test/board/b-pub/";
+		List<String> posts = locs(sitemap(f, 2, 1, 50_000, Duration.ofSeconds(60)).bytes()).stream().filter(l -> l.startsWith(b)).toList();
+		// 공개 모드 글 넷(visible·cut·emoji·counted) 가운데 가장 새로운 둘
+		assertThat(posts).containsExactlyInAnyOrder(b + counted, b + emoji);
+		List<String> products = locs(sitemap(shop, 2, 1, 50_000, Duration.ofSeconds(60)).bytes()).stream().filter(l -> l.contains("/shop/p/")).toList();
+		assertThat(products).containsExactly("https://ex.test:8443/shop/p/pr-evil");
+		assertThat(locs(sitemap(f, 500, 5_000, 3, Duration.ofSeconds(60)).bytes())).hasSize(3).startsWith("http://site.ondolith.test/");
+	}
+
+	/** sitemap 페이지 질의의 호출 수(f 만 pg_stat_statements 가 있다). 만들기마다 한 번 돈다. */
+	static long sitemapBuilds() throws Exception {
+		try (var c = f.db(); var s = c.prepareStatement("SELECT coalesce(sum(calls), 0) FROM pg_stat_statements "
+				+ "WHERE query ILIKE '%SELECT slug FROM pages WHERE status%ORDER BY slug%' AND query NOT ILIKE '%pg_stat_statements%'");
+				ResultSet r = s.executeQuery()) {
+			r.next();
+			return r.getLong(1);
+		}
+	}
+
+	/** 다른 연결의 질의가 pages 표 잠금을 기다리기 시작할 때까지(5초). */
+	static void awaitPagesLockWait() throws Exception {
+		for (int i = 0; i < 100; i++) {
+			try (var c = f.db(); ResultSet r = c.createStatement().executeQuery("SELECT count(*) FROM pg_stat_activity "
+					+ "WHERE wait_event_type = 'Lock' AND query ILIKE '%FROM pages WHERE status%'")) {
+				r.next();
+				if (r.getLong(1) > 0) {
+					return;
+				}
+			}
+			Thread.sleep(50);
+		}
+		throw new AssertionError("sitemap 질의가 pages 잠금에 닿지 않았다");
+	}
+
+	/**
+	 * 시험 연결이 pages 를 잠근 동안 스레드 열이 차가운 인스턴스를 부른다 — 만드는 쪽은 DB 에서 막히고 나머지는 그 만들기를 기다린다. 잠금을 빼면 열이
+	 * 모두 DB 에서 막혔다가 모두 만든다(결정적으로 Red). 다시 부르면 60초 안이라 질의가 없고, TTL 0 이면 부를 때마다 만든다.
+	 */
+	@Test
+	void P4D_13_처음_동시_열_개에_만들기는_한_번이고_60초_안에는_질의가_없다() throws Exception {
+		SitemapController cold = sitemap(f, 500, 5_000, 50_000, Duration.ofSeconds(60));
+		long before = sitemapBuilds();
+		List<byte[]> results = new ArrayList<>();
+		ExecutorService pool = Executors.newFixedThreadPool(10);
+		try (var lock = f.db()) {
+			lock.setAutoCommit(false);
+			lock.createStatement().execute("LOCK TABLE pages IN ACCESS EXCLUSIVE MODE");
+			List<Future<byte[]>> calls = new ArrayList<>();
+			for (int i = 0; i < 10; i++) {
+				calls.add(pool.submit(cold::bytes));
+			}
+			awaitPagesLockWait();
+			// 나머지 아홉이 모일 틈
+			Thread.sleep(300);
+			lock.commit();
+			for (Future<byte[]> c : calls) {
+				results.add(c.get(10, TimeUnit.SECONDS));
+			}
+		}
+		finally {
+			pool.shutdownNow();
+		}
+		assertThat(sitemapBuilds() - before).isEqualTo(1);
+		assertThat(results).hasSize(10).allSatisfy(b -> assertThat(b).isEqualTo(results.get(0)));
+		assertThat(locs(results.get(0))).contains("http://site.ondolith.test/about");
+		cold.bytes();
+		assertThat(sitemapBuilds() - before).isEqualTo(1);
+		SitemapController stale = sitemap(f, 500, 5_000, 50_000, Duration.ZERO);
+		stale.bytes();
+		stale.bytes();
+		assertThat(sitemapBuilds() - before).isEqualTo(3);
+	}
+
+	/** 최종 검토 I-2: 옛 바이트가 있으면 만들기 중인 다른 요청은 기다리지 않고 옛 바이트를 쓴다. 잠금을 빼면 둘째 요청이 막혀 시한을 넘긴다. */
+	@Test
+	void P4D_13_옛_바이트가_있으면_만드는_동안_다른_요청은_기다리지_않는다() throws Exception {
+		SitemapController s = sitemap(f, 500, 5_000, 50_000, Duration.ZERO);
+		byte[] old = s.bytes();
+		ExecutorService pool = Executors.newFixedThreadPool(2);
+		try (var lock = f.db()) {
+			lock.setAutoCommit(false);
+			lock.createStatement().execute("LOCK TABLE pages IN ACCESS EXCLUSIVE MODE");
+			Future<byte[]> builder = pool.submit(s::bytes);
+			awaitPagesLockWait();
+			assertThat(pool.submit(s::bytes).get(2, TimeUnit.SECONDS)).isEqualTo(old);
+			lock.commit();
+			assertThat(builder.get(10, TimeUnit.SECONDS)).isEqualTo(old);
+		}
+		finally {
+			pool.shutdownNow();
+		}
+	}
+
+	/** 켜 두면 연결을 못 얻는 데이터소스 — DB 가 죽은 때를 결정적으로 만든다(테이블 이름을 바꾸는 방법은 서버 준비 문장이 OID 로 버텨 흔들린다). */
+	static final class Flaky extends org.springframework.jdbc.datasource.AbstractDataSource {
+
+		final javax.sql.DataSource real;
+
+		volatile boolean down;
+
+		Flaky(javax.sql.DataSource real) {
+			this.real = real;
+		}
+
+		@Override
+		public java.sql.Connection getConnection() throws java.sql.SQLException {
+			if (down) {
+				throw new java.sql.SQLException("DB 가 죽었다");
+			}
+			return real.getConnection();
+		}
+
+		@Override
+		public java.sql.Connection getConnection(String u, String p) throws java.sql.SQLException {
+			return getConnection();
+		}
+	}
+
+	static SitemapController sitemapOn(AuthFixture x, javax.sql.DataSource ds, Duration ttl) {
+		return new SitemapController(JdbcClient.create(ds), x.ctx.getBean(MailLinks.class), x.ctx.getBean(SiteMode.class),
+				x.ctx.getBean(RateLimiter.class), x.ctx.getBean(RateLimitProperties.class), 500, 5_000, 50_000, ttl);
+	}
+
+	/** 최종 검토 I-3: 다시 만들기가 실패해도 옛 바이트가 있으면 그것을 내고, 오류를 캐시하지 않는다(DB 가 돌아오면 새로 만든다). */
+	@Test
+	void P4D_13_다시_만들기가_실패해도_옛_바이트를_낸다() throws Exception {
+		Flaky ds = new Flaky(f.ctx.getBean(javax.sql.DataSource.class));
+		SitemapController s = sitemapOn(f, ds, Duration.ZERO);
+		byte[] old = s.bytes();
+		ds.down = true;
+		assertThat(s.bytes()).isEqualTo(old);
+		assertThat(s.bytes()).isEqualTo(old);
+		ds.down = false;
+		assertThat(locs(s.bytes())).contains("http://site.ondolith.test/about");
+	}
+
+	/** 최종 검토 I-3: 처음 만들기가 DB 오류면 예외가 나가고, 그 예외의 처리기는 껍데기와 같은 503 고정 문구다(500 problem+json 이 아니다). */
+	@Test
+	void P4D_13_처음_만들기가_DB_오류면_503_고정_문구다() throws Exception {
+		Flaky ds = new Flaky(f.ctx.getBean(javax.sql.DataSource.class));
+		ds.down = true;
+		SitemapController s = sitemapOn(f, ds, Duration.ofSeconds(60));
+		assertThatThrownBy(s::bytes).isInstanceOf(org.springframework.dao.DataAccessException.class);
+		var e = new org.springframework.dao.DataAccessResourceFailureException("x");
+		var handler = new org.springframework.web.method.annotation.ExceptionHandlerMethodResolver(SitemapController.class)
+			.resolveMethodByThrowable(e);
+		assertThat(handler).isNotNull();
+		var r = s.dbFailed(e);
+		assertThat(r.getStatusCode().value()).isEqualTo(503);
+		assertThat(r.getHeaders().getContentType().toString()).doesNotContain("problem+json");
+		assertThat(r.getBody()).isEqualTo(ShellController.unavailable().getBody());
+	}
+
+	/**
+	 * P4D-14: 설정 API 로 저장한 기본 설명이 PD-10 규칙대로 실린다 — 홈·게시판·/shop·카테고리와 자기 값이 빈 내용. 앱 경로·404 에는 없다.
+	 * 값은 제어 문자를 뺀 공격 글자다(저장이 제어 문자를 거부한다). 끝에 키를 지운다 — 다른 시험이 순서에 흔들리지 않게.
+	 */
+	@Test
+	void P4D_14_저장한_기본_설명이_홈_게시판_shop_카테고리와_빈_내용에_실리고_앱_경로와_404_에는_없다() throws Exception {
+		String desc = ATTACK.replace("\u0001", "");
+		page("p-empty", "빈 본문", "<p></p>", "published");
+		UUID bare = product("pr-bare", "설명 없는 상품", "", 100, true);
+		// 이른 시각 — 상품 상한 시험의 「가장 새 노출 상품」을 바꾸지 않는다
+		shop.sql("UPDATE products SET created_at = now() - interval '1 day' WHERE id = ?", bare);
+		try {
+			for (var x : List.of(Map.entry(f, admin()), Map.entry(shop, shopAdmin()))) {
+				HttpResponse<String> r = x.getValue().post("/api/admin/settings", JSON.writeValueAsString(Map.of("name", SITE, "description", desc)));
+				assertThat(r.statusCode()).as(r.body()).isEqualTo(204);
+			}
+			for (var t : List.of(Map.entry(f, "/"), Map.entry(f, "/board/b-pub"), Map.entry(f, "/p-empty"), Map.entry(shop, "/"),
+					Map.entry(shop, "/shop"), Map.entry(shop, "/shop/c/c-one"), Map.entry(shop, "/shop/p/pr-bare"))) {
+				HttpResponse<byte[]> r = get(t.getKey().http(), t.getValue());
+				assertThat(r.statusCode()).as(t.getValue()).isEqualTo(200);
+				Document d = doc(r);
+				assertThat(metaContent(d, "meta[name=description]")).as(t.getValue()).isEqualTo(desc);
+				assertThat(metaContent(d, "meta[property=og:description]")).as(t.getValue()).isEqualTo(desc);
+				assertThat(d.select("title")).as(t.getValue()).hasSize(1);
+				assertThat(d.select("img")).as(t.getValue()).isEmpty();
+				outsideIsShell(body(r));
+			}
+			// 자기 값이 있으면 자기 값이다
+			assertThat(metaContent(doc(get(f.http(), "/about")), "meta[name=description]")).isEqualTo("소개 본문 글자");
+			for (String p : List.of("/login", "/no-such")) {
+				assertThat(body(get(f.http(), p))).as(p).doesNotContain("name=\"description\"").doesNotContain("og:description");
+			}
+		}
+		finally {
+			for (AuthFixture x : List.of(f, shop)) {
+				x.sql("DELETE FROM settings WHERE key = 'site.description'");
+			}
+		}
+	}
+
+	@Test
+	void P4D_14_robots_는_PD_17_줄_그대로이고_Sitemap_은_site_url_기준이다() throws Exception {
+		// /me·/search 를 접두로 막으면 /menu·/members·/search-tips 같은 발행 페이지가 sitemap 에 실린 채 막힌다(4-D2a 최종 검토 I-1)
+		String rules = "User-agent: *\nDisallow: /admin/\nDisallow: /me$\nDisallow: /me/\nDisallow: /search$\nDisallow: /search?\n";
+		HttpResponse<String> s = shop.http().get("/robots.txt", EVIL);
+		documentHeaders(s, "text/plain;charset=UTF-8");
+		assertThat(s.body()).isEqualTo(rules + "Sitemap: https://ex.test:8443/sitemap.xml\n");
+		HttpResponse<String> c = f.http().get("/robots.txt");
+		documentHeaders(c, "text/plain;charset=UTF-8");
+		assertThat(c.body()).isEqualTo(rules + "Sitemap: http://site.ondolith.test/sitemap.xml\n");
 	}
 }

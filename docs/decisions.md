@@ -8074,3 +8074,86 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 - `application/ld+json` 데이터 블록이 CSP `script-src` 검사를 받지 않는지(HTML 표준 추정) — E2E 가 CI 에서 본다.
 - `%2F` 가 든 경로를 Tomcat·`StrictHttpFirewall` 이 처리기 앞에서 막는지 — 시험하지 않았다.
 - 메모리 재측정(코어에 기능을 붙였다 — Phase 측정 때 한 번에).
+
+## Phase 4-F 구현 결과 — AWS 구성 기술 (2026-12-16)
+
+산출물은 `docs/aws-config.md` 다. 콘솔에 넣을 값을 표로 적었고, CloudFormation·CLI 스크립트는 두지 않았다(R12). `docs/deploy.md` 의 머리·3·4·8절을 그 문서로 이었다. 문서만 바꿨다(코드·설정·빌드·`.github/` 없음). AWS 자원을 만들지 않았고 AWS API 도 부르지 않았다. AWS 동작은 context7 의 CloudFront·WAF·S3·Lightsail 공식 문서로 확인했다. 아래 항목은 **모두 사용자 확인 전**이다.
+
+### 사용자 확인 항목
+
+- **4-D1 과 어긋나 문서로 바로잡은 것**
+  - 4-E 의 임시안(viewer request CloudFront Function 이 확장자 없는 경로를 `/index.html` 로 바꾸는 것)을 버렸다. 모든 문서를 Spring 이 받는 U7 (나)와 맞지 않는다(RD-1 (라)). deploy.md 4절에서 지웠다. 4-E 결과의 「U7: SPA 경로는 CloudFront Function」 줄은 이것으로 대체된다.
+  - 4-D1 검토 M-3(문서 경로 OPTIONS 의 `XSRF-TOKEN`)과 「토큰 붙은 POST 는 405」 한계: 기본 동작의 허용 메서드를 GET, HEAD 로 두었다. CloudFront 가 403(Invalid method)으로 끊어 원본에 닿지 않는다.
+  - 서버 원본 항목을 둘(`spring-api`·`spring-html`)로 나눴다(PD-1). `X-Origin-Verify` 를 둘 다에 넣고, 값 바꾸기 절차를 「원본 둘을 함께」로 고쳤다(deploy.md 3절, RD-17 (나)).
+- **추천안으로 쓴 값**
+  - HTML 원본: 연결 1회·3초, 응답 10초(추정, 실측 없음). API 원본: 응답 60초(RB-9).
+  - origin group 의 failover 코드는 500·502·503·504 다. 404·403 은 넣지 않았다.
+  - 응답 헤더 정책은 하나(`ondolithj-static`)이고, 헤더마다 origin override 를 껐다. CSP 는 `frame-ancestors 'none'` 하나다(RD-4). S3 정책을 껍데기 CSP 로 올리지 않은 까닭: `/pay.html` 의 결제 CSP 와 교집합이 되어 토스 SDK 가 막힌다.
+  - RD-1 은 표를 (나)(함수 없음)로 쓰고, (가)(Lambda@Edge)를 더하는 길을 적었다.
+  - WAF: 관리형 CRS 를 Count 로 시작한다. `SizeRestrictions_BODY` 는 늘 Count 다. 웹훅 경로와 `/assets/` 는 규칙에서 뺀다 — `/assets/` 는 서버의 껍데기 가져오기가 지나는 길이다. 레이트 값은 정하지 않았다(하한은 5분 600, 계산).
+  - 판별 경로 이름은 `assets/shell/<판>/index.html`(예시 — 4-G 가 정한다)이다. 이 객체는 `Content-Type: text/html` 이 필수다. 아니면 모든 문서가 503 → failover 로 메타만 사라진다.
+  - 원본 IPv6: AAAA 를 두지 않고, IPv6 방화벽의 8443 을 열지 않는다(CloudFront 의 원본 연결은 기본 IPv4).
+- **WAF 로 채우지 못하는 것(개요 #9)**: 동시 요청의 합을 묶는 WAF 규칙을 찾지 못했다(확인 안 함). 1 MiB 안의 큰 JSON 의 해석 비용도 WAF 규칙으로 줄일 수 없다. 남는 방어는 앱의 1 MiB 상한·IP 한도·Tomcat 스레드 200 이다.
+- **다른 결정을 기다리는 개정**(이번에 고치지 않음): RD-1 (가)를 고르면 NFR-102 「S3 하나 + CloudFront 하나」, RD-5 (가)는 decisions.md:39(FR-101~110).
+- **4-D 스펙 3절의 「확인 못 함」 가운데 문서로 풀린 것**(스펙은 고치지 않았다)
+  - 1차 연결 실패는 503 이 failover 목록에 있을 때, 시한 초과는 504 가 있을 때 2차로 넘어간다(`high_availability_origin_failover.html`).
+  - OAC S3 에 ListBucket 이 없으면 없는 키는 403 이다(S3 `API_GetObject.html`). 그래서 RD-1 (나)의 깊은 주소는 S3 의 XML 403 을 본다.
+  - `CachingDisabled` 는 오류 응답을 캐시하지 않는다(`HTTPStatusCodes.html`).
+  - CloudFront Functions 는 뷰어 이벤트에서만 돈다(`associate-function.html`).
+- **새로 찾은 것**
+  - 새 Ubuntu 인스턴스는 IPv4·IPv6 방화벽 둘 다에 22·80 이 모든 IP 로 열려 있다. 4-E 의 「열 포트」 대신 「지우고 좁힐 규칙」으로 썼다.
+  - WAF 로그와 샘플 요청에 방문자의 `cookie` 헤더 값이 실린다. web ACL 의 데이터 보호로 치환하게 썼다.
+  - 토스 결제 성공 주소의 쿼리(`paymentKey`·`orderId`·`amount`)가 CloudFront 표준 로그의 `cs-uri-query` 에 남는다. 메일 토큰은 URL 조각이라 남지 않는다.
+  - 4-D 스펙 PD-2 가 기댄 「쿠키를 넘기지 않으면 `Set-Cookie` 를 지운다」는 레거시 캐시 설정 문맥의 문장이다. 정책 방식에서도 같은지는 확인 안 함이다. 그래서 HTML 의 쿠키 안전은 `CachingDisabled` 와 껍데기 체인(P4D-1)에 기대게 썼다.
+- **끊긴 줄 번호 참조**: 4-D 스펙·4-D1 계획이 가리키던 deploy.md 줄 번호(:155·:202·:206-219·:343)는 이번에 4절을 줄이면서 어긋났다. 스펙은 고치지 않았다. 옮긴 내용은 aws-config.md 1·3·4·6절에 있고, 헬스 예시는 deploy.md 10절에 그대로 있다.
+
+### 독립 검토 — 고친 것과 남긴 것
+
+검토(fable, AWS 원문 대조): Critical 0, Important 6, Minor 12. 쿠키·세션이 캐시되어 남에게 가는 조합, S3 공개, `X-Origin-Verify` 가 2차 원본으로 가는 길은 없었다.
+
+- **고침**: R9 대안 캐시 정책을 `/api/*` 에 붙이지 않는다는 경고, `paymentKey` 가 `Referer`·WAF `args` 로 로그에 남는 길, 웹훅 전용 레이트 규칙, Lambda@Edge 가 `X-Origin-Verify` 를 이벤트로 받는다는 경고, 같은 도메인 원본 둘의 동작 묶임 확인 절차, failover 문서의 OPTIONS 주의를 「확인 안 함」으로, 응답 시한·포트 범위 문장.
+- **남긴 Minor**: 몇 가지 출처 표기, U6 (가)면 `/api/*` 에도 HSTS 정책을 붙여야 한다는 줄, CloudFront 자체 오류에 헤더 정책이 붙는지, web ACL 기본 동작(Allow) 표기, 13절 결정 표에 빠진 셋(기본 동작 GET·HEAD, 8443 을 모든 IP 로, 방문자 IPv6), 4-D 스펙 RD-9 의 오류 캐시 문장. 「확인 안 함」 중 문서로 풀리는 것(SSE-KMS 키 정책 문장, Lightsail 은 접두사 목록 불가·규칙 60개)은 검토 보고에 있다.
+
+### 미실행
+
+- 실제 CloudFront·S3·WAF·Lightsail·ACM·DNS(U4). 문서의 값과 켜는 차례는 돌려 보지 않은 추천안이다.
+- 확인 안 함으로 남은 것: 같은 도메인으로 원본 항목 둘, 정책 방식의 `Set-Cookie` 제거, TTL 0 사용자 정의 정책의 압축(R9), 엣지 전파 시간(RA-3 의 403 틈), CloudFront 가 느린 본문을 모아 넘기는지(PB-2), WAF 의 동시 수 규칙·CRS 의 글 본문 오탐·JDK `User-Agent` 판정, Lightsail 방화벽의 접두사 목록·규칙 수 상한, certbot HTTP-01 의 IPv6, SSE-KMS 와 OAC, `paymentKey` 의 민감도.
+- 문서만 바꿔 백엔드·프런트 시험은 돌리지 않았다. 커밋 전 `scripts/check-public.sh` 를 바꾼 파일에 돌렸다.
+
+## Phase 4-D2a 구현 결과 — sitemap·robots·기본 설명 (2026-12-16)
+
+스펙 `docs/superpowers/specs/2026-12-15-phase4d-html-shell-design.md`(PD-16·17·18, P4D-13·14), 계획 `docs/superpowers/plans/2026-12-16-phase4d2a-sitemap.md` 대로 Task 1~4 를 했다(커밋 `4-D2a Task 1`~`4`, 그 뒤 이 문서). R14 테마(PD-15)는 4-D2b 로 남았다. 마무리 시험: 백엔드 전체 2300건, 프런트 `npm test` 1237건·`npm run typecheck`, 셸 시험 파일 5개가 모두 녹색이다. 변이 아홉(계획의 일곱 + 화면의 「늘 싣기」·「오류 칸 잇기 빼기」)은 모두 Red 를 보고 되돌렸다(`cmp` 로 확인).
+
+### 사용자 확인 항목
+
+- **추천안대로 만든 것**: RD-11 (가) — 응답 `no-store`(껍데기 체인 기본값), 프로세스 안 60초, `read-ip` 키. 만들기는 한 번에 하나이고, 옛 바이트가 있으면 다른 요청은 기다리지 않는다. 한도는 캐시보다 앞이라 캐시 적중도 센다. 만들기가 실패하면 캐시하지 않는다.
+- **판매 중지 조합만 있는 상품은 sitemap 에 있다.** 상세 API·껍데기가 200 이라 「같은 대상의 익명 API 와 같다」를 따랐다(가격·재고는 sitemap 에 없다). 빼려면 상품 질의에 판매 중 조합 술어를 더한다.
+- **robots 의 `Disallow: /me`·`Disallow: /search` 는 접두 일치다.** PD-17 줄 그대로 만들었지만, `/members`·`/menu`·`/searching` 같은 페이지 슬러그도 막힌다. 좁히려면 `/me$`·`/me/`·`/search$` 꼴로 바꾼다(`$` 끝 표시를 크롤러가 읽는지는 이번에 문서를 다시 열지 않았다 — 추정).
+- **`/api/site` 에 `description` 칸을 더했다.** 스펙 4-D2 의 파일 목록 밖이다. 설정 화면이 처음 값을 `/api/site` 에서 읽는다(SettingsController 의 `ponytail:`). 메타에 실리는 공개 값이다.
+- **기본 설명 칸은 한 줄 입력이다.** 제어 문자(줄바꿈 포함)를 거부하므로 여러 줄 칸의 Enter 가 422 가 된다. 300자는 기존 `SiteName` 규칙대로 UTF-16 단위로 잰다(사업자 칸과 같다 — 이모지는 2자).
+- **화면은 저장된 값과 다를 때만 `description` 을 싣는다**(사업자 칸과 같은 꼴). 빠지면 서버가 그대로 둔다.
+- **저장은 300자, 메타는 앞 160 코드 포인트다.** 껍데기가 `site.description` 에도 4-D1 의 `describe()`(PD-10)를 걸어 자른다. 화면 안내는 「300자 이하」만 말한다 — 코드는 바꾸지 않았다.
+- **sitemap 의 차례와 모양**: 홈 → 발행 페이지(slug 순) → 익명이 읽는 게시판(slug 순)과 그 글(최근 순) → shop 이면 `/shop`·카테고리(slug 순)·노출 상품(최근 순). 전체 50,000 에 닿으면 뒤쪽(상점)부터 잘린다. `<loc>` 만 싣고 `lastmod` 는 싣지 않는다. 카테고리는 공개 판정이 없어 모두 담는다(껍데기와 같다). 페이지·상품 술어는 그쪽 상수가 private 이라 글자를 복사했다 — P4D-13 시험이 같은 대상의 익명 API 와 대조한다.
+- **robots 는 한도에 세지 않는다.** PD-17 에 그런 줄이 없고 질의도 없다.
+- **처리기는 새 파일 `ops/SitemapController.java` 다.** `ShellController` 에 두면 한도에 쓰는 `HttpServletRequest` 가 P4D-2 리플렉션 단언(매개변수는 경로 변수뿐)과 부딪힌다. 껍데기(`ShellSource`)를 쓰지 않아 `shell-url` 이 꺼져도 200 이다. 요청은 한도 키(IP)에만 쓴다.
+- **바꾼 기존 시험(목록에 더함, 단언을 풀지 않음)**: `BoardReadMatrixTest` 의 `PATHS` 에 `GET /sitemap.xml`, `BoardAccess` 를 쓰는 클래스 목록에 `SitemapController`(4-D1 의 `/board/…` 와 같은 꼴). `SiteThemeApiTest`·`OpenApiFileTest` 의 `Site` 칸 목록에 `description`.
+- **시험 방법**: 「처음 동시 열 개에 만들기 한 번」은 시험 연결이 `pages` 를 `ACCESS EXCLUSIVE` 로 잠근 동안 직접 만든 인스턴스를 스레드 열로 부른다. 잠금을 빼는 변이는 열이 모두 DB 에서 막혔다가 모두 만들어 결정적으로 Red 다(만들기 10). `read-ip` 는 `IpLimitTest` 에 둔다(원본 확인 + 방문자 IP 셋).
+
+### 독립 최종 검토 — 고친 것과 남긴 것
+
+검토(fable, 일부 재현): Critical 0, Important 3, Minor 7. 누출·주소 주입·세션 차단은 문제가 나오지 않았다. 구현자의 「판매 중지 조합만 있는 상품도 sitemap 에 담는다」는 익명 상세 API(`is_visible` 만 봄)와 같아 맞다.
+
+- **고침**: I-1 robots 의 `Disallow: /me`·`/search` 가 접두로 일치해 sitemap 에 실린 `/menu`·`/members` 를 막던 것 → `/me$`·`/me/`·`/search$`·`/search?` (PD-17 줄이 바뀌었다 — 사용자 확인 전). I-2 「옛 바이트가 있으면 기다리지 않는다」를 지키는 시험 추가(잠금을 빼면 Red). I-3 다시 만들기가 실패하면 옛 바이트를 내고(캐시는 그대로라 다음 요청이 재시도), 처음 실패면 껍데기와 같은 503 고정 문구(시험은 연결을 못 얻는 데이터소스로 결정적으로 만든다 — 테이블 이름을 바꾸는 방법은 서버 준비 문장이 OID 로 버텨 흔들려 버렸다).
+- **남긴 Minor**: 예약어 슬러그 페이지(DB 에 직접 넣은 `login` 등)가 sitemap 에 실림(API 로는 못 만든다). 처음 만들기를 기다리는 요청에 시한이 없음. 최악 5만 주소의 메모리 미측정. 설명 300자는 UTF-16 단위(사업자 칸과 같다). 화면 안내는 「300자 이하」만 말하고 메타는 160 코드 포인트에서 잘림. `lastmod` 없음. `aws-config.md` 에는 두 경로의 failover 한 줄만 더했다.
+
+### 미실행
+
+- sitemap 의 DB 오류 503 은 처리기 직접 호출과 `ExceptionHandlerMethodResolver` 해석으로만 확인했다(실제 요청 경로는 미확인).
+- robots 의 `$` 는 RFC 9309 로 알고 있으나 원문을 다시 열어 확인하지 않았다. `$` 를 모르는 크롤러(Naver Yeti 등 — 확인 안 함)는 `/me$` 를 글자 그대로 읽어 맨 `/me`·`/search` 만 열리고 `/me/`·`/search?` 는 계속 막힌다(두 경로 모두 noindex 앱 경로라 해가 작다).
+
+- E2E 미작성(이번은 단위·통합 시험으로 보았다). 실제 크롤러·Search Console 로 sitemap·robots 를 읽혀 보지 않았다.
+- 전체 상한 50,000 은 작은 값(3)으로만 보았다. 실제 5만 주소의 시간·메모리는 재지 않았다.
+- sitemap 만들기의 DB 오류 응답은 시험하지 않았다(처리기가 잡지 않아 기본 오류 처리로 간다 — 추정 500, 캐시하지 않는다).
+- XML 이스케이프에 넣어 볼 값이 없다: 주소는 site-url 의 origin(scheme·host·port)과 DB 의 slug·UUID 뿐이라, `XMLStreamWriter` 가 맡는 이스케이프는 엄격한 XML 파서로 읽히는 것만 보았다.
+- 장애 failover 때 `/robots.txt`·`/sitemap.xml` 은 같은 경로로 S3 에 간다. RD-1 (가)의 Lambda@Edge 는 마지막 마디에 `.` 이 있으면 바꾸지 않고(`docs/aws-config.md` 4절) S3 에 그 키가 없어 오류다(403 추정). 그동안 크롤러는 sitemap·robots 를 못 읽는다 — 4-F 몫, 실제 CloudFront 로 보지 않았다.
+- 메모리 재측정(Phase 측정 때 한 번에). R14 테마(4-D2b).

@@ -578,4 +578,31 @@ class SettingsApiTest {
 		}
 		assertThat(out.getAll()).doesNotContain("000-1111-2222").doesNotContain("시험 상호 기록");
 	}
+
+	/** 4-D PD-18·P4D-14: 기본 설명(site.description). 사업자 칸과 같은 규칙이다 — 300자, 글자 사이 제어 문자 거부, 빠지면 그대로, "" 면 지움. */
+	@Test
+	void P4D_14_기본_설명은_300자까지이고_301자와_제어_문자는_422_이며_api_site_에_나온다() throws Exception {
+		TestHttp http = as(email(), "operator");
+		try {
+			HttpResponse<String> r = save(http, name(), "description", "가".repeat(301));
+			assertThat(r.statusCode()).as(r.body()).isEqualTo(422);
+			assertThat(json.readTree(r.body()).at("/errors/description").asString()).isEqualTo("300자 이하");
+			for (String v : List.of("a\u0000b", "a\nb")) {
+				r = save(http, name(), "description", v);
+				assertThat(r.statusCode()).as(r.body()).isEqualTo(422);
+				assertThat(json.readTree(r.body()).at("/errors/description").asString()).isEqualTo("쓸 수 없는 문자가 있습니다");
+			}
+			assertThat(value("site.description")).isNull();
+			assertThat(save(http, name(), "description", " " + "가".repeat(300) + " ").statusCode()).isEqualTo(204);
+			assertThat(value("site.description")).isEqualTo("가".repeat(300));
+			assertThat(site().get("description").asString()).isEqualTo("가".repeat(300));
+			assertThat(save(http, name()).statusCode()).isEqualTo(204);
+			assertThat(value("site.description")).isEqualTo("가".repeat(300));
+			assertThat(save(http, name(), "description", "").statusCode()).isEqualTo(204);
+			assertThat(site().get("description").asString()).isEmpty();
+		}
+		finally {
+			f.sql("DELETE FROM settings WHERE key = 'site.description'");
+		}
+	}
 }

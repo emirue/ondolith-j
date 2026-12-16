@@ -287,6 +287,43 @@ describe("사이트 설정", () => {
     });
   });
 
+  describe("4-D2a 기본 설명", () => {
+    const NO_CONTENT = () => new Response(null, { status: 204 });
+    const SAVED = { name: "옛 이름", type: "cms", description: "옛 설명" };
+
+    it("처음_값은_site_의_description_이고_바꾸면_본문에_싣는다", async () => {
+      const f = renderSettings(NO_CONTENT, true, SAVED);
+      const u = userEvent.setup();
+      const box = await screen.findByLabelText("기본 설명");
+      expect(box).toHaveValue("옛 설명");
+      await u.clear(box);
+      await u.type(box, "새 설명");
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(saves(f)).toHaveLength(1));
+      expect((await saves(f)[0]![0].json()).description).toBe("새 설명");
+    });
+
+    it("저장된_값과_같으면_description_을_싣지_않는다", async () => {
+      const f = renderSettings(NO_CONTENT, true, SAVED);
+      await userEvent.setup().click(await screen.findByRole("button", { name: "저장" }));
+      await waitFor(() => expect(saves(f)).toHaveLength(1));
+      expect(await saves(f)[0]![0].json()).not.toHaveProperty("description");
+    });
+
+    it("422_errors_description_은_칸_옆이고_알림은_없다", async () => {
+      // 오류 글은 안내(…300자 이하)에 없는 글이어야 접근 가능한 설명이 오류 칸을 잇는지 가른다
+      renderSettings(() => json(422, { status: 422, detail: "입력이 올바르지 않습니다", errors: { description: "쓸 수 없는 문자가 있습니다" } }));
+      const u = userEvent.setup();
+      const box = await screen.findByLabelText("기본 설명");
+      await u.type(box, "설명");
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      expect(await screen.findByText("쓸 수 없는 문자가 있습니다")).toHaveAttribute("id", "description-error");
+      expect(box).toHaveAttribute("aria-invalid", "true");
+      expect(box).toHaveAccessibleDescription(/쓸 수 없는 문자가 있습니다$/);
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+  });
+
   describe("3-A1 사이트 유형 카드", () => {
     const WAIT = "사이트를 다시 띄우고 있습니다";
     const SLOW = "오래 걸립니다. 그사이 다른 관리자가 유형을 바꿨을 수 있으니 새로 고쳐 지금 유형을 확인하세요. 계속 응답이 없으면 서버 로그를 확인하세요";
