@@ -11585,7 +11585,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 지움(다시 올릴 수 있다) */
+            /** @description 지움(다시 올릴 수 있다). 그 테마 키의 화면 범위 부여(theme.edit_content)도 지운다 — 테마 화면 값은 남긴다 */
             204: {
                 headers: {
                     [name: string]: unknown;

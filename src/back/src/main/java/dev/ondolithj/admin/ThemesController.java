@@ -213,7 +213,7 @@ class ThemesController {
 
 	@AdminPermission(Permission.THEME_UPLOAD)
 	@PostMapping("/api/admin/themes/{key}/delete")
-	@ApiResponse(responseCode = "204", description = "지움(다시 올릴 수 있다)", content = @Content)
+	@ApiResponse(responseCode = "204", description = "지움(다시 올릴 수 있다). 그 테마 키의 화면 범위 부여(theme.edit_content)도 지운다 — 테마 화면 값은 남긴다", content = @Content)
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "theme.upload 권한 없음·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "내장·없는 테마·형식이 틀린 키", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
@@ -233,6 +233,9 @@ class ThemesController {
 				throw new Refused(HttpStatus.CONFLICT, IN_USE_DELETE);
 			}
 			jdbc.sql("DELETE FROM themes WHERE key = ?").param(key).update();
+			// 그 테마의 화면 범위 부여도 지운다 — 같은 키로 다른 내용을 올려 켜면 옛 부여가 되살아난다(6-J3 독립 검토 I-1). 저장값은 남긴다(J1).
+			// 덮어쓰기 올리기는 테마 갱신이라 부여를 남긴다. 게시판 삭제(ON DELETE CASCADE)처럼 지운 수는 기록하지 않는다
+			jdbc.sql("DELETE FROM role_permissions WHERE theme_key = ?").param(key).update();
 		});
 		operationLog.record(actor, Action.THEME_DELETE, key, "", ClientIp.of(request));
 		return ResponseEntity.noContent().build();

@@ -391,6 +391,38 @@ class ThemeScreensApiTest {
 	}
 
 	/**
+	 * 6-J3 독립 검토 I-1: 테마를 지우면 그 테마 키의 화면 범위 부여도 지운다 — 같은 키로 다른 내용을 올려 켜도 옛 부여가 되살아나지 않는다.
+	 * 전역 부여·다른 테마의 부여와 저장값(J1 값 보존)은 남는다. 덮어쓰기 올리기는 테마 갱신이라 부여를 남긴다.
+	 */
+	@Test
+	void 테마를_지우면_그_테마의_화면_범위_부여도_지워_같은_키로_다시_올려도_열리지_않는다() throws Exception {
+		uploaded(OCEAN);
+		uploaded(OCEAN.replace("\"ocean\"", "\"dusk\"").replace("오션", "황혼"));
+		activeTheme("ocean");
+		String role = scopedRole("ocean", "hero");
+		f.sql("INSERT INTO role_permissions (role_id, permission_id, theme_key, theme_screen) SELECT r.id, p.id, 'dusk', 'hero' "
+				+ "FROM roles r, permissions p WHERE r.key = ? AND p.key = 'theme.edit_content'", role);
+		String global = scopedRole(null, null);
+		Login hero = login(role);
+		noContent(save(hero.http(), "hero", Map.of("headline", "남는 값")));
+		Login admin = login("admin");
+		noContent(ThemesApiTest.activate(admin.http(), "dusk"));
+		// 덮어쓰기(비활성일 때만 된다)는 부여를 남긴다
+		uploaded(OCEAN.replace("메인 배너", "고친 배너"));
+		assertThat(grants(role)).containsExactly("admin.access -", "theme.edit_content dusk/hero", "theme.edit_content ocean/hero");
+		noContent(ThemesApiTest.delete(admin.http(), "ocean"));
+		assertThat(grants(role)).containsExactly("admin.access -", "theme.edit_content dusk/hero");
+		assertThat(grants(global)).containsExactly("admin.access -", "theme.edit_content -");
+		// 같은 키로 다른 내용을 올려 켜도 옛 범위 역할은 403. 값은 남는다
+		uploaded(OCEAN.replace("메인 배너", "다른 테마의 배너"));
+		noContent(ThemesApiTest.activate(admin.http(), "ocean"));
+		assertThat(get(hero.http(), "hero").statusCode()).isEqualTo(403);
+		assertThat(save(hero.http(), "hero", Map.of("headline", "x")).statusCode()).isEqualTo(403);
+		assertThat(stored("ocean", "hero")).isEqualTo("{\"headline\": \"남는 값\"}");
+		ok(get(login(global).http(), "hero"));
+	}
+
+	/**
 	 * 6-J3: 폼이 연 테마(theme_key)가 지금 켜진 테마와 다르면 409 이고 저장·기록이 없다. 권한(403) 뒤, 선언(404) 앞이다 — 새 테마가 그 화면을
 	 * 선언하지 않아도 409 다. 테마 키가 없으면 422 다.
 	 */
