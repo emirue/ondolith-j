@@ -144,6 +144,7 @@
   - **H2 에디터 「지도 넣기」**: 장소 검색·지도 누르기·블록 넣기(Tiptap 노드). 키가 없으면 자리표시.
   - 사용자 확인 전: U7·U8·U9, R5.
 - **6-I 로고·파비콘** (작다, U13 뒤): 27·31, 24 의 Organization 넓히기. 검증: 지정이 없으면 기본 마크, 사진 처리를 거친 png·jpg 만 받음, JSON-LD `logo` 는 절대 주소.
+  - 결과(2026-12-16): U13 (가)대로 A-201 에 사진 두 칸(`site.logo`·`site.favicon`)을 두었고, 테마 JSON 의 로고 거부는 그대로다. 파비콘은 404 밖 모든 껍데기의 `<link rel="icon">`, 로고는 공개 머리글과 홈 Organization `logo`(상호가 있을 때만)다. `/api/site` 에 두 값이 공개된다. 자세한 것은 `docs/decisions.md` 「Phase 6-I 구현 결과」.
 - **6-J 테마 화면 A-212** (U12 뒤, 둘로)
   - **J1 선언·저장·권한**: `screens` 거부(`shared/ThemeSpec.java:43`)를 풀고, 값은 JSONB 한 표에 둔다(게시판별 CREATE TABLE 금지와 같은 길). 화면 스코프 권한을 두고, 테마를 바꿨다 되돌려도 값이 남는다.
   - **J2 관리 화면·공개 값**: 사이드바, 칸 종류별 입력(링크는 `shared/LinkCheck.java`, 사진은 A-310 처리), 공개 API 의 값.

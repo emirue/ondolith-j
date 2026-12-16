@@ -8573,3 +8573,96 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 - M-2 글·댓글에서 걸러진 제출은 로그가 없어 운영자가 셀 수 없다. 가입·재설정은 고정 문구 INFO 한 줄을 남긴다.
 - M-4 댓글의 `parent_id` 오류와 숨은 칸이 겹치면 숨은 칸 422 가 먼저다(원문은 부모 확인이 먼저 — 차례가 다르다). 부모가 있는지 없는지는 새지 않는다.
 - 확인 못 한 것: 실제 브라우저 자동 완성·비밀번호 관리자가 이 칸을 채우는지, 스크린 리더로 들었을 때, 가입 204 의 응답 시간 실측(BCrypt 를 건너뛴 차이).
+
+## Phase 6-I 구현 결과 — 로고·파비콘 (2026-12-16)
+
+개요 6-I(`docs/superpowers/specs/2026-12-16-phase6-overview.md`)를 U13 (가) 추천대로 만들었다. 계획 문서는 없고 `6-I` 로 시작하는 커밋 메시지로 대신한다. 대표 이미지(6-B `seo.og_image`)와 같은 길을 따랐다: 사진 id 검증, `media` 행 확인, 설정 질의 하나의 사진 행 거름, site-url 기준 절대 주소.
+
+### 사용자 확인 항목
+
+- **U13 (가) 를 받았다고 보고 A-201 에 사진 두 칸을 두었다.** 설정 키는 `site.logo`·`site.favicon` 이고 값은 `media` id 다. 새 표는 없다. 답이 (다)면 키 둘·칸 둘·껍데기 두 곳을 빼면 된다. (나)면 테마 선언 쪽 길을 새로 만들어야 한다.
+- **테마 JSON 의 `logo`·`favicon` 거부(`shared/ThemeSpec.java:43`)는 그대로다.** 테마가 로고를 지정하는 길은 만들지 않았다. 원문 FR-310 은 활성 테마 `theme.json` 의 `static/` 경로였고 테마를 바꾸면 로고도 바뀌었다. 여기서는 사이트 설정이라 테마를 바꿔도 로고·파비콘은 그대로다.
+- **`/api/site` 에 두 값을 공개한다.** `logo`·`favicon` 은 `/api/media/{id}` 또는 null 이다. 공개 머리글과 A-201 미리보기가 읽는다.
+  - 공개해도 되는 까닭: 사진은 id 를 아는 누구나 이미 본다(`ops/MediaController.java`, 1-C3).
+  - 질의는 하나 그대로다. 사진 행이 없거나 값이 깨지면 null 이다(껍데기와 같은 거름).
+  - 상대 주소로 둔 까닭: SPA 는 같은 출처에서 읽는다. 또 `/api/media` 는 `Cross-Origin-Resource-Policy: same-origin` 이라, 화면 출처가 site-url 과 다르면(개발 서버 등) 절대 주소가 막힐 수 있다(추정 — 브라우저로 확인 안 함). 껍데기와 JSON-LD 는 지시대로 site-url 기준 절대 주소다.
+
+### 원문·개요와 다른 곳
+
+- **SVG·ICO 를 받지 않는다**(U13). 원문 FR-310 은 SVG 를 `<img>` 로만 그리며 받았다. 여기서는 A-310 사진 처리를 지나 jpg·png 로 다시 인코딩된 사진만 가리킬 수 있다.
+  - 파비콘도 PNG·JPEG 이다. 긴 변 1920 이하로 줄인 사진을 그대로 쓴다. 정사각형 맞춤·작은 크기 따로 만들기는 없다.
+- **관리 머리글에는 로고를 넣지 않았다.** 원문은 관리자 화면 머리글의 마크도 바꿨다. 여기 관리 머리글(`app/App.tsx:86`)에는 원래 마크가 없고 사용자 메뉴뿐이다. 관리 화면도 파비콘은 껍데기에서 받는다.
+- **Organization 은 상호가 있을 때만이다.** 원문 FR-719 는 「site_url 이 있으면 로고를 절대 주소로」 싣는다. 여기 Organization 은 4-D PD-10 대로 상호(`business.name`)가 있을 때만 나간다. 그래서 상호가 없으면 JSON-LD 에 로고도 없다.
+- **404 껍데기에는 파비콘이 없다.** 404 는 설정을 읽지 않는다(P4D-8 — 없음과 비공개가 바이트까지 같다). 그래서 브라우저 기본 아이콘이다. failover(S3 의 SPA)에는 껍데기가 없어 파비콘도 없다.
+- **「기본 마크」는 지금 모양 그대로다.** 이 저장소에는 기본 로고·파비콘 파일이 없다(`public/` 없음).
+  - 지정이 없으면 머리글은 사이트 이름 글자다.
+  - 탭에는 `<link rel="icon">` 가 없다. 브라우저가 `/favicon.ico` 를 묻고 404 껍데기를 받는다 — 6-I 전과 같다(P4D-5 의 404 경로).
+  - 빌드 `index.html` 에도 기본 아이콘이 없어 link 가 둘 나가지 않는다. 시험이 소스 `index.html` 을 읽어 본다. `vite.config.ts` 의 `transformIndexHtml` 둘은 CSP·판 `<meta>` 만 넣는다(확인).
+- **이미 열린 탭은 파비콘이 바로 바뀌지 않는다.** SPA 는 `<head>` 를 다시 그리지 않으므로 새로 고쳐야 한다. 공개 머리글 로고는 저장 뒤 `/api/site` 를 다시 읽어 바로 바뀐다.
+- **「같은 컴포넌트 재사용」은 표시 부품을 하나로 뺀 것으로 읽었다.** 6-B 의 대표 이미지 칸은 SeoPage 안에 바로 쓰여 있었다.
+  - 그것을 `features/admin/PhotoField.tsx` 로 빼서 대표 이미지·로고·파비콘이 함께 쓴다. 부품은 미리보기·빼기·jpg·png 파일 칸·오류만 그린다.
+  - 올리기 호출(`/api/admin/pages/media`)은 각 화면의 `useSave` 인자 안에 그대로 두었다. 밖으로 빼면 `adminContract.test.ts` FR-724 가 「useSave 밖 요청」으로 잡고, `OUTSIDE_SAVE` 에 줄을 더하는 것은 계약을 약하게 하는 일이다.
+  - 그래서 「같은 파일을 두 번 올리지 않는」 몇 줄은 SeoPage 와 SettingsPage 에 각각 있다.
+  - SeoPage 는 요소 id 만 바뀌었다(`image-note` → `og_image-note` 등). 기존 SeoPage 시험은 고치지 않고 녹색이다.
+
+### 만든 것
+
+- 서버
+  - `admin/SettingsController.java`: `logo`·`favicon` 칸. 6-B 와 같은 규칙이다 — UUID 꼴 + `media` 행이 있음. 아니면 422 「올린 사진이 아닙니다」(`SeoController.BAD_IMAGE`). 빈 값은 빼기, 빠지면 그대로다. 재인증은 없다(공개 값, 기본 설명과 같다). 작업 로그 요약은 바뀐 키 이름뿐이다.
+  - `ops/SiteController.java`: `/api/site` 에 `logo`·`favicon`.
+  - `ops/ShellController.java`
+    - 설정 질의에 두 키를 더했다. 사진 행 거름은 `key NOT IN ('seo.og_image', 'site.logo', 'site.favicon') OR EXISTS …` 로 넓혔다.
+    - 파비콘은 `site()` 한 곳에서 낸다. 그래서 404 밖 모든 껍데기(내용·앱·관리)에 실린다. 속성 이스케이프는 PD-11 `text()` 다.
+    - 로고는 `home()` 의 Organization `logo` 다.
+- 프런트
+  - `features/admin/PhotoField.tsx`(새 파일)
+  - `SettingsPage.tsx`(로고·파비콘 칸)
+  - `SeoPage.tsx`(PhotoField 로 바꿈)
+  - `site/SiteHeader.tsx`·`PublicShell.tsx`(로고가 있으면 홈 링크가 사이트 이름을 alt 로 한 그림)
+- 생성물: `openapi.json`(`OpenApiFileTest`)·`schema.d.ts`(`npm run gen:api`)
+- 시험
+  - 백엔드: `SettingsApiTest` 둘, `ShellApiTest` 둘
+  - `SiteThemeApiTest`·`OpenApiFileTest` 의 `/api/site` 칸 목록에 두 칸을 더했다. `OpenApiFileTest` 에는 null 가능과 A-201 422 설명 단언도 더했다.
+  - 프런트: `SettingsPage.test` 여섯, `SiteHeader.test` 둘, `PublicShell.test` 하나
+
+### 검증
+
+- Red 는 옳은 이유로 섰다.
+  - 설정: 틀린 로고 id 에 422 를 기대했는데 204 가 왔다.
+  - `/api/site`: 칸 목록에 `logo`·`favicon` 이 없었다.
+  - 파비콘: `link[rel=icon]` 이 0개였다.
+  - 로고: Organization 에 `logo` 가 없었다. 처음에는 NPE 였다. `path()` 로 바꿔 단언 실패로 Red 를 봤다.
+  - A-201 화면: 칸이 없었다.
+  - 머리글: 홈 링크 안에 그림이 없었다.
+- **SVG·ICO 시험은 Red-first 가 아니다.** A-310 의 기존 동작(415·422·`media` 행 수 그대로)을 고정하는 시험이라 처음부터 녹색이다. ICO 는 PNG 를 감싼 ICO 헤더 22바이트다. 이 저장소에는 ICO 리더가 없어(TwelveMonkeys 는 `imageio-jpeg` 만) 상태와 행 수만 단언했다. Red 는 아래 변이로 봤다.
+- 변이(Red 확인 뒤 `cmp` 로 되돌림)
+  - 서버
+    - A-310 이 `image/svg+xml` 를 받게 함: 415 기대에 422
+    - 설정 검사에서 `media` 행 확인을 뺌: 422 기대에 204
+    - `/api/site` 거름에서 `site.favicon` 을 뺌: 지운 사진에 null 이 아님
+    - 파비콘을 앱·관리 경로에서 뺌: `/login` 에 link 0개
+    - 껍데기 거름에서 `site.favicon` 을 뺌: 지운 사진의 link 가 남음
+    - 파비콘을 따로 질의: `P4D_8_질의_수` 에서 2 기대에 3
+    - 로고를 상대 주소로: 절대 주소 기대에 상대 주소
+  - 프런트
+    - 올린 사진 기억을 없앰: 422 뒤·재인증 뒤 두 시험이 Red
+    - 저장 뒤 비우기를 없앰: 빼기 체크가 남음
+    - 오류 칸 초점을 없앰
+    - 오류를 접근 가능한 설명에서 뺌
+    - 파일 칸 `accept` 를 `image/*` 로 넓힘
+    - PublicShell 이 로고를 넘기지 않음
+- 마무리 시험
+  - 백엔드 전체 2350건이 녹색이다(실패·오류·건너뜀 0). 6-C 절의 2336건은 6-C 검토 전 숫자라 이번 증가분과 바로 견주지 않는다. 이번에 더한 백엔드 시험은 넷이다.
+  - 프런트 `npm test` 1291건(104파일)과 `npm run typecheck` 가 녹색이다. `adminContract.test.ts` 는 고치지 않았다.
+  - 셸 시험 7파일이 녹색이다.
+  - `gen:api` 를 다시 돌려도 차이가 없다.
+
+### 미실행
+
+- E2E 를 쓰지 않았고 로컬에서 돌리지 않았다(CI 몫).
+- 실제 브라우저에서 확인하지 않은 것
+  - 탭 아이콘으로 바뀌는지
+  - 1920px 사진을 파비콘으로 줄여 그리는 모양
+  - `/api/media` 의 `no-store`(Q22)일 때 파비콘을 다시 받는 횟수
+- 검색엔진이 Organization `logo` 를 읽어 노출하는지 확인하지 않았다(리치 결과 테스트 등).
+- 메모리 재측정(Phase 6 끝난 뒤 한 번에).
