@@ -282,10 +282,16 @@ echo "백업 끝: $T")
   - 앱이 `pg_dump` 를 자식 프로세스로 부른다(만들 때만 돈다). 서버에 DB 와 같은 판 이상의 클라이언트가 있어야 한다: `sudo apt-get install -y postgresql-client-18`(PGDG 저장소, 명령은 확인 안 함 — 같은 서버에 PostgreSQL 18 서버를 깔았으면 이미 있을 수 있다). PATH 밖이면 `config/application.properties` 에 `ondolithj.backup.pg-dump=<절대 경로>` 를 둔다.
   - 접속은 설정 파일의 `db.url`·`db.user`·`db.password` 다. `db.url` 의 매개변수는 `sslmode` 만 받는다. 비밀번호는 0600 임시 비밀번호 파일로 넘기고 끝나면 지운다(명령줄·로그에 남지 않는다). DB 비밀번호에 줄바꿈이 있으면 만들지 않는다.
   - 한 번에 하나만 만든다. 60분 안에 끝나야 하고, `backup.dir` 디스크의 남은 공간이 `ondolithj.media.min-free`(1 GiB) 아래면 실패로 보인다.
-  - 묶음은 `backup.dir` 에 `ondolith-j-backup-<시각>.zip` 으로 쌓이고 앱이 지우지 않는다. 내려받은 뒤 서버에서 직접 지운다.
+  - 손으로 만든 묶음은 `backup.dir` 에 `ondolith-j-backup-<시각>.zip` 으로 쌓이고 앱이 지우지 않는다. 내려받은 뒤 서버에서 직접 지운다.
   - 묶음에는 `upload.dir` 아래의 정규 파일이 모두 들어간다. 그래서 `upload.dir` 이 설정 파일을 품거나(설정 파일 폴더 또는 그 위) `backup.dir` 과 같으면 만들기를 거절한다. 기본값(설정 파일 옆 `uploads`·`backups`)은 괜찮다.
   - `backup.dir` 은 앱이 처음 만들 때 0700 이다. 이미 있던 폴더의 권한은 바꾸지 않으니 `sudo chmod 700 <backup.dir>` 로 맞춘다.
   - 실패하면 화면에는 원인 요약만 보인다. `pg_dump` 출력과 서버 경로는 로그(`journalctl -u ondolith-j | grep '백업 실패'`)에 있다.
+- **자동 백업(A-604, 6-E).** 같은 화면에서 켜고(기본 꺼짐) 시각(매일 0~23시, 기본 0시)과 보관 개수(1~30, 기본 7)를 정한다. 「관리자」 역할만, 재인증 뒤 저장한다.
+  - 앱 안의 스케줄러가 1분마다 보고, 그 시각이면 하루 한 번 같은 묶음을 `ondolith-j-backup-<시각>-auto.zip` 으로 만든다. 시각은 **서버 시계**다 — 서버 시간대가 UTC 면 0시가 한국 오전 9시다(화면이 시간대를 적는다).
+  - 그 시각에 앱이 꺼져 있었으면 그날은 건너뛴다. 같은 날 재시작해도, 실패한 날도 다시 만들지 않는다. 수동 백업이 도는 중이면 양보하고 그 시각 안에서 다음 분에 다시 본다.
+  - 새 묶음을 다 만든 뒤에만 **자동 묶음(`-auto`)만** 새것부터 보관 개수만큼 남기고 지운다. 손으로 만든 묶음·링크·다른 파일은 세지도 지우지도 않는다. 실패하면 이전 묶음은 그대로다.
+  - 결과(성공·실패 원인 요약)는 작업 로그에 주체 「시스템」으로 남고, 화면에 마지막 자동 백업·다음 예정·마지막 실패가 보인다.
+  - **자동 백업은 서버와 같은 디스크에 있다.** 디스크나 서버가 고장 나면 함께 잃으니 스냅숏·내려받은 사본을 서버 밖에 둔다. 보관 개수 × (DB + 업로드 폴더)만큼 디스크를 쓴다.
 
 ## 8. 업그레이드 — 3단계(NFR-301)
 
@@ -340,7 +346,7 @@ echo "복원 끝")
 ```bash
 sudo systemctl stop ondolith-j
 (set -eo pipefail
-Z=<묶음 경로>   # ondolith-j-backup-<시각>.zip
+Z=<묶음 경로>   # ondolith-j-backup-<시각>.zip, 자동 백업은 ondolith-j-backup-<시각>-auto.zip(꼴이 같다)
 D=$(sudo mktemp -d)
 sudo unzip -q "$Z" -d "$D"   # unzip 이 없으면 sudo apt-get install -y unzip
 sudo -u postgres createdb -O ondolithj ondolithj_restored
