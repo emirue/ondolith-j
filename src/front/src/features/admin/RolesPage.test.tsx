@@ -393,6 +393,27 @@ describe("역할", () => {
     expect(within(op).queryByRole("combobox", { name: "테마 화면" })).toBeNull();
   });
 
+  // 6-J3 독립 검토 M-2: 그 사이 다른 관리자가 테마를 바꿨다 — 화면 고르기를 새 테마로 다시 읽고 오류 안내는 남긴다
+  it("theme_key_422_면_역할_목록을_다시_읽어_새_테마의_화면을_보이고_오류는_남는다", async () => {
+    let theme: unknown = OCEAN;
+    const { f } = renderRoles({
+      get: (s) => json(200, { roles: s.roles, permissions: THEMED, boards: BOARDS, theme }),
+      post: () => {
+        theme = { key: "dusk", screens: [{ key: "hero", title: "황혼 배너" }] };
+        return problem(422, { status: 422, errors: { theme_key: "지금 켜진 테마의 키여야 합니다" } });
+      },
+    });
+    const u = userEvent.setup();
+    const op = await role("운영자");
+    await u.selectOptions(within(op).getByRole("combobox", { name: "줄 권한" }), "theme.edit_content");
+    await u.selectOptions(within(op).getByRole("combobox", { name: "테마 화면" }), "hero");
+    await u.click(within(op).getByRole("button", { name: "부여" }));
+    await waitFor(() => expect(options(within(op).getByRole("combobox", { name: "테마 화면" }))).toEqual(["모든 화면", "황혼 배너 (hero)"]));
+    expect(f.mock.calls.filter(([req]) => new URL(req.url).pathname === "/api/admin/roles" && req.method === "GET")).toHaveLength(2);
+    const picker = within(op).getByRole("combobox", { name: "테마 화면" });
+    expect(within(op).getByText("지금 켜진 테마의 키여야 합니다")).toHaveAttribute("id", picker.getAttribute("aria-describedby"));
+  });
+
   it("theme_key·theme_screen_422_는_화면_고르기_옆_칸_오류이고_초점은_화면_고르기 — role=alert 없음", async () => {
     let n = 0;
     renderRoles({

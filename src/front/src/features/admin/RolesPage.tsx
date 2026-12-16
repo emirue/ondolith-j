@@ -124,6 +124,7 @@ function GrantPermission({ id, options, scoped, boards, theme, done }: { id: str
   const [picked, setPicked] = useState<string>();
   const [pickedBoard, setPickedBoard] = useState("");
   const [pickedScreen, setPickedScreen] = useState("");
+  const queries = useQueryClient();
   // 부여한 권한은 다시 읽은 목록에서 빠진다 — 고른 값이 없어졌으면 첫 항목(빠진 값을 다시 보내지 않게)
   const value = options.includes(picked ?? "") ? picked : options[0];
   // 게시판 고르기는 범위 가능 키에만 — 범위 불가 키로 바꾸면 앞서 고른 게시판을 보내지 않는다. 「모든 게시판」(빈 값)은 전역 부여
@@ -133,7 +134,14 @@ function GrantPermission({ id, options, scoped, boards, theme, done }: { id: str
   const screens = value === "theme.edit_content" ? (theme?.screens ?? []) : [];
   const screen = screens.some((s) => s.key === pickedScreen) ? pickedScreen : "";
   const save = useSave({
-    send: (body: { permission?: string; board_id?: string; theme_key?: string; theme_screen?: string }) => api.POST("/api/admin/roles/{id}/permissions", { params: { path: { id } }, body }),
+    send: async (body: { permission?: string; board_id?: string; theme_key?: string; theme_screen?: string }) => {
+      const sent = await api.POST("/api/admin/roles/{id}/permissions", { params: { path: { id } }, body });
+      // 그 사이 테마가 바뀌었다 — 화면 고르기를 새 테마로 다시 읽는다. 칸 오류 안내는 useSave 가 남긴다(6-J3 독립 검토 M-2)
+      if (sent.response.status === 422 && (sent.error as { errors?: Record<string, string> } | undefined)?.errors?.theme_key) {
+        void queries.invalidateQueries({ queryKey: ["admin", "roles"] });
+      }
+      return sent;
+    },
     success: "권한을 부여했습니다",
     // 범위 부여는 키를 고르기에 남긴다 — 마지막 항목을 전역으로 줄 때만 단추가 사라진다
     onSuccess: () => done(options.length === 1 && !board && !screen),
