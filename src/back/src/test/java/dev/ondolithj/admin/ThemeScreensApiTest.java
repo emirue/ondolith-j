@@ -471,6 +471,9 @@ class ThemeScreensApiTest {
 		activeTheme("ocean");
 		UUID photo = media();
 		noContent(save(op.http(), "hero", Map.of("headline", " 환영합니다 ", "intro", "첫 줄\n둘째 줄", "photo", photo.toString())));
+		// 다른 테마의 값은 내지 않는다 — ocean 에 행이 없는 화면에만 dusk 값이 있어도(같은 화면 키를 ocean 행이 덮어 가리지 않는 경우)
+		f.sql("INSERT INTO theme_screen_values (theme_key, screen_key, data) VALUES ('dusk', 'links', '{\"home\": \"/dusk\"}')");
+		assertThat(json.readTree(f.http().get(PUBLIC).body()).at("/screens/links/home").asString()).isEmpty();
 		// 저장 API 를 거치지 않은 값: 선언 밖 칸, 링크 검사에 떨어지는 값, 글자가 아닌 값, 다른 화면 키
 		f.sql("UPDATE theme_screen_values SET data = data || '{\"secret\": \"숨은 값\", \"more\": \"javascript:alert(1)\"}'::jsonb "
 				+ "WHERE theme_key = 'ocean' AND screen_key = 'hero'");
