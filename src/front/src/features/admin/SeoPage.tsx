@@ -12,6 +12,7 @@ import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
+import { PhotoField } from "./PhotoField";
 
 type Seo = components["schemas"]["SeoView"];
 
@@ -150,28 +151,17 @@ function SeoForm({ seo, canUpload }: { seo: Seo; canUpload: boolean }) {
         <p id="robots-note" className="text-sm text-muted-foreground">기본 규칙 뒤에 붙습니다. User-agent·Disallow·Crawl-delay·Sitemap(이 사이트 주소) 줄과 # 주석만 적을 수 있습니다. 기본 규칙(관리자·내 정보·검색 막기)을 덮지 않게 Allow 는 받지 않습니다. 2000자 이하</p>
         {message("robots_extra")}
       </div>
-      <fieldset className="space-y-2" aria-describedby={described("og_image", "image-note")}>
-        <legend className="text-sm font-medium">대표 이미지</legend>
-        <p id="image-note" className="text-sm text-muted-foreground">링크 미리보기에 쓰는 사진입니다. 글·상품처럼 자기 사진이 있는 화면은 자기 사진이 먼저입니다. JPEG·PNG</p>
-        {image && (
-          <>
-            <img src={`/api/media/${image}`} alt="지금 대표 이미지" className="max-h-40 rounded-md border" />
-            <div className="flex items-center gap-2">
-              <input id="remove_image" type="checkbox" {...form.register("remove_image")} />
-              <Label htmlFor="remove_image">대표 이미지 빼기</Label>
-            </div>
-          </>
-        )}
-        {canUpload ? (
-          <div className="space-y-1">
-            <Label htmlFor="image_file">{image ? "새 대표 이미지" : "대표 이미지 파일"}</Label>
-            <input id="image_file" ref={fileInput} type="file" accept="image/jpeg,image/png" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-          </div>
-        ) : (
-          <p className="text-sm">사진을 올리려면 페이지 편집 권한(page.update)이 있어야 합니다</p>
-        )}
-        {message("og_image")}
-      </fieldset>
+      <PhotoField
+        name="og_image"
+        label="대표 이미지"
+        note="링크 미리보기에 쓰는 사진입니다. 글·상품처럼 자기 사진이 있는 화면은 자기 사진이 먼저입니다. JPEG·PNG"
+        src={image ? `/api/media/${image}` : ""}
+        remove={form.register("remove_image")}
+        canUpload={canUpload}
+        input={fileInput}
+        onFile={setFile}
+        error={err.og_image}
+      />
       <Button type="submit" aria-disabled={save.pending || undefined} className="aria-disabled:opacity-50">
         {save.pending ? "처리 중…" : "저장"}
       </Button>

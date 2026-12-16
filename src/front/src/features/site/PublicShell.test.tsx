@@ -123,6 +123,13 @@ describe("PublicShell", () => {
     expect(await within(await screen.findByRole("banner")).findByRole("link", { name: "내 사이트" })).toHaveAttribute("href", "/");
   });
 
+  it("6I_사이트_정보에_로고가_있으면_머리글_홈_링크가_로고_그림이다", async () => {
+    mockApi((req) => (new URL(req.url).pathname === "/api/site" ? json(200, { name: "내 사이트", type: "cms", logo: "/api/media/p-1", favicon: null }) : ok(req)));
+    renderShell("/login");
+    const link = await within(await screen.findByRole("banner")).findByRole("link", { name: "내 사이트" });
+    expect(within(link).getByRole("img", { name: "내 사이트" })).toHaveAttribute("src", "/api/media/p-1");
+  });
+
   it("바닥글_p_에_사이트_이름이_글자로_있다", async () => {
     mockApi(ok);
     renderShell("/login");

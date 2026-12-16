@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { renderWithQuery } from "@/test-api";
 import { SiteHeader } from "./SiteHeader";
@@ -35,6 +35,20 @@ describe("SiteHeader", () => {
     expect(screen.getByRole("link", { name: "내 사이트" })).toHaveAttribute("href", "/");
     expect(h).toContainElement(screen.getByRole("navigation", { name: "가짜 메뉴" }));
     expect(h).toContainElement(screen.getByRole("button", { name: "사용자" }));
+  });
+
+  it("로고가_없으면_홈_링크는_이름_글자이고_그림이_없다", () => {
+    header("bar");
+    expect(screen.getByRole("link", { name: "내 사이트" })).toHaveTextContent("내 사이트");
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  it("6I_로고가_있으면_홈_링크는_사이트_이름을_alt_로_한_로고_그림이다", () => {
+    renderWithQuery(<SiteHeader name="내 사이트" logo="/api/media/p-1" layout="bar" menu={null} user={null} />);
+    const link = screen.getByRole("link", { name: "내 사이트" });
+    expect(link).toHaveAttribute("href", "/");
+    expect(within(link).getByRole("img", { name: "내 사이트" })).toHaveAttribute("src", "/api/media/p-1");
+    expect(link).toHaveTextContent(/^$/);
   });
 
   it("이름이_없으면_링크도_없다", () => {
