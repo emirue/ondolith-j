@@ -4,8 +4,6 @@ import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.net.URLDecoder;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
@@ -84,6 +82,10 @@ class Backups implements DisposableBean {
 	/** pgJDBC 에만 있는 로그 설정이라 버리는 매개변수(Testcontainers 가 붙인다). 그 밖에는 sslmode 만 받는다 — 접속을 바꾸는 값을 조용히 잃지 않게. */
 	private static final Set<String> IGNORED = Set.of("loggerLevel");
 
+	/** jdbc:postgresql://(호스트 | [IPv6])[:포트]/DB[?매개변수]. 호스트 글자는 설치 규칙(InstallRequest db_host)에서 대괄호·콜론을 뺀 것이다. */
+	private static final Pattern JDBC = Pattern
+		.compile("jdbc:postgresql://(\\[[A-Za-z0-9.:]+\\]|[A-Za-z0-9._-]+)(?::(\\d{1,5}))?/([^/?]+)(?:\\?(.*))?");
+
 	private static final FileAttribute<Set<PosixFilePermission>> DIR = PosixFilePermissions
 		.asFileAttribute(PosixFilePermissions.fromString("rwx------"));
 
@@ -97,17 +99,35 @@ class Backups implements DisposableBean {
 	record BackupFile(String id, long size, Instant createdAt) {
 	}
 
-	/** 화면에 그대로 보이는 실패 문구(코드 상수 + 설정 값·pg_dump stderr 끝). 비밀번호를 싣지 않는다. */
+	static final String CONFIG_INSIDE = "업로드 폴더(upload.dir)가 설정 파일을 품고 있어 백업하지 않습니다 — 묶음에 seal.key·DB 비밀번호가 "
+			+ "들어갑니다. upload.dir 을 설정 파일 폴더 밖으로 옮기세요";
+
+	static final String SAME_DIR = "백업 폴더(backup.dir)와 업로드 폴더(upload.dir)가 같아 백업하지 않습니다. 둘을 다른 폴더로 두세요";
+
+	/**
+	 * 실패. message 는 목록 응답에 그대로 보이는 요약이라 서버 경로·pg_dump stderr 를 싣지 않는다(6-D 독립 검토 m-6). detail 은 서버 로그에만 남긴다.
+	 * 둘 다 비밀번호를 싣지 않는다.
+	 */
 	static final class Failed extends RuntimeException {
 
+		final String detail;
+
 		Failed(String message) {
+			this(message, "");
+		}
+
+		Failed(String message, String detail) {
 			super(message, null, false, false);
+			this.detail = detail;
 		}
 	}
 
 	private final Path dir;
 
 	private final Path uploads;
+
+	/** 설정 파일(ondolith-j.properties) 자리. 모르면 null(시험·설정 파일 없는 배치). */
+	private final Path config;
 
 	private final String pgDump;
 
@@ -126,11 +146,12 @@ class Backups implements DisposableBean {
 	private Status status = new Status("idle", null, null);
 
 	Backups(@Value("${ondolithj.backup-dir}") Path dir, @Value("${ondolithj.upload-dir}") Path uploads,
-			@Value("${ondolithj.backup.pg-dump:pg_dump}") String pgDump, @Value("${spring.datasource.url}") String url,
+			@Value("${ondolithj.config-file:}") String config, @Value("${ondolithj.backup.pg-dump:pg_dump}") String pgDump, @Value("${spring.datasource.url}") String url,
 			@Value("${spring.datasource.username}") String user, @Value("${spring.datasource.password}") String password,
 			@Value("${ondolithj.media.min-free:1073741824}") long minFree) {
 		this.dir = dir.toAbsolutePath().normalize();
 		this.uploads = uploads.toAbsolutePath().normalize();
+		this.config = config.isEmpty() ? null : Path.of(config).toAbsolutePath().normalize();
 		this.pgDump = pgDump;
 		this.url = url;
 		this.user = user;
@@ -195,33 +216,31 @@ class Backups implements DisposableBean {
 	}
 
 	/**
-	 * JDBC 주소를 libpq 환경 변수로 나눈다. 받는 꼴은 jdbc:postgresql://호스트[:포트]/DB[?sslmode=…] 하나다(설치가 만드는 꼴, IPv6 는 대괄호).
-	 * 다중 호스트·사용자 정보·sslmode 밖의 매개변수는 실패다. 문구에는 매개변수 이름만 싣는다 — 값에 비밀번호가 있을 수 있다.
+	 * JDBC 주소를 libpq 환경 변수로 나눈다. 받는 꼴은 jdbc:postgresql://호스트[:포트]/DB[?sslmode=…] 하나다 — 설치가 만드는 꼴(InstallService.jdbcUrl:
+	 * 호스트는 InstallRequest 의 글자, IPv6 는 대괄호, DB 이름은 퍼센트 인코딩)을 직접 푼다. java.net.URI 는 밑줄 호스트(my_db)를 읽지 못한다(6-D 독립 검토 I-3).
+	 * DB 이름은 pgJDBC 처럼 URLDecoder 로 푼다(같은 DB 에 붙게). 다중 호스트·사용자 정보·sslmode 밖의 매개변수는 실패다.
+	 * 문구에는 매개변수 이름만 싣는다 — 값에 비밀번호가 있을 수 있다.
 	 */
 	static Map<String, String> connection(String url, String user) {
-		URI u;
-		try {
-			u = new URI(url.startsWith("jdbc:") ? url.substring("jdbc:".length()) : url);
-		}
-		catch (URISyntaxException e) {
-			throw unusable("주소 꼴이 아님");
-		}
-		// 호스트가 없으면 URI 가 서버 주소로 풀지 못한 꼴이다(다중 호스트·빈 호스트·숫자 아닌 포트)
-		String path = u.getPath();
-		if (!"postgresql".equals(u.getScheme()) || u.getHost() == null || u.getUserInfo() != null || path == null
-				|| !path.matches("/[^/]+")) {
+		Matcher m = JDBC.matcher(url);
+		if (!m.matches()) {
 			throw unusable("jdbc:postgresql://호스트:포트/DB 꼴이 아님");
 		}
-		String host = u.getHost();
+		String host = m.group(1);
 		Map<String, String> env = new HashMap<>();
 		env.put("PGHOST", host.startsWith("[") ? host.substring(1, host.length() - 1) : host);
-		if (u.getPort() != -1) {
-			env.put("PGPORT", Integer.toString(u.getPort()));
+		if (m.group(2) != null) {
+			env.put("PGPORT", m.group(2));
 		}
-		env.put("PGDATABASE", path.substring(1));
+		try {
+			env.put("PGDATABASE", URLDecoder.decode(m.group(3), StandardCharsets.UTF_8));
+		}
+		catch (IllegalArgumentException e) {
+			throw unusable("DB 이름의 퍼센트 인코딩이 잘못됨");
+		}
 		env.put("PGUSER", user);
-		if (u.getRawQuery() != null) {
-			for (String pair : u.getRawQuery().split("&")) {
+		if (m.group(4) != null) {
+			for (String pair : m.group(4).split("&")) {
 				int eq = pair.indexOf('=');
 				String key = URLDecoder.decode(eq < 0 ? pair : pair.substring(0, eq), StandardCharsets.UTF_8);
 				if (key.equals("sslmode")) {
@@ -235,23 +254,34 @@ class Backups implements DisposableBean {
 		return env;
 	}
 
+	/** 서버 계정에 남은 libpq 변수(PGPASSWORD·PGSERVICE 등)가 섞이지 않게 비우고 접속 값과 비밀번호 파일만 넣는다. */
+	static void libpq(Map<String, String> target, Map<String, String> connection, Path pass) {
+		target.keySet().removeIf(k -> k.startsWith("PG"));
+		target.putAll(connection);
+		target.put("PGPASSFILE", pass.toString());
+	}
+
 	private static Failed unusable(String why) {
 		return new Failed("db.url 을 pg_dump 접속 값으로 바꿀 수 없습니다: " + why);
 	}
 
 	private void run(String id) {
 		String error = null;
+		String detail = "";
 		try {
 			make(id);
 		}
 		catch (Failed e) {
 			error = e.getMessage();
+			detail = e.detail;
 		}
 		catch (InterruptedException e) {
 			error = "앱이 멈춰 백업을 그만두었습니다";
 		}
 		catch (IOException | RuntimeException e) {
-			error = "백업을 만들지 못했습니다: " + e;
+			// 예외 문구에는 서버 절대 경로가 실린다 — 응답에는 종류만, 문구는 로그에
+			error = "묶음을 만들지 못했습니다(" + e.getClass().getSimpleName() + "). 자세한 내용은 서버 로그를 보세요";
+			detail = String.valueOf(e.getMessage());
 		}
 		finally {
 			for (String kind : List.of("dump", "err", "pgpass", "zip")) {
@@ -267,7 +297,7 @@ class Backups implements DisposableBean {
 			log.info("백업을 만들었습니다: {}", id);
 		}
 		else {
-			log.warn("백업 실패 {}: {}", id, error);
+			log.warn("백업 실패 {}: {}{}", id, error, detail.isEmpty() ? "" : " — " + mask(detail));
 		}
 		synchronized (this) {
 			status = new Status(error == null ? "done" : "failed", id, error);
@@ -277,6 +307,21 @@ class Backups implements DisposableBean {
 	private void make(String id) throws IOException, InterruptedException {
 		Map<String, String> env = connection(url, user);
 		Files.createDirectories(dir, DIR);
+		if (Files.isDirectory(uploads)) {
+			Path root = uploads.toRealPath();
+			// 같으면 업로드를 걷다 백업 폴더라 통째로 건너뛰어, 업로드 없는 묶음이 done 이 된다(6-D 독립 검토 m-1)
+			if (root.equals(dir.toRealPath())) {
+				throw new Failed(SAME_DIR);
+			}
+			// 설정 파일을 걸러 넣지 않고 거절한다 — 묶음에 무엇이 빠졌는지 운영자가 알아야 한다(6-D 독립 검토 I-2)
+			if (config != null && Files.exists(config) && config.toRealPath().startsWith(root)) {
+				throw new Failed(CONFIG_INSIDE);
+			}
+		}
+		// 비밀번호 파일은 한 줄에 한 항목이다 — 줄바꿈이 있으면 뒤 줄이 다른 항목이 된다(6-D 독립 검토 m-5)
+		if (password.contains("\n") || password.contains("\r")) {
+			throw new Failed("DB 비밀번호에 줄바꿈이 있어 pg_dump 비밀번호 파일에 쓸 수 없습니다. DB 비밀번호를 바꾸세요");
+		}
 		long free = Files.getFileStore(dir).getUsableSpace();
 		if (free < minFree) {
 			throw new Failed("서버 저장 공간이 모자랍니다(남은 " + free / MIB + " MiB, 최소 " + minFree / MIB
@@ -291,17 +336,14 @@ class Backups implements DisposableBean {
 				"--exclude-table-data=spring_session_attributes")
 			.redirectOutput(dump.toFile())
 			.redirectError(err.toFile());
-		// 서버 계정에 남은 libpq 변수(PGPASSWORD·PGSERVICE 등)가 섞이지 않게 비우고 넣는다
-		pb.environment().keySet().removeIf(k -> k.startsWith("PG"));
-		pb.environment().putAll(env);
-		pb.environment().put("PGPASSFILE", pass.toString());
+		libpq(pb.environment(), env, pass);
 		Process p;
 		try {
 			p = pb.start();
 		}
 		catch (IOException e) {
-			throw new Failed("pg_dump 를 실행하지 못했습니다(" + pgDump + "). 서버에 DB 와 같은 판 이상의 PostgreSQL 클라이언트를 설치하거나 "
-					+ "설정 ondolithj.backup.pg-dump 를 고치세요");
+			throw new Failed("pg_dump 를 실행하지 못했습니다. 서버에 DB 와 같은 판 이상의 PostgreSQL 클라이언트를 설치하거나 "
+					+ "설정 ondolithj.backup.pg-dump 를 고치세요", "경로 " + pgDump + ": " + e.getMessage());
 		}
 		try {
 			if (!p.waitFor(TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
@@ -312,7 +354,7 @@ class Backups implements DisposableBean {
 			p.destroyForcibly();
 		}
 		if (p.exitValue() != 0) {
-			throw new Failed(failure(p.exitValue(), err));
+			throw failure(p.exitValue(), err);
 		}
 		Path zip = create(id, "zip");
 		try (ZipOutputStream out = new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(zip), 1 << 16))) {
@@ -325,8 +367,8 @@ class Backups implements DisposableBean {
 		Files.move(zip, dir.resolve("ondolith-j-backup-" + id + ".zip"), StandardCopyOption.ATOMIC_MOVE);
 	}
 
-	/** 실패 문구: stderr 끝 몇 줄(비밀번호 가림). 판이 낮아 거절했으면 원인을 앞에 둔다. */
-	private String failure(int code, Path err) throws IOException {
+	/** 요약은 원인 종류만(판·접속·그 밖), stderr 끝 몇 줄은 상세(로그)로. */
+	private Failed failure(int code, Path err) throws IOException {
 		String text;
 		try (SeekableByteChannel ch = Files.newByteChannel(err)) {
 			ByteBuffer b = ByteBuffer.allocate((int) Math.min(ch.size(), TAIL_BYTES));
@@ -336,14 +378,24 @@ class Backups implements DisposableBean {
 			}
 			text = new String(b.array(), 0, b.position(), StandardCharsets.UTF_8);
 		}
-		if (!password.isEmpty()) {
-			text = text.replace(password, "***");
-		}
 		List<String> lines = text.strip().lines().toList();
 		String tail = String.join(" / ", lines.subList(Math.max(0, lines.size() - TAIL_LINES), lines.size()));
-		String cause = text.contains("server version mismatch")
-				? "pg_dump 판이 DB 서버보다 낮습니다. DB 와 같은 판 이상의 PostgreSQL 클라이언트를 설치하세요. " : "";
-		return cause + "pg_dump 가 실패했습니다(종료 " + code + "): " + tail;
+		String summary;
+		if (text.contains("server version mismatch")) {
+			summary = "pg_dump 판이 DB 서버보다 낮습니다. DB 와 같은 판 이상의 PostgreSQL 클라이언트를 설치하세요";
+		}
+		else if (text.contains("connection to server") || text.contains("could not connect")) {
+			summary = "pg_dump 가 DB 에 접속하지 못했습니다. 설정 파일의 db.url·db.user·db.password 와 DB 의 접속 허용(pg_hba.conf)을 확인하세요";
+		}
+		else {
+			summary = "pg_dump 가 실패했습니다(종료 " + code + ")";
+		}
+		return new Failed(summary + ". 자세한 내용은 서버 로그를 보세요", "종료 " + code + ": " + tail);
+	}
+
+	/** 로그에 남기기 전에 비밀번호를 가린다. */
+	private String mask(String text) {
+		return password.isEmpty() ? text : text.replace(password, "***");
 	}
 
 	/** 업로드 폴더를 걷는다. 링크는 따라가지 않고(FOLLOW_LINKS 없이 링크 자체의 속성), 백업 폴더가 그 안에 있으면 건너뛴다. */
