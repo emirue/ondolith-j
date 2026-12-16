@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.ops.FakeS3;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -51,14 +52,19 @@ class ThemeScreensApiTest {
 
 	static AuthFixture f;
 
+	static FakeS3 s3;
+
+	/** 껍데기를 켠다 — 값이 껍데기 HTML 에 실리지 않는 것을 503 이 아닌 실제 껍데기로 본다 */
 	@BeforeAll
 	static void start() throws Exception {
-		f = new AuthFixture().start(false);
+		s3 = new FakeS3();
+		f = new AuthFixture().start(false, "--ondolithj.shell-url=" + s3.base());
 	}
 
 	@AfterAll
 	static void stop() {
 		f.close();
+		s3.close();
 	}
 
 	@BeforeEach
@@ -445,9 +451,11 @@ class ThemeScreensApiTest {
 		assertThat(view.get("title").asString()).isEqualTo("<script>alert('evil')</script>");
 		assertThat(values(get(op.http(), "hero"))).containsExactly(Map.entry("headline", "<script>alert('evil')</script>"));
 		// 값은 공개 값 API(6-J2)로만 나간다 — /api/site 와 껍데기 HTML 에 없다
+		// 껍데기는 가짜 S3 가 준다 — 껍데기가 없을 때의 503 본문을 보지 않게 200 을 먼저 본다
 		for (String path : List.of("/api/site", "/")) {
-			String body = f.http().get(path).body();
-			assertThat(body).as(path).doesNotContain("evil").doesNotContain("onerror").doesNotContain("메인 배너");
+			HttpResponse<String> r = f.http().get(path);
+			assertThat(r.statusCode()).as(path).isEqualTo(200);
+			assertThat(r.body()).as(path).doesNotContain("evil").doesNotContain("onerror").doesNotContain("메인 배너");
 		}
 		// 공개 값 API 에서는 JSON 글자 그대로이고 브라우저가 HTML 로 읽지 않는다. 제목·라벨은 싣지 않는다
 		HttpResponse<String> pub = f.http().get(PUBLIC);
@@ -484,10 +492,11 @@ class ThemeScreensApiTest {
 		// 선언 차례, 선언된 칸은 모두 키가 있고 값이 없으면 빈 글자다(원문 D41 7절 — 생성 타입 string 과 맞다). 사진은 공개 주소
 		assertThat(r.body()).isEqualTo("{\"screens\":{\"hero\":{\"headline\":\"환영합니다\",\"intro\":\"첫 줄\\n둘째 줄\",\"more\":\"\","
 				+ "\"photo\":\"/api/media/" + photo + "\"},\"links\":{\"home\":\"\"}}}");
-		// 세션을 읽지 않는다 — 로그인한 관리자에게도 같은 바이트, 같은 Cache-Control 이 /api/site 와 같다
+		// 처리기는 세션·권한을 읽지 않는다 — 로그인한 관리자에게도 같은 바이트. 필터 체인은 /api/site·/api/menus·/api/health 와 같다
+		// (로그인 쿠키를 붙이면 spring_session.last_access_time 이 바뀐다 — 기존 API 체인 전체의 동작). 캐시에 남기지 않는다
 		HttpResponse<String> signedIn = op.http().get(PUBLIC);
 		assertThat(signedIn.body()).isEqualTo(r.body());
-		assertThat(r.headers().firstValue("Cache-Control")).isPresent().isEqualTo(f.http().get("/api/site").headers().firstValue("Cache-Control"));
+		assertThat(r.headers().firstValue("Cache-Control")).hasValueSatisfying(v -> assertThat(v).contains("no-store"));
 		// 사진 칸도 값이 없으면 빈 글자다(null 이 아니다)
 		f.sql("UPDATE theme_screen_values SET data = data - 'photo' WHERE theme_key = 'ocean' AND screen_key = 'hero'");
 		JsonNode photoless = json.readTree(f.http().get(PUBLIC).body()).at("/screens/hero/photo");

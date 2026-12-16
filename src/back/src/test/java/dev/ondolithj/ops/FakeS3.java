@@ -13,9 +13,9 @@ import java.util.concurrent.Executors;
 
 /**
  * 루프백 가짜 S3(4-D 스펙 2절). 받은 요청의 경로·If-None-Match 를 적고, 답은 시험이 reply 로 정한다. 요청마다 가상 스레드라 늦은 답이 다른 요청을
- * 막지 않는다.
+ * 막지 않는다. 다른 패키지의 시험도 껍데기를 켜려고 쓴다(ThemeScreensApiTest).
  */
-final class FakeS3 implements AutoCloseable {
+public final class FakeS3 implements AutoCloseable {
 
 	record Seen(String path, String ifNoneMatch) {
 	}
@@ -39,7 +39,7 @@ final class FakeS3 implements AutoCloseable {
 
 	private final HttpServer server;
 
-	FakeS3() throws IOException {
+	public FakeS3() throws IOException {
 		server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 		server.setExecutor(threads);
 		server.createContext("/", x -> {
@@ -62,7 +62,7 @@ final class FakeS3 implements AutoCloseable {
 	}
 
 	/** 껍데기 주소(설정 값). 판 마디와 index.html 은 ShellSource 가 붙인다. */
-	String base() {
+	public String base() {
 		return "http://127.0.0.1:" + port() + "/assets/t/";
 	}
 

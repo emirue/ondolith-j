@@ -26,7 +26,8 @@ import tools.jackson.databind.json.JsonMapper;
  * 값은 관리자가 A-212 에서 넣은 공개용 글이다(화면이 「공개됩니다」를 알린다). 선언에 있는 칸만, 지금 선언으로 다시 검사한 값만 낸다 — 다른 테마의 값·선언 밖 칸·
  * 검사에 떨어지는 옛 값은 없다. 선언된 칸은 모두 키가 있고 값이 없으면 사진 칸까지 빈 글자다(원문 D41 7절의 글 칸과 같다 — null 을 내면 생성 타입 string 과 어긋난다). 사진은 공개 주소다(행 존재는 저장 때 본다, J1 M-8).
  * /api/site 에 싣지 않는다 — 최대 10화면 × 20칸 × 5,000자라 모든 화면이 읽는 /api/site 를 키우고, /api/site 에는 읽기 한도가 없다.
- * 처리기 맨 앞에서 공개 읽기 IP 한도(4-B PB-3, 검색·목록과 한 키)를 센다. 세션·권한을 읽지 않는다. Cache-Control 은 체인 기본(no-store)이다.
+ * 처리기 맨 앞에서 공개 읽기 IP 한도(4-B PB-3, 검색·목록과 한 키)를 센다. 처리기는 세션·권한을 읽지 않는다. 필터 체인은 /api/site·/api/menus·/api/health 와 같다(로그인 쿠키를 붙이면
+ * spring_session.last_access_time 이 바뀐다 — 기존 API 체인 전체의 동작). Cache-Control 은 체인 기본(no-store)이다.
  */
 @RestController
 class ThemeValuesController {
