@@ -59,9 +59,10 @@ class ThemeValuesController {
 		ApiErrors.within(limiter.hit("read-ip:" + ClientIp.key(request), limits.publicReadIp()));
 		Themes.Active active = themes.active();
 		Map<String, JsonNode> stored = new HashMap<>();
-		// 화면이 없으면 값을 읽지 않는다(원문 D41 7절)
+		// 화면이 없으면 값을 읽지 않는다(원문 D41 7절). 선언에서 빠진 화면의 옛 행도 읽지 않는다
 		if (!active.screens().isEmpty()) {
-			jdbc.sql("SELECT screen_key, data::text FROM theme_screen_values WHERE theme_key = ?").param(active.key())
+			String[] keys = active.screens().stream().map(ThemeSpec.Screen::key).toArray(String[]::new);
+			jdbc.sql("SELECT screen_key, data::text FROM theme_screen_values WHERE theme_key = ? AND screen_key = ANY(?::text[])").params(active.key(), keys)
 				.query(rs -> {
 					stored.put(rs.getString(1), MAPPER.readTree(rs.getString(2)));
 				});

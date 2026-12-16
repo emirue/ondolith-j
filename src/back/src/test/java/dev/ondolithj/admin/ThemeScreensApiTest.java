@@ -496,6 +496,20 @@ class ThemeScreensApiTest {
 	}
 
 	@Test
+	void 공개_값은_선언에서_빠진_화면의_행을_읽지_않는다() throws Exception {
+		uploaded(OCEAN);
+		activeTheme("ocean");
+		noContent(save(login("operator").http(), "hero", Map.of("headline", "값")));
+		// 테마를 고쳐 올려 빠진 화면의 옛 행. 읽어 파싱하면 JSON 깊이 한도에 걸린다 — 응답이 깨지지 않으면 읽지 않은 것이다
+		String deep = "[".repeat(2000) + "]".repeat(2000);
+		f.sql("INSERT INTO theme_screen_values (theme_key, screen_key, data) VALUES ('ocean', 'gone', '{\"x\": " + deep + "}')");
+		HttpResponse<String> r = f.http().get(PUBLIC);
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+		assertThat(json.readTree(r.body()).at("/screens/hero/headline").asString()).isEqualTo("값");
+		assertThat(json.readTree(r.body()).get("screens").propertyNames()).containsExactly("hero", "links");
+	}
+
+	@Test
 	void 공개_값은_화면이_없는_테마면_빈_객체이고_깨진_선언도_같다() throws Exception {
 		assertThat(f.http().get(PUBLIC).body()).isEqualTo("{\"screens\":{}}");
 		uploaded(OCEAN);
