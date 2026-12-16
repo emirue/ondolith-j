@@ -1,4 +1,5 @@
-import { screen, waitFor } from "@testing-library/react";
+import { useQueryClient } from "@tanstack/react-query";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -25,7 +26,19 @@ const HERO = {
 
 const LINKS = { theme_key: "ocean", key: "links", title: "링크", fields: [{ key: "headline", label: "누리집 이름", type: "text" }], values: { headline: "링크 값" } };
 
-type Opts = { can?: Record<string, boolean>; screens?: Record<string, unknown>; get?: (key: string) => Response; upload?: () => Response; save?: () => Response };
+// 같은 화면 키를 두 테마가 칸 차례를 바꿔 선언했다(검토 I-1 재현)
+const OCEAN_HERO = { theme_key: "ocean", key: "hero", title: "메인 배너", fields: [{ key: "headline", label: "큰 제목", type: "text" }, { key: "more", label: "더 보기", type: "url" }], values: { headline: "오션 제목", more: "/ocean" } };
+const DUSK_HERO = { theme_key: "dusk", key: "hero", title: "황혼 배너", fields: [{ key: "more", label: "황혼 링크", type: "url" }, { key: "headline", label: "황혼 제목", type: "text" }], values: { more: "/dusk", headline: "황혼" } };
+
+/** 테마 켜기(ThemesPage)처럼 ["admin", "themes"] 를 무효화한다 */
+function Activate() {
+  const queries = useQueryClient();
+  return <button type="button" onClick={() => void queries.invalidateQueries({ queryKey: ["admin", "themes"] })}>다른 곳에서 테마 켜기</button>;
+}
+
+const settle = () => act(() => new Promise((r) => setTimeout(r, 50)));
+
+type Opts ={ can?: Record<string, boolean>; screens?: Record<string, unknown>; get?: (key: string) => Response; upload?: () => Response; save?: () => Response };
 
 /** GET /api/admin/theme-screens/{key} 는 screens[key](없으면 404), 사진 올리기·저장은 upload·save 가 답한다. 시험 쪽 링크로 다른 화면에 옮긴다. */
 function renderScreen({ can = { "theme.edit_content": true, "page.update": true }, screens = { hero: HERO, links: LINKS }, get, upload, save }: Opts = {}, route = "/admin/theme-screens/hero") {
@@ -40,6 +53,7 @@ function renderScreen({ can = { "theme.edit_content": true, "page.update": true 
   renderWithQuery(
     <>
       <Link to="/admin/theme-screens/links">링크 화면으로</Link>
+      <Activate />
       <Routes>
         <Route path="/admin/theme-screens/:key" element={<ThemeScreenPage />} />
       </Routes>
@@ -170,6 +184,38 @@ describe("테마 화면(A-212)", () => {
     expect(await screen.findByRole("heading", { name: "링크", level: 2 })).toHaveFocus();
     expect(await screen.findByLabelText("누리집 이름")).toHaveValue("링크 값");
     expect(screen.queryByText("500자 이하의 한 줄 글자만 받습니다")).toBeNull();
+  });
+
+  it("창_초점으로는_선언을_다시_읽지_않아_고치던_값이_그_칸_키로_나간다", async () => {
+    let current: unknown = OCEAN_HERO;
+    const f = renderScreen({ get: () => json(200, current) });
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText("큰 제목"), " 고침");
+    // 그 사이 다른 관리자가 칸 차례가 다른 dusk 를 켰다. TanStack Query 5 의 focusManager 는 visibilitychange 를 듣는다
+    current = DUSK_HERO;
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+    });
+    await settle();
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(saves(f)).toHaveLength(1));
+    expect(await sent(f)).toEqual({ values: { headline: "오션 제목 고침", more: "/ocean" } });
+  });
+
+  it("다시_읽은_선언이_바뀌면_폼을_새_선언으로_다시_채워_값이_다른_칸_키로_나가지_않는다", async () => {
+    let current: unknown = OCEAN_HERO;
+    const f = renderScreen({ get: () => json(200, current) });
+    const u = userEvent.setup();
+    expect(await screen.findByLabelText("큰 제목")).toHaveValue("오션 제목");
+    current = DUSK_HERO;
+    await u.click(screen.getByRole("button", { name: "다른 곳에서 테마 켜기" }));
+    // 라벨만 새 선언이고 값은 앞 순번에 남으면 「황혼 제목」 칸에 /ocean 이 보인다
+    await waitFor(() => expect(screen.getByLabelText("황혼 제목")).toHaveValue("황혼"));
+    expect(screen.getByLabelText("황혼 링크")).toHaveValue("/dusk");
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(saves(f)).toHaveLength(1));
+    expect(await sent(f)).toEqual({ values: { more: "/dusk", headline: "황혼" } });
   });
 
   it("권한이_없으면_폼_대신_권한이_없다고_한다", async () => {

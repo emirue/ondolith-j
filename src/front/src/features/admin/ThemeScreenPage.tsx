@@ -46,6 +46,8 @@ function ThemeScreen({ screenKey }: { screenKey: string }) {
     queryKey: ["admin", "themes", "screen", screenKey],
     // 떠나면 지운다 — 로그아웃 뒤 같은 탭의 다른 계정에게 앞 값이 보이지 않게(SeoPage 와 같다)
     gcTime: 0,
+    // 고치는 동안 창 초점만으로 새 선언을 읽어 폼을 갈아 끼우지 않는다(PageEditPage 와 같다)
+    refetchOnWindowFocus: false,
     queryFn: async () => {
       const { data, response } = await api.GET("/api/admin/theme-screens/{key}", { params: { path: { key: screenKey } } });
       if (!response.ok || !data) throw new LoadError(response.status);
@@ -56,7 +58,8 @@ function ThemeScreen({ screenKey }: { screenKey: string }) {
     <>
       <h2 ref={heading} tabIndex={-1} className="mb-4 text-xl font-semibold outline-none">{screen.data?.title ?? "테마 화면"}</h2>
       {screen.data ? (
-        <ThemeScreenForm screen={screen.data} canUpload={can?.["page.update"] === true} />
+        // 폼 값은 선언 순번이다 — 다시 읽은 선언(테마·칸 키·종류)이 다르면 다시 마운트해 값이 다른 칸 키로 나가지 않게 한다
+        <ThemeScreenForm key={[screen.data.theme_key, ...(screen.data.fields ?? []).map((f) => `${f.key}:${f.type}`)].join(" ")} screen={screen.data} canUpload={can?.["page.update"] === true} />
       ) : (
         screen.isError && <LoadFailure error={screen.error} failed="테마 화면을 불러오지 못했습니다. 테마가 바뀌었으면 메뉴에서 다시 고르세요" />
       )}
