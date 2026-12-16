@@ -444,11 +444,60 @@ class ThemeScreensApiTest {
 		JsonNode view = ok(get(op.http(), "hero"));
 		assertThat(view.get("title").asString()).isEqualTo("<script>alert('evil')</script>");
 		assertThat(values(get(op.http(), "hero"))).containsExactly(Map.entry("headline", "<script>alert('evil')</script>"));
-		// 화면·값은 공개 값이 아니다(J2 몫) — /api/site 와 껍데기 HTML 에 없다
+		// 값은 공개 값 API(6-J2)로만 나간다 — /api/site 와 껍데기 HTML 에 없다
 		for (String path : List.of("/api/site", "/")) {
 			String body = f.http().get(path).body();
 			assertThat(body).as(path).doesNotContain("evil").doesNotContain("onerror").doesNotContain("메인 배너");
 		}
+		// 공개 값 API 에서는 JSON 글자 그대로이고 브라우저가 HTML 로 읽지 않는다. 제목·라벨은 싣지 않는다
+		HttpResponse<String> pub = f.http().get(PUBLIC);
+		assertThat(json.readTree(pub.body()).at("/screens/hero/headline").asString()).isEqualTo("<script>alert('evil')</script>");
+		assertThat(pub.headers().firstValue("Content-Type")).hasValueSatisfying(v -> assertThat(v).startsWith("application/json"));
+		assertThat(pub.headers().firstValue("X-Content-Type-Options")).hasValue("nosniff");
+		assertThat(pub.body()).doesNotContain("onerror").doesNotContain("메인 배너");
+	}
+
+	// ---- 공개 값(6-J2, U12 (가) — 그리기는 설치처 몫) ----
+
+	static final String PUBLIC = "/api/theme-screens";
+
+	@Test
+	void 공개_값은_익명에게_활성_테마가_선언한_칸만_다시_검사해_내고_값이_없으면_null_이다() throws Exception {
+		uploaded(OCEAN);
+		uploaded(OCEAN.replace("\"ocean\"", "\"dusk\"").replace("오션", "황혼"));
+		activeTheme("dusk");
+		Login op = login("operator");
+		noContent(save(op.http(), "hero", Map.of("headline", "황혼의 값")));
+		activeTheme("ocean");
+		UUID photo = media();
+		noContent(save(op.http(), "hero", Map.of("headline", " 환영합니다 ", "intro", "첫 줄\n둘째 줄", "photo", photo.toString())));
+		// 저장 API 를 거치지 않은 값: 선언 밖 칸, 링크 검사에 떨어지는 값, 글자가 아닌 값, 다른 화면 키
+		f.sql("UPDATE theme_screen_values SET data = data || '{\"secret\": \"숨은 값\", \"more\": \"javascript:alert(1)\"}'::jsonb "
+				+ "WHERE theme_key = 'ocean' AND screen_key = 'hero'");
+		f.sql("INSERT INTO theme_screen_values (theme_key, screen_key, data) VALUES ('ocean', 'links', '{\"home\": 1}'), "
+				+ "('ocean', 'gone', '{\"x\": \"사라진 화면\"}')");
+		HttpResponse<String> r = f.http().get(PUBLIC);
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+		// 선언 차례, 선언된 칸은 모두 키가 있다(원문 D41 7절). 사진은 공개 주소
+		assertThat(r.body()).isEqualTo("{\"screens\":{\"hero\":{\"headline\":\"환영합니다\",\"intro\":\"첫 줄\\n둘째 줄\",\"more\":null,"
+				+ "\"photo\":\"/api/media/" + photo + "\"},\"links\":{\"home\":null}}}");
+		// 세션을 읽지 않는다 — 로그인한 관리자에게도 같은 바이트, 같은 Cache-Control 이 /api/site 와 같다
+		HttpResponse<String> signedIn = op.http().get(PUBLIC);
+		assertThat(signedIn.body()).isEqualTo(r.body());
+		assertThat(r.headers().firstValue("Cache-Control")).isPresent().isEqualTo(f.http().get("/api/site").headers().firstValue("Cache-Control"));
+	}
+
+	@Test
+	void 공개_값은_화면이_없는_테마면_빈_객체이고_깨진_선언도_같다() throws Exception {
+		assertThat(f.http().get(PUBLIC).body()).isEqualTo("{\"screens\":{}}");
+		uploaded(OCEAN);
+		activeTheme("ocean");
+		noContent(save(login("operator").http(), "hero", Map.of("headline", "값")));
+		activeTheme("dark");
+		assertThat(f.http().get(PUBLIC).body()).isEqualTo("{\"screens\":{}}");
+		activeTheme("ocean");
+		f.sql("UPDATE themes SET definition = jsonb_set(definition, '{format}', '2') WHERE key = 'ocean'");
+		assertThat(f.http().get(PUBLIC).body()).isEqualTo("{\"screens\":{}}");
 	}
 
 	// ---- 화면 범위 부여 API(A-404) ----

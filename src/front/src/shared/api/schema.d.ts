@@ -2436,6 +2436,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/theme-screens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["themeScreens"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/user-fields": {
         parameters: {
             query?: never;
@@ -4067,6 +4083,14 @@ export interface components {
         };
         ThemeScreenList: {
             screens?: components["schemas"]["ThemeScreenItem"][];
+        };
+        ThemeValues: {
+            /** @description 화면 키 → (칸 키 → 값). 활성 테마가 선언한 화면·칸 차례이고 값이 없으면 null. 사진은 /api/media/{id} */
+            screens?: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
         };
         TokenInput: {
             token?: string;
@@ -15406,6 +15430,35 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["Site"];
+                };
+            };
+        };
+    };
+    themeScreens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 활성 테마가 선언한 화면의 공개 값. 화면이 없는 테마(내장·깨진 선언)면 빈 객체 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ThemeValues"];
+                };
+            };
+            /** @description IP 의 분당 공개 읽기 한도(검색·글 목록·상품 목록과 합산). Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
         };

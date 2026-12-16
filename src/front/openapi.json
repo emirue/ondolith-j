@@ -4271,6 +4271,21 @@
         },
         "type" : "object"
       },
+      "ThemeValues" : {
+        "properties" : {
+          "screens" : {
+            "additionalProperties" : {
+              "additionalProperties" : {
+                "type" : "string"
+              },
+              "type" : "object"
+            },
+            "description" : "화면 키 → (칸 키 → 값). 활성 테마가 선언한 화면·칸 차례이고 값이 없으면 null. 사진은 /api/media/{id}",
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
       "TokenInput" : {
         "properties" : {
           "token" : {
@@ -17501,6 +17516,34 @@
           }
         },
         "tags" : [ "site-controller" ]
+      }
+    },
+    "/api/theme-screens" : {
+      "get" : {
+        "operationId" : "themeScreens",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ThemeValues"
+                }
+              }
+            },
+            "description" : "활성 테마가 선언한 화면의 공개 값. 화면이 없는 테마(내장·깨진 선언)면 빈 객체"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "IP 의 분당 공개 읽기 한도(검색·글 목록·상품 목록과 합산). Retry-After"
+          }
+        },
+        "tags" : [ "theme-values-controller" ]
       }
     },
     "/api/user-fields" : {

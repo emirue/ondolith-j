@@ -130,6 +130,28 @@ class IpLimitTest {
 		});
 	}
 
+	/** 6-J2: 공개 테마 값(/api/theme-screens)은 검색·목록과 한 read-ip 키에 센다(처리기 맨 앞). */
+	@Test
+	void P6J2_공개_테마_값은_검색과_한_read_ip_키에_센다() throws Exception {
+		withinOneWindow(() -> {
+			try (AuthFixture fx = new AuthFixture().startWith(false, "--ondolithj.origin-secret=" + SECRET,
+					"--ondolithj.rate-limit.public-read-ip=3")) {
+				TestHttp http = fx.http();
+				Map<String, String> a = via("203.0.113.30");
+				for (int i = 0; i < 3; i++) {
+					assertThat(http.get("/api/search?q=word", a).statusCode()).isEqualTo(200);
+				}
+				tooMany(http.get("/api/theme-screens", a));
+				Map<String, String> b = via("203.0.113.31");
+				for (int i = 0; i < 3; i++) {
+					assertThat(http.get("/api/theme-screens", b).statusCode()).isEqualTo(200);
+				}
+				tooMany(http.get("/api/search?q=word", b));
+				assertThat(http.get("/api/theme-screens", via("203.0.113.32")).statusCode()).isEqualTo(200);
+			}
+		});
+	}
+
 	@Test
 	void P4B_4_글_작성은_IP_분당_한도이고_404_403_은_세지_않고_422_와_201_은_센다() throws Exception {
 		withinOneWindow(() -> {
