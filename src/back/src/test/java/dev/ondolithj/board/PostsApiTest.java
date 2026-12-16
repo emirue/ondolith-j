@@ -1273,6 +1273,22 @@ class PostsApiTest {
 		}
 	}
 
+	/** 6-C: 숨은 칸은 칸 검사 뒤다(원문 P-205 「다른 검증을 다 지난 뒤」) — 제목이 비면 채워 있어도 errors.title 의 422 이고 행이 없다. */
+	@Test
+	void 숨은_칸을_채워도_제목이_비면_제목의_422_다() throws Exception {
+		UUID b = board("ps-trap2", PUBLIC);
+		try {
+			Login w = login();
+			Map<String, Object> m = new LinkedHashMap<>(Map.of("title", "", "body_html", "<p>a</p>", "secret", false,
+					"website-url", "http://spam.example/"));
+			fieldError(write(w.http(), "ps-trap2", json.writeValueAsString(m)), "title", "필수입니다");
+			assertThat(postCount(b)).isZero();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
 	/** 원문 19 P-205·P-206 「받지 않는 필드」: 요청 레코드에 없는 칸은 보내도 읽지 않는다. */
 	@Test
 	void P2B_3_작성과_수정_본문의_board_id_author_id_status_is_pinned_view_count_는_반영되지_않는다() throws Exception {

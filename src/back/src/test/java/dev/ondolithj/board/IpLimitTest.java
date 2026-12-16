@@ -153,6 +153,24 @@ class IpLimitTest {
 		});
 	}
 
+	/** 6-C: 숨은 칸을 채운 글(422)도 post-ip 를 쓴다 — 검사가 한도 뒤다. 두 번 뒤의 정상 글은 429 이고 행이 없다. */
+	@Test
+	void P6C_숨은_칸을_채운_글도_IP_분당_한도를_쓴다() throws Exception {
+		withinOneWindow(() -> {
+			try (AuthFixture fx = new AuthFixture().startWith(false, "--ondolithj.rate-limit.post-ip=2")) {
+				BoardMediaApiTest.board(fx, "ip-trap", BoardMediaApiTest.PUBLIC);
+				Login a = BoardMediaApiTest.login(fx);
+				long rows = count(fx, "SELECT count(*) FROM posts");
+				String trap = "{\"title\":\"제목\",\"body_html\":\"<p>본문</p>\",\"website-url\":\"http://spam.example/\"}";
+				for (int i = 0; i < 2; i++) {
+					assertThat(a.http().post("/api/boards/ip-trap/posts", trap).statusCode()).isEqualTo(422);
+				}
+				tooMany(a.http().post("/api/boards/ip-trap/posts", POST));
+				assertThat(count(fx, "SELECT count(*) FROM posts")).isEqualTo(rows);
+			}
+		});
+	}
+
 	/** 1바이트씩 끝없이 보내다 읽기 시한(1초)의 408 로 끝나는 올리기. 201 이 아니다(408 이거나, 아직 보내는 중이라 연결 끊김). */
 	static void timesOut(CompletableFuture<HttpResponse<String>> pending, AtomicBoolean stop) throws Exception {
 		try {

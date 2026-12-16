@@ -716,6 +716,26 @@ class CommentsApiTest {
 		}
 	}
 
+	/** 6-C: 숨은 칸은 본문 검사 뒤다(원문 P-208) — 본문이 공백뿐이면 채워 있어도 errors.body 의 422 이고 행이 없다. */
+	@Test
+	void 숨은_칸을_채워도_본문이_비면_본문의_422_다() throws Exception {
+		UUID b = board("cm-trap2");
+		try {
+			Login w = login();
+			UUID p = post(b, w.id());
+			Map<String, Object> m = new LinkedHashMap<>();
+			m.put("body", "   ");
+			m.put("website-url", "http://spam.example/");
+			HttpResponse<String> r = write(w.http(), "cm-trap2", p, json.writeValueAsString(m));
+			assertThat(json.readTree(r.body()).has("errors")).as("%s", r.body()).isTrue();
+			fieldError(r, "body", "필수입니다");
+			assertThat(count(p)).isZero();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
 	@Test
 	void 익명의_작성_수정_삭제는_401() throws Exception {
 		UUID b = board("cm-anon", List.of("anonymous post.read", "anonymous comment.write"));

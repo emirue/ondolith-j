@@ -677,6 +677,14 @@ class SignupApiTest {
 		}
 	}
 
+	/** 6-C: 숨은 칸은 칸 검사 뒤다(원문 차례) — 주소가 틀리면 채워 있어도 errors.email 의 422 이고 행이 없다. */
+	@Test
+	void 숨은_칸을_채워도_주소가_틀리면_주소의_422_다() throws Exception {
+		long before = users();
+		assertThat(errorKeys(trapped("not-an-email"))).containsExactly("email");
+		assertThat(users()).isEqualTo(before);
+	}
+
 	/** 6-C: 숨은 칸 검사는 signup-ip 버킷 뒤라 걸러진 제출도 한도를 하나 쓰고(봇이 한도 없이 두드리지 못한다), BCrypt 앞이다(원문 「해시 전에」). */
 	@Test
 	void 숨은_칸을_채운_가입은_IP_한도를_하나_쓰고_BCrypt_를_치르지_않는다() throws Exception {
