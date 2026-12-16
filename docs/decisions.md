@@ -9459,6 +9459,7 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 ### F2a 가 알 것
 
 - Range 는 Spring 이 `Resource` 몸 위에서 한다(spring-webmvc 7.0.10 바이트코드로 확인): `InputStreamResource` 는 빼고, `contentLength()` 로 구간을 만들고, `getInputStream()` + `StreamUtils.copyRange` 로 앞을 건너뛰며 쓴다. S3 `Resource` 는 길이를 알아야 206 이 되고, 그대로면 구간 앞 바이트도 받는다. 특성 시험 둘이 206 을 지킨다.
+- S3 `Resource` 는 `contentLength()` 를 객체 메타데이터 값으로 재정의해야 한다. `AbstractResource` 의 기본 구현은 스트림을 끝까지 읽어 길이를 세고, 200 응답에서도 `ResourceHttpMessageConverter` 가 그것을 부른다(같은 판 바이트코드로 확인) — 그대로면 객체를 두 번 받는다.
 - `put` 은 검증을 마친 로컬 임시 파일을 받는다. S3 구현은 올리기만 하면 되고, 남은 임시 파일은 부르는 쪽 `finally` 가 지운다.
 - 버킷이 삭제를 거부할 때 「행은 지우고 경고와 함께 성공」(갭 18, F3)은 부르는 쪽 catch 에 이미 있는 꼴이다.
 - 로컬과 S3 중 무엇을 쓸지 고르는 자리는 아직 없다(설정이 F2b 라 미리 만들지 않았다).
