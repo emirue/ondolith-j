@@ -24,6 +24,7 @@ describe("시스템 정보", () => {
     renderSystem(() =>
       json(200, {
         version: "0.0.1-test",
+        shell: { version: "0.0.2-web", fetched_at: AT },
         database: { server_version: "18.1" },
         pending_count: 0,
         migrations: [
@@ -43,8 +44,33 @@ describe("시스템 정보", () => {
     ]);
     const term = (name: string) => screen.getByText(name, { selector: "dt" }).nextElementSibling?.textContent;
     expect(term("버전")).toBe("0.0.1-test");
+    expect(term("프런트 껍데기 판")).toBe(`0.0.2-web (${new Date(AT).toLocaleString()} 에 가져옴)`);
     expect(term("DB 서버 판")).toBe("18.1");
     expect(term("대기 중인 마이그레이션")).toBe("0");
+  });
+
+  it("껍데기를 못 가져왔으면(shell null) 「가져오지 못함」", async () => {
+    renderSystem(() =>
+      json(200, { version: "0.0.1-test", shell: null, database: { server_version: "18.1" }, pending_count: 0, migrations: [] }),
+    );
+    await screen.findByRole("table", { name: "마이그레이션" });
+    const term = (name: string) => screen.getByText(name, { selector: "dt" }).nextElementSibling?.textContent;
+    expect(term("프런트 껍데기 판")).toBe("가져오지 못함");
+  });
+
+  it("판 표시가 없는 껍데기 → 「판 표시 없음」", async () => {
+    renderSystem(() =>
+      json(200, {
+        version: "0.0.1-test",
+        shell: { version: null, fetched_at: AT },
+        database: { server_version: "18.1" },
+        pending_count: 0,
+        migrations: [],
+      }),
+    );
+    await screen.findByRole("table", { name: "마이그레이션" });
+    const term = (name: string) => screen.getByText(name, { selector: "dt" }).nextElementSibling?.textContent;
+    expect(term("프런트 껍데기 판")).toBe(`판 표시 없음 (${new Date(AT).toLocaleString()} 에 가져옴)`);
   });
 
   it("403 → 「권한이 없습니다」, 제목은 남는다", async () => {

@@ -26,6 +26,13 @@ export function SystemPage() {
           <dl className="mb-4 grid grid-cols-[auto_1fr] gap-x-4">
             <dt>버전</dt>
             <dd>{data.version}</dd>
+            {/* 서버가 가져온 공개 HTML 껍데기의 판(4-D 스펙 PD-13). 못 가져왔으면 shell 이 null 이다 */}
+            <dt>프런트 껍데기 판</dt>
+            <dd>
+              {data.shell
+                ? `${data.shell.version ?? "판 표시 없음"} (${data.shell.fetched_at && new Date(data.shell.fetched_at).toLocaleString()} 에 가져옴)`
+                : "가져오지 못함"}
+            </dd>
             <dt>DB 서버 판</dt>
             <dd>{data.database?.server_version}</dd>
             <dt>대기 중인 마이그레이션</dt>

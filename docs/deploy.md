@@ -340,7 +340,7 @@ echo "백업 끝: $T")
 
 - **바뀌지 않는 것**(NFR-304): 설정 파일·업로드·테마. 로컬에서 업그레이드 앞뒤의 sha256 이 같았고, 고른 테마(`dark`)와 올린 사진이 그대로였다.
 - **헬스는 DB 를 보지 않는다.**
-  - `GET /api/health` 는 `{"state":"running","version":"<판>"}` 만 낸다.
+  - `GET /api/health` 는 `{"state":"running"}` 만 낸다. 판은 싣지 않는다(4-D1, 4-D 스펙 PD-13 — 사용자 확인 전). jar 판과 가져온 프런트 껍데기의 판은 관리 화면의 시스템 정보(A-602)에 함께 보인다.
   - DB 연결 확인은 아직 없다. 설치한 jar 의 판은 `java -jar /opt/ondolith-j/ondolith-j.jar --version` 으로 본다(서버를 띄우지 않는다).
   - 그래서 기동 성공은 로그의 `Started Launcher` 와 ERROR 없음으로 본다.
   - TLS 원본이면 서버 안에서 이렇게 부른다: `curl -s --resolve origin.example.com:8443:127.0.0.1 https://origin.example.com:8443/api/health`

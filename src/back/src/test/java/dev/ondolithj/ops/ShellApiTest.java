@@ -1,0 +1,757 @@
+package dev.ondolithj.ops;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import dev.ondolithj.Launcher;
+import dev.ondolithj.TestHttp;
+import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.shared.SecurityConfig;
+import java.lang.reflect.Method;
+import java.lang.reflect.Parameter;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.ResultSet;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.info.BuildProperties;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+import org.springframework.web.util.HtmlUtils;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** 공개 HTML 껍데기(4-D 스펙 P4D-1·4·5·7). 실제 운영 컨텍스트 + 루프백 가짜 S3 로 본다. */
+@ExtendWith(OutputCaptureExtension.class)
+class ShellApiTest {
+
+	static final AtomicInteger SEQ = new AtomicInteger();
+
+	static final JsonMapper JSON = JsonMapper.builder().build();
+
+	static final String SITE = "껍데기 사이트";
+
+	/** 제목·이름·설명에 넣는 공격 글자(P4D-3). 끝의 U+0001 은 제어 문자다 — 공백이 되어야 한다. */
+	static final String ATTACK = "</title><script>x()</script>\"><img src=x onerror=x()>'&amp;&gt;</script><script>x()</script>"
+			+ "<!--$1$\\\u2028\u2029\u0001끝";
+
+	static FakeS3 s3;
+
+	/** cms 사이트. site-url 은 AuthFixture 의 http://site.ondolith.test 다. */
+	static AuthFixture f;
+
+	/** shop 사이트. site-url 에 userinfo·경로·쿼리·조각을 넣는다(P4D-4) — 기준은 https://ex.test:8443 이어야 한다. */
+	static AuthFixture shop;
+
+	static UUID visible, hidden, secret, members, cover, cut, emoji, counted, productImage;
+
+	@BeforeAll
+	static void start() throws Exception {
+		s3 = new FakeS3();
+		f = new AuthFixture();
+		// 질의 수를 세려고 pg_stat_statements 를 올린다(StorefrontApiTest 와 같다)
+		f.pg.withCommand("postgres", "-c", "fsync=off", "-c", "shared_preload_libraries=pg_stat_statements");
+		f.start(false, "--ondolithj.shell-url=" + s3.base());
+		f.sql("CREATE EXTENSION pg_stat_statements");
+		shop = new AuthFixture().startShop(false, "--ondolithj.shell-url=" + s3.base(),
+				"--ondolithj.site-url=https://u:p@ex.test:8443/x?y#z");
+		for (AuthFixture x : List.of(f, shop)) {
+			x.sql("INSERT INTO settings (key, value) VALUES ('site.name', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", SITE);
+		}
+		page("about", "소개", "<p>소개 본문 글자</p>", "published");
+		page("p-draft", "초안표지", "<p>초안본문표지</p>", "draft");
+		page("evil", ATTACK, "<p>" + HtmlUtils.htmlEscape(ATTACK.replace("\u0001", "")) + "</p>", "published");
+		UUID pub = board("b-pub", "공개게시판", "anonymous", "member");
+		UUID mem = board("b-mem", "회원게시판표지", "member");
+		// 익명이 읽는 다른 게시판 — 글은 자기 게시판의 슬러그로만 열린다(주소 묶음, BoardReadMatrixTest 「다른 슬러그」)
+		board("b-pub2", "공개게시판둘", "anonymous");
+		cover = UUID.randomUUID();
+		f.sql("INSERT INTO media (id, stored_path, mime_type, width, height, byte_size) VALUES (?, ?, 'image/png', 1, 1, 1)", cover,
+				"media/2026/12/" + cover);
+		visible = post(pub, "보이는글", "보이는 본문 글자", "published", false);
+		f.sql("UPDATE posts SET cover_media_id = ? WHERE id = ?", cover, visible);
+		hidden = post(pub, "숨긴글표지", "숨긴본문표지", "hidden", false);
+		secret = post(pub, "비밀글표지", "비밀본문표지", "published", true);
+		members = post(mem, "회원글표지", "회원본문표지", "published", false);
+		// 158~161째 자리의 & · <, 160째 자리에 걸친 이모지(P4D-3)
+		cut = post(pub, "자르기", "a".repeat(158) + "&<z" + "b".repeat(10), "published", false);
+		emoji = post(pub, "이모지", "a".repeat(159) + "😀zz", "published", false);
+		counted = post(pub, "조회수", "조회수 본문", "published", false);
+		// cms 에 남은 상품 행 — cms 에는 상점 경로가 없다
+		f.sql("INSERT INTO products (slug, name, base_price, is_visible) VALUES ('cms-prod', 'cms상품표지', 100, true)");
+
+		UUID ok = product("pr-ok", "보이는 상품", "상품 설명 글자", 10000, true);
+		variant(ok, "{\"c\":\"a\"}", 0, 0, true);
+		variant(ok, "{\"c\":\"b\"}", 500, 3, true);
+		// 판매 중지 조합이 더 싸다 — 최저가에 들면 안 된다
+		variant(ok, "{\"c\":\"z\"}", -9000, 5, false);
+		productImage = UUID.randomUUID();
+		shop.sql("INSERT INTO product_images (id, product_id, stored_path, mime_type, width, height, byte_size) "
+				+ "VALUES (?, ?, ?, 'image/png', 1, 1, 1)", productImage, ok, "products/2026/12/" + productImage);
+		UUID stopped = product("pr-stopped", "중지 상품", "중지 설명", 7777, true);
+		variant(stopped, "{}", 0, 5, false);
+		UUID gone = product("pr-hidden", "숨긴상품표지", "숨긴상품설명표지", 100, false);
+		variant(gone, "{}", 0, 5, true);
+		UUID evil = product("pr-evil", ATTACK, ATTACK, 100, true);
+		variant(evil, "{}", 0, 1, true);
+		shop.sql("INSERT INTO categories (name, slug) VALUES ('분류 하나', 'c-one')");
+	}
+
+	@AfterAll
+	static void stop() {
+		f.close();
+		shop.close();
+		s3.close();
+	}
+
+	static void page(String slug, String title, String html, String status) throws Exception {
+		f.sql("INSERT INTO pages (slug, title, body_html, status) VALUES (?, ?, ?, ?)", slug, title, html, status);
+	}
+
+	/** 게시판과 post.read 범위 행(역할 키). */
+	static UUID board(String slug, String name, String... readers) throws Exception {
+		UUID id = one(f, "INSERT INTO boards (slug, name) VALUES (?, ?) RETURNING id", slug, name);
+		for (String role : readers) {
+			f.sql("INSERT INTO role_permissions (role_id, permission_id, board_id) SELECT r.id, p.id, ? FROM roles r, permissions p "
+					+ "WHERE r.key = ? AND p.key = 'post.read'", id, role);
+		}
+		return id;
+	}
+
+	static UUID post(UUID board, String title, String body, String status, boolean secret) throws Exception {
+		return one(f, "INSERT INTO posts (board_id, title, body, body_html, status, is_secret) VALUES (?, ?, ?, ?, ?, ?) RETURNING id", board,
+				title, body, "<p>" + HtmlUtils.htmlEscape(body) + "</p>", status, secret);
+	}
+
+	static UUID product(String slug, String name, String description, int price, boolean visible) throws Exception {
+		return one(shop, "INSERT INTO products (slug, name, description, base_price, is_visible) VALUES (?, ?, ?, ?, ?) RETURNING id", slug,
+				name, description, price, visible);
+	}
+
+	static void variant(UUID product, String options, int delta, int stock, boolean visible) throws Exception {
+		shop.sql("INSERT INTO product_variants (product_id, option_values, price_delta, stock, is_visible) VALUES (?, ?::jsonb, ?, ?, ?)",
+				product, options, delta, stock, visible);
+	}
+
+	static UUID one(AuthFixture x, String sql, Object... params) throws Exception {
+		try (var c = x.db(); var s = c.prepareStatement(sql)) {
+			for (int i = 0; i < params.length; i++) {
+				s.setObject(i + 1, params[i]);
+			}
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				return r.getObject(1, UUID.class);
+			}
+		}
+	}
+
+	static TestHttp admin() throws Exception {
+		String email = "shell" + SEQ.incrementAndGet() + "@ondolith.test";
+		f.user(email, "operator");
+		return f.loginAs(email);
+	}
+
+	static HttpResponse<byte[]> get(TestHttp http, String path) throws Exception {
+		return http.bytes("GET", path);
+	}
+
+	static String body(HttpResponse<byte[]> r) {
+		return new String(r.body(), StandardCharsets.UTF_8);
+	}
+
+	/** Date 를 뺀 머리(이름 소문자). 「몸이 같다」는 상태·이 머리·몸 바이트 비교다(스펙 2절). */
+	static Map<String, List<String>> headers(HttpResponse<?> r) {
+		Map<String, List<String>> m = new TreeMap<>();
+		r.headers().map().forEach((k, v) -> {
+			if (!k.equalsIgnoreCase("date")) {
+				m.put(k.toLowerCase(java.util.Locale.ROOT), v);
+			}
+		});
+		return m;
+	}
+
+	static void same(HttpResponse<byte[]> a, HttpResponse<byte[]> b) {
+		assertThat(b.statusCode()).isEqualTo(a.statusCode());
+		assertThat(headers(b)).isEqualTo(headers(a));
+		assertThat(b.body()).isEqualTo(a.body());
+	}
+
+	/** vite.config.ts 의 `const CSP =` 문장의 따옴표 조각을 이어 붙인 값 + frame-ancestors(PD-9). 시험이 그 파일을 읽는다. */
+	static String viteCsp() throws Exception {
+		String src = Files.readString(Path.of("../front/vite.config.ts"));
+		int at = src.indexOf("const CSP =");
+		String stmt = src.substring(at, src.indexOf(";\n", at));
+		StringBuilder csp = new StringBuilder();
+		Matcher m = Pattern.compile("\"([^\"]*)\"").matcher(stmt);
+		while (m.find()) {
+			csp.append(m.group(1));
+		}
+		assertThat(csp.toString()).startsWith("default-src 'self'").contains("style-src-attr 'none'");
+		return csp + "; frame-ancestors 'none'";
+	}
+
+	static String version() {
+		BuildProperties b = f.ctx.getBeanProvider(BuildProperties.class).getIfAvailable();
+		return b == null ? "dev" : b.getVersion();
+	}
+
+	static long[] sessions() throws Exception {
+		try (var c = f.db(); ResultSet r = c.createStatement()
+			.executeQuery("SELECT count(*), coalesce(sum(last_access_time), 0), coalesce(sum(expiry_time), 0) FROM spring_session")) {
+			r.next();
+			return new long[] { r.getLong(1), r.getLong(2), r.getLong(3) };
+		}
+	}
+
+	// ---- P4D-1 체인
+
+	@Test
+	void P4D_1_껍데기_응답의_머리와_쿠키() throws Exception {
+		HttpResponse<byte[]> r = get(f.http(), "/login");
+		assertThat(r.statusCode()).isEqualTo(200);
+		assertThat(r.headers().firstValue("Content-Type")).hasValue("text/html;charset=UTF-8");
+		assertThat(r.headers().firstValue("Content-Security-Policy")).hasValue(viteCsp());
+		assertThat(r.headers().firstValue("X-Frame-Options")).hasValue("DENY");
+		assertThat(r.headers().firstValue("X-Content-Type-Options")).hasValue("nosniff");
+		assertThat(r.headers().firstValue("Referrer-Policy")).hasValue("strict-origin-when-cross-origin");
+		assertThat(r.headers().firstValue("Cache-Control")).hasValueSatisfying(v -> assertThat(v).contains("no-store"));
+		assertThat(r.headers().allValues("Set-Cookie")).isEmpty();
+		HttpResponse<byte[]> missing = get(f.http(), "/a/b");
+		assertThat(missing.statusCode()).isEqualTo(404);
+		assertThat(missing.headers().firstValue("Content-Security-Policy")).hasValue(viteCsp());
+		assertThat(missing.headers().allValues("Set-Cookie")).isEmpty();
+	}
+
+	@Test
+	void P4D_1_깨진_SESSION_쿠키와_만료된_SESSION_쿠키에도_Set_Cookie_가_없다() throws Exception {
+		TestHttp broken = f.http();
+		broken.plant("SESSION", "not-a-session");
+		HttpResponse<byte[]> r = get(broken, "/login");
+		assertThat(r.statusCode()).isEqualTo(200);
+		assertThat(r.headers().allValues("Set-Cookie")).isEmpty();
+
+		TestHttp expired = admin();
+		f.sql("UPDATE spring_session SET expiry_time = 0 WHERE session_id = ?",
+				new String(java.util.Base64.getDecoder().decode(expired.cookie("SESSION")), StandardCharsets.UTF_8));
+		HttpResponse<byte[]> e = get(expired, "/login");
+		assertThat(e.statusCode()).isEqualTo(200);
+		assertThat(e.headers().allValues("Set-Cookie")).isEmpty();
+	}
+
+	/** 관리자 쿠키를 붙여도 응답이 익명과 같고 세션 표(행 수·last_access_time·expiry_time)가 그대로다 — 껍데기는 세션을 읽지 않는다. */
+	@Test
+	void P4D_1_관리자_세션_쿠키를_붙여도_익명과_같고_세션_표가_그대로다() throws Exception {
+		TestHttp admin = admin();
+		Thread.sleep(50);
+		long[] before = sessions();
+		for (String path : List.of("/login", "/admin/users", "/a/b")) {
+			same(get(f.http(), path), get(admin, path));
+		}
+		assertThat(sessions()).containsExactly(before);
+	}
+
+	/** 세션 표를 읽는 SELECT 의 호출 수(pg_stat_statements). */
+	static long sessionSelects() throws Exception {
+		try (var c = f.db(); var s = c.prepareStatement("SELECT coalesce(sum(calls), 0) FROM pg_stat_statements "
+				+ "WHERE query ILIKE 'select%spring_session%' AND query NOT ILIKE '%pg_stat_statements%'");
+				ResultSet r = s.executeQuery()) {
+			r.next();
+			return r.getLong(1);
+		}
+	}
+
+	/** 최종 검토 I-1: SESSION 쿠키(깨진 값·관리자)를 붙여도 껍데기 요청은 세션 표를 읽지 않는다 — 쿠키만으로 DB 질의를 일으키지 못한다. */
+	@Test
+	void P4D_1_SESSION_쿠키를_붙여도_세션_표를_읽지_않는다() throws Exception {
+		TestHttp broken = f.http();
+		broken.plant("SESSION", "bm90LWEtc2Vzc2lvbg==");
+		TestHttp admin = admin();
+		long before = sessionSelects();
+		for (TestHttp http : List.of(broken, admin)) {
+			for (String path : List.of("/a/b/c", "/about", "/login")) {
+				for (int i = 0; i < 3; i++) {
+					get(http, path);
+				}
+			}
+		}
+		assertThat(sessionSelects() - before).isZero();
+	}
+
+	@Test
+	void P4D_1_API_는_지금_체인_그대로다() throws Exception {
+		HttpResponse<String> health = f.http().get("/api/health");
+		assertThat(health.headers().firstValue("Content-Security-Policy")).hasValue(SecurityConfig.API_CSP);
+		TestHttp http = f.http();
+		for (HttpResponse<String> r : List.of(http.get("/api/nothing"), http.post("/api/nothing", "{}"))) {
+			assertThat(r.statusCode()).isEqualTo(404);
+			assertThat(r.headers().firstValue("Content-Type")).hasValueSatisfying(v -> assertThat(v).contains("problem+json"));
+			assertThat(r.headers().firstValue("Content-Security-Policy")).hasValue(SecurityConfig.API_CSP);
+		}
+	}
+
+	@Test
+	void P4D_1_껍데기_경로의_POST_는_지금_체인을_탄다() throws Exception {
+		HttpResponse<String> r = f.http().postRaw("/login", "{}");
+		assertThat(r.statusCode()).isEqualTo(403);
+		assertThat(r.headers().firstValue("Content-Type")).hasValueSatisfying(v -> assertThat(v).contains("problem+json"));
+		assertThat(r.headers().firstValue("Content-Security-Policy")).hasValue(SecurityConfig.API_CSP);
+	}
+
+	// ---- P4D-5 404·경계
+
+	@Test
+	void P4D_5_404_껍데기는_noindex_이고_몸이_서로_같고_요청_경로가_없다() throws Exception {
+		List<String> paths = List.of("/no-such", "/favicon.ico", "/a/b/c", "/board/none", "/board/x/not-uuid", "/shop/p/x", "/static",
+				"/shop", "/shop/c/x");
+		HttpResponse<byte[]> first = get(f.http(), paths.get(0));
+		assertThat(first.statusCode()).isEqualTo(404);
+		assertThat(first.headers().firstValue("Content-Type")).hasValue("text/html;charset=UTF-8");
+		assertThat(body(first)).contains("<title>찾을 수 없습니다</title>").contains("<meta name=\"robots\" content=\"noindex\">");
+		for (String p : paths) {
+			HttpResponse<byte[]> r = get(f.http(), p);
+			same(first, r);
+			assertThat(body(r)).as(p).doesNotContain(p);
+		}
+	}
+
+	@Test
+	void P4D_5_API_의_404_는_Problem_Details_그대로다() throws Exception {
+		for (String p : List.of("/api", "/api/nothing", "/api/admin/nothing", "/%61pi/nothing")) {
+			HttpResponse<String> r = f.http().get(p);
+			assertThat(r.statusCode()).as(p).isEqualTo(404);
+			assertThat(r.headers().firstValue("Content-Type")).as(p).hasValueSatisfying(v -> assertThat(v).contains("problem+json"));
+		}
+	}
+
+	@Test
+	void P4D_5_API_한_마디는_리소스_처리기와_같은_Problem_Details() throws Exception {
+		HttpResponse<String> r = f.http().get("/api");
+		assertThat(r.statusCode()).isEqualTo(404);
+		JsonNode p = JSON.readTree(r.body());
+		assertThat(p.get("detail").asString()).isEqualTo("No static resource api.");
+		assertThat(p.get("instance").asString()).isEqualTo("/api");
+		assertThat(r.headers().firstValue("Content-Security-Policy")).hasValue(SecurityConfig.API_CSP);
+	}
+
+	@Test
+	void P4D_5_앱_경로는_200_에_noindex_와_사이트_이름_제목() throws Exception {
+		for (String p : List.of("/login", "/admin/users", "/admin", "/orders/x", "/exchange/success", "/board/free/write", "/me/password")) {
+			HttpResponse<byte[]> r = get(f.http(), p);
+			assertThat(r.statusCode()).as(p).isEqualTo(200);
+			assertThat(body(r)).as(p).contains("<title>껍데기 사이트</title>").contains("<meta name=\"robots\" content=\"noindex\">")
+				.doesNotContain("rel=\"canonical\"").doesNotContain("og:url").doesNotContain("name=\"description\"");
+		}
+	}
+
+	@Test
+	void P4D_5_설치_컨텍스트의_문서_경로는_Problem_Details_404_그대로다(@TempDir Path dir) throws Exception {
+		try (ConfigurableApplicationContext install = Launcher.startInstall(dir.resolve("ondolith-j.properties"), "--server.port=0")) {
+			TestHttp http = TestHttp.of(install);
+			for (String p : List.of("/", "/a/b", "/login")) {
+				HttpResponse<String> r = http.get(p);
+				assertThat(r.statusCode()).as(p).isEqualTo(404);
+				assertThat(r.headers().firstValue("Content-Type")).as(p).hasValueSatisfying(v -> assertThat(v).contains("problem+json"));
+			}
+		}
+	}
+
+	// ---- P4D-7 가져오기(컨텍스트)
+
+	@Test
+	void P4D_7_a_가져오는_주소는_요청과_관계없이_판별_경로다() throws Exception {
+		try (FakeS3 other = new FakeS3()) {
+			String to = "http://127.0.0.1:" + other.port() + "/";
+			for (String p : List.of("/login?next=" + to, "/orders/x?u=" + to, "/a/b?u=" + to, "/board/b-pub/" + visible + "?u=" + to,
+					"/about?next=" + to)) {
+				assertThat(get(f.http(), p).statusCode()).as(p).isIn(200, 404);
+			}
+			assertThat(other.seen).isEmpty();
+		}
+		assertThat(s3.seen).isNotEmpty().extracting(FakeS3.Seen::path).containsOnly("/assets/t/" + version() + "/index.html");
+	}
+
+	@Test
+	void P4D_7_k_주소가_없으면_WARN_한_줄이고_문서는_503(CapturedOutput out) throws Exception {
+		try (ConfigurableApplicationContext ctx = Launcher.startRunning(f.config, "--server.port=0", "--server.address=127.0.0.1")) {
+			TestHttp http = TestHttp.of(ctx);
+			for (String p : List.of("/", "/login", "/a/b")) {
+				assertThat(http.get(p).statusCode()).as(p).isEqualTo(503);
+			}
+		}
+		assertThat(out.getAll().split("ondolithj.shell-url 이 없어", -1)).hasSize(2);
+	}
+
+	@Test
+	void P4D_7_j_나쁜_주소면_기동이_멈추고_예외와_로그에_값이_없다(CapturedOutput out) {
+		String bad = "http://bad-host.example.test/assets/t/";
+		assertThatThrownBy(() -> Launcher.startRunning(f.config, "--server.port=0", "--server.address=127.0.0.1",
+				"--ondolithj.shell-url=" + bad).close())
+			.satisfies(e -> {
+				List<String> chain = new ArrayList<>();
+				for (Throwable t = e; t != null; t = t.getCause()) {
+					chain.add(String.valueOf(t.getMessage()));
+				}
+				assertThat(String.join("\n", chain)).contains("ondolithj.shell-url").doesNotContain("bad-host");
+			});
+		assertThat(out.getAll()).contains("ondolithj.shell-url").doesNotContain("bad-host");
+	}
+
+	// ---- P4D-2 공개 판정
+
+	static Document doc(HttpResponse<byte[]> r) {
+		return Jsoup.parse(body(r));
+	}
+
+	static String metaContent(Document d, String selector) {
+		Element e = d.selectFirst(selector);
+		return e == null ? null : e.attr("content");
+	}
+
+	static JsonNode ld(HttpResponse<byte[]> r) {
+		Element e = doc(r).selectFirst("script[type=application/ld+json]");
+		return e == null ? null : JSON.readTree(e.data());
+	}
+
+	/** 비공개 대상은 익명·관리자 모두 한 번도 없던 대상과 상태·머리·몸이 같고, 몸에 그 대상의 표지 글자가 없다. */
+	@Test
+	void P4D_2_비공개_대상은_없던_대상과_바이트까지_같은_404() throws Exception {
+		TestHttp admin = admin();
+		HttpResponse<byte[]> never = get(f.http(), "/never-page");
+		assertThat(never.statusCode()).isEqualTo(404);
+		Map<String, String> targets = new java.util.LinkedHashMap<>();
+		targets.put("/p-draft", "초안");
+		targets.put("/board/b-pub/" + hidden, "숨긴");
+		targets.put("/board/b-pub/" + secret, "비밀");
+		targets.put("/board/b-mem", "회원게시판");
+		targets.put("/board/b-mem/" + members, "회원");
+		targets.put("/board/b-pub2/" + visible, "보이는");
+		targets.put("/board/never-board/" + UUID.randomUUID(), "never");
+		targets.put("/board/b-pub/" + UUID.randomUUID(), "never");
+		targets.put("/shop/p/cms-prod", "cms상품");
+		targets.put("/shop", "상품");
+		targets.put("/About", "About");
+		targets.put("/" + "a".repeat(101), "aaaa");
+		targets.put("/board/b-pub/not-a-uuid", "not-a-uuid");
+		targets.put("/board/b-pub/" + visible.toString().substring(1), "never");
+		for (var t : targets.entrySet()) {
+			for (TestHttp who : List.of(f.http(), admin)) {
+				HttpResponse<byte[]> r = get(who, t.getKey());
+				same(never, r);
+				assertThat(body(r)).as(t.getKey()).doesNotContain(t.getValue());
+			}
+		}
+		TestHttp shopAdmin = shopAdmin();
+		HttpResponse<byte[]> noProduct = get(shop.http(), "/shop/p/never");
+		for (TestHttp who : List.of(shop.http(), shopAdmin)) {
+			HttpResponse<byte[]> r = get(who, "/shop/p/pr-hidden");
+			same(noProduct, r);
+			assertThat(body(r)).doesNotContain("숨긴상품");
+		}
+		// 판매 중지 조합만 있는 상품은 보이지만 가격·재고가 없다
+		HttpResponse<byte[]> stopped = get(shop.http(), "/shop/p/pr-stopped");
+		assertThat(stopped.statusCode()).isEqualTo(200);
+		assertThat(body(stopped)).doesNotContain("7777").doesNotContain("Offer");
+	}
+
+	static TestHttp shopAdmin() throws Exception {
+		String email = "shell-shop" + SEQ.incrementAndGet() + "@ondolith.test";
+		shop.user(email, "operator");
+		return shop.loginAs(email);
+	}
+
+	/** 같은 대상의 익명 API 와 대조한다: 상태가 같고, 200 이면 제목·설명·최저가·재고 상태가 API 값과 같다. */
+	@Test
+	void P4D_2_같은_대상의_익명_API_와_상태와_값이_같다() throws Exception {
+		record Pair(AuthFixture x, String shell, String api) {
+		}
+		List<Pair> pairs = List.of(new Pair(f, "/about", "/api/pages/about"), new Pair(f, "/p-draft", "/api/pages/p-draft"),
+				new Pair(f, "/board/b-pub", "/api/boards/b-pub"), new Pair(f, "/board/b-mem", "/api/boards/b-mem"),
+				new Pair(f, "/board/b-pub/" + visible, "/api/boards/b-pub/posts/" + visible),
+				new Pair(f, "/board/b-pub/" + hidden, "/api/boards/b-pub/posts/" + hidden),
+				new Pair(f, "/board/b-pub/" + secret, "/api/boards/b-pub/posts/" + secret),
+				new Pair(f, "/board/b-mem/" + members, "/api/boards/b-mem/posts/" + members),
+				new Pair(shop, "/shop/p/pr-ok", "/api/shop/products/pr-ok"), new Pair(shop, "/shop/p/pr-stopped", "/api/shop/products/pr-stopped"),
+				new Pair(shop, "/shop/p/pr-hidden", "/api/shop/products/pr-hidden"),
+				new Pair(shop, "/shop/c/c-one", "/api/shop/products?category=c-one"),
+				new Pair(shop, "/shop/c/never", "/api/shop/products?category=never"));
+		for (Pair p : pairs) {
+			HttpResponse<byte[]> shell = get(p.x().http(), p.shell());
+			HttpResponse<String> api = p.x().http().get(p.api());
+			assertThat(shell.statusCode()).as(p.shell()).isEqualTo(api.statusCode()).isIn(200, 404);
+			if (api.statusCode() != 200) {
+				continue;
+			}
+			JsonNode a = JSON.readTree(api.body());
+			String title = a.has("title") ? a.get("title").asString()
+					: a.has("items") ? a.at("/category/name").asString() : a.get("name").asString();
+			Document d = doc(shell);
+			assertThat(d.selectFirst("title").wholeText()).as(p.shell()).isEqualTo(title + " – " + SITE);
+			assertThat(metaContent(d, "meta[property=og:title]")).as(p.shell()).isEqualTo(title);
+			if (a.has("body_html")) {
+				assertThat(metaContent(d, "meta[name=description]")).isEqualTo(Jsoup.parse(a.get("body_html").asString()).text());
+			}
+			if (a.has("variants")) {
+				assertThat(metaContent(d, "meta[name=description]")).isEqualTo(a.get("description").asString());
+				JsonNode offers = ld(shell).get("offers");
+				List<Long> prices = new ArrayList<>();
+				boolean inStock = false;
+				for (JsonNode v : a.get("variants")) {
+					prices.add(v.get("price").asLong());
+					inStock |= v.get("stock").asInt() > 0;
+				}
+				if (prices.isEmpty()) {
+					assertThat(offers).as(p.shell()).isNull();
+				}
+				else {
+					assertThat(offers.get("price").asLong()).isEqualTo(prices.stream().mapToLong(Long::longValue).min().orElseThrow());
+					assertThat(offers.get("availability").asString())
+						.isEqualTo(inStock ? "https://schema.org/InStock" : "https://schema.org/OutOfStock");
+					assertThat(offers.get("priceCurrency").asString()).isEqualTo("KRW");
+				}
+			}
+		}
+	}
+
+	/** 껍데기 처리기는 요청자를 보지 않는다 — 매개변수는 경로 변수 String 뿐이다(Actor·Principal·세션·요청 없음). */
+	@Test
+	void P4D_2_껍데기_처리기의_매개변수는_경로_변수_String_뿐이다() {
+		List<Method> handlers = Arrays.stream(ShellController.class.getDeclaredMethods())
+			.filter(m -> m.isAnnotationPresent(GetMapping.class)).toList();
+		assertThat(handlers).hasSizeGreaterThanOrEqualTo(8);
+		for (Method m : handlers) {
+			for (Parameter p : m.getParameters()) {
+				assertThat(p.getType()).as(m.getName()).isEqualTo(String.class);
+				assertThat(p.isAnnotationPresent(PathVariable.class)).as(m.getName()).isTrue();
+			}
+		}
+	}
+
+	// ---- P4D-3 이스케이프·끼워 넣기
+
+	static void outsideIsShell(String html) {
+		String s = FakeS3.SHELL;
+		assertThat(html).startsWith(s.substring(0, s.indexOf("<title>") + "<title>".length()));
+		assertThat(html.substring(html.indexOf("</title>"))).startsWith(s.substring(s.indexOf("</title>"), s.indexOf("</head>")));
+		assertThat(html).endsWith(s.substring(s.indexOf("</head>")));
+	}
+
+	@Test
+	void P4D_3_제목과_속성은_원래_값으로_읽히고_태그가_생기지_않는다() throws Exception {
+		String expected = ATTACK.replace("\u0001", " ");
+		HttpResponse<byte[]> r = get(f.http(), "/evil");
+		assertThat(r.statusCode()).isEqualTo(200);
+		Document d = doc(r);
+		assertThat(d.select("title")).hasSize(1);
+		assertThat(d.selectFirst("title").wholeText()).isEqualTo(expected + " – " + SITE);
+		assertThat(metaContent(d, "meta[property=og:title]")).isEqualTo(expected);
+		assertThat(metaContent(d, "meta[name=description]")).isEqualTo(ATTACK.replace("\u0001", ""));
+		assertThat(d.select("script")).hasSize(1);
+		assertThat(d.select("img")).isEmpty();
+		outsideIsShell(body(r));
+	}
+
+	@Test
+	void P4D_3_JSON_LD_에는_다섯_글자가_없고_읽으면_원래_값이다() throws Exception {
+		String expected = ATTACK.replace("\u0001", " ");
+		HttpResponse<byte[]> r = get(shop.http(), "/shop/p/pr-evil");
+		assertThat(r.statusCode()).isEqualTo(200);
+		Document d = doc(r);
+		assertThat(d.select("script")).hasSize(2);
+		assertThat(d.select("script[type=application/ld+json]")).hasSize(1);
+		assertThat(d.select("img")).isEmpty();
+		assertThat(d.selectFirst("title").wholeText()).isEqualTo(expected + " – " + SITE);
+		String raw = d.selectFirst("script[type=application/ld+json]").data();
+		for (String c : List.of("<", ">", "&", "\u2028", "\u2029")) {
+			assertThat(raw).as(c).doesNotContain(c);
+		}
+		JsonNode ld = JSON.readTree(raw);
+		assertThat(ld.get("name").asString()).isEqualTo(expected);
+		assertThat(ld.get("description").asString()).isEqualTo(expected);
+		outsideIsShell(body(r));
+	}
+
+	@Test
+	void P4D_3_설명은_코드_포인트로_자른_뒤_이스케이프한다() throws Exception {
+		Document c = doc(get(f.http(), "/board/b-pub/" + cut));
+		assertThat(metaContent(c, "meta[name=description]")).isEqualTo("a".repeat(158) + "&<");
+		assertThat(metaContent(c, "meta[property=og:description]")).isEqualTo("a".repeat(158) + "&<");
+		String e = metaContent(doc(get(f.http(), "/board/b-pub/" + emoji)), "meta[name=description]");
+		assertThat(e).isEqualTo("a".repeat(159) + "😀");
+		assertThat(e.chars().filter(ch -> Character.isSurrogate((char) ch)).count()).isEqualTo(2);
+	}
+
+	// ---- P4D-4 주소
+
+	@Test
+	void P4D_4_주소는_site_url_의_origin_과_DB_경로이고_요청_머리를_읽지_않는다() throws Exception {
+		Map<String, String> evil = Map.of("Host", "evil.example", "X-Forwarded-Host", "evil.example", "X-Forwarded-Proto", "http",
+				"Forwarded", "host=evil.example;proto=https");
+		HttpResponse<String> post = f.http().get("/board/b-pub/" + visible, evil);
+		Document d = Jsoup.parse(post.body());
+		String url = "http://site.ondolith.test/board/b-pub/" + visible;
+		assertThat(d.selectFirst("link[rel=canonical]").attr("href")).isEqualTo(url);
+		assertThat(metaContent(d, "meta[property=og:url]")).isEqualTo(url);
+		assertThat(metaContent(d, "meta[property=og:image]")).isEqualTo("http://site.ondolith.test/api/media/" + cover);
+		assertThat(metaContent(d, "meta[property=og:type]")).isEqualTo("article");
+		assertThat(post.body()).doesNotContain("evil.example");
+		Document about = Jsoup.parse(f.http().get("/%61bout").body());
+		assertThat(about.selectFirst("link[rel=canonical]").attr("href")).isEqualTo("http://site.ondolith.test/about");
+
+		HttpResponse<String> product = shop.http().get("/shop/p/pr-ok", evil);
+		Document p = Jsoup.parse(product.body());
+		String purl = "https://ex.test:8443/shop/p/pr-ok";
+		assertThat(p.selectFirst("link[rel=canonical]").attr("href")).isEqualTo(purl);
+		assertThat(metaContent(p, "meta[property=og:image]")).isEqualTo("https://ex.test:8443/api/shop/images/" + productImage);
+		JsonNode ld = JSON.readTree(p.selectFirst("script[type=application/ld+json]").data());
+		assertThat(ld.get("url").asString()).isEqualTo(purl);
+		assertThat(ld.at("/image/0").asString()).isEqualTo("https://ex.test:8443/api/shop/images/" + productImage);
+		assertThat(product.body()).doesNotContain("evil.example").doesNotContain("u:p").doesNotContain("/x?y");
+	}
+
+	@Test
+	void 홈은_사이트_이름과_WebSite_JSON_LD_상호가_있으면_Organization() throws Exception {
+		shop.sql("INSERT INTO settings (key, value) VALUES ('business.name', '상호 표지') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value");
+		for (String path : List.of("/", "/index.html")) {
+			HttpResponse<byte[]> r = get(shop.http(), path);
+			assertThat(r.statusCode()).isEqualTo(200);
+			Document d = doc(r);
+			assertThat(d.selectFirst("title").wholeText()).isEqualTo(SITE);
+			assertThat(d.selectFirst("link[rel=canonical]").attr("href")).isEqualTo("https://ex.test:8443/");
+			JsonNode ld = ld(r);
+			assertThat(ld.get(0).get("@type").asString()).isEqualTo("WebSite");
+			assertThat(ld.get(0).get("name").asString()).isEqualTo(SITE);
+			assertThat(ld.get(1).get("@type").asString()).isEqualTo("Organization");
+			assertThat(ld.get(1).get("name").asString()).isEqualTo("상호 표지");
+		}
+		assertThat(ld(get(f.http(), "/"))).hasSize(1);
+		HttpResponse<byte[]> list = get(shop.http(), "/shop");
+		assertThat(doc(list).selectFirst("title").wholeText()).isEqualTo("상품 – " + SITE);
+	}
+
+	// ---- P4D-6 경로표 대조
+
+	/** App.tsx 의 <Route path> 가 모두 서버 경로표(① 내용·② 앱)에 있다. 변수 이름은 보지 않는다(:x → {}, /* → /**). */
+	@Test
+	void P4D_6_App_tsx_의_경로가_모두_서버_경로표에_있다() throws Exception {
+		String app = Files.readString(Path.of("../front/src/app/App.tsx"));
+		List<String> routes = new ArrayList<>();
+		Matcher m = Pattern.compile("<Route path=\"([^\"]+)\"").matcher(app);
+		while (m.find()) {
+			if (!m.group(1).equals("*")) {
+				routes.add(m.group(1).replaceAll(":[A-Za-z]+", "{}").replaceAll("/\\*$", "/**"));
+			}
+		}
+		assertThat(routes).contains("/", "/{}", "/board/{}/{}", "/admin/**").hasSizeGreaterThan(20);
+		List<String> server = f.ctx.getBean("requestMappingHandlerMapping", RequestMappingHandlerMapping.class).getHandlerMethods()
+			.entrySet().stream().filter(e -> e.getValue().getBeanType() == ShellController.class)
+			.flatMap(e -> e.getKey().getPatternValues().stream()).map(p -> p.replaceAll("\\{[^}]+\\}", "{}")).toList();
+		assertThat(server).containsAll(routes);
+	}
+
+	// ---- P4D-10 판
+
+	@Test
+	void P4D_10_헬스는_state_하나이고_A_602_가_jar_판과_껍데기_판을_보인다() throws Exception {
+		assertThat(f.http().get("/api/health").body()).isEqualTo("{\"state\":\"running\"}");
+		// 문서 요청 하나로 미리 가져오기가 끝났음을 보장한다(옛 값이 없으면 요청이 진행 중인 가져오기를 기다린다)
+		assertThat(get(f.http(), "/login").statusCode()).isEqualTo(200);
+		JsonNode s = JSON.readTree(admin().get("/api/admin/system").body());
+		assertThat(s.get("version").asString()).isEqualTo(version());
+		// 가짜 S3 껍데기의 <meta name="ondolith-version" content="1.2.3"> — jar 판과 달라도 그대로 낸다(PD-7)
+		assertThat(s.at("/shell/version").asString()).isEqualTo("1.2.3");
+		java.time.OffsetDateTime.parse(s.at("/shell/fetched_at").asString());
+	}
+
+	// ---- P4D-8 질의·조회수
+
+	static long shellReads() throws Exception {
+		long n = 0;
+		// pg_stat_statements 는 상수를 $n 으로 바꿔 적는다 — 상수 밖의 글자로 고른다
+		for (String like : List.of("%SELECT key, value FROM settings WHERE key IN%", "%SELECT slug, title, body_html FROM pages%",
+				"%SELECT bd.slug, bd.name FROM bd%", "%p.cover_media_id FROM posts p%")) {
+			try (var c = f.db(); var s = c.prepareStatement(
+					"SELECT coalesce(sum(calls), 0) FROM pg_stat_statements WHERE query ILIKE ? AND query NOT ILIKE '%pg_stat_statements%'")) {
+				s.setString(1, like);
+				try (ResultSet r = s.executeQuery()) {
+					r.next();
+					n += r.getLong(1);
+				}
+			}
+		}
+		return n;
+	}
+
+	static long readsFor(String path) throws Exception {
+		long before = shellReads();
+		get(f.http(), path);
+		return shellReads() - before;
+	}
+
+	@Test
+	void P4D_8_질의_수() throws Exception {
+		Map<String, Long> expected = new java.util.LinkedHashMap<>();
+		expected.put("/about", 2L);
+		expected.put("/board/b-pub", 2L);
+		expected.put("/board/b-pub/" + visible, 2L);
+		expected.put("/never-page", 1L);
+		expected.put("/board/b-pub/" + hidden, 1L);
+		expected.put("/", 1L);
+		expected.put("/login", 1L);
+		expected.put("/admin/users", 1L);
+		expected.put("/About", 0L);
+		expected.put("/static", 0L);
+		expected.put("/board/b-pub/not-a-uuid", 0L);
+		expected.put("/a/b/c", 0L);
+		expected.put("/shop", 0L);
+		for (var e : expected.entrySet()) {
+			assertThat(readsFor(e.getKey())).as(e.getKey()).isEqualTo(e.getValue());
+		}
+	}
+
+	@Test
+	void P4D_8_껍데기는_조회수를_세지_않는다() throws Exception {
+		Object views = f.ctx.getBean(Class.forName("dev.ondolithj.board.Views"));
+		Method flush = views.getClass().getDeclaredMethod("flush");
+		flush.setAccessible(true);
+		for (int i = 0; i < 10; i++) {
+			assertThat(get(f.http(), "/board/b-pub/" + counted).statusCode()).isEqualTo(200);
+		}
+		flush.invoke(views);
+		assertThat(viewCount(counted)).isZero();
+		// 대조: API 단건 조회는 센다 — 모아 쓰기가 실제로 돈다
+		assertThat(f.http().get("/api/boards/b-pub/posts/" + counted).statusCode()).isEqualTo(200);
+		flush.invoke(views);
+		assertThat(viewCount(counted)).isEqualTo(1);
+	}
+
+	static long viewCount(UUID post) throws Exception {
+		try (var c = f.db(); var s = c.prepareStatement("SELECT view_count FROM posts WHERE id = ?")) {
+			s.setObject(1, post);
+			try (ResultSet r = s.executeQuery()) {
+				r.next();
+				return r.getLong(1);
+			}
+		}
+	}
+}
