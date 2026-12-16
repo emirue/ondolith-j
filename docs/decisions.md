@@ -9111,3 +9111,96 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 - 폼을 연 뒤 다른 관리자가 테마를 바꾸고 이 탭이 다시 읽지 않았다면, 같은 화면·칸 키를 선언한 새 테마에 저장된다(서버 409 없음, 위 사용자 확인 항목). 칸이 달라졌으면 422 `values` 문구가 보인다.
 - 공개 값의 최대 응답 크기·시간과 메모리는 재지 않았다(Phase 6 끝난 뒤 메모리 재측정 때 최대 선언으로 함께 잰다).
 - 이번에는 어떤 파일도 지우지 않았다. 변이 백업은 세션 scratchpad 에만 있다.
+
+## Phase 6-J3 구현 결과 — 부여에 테마 키·A-403 화면 고르기·낡은 폼 409 (2026-12-16)
+
+J1 검토 I-1 을 사용자가 「테마 키를 부여에 포함」(추천안)으로 확정해 만들었다. J2 가 같은 결정 대기로 미룬 A-403 화면 고르기와 서버 409 를 함께 했다. 계획 문서는 없고 `6-J3` 로 시작하는 커밋 메시지로 대신한다.
+
+### 사용자 확인 항목
+
+- **I-1 부여에 테마 키 — 사용자 확정, 반영했다.** 화면 범위 부여는 `(theme_key, theme_screen)` 쌍이다(V34). 둘은 함께 NULL(전역·게시판 범위)이거나 함께 값이 있다(DB CHECK `role_permissions_theme_pair` + 서버 검증).
+  - 화면 범위 부여는 켜진 테마의 같은 `theme_key` 일 때만 그 화면을 연다(읽기·저장·사이드바 목록).
+  - 다른 테마를 켜면 부여 행은 남고 효력만 없다. 되돌리면 다시 효력이 생긴다. 전역 `theme.edit_content` 는 그대로 모든 화면이다.
+  - 재현 시험: `ocean` 의 `hero` 범위만 받은 역할이 `dusk`(같은 `hero` 키)를 켠 뒤 GET·POST 모두 403, 목록은 빈 목록, `ocean` 으로 되돌리면 다시 200·204 다.
+- **마이그레이션의 기존 행: 지운다.** V34 가 `theme_screen` 은 있고 `theme_key` 가 없는 행(V33 의 화면 범위 부여)을 `DELETE` 한다.
+  - 이유: 어느 테마에서 준 부여였는지 행에도 작업 로그(`screen=hero` 뿐)에도 없다. 지금 켜진 테마로 채우면, 다른 테마에서 준 부여를 지금 테마의 것으로 굳힐 수 있다 — I-1 을 그대로 남기는 셈이다. 지우면 권한이 줄기만 한다(fail-closed). 채우기는 settings 행이 없거나 내장 키일 때의 분기도 더 든다.
+  - 영향: J1 은 아직 `main` 에 없어 설치처에 이런 행이 없다고 본다(추정). 있다면 그 역할은 화면을 잃고, A-403 에서 다시 주면 된다. 전역 부여·게시판 범위 부여·operator 전역은 그대로다(시험이 본다).
+- **낡은 폼 409 규칙.** `POST /api/admin/theme-screens/{key}` 본문에 폼이 연 때의 `theme_key` 를 싣는다(GET 응답의 `theme_key`).
+  - 판정 차례는 키 꼴 404 → 권한 403 → `theme_key` 없음 422 → 켜진 테마와 다름 409 → 선언에 없음 404 → 칸 422 다.
+  - 권한을 먼저 본다. 그래서 다른 테마로 바뀐 뒤 범위 역할의 낡은 폼은 409 가 아니라 403 이다(그 부여가 효력이 없다).
+  - 409 를 선언 404 앞에 둔다. 새 테마가 그 화면을 선언하지 않아도 낡은 폼은 409 안내를 받는다.
+  - `detail` 은 「테마가 바뀌었습니다. 새로 고침해 주세요」 한 줄이다. 값은 저장하지 않고 작업 로그도 남기지 않는다.
+  - `theme_key` 를 빼면 방어를 비껴가므로 필수다(없으면 422 `theme_key`).
+  - **409 는 테마 키 단위다.** 같은 키로 선언만 바꿔 다시 올린 경우는 409 가 아니다. 그 경우는 J2 의 422 `values`(선언에 없는 칸)와 폼 다시 마운트가 맡는다.
+- **부여 API 의 테마 키는 켜진 테마여야 한다.** 다르면 422 `theme_key`(「지금 켜진 테마의 키여야 합니다」, 거부 기록 `theme_not_active`)다. 409 가 아닌 것은 J1 의 화면 검사(422 `theme_screen`)와 맞춘 것이다. 저장하는 키는 요청 글자가 아니라 켜진 테마 키다. 빼기는 켜진 테마를 보지 않는다 — 다른 테마의 줄도 뺄 수 있다.
+
+### 원문·개요와 다른 곳
+
+- 원문 D41 의 부여는 화면 키 하나다. 여기서는 값이 (테마 키, 화면 키)로 나뉘므로(J1 「원문·개요와 다른 곳」) 부여도 같은 단위로 맞췄다.
+- A-403 의 화면 목록은 J2 의 관리 목록 API(`GET /api/admin/theme-screens`)가 아니라 `GET /api/admin/roles` 의 새 칸 `theme`(`{key, screens: [{key, title}]}`)에서 온다. 게시판 고르기(`boards`)와 같은 자리다. 목록 API 는 요청자 권한으로 거르고 테마 키를 주지 않는다.
+- `Grant.effective` 는 R9 만 뜻한다(바꾸지 않았다). 다른 테마의 줄은 프런트가 서버가 준 켜진 테마 키와 비교해 「켜진 테마가 아니라 효력 없음 — 그 테마를 켜면 돌아옵니다」로 보인다. R9 의 「효력 없음 — 빼세요」와 안내가 달라야 해서다.
+- 409 를 받으면 프런트가 폼 밖에 안내(`role="alert"`, 초점)를 두고 화면을 다시 읽어 폼을 다시 마운트한다. 앞 폼에 친 글은 버린다 — 옛 테마의 값을 새 테마에 넣지 않으려는 것이다.
+
+### 만든 것
+
+- 서버
+  - `db/migration/V34__grant_theme_key.sql`: `role_permissions.theme_key`(꼴 CHECK, 테마 키와 같다), 테마 키 없는 화면 범위 행 삭제, 짝 CHECK, 유일성 `(role_id, permission_id, board_id, theme_key, theme_screen)`(NULLS NOT DISTINCT 그대로).
+  - `admin/ThemeScreensController.java`: `SCOPED` 에 `rp.theme_key = ?`. 켜진 테마를 요청마다 한 번 읽어 판정·409 비교·저장이 같은 값을 쓴다(`permitted`·`declared` 로 나눔). `ScreenInput.themeKey`, 409.
+  - `admin/RolesController.java`: `PermissionRequest`·`Grant` 에 `themeKey`, 목록 grants 와 정렬에 `theme_key`, `RolesView.theme`(`ActiveTheme`), 부여의 켜진 테마 검사와 저장, 빼기의 짝 조건, 기록 summary `theme.edit_content theme=<테마> screen=<화면>`.
+- 프런트
+  - `RolesPage.tsx`: `theme.edit_content` 를 고르면 「테마 화면」 고르기(「모든 화면」 + 서버가 준 `제목 (키)`). 화면을 고르면 `theme_key`·`theme_screen` 을 함께 보낸다. 빼기도 줄의 둘을 보낸다. 줄 key 에 `theme_key`. `theme_key`·`theme_screen` 422 는 화면 고르기 옆 칸 오류이고 초점도 거기다. 보유 판정(전역 줄만)은 그대로다.
+  - `ThemeScreenPage.tsx`: 저장 본문에 `theme_key`. 409 면 `onStale` — 부모가 409 횟수를 올려 안내를 보이고 다시 읽는다. 폼 key 에 그 횟수를 넣어, 다시 읽기가 실패해 선언이 그대로여도 앞 폼의 입력·실패가 남지 않는다.
+- 생성물: `openapi.json`(`OpenApiFileTest`)·`schema.d.ts`(`npm run gen:api`). 새 스키마는 `ActiveTheme` 하나다.
+- 시험
+  - `MigrationTest`: V34 새 하나(V33 까지 올려 짝 없는 행과 전역 행을 넣고 최신으로 — 짝 없는 행만 지워짐, 짝 위반 둘, 꼴, 게시판과 함께, 테마만 다른 같은 화면 둘, 중복). V33 시험은 `target("33")` 으로 V33 모양을 본다(V34 가 짝 없는 행을 막으므로). 판 번호·유일성 정의 기대값.
+  - `ThemeScreensApiTest`: 새 둘(I-1 재현, 409). 화면 범위 시험 넷을 (테마, 화면)으로 확장했다 — 부여는 다른 테마에서 준 같은 화면 줄을 더하고 그 짝만 빼는지, 짝 없는 빼기가 404 인지, 목록의 `theme`. 422 시험에 짝 없음·다른 테마 키·내장 테마를 더했다. 목록 시험에 「다른 테마의 hero 범위」를 더했다. `scopedRole`·`save` 도우미가 테마 키를 싣는다.
+  - 기대값 갱신: `RolesApiTest`(Grant JSON 의 `theme_key`), `OpenApiFileTest`(`Grant`·`PermissionRequest`·`RolesView`·`ActiveTheme`·`ScreenInput`, 저장 응답의 409), `SystemApiTest`(판 목록), `PostsApiTest`(J1 M-1 시험의 직접 넣는 행에 `theme_key`), `ReauthTargetsTest`(저장 본문에 `theme_key`).
+  - 프런트: `RolesPage.test.tsx` 새 셋(고르기·화면 없는 테마·422 초점)과 J1 I-3 시험 확장(같은 화면 키의 두 테마 줄, `console.error` 감시, 빼기 본문의 `theme_key`). `ThemeScreenPage.test.tsx` 새 둘(409, 다시 읽기 실패)과 본문 단언 넷에 `theme_key`. `adminContract.test.ts` 는 건드리지 않았다(새 경로 없음, 규칙 통과).
+
+### 부여 표를 읽는 경로 전수 확인
+
+J1 검토 표를 다시 만들어 줄마다 봤다(줄 번호는 J1 검토 때의 것).
+
+| 경로 | 읽는 것 | 6-J3 |
+|---|---|---|
+| `ActorQuery.java:44` `perms` | 전역 행(`board_id`·`theme_screen` NULL) — authority·R2·R4 | 바꾸지 않음. 짝 CHECK 로 `theme_screen IS NULL` ⇔ `theme_key IS NULL` 이다(CHECK 를 빼는 변이가 `MigrationTest` 에서 Red) |
+| `ActorQuery.java:45` `any_board` | 모든 행의 키 — `/api/me` 의 `can` | 바꾸지 않음. 다른 테마의 범위 부여만 있어도 `can["theme.edit_content"]` 는 참이다(J1 M-6 그대로). 사이드바는 목록 API 로 그리므로 빈 목록이다 |
+| `ActorQuery.java:46-47` `held` | 전역 + 사용자 역할의 범위 행 키 — 활성화 R2 | 바꾸지 않음. 키만 센다 |
+| `RolesController.java:63` | superuser 술어 | 해당 없음 |
+| `RolesController.java:65` grants | A-403 표시 | `theme_key` 를 내고 정렬에 넣음 |
+| `RolesController.java:206` INSERT | 부여 | 켜진 테마 키를 저장 |
+| `RolesController.java:235` DELETE | 빼기 | `theme_key IS NOT DISTINCT FROM` 짝 조건 |
+| `RolesController.java:382` `permissionsOf` | 역할의 키(A-405 R2) | 바꾸지 않음. 범위 행도 키로 센다(BQ13) |
+| `ThemeScreensController` `SCOPED`·`allowed` | 화면 판정·목록 | 켜진 테마의 `theme_key` 일 때만 |
+| `BoardAccess.java:38` `canOn` | 게시판 판정 | 바꾸지 않음. `theme_screen IS NULL` 이면 `theme_key` 도 NULL |
+| `BoardsController.java:57` `grant_count` | 게시판 범위 행 수 | 바꾸지 않음. 화면 행은 `board_id` NULL(`role_permissions_one_scope`) |
+| `BoardsController.java:230` 프리셋 INSERT | 게시판 범위 행 | 바꾸지 않음. 둘 다 NULL 이라 짝 CHECK 를 지난다 |
+| `GuardCheck` `@ThemeScreenScope` | 표시만 센다, 부여 표를 읽지 않음 | 바꾸지 않음 |
+| `ThemeValuesController` | 부여 표를 읽지 않음 | 해당 없음 |
+
+새 부여 경로의 규칙: R5(superuser 역할)·R9(모두가 갖는 역할에 방문자 권한 밖)·R4(전역으로 갖지 않은 권한)는 테마 검사보다 먼저 그대로 돈다. 화면 범위만 가진 관리자가 (테마, 화면) 본문으로도 403 인 것을 시험이 본다. 마지막 슈퍼유저 규칙은 역할 빼기(A-405)의 것이라 이 경로에 닿지 않는다.
+
+### 검증
+
+- Red 는 옳은 이유로 섰다.
+  - `MigrationTest`: 42 중 11 실패(판 34 없음, 유일성 정의).
+  - `ThemeScreensApiTest`: 21 중 5 실패. 재현은 dusk 에서 403 대신 200, 409 는 204, 부여는 테마 키를 무시해 짝 CHECK 에 걸린 500, 목록은 다른 테마 범위에 화면이 보임. `RolesApiTest`: 42 중 3 실패(Grant JSON 에 `theme_key` 없음).
+  - 프런트: `RolesPage` 3 실패(줄 key 겹침 `console.error`, 화면 고르기 없음 둘), `ThemeScreenPage` 5 실패(본문에 `theme_key` 없음 넷, 409 뒤 다시 읽지 않음).
+  - Red 를 먼저 보지 않은 것: `OpenApiFileTest` 기대값(구현 뒤 처음 돌림), 「켜진 테마에 화면이 없으면 고르기 없음」(고르기가 없을 때 녹색인 지킴 시험), 「409 뒤 다시 읽기 실패」(구현 뒤에 더함 — 아래 변이로 Red 확인).
+- 변이(Red 확인 뒤 `cmp` 로 되돌림, 백업은 세션 scratchpad)
+  - 서버: `SCOPED` 의 `theme_key` 조건 무력화(재현·목록 둘 Red), 409 비교 제거(409 시험 Red), 빼기의 `theme_key` 조건 무력화(부여·빼기 시험 Red), 부여의 켜진 테마 검사 제거(422 시험 Red), V34 짝 CHECK 제거(`MigrationTest` V34 Red).
+  - 프런트: 줄 key 에서 `theme_key` 제거, 빼기 본문에서 `theme_key` 제거, 부여 본문에서 `theme_key` 제거, 다른 테마 표시 제거, 화면 오류 초점 제거 — 각각 `RolesPage` 1 Red. 409 처리 제거 2 Red, 저장 본문 `theme_key` 제거 5 Red, 폼 key 에서 409 횟수 제거 1 Red(다시 읽기 실패 시험).
+- 마무리 시험
+  - 백엔드 전체 2,381건(140 클래스)이 녹색이다(실패·오류·건너뜀 0). J2 끝의 2,378건에 이번에 더한 3건(`MigrationTest` 1·`ThemeScreensApiTest` 2)이다. 시험 보고서 폴더는 덮어써지므로 시작 시각보다 새 보고서만 세었다.
+  - 프런트 `npm test` 1,319건(105파일, J2 끝 1,314 + 새 5)과 `npm run typecheck` 가 녹색이다.
+  - 셸 시험 7파일이 녹색이다. `gen:api` 를 다시 돌려도 차이가 없다.
+
+### 미실행
+
+- E2E 를 쓰지 않았고 로컬에서 돌리지 않았다.
+- 브라우저 렌더·스크린 리더를 확인하지 않았다. jsdom 시험(접근 이름·설명·초점·`role="alert"`)만이다.
+- 독립 검토는 하지 않았다.
+- A-403 에서 부여가 422 `theme_key`(그 사이 테마가 바뀜)면 칸 오류만 보이고 역할 목록·화면 고르기를 다시 읽지 않는다. 화면을 다시 열면 새 테마의 화면이 보인다.
+- A-601 이름표 「테마 화면 편집」(J1 이 남긴 것)은 이번 범위가 아니다.
+- 메모리 재측정(Phase 6 끝난 뒤 한 번에).
+- 이번에는 어떤 파일도 지우지 않았다. 변이 백업은 세션 scratchpad 에만 있다.
