@@ -1,5 +1,6 @@
 package dev.ondolithj.admin;
 
+import dev.ondolithj.shared.FileStorage;
 import dev.ondolithj.shared.OperationLog;
 import dev.ondolithj.shared.OperationLog.Action;
 import java.time.Clock;
@@ -73,14 +74,17 @@ class AutoBackup implements DisposableBean {
 
 	private final OperationLog operationLog;
 
+	private final FileStorage files;
+
 	private final ScheduledExecutorService timer = Executors
 		.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("auto-backup").factory());
 
-	AutoBackup(JdbcClient jdbc, TransactionTemplate tx, Backups backups, OperationLog operationLog) {
+	AutoBackup(JdbcClient jdbc, TransactionTemplate tx, Backups backups, OperationLog operationLog, FileStorage files) {
 		this.jdbc = jdbc;
 		this.tx = tx;
 		this.backups = backups;
 		this.operationLog = operationLog;
+		this.files = files;
 		timer.scheduleWithFixedDelay(this::tick, 1, 1, TimeUnit.MINUTES);
 	}
 
@@ -93,7 +97,7 @@ class AutoBackup implements DisposableBean {
 			}
 			Instant at = now.toInstant();
 			// 비면 수동 백업이 도는 중이다 — 아무것도 적지 않고 다음 분에 다시 본다
-			if (backups.startAuto(now.toLocalDateTime(), keep(s), r -> finished(r, at)).isPresent()) {
+			if (backups.startAuto(now.toLocalDateTime(), keep(s), files::putBackup, r -> finished(r, at)).isPresent()) {
 				tried = now.toLocalDate();
 			}
 		}
@@ -116,7 +120,7 @@ class AutoBackup implements DisposableBean {
 		}
 		values.forEach((k, v) -> jdbc.sql(SettingsController.UPSERT).params(k, v).query(String.class).optional());
 		// 사람이 아니라 서버가 한 일이다(원문 주체 system — 여기서는 1-E 시스템 주체 행). 요약은 화면과 같은 원인 요약뿐이다(6-D m-6)
-		operationLog.recordSystem(Action.BACKUP_AUTO, r.id(), ok ? "만들었습니다" : "실패: " + r.error());
+		operationLog.recordSystem(Action.BACKUP_AUTO, r.id(), !ok ? "실패: " + r.error() : r.sent() == null ? "만들었습니다" : "버킷 " + r.sent() + " 에 올렸습니다");
 	}
 
 	AutoView view() {

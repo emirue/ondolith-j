@@ -96,8 +96,18 @@ class Backups implements DisposableBean {
 	private static final FileAttribute<Set<PosixFilePermission>> FILE = PosixFilePermissions
 		.asFileAttribute(PosixFilePermissions.fromString("rw-------"));
 
-	/** state 는 idle·running·done·failed. id·error 는 마지막(또는 지금) 만들기의 것이다. */
-	record Status(String state, String id, String error) {
+	/** state 는 idle·running·done·failed. id·error 는 마지막(또는 지금) 만들기의 것이다. sent 는 자동 묶음을 둔 버킷 키(6-F4) — 서버에 남겼으면 null. */
+	record Status(String state, String id, String error, String sent) {
+
+		Status(String state, String id, String error) {
+			this(state, id, error, null);
+		}
+	}
+
+	/** 자동 묶음을 서버 밖(버킷)에 둔다. 두지 않으면(저장 위치 로컬) 빈 값, 두지 못하면 예외. 돌려주는 값은 둔 자리다. */
+	interface Offsite {
+
+		Optional<String> put(Path zip) throws IOException;
 	}
 
 	record BackupFile(String id, long size, Instant createdAt, boolean auto) {
@@ -166,24 +176,25 @@ class Backups implements DisposableBean {
 
 	/** 만들기를 맡기고 id 를 돌려준다. 이미 만드는 중이면 빈 값. */
 	synchronized Optional<String> start() {
-		return start(STAMP.format(LocalDateTime.now()), 0, s -> {
+		return start(STAMP.format(LocalDateTime.now()), 0, zip -> Optional.empty(), s -> {
 		});
 	}
 
 	/**
-	 * 자동 백업(6-E). id 는 at(서버 시계의 시작 시각)에 -auto 를 붙인다. 다 만든 뒤에만 자동 묶음을 새것부터 keep 개 남기고 지운다(수동 묶음은 세지도 지우지도
-	 * 않는다). 끝나면(성공·실패·멈춤) 실행기 스레드에서 done 을 부른다 — 상태가 running 을 벗어나기 전이라, 그 사이 다른 만들기가 끼지 못한다.
+	 * 자동 백업(6-E). id 는 at(서버 시계의 시작 시각)에 -auto 를 붙인다. 다 만든 뒤 offsite 에 넘긴다(6-F4) — 두었으면 서버의 새 묶음을 지우고 정리하지 않는다(원문
+	 * FR-722: 보관 개수는 서버에 남긴 묶음에만 센다). 두지 않았거나 두지 못했으면 자동 묶음을 새것부터 keep 개 남기고 지운다(수동 묶음은 세지도 지우지도 않는다) —
+	 * 두지 못했으면 실패다. 끝나면(성공·실패·멈춤) 실행기 스레드에서 done 을 부른다 — 상태가 running 을 벗어나기 전이라, 그 사이 다른 만들기가 끼지 못한다.
 	 */
-	synchronized Optional<String> startAuto(LocalDateTime at, int keep, Consumer<Status> done) {
-		return start(STAMP.format(at) + AUTO, keep, done);
+	synchronized Optional<String> startAuto(LocalDateTime at, int keep, Offsite offsite, Consumer<Status> done) {
+		return start(STAMP.format(at) + AUTO, keep, offsite, done);
 	}
 
-	private synchronized Optional<String> start(String id, int keep, Consumer<Status> done) {
+	private synchronized Optional<String> start(String id, int keep, Offsite offsite, Consumer<Status> done) {
 		if (status.state().equals("running")) {
 			return Optional.empty();
 		}
 		status = new Status("running", id, null);
-		worker.execute(() -> run(id, keep, done));
+		worker.execute(() -> run(id, keep, offsite, done));
 		return Optional.of(id);
 	}
 
@@ -281,13 +292,14 @@ class Backups implements DisposableBean {
 		return new Failed("db.url 을 pg_dump 접속 값으로 바꿀 수 없습니다: " + why);
 	}
 
-	private void run(String id, int keep, Consumer<Status> done) {
+	private void run(String id, int keep, Offsite offsite, Consumer<Status> done) {
 		String error = null;
 		String detail = "";
+		String sent = null;
 		try {
 			make(id);
 			if (keep > 0) {
-				prune(id, keep);
+				sent = offsite(id, keep, offsite);
 			}
 		}
 		catch (Failed e) {
@@ -318,7 +330,7 @@ class Backups implements DisposableBean {
 		else {
 			log.warn("백업 실패 {}: {}{}", id, error, detail.isEmpty() ? "" : " — " + mask(detail));
 		}
-		Status result = new Status(error == null ? "done" : "failed", id, error);
+		Status result = new Status(error == null ? "done" : "failed", id, error, sent);
 		try {
 			done.accept(result);
 		}
@@ -329,6 +341,32 @@ class Backups implements DisposableBean {
 		synchronized (this) {
 			status = result;
 		}
+	}
+
+	/** 자동 묶음을 offsite 에 넘기고 둔 자리를 돌려준다(두지 않았으면 null). 두지 못한 날은 서버에 남기고 정리한 뒤 실패다 — 문구에 서버의 말(버킷 응답)은 싣지 않는다. */
+	private String offsite(String id, int keep, Offsite offsite) {
+		Path zip = dir.resolve("ondolith-j-backup-" + id + ".zip");
+		Optional<String> sent;
+		try {
+			sent = offsite.put(zip);
+		}
+		catch (IOException | RuntimeException e) {
+			prune(id, keep);
+			throw new Failed("버킷에 올리지 못해 이 서버에 남겼습니다(" + e.getClass().getSimpleName() + "). 자세한 내용은 서버 로그를 보세요",
+					e.getMessage() + (e.getCause() == null ? "" : " — " + e.getCause().getMessage()));
+		}
+		if (sent.isEmpty()) {
+			prune(id, keep);
+			return null;
+		}
+		try {
+			Files.delete(zip);
+		}
+		catch (IOException e) {
+			// 버킷에는 있다 — 남은 서버 묶음은 서버에 남기는 날(로컬·버킷 거부)의 정리가 센다
+			log.warn("버킷에 올린 자동 묶음을 서버에서 지우지 못했습니다: {} ({})", id, e.getClass().getSimpleName());
+		}
+		return sent.get();
 	}
 
 	/**

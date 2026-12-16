@@ -160,6 +160,20 @@ public final class S3Storage implements Storage, AutoCloseable {
 		}
 	}
 
+	/**
+	 * 연 스트림을 시한을 정해 올린다(옮기기·자동 백업). 부르는 쪽이 링크를 따라가지 않고 연다.
+	 * ponytail: 스트림은 처음부터 다시 읽지 못해 SDK 재시도가 128 KiB 를 넘으면 실패로 끝난다 — 실패는 로컬에 남아 다음 번에 다시 보낸다.
+	 */
+	void put(String key, InputStream body, long length, Duration timeout) throws IOException {
+		try {
+			s3.putObject(b -> b.bucket(bucket).key(key).overrideConfiguration(o -> o.apiCallTimeout(timeout)),
+					RequestBody.fromInputStream(body, length));
+		}
+		catch (SdkException e) {
+			throw new IOException("버킷에 두지 못했습니다: " + key, e);
+		}
+	}
+
 	/** HEAD 로 있는지·길이·수정 시각만 본다. 몸은 getInputStream 이 연다 — 열어 둔 채 읽지 않은 응답이 연결 풀을 붙잡지 않게. */
 	@Override
 	public Optional<Resource> get(String key) {

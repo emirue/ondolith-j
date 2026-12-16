@@ -67,7 +67,9 @@ class ReauthTargetsTest {
 			// 6-E: 자동 백업 설정은 지시대로 재인증 대상이다 — 원문 FR-726·A-604·D15:537 은 묻지 않는다(decisions.md 「Phase 6-E 구현 결과」 사용자 확인)
 			"POST /api/admin/backups/auto",
 			// 6-F2: A-210 저장·연결 확인은 superuser + 재인증이다(원문 A-210 「동작별 권한」)
-			"POST /api/admin/storage", "POST /api/admin/storage/verify");
+			"POST /api/admin/storage", "POST /api/admin/storage/verify",
+			// 6-F3: 옮기기도 같은 문이다(원문 A-210 「동작별 권한」 — 이미 있는 파일까지 버킷으로 보낸다)
+			"POST /api/admin/storage/migrate");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -268,6 +270,8 @@ class ReauthTargetsTest {
 			case "POST /api/admin/site-type" -> new Call("/api/admin/site-type", "{\"type\": \"cms\"}");
 			// A-210: 로컬 저장은 늘 작업 로그를 남기고, 연결 확인은 닫힌 포트로 가 「닿지 못함」을 남긴다 — 재인증 줄이 빠지면 로그가 는다
 			case "POST /api/admin/storage" -> new Call("/api/admin/storage", "{\"backend\": \"local\"}");
+			// 저장 위치가 로컬이라 재인증 줄이 빠지면 422 다(재인증 403 단언이 잡는다)
+			case "POST /api/admin/storage/migrate" -> new Call("/api/admin/storage/migrate", "");
 			case "POST /api/admin/storage/verify" -> new Call("/api/admin/storage/verify", "{\"backend\": \"s3\", \"endpoint\": "
 					+ "\"http://127.0.0.1:1\", \"region\": \"ap-northeast-2\", \"bucket\": \"rt-bucket\", \"access_key\": "
 					+ "\"fake-access-key-rt\", \"secret_key\": \"fake-secret-rt\"}");

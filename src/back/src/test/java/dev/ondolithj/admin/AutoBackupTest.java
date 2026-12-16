@@ -1,10 +1,16 @@
 package dev.ondolithj.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.shared.FakeBucket;
+import dev.ondolithj.shared.FileStorage;
 import dev.ondolithj.shared.OperationLog;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,10 +24,13 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
+import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -59,6 +68,9 @@ class AutoBackupTest {
 
 	static Path fail;
 
+	/** 6-F4: 파일 저장소가 S3 일 때 자동 묶음을 받는 루프백 가짜 버킷. */
+	static FakeBucket bucket;
+
 	/** 이 시험이 시작한 DB 시각 — 작업 로그는 지울 수 없어(V3 트리거) 이 뒤의 행만 센다. */
 	static java.sql.Timestamp since;
 
@@ -77,10 +89,12 @@ class AutoBackupTest {
 		auto.destroy();
 		backups = f.ctx.getBean(Backups.class);
 		dir = f.config.backupDir();
+		bucket = new FakeBucket("backups-6f4", "fake-access-key-6f4", "ap-northeast-2");
 	}
 
 	@AfterAll
 	static void stop() {
+		bucket.close();
 		f.close();
 	}
 
@@ -90,6 +104,9 @@ class AutoBackupTest {
 		Files.deleteIfExists(fail);
 		Files.deleteIfExists(calls);
 		f.sql("DELETE FROM settings WHERE key LIKE 'backup.%'");
+		f.sql("DELETE FROM settings WHERE key LIKE 'storage.%'");
+		bucket.rejectCode = null;
+		bucket.rejectOnly = null;
 		auto.tried = null;
 		try (Connection c = f.db(); PreparedStatement s = c.prepareStatement("SELECT clock_timestamp()"); ResultSet r = s.executeQuery()) {
 			r.next();
@@ -174,7 +191,7 @@ class AutoBackupTest {
 
 	static AutoBackup restarted() {
 		AutoBackup a = new AutoBackup(f.ctx.getBean(JdbcClient.class), f.ctx.getBean(TransactionTemplate.class), backups,
-				f.ctx.getBean(OperationLog.class));
+				f.ctx.getBean(OperationLog.class), f.ctx.getBean(FileStorage.class));
 		a.clock = auto.clock;
 		return a;
 	}
@@ -455,6 +472,107 @@ class AutoBackupTest {
 		assertThat(http.post("/api/admin/backups/auto", "{\"enabled\": true, \"hour\": 0, \"keep\": 1}").statusCode()).isEqualTo(204);
 		assertThat(http.post("/api/admin/backups/auto", "{\"enabled\": true, \"hour\": 23, \"keep\": 30}").statusCode()).isEqualTo(204);
 		assertThat(stored()).isEqualTo(Map.of("backup.auto", "true", "backup.hour", "23", "backup.keep", "30"));
+	}
+
+	// --- 6-F4: 파일 저장소가 S3 면 자동 묶음은 버킷으로(FR-722) ---
+
+	/** A-210 저장(가짜 버킷, 경로 방식). S3 면 연결 확인을 지난 뒤 저장된다. */
+	static void storage(String backend) throws Exception {
+		HttpResponse<String> r = as("admin").post("/api/admin/storage", JSON.writeValueAsString(Map.of("backend", backend, "endpoint",
+				bucket.endpoint(), "region", "ap-northeast-2", "bucket", "backups-6f4", "access_key", "fake-access-key-6f4", "secret_key",
+				"fake-secret-key-6f4-not-real", "path_style", true)));
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(204);
+	}
+
+	static long puts(int from) {
+		return bucket.seen.subList(from, bucket.seen.size()).stream().filter(s -> s.method().equals("PUT")).count();
+	}
+
+	/** 버킷으로 간 날은 서버에 남기지 않고 서버의 옛 자동 묶음도 지우지 않는다(원문 Save — 보관 개수는 서버에 남긴 것에만). 버킷의 백업은 앱이 지우지 않는다. */
+	@Test
+	void S3_면_자동_묶음을_버킷_backups_에_올리고_서버에는_남기지_않는다() throws Exception {
+		settings(true, 3, 1);
+		Files.createDirectories(dir);
+		for (String old : List.of("20261201-030000-000-auto", "20261202-030000-000-auto")) {
+			Files.writeString(dir.resolve("ondolith-j-backup-" + old + ".zip"), "old");
+		}
+		storage("s3");
+		Set<String> before = bucket.keys();
+		at("2026-12-17T03:00:00");
+		tick(auto);
+		String key = "backups/ondolith-j-backup-20261217-030000-000-auto.zip";
+		assertThat(backups.status()).isEqualTo(new Backups.Status("done", "20261217-030000-000-auto", null, key));
+		Set<String> added = new TreeSet<>(bucket.keys());
+		added.removeAll(before);
+		// 묶음 하나만 간다 — 설정 파일·seal.key 는 따로 올리지 않는다(묶음 안에도 없다 — BackupApiTest)
+		assertThat(added).containsExactly(key);
+		byte[] zip = bucket.object(key).orElseThrow();
+		try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zip))) {
+			assertThat(in.getNextEntry().getName()).isEqualTo("db.dump");
+		}
+		assertThat(autoIds()).containsExactly("20261202-030000-000-auto", "20261201-030000-000-auto");
+		assertThat(auto.view().lastAt()).isEqualTo(instant("2026-12-17T03:00:00"));
+		assertThat(systemRows()).containsEntry("20261217-030000-000-auto", "버킷 " + key + " 에 올렸습니다");
+		// 같은 날은 다시 만들지 않는다
+		at("2026-12-17T03:30:00");
+		tick(auto);
+		assertThat(called()).isEqualTo(1);
+	}
+
+	/** 버킷이 거부한 날은 서버에 남기고(보관 개수대로 정리) 작업 로그에 실패 — 그날은 다시 하지 않는다. 화면·작업 로그에 서버의 문장은 없다. */
+	@Test
+	void 버킷이_거부하면_서버에_남기고_실패로_적고_그날은_다시_하지_않는다() throws Exception {
+		settings(true, 3, 2);
+		Files.createDirectories(dir);
+		for (String old : List.of("20261201-030000-000-auto", "20261202-030000-000-auto")) {
+			Files.writeString(dir.resolve("ondolith-j-backup-" + old + ".zip"), "old");
+		}
+		storage("s3");
+		bucket.rejectCode = "AccessDenied";
+		bucket.rejectOnly = "PUT";
+		at("2026-12-17T03:00:00");
+		tick(auto);
+		String why = "버킷에 올리지 못해 이 서버에 남겼습니다(IOException). 자세한 내용은 서버 로그를 보세요";
+		assertThat(backups.status()).isEqualTo(new Backups.Status("failed", "20261217-030000-000-auto", why));
+		assertThat(autoIds()).containsExactly("20261217-030000-000-auto", "20261202-030000-000-auto");
+		assertThat(auto.view().failure()).isEqualTo(why);
+		assertThat(systemRows()).containsEntry("20261217-030000-000-auto", "실패: " + why);
+		assertThat(systemRows().toString()).doesNotContain(FakeBucket.MESSAGE);
+		at("2026-12-17T03:30:00");
+		tick(auto);
+		assertThat(called()).isEqualTo(1);
+	}
+
+	@Test
+	void 저장_위치가_로컬이면_버킷_칸이_있어도_버킷에_가지_않는다() throws Exception {
+		settings(true, 3, 7);
+		storage("local");
+		int from = bucket.seen.size();
+		at("2026-12-17T03:00:00");
+		tick(auto);
+		assertThat(backups.status()).isEqualTo(new Backups.Status("done", "20261217-030000-000-auto", null));
+		assertThat(autoIds()).containsExactly("20261217-030000-000-auto");
+		assertThat(bucket.seen).hasSize(from);
+		assertThat(systemRows()).containsEntry("20261217-030000-000-auto", "만들었습니다");
+	}
+
+	/** 한 번의 PutObject 상한(5 GiB)을 넘는 묶음은 보내지 않는다 — 버킷에 닿기 전에 실패다(빈 공간 파일이라 디스크를 쓰지 않는다). */
+	@Test
+	void 묶음이_5GiB_를_넘으면_버킷에_보내지_않는다() throws Exception {
+		storage("s3");
+		Path big = Files.createTempFile("ondolith-j-backup-", "-auto.zip");
+		try {
+			try (RandomAccessFile file = new RandomAccessFile(big.toFile(), "rw")) {
+				file.setLength((5L << 30) + 1);
+			}
+			int from = bucket.seen.size();
+			assertThatThrownBy(() -> f.ctx.getBean(FileStorage.class).putBackup(big)).isInstanceOf(IOException.class)
+				.hasMessageContaining("5 GiB");
+			assertThat(puts(from)).isZero();
+		}
+		finally {
+			Files.delete(big);
+		}
 	}
 
 	@Test

@@ -1380,6 +1380,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/storage/migrate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["migrate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/storage/verify": {
         parameters: {
             query?: never;
@@ -3254,6 +3270,12 @@ export interface components {
         };
         Menus: {
             items?: components["schemas"]["MenuNode"][];
+        };
+        MigrateResult: {
+            /** Format: int32 */
+            left?: number;
+            /** Format: int32 */
+            moved?: number;
         };
         MigrationRow: {
             description?: string;
@@ -11619,6 +11641,89 @@ export interface operations {
                 };
             };
             /** @description 연결 확인이 저장소에 닿지 못함(메타데이터 대역 포함). 저장하지 않음 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    migrate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 업로드 폴더의 파일을 버킷으로 옮겼다(시한 40초). left 가 있으면 다시 누른다. 작업 로그에 옮김·실패·남음 수 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MigrateResult"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description settings.update 권한 없음·superuser 아님·재인증 필요·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 다른 옮기기가 진행 중 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 저장 위치가 S3 가 아님 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 읽지 못한 업로드 폴더가 있음(옮긴 수·폴더 수), 또는 업로드 폴더·버킷 설정을 읽지 못해 중단됨 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 일부 파일을 버킷에 올리지 못함(옮긴 수·실패 수). 그 파일은 로컬에 남는다 */
             502: {
                 headers: {
                     [name: string]: unknown;

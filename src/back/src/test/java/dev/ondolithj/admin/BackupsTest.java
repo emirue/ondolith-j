@@ -514,7 +514,7 @@ class BackupsTest {
 		Path seen = tmp.resolve("seen");
 		Backups b = backups(script("ls '" + dir + "' > '" + seen + "'\nprintf 'PGDMP-fake'"));
 		List<Finished> done = new java.util.concurrent.CopyOnWriteArrayList<>();
-		String id = b.startAuto(AT, 2, s -> done.add(new Finished(s, b.status().state()))).orElseThrow();
+		String id = b.startAuto(AT, 2, z -> Optional.empty(), s -> done.add(new Finished(s, b.status().state()))).orElseThrow();
 		assertThat(id).isEqualTo(NEW_AUTO);
 		Backups.Status s = await(b);
 		assertThat(s).isEqualTo(new Backups.Status("done", NEW_AUTO, null));
@@ -549,7 +549,7 @@ class BackupsTest {
 		}
 		Backups b = backups(script("echo boom >&2\nexit 2"));
 		List<Backups.Status> done = new java.util.concurrent.CopyOnWriteArrayList<>();
-		b.startAuto(AT, 1, done::add).orElseThrow();
+		b.startAuto(AT, 1, z -> Optional.empty(), done::add).orElseThrow();
 		Backups.Status s = await(b);
 		assertThat(s.state()).isEqualTo("failed");
 		assertThat(done).containsExactly(s);
@@ -568,12 +568,12 @@ class BackupsTest {
 		Backups b = backups(script("while [ -f '" + gate + "' ]; do sleep 0.05; done\nprintf x"));
 		List<Backups.Status> done = new java.util.concurrent.CopyOnWriteArrayList<>();
 		String manual = b.start().orElseThrow();
-		assertThat(b.startAuto(AT, 1, done::add)).isEmpty();
+		assertThat(b.startAuto(AT, 1, z -> Optional.empty(), done::add)).isEmpty();
 		Files.delete(gate);
 		assertThat(await(b)).isEqualTo(new Backups.Status("done", manual, null));
 		assertThat(done).isEmpty();
 		Files.createFile(gate);
-		b.startAuto(AT, 1, done::add).orElseThrow();
+		b.startAuto(AT, 1, z -> Optional.empty(), done::add).orElseThrow();
 		assertThat(b.start()).isEmpty();
 		Files.delete(gate);
 		assertThat(await(b)).isEqualTo(new Backups.Status("done", NEW_AUTO, null));
@@ -589,12 +589,12 @@ class BackupsTest {
 		uploads = tmp;
 		Backups b = backups(script("touch '" + called + "'\nprintf x"));
 		List<Backups.Status> done = new java.util.concurrent.CopyOnWriteArrayList<>();
-		b.startAuto(AT, 1, done::add).orElseThrow();
+		b.startAuto(AT, 1, z -> Optional.empty(), done::add).orElseThrow();
 		assertThat(await(b).error()).isEqualTo(Backups.CONFIG_INSIDE);
 		b.destroy();
 		uploads = dir;
 		b = backups(script("touch '" + called + "'\nprintf x"));
-		b.startAuto(AT, 1, done::add).orElseThrow();
+		b.startAuto(AT, 1, z -> Optional.empty(), done::add).orElseThrow();
 		assertThat(await(b).error()).isEqualTo(Backups.SAME_DIR);
 		b.destroy();
 		assertThat(done).extracting(Backups.Status::state).containsExactly("failed", "failed");
@@ -609,11 +609,11 @@ class BackupsTest {
 		Files.writeString(dir.resolve("ondolith-j-backup-20270101-030000-000-auto.zip"), "future-1");
 		Files.writeString(dir.resolve("ondolith-j-backup-20270102-030000-000-auto.zip"), "future-2");
 		Backups b = backups(script("printf x"));
-		b.startAuto(AT, 2, s -> {
+		b.startAuto(AT, 2, z -> Optional.empty(), s -> {
 		}).orElseThrow();
 		assertThat(await(b)).isEqualTo(new Backups.Status("done", NEW_AUTO, null));
 		assertThat(b.list()).extracting(Backups.BackupFile::id).containsExactly("20270102-030000-000-auto", NEW_AUTO);
-		b.startAuto(AT.plusDays(1), 1, s -> {
+		b.startAuto(AT.plusDays(1), 1, z -> Optional.empty(), s -> {
 		}).orElseThrow();
 		assertThat(await(b)).isEqualTo(new Backups.Status("done", "20261217-030000-000-auto", null));
 		assertThat(b.list()).extracting(Backups.BackupFile::id).containsExactly("20261217-030000-000-auto");
@@ -626,7 +626,7 @@ class BackupsTest {
 		List<String> old = oldAutos();
 		Backups b = backups(script("chmod 300 '" + dir + "'\nprintf x"));
 		try {
-			b.startAuto(AT, 1, s -> {
+			b.startAuto(AT, 1, z -> Optional.empty(), s -> {
 			}).orElseThrow();
 			assertThat(await(b)).isEqualTo(new Backups.Status("done", NEW_AUTO, null));
 		}
