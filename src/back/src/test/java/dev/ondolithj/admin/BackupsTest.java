@@ -601,4 +601,39 @@ class BackupsTest {
 		assertThat(called).doesNotExist();
 		assertThat(b.list()).extracting(Backups.BackupFile::id).containsExactlyElementsOf(old.reversed());
 	}
+
+	@Test
+	void 폴더에_더_미래_id_의_자동_묶음이_있어도_방금_만든_묶음은_지우지_않는다() throws Exception {
+		// 서버 시계가 뒤로 갔거나 다른 서버의 묶음을 복사해 넣은 경우(6-E 독립 검토 C-1). 보관 2 는 방금 것 + 나머지 중 id 가 가장 큰 것, 보관 1 은 방금 것만
+		oldAutos();
+		Files.writeString(dir.resolve("ondolith-j-backup-20270101-030000-000-auto.zip"), "future-1");
+		Files.writeString(dir.resolve("ondolith-j-backup-20270102-030000-000-auto.zip"), "future-2");
+		Backups b = backups(script("printf x"));
+		b.startAuto(AT, 2, s -> {
+		}).orElseThrow();
+		assertThat(await(b)).isEqualTo(new Backups.Status("done", NEW_AUTO, null));
+		assertThat(b.list()).extracting(Backups.BackupFile::id).containsExactly("20270102-030000-000-auto", NEW_AUTO);
+		b.startAuto(AT.plusDays(1), 1, s -> {
+		}).orElseThrow();
+		assertThat(await(b)).isEqualTo(new Backups.Status("done", "20261217-030000-000-auto", null));
+		assertThat(b.list()).extracting(Backups.BackupFile::id).containsExactly("20261217-030000-000-auto");
+		b.destroy();
+	}
+
+	@Test
+	void 보관_정리에서_폴더를_읽지_못해도_새_묶음은_성공이고_이전_자동_묶음은_그대로다() throws Exception {
+		// 6-E 독립 검토 m-3. pg_dump 가 도는 동안 폴더의 읽기 권한만 뺀다 — 묶음 쓰기·옮기기(쓰기·찾기 권한)는 되고 정리의 목록 읽기만 실패한다
+		List<String> old = oldAutos();
+		Backups b = backups(script("chmod 300 '" + dir + "'\nprintf x"));
+		try {
+			b.startAuto(AT, 1, s -> {
+			}).orElseThrow();
+			assertThat(await(b)).isEqualTo(new Backups.Status("done", NEW_AUTO, null));
+		}
+		finally {
+			Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"));
+		}
+		assertThat(b.list()).extracting(Backups.BackupFile::id).containsExactly(NEW_AUTO, old.get(2), old.get(1), old.get(0));
+		b.destroy();
+	}
 }

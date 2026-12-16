@@ -90,6 +90,7 @@ class AutoBackupTest {
 		Files.deleteIfExists(fail);
 		Files.deleteIfExists(calls);
 		f.sql("DELETE FROM settings WHERE key LIKE 'backup.%'");
+		auto.tried = null;
 		try (Connection c = f.db(); PreparedStatement s = c.prepareStatement("SELECT clock_timestamp()"); ResultSet r = s.executeQuery()) {
 			r.next();
 			since = r.getTimestamp(1);
@@ -322,6 +323,50 @@ class AutoBackupTest {
 		at("2026-12-16T03:01:00");
 		tick(auto);
 		assertThat(autoIds()).containsExactly("20261216-030100-000-auto");
+	}
+
+	@Test
+	void 끝_기록을_설정_표에_쓰지_못해도_그_시_안에서_다시_만들지_않는다() throws Exception {
+		// 6-E 독립 검토 m-1 — 기록이 빠지면 매분 다시 만들고 보관 정리가 옛 묶음을 갈아 치운다
+		settings(true, 3, 1);
+		f.sql("CREATE FUNCTION p6e_state_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'p6e'; END $$");
+		try {
+			f.sql("CREATE TRIGGER p6e_state_fail BEFORE INSERT OR UPDATE ON settings FOR EACH ROW "
+					+ "WHEN (NEW.key IN ('backup.auto_last_at', 'backup.auto_failed_at', 'backup.auto_failure')) EXECUTE FUNCTION p6e_state_fail()");
+			at("2026-12-16T03:00:00");
+			tick(auto);
+			at("2026-12-16T03:01:00");
+			tick(auto);
+		}
+		finally {
+			f.sql("DROP TRIGGER IF EXISTS p6e_state_fail ON settings");
+			f.sql("DROP FUNCTION IF EXISTS p6e_state_fail()");
+		}
+		assertThat(called()).isEqualTo(1);
+		assertThat(autoIds()).containsExactly("20261216-030000-000-auto");
+		assertThat(auto.view().nextAt()).isEqualTo(instant("2026-12-17T03:00:00"));
+		at("2026-12-17T03:00:00");
+		tick(auto);
+		assertThat(autoIds()).containsExactly("20261217-030000-000-auto");
+	}
+
+	@Test
+	void 깨진_상태_시각은_없는_것으로_보고_화면과_자동_백업이_멈추지_않는다() throws Exception {
+		// 6-E 독립 검토 m-2 — SQL 로 들어온 값이 시각 꼴이 아니어도 백업 화면 전체가 500 이 되지 않게
+		settings(true, 3, 7);
+		f.sql("INSERT INTO settings (key, value) VALUES ('backup.auto_last_at', 'not-a-time'), ('backup.auto_failed_at', '2026-12-16'), "
+				+ "('backup.auto_failure', 'x')");
+		at("2026-12-16T02:00:00");
+		HttpResponse<String> r = as("admin").get("/api/admin/backups");
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+		JsonNode a = JSON.readTree(r.body()).get("auto");
+		assertThat(a.get("last_at").isNull()).isTrue();
+		assertThat(a.get("failed_at").isNull()).isTrue();
+		assertThat(a.get("failure").isNull()).isTrue();
+		assertThat(Instant.parse(a.get("next_at").asString())).isEqualTo(instant("2026-12-16T03:00:00"));
+		at("2026-12-16T03:00:00");
+		tick(auto);
+		assertThat(autoIds()).containsExactly("20261216-030000-000-auto");
 	}
 
 	// --- A-604 API ---

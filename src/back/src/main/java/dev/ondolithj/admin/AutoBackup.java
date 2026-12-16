@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,7 +25,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 자동 백업(6-E, FR-715). 1분마다 A-604 설정을 읽고, 켜져 있고 서버 시계(clock — JVM 기본 시간대)의 「시」가 정한 시이고 오늘 아직 해 보지 않았으면
  * Backups 에 자동 묶음을 맡긴다(DepositExpiry 꼴 — 데몬 스레드 하나, NFR-103 같은 JVM 스케줄러). 원문 backup.Scheduler.Tick 과 같은 규칙이다:
  * 그 시에 서버가 꺼져 있었으면 그날은 따라잡지 않고, 수동 백업이 도는 중이면 양보해 다음 분에 다시 본다.
- * 「오늘 해 봄」은 설정 표의 마지막 성공·실패 시각을 서버 시계의 날짜로 본 것이다 — 재시작해도 같은 날 다시 만들지 않고, 실패한 날도 다시 하지 않는다(원문 A-604).
+ * 「오늘 해 봄」은 이 프로세스가 맡긴 날(메모리)과 설정 표의 마지막 성공·실패 시각을 서버 시계의 날짜로 본 것이다 — 재시작해도 같은 날 다시 만들지 않고,
+ * 실패한 날도 다시 하지 않으며, 표 기록이 빠져도 같은 프로세스는 다시 만들지 않는다(원문 A-604).
  * 둘 다 시작 시각이다 — 자정을 넘겨 끝난 백업이 다음 날을 막지 않게(원문 Save 주석). 만드는 중에 앱이 죽으면 아무것도 적히지 않아 그 시 안에 다시 뜨면 다시 한다.
  * 결과는 작업 로그(시스템 주체)와 설정 표에 남는다. 보관(오래된 자동 묶음 지우기)은 Backups 가 새 묶음을 다 만든 뒤에 한다.
  */
@@ -55,6 +57,9 @@ class AutoBackup implements DisposableBean {
 
 	/** 「오늘」과 「시」의 서버 시계. 시험이 고정한다. */
 	volatile Clock clock = Clock.systemDefaultZone();
+
+	/** 이 프로세스가 맡긴 마지막 날(서버 시계의 날짜). 설정 표 기록이 빠져도 그 시 안에서 다시 만들지 않게(원문도 메모리 날짜, 6-E 독립 검토 m-1). */
+	volatile LocalDate tried;
 
 	/** zone 은 서버 시계의 시간대(시각 칸의 기준). 실패 둘은 마지막 시도가 실패였을 때만 있다. */
 	record AutoView(boolean enabled, int hour, int keep, String zone, Instant lastAt, Instant nextAt, Instant failedAt, String failure) {
@@ -88,7 +93,9 @@ class AutoBackup implements DisposableBean {
 			}
 			Instant at = now.toInstant();
 			// 비면 수동 백업이 도는 중이다 — 아무것도 적지 않고 다음 분에 다시 본다
-			backups.startAuto(now.toLocalDateTime(), keep(s), r -> finished(r, at));
+			if (backups.startAuto(now.toLocalDateTime(), keep(s), r -> finished(r, at)).isPresent()) {
+				tried = now.toLocalDate();
+			}
 		}
 		catch (RuntimeException e) {
 			// 던지면 타이머가 멈추므로 삼킨다
@@ -150,9 +157,9 @@ class AutoBackup implements DisposableBean {
 		return s;
 	}
 
-	/** 오늘(서버 시계의 날짜) 성공했거나 실패했는가. */
+	/** 오늘(서버 시계의 날짜) 이 프로세스가 맡겼거나, 성공했거나 실패했는가. */
 	private boolean triedOn(Map<String, String> s, LocalDate day) {
-		return day.equals(date(s.get(LAST))) || day.equals(date(s.get(FAILED)));
+		return day.equals(tried) || day.equals(date(s.get(LAST))) || day.equals(date(s.get(FAILED)));
 	}
 
 	private LocalDate date(String value) {
@@ -160,8 +167,14 @@ class AutoBackup implements DisposableBean {
 		return at == null ? null : at.atZone(clock.getZone()).toLocalDate();
 	}
 
+	/** SQL 로 들어온 깨진 값은 없는 것으로 본다 — 백업 화면 전체가 500 이 되지 않게(6-E 독립 검토 m-2). */
 	private static Instant instant(String value) {
-		return value == null ? null : Instant.parse(value);
+		try {
+			return value == null ? null : Instant.parse(value);
+		}
+		catch (DateTimeParseException e) {
+			return null;
+		}
 	}
 
 	private static boolean enabled(Map<String, String> s) {

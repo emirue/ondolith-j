@@ -287,7 +287,7 @@ class Backups implements DisposableBean {
 		try {
 			make(id);
 			if (keep > 0) {
-				prune(keep);
+				prune(id, keep);
 			}
 		}
 		catch (Failed e) {
@@ -332,18 +332,24 @@ class Backups implements DisposableBean {
 	}
 
 	/**
-	 * 자동 묶음만 새것(id)부터 keep 개 남기고 지운다(6-E). list() 가 이름 꼴에 맞는 정규 파일(링크 아님)만 주므로 수동 묶음·링크·다른 파일은 건드리지 않는다.
-	 * 하나를 못 지워도 새 묶음은 다 만들었으니 성공으로 두고 로그만 남긴다 — 다음 자동 백업이 다시 지운다.
+	 * 방금 만든 자동 묶음(made)은 두고, 나머지 자동 묶음은 새것(id)부터 keep - 1 개 남기고 지운다(6-E). 폴더에 made 보다 id 가 큰 묶음이 있어도
+	 * (시계가 뒤로 감·복사해 넣음) made 를 지우지 않는다(6-E 독립 검토 C-1). list() 가 이름 꼴에 맞는 정규 파일(링크 아님)만 주므로 수동 묶음·링크·다른 파일은 건드리지 않는다.
+	 * 정리가 실패해도(폴더 읽기·지우기) 새 묶음은 다 만들었으니 성공으로 두고 로그만 남긴다 — 다음 자동 백업이 다시 지운다(m-3).
 	 */
-	private void prune(int keep) {
-		List<BackupFile> auto = list().stream().filter(BackupFile::auto).toList();
-		for (BackupFile f : auto.subList(Math.min(keep, auto.size()), auto.size())) {
-			try {
-				Files.deleteIfExists(dir.resolve("ondolith-j-backup-" + f.id() + ".zip"));
+	private void prune(String made, int keep) {
+		try {
+			List<BackupFile> others = list().stream().filter(f -> f.auto() && !f.id().equals(made)).toList();
+			for (BackupFile f : others.subList(Math.min(keep - 1, others.size()), others.size())) {
+				try {
+					Files.deleteIfExists(dir.resolve("ondolith-j-backup-" + f.id() + ".zip"));
+				}
+				catch (IOException e) {
+					log.warn("오래된 자동 백업을 지우지 못했습니다 {}: {}", f.id(), e.getClass().getSimpleName());
+				}
 			}
-			catch (IOException e) {
-				log.warn("오래된 자동 백업을 지우지 못했습니다 {}: {}", f.id(), e.getClass().getSimpleName());
-			}
+		}
+		catch (RuntimeException e) {
+			log.warn("오래된 자동 백업을 정리하지 못했습니다: {}", e.getClass().getSimpleName());
 		}
 	}
 
