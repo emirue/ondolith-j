@@ -150,6 +150,20 @@ describe("/signup 보내기·결과", () => {
     expect(await posts(f)[0]![0].json()).toEqual({ email: ADDRESS, display_name: NAME });
   });
 
+  // 6-C(FR-216): 사람은 닿지 못하는 칸(탭 순서 밖·보조기기 밖)이고, 채워 오면 본문에 실린다 — 비면 싣지 않는다(위 시험들의 본문 그대로)
+  it("숨은_칸은_탭_순서와_보조기기_밖이고_채우면_website_url_로_실린다", async () => {
+    const f = renderSignup(LINK);
+    await fill({ withPassword: false });
+    const trap = document.querySelector<HTMLInputElement>('input[name="website-url"]');
+    expect(trap).not.toBeNull();
+    expect(trap).toHaveAttribute("tabindex", "-1");
+    expect(trap!.closest('[aria-hidden="true"]')).not.toBeNull();
+    fireEvent.change(trap!, { target: { value: "http://spam.example/" } });
+    await userEvent.setup().click(submit());
+    await screen.findByRole("heading", { level: 1, name: "메일을 확인하세요" });
+    expect(await posts(f)[0]![0].json()).toEqual({ email: ADDRESS, display_name: NAME, "website-url": "http://spam.example/" });
+  });
+
   it("비밀번호_모양이면_확인_칸은_빼고_password_를_보낸다", async () => {
     const f = renderSignup(PASSWORD_SITE);
     await fill();

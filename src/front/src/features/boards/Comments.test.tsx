@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, mockApi, renderWithQuery } from "@/test-api";
@@ -150,6 +150,38 @@ describe("댓글(P-208~210)", () => {
     expect(box).toHaveValue("");
     await waitFor(() => expect(gets(LIST)).toBe(2));
     await waitFor(() => expect(gets("/api/boards/free/posts")).toBe(2));
+  });
+
+  // 6-C(FR-216): 작성·답글(둘 다 작성 API)에만 숨은 칸이 있고 채우면 실린다. 수정 API 는 받지 않아 수정 폼에는 없다.
+  // 서버의 422(errors 없음)는 useSave 가 detail 을 그린다
+  it("숨은_칸은_작성과_답글에만_있고_채우면_website_url_로_실리며_422_는_서버_문구를_보인다", async () => {
+    const REJECTED = "자동 입력 방지 확인을 통과하지 못했습니다. 다시 시도하세요.";
+    const { sent } = renderComments({ post: () => json(422, { status: 422, detail: REJECTED }) });
+    const box = await screen.findByRole("textbox", { name: "댓글" });
+    const u = userEvent.setup();
+    const trapIn = (e: Element) => e.querySelector<HTMLInputElement>('input[name="website-url"]');
+    const form = box.closest("form")!;
+    expect(trapIn(form)).not.toBeNull();
+    expect(trapIn(form)).toHaveAttribute("tabindex", "-1");
+    expect(trapIn(form)!.closest('[aria-hidden="true"]')).not.toBeNull();
+    await u.type(box, "스팸");
+    fireEvent.change(trapIn(form)!, { target: { value: "http://spam.example/" } });
+    await u.click(within(form).getByRole("button", { name: "등록" }));
+    expect(await screen.findByText(REJECTED)).toBeInTheDocument();
+    expect(box).toHaveValue("스팸");
+    await u.click(within(li(C1)).getByRole("button", { name: "답글" }));
+    const reply = within(li(C1)).getByRole("textbox", { name: "답글" }).closest("form")!;
+    await u.type(within(reply).getByRole("textbox"), "답글 스팸");
+    fireEvent.change(trapIn(reply)!, { target: { value: "http://spam.example/r" } });
+    await u.click(within(reply).getByRole("button", { name: "등록" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent.map((s) => JSON.parse(s.body))).toEqual([
+      { body: "스팸", "website-url": "http://spam.example/" },
+      { body: "답글 스팸", parent_id: C1, "website-url": "http://spam.example/r" },
+    ]);
+    await u.click(within(reply).getByRole("button", { name: "취소" }));
+    await u.click(within(li(C1)).getByRole("button", { name: "수정" }));
+    expect(trapIn(within(li(C1)).getByRole("textbox", { name: "댓글 수정" }).closest("form")!)).toBeNull();
   });
 
   it("답글은_그_자리_폼이고_parent_id_를_보낸다", async () => {

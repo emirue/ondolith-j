@@ -8,6 +8,7 @@ import { api } from "@/shared/api/client";
 import { emailSchema } from "@/shared/lib/email";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { Button } from "@/shared/ui/button";
+import { Honeypot, trapped } from "@/shared/ui/Honeypot";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 
@@ -46,6 +47,7 @@ function Ask({ onSent }: { onSent: () => void }) {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   const alertRef = useRef<HTMLParagraphElement>(null);
   const lock = useRef(false);
+  const trap = useRef<HTMLInputElement>(null);
   const site = useSite();
   const [pending, setPending] = useState(false);
   // 같은 문구가 다시 와도 초점을 다시 받게 새 객체로 둔다
@@ -68,7 +70,7 @@ function Ask({ onSent }: { onSent: () => void }) {
     setAlert(null);
     setServerError(null);
     api
-      .POST("/api/account/password/forgot", { body: { email } })
+      .POST("/api/account/password/forgot", { body: { email, ...trapped(trap) } })
       .then(({ response, error }) => {
         const status = response.status;
         if (status === 204) return onSent();
@@ -106,6 +108,7 @@ function Ask({ onSent }: { onSent: () => void }) {
               <Input id="email" type="email" autoComplete="username" aria-invalid={error ? true : undefined} aria-describedby={error ? "email-error" : undefined} {...form.register("email")} />
               {error && <p id="email-error" className="text-sm text-destructive">{error}</p>}
             </div>
+            <Honeypot inputRef={trap} />
             <Button type="submit" aria-disabled={pending || undefined} className="aria-disabled:opacity-50">
               {pending ? "처리 중…" : "링크 받기"}
             </Button>

@@ -6,6 +6,7 @@ import { api } from "@/shared/api/client";
 import type { components } from "@/shared/api/schema";
 import { SaveAlert, useSave, type Save } from "@/shared/api/useSave";
 import { Button } from "@/shared/ui/button";
+import { Honeypot, trapped } from "@/shared/ui/Honeypot";
 import { Label } from "@/shared/ui/label";
 import { useComments } from "./queries";
 
@@ -33,6 +34,9 @@ export function Comments({ slug, id, board }: { slug: string; id: string; board:
   const [text, setText] = useState("");
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
+  // 숨은 칸은 작성 API 에만(작성·답글). 수정 API(CommentBody)는 받지 않는다
+  const createTrap = useRef<HTMLInputElement>(null);
+  const replyTrap = useRef<HTMLInputElement>(null);
 
   const reload = () => {
     queries.invalidateQueries({ queryKey: ["boards", slug, "post", id, "comments"] });
@@ -49,7 +53,7 @@ export function Comments({ slug, id, board }: { slug: string; id: string; board:
   };
 
   const create = useSave({
-    send: (body: string) => api.POST("/api/boards/{slug}/posts/{id}/comments", { params: { path: { slug, id } }, body: { body } }),
+    send: (body: string) => api.POST("/api/boards/{slug}/posts/{id}/comments", { params: { path: { slug, id } }, body: { body, ...trapped(createTrap) } }),
     success: "댓글을 등록했습니다",
     onSuccess: () => {
       setDraft("");
@@ -62,7 +66,7 @@ export function Comments({ slug, id, board }: { slug: string; id: string; board:
     send: async ({ kind, id: target, body }) => {
       const r = kind === "edit"
         ? await api.POST("/api/comments/{id}", { params: { path: { id: target } }, body: { body } })
-        : await api.POST("/api/boards/{slug}/posts/{id}/comments", { params: { path: { slug, id } }, body: { body, parent_id: target } });
+        : await api.POST("/api/boards/{slug}/posts/{id}/comments", { params: { path: { slug, id } }, body: { body, parent_id: target, ...trapped(replyTrap) } });
       // 연 사이에 지워지거나 숨겨졌다(Review Focus 5) — 서버 문구를 보이고 목록을 다시 읽는다
       if (r.response.status === 404) reload();
       return r;
@@ -92,6 +96,7 @@ export function Comments({ slug, id, board }: { slug: string; id: string; board:
       onCancel={() => close(o.id)}
       save={inline}
       inputRef={textRef}
+      trap={o.kind === "reply" ? replyTrap : undefined}
     />
   );
 
@@ -139,7 +144,7 @@ export function Comments({ slug, id, board }: { slug: string; id: string; board:
       {canComment ? (
         <>
           <SaveAlert failure={create.failure} />
-          <CommentForm label="댓글" submit="등록" value={draft} onChange={setDraft} onSubmit={() => create.save(draft)} save={create} inputRef={draftRef} />
+          <CommentForm label="댓글" submit="등록" value={draft} onChange={setDraft} onSubmit={() => create.save(draft)} save={create} inputRef={draftRef} trap={createTrap} />
         </>
       ) : (
         <p className="mt-4 text-sm">
@@ -156,7 +161,7 @@ export function Comments({ slug, id, board }: { slug: string; id: string; board:
 }
 
 /** 작성·답글·수정이 같이 쓰는 폼. 길이는 서버가 코드 포인트로 판정한다 — maxLength 를 두지 않는다(브라우저는 UTF-16 으로 센다). */
-function CommentForm({ label, submit, value, onChange, onSubmit, onCancel, save, inputRef }: {
+function CommentForm({ label, submit, value, onChange, onSubmit, onCancel, save, inputRef, trap }: {
   label: string;
   submit: string;
   value: string;
@@ -165,6 +170,7 @@ function CommentForm({ label, submit, value, onChange, onSubmit, onCancel, save,
   onCancel?: () => void;
   save: Pick<Save<unknown>, "fieldErrors" | "pending">;
   inputRef: RefObject<HTMLTextAreaElement | null>;
+  trap?: RefObject<HTMLInputElement | null>;
 }) {
   const id = useId();
   const error = save.fieldErrors.body ?? save.fieldErrors.parent_id;
@@ -191,6 +197,7 @@ function CommentForm({ label, submit, value, onChange, onSubmit, onCancel, save,
         className="block w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-base md:text-sm"
       />
       {error && <p id={`${id}-error`} className="text-sm text-destructive">{error}</p>}
+      {trap && <Honeypot inputRef={trap} />}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" aria-disabled={save.pending || undefined}>{save.pending ? "처리 중…" : submit}</Button>
         {onCancel && <Button type="button" variant="outline" onClick={onCancel}>취소</Button>}

@@ -133,6 +133,28 @@ describe("글쓰기", () => {
     expect(client.getQueryState(["boards", "free", "posts", "", ""])?.isInvalidated).toBe(true);
   });
 
+  // 6-C(FR-216): 채우면 실린다(비면 싣지 않는다 — 위아래 시험의 본문 그대로). 서버의 422(errors 없음)는 useSave 가 detail 을 그리고 옮기지 않는다
+  it("숨은_칸은_탭_순서와_보조기기_밖이고_채우면_website_url_로_실리며_422_는_서버_문구를_보인다", async () => {
+    const REJECTED = "자동 입력 방지 확인을 통과하지 못했습니다. 다시 시도하세요.";
+    const { sent } = renderEdit("/board/free/write", { b: board({ allow_secret: false }), reply: () => json(422, { status: 422, detail: REJECTED }) });
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText("제목"), "새 글");
+    const trap = document.querySelector<HTMLInputElement>('input[name="website-url"]');
+    expect(trap).not.toBeNull();
+    expect(trap).toHaveAttribute("tabindex", "-1");
+    expect(trap!.closest('[aria-hidden="true"]')).not.toBeNull();
+    fireEvent.change(trap!, { target: { value: "http://spam.example/" } });
+    const editor = await editorReady();
+    act(() => {
+      editor.commands.insertContent("본문");
+    });
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByText(REJECTED)).toBeInTheDocument();
+    expect(sent).toEqual([{ path: "/api/boards/free/posts", body: { title: "새 글", body_html: "<p>본문</p>", secret: false, "website-url": "http://spam.example/" } }]);
+    // 글쓰기 화면에 머문다(옮겼다면 * 경로의 위치 표시가 그려진다)
+    expect(screen.queryByTestId("location")).toBeNull();
+  });
+
   it("allow_secret_이_거짓이면_비밀글_칸이_없고_secret_false_를_보낸다", async () => {
     const { sent } = renderEdit("/board/free/write", { b: board({ allow_secret: false }) });
     const u = userEvent.setup();
