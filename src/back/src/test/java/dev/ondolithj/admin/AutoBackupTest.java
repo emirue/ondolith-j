@@ -107,6 +107,7 @@ class AutoBackupTest {
 		f.sql("DELETE FROM settings WHERE key LIKE 'storage.%'");
 		bucket.rejectCode = null;
 		bucket.rejectOnly = null;
+		bucket.truncate = false;
 		auto.tried = null;
 		try (Connection c = f.db(); PreparedStatement s = c.prepareStatement("SELECT clock_timestamp()"); ResultSet r = s.executeQuery()) {
 			r.next();
@@ -217,7 +218,7 @@ class AutoBackupTest {
 		assertThat(systemRows()).isEqualTo(Map.of("20261216-030000-000-auto", "만들었습니다"));
 		AutoBackup.AutoView v = auto.view();
 		assertThat(v).isEqualTo(new AutoBackup.AutoView(true, 3, 7, "Asia/Seoul", instant("2026-12-16T03:00:00"),
-				instant("2026-12-17T03:00:00"), null, null));
+				"이 서버 ondolith-j-backup-20261216-030000-000-auto.zip", instant("2026-12-17T03:00:00"), null, null, false));
 	}
 
 	@Test
@@ -250,7 +251,8 @@ class AutoBackupTest {
 		assertThat(Files.readAllBytes(dir.resolve("ondolith-j-backup-20261215-030000-000-auto.zip"))).isEqualTo(kept);
 		String why = "pg_dump 가 실패했습니다(종료 3). 자세한 내용은 서버 로그를 보세요";
 		assertThat(auto.view()).isEqualTo(new AutoBackup.AutoView(true, 3, 1, "Asia/Seoul", instant("2026-12-15T03:00:00"),
-				instant("2026-12-17T03:00:00"), instant("2026-12-16T03:00:00"), why));
+				"이 서버 ondolith-j-backup-20261215-030000-000-auto.zip", instant("2026-12-17T03:00:00"), instant("2026-12-16T03:00:00"), why,
+				false));
 		assertThat(systemRows()).containsEntry("20261216-030000-000-auto", "실패: " + why);
 		assertThat(systemRows().toString()).doesNotContain("boom-stderr").doesNotContain(dir.toString());
 		// 원인을 고쳐도 그날은 다시 하지 않는다(재시작해도) — 다음 날 만들고, 실패 요약은 사라진다
@@ -319,7 +321,7 @@ class AutoBackupTest {
 	void 끄면_정한_시에도_만들지_않고_고른_적이_없으면_꺼짐_0시_7개다() throws Exception {
 		at("2026-12-16T00:00:00");
 		tick(auto);
-		assertThat(auto.view()).isEqualTo(new AutoBackup.AutoView(false, 0, 7, "Asia/Seoul", null, null, null, null));
+		assertThat(auto.view()).isEqualTo(new AutoBackup.AutoView(false, 0, 7, "Asia/Seoul", null, null, null, null, null, false));
 		settings(false, 0, 7);
 		tick(auto);
 		assertThat(called()).isZero();
@@ -512,6 +514,7 @@ class AutoBackupTest {
 		}
 		assertThat(autoIds()).containsExactly("20261202-030000-000-auto", "20261201-030000-000-auto");
 		assertThat(auto.view().lastAt()).isEqualTo(instant("2026-12-17T03:00:00"));
+		assertThat(auto.view().lastWhere()).isEqualTo("버킷 " + key);
 		assertThat(systemRows()).containsEntry("20261217-030000-000-auto", "버킷 " + key + " 에 올렸습니다");
 		// 같은 날은 다시 만들지 않는다
 		at("2026-12-17T03:30:00");
@@ -543,6 +546,45 @@ class AutoBackupTest {
 		assertThat(called()).isEqualTo(1);
 	}
 
+	/** 버킷이 2xx 로 답해도 둔 크기가 묶음과 다르면 올리지 못한 날이다 — 서버에 남기고 실패(6-F3 검토 I-1). */
+	@Test
+	void 버킷이_짧게_저장하면_자동_묶음을_서버에_남기고_실패다() throws Exception {
+		settings(true, 3, 7);
+		storage("s3");
+		bucket.truncate = true;
+		// 다른 시험과 버킷 키가 겹치지 않는 날
+		at("2026-12-18T03:00:00");
+		tick(auto);
+		String why = "버킷에 올리지 못해 이 서버에 남겼습니다(IOException). 자세한 내용은 서버 로그를 보세요";
+		assertThat(backups.status()).isEqualTo(new Backups.Status("failed", "20261218-030000-000-auto", why));
+		assertThat(autoIds()).containsExactly("20261218-030000-000-auto");
+		assertThat(systemRows()).containsEntry("20261218-030000-000-auto", "실패: " + why);
+	}
+
+	/**
+	 * FR-722: 켜 두었는데 마지막 자동 백업이 48시간을 넘으면 stale(원문 backup.go — 켜져 있고, 마지막이 있고, 48시간 초과). 한 번도 없으면 알리지 않는다(켠 첫날).
+	 * 실패한 날은 마지막을 바꾸지 않으므로 실패가 이틀 이어지면 stale 이다.
+	 */
+	@Test
+	void 켜_두었는데_마지막_자동_백업이_48시간을_넘으면_stale_이다() throws Exception {
+		settings(true, 3, 7);
+		at("2026-12-14T03:00:00");
+		assertThat(auto.view().stale()).as("한 번도 없음").isFalse();
+		tick(auto);
+		Files.createFile(fail);
+		at("2026-12-15T03:00:00");
+		tick(auto);
+		at("2026-12-16T03:00:00");
+		tick(auto);
+		assertThat(called()).isEqualTo(3);
+		assertThat(auto.view().stale()).as("정확히 48시간").isFalse();
+		at("2026-12-16T03:00:01");
+		assertThat(auto.view().stale()).isTrue();
+		assertThat(auto.view().lastAt()).isEqualTo(instant("2026-12-14T03:00:00"));
+		settings(false, 3, 7);
+		assertThat(auto.view().stale()).as("꺼 두면 알리지 않는다").isFalse();
+	}
+
 	@Test
 	void 저장_위치가_로컬이면_버킷_칸이_있어도_버킷에_가지_않는다() throws Exception {
 		settings(true, 3, 7);
@@ -554,6 +596,7 @@ class AutoBackupTest {
 		assertThat(autoIds()).containsExactly("20261217-030000-000-auto");
 		assertThat(bucket.seen).hasSize(from);
 		assertThat(systemRows()).containsEntry("20261217-030000-000-auto", "만들었습니다");
+		assertThat(auto.view().lastWhere()).isEqualTo("이 서버 ondolith-j-backup-20261217-030000-000-auto.zip");
 	}
 
 	/** 한 번의 PutObject 상한(5 GiB)을 넘는 묶음은 보내지 않는다 — 버킷에 닿기 전에 실패다(빈 공간 파일이라 디스크를 쓰지 않는다). */

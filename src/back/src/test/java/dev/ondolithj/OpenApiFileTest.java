@@ -239,7 +239,7 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/components/schemas/BackupFile/properties"))).containsExactly("auto", "created_at", "id", "size");
 		// 6-E: 자동 백업 설정과 마지막·다음 시각(서버 시계), 저장은 superuser + 재인증 + 422
 		assertThat(fieldNames(written.at("/components/schemas/AutoView/properties"))).containsExactly("enabled", "failed_at", "failure",
-				"hour", "keep", "last_at", "next_at", "zone");
+				"hour", "keep", "last_at", "last_where", "next_at", "stale", "zone");
 		assertThat(fieldNames(written.at("/components/schemas/AutoRequest/properties"))).containsExactly("enabled", "hour", "keep");
 		assertThat(fieldNames(written.at("/paths/~1api~1admin~1backups~1auto/post/responses")))
 			.containsExactlyInAnyOrder("204", "400", "401", "403", "422", "429");

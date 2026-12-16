@@ -289,7 +289,7 @@ public final class FileStorage implements Storage, DisposableBean {
 						return;
 					}
 					try {
-						b.delete(key);
+						b.delete(key, Duration.ofNanos(Math.max(1, end - System.nanoTime())));
 					}
 					catch (IOException | RuntimeException e) {
 						log.warn("옮기는 사이 지워진 파일을 버킷에서 지우지 못했습니다: {} ({})", key, S3Storage.causes(e));
@@ -367,10 +367,12 @@ public final class FileStorage implements Storage, DisposableBean {
 
 	private synchronized S3Storage client(S3Storage.Config c) {
 		if (!c.equals(config)) {
+			// 새것을 먼저 만든다 — 만들지 못하면(깨진 엔드포인트 행) 쓰던 것을 닫지 않고 그대로 둔다
+			S3Storage next = new S3Storage(c);
 			if (bucket != null) {
 				bucket.close();
 			}
-			bucket = new S3Storage(c);
+			bucket = next;
 			config = c;
 		}
 		return bucket;

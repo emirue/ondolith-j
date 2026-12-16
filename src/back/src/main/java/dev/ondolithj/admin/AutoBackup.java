@@ -4,6 +4,7 @@ import dev.ondolithj.shared.FileStorage;
 import dev.ondolithj.shared.OperationLog;
 import dev.ondolithj.shared.OperationLog.Action;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
@@ -49,7 +50,10 @@ class AutoBackup implements DisposableBean {
 
 	static final String FAILURE = "backup.auto_failure";
 
-	private static final List<String> KEYS = List.of(ENABLED, HOUR, KEEP, LAST, FAILED, FAILURE);
+	/** 마지막 성공 묶음이 간 곳(FR-722, 원문 backup.last_where 와 같은 꼴): local:<파일 이름> 또는 s3:<버킷 키>. */
+	static final String WHERE = "backup.last_where";
+
+	private static final List<String> KEYS = List.of(ENABLED, HOUR, KEEP, LAST, FAILED, FAILURE, WHERE);
 
 	/** 고른 적이 없을 때(원문 A-604: 사용이 가장 적은 자정, 7개). 끔이 기본이다. */
 	static final int DEFAULT_HOUR = 0;
@@ -62,8 +66,12 @@ class AutoBackup implements DisposableBean {
 	/** 이 프로세스가 맡긴 마지막 날(서버 시계의 날짜). 설정 표 기록이 빠져도 그 시 안에서 다시 만들지 않게(원문도 메모리 날짜, 6-E 독립 검토 m-1). */
 	volatile LocalDate tried;
 
-	/** zone 은 서버 시계의 시간대(시각 칸의 기준). 실패 둘은 마지막 시도가 실패였을 때만 있다. */
-	record AutoView(boolean enabled, int hour, int keep, String zone, Instant lastAt, Instant nextAt, Instant failedAt, String failure) {
+	/**
+	 * zone 은 서버 시계의 시간대(시각 칸의 기준). lastWhere 는 마지막 성공 묶음이 간 곳(「이 서버 <파일>」·「버킷 <키>」). 실패 둘은 마지막 시도가 실패였을 때만 있다.
+	 * stale 은 켜 두었는데 마지막 성공이 48시간보다 오래됐을 때다(FR-722).
+	 */
+	record AutoView(boolean enabled, int hour, int keep, String zone, Instant lastAt, String lastWhere, Instant nextAt, Instant failedAt,
+			String failure, boolean stale) {
 	}
 
 	private final JdbcClient jdbc;
@@ -113,6 +121,7 @@ class AutoBackup implements DisposableBean {
 		Map<String, String> values = new LinkedHashMap<>();
 		if (ok) {
 			values.put(LAST, at.toString());
+			values.put(WHERE, r.sent() == null ? "local:ondolith-j-backup-" + r.id() + ".zip" : "s3:" + r.sent());
 		}
 		else {
 			values.put(FAILED, at.toString());
@@ -137,8 +146,12 @@ class AutoBackup implements DisposableBean {
 		Instant last = instant(s.get(LAST));
 		Instant failed = instant(s.get(FAILED));
 		boolean failedLast = failed != null && (last == null || failed.isAfter(last));
-		return new AutoView(enabled(s), hour(s), keep(s), clock.getZone().getId(), last, next, failedLast ? failed : null,
-				failedLast ? s.get(FAILURE) : null);
+		String where = s.getOrDefault(WHERE, "");
+		where = where.startsWith("s3:") ? "버킷 " + where.substring(3) : where.startsWith("local:") ? "이 서버 " + where.substring(6) : null;
+		// 백업은 조용히 실패하는 것이 가장 위험하다 — 켜 두었는데 이틀 넘게 만든 적이 없으면 알린다(원문 backup.go). 한 번도 없으면 알리지 않는다(켠 첫날)
+		boolean stale = enabled(s) && last != null && Duration.between(last, clock.instant()).compareTo(Duration.ofHours(48)) > 0;
+		return new AutoView(enabled(s), hour(s), keep(s), clock.getZone().getId(), last, last == null ? null : where, next,
+				failedLast ? failed : null, failedLast ? s.get(FAILURE) : null, stale);
 	}
 
 	/** 켜기·시·보관 개수를 한 트랜잭션에 쓴다. 값이 하나라도 바뀌었으면 참(SettingsController.UPSERT — 같은 값은 행을 돌려주지 않는다). */

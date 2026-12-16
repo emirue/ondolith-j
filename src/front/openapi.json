@@ -399,9 +399,15 @@
             "format" : "date-time",
             "type" : "string"
           },
+          "last_where" : {
+            "type" : "string"
+          },
           "next_at" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "stale" : {
+            "type" : "boolean"
           },
           "zone" : {
             "type" : "string"

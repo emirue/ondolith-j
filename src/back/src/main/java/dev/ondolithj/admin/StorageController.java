@@ -179,15 +179,17 @@ class StorageController {
 			throw new Refused(HttpStatus.UNPROCESSABLE_CONTENT, NOT_S3);
 		}
 		String ip = ClientIp.of(request);
-		FileStorage.Migrated m;
+		Optional<FileStorage.Migrated> ran;
 		try {
-			m = files.migrate().orElseThrow(() -> new Refused(HttpStatus.CONFLICT, MIGRATING));
+			ran = files.migrate();
 		}
-		catch (IOException e) {
+		// 런타임 예외도(깨진 설정 행 등) 「중단됨」 — 작업 로그 없이 일반 500 으로 끝내지 않는다
+		catch (IOException | RuntimeException e) {
 			log.warn("파일 저장소 옮기기 중단", e);
 			operationLog.record(actor, Action.SETTINGS_UPDATE, "storage", "파일 저장소 옮기기: 0개 옮김, 0개 실패, 0개 남음 — 중단됨", ip);
 			throw new Refused(HttpStatus.INTERNAL_SERVER_ERROR, ABORTED);
 		}
+		FileStorage.Migrated m = ran.orElseThrow(() -> new Refused(HttpStatus.CONFLICT, MIGRATING));
 		String summary = "파일 저장소 옮기기: " + m.moved() + "개 옮김, " + m.failed() + "개 실패, " + m.left() + "개 남음";
 		if (m.unreadable() > 0) {
 			summary += ", 읽지 못한 폴더 " + m.unreadable() + "곳 — 끝나지 않았다";

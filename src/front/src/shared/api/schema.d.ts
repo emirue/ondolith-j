@@ -2752,8 +2752,10 @@ export interface components {
             keep?: number;
             /** Format: date-time */
             last_at?: string;
+            last_where?: string;
             /** Format: date-time */
             next_at?: string;
+            stale?: boolean;
             zone?: string;
         };
         BackupCreated: {

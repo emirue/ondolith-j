@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -24,6 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -82,6 +84,12 @@ public final class FakeBucket implements AutoCloseable {
 
 	/** 이 메서드(PUT·DELETE 등)의 요청은 받아 둔 채 답하지 않는다 — 답하지 않는 버킷. null 로 바꾸면 놓아준다. */
 	public volatile String hold;
+
+	/** 참이면 PUT 의 몸에서 마지막 바이트를 빼고 둔 채 200 으로 답한다 — 2xx 를 믿으면 안 되는 버킷(6-F3 검토 I-1). */
+	public volatile boolean truncate;
+
+	/** 남은 수만큼 다음 PUT 에 503 SlowDown 으로 답한다(몸은 다 받은 뒤) — SDK 가 다시 보내게 한다(6-F3 검토 I-1). */
+	public final AtomicInteger busy = new AtomicInteger();
 
 	/** GET 마다 몸을 보낸 바이트 수(보내기가 끝나거나 끊긴 뒤). 받는 쪽이 남은 몸을 받았는지 본다. */
 	public final List<Long> sent = new CopyOnWriteArrayList<>();
@@ -217,7 +225,11 @@ public final class FakeBucket implements AutoCloseable {
 				}
 				String mode = h.getFirst("x-amz-content-sha256");
 				modes.add(HEX64.matcher(mode).matches() ? "sha256" : mode);
-				put(key, body);
+				if (busy.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
+					error(x, 503, "SlowDown");
+					return;
+				}
+				put(key, truncate && body.length > 0 ? Arrays.copyOf(body, body.length - 1) : body);
 				x.getResponseHeaders().set("ETag", "\"" + hex(MessageDigest.getInstance("MD5").digest(body)) + "\"");
 				x.sendResponseHeaders(200, -1);
 			}

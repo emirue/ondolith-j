@@ -216,6 +216,8 @@ describe("파일 저장소 화면", () => {
     ]);
     await screen.findByLabelText("버킷");
     expect(screen.getByText(/옮기기를 누르면 버킷으로 보낸 뒤 서버의 사본을 지웁니다/)).toBeInTheDocument();
+    // 6-F3 검토 m-8: 옮기는 동안 설정을 바꾸면 쓰던 클라이언트가 닫힌다
+    expect(screen.getByText(/옮기는 중에는 버킷 설정을 바꾸지 마세요/)).toBeInTheDocument();
     const u = userEvent.setup();
     const run = async (notice: string) => {
       await u.click(migrate());

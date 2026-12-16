@@ -139,7 +139,12 @@ function AutoBackupForm({ auto }: { auto: AutoView }) {
       <fieldset className="my-4 max-w-lg space-y-3 rounded-md border p-3">
         <legend className="px-1 font-medium">자동 백업</legend>
         <SaveAlert failure={save.failure} />
-        <p>마지막 자동 백업: {auto.last_at ? serverTime(auto.last_at, zone) : "아직 없습니다"}</p>
+        <p>마지막 자동 백업: {auto.last_at ? serverTime(auto.last_at, zone) + (auto.last_where ? ` · ${auto.last_where}` : "") : "아직 없습니다"}</p>
+        {auto.stale && (
+          <p role="alert" className="text-destructive">
+            자동 백업을 켜 두었는데 이틀 넘게 만든 백업이 없습니다. 작업 로그에서 「자동 백업」 실패를 확인하세요.
+          </p>
+        )}
         <p>{auto.enabled && auto.next_at ? `다음 예정: ${serverTime(auto.next_at, zone)}` : "자동 백업이 꺼져 있습니다"}</p>
         {auto.failed_at && (
           <p role="alert" className="text-destructive">

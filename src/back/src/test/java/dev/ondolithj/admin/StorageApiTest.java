@@ -33,6 +33,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
@@ -114,6 +115,8 @@ class StorageApiTest {
 		bucket.missingDenied = false;
 		bucket.redirectTo = null;
 		bucket.hold = null;
+		bucket.truncate = false;
+		bucket.busy.set(0);
 	}
 
 	/** from 번째 뒤로 버킷이 받은 이 메서드의 요청 수. */
@@ -825,6 +828,10 @@ class StorageApiTest {
 		Files.createSymbolicLink(link, outside);
 		Set<String> app = appFiles();
 		assertThat(app).contains(mediaKey(photo), mediaKey(photo) + "-thumb", attachmentKey(att));
+		Map<String, byte[]> original = new TreeMap<>();
+		for (String key : app) {
+			original.put(key, Files.readAllBytes(f.uploads.resolve(key)));
+		}
 		Set<String> before = bucket.keys();
 		useBucket();
 
@@ -838,13 +845,17 @@ class StorageApiTest {
 		for (String key : bucket.keys()) {
 			assertThat(new String(bucket.object(key).orElseThrow(), StandardCharsets.UTF_8)).as(key).doesNotContain(secret);
 		}
+		// 버킷의 바이트는 옮기기 전 로컬 바이트 그대로다(썸네일 포함)
+		for (String key : app) {
+			assertThat(bucket.object(key).orElseThrow()).as(key).isEqualTo(original.get(key));
+		}
 		assertThat(appFiles()).isEmpty();
 		for (Path p : junk) {
 			assertThat(p).as("남아야 한다").exists();
 		}
 		assertThat(Files.isSymbolicLink(link)).isTrue();
 		// 같은 주소로 그대로 보인다(버킷에서)
-		assertThat(f.http().bytes("GET", "/api/media/" + photo).body()).isEqualTo(bucket.object(mediaKey(photo)).orElseThrow());
+		assertThat(f.http().bytes("GET", "/api/media/" + photo).body()).isEqualTo(original.get(mediaKey(photo)));
 		assertThat(member.bytes("GET", "/api/attachments/" + att).body()).isEqualTo(text("옮길 첨부"));
 		assertThat(logs()).last().isEqualTo("파일 저장소 옮기기: " + app.size() + "개 옮김, 0개 실패, 0개 남음");
 
@@ -872,6 +883,49 @@ class StorageApiTest {
 		assertThat(appFiles()).isEqualTo(app);
 		assertThat(f.http().get("/api/media/" + photo).statusCode()).isEqualTo(200);
 		assertThat(logs()).last().isEqualTo("파일 저장소 옮기기: 0개 옮김, " + app.size() + "개 실패, 0개 남음");
+	}
+
+	/** 버킷이 2xx 로 답해도 둔 크기(HEAD)가 로컬과 다르면 옮기지 않은 것이다 — 로컬을 지우지 않고 실패로 센다(6-F3 검토 I-1). */
+	@Test
+	void 버킷이_짧게_저장하면_로컬을_지우지_않고_실패다() throws Exception {
+		flush();
+		TestHttp member = login("member");
+		UUID att = attachment(member, post(member, PUBLIC), text("짧게 저장될 첨부"));
+		String key = attachmentKey(att);
+		useBucket();
+		bucket.truncate = true;
+		HttpResponse<String> r = migrate(admin);
+		MediaApiTest.refused(r, 502, "0개를 옮겼고 1개는 옮기지 못했습니다 — 옮기지 못한 파일은 로컬에 남아 그대로 보입니다. 잠시 후 다시 누르세요.");
+		assertThat(local(key)).isTrue();
+		assertThat(member.bytes("GET", "/api/attachments/" + att).body()).isEqualTo(text("짧게 저장될 첨부"));
+		assertThat(logs()).last().isEqualTo("파일 저장소 옮기기: 0개 옮김, 1개 실패, 0개 남음");
+		bucket.truncate = false;
+		assertThat(body(migrate(admin)).get("moved").asInt()).isEqualTo(1);
+		assertThat(bucket.object(key).orElseThrow()).isEqualTo(text("짧게 저장될 첨부"));
+	}
+
+	/**
+	 * 버킷이 한 번 503 이면 SDK 가 다시 보내려 하지만 몸은 되감을 수 없는 스트림이다(SDK 2.61.1: 「Content input stream does not support mark/reset, and was
+	 * already read once」) — 다시 보내지 않고 실패로 끝나며 로컬은 그대로다. 다시 누르면 옮기고, 버킷의 바이트는 로컬 그대로다(6-F3 검토 I-1).
+	 */
+	@Test
+	void 버킷이_한_번_503_이면_큰_파일은_로컬에_남고_다시_누르면_그대로_옮긴다() throws Exception {
+		flush();
+		TestHttp member = login("member");
+		byte[] big = text("0123456789abcdef".repeat(300 * 1024 / 16));
+		UUID att = attachment(member, post(member, PUBLIC), big);
+		String key = attachmentKey(att);
+		useBucket();
+		int from = bucket.seen.size();
+		bucket.busy.set(1);
+		HttpResponse<String> r = migrate(admin);
+		MediaApiTest.refused(r, 502, "0개를 옮겼고 1개는 옮기지 못했습니다 — 옮기지 못한 파일은 로컬에 남아 그대로 보입니다. 잠시 후 다시 누르세요.");
+		assertThat(requests(from, "PUT")).as("되감지 못해 다시 보내지 않는다").isEqualTo(1);
+		assertThat(local(key)).isTrue();
+		assertThat(member.bytes("GET", "/api/attachments/" + att).body()).isEqualTo(big);
+		assertThat(body(migrate(admin)).get("moved").asInt()).isEqualTo(1);
+		assertThat(local(key)).isFalse();
+		assertThat(bucket.object(key).orElseThrow()).isEqualTo(big);
 	}
 
 	/** 네 개씩 함께 보낸다. 시한(이 시험은 3초 + 보내는 중 2초)에 걸린 파일은 실패가 아니라 남은 것이고 로컬에 그대로다 — 다시 누르면 옮긴다. */
@@ -941,6 +995,53 @@ class StorageApiTest {
 		assertThat(local(key)).isFalse();
 		// 409 는 기록하지 않는다
 		assertThat(logs().subList(logged, logs().size())).containsExactly("파일 저장소 옮기기: 0개 옮김, 0개 실패, 0개 남음");
+	}
+
+	/**
+	 * 옮기는 사이 지워진 파일의 버킷 사본 지우기도 옮기기의 남은 시한 안이다(6-F3 검토 m-5) — 버킷이 DELETE 에 답하지 않아도 응답은 시한(이 시험은 3초 + 2초) 뒤에
+	 * 온다. 그때 버킷 사본은 남고 WARN 이다.
+	 */
+	@Test
+	void 지워진_파일의_버킷_사본_지우기도_시한_안이다(CapturedOutput out) throws Exception {
+		flush();
+		TestHttp member = login("member");
+		String[] post = post(member, PUBLIC);
+		UUID att = attachment(member, post, text("지울 첨부 m-5"));
+		String key = attachmentKey(att);
+		useBucket();
+		int from = bucket.seen.size();
+		bucket.hold = "PUT";
+		long start = System.nanoTime();
+		CompletableFuture<HttpResponse<String>> moving = CompletableFuture.supplyAsync(StorageApiTest::migrateUnchecked);
+		HttpResponse<String> r;
+		try {
+			until(() -> requests(from, "PUT") == 1, "첨부가 버킷에 닿는다");
+			assertThat(member.post("/api/attachments/" + att + "/delete", "").statusCode()).isEqualTo(204);
+			// 잡아 둔 PUT 을 놓고, 옮기기가 보낼 DELETE 를 잡는다
+			bucket.hold = "DELETE";
+			r = moving.get(10, TimeUnit.SECONDS);
+		}
+		finally {
+			bucket.hold = null;
+		}
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+		assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(8));
+		assertThat(warns(out, "옮기는 사이 지워진 파일을 버킷에서 지우지 못했습니다")).anyMatch(l -> l.contains(key));
+	}
+
+	/** 업로드 폴더·설정을 읽다 런타임 예외가 나도(깨진 엔드포인트 행) 「중단됨」 500 이고 작업 로그에 남는다(6-F3 검토 m-3). */
+	@Test
+	void 설정을_읽다_런타임_예외가_나도_중단됨이다() throws Exception {
+		// 쓰던 클라이언트를 만들어 둔다
+		flush();
+		useBucket();
+		f.sql("UPDATE settings SET value = 'http://bad host' WHERE key = 'storage.s3.endpoint'");
+		MediaApiTest.refused(migrate(admin), 500, "업로드 폴더나 저장소 설정을 읽지 못해 옮기지 못했습니다. 서버 로그를 확인하세요.");
+		assertThat(logs()).last().isEqualTo("파일 저장소 옮기기: 0개 옮김, 0개 실패, 0개 남음 — 중단됨");
+		// 만들지 못한 새 클라이언트 때문에 쓰던 클라이언트가 닫히지 않는다 — 같은 설정으로 되돌리면 그대로 버킷에 올린다
+		useBucket();
+		UUID photo = media();
+		assertThat(bucket.object(mediaKey(photo))).isPresent();
 	}
 
 	/** 「0개 실패」로 끝내지 않는다: 읽지 못한 폴더가 있으면 500 과 그 수, 설정을 읽지 못하면 500 「중단됨」. */
