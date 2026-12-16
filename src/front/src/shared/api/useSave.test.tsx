@@ -405,6 +405,17 @@ describe("useSave 응답", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("권한이 없습니다");
   });
 
+  it("502_도_서버_detail_이고_없으면_저장하지_못했습니다_6F2", async () => {
+    const { send, finish } = pendingSend();
+    renderWithQuery(<ReauthProbe send={send} />, "/", { notice: true });
+    click("저장");
+    await finish(502, { status: 502, detail: "저장소에 닿지 못했습니다" });
+    expect(screen.getByRole("alert")).toHaveTextContent("저장소에 닿지 못했습니다");
+    click("저장");
+    await finish(502);
+    expect(screen.getByRole("alert")).toHaveTextContent("저장하지 못했습니다");
+  });
+
   it("onSuccess_가_응답_본문을_받고_noticePath_의_주소에서_알림이_보인다", async () => {
     const { send, finish } = pendingSend();
     function Moving() {

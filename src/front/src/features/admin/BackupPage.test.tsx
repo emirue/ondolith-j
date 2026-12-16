@@ -65,6 +65,9 @@ describe("백업 내려받기(A-604)", () => {
     expect(warning).toHaveTextContent("seal.key");
     expect(warning).toHaveTextContent("봉인된 값");
     expect(warning).toHaveTextContent("docs/deploy.md 9절");
+    // 6-F2: 버킷에 둔 업로드는 묶음 밖이다(U3 (ㄱ) — 덤프 + 버킷 버전 관리)
+    expect(warning).toHaveTextContent("버킷에 둔 파일은 백업 파일에 들어가지 않습니다");
+    expect(warning).toHaveTextContent("버전 관리");
   });
 
   it("만들기는_POST_뒤_알리고_만드는_중에만_다시_읽다가_끝나면_멈춘다", async () => {
