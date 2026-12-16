@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -660,7 +661,19 @@ class SignupApiTest {
 		return post(JSON.writeValueAsString(m));
 	}
 
-	/** 6-C: 숨은 칸을 채운 가입은 정상과 같은 204(몸·쿠키 이름)이고 행·메일이 없다 — 새 주소·기존 주소, 세 갈래 모두. 정상 가입은 그대로 저장된다. */
+	/** 상태·몸·헤더 전체. Date 는 빼고, Set-Cookie 는 값만 가린다(토큰 값은 요청마다 다르다) — 속성은 견준다. */
+	static String shape(HttpResponse<String> r) {
+		Map<String, List<String>> h = new TreeMap<>();
+		r.headers().map().forEach((k, v) -> {
+			String name = k.toLowerCase(Locale.ROOT);
+			if (!name.equals("date")) {
+				h.put(name, name.equals("set-cookie") ? v.stream().map(c -> c.replaceFirst("=[^;]*", "=…")).sorted().toList() : v);
+			}
+		});
+		return r.statusCode() + " " + h + " [" + r.body() + "]";
+	}
+
+	/** 6-C: 숨은 칸을 채운 가입은 정상과 같은 204(상태·몸·Date 밖의 헤더 전체)이고 행·메일이 없다 — 새 주소·기존 주소, 세 갈래 모두. 정상 가입은 그대로 저장된다. */
 	@Test
 	void 숨은_칸을_채운_가입은_세_갈래_모두_정상과_같은_204_이고_행과_메일이_없다() throws Exception {
 		for (Branch b : Branch.values()) {
@@ -669,7 +682,11 @@ class SignupApiTest {
 			String dup = email();
 			f.user(dup);
 			long before = users();
-			same204(List.of(signup(email()), trapped(fresh), trapped(dup)));
+			List<HttpResponse<String>> rs = List.of(signup(email()), trapped(fresh), trapped(dup));
+			same204(rs);
+			for (HttpResponse<String> r : rs) {
+				assertThat(shape(r)).as("%s", b).isEqualTo(shape(rs.get(0)));
+			}
 			assertThat(users()).as("%s", b).isEqualTo(before + 1);
 			assertThat(one("SELECT count(*) FROM users WHERE email = ?", fresh)).as("%s", b).isZero();
 			f.drainMail();
