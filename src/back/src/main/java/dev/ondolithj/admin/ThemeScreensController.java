@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -167,8 +168,9 @@ class ThemeScreensController {
 		if (sent.isEmpty()) {
 			return ResponseEntity.noContent().build();
 		}
-		// 칸 키는 선언의 키(소문자·숫자·밑줄)라 배열 글자에 따옴표가 필요 없다
-		jdbc.sql(SAVE).params(s.theme(), key, set.toString(), "{" + String.join(",", cleared) + "}").update();
+		// 원소마다 따옴표 — 따옴표 없는 null 은 배열 글자에서 SQL NULL 이라 그 칸이 지워지지 않는다(검토 I-2). 키에 따옴표·역슬래시는 없다(키 규칙)
+		String drop = cleared.stream().map(k -> '"' + k + '"').collect(Collectors.joining(",", "{", "}"));
+		jdbc.sql(SAVE).params(s.theme(), key, set.toString(), drop).update();
 		operationLog.record(actor, Action.THEME_EDIT_CONTENT, key, s.theme() + ": " + String.join(",", sent), ClientIp.of(request));
 		return ResponseEntity.noContent().build();
 	}

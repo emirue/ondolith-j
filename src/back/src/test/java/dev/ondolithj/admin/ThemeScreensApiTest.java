@@ -205,6 +205,18 @@ class ThemeScreensApiTest {
 	}
 
 	@Test
+	void 칸_키가_null_이라는_낱말이어도_빈_글자로_지운다() throws Exception {
+		// 칸 키 규칙은 null 같은 낱말도 받는다 — 지울 칸 목록에서 SQL NULL 이 되면 지워지지 않고 204 만 온다(검토 I-2)
+		uploaded(OCEAN.replace("{\"key\": \"headline\"", "{\"key\": \"null\""));
+		activeTheme("ocean");
+		Login op = login("operator");
+		noContent(save(op.http(), "hero", Map.of("null", "가", "intro", "나")));
+		noContent(save(op.http(), "hero", Map.of("null", "")));
+		assertThat(values(get(op.http(), "hero"))).containsOnly(Map.entry("intro", "나"));
+		assertThat(json.readTree(stored("ocean", "hero")).propertyNames()).containsExactly("intro");
+	}
+
+	@Test
 	void 칸_값이_틀리면_422_이고_저장도_기록도_없다() throws Exception {
 		uploaded(OCEAN);
 		activeTheme("ocean");
