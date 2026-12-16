@@ -1643,7 +1643,8 @@ class ShellApiTest {
 
 	/**
 	 * 로고: 홈 JSON-LD Organization 의 logo 가 site-url 기준 절대 주소다(FR-719). Organization 은 상호가 있을 때만이라(PD-10) 상호가 없으면 로고도 싣지 않는다.
-	 * 로고가 없거나 사진 행이 없으면 logo 칸 자체가 없다. WebSite 에는 없다.
+	 * 로고가 없거나 사진 행이 없으면 logo 칸 자체가 없다. WebSite 에는 없다. 홈 밖(페이지·게시판·글·상품·앱 경로)의 JSON-LD 에는 없다 — 같은 사진을 파비콘
+	 * link 로는 모든 껍데기가 싣는다(6-I 검토 M-3).
 	 */
 	@Test
 	void P6I_3_로고는_홈_Organization_의_절대_주소_logo_다() throws Exception {
@@ -1663,10 +1664,21 @@ class ShellApiTest {
 			assertThat(ld.get(1).get("name").asString()).isEqualTo("상호 표지");
 			assertThat(ld.get(1).path("logo").asString()).isEqualTo("https://ex.test:8443/api/media/" + photo);
 			assertThat(body(get(shop.http(), "/shop"))).doesNotContain(photo.toString());
+			assertThat(doc(get(shop.http(), "/shop/p/pr-ok")).select("script[type=application/ld+json]").html()).contains("Product")
+				.doesNotContain(photo.toString());
 			// 상호가 없는 사이트(cms 픽스처)는 Organization 이 없어 로고도 없다
 			seo(f, "site.logo", cmsPhoto.toString());
 			assertThat(ld(get(f.http(), "/"))).hasSize(1);
 			assertThat(body(get(f.http(), "/"))).doesNotContain(cmsPhoto.toString());
+			// 상호를 넣으면 홈 Organization 에만 실린다. 같은 사진을 파비콘으로도 지정해 link 와 JSON-LD 를 가른다
+			seo(f, "business.name", "cms 상호");
+			seo(f, "site.favicon", cmsPhoto.toString());
+			assertThat(ld(get(f.http(), "/")).get(1).path("logo").asString()).isEqualTo("http://site.ondolith.test/api/media/" + cmsPhoto);
+			for (String p : List.of("/about", "/board/b-pub", "/board/b-pub/" + visible, "/login", "/admin")) {
+				Document d = doc(get(f.http(), p));
+				assertThat(d.selectFirst("link[rel~=icon]").attr("href")).as(p).isEqualTo("/api/media/" + cmsPhoto);
+				assertThat(d.select("script[type=application/ld+json]").html()).as(p).doesNotContain(cmsPhoto.toString());
+			}
 			shop.sql("DELETE FROM media WHERE id = ?", photo);
 			assertThat(ld(get(shop.http(), "/")).get(1).has("logo")).isFalse();
 		}
@@ -1674,6 +1686,7 @@ class ShellApiTest {
 			for (AuthFixture x : List.of(f, shop)) {
 				x.sql("DELETE FROM settings WHERE key = 'site.logo'");
 			}
+			f.sql("DELETE FROM settings WHERE key IN ('business.name', 'site.favicon')");
 		}
 	}
 }
