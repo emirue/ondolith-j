@@ -3748,11 +3748,17 @@
           "email_verification_required" : {
             "type" : "boolean"
           },
+          "favicon" : {
+            "type" : "string"
+          },
           "hidden_menus" : {
             "items" : {
               "type" : "string"
             },
             "type" : "array"
+          },
+          "logo" : {
+            "type" : "string"
           },
           "name" : {
             "type" : "string"
@@ -3841,11 +3847,17 @@
           "email_verification_required" : {
             "type" : "boolean"
           },
+          "favicon" : {
+            "type" : [ "string", "null" ]
+          },
           "hidden_menus" : {
             "items" : {
               "type" : "string"
             },
             "type" : "array"
+          },
+          "logo" : {
+            "type" : [ "string", "null" ]
           },
           "mail_available" : {
             "type" : "boolean"
@@ -7941,7 +7953,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)"
+            "description" : "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)·errors.logo·errors.favicon(올린 사진 id 가 아님)"
           },
           "429" : {
             "content" : {

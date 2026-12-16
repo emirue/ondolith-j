@@ -605,4 +605,99 @@ class SettingsApiTest {
 			f.sql("DELETE FROM settings WHERE key = 'site.description'");
 		}
 	}
+
+	// --- 6-I 로고·파비콘(FR-310, U13 (가)) ---
+
+	/** ICO 파일: ICONDIR(6바이트) + 항목 하나(16바이트) 뒤에 PNG 한 장. */
+	static byte[] ico() throws Exception {
+		byte[] png = MediaApiTest.png(16, 16);
+		java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(22 + png.length).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+		b.putShort((short) 0).putShort((short) 1).putShort((short) 1);
+		b.put((byte) 16).put((byte) 16).put((byte) 0).put((byte) 0).putShort((short) 1).putShort((short) 32).putInt(png.length).putInt(22);
+		return b.put(png).array();
+	}
+
+	/**
+	 * 로고·파비콘은 A-310 사진만 가리킨다. 그 올리기는 jpg·png 선언만 받고(415) 바이트를 다시 읽어 jpg·png 가 아니면 422 다 — SVG·ICO 는 media 행이 될 수
+	 * 없다(media.mime_type CHECK 도 둘뿐). 그래서 로고 칸의 「사진 id」 검사가 형식 검사다.
+	 */
+	@Test
+	void P6I_1_로고_파비콘이_가리키는_A_310_은_SVG_와_ICO_를_받지_않는다() throws Exception {
+		TestHttp http = as(email(), "operator");
+		byte[] svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+		byte[] ico = ico();
+		long rows = MediaApiTest.rows(f);
+		for (String type : List.of("image/svg+xml", "image/x-icon", "image/vnd.microsoft.icon")) {
+			MediaApiTest.refused(MediaApiTest.upload(http, type, type.contains("svg") ? svg : ico), 415, MediaApiTest.ONLY);
+		}
+		for (byte[] body : List.of(svg, ico)) {
+			for (String type : List.of("image/png", "image/jpeg")) {
+				assertThat(MediaApiTest.upload(http, type, body).statusCode()).as(type).isEqualTo(422);
+			}
+		}
+		assertThat(MediaApiTest.rows(f)).isEqualTo(rows);
+	}
+
+	/**
+	 * 로고·파비콘(A-201): 6-B 대표 이미지와 같은 규칙 — media 행이 있는 사진 id 만 받고(다른 표의 SVG 첨부 id 도 422), 한 칸이라도 틀리면 아무 키도 저장하지
+	 * 않는다. 빈 값은 빼기(기본 마크), 빠지면 그대로. /api/site 는 사진 행이 있을 때만 /api/media/{id}, 아니면 null(지웠거나 DB 값이 깨졌어도 200).
+	 * 작업 로그 요약은 바뀐 키 이름뿐이다.
+	 */
+	@Test
+	void P6I_1_로고와_파비콘은_올린_사진_id_만_받고_api_site_에_주소로_나온다() throws Exception {
+		String email = email();
+		UUID actor = f.user(email, "operator");
+		TestHttp http = f.loginAs(email);
+		HttpResponse<String> up = MediaApiTest.upload(http, "image/png", MediaApiTest.png(32, 32));
+		assertThat(up.statusCode()).as(up.body()).isEqualTo(201);
+		UUID photo = UUID.fromString(json.readTree(up.body()).get("id").asString());
+		UUID board = UUID.randomUUID(), post = UUID.randomUUID(), svg = UUID.randomUUID();
+		f.sql("INSERT INTO boards (id, slug, name) VALUES (?, 'p6i-board', '로고 시험')", board);
+		f.sql("INSERT INTO posts (id, board_id, title, body, body_html, status) VALUES (?, ?, 't', 'b', '<p>b</p>', 'published')", post, board);
+		f.sql("INSERT INTO attachments (id, post_id, stored_path, original_name, mime_type, byte_size) VALUES (?, ?, ?, 'a.svg', 'image/svg+xml', 1)", svg,
+				post, "attachments/2026/12/" + svg);
+		try {
+			for (String field : List.of("logo", "favicon")) {
+				for (String bad : List.of("not-a-uuid", UUID.randomUUID().toString(), svg.toString(), "../" + photo, photo + " x")) {
+					HttpResponse<String> r = save(http, name(), field, bad, "signup_closed", true);
+					assertThat(r.statusCode()).as(bad).isEqualTo(422);
+					assertThat(json.readTree(r.body()).at("/errors/" + field).asString()).as(bad).isEqualTo("올린 사진이 아닙니다");
+				}
+			}
+			assertThat(value("site.logo")).isNull();
+			assertThat(value("site.favicon")).isNull();
+			assertThat(value("auth.signup_closed")).isNull();
+			assertThat(site().get("logo").isNull()).isTrue();
+			assertThat(site().get("favicon").isNull()).isTrue();
+
+			assertThat(save(http, name(), "logo", " " + photo.toString().toUpperCase(java.util.Locale.ROOT) + " ", "favicon", photo.toString())
+				.statusCode()).isEqualTo(204);
+			assertThat(value("site.logo")).isEqualTo(photo.toString());
+			assertThat(value("site.favicon")).isEqualTo(photo.toString());
+			assertThat(site().get("logo").asString()).isEqualTo("/api/media/" + photo);
+			assertThat(site().get("favicon").asString()).isEqualTo("/api/media/" + photo);
+			assertThat(summaries(actor)).containsExactly("site.name,site.logo,site.favicon");
+
+			assertThat(save(http, name()).statusCode()).isEqualTo(204);
+			assertThat(value("site.logo")).isEqualTo(photo.toString());
+			assertThat(save(http, name(), "logo", "").statusCode()).isEqualTo(204);
+			assertThat(value("site.logo")).isEmpty();
+			assertThat(site().get("logo").isNull()).isTrue();
+			assertThat(site().get("favicon").asString()).isEqualTo("/api/media/" + photo);
+			assertThat(summaries(actor)).last().isEqualTo("site.name,site.logo");
+
+			f.sql("DELETE FROM media WHERE id = ?", photo);
+			assertThat(site().get("favicon").isNull()).isTrue();
+			for (String broken : List.of("x')::uuid", "00000000-0000-0000-0000-00000000000g")) {
+				auth("site.favicon", broken);
+				HttpResponse<String> r = f.http().get("/api/site");
+				assertThat(r.statusCode()).as(broken).isEqualTo(200);
+				assertThat(json.readTree(r.body()).get("favicon").isNull()).as(broken).isTrue();
+			}
+		}
+		finally {
+			f.sql("DELETE FROM settings WHERE key IN ('site.logo', 'site.favicon')");
+			f.sql("DELETE FROM boards WHERE id = ?", board);
+		}
+	}
 }

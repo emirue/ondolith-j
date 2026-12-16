@@ -110,6 +110,7 @@ class OpenApiFileTest {
 		}
 		// 사업자 정보(3-A1 스펙 3절): 저장은 settings 의 business, 읽기는 /api/site 의 business
 		assertThat(settings.at("/422/description").asString()).contains("business");
+		assertThat(settings.at("/422/description").asString()).contains("errors.logo", "errors.favicon");
 		assertThat(written.at("/components/schemas/SettingsRequest/properties/business/$ref").asString())
 			.isEqualTo("#/components/schemas/Business");
 		assertThat(written.at("/components/schemas/Site/properties/business/$ref").asString())
@@ -475,8 +476,12 @@ class OpenApiFileTest {
 		// 공개 /api/site 의 테마(1-D 스펙 5.1). colors 는 null 일 수 있고, 색 키는 선언과 같은 하이픈 이름이다
 		assertThat(fieldNames(written.at("/paths/~1api~1site/get/responses"))).containsExactly("200");
 		assertThat(fieldNames(written.at("/components/schemas/Site/properties"))).containsExactly("business", "description",
-				"email_verification_required", "hidden_menus", "mail_available", "menu_choices", "name", "order_view", "signup_closed",
-				"signup_method", "signup_open", "theme", "type");
+				"email_verification_required", "favicon", "hidden_menus", "logo", "mail_available", "menu_choices", "name", "order_view",
+				"signup_closed", "signup_method", "signup_open", "theme", "type");
+		// 6-I 로고·파비콘: 사진이 없으면 null
+		for (String k : java.util.List.of("logo", "favicon")) {
+			assertThat(written.at("/components/schemas/Site/properties/" + k).toString()).as(k).contains("null");
+		}
 		assertThat(written.at("/components/schemas/Site/properties/theme/$ref").asString())
 			.isEqualTo("#/components/schemas/SiteTheme");
 		assertThat(fieldNames(written.at("/components/schemas/SiteTheme/properties"))).containsExactlyInAnyOrder("key",

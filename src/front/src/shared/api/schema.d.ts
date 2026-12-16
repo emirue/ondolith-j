@@ -3847,7 +3847,9 @@ export interface components {
             business?: components["schemas"]["Business"];
             description?: string;
             email_verification_required?: boolean;
+            favicon?: string;
             hidden_menus?: string[];
+            logo?: string;
             name?: string;
             signup_closed?: boolean;
             signup_method?: string;
@@ -3882,7 +3884,9 @@ export interface components {
             business?: components["schemas"]["Business"];
             description?: string;
             email_verification_required?: boolean;
+            favicon?: string | null;
             hidden_menus?: string[];
+            logo?: string | null;
             mail_available?: boolean;
             menu_choices?: string[];
             name?: string;
@@ -7145,7 +7149,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.name·errors.signup_method·errors["business.<키>"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null) */
+            /** @description 입력 오류. errors.name·errors.signup_method·errors["business.<키>"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)·errors.logo·errors.favicon(올린 사진 id 가 아님) */
             422: {
                 headers: {
                     [name: string]: unknown;
