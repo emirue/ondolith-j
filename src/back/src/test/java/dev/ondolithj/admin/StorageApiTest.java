@@ -426,6 +426,8 @@ class StorageApiTest {
 
 		int from = bucket.seen.size();
 		assertThat(f.http().headersOnly("HEAD", path)).isEqualTo(200);
+		// HEAD 에도 Spring 은 Range 를 적용해 구간 앞을 건너뛴다(copyRange 는 덜 건너뛰면 던진다)
+		assertThat(f.http().headersOnly("HEAD", path, "Range: bytes=10-19")).isEqualTo(206);
 		assertThat(requests(from, "GET")).isZero();
 
 		from = bucket.seen.size();

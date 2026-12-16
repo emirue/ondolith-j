@@ -286,8 +286,20 @@ public final class S3Storage implements Storage, AutoCloseable {
 		public InputStream getInputStream() throws IOException {
 			HttpServletRequest r = request();
 			if (r != null && "HEAD".equals(r.getMethod())) {
-				// HEAD 에도 Spring 은 몸을 읽어 버린다 — 버킷에 GET 을 보내지 않게 빈 몸이다(길이 머리는 contentLength)
-				return InputStream.nullInputStream();
+				// HEAD 에도 Spring 은 몸을 읽어 버린다 — 버킷에 GET 을 보내지 않게 빈 몸이다(길이 머리는 contentLength). Range 가 있으면 구간 앞을
+				// 건너뛰므로(copyRange 는 덜 건너뛰면 던진다) 건너뛰기는 다 된 것으로 답한다
+				return new InputStream() {
+
+					@Override
+					public int read() {
+						return -1;
+					}
+
+					@Override
+					public long skip(long n) {
+						return n;
+					}
+				};
 			}
 			ResponseInputStream<GetObjectResponse> body;
 			try {
