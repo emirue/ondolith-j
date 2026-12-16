@@ -8576,7 +8576,7 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 
 ## Phase 6-I 구현 결과 — 로고·파비콘 (2026-12-16)
 
-개요 6-I(`docs/superpowers/specs/2026-12-16-phase6-overview.md`)를 U13 (가) 추천대로 만들었다. 계획 문서는 없고 `6-I` 로 시작하는 커밋 메시지로 대신한다. 대표 이미지(6-B `seo.og_image`)와 같은 길을 따랐다: 사진 id 검증, `media` 행 확인, 설정 질의 하나의 사진 행 거름, site-url 기준 절대 주소.
+개요 6-I(`docs/superpowers/specs/2026-12-16-phase6-overview.md`)를 U13 (가) 추천대로 만들었다. 계획 문서는 없고 `6-I` 로 시작하는 커밋 메시지로 대신한다. 대표 이미지(6-B `seo.og_image`)와 같은 길을 따랐다: 사진 id 검증, `media` 행 확인, 설정 질의 하나의 사진 행 거름. 주소는 JSON-LD `logo` 만 site-url 기준 절대 주소이고, 파비콘 link 와 `/api/site` 는 상대 주소다(독립 검토 I-1).
 
 ### 사용자 확인 항목
 
@@ -8585,7 +8585,8 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 - **`/api/site` 에 두 값을 공개한다.** `logo`·`favicon` 은 `/api/media/{id}` 또는 null 이다. 공개 머리글과 A-201 미리보기가 읽는다.
   - 공개해도 되는 까닭: 사진은 id 를 아는 누구나 이미 본다(`ops/MediaController.java`, 1-C3).
   - 질의는 하나 그대로다. 사진 행이 없거나 값이 깨지면 null 이다(껍데기와 같은 거름).
-  - 상대 주소로 둔 까닭: SPA 는 같은 출처에서 읽는다. 또 `/api/media` 는 `Cross-Origin-Resource-Policy: same-origin` 이라, 화면 출처가 site-url 과 다르면(개발 서버 등) 절대 주소가 막힐 수 있다(추정 — 브라우저로 확인 안 함). 껍데기와 JSON-LD 는 지시대로 site-url 기준 절대 주소다.
+  - 상대 주소로 둔 까닭: SPA 는 같은 출처에서 읽는다. 또 `/api/media` 는 `Cross-Origin-Resource-Policy: same-origin` 이라, 화면 출처가 site-url 과 다르면(개발 서버 등) 절대 주소가 막힐 수 있다(추정 — 브라우저로 확인 안 함).
+  - 껍데기의 파비콘 `<link rel="icon">` 도 같은 이유로 상대 주소다. 처음에는 절대 주소였는데, 접속 출처가 site-url 과 다르면(www·apex 불일치, 원본 직접 접속, site-url 오설정) CSP `img-src 'self'` 에 막혀 파비콘만 조용히 사라진다는 검토(I-1)로 바꿨다. 개요 6-I 가 절대 주소를 요구하는 것은 검색엔진이 읽는 JSON-LD `logo` 뿐이다.
 
 ### 원문·개요와 다른 곳
 
@@ -8612,7 +8613,7 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
   - `ops/SiteController.java`: `/api/site` 에 `logo`·`favicon`.
   - `ops/ShellController.java`
     - 설정 질의에 두 키를 더했다. 사진 행 거름은 `key NOT IN ('seo.og_image', 'site.logo', 'site.favicon') OR EXISTS …` 로 넓혔다.
-    - 파비콘은 `site()` 한 곳에서 낸다. 그래서 404 밖 모든 껍데기(내용·앱·관리)에 실린다. 속성 이스케이프는 PD-11 `text()` 다.
+    - 파비콘은 `site()` 한 곳에서 상대 주소로 낸다. 그래서 404 밖 모든 껍데기(내용·앱·관리)에 실린다. 속성 이스케이프는 PD-11 `text()` 다.
     - 로고는 `home()` 의 Organization `logo` 다.
 - 프런트
   - `features/admin/PhotoField.tsx`(새 파일)
@@ -8666,3 +8667,29 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
   - `/api/media` 의 `no-store`(Q22)일 때 파비콘을 다시 받는 횟수
 - 검색엔진이 Organization `logo` 를 읽어 노출하는지 확인하지 않았다(리치 결과 테스트 등).
 - 메모리 재측정(Phase 6 끝난 뒤 한 번에).
+
+### 독립 검토 반영
+
+검토(fable): Critical 0, Important 1, Minor 6. 커밋은 「6-I 검토」로 시작한다. 변이는 모두 Red 확인 뒤 `cmp` 로 되돌렸다.
+
+- I-1 파비콘 `<link rel="icon">` 의 `href` 를 상대 주소 `/api/media/{id}` 로 바꿨다(위 「사용자 확인 항목」). JSON-LD `logo` 는 절대 주소 그대로다. `P6I_2` 단언을 상대 주소로 고쳐 Red(절대 주소)를 먼저 봤고, 변이(절대 주소로 되돌림)에서 Red.
+- M-3 홈 밖(페이지·게시판·글·앱·관리 경로, 상품 화면)의 JSON-LD 에 로고 사진 id 가 없다는 단언을 더했다. 같은 사진을 파비콘으로도 지정해 link(모든 껍데기)와 JSON-LD(홈만)를 가른다. 시험 안에서 cms 픽스처에 상호를 넣고 `finally` 에서 지운다. 변이(게시판 경로 JSON-LD 에 로고)에서 Red.
+- M-4 로고·파비콘을 함께 올리면 각 파일의 id 가 제 칸으로 가는 시험. 올린 바이트로 id 를 골라 올리는 차례에 기대지 않는다. 변이(파비콘에 로고 id)에서 Red.
+- M-5 올리기가 415 면 설정 저장 요청이 없다는 시험(422 는 기존 시험).
+  - 실패 검사 줄 전체를 빼는 변이는 Red 다(기존 422 시험 — `up.data.id` 에서 던져 문구가 「저장하지 못했습니다」로 바뀐다).
+  - **`!up.response.ok` 만 빼는 변이는 살아남는다.** openapi-fetch 는 실패 응답에 `data` 를 넣지 않는다(`node_modules/openapi-fetch/dist/index.mjs` 의 응답 처리 — ok 일 때만 `data`). 그래서 `!up.data` 가 같은 검사를 하는 등가 변이이고 시험으로 가를 수 없다. 코드는 SeoPage 와 같은 꼴로 두었다.
+  - 415 는 `useSave` 의 detail 표시 목록(403·404·409·422) 밖이라 알림 문구가 「저장하지 못했습니다」다. 파일 칸 `accept` 가 jpg·png 라 화면에서 고르기는 어렵지만, 다른 파일을 고르면 까닭이 문구에 나오지 않는다(SeoPage 도 같다. 고치지 않음).
+- M-1 머리글 로고를 못 읽으면(`onError`) 홈 링크를 사이트 이름 글자로 되돌리고, 다른 주소가 오면 다시 그린다. `style` 속성은 쓰지 않았다. 변이(onError 없앰, 한 번 실패하면 다른 로고도 글자)에서 각각 Red.
+  - 서버 쪽 파일 존재 확인은 만들지 않았다. 앱 코드에 `DELETE FROM media` 가 없어(grep 확인) 행은 있고 파일이 없는 경우는 DB·디스크를 직접 만질 때뿐이다. 그때 파비콘 link·JSON-LD `logo` 는 깨진 주소를 가리킨다.
+- M-6 머리글 로고 `<img>` 에 `height={32}` 만 더했다. 비율을 모르니 너비는 자동이고, 높이는 크기 고정 클래스 `h-8`(32px)과 같다. 너비가 정해지지 않아 그림이 도착할 때 가로로는 밀릴 수 있다. 변이(높이 속성 없앰)에서 Red.
+
+### 독립 검토 — 남긴 Minor
+
+- M-2 사진 범위 검사가 없다(6-B 대표 이미지와 같은 성질). `media` 표에는 회원이 게시판에 올린 사진도 있어, id 를 아는 운영자가 비공개 게시판 사진 id 를 지정하면 공개 문서에 실린다. 사진은 id 를 아는 누구나 이미 볼 수 있어(1-C3) 새 권한 상승은 아니다.
+- 확인 못 한 것: 실제 브라우저의 CSP 차단, 탭 아이콘, 깨진 로고가 글자로 바뀌는 모양, 스크린 리더로 들었을 때, `Host` 헤더 변조.
+
+### 검토 반영 뒤 시험
+
+- 백엔드는 서버 코드가 껍데기 한 곳(파비콘 주소)만 바뀌어 관련 네 클래스만 다시 돌렸다: `ShellApiTest` 49·`SettingsApiTest` 29·`SiteThemeApiTest` 21·`OpenApiFileTest` 1, 모두 100건 녹색. 전체 2350건은 반영 전 숫자다.
+- 프런트 `npm test` 1295건(104파일, 반영 전 1291 + 새 4)과 `npm run typecheck` 가 녹색이다.
+- 셸 시험 7파일이 녹색이고, `gen:api` 를 다시 돌려도 차이가 없다.
