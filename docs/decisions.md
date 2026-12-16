@@ -8693,3 +8693,71 @@ fable, 읽기 전용. 범위 `git diff main..HEAD`. 검토자가 돌린 시험�
 - 백엔드는 서버 코드가 껍데기 한 곳(파비콘 주소)만 바뀌어 관련 네 클래스만 다시 돌렸다: `ShellApiTest` 49·`SettingsApiTest` 29·`SiteThemeApiTest` 21·`OpenApiFileTest` 1, 모두 100건 녹색. 전체 2350건은 반영 전 숫자다.
 - 프런트 `npm test` 1295건(104파일, 반영 전 1291 + 새 4)과 `npm run typecheck` 가 녹색이다.
 - 셸 시험 7파일이 녹색이고, `gen:api` 를 다시 돌려도 차이가 없다.
+
+## Phase 6-J1 구현 결과 — 테마 화면 선언·저장·권한 (2026-12-16)
+
+개요 6-J1(`docs/superpowers/specs/2026-12-16-phase6-overview.md`)을 U12 (가)+(다) 추천대로 만들었다. 선언·저장·권한까지이고 설정형 화면만이다. 관리 화면·공개 값은 J2 다. 계획 문서는 없고 `6-J1` 로 시작하는 커밋 메시지로 대신한다. 권한 모양(권한 하나 `theme.edit_content` + `role_permissions.theme_screen` 범위, 불변식, 유일성, operator 전역 부여)은 원문 D41 4절을 그대로 따랐다.
+
+### 사용자 확인 항목
+
+- **U12 (가)+(다) 를 받았다고 보고 설정형만 만들었다.** `kind` 는 빼거나 `"settings"` 만 된다. 모음형은 선언 올리기에서 422 `screens[i].kind` 다. (라)면 V33·처리기·선언 칸 `screens` 를 빼면 된다.
+- **선언 형식**(테마 JSON 최상위 `screens`, 배열). **한 번 내면 테마 작성자가 기댄다.** 칸 종류·속성을 더하는 것은 쉽다. 줄이거나 이름을 바꾸면 이미 올린 테마가 깨진다.
+  - 화면 1~10개. 화면은 `key`(필수)·`title`(필수, 1~50자)·`kind`(선택, `settings`)·`fields`(필수, 칸 1~20개)다.
+  - 칸은 `key`·`label`(1~50자)·`type` 이다. 종류는 `text`(한 줄 500자)·`textarea`(5,000자)·`url`(`LinkCheck` — http·https 또는 `/` 경로, 500자)·`image`(올린 사진의 `media` id) 넷이다.
+  - 키는 맞춤 칸과 같은 규칙 `[a-z][a-z0-9_]{0,31}` 이다. 같은 화면 키·같은 칸 키(화면 안)는 거부한다. `../`·대문자·하이픈은 키가 될 수 없다.
+  - 제목·라벨은 사이트 이름 규칙(제어 문자 거부)이다. 태그는 글자 그대로 저장한다 — 그릴 때 이스케이프는 React 와 J2 몫이다.
+  - 모르는 속성은 거부한다(경고가 아니다). 오류 경로는 순번이다(`screens[0].fields[2].key`).
+- **권한**: 전역 부여는 모든 화면, `theme_screen` 부여는 그 화면만이다. 판정 차례는 키 꼴 404 → 권한 403 → 활성 테마의 선언에 없음 404 다(권한이 없으면 화면이 있는지 새지 않는다). 부여 API(A-404)는 `theme_screen` 을 받는다. `theme.edit_content` 에만, 게시판 범위와 함께는 안 되고, 활성 테마가 선언한 화면만이다(어기면 422 `theme_screen`, 거부 기록). 범위 부여는 `/api/me` 의 `can` 에는 참이고 전역 권한(R4 `covers`)에는 들지 않는다.
+- **테마를 지워도 값은 남긴다.** `theme_screen_values` 에 외래키가 없다. 같은 키로 다시 올리면 값이 돌아온다. 테마를 바꿨다 되돌려도 남는다. 지우는 길은 없다(쓰지 않는 행이 남는다). 지우려면 테마 삭제에서 함께 지우는 한 줄을 더하면 된다.
+- **저장은 재인증하지 않는다.** 원문 D15 5.3-1 재인증 표에 A-212 가 없다. 일상 편집이다(`ReauthTargetsTest` `NOT_TARGETS`). 부여 API 는 원래 재인증 대상이다.
+
+### 원문·개요와 다른 곳
+
+- **값을 (테마 키, 화면 키)로 나눈다.** 원문 D41 3절은 화면 키만이라, 두 테마가 같은 키를 선언하면 같은 값을 봤다. 지시(「테마 id·화면 id·값」)대로 나눴다. 그래서 테마를 바꾸면 같은 키의 화면도 빈 값에서 시작한다.
+- **표는 하나다**(`theme_screen_values`). 원문의 모음형 행 표는 (다)라 없다.
+- **칸 종류가 넷이다.** 원문의 `number`·`select`·`list`(모음형) 칸은 없다. 링크 칸 이름은 원문대로 `url` 이다. `toggle` 은 원문에도 없다.
+- **칸 속성이 셋이다.** 원문의 `required`·`default`·`help`·`options`, 화면의 `group`·`order` 는 없다. 넣으면 거부한다.
+- **상한을 작게 잡았다.** 화면 10·칸 20·제목·라벨 50자다(원문은 화면 20·칸 30·제목 50·라벨 100). `ponytail:` 주석에 올릴 때를 적었다.
+- **url 은 500자다**(`LinkCheck` 그대로, 원문은 2,000자). 사진 값은 media id 글자다(원문은 `{id, w, h}`).
+- **`themes.definition` 상한을 4,096 → 131,072 바이트로 올렸다**(V33). 최대 선언(10×20, 한글 50자)은 4,096 을 넘는다. 시험이 저장 크기 4,096 초과를 확인한다.
+- **읽기는 저장값을 지금 선언으로 다시 검사한다.** 칸 종류가 바뀌어 맞지 않는 옛 값과 선언 밖 칸은 읽기에서 빠지고 저장값에는 남는다(원문 지배 원칙 2 와 같다).
+
+### 만든 것
+
+- 서버
+  - `shared/ThemeSpec.java`: `screens` 파싱·정규화·`toJson`, 칸 값 검사 `value(type, node)`. `logo`·`favicon`·`css`·`js` 거부는 그대로다.
+  - `db/migration/V33__theme_screens.sql`: `theme_screen_values`(키 CHECK, `data` 는 객체 CHECK, 외래키 없음), 권한 `theme.edit_content` 와 operator 전역 부여, `role_permissions.theme_screen`(CHECK)·`role_permissions_one_scope`·유일성 넷 칸, 선언 상한.
+  - `auth/Permission.java`(`THEME_EDIT_CONTENT`), `auth/ThemeScreenScope.java`(새 표시, `GuardCheck` 가 「쓰는 권한」으로 센다), `auth/ActorQuery.java`(전역 권한은 `board_id`·`theme_screen` 둘 다 NULL 인 행만).
+  - `shared/Themes.java`(`active()` — 활성 테마 키와 선언한 화면, 내장·깨진 선언이면 화면 없음).
+  - `admin/ThemeScreensController.java`: GET·POST `/api/admin/theme-screens/{key}`. 보낸 칸만 바꾸고 빈 글자는 그 칸을 지운다(SQL 한 문장). 선언 밖 칸은 422 `values`(칸 이름을 되비추지 않음). 작업 로그는 `theme.edit_content`, 대상 `theme_screen`(화면 키), 요약은 「테마 키: 칸 이름들」이고 값은 없다.
+  - `admin/RolesController.java`: 부여·빼기·목록의 `theme_screen`. 빼기는 그 범위의 행만 지운다.
+- 생성물: `openapi.json`(`OpenApiFileTest`)·`schema.d.ts`(`npm run gen:api`)
+- 시험
+  - `ThemeSpecTest` 새 다섯, `themes.json` 정상 벡터 하나·오류 벡터 열셋. 「오류: 모르는 키 screens」 벡터를 「정상: 설정형 화면 둘」로 바꿨다 — 거부하던 것을 받게 된 것이 이번 변경이다. E2E(`themes.spec.ts`)가 대표로 고르던 id 는 「오류: 모르는 키 logo」로 바꿨다.
+  - `ThemeScreensApiTest`(새, 14): 읽기·저장·기록, 병합, 422 들(줄바꿈·5,001자·`javascript:`·없는 사진·숫자·배열·NUL·ESC·`../media/x`·선언 밖 칸), 테마 전환·삭제·재업로드, 선언 변경, 401·403·CSRF, 화면 범위, 404(키 꼴·내장 테마·깨진 선언), 최대 선언, XSS(제목·라벨·값의 `<script>` 가 글자 그대로이고 `/api/site`·껍데기에 나오지 않음), 부여 API.
+  - 기존 시험의 기대값을 새 동작에 맞췄다: `MigrationTest`(판 33, 권한 38, 큰 정의 크기, 유일성 넷 칸, V33 시험 새로), `SystemApiTest`(판 목록), `MeTest`·`RolesApiTest`(권한 수·목록에 `theme.edit_content`, 부여 JSON 의 `theme_screen`), `OpenApiFileTest`(경로·`Grant`·`PermissionRequest` 칸), `ReauthTargetsTest`(`NOT_TARGETS` 와 요청 표), `SiteThemeApiTest`(깨진 선언 이름표만), `adminContract.test.ts`(PLAIN 에 새 경로).
+
+### 검증
+
+- Red 는 옳은 이유로 섰다.
+  - `ThemeSpecTest`: 21 중 6 실패(`screens=지원하지 않는 칸입니다`, 값 검사 없음).
+  - `MigrationTest`: 판 33 없음, `rp.theme_screen` 칸 없음, 권한 수.
+  - `ThemeScreensApiTest`: 14 중 13 실패(경로 없음 404, 부여가 `theme_screen` 을 무시). 「없는 화면 404」 하나는 처음부터 녹색이었다.
+  - `ReauthTargetsTest`: 새 POST 가 분류되지 않음. `adminContract.test.ts`: 「표에 없는 경로」.
+- 변이(Red 확인 뒤 `cmp` 로 되돌림)
+  - `ThemeSpec` 중복 키·`kind` 검사를 끔: `ThemeSpecTest` Red.
+  - `ActorQuery` 전역 필터에서 `theme_screen IS NULL` 을 뺌(화면 부여가 전역으로 새는 fail-open): 범위 시험 둘 Red.
+  - 저장을 병합 대신 덮어쓰기로, 읽기의 재검사를 뺌, 빼기의 범위 조건을 뺌: 각각의 시험 셋 Red.
+  - `GuardCheck` 가 `@ThemeScreenScope` 를 세지 않음: `LauncherTest`·`CmsOrdersModeTest` 의 「미사용 권한 WARN 0」 Red.
+- 마무리 시험
+  - 백엔드 전체 2,370건(140 클래스)이 녹색이다(실패·오류·건너뜀 0). 6-I 의 2,350건에 이번에 더한 20건(`ThemeSpecTest` 5·`ThemeScreensApiTest` 14·`MigrationTest` 1)이다.
+  - 프런트 `npm test` 1,295건(104파일)과 `npm run typecheck` 가 녹색이다.
+  - 셸 시험 7파일이 녹색이다.
+
+### 미실행
+
+- E2E 를 쓰지 않았고 로컬에서 돌리지 않았다(CI 몫). 화면이 J2 라 브라우저 흐름이 없다.
+- 실제 테마 작성자 관점에서 선언 형식을 써 보지 않았다(칸 넷·상한이 모자란지).
+- 관리 화면·공개 값은 J2 다. 지금 프런트에는 없는 것: A-403 의 화면 범위 표시·부여 선택, A-601 이름표 「테마 화면 편집」, 사이드바.
+- 사진 칸에 사진을 올리는 길은 A-310(`/api/admin/pages/media`, `page` 권한)뿐이다. 화면 권한만 가진 역할이 사진을 올릴 길은 J2 에서 정한다.
+- 메모리 재측정(Phase 6 끝난 뒤 한 번에).
