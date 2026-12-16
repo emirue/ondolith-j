@@ -133,6 +133,7 @@
   - **F3 옮기기·되돌리기·삭제 거부**: 12 의 나머지와 18 의 남은 것.
   - **F4 S3 자동 백업**: 43(U1). 설정 파일은 올리지 않는다. 버킷이 거부한 날은 로컬에 남기고 작업 로그에 실패.
   - 사용자 확인 전: U4·U5·U6, R2·R4.
+  - F1 결과(2026-12-16): 경계 `shared/Storage`(`put`·`get`→`Optional<Resource>`·`delete`, 키는 stored_path)와 로컬 구현 `LocalStorage` 하나를 두고 `PhotoStore`·`AttachmentFiles`·`AttachmentsController` 의 두기·내주기·지우기를 그리로 돌렸다. 검증·임시 파일·디스크 여유·`Backups` 는 경계 밖이다. 옮기기 전에 Range 206 두 곳과 사진 삭제 실패 특성 시험을 더했다. 자세한 것은 `docs/decisions.md` 「Phase 6-F1 구현 결과」.
 - **6-G 외부 스크립트 — Turnstile·GA4** (U7 뒤. 크면 둘로)
   - 무엇을: CSP 두 곳(빌드 `<meta>`·껍데기 헤더)을 U7 답대로 고친다.
   - Turnstile: 키가 있을 때만 위젯을 싣고 서버가 `siteverify` 로 확인한다. 시크릿은 봉인하고 바깥 주소는 코드 상수다(request-core.md:314). 비공개 칸을 받으려면 관리자용 설정 읽기 API 가 새로 필요하다(`admin/SettingsController.java:37` 주석이 예고 — 지금 설정 읽기는 공개 `/api/site` 뿐).

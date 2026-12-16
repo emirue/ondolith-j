@@ -5,7 +5,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -13,6 +12,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
@@ -23,7 +23,6 @@ import javax.imageio.ImageIO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpStatus;
@@ -35,7 +34,7 @@ import org.springframework.stereotype.Component;
 /**
  * 사진 처리 자리(Phase 2 스펙 6.5, 1-C3 스펙 2·3·4·5절). A-310·P-214·상품 사진 처리기가 권한·관문·한도를 본 뒤 부른다 — 자리가 하나라 두 장이
  * 동시에 펼쳐지지 않는다(512MB 전제). 파일 만들기는 여기, 행 넣기는 부르는 쪽의 콜백이다(3-A2 스펙 A2-6) — 서빙 규칙이 표마다 다르다. 본문은 형식·디스크·자리 검사 뒤 여기서만 읽는다(1-C3 2.3). 원본은 메모리에만 두고 디스크에는 다시
- * 인코딩한 결과만 쓴다. 작업 로그를 남기지 않는다(1-C3 12절, Phase 2 스펙 1.8).
+ * 인코딩한 결과만 쓴다. 작업 로그를 남기지 않는다(1-C3 12절, Phase 2 스펙 1.8). 다 만든 파일을 두고·내주고·지우는 일은 {@link Storage} 를 지난다(6-F1).
  * <p>
  * ponytail: 클라이언트가 중간에 끊으면 ClientAbortException 이 ApiErrors 의 500 로그 한 줄로 남는다(응답은 어차피 닿지 않는다) —
  * 잡음이 문제가 되면 그 예외만 조용히 넘긴다.
@@ -80,6 +79,8 @@ public final class PhotoStore {
 
 	private final JdbcClient jdbc;
 
+	private final Storage storage;
+
 	private final Path uploadDir;
 
 	private final long minFree;
@@ -91,12 +92,13 @@ public final class PhotoStore {
 	/** 처리는 한 번에 하나(1-C3 스펙 4.3). 공정 — 먼저 온 요청이 먼저 얻는다. A-310 과 P-214 가 함께 쓴다. */
 	private final Semaphore slot = new Semaphore(1, true);
 
-	PhotoStore(JdbcClient jdbc, @Value("${ondolithj.upload-dir}") Path uploadDir,
+	PhotoStore(JdbcClient jdbc, Storage storage, @Value("${ondolithj.upload-dir}") Path uploadDir,
 			@Value("${ondolithj.media.min-free:1073741824}") long minFree,
 			@Value("${ondolithj.media.wait:10s}") Duration wait,
 			@Value("${ondolithj.media.read-limit:60s}") Duration readLimit) {
 		this.jdbc = jdbc;
-		// 서빙의 「폴더 밖이면 404」가 정규화한 폴더로 본다. 저장 쪽 경로도 같은 폴더다(3-A2 A2-6 ③)
+		this.storage = storage;
+		// 임시 파일의 달 폴더. 저장소와 같은 정규화한 폴더다(3-A2 A2-6 ③)
 		this.uploadDir = uploadDir.normalize();
 		this.minFree = minFree;
 		this.wait = wait;
@@ -180,18 +182,17 @@ public final class PhotoStore {
 			UUID id = UUID.randomUUID();
 			String stored = month + "/" + id;
 			// 썸네일은 stored_path 옆 -thumb(원문 30), 형식은 본문용과 같다
-			Path file = uploadDir.resolve(stored), thumb = uploadDir.resolve(stored + "-thumb");
-			Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE);
+			storage.put(stored, tmp);
 			Stored result = new Stored(id, stored, ok.mime(), ok.width(), ok.height(), ok.bytes());
 			try {
-				Files.move(thumbTmp, thumb, StandardCopyOption.ATOMIC_MOVE);
+				storage.put(stored + "-thumb", thumbTmp);
 				insert.accept(result);
 			}
 			catch (IOException | RuntimeException e) {
 				// 고아 파일이 고아 행보다 낫다(결정 4.5) — 지우기도 실패하면 파일만 남는다
-				for (Path p : new Path[] { file, thumb }) {
+				for (String key : new String[] { stored, stored + "-thumb" }) {
 					try {
-						Files.deleteIfExists(p);
+						storage.delete(key);
 					}
 					catch (IOException d) {
 						e.addSuppressed(d);
@@ -221,12 +222,9 @@ public final class PhotoStore {
 	 * (Q22). /api/media 와 상품 사진이 같은 헤더를 쓴다.
 	 */
 	public ResponseEntity<Resource> serve(UUID id, String storedPath, String mimeType) {
-		// CHECK 와 겹 둘 — 열 값이 어떻게든 바뀌어도 업로드 폴더 밖은 열지 않는다
-		Path file = uploadDir.resolve(storedPath).normalize();
-		if (!file.startsWith(uploadDir)) {
-			throw new Refused(HttpStatus.NOT_FOUND, GONE);
-		}
-		if (!Files.isRegularFile(file)) {
+		// 업로드 폴더 밖(CHECK 와 겹 둘)도 저장소가 빈 값으로 준다
+		Optional<Resource> file = storage.get(storedPath);
+		if (file.isEmpty()) {
 			log.warn("사진 파일 없음: id={}", id);
 			throw new Refused(HttpStatus.NOT_FOUND, GONE);
 		}
@@ -234,15 +232,15 @@ public final class PhotoStore {
 			.contentType(MediaType.parseMediaType(mimeType))
 			.header("Content-Disposition", ContentDisposition.inline().build().toString())
 			.header("Cross-Origin-Resource-Policy", "same-origin")
-			.body(new FileSystemResource(file));
+			.body(file.get());
 	}
 
 	/** 본 파일과 -thumb 을 지운다. 실패는 WARN 한 줄 — 예외 메시지에 경로가 들어 있어 예외 이름만 남긴다. 행이 먼저 사라져도 고아 파일만 남는다. */
 	public void remove(List<String> storedPaths) {
 		for (String stored : storedPaths) {
-			for (Path p : new Path[] { uploadDir.resolve(stored), uploadDir.resolve(stored + "-thumb") }) {
+			for (String key : new String[] { stored, stored + "-thumb" }) {
 				try {
-					Files.deleteIfExists(p);
+					storage.delete(key);
 				}
 				catch (IOException e) {
 					log.warn("사진 파일을 지우지 못했습니다: {}", e.getClass().getSimpleName());

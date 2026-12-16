@@ -416,6 +416,20 @@ public class MediaApiTest {
 		}
 	}
 
+	/** 6-F1 특성 시험: Range 는 206 이고 헤더는 200 과 같다(F2a 「사진 Range 206」의 안전망). */
+	@Test
+	void Range_는_206_이고_Content_Range_와_헤더가_그대로다() throws Exception {
+		Stored s = stored("image/jpeg", jpeg(400, 300));
+		HttpResponse<String> r = f.http().get("/api/media/" + s.id(), Map.of("Range", "bytes=0-9"));
+		assertThat(r.statusCode()).isEqualTo(206);
+		assertThat(header(r, "Content-Range")).isEqualTo("bytes 0-9/" + Files.size(s.file()));
+		assertThat(header(r, "Content-Length")).isEqualTo("10");
+		assertThat(header(r, "Content-Type")).isEqualTo("image/jpeg");
+		assertThat(header(r, "Content-Disposition")).isEqualTo("inline");
+		assertThat(header(r, "Cross-Origin-Resource-Policy")).isEqualTo("same-origin");
+		assertThat(header(r, "Cache-Control")).isEqualTo(CACHE);
+	}
+
 	/** 2-E1 계획 해석 7: 썸네일 응답의 헤더는 본 사진과 같다(형식은 thumb_mime). 익명 응답에 세션 쿠키가 생기지 않는다. */
 	@Test
 	void 썸네일_서빙은_200_이고_헤더가_본_사진과_같다() throws Exception {

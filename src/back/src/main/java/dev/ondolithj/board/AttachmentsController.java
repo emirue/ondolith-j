@@ -14,6 +14,7 @@ import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.RequestSizeLimit;
 import dev.ondolithj.shared.SiteName;
+import dev.ondolithj.shared.Storage;
 import dev.ondolithj.shared.Unverified;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -28,7 +29,6 @@ import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -39,7 +39,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -123,6 +122,8 @@ class AttachmentsController {
 
 	private final AttachmentFiles files;
 
+	private final Storage storage;
+
 	private final RateLimiter uploads;
 
 	private final RateLimiter uploadIps;
@@ -134,12 +135,13 @@ class AttachmentsController {
 	// 인스턴스 칸 — static 이면 한 JVM 의 컨텍스트들이 자리를 나눠 쓴다
 	private final Semaphore reading = new Semaphore(READERS);
 
-	AttachmentsController(JdbcClient jdbc, TransactionTemplate tx, AttachmentFiles files,
+	AttachmentsController(JdbcClient jdbc, TransactionTemplate tx, AttachmentFiles files, Storage storage,
 			@Qualifier("uploadLimiter") RateLimiter uploads, @Qualifier("uploadIpLimiter") RateLimiter uploadIps, RateLimitProperties limits,
 			@Value("${ondolithj.attachments.read-limit:300s}") Duration readLimit) {
 		this.jdbc = jdbc;
 		this.tx = tx;
 		this.files = files;
+		this.storage = storage;
 		this.uploads = uploads;
 		this.uploadIps = uploadIps;
 		this.limits = limits;
@@ -260,8 +262,8 @@ class AttachmentsController {
 				throw new Refused(HttpStatus.UNPROCESSABLE_CONTENT, BAD_TYPE);
 			}
 			UUID attachment = UUID.randomUUID();
-			Path file = dir.resolve(attachment.toString());
-			Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE);
+			String stored = files.stored(dir.resolve(attachment.toString()));
+			storage.put(stored, tmp);
 			long bytes = size;
 			try {
 				tx.executeWithoutResult(s -> {
@@ -271,14 +273,14 @@ class AttachmentsController {
 						throw new Refused(HttpStatus.CONFLICT, "첨부는 글마다 10개까지입니다");
 					}
 					jdbc.sql("INSERT INTO attachments (id, post_id, stored_path, original_name, mime_type, byte_size) VALUES (?, ?, ?, ?, ?, ?)")
-						.params(attachment, id, files.stored(file), name, kind.stored(), bytes)
+						.params(attachment, id, stored, name, kind.stored(), bytes)
 						.update();
 				});
 			}
 			catch (RuntimeException e) {
 				// 고아 파일이 고아 행보다 낫다 — 지우기도 실패하면 파일만 남는다
 				try {
-					Files.deleteIfExists(file);
+					storage.delete(stored);
 				}
 				catch (IOException d2) {
 					e.addSuppressed(d2);
@@ -302,7 +304,7 @@ class AttachmentsController {
 			.query((rs, n) -> new Stored(rs.getString("stored_path"), rs.getString("original_name"), rs.getString("mime_type")))
 			.optional()
 			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
-		Path file = files.resolve(s.path()).filter(Files::isRegularFile).orElse(null);
+		Resource file = storage.get(s.path()).orElse(null);
 		if (file == null) {
 			log.warn("첨부 파일 없음: id={}", id);
 			throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
@@ -313,7 +315,7 @@ class AttachmentsController {
 			.header(HttpHeaders.CONTENT_DISPOSITION,
 					ContentDisposition.attachment().filename(s.name(), StandardCharsets.UTF_8).build().toString())
 			.header("Cross-Origin-Resource-Policy", "same-origin")
-			.body(new FileSystemResource(file));
+			.body(file);
 	}
 
 	@SignedIn

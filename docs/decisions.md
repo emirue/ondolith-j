@@ -9437,3 +9437,42 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 - 셸 시험: 7파일 통과.
 - 프런트는 바꾸지 않아 돌리지 않았다.
 - 이번에도 셸에서 어떤 파일도 지우지 않았다. 변이 백업은 세션 scratchpad 에만 있다.
+
+## Phase 6-F1 구현 결과 — 저장소 경계 (2026-12-16)
+
+개요 6-F1 을 지시대로 만들었다. 동작을 바꾸지 않는 리팩터링이다. 계획 문서는 없고 `6-F1` 로 시작하는 커밋 메시지로 대신한다. 새 라이브러리·설정 키·`pom.xml`·DB·URL·응답 헤더·파일 배치·프런트는 바꾸지 않았다.
+
+### 만든 것
+
+- 경계 `shared/Storage.java`: `put(key, file)`·`Optional<Resource> get(key)`·`delete(key)`. 키는 행의 `stored_path` 그대로이고 썸네일은 부르는 쪽이 `-thumb` 을 붙인다. 빈 `get` 이 「있는지 확인」이다. `delete` 는 없으면 조용하고 실패는 던진다(로그 문구는 부르는 쪽 것 그대로).
+- 구현 `shared/LocalStorage.java`(하나뿐, `ondolithj.upload-dir`): 원자 이동·`FileSystemResource`·`deleteIfExists`. 폴더 밖으로 풀리는 키는 열지도 지우지도 옮기지도 않는다(stored_path CHECK 와 겹 둘 — 전에는 `PhotoStore`·`AttachmentFiles` 가 따로 보던 것).
+- 경계를 지나게 한 곳: `PhotoStore`(옮기기·행 실패 때 되돌리기·서빙·지우기), `AttachmentsController`(옮기기·되돌리기·내려받기), `AttachmentFiles.remove`. `photos.*`·`files.*` 를 부르는 아홉 곳은 그대로다. `AttachmentFiles.resolve` 는 쓰는 곳이 없어져 지웠다.
+- 경계 밖에 둔 것: 형식 검사·임시 파일·디스크 여유(업로드 폴더의 달 폴더 — S3 여도 로컬 검증을 다 지난 뒤 올린다, 원문 86:110), 헤더·권한·404 문구, `Backups`(업로드 폴더를 직접 걷는다).
+
+### 사용자 확인 항목
+
+- **닿을 수 없는 경로 둘이 조금 달라졌다.** stored_path CHECK(V6·V18·V21)가 폴더 밖 키를 막아 API 로는 닿지 않는다.
+  - 사진 지우기가 이제 폴더 밖 키를 건드리지 않는다(전에는 판정 없이 지웠다).
+  - 사진 서빙에서 폴더 밖 키도 「사진 파일 없음」 WARN 을 남긴다(전에는 로그 없이 404).
+- **`Backups` 는 경계를 지나지 않는다.** 로컬 폴더를 걷는 백업과 `SAME_DIR`·`CONFIG_INSIDE` 판정은 로컬 경로에 대한 것이다. S3 일 때 묶음에서 업로드를 빼는 갈래(U3 (ㄱ))는 F2a 뒤 몫이다.
+
+### F2a 가 알 것
+
+- Range 는 Spring 이 `Resource` 몸 위에서 한다(spring-webmvc 7.0.10 바이트코드로 확인): `InputStreamResource` 는 빼고, `contentLength()` 로 구간을 만들고, `getInputStream()` + `StreamUtils.copyRange` 로 앞을 건너뛰며 쓴다. S3 `Resource` 는 길이를 알아야 206 이 되고, 그대로면 구간 앞 바이트도 받는다. 특성 시험 둘이 206 을 지킨다.
+- `put` 은 검증을 마친 로컬 임시 파일을 받는다. S3 구현은 올리기만 하면 되고, 남은 임시 파일은 부르는 쪽 `finally` 가 지운다.
+- 버킷이 삭제를 거부할 때 「행은 지우고 경고와 함께 성공」(갭 18, F3)은 부르는 쪽 catch 에 이미 있는 꼴이다.
+- 로컬과 S3 중 무엇을 쓸지 고르는 자리는 아직 없다(설정이 F2b 라 미리 만들지 않았다).
+
+### 시험
+
+- 옮기기 전에 더한 특성 시험 셋(지금 코드에서 녹색 확인): 사진 `/api/media/{id}`·첨부 `/api/attachments/{id}` 의 Range 206(`Content-Range`·헤더 그대로), 사진 파일 삭제가 실패해도 행은 지워지고 WARN 두 줄(예외 이름만). 첨부 삭제 실패(`P2E_15`)와 행 넣기 실패 때 되돌리기(첨부 `P2E_11`, 사진 `P3A2_14`)는 기존 시험이 지킨다.
+- 경계 단위 시험 `LocalStorageTest` 5건(클래스가 없어 컴파일 실패하는 Red 를 먼저 봤다).
+- 기존 시험의 단언·배선은 바꾸지 않았다(시험이 `PhotoStore`·`AttachmentFiles` 를 직접 만들지 않는다).
+- 관련 10개 클래스 215건 녹색(바꾸기 전 9개 클래스 207건 + 새 8건).
+- 백엔드 전체: `nice -n 19 ./mvnw -q -B test` 144개 클래스 2,438건, 실패·오류·skip 0(6-E 의 2,430 + 새 8). 시작 시각보다 새 보고서만 세었다.
+- 셸 시험 7파일 통과, `scripts/check-public.sh` 바뀐 파일 통과.
+
+### 미실행
+
+- 프런트 시험·E2E: 프런트를 바꾸지 않았다.
+- 메모리 측정: 동작·의존성이 그대로라 다시 재지 않았다.
