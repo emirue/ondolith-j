@@ -30,7 +30,7 @@
 | 원문 | 새 문장 | 통과 기준 |
 |---|---|---|
 | NFR-102 | 서버에 설치할 것은 JRE 와 PostgreSQL 뿐. 프런트는 S3 에 올린다 | 서버에 jar 하나 + 설정 파일, AWS 에 S3 버킷 하나 + CloudFront 배포 하나 |
-| NFR-103 | 크론·큐는 같은 JVM 안의 스케줄러로 돈다 | 별도 프로세스·systemd 유닛·외부 큐가 없다 |
+| NFR-103 | 크론·큐는 같은 JVM 안의 스케줄러로 돈다 | 상주 프로세스·systemd 유닛·외부 큐가 없다. **6-D 개정 — 사용자 결정 U2 (가)**(2026-12-16): 백업 만들기(A-604)가 `pg_dump` 를 자식 프로세스로 부르고, 다 만들면 끝난다. (옛 기준: 별도 프로세스·systemd 유닛·외부 큐가 없다) |
 | NFR-106 | CloudFront 뒤에서 같은 출처로 동작한다. Nginx 등 별도 프록시는 필요 없다 | CloudFront 를 거치지 않은 요청을 API 가 거부한다 |
 | NFR-301 | ① 새 프런트 묶음을 S3 에 올린다(이전 자산 유지) ② jar 교체 + 재시작 | 업그레이드 문서가 3단계를 넘으면 실패 |
 | NFR-304 | 업그레이드가 설정·업로드·테마 값을 건드리지 않는다. 교체 대상은 jar 와 S3 자산뿐 | 업그레이드 앞뒤로 설정 파일·업로드·테마 값이 같다 |
@@ -9228,3 +9228,72 @@ J1 검토 표를 다시 만들어 줄마다 봤다(줄 번호는 J1 검토 때�
 - 프런트 `npm test` 1,320건(105파일, 반영 전 1,319 + 새 1)과 `npm run typecheck` 가 녹색이다.
 - 셸 시험 7파일이 녹색이고, `gen:api` 를 다시 돌려도 차이가 없다.
 - 이번에도 어떤 파일도 지우지 않았다.
+
+## Phase 6-D 구현 결과 — 백업 내려받기 A-604 (2026-12-16)
+
+U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획 문서는 없고 `6-D` 로 시작하는 커밋 메시지로 대신한다. NFR-103 통과 기준은 「상주 프로세스가 없다」로 고쳤다(위 NFR 표).
+
+### 사용자 확인 항목
+
+- **내려받기를 둘로 나눴다(원문은 POST 한 번).** 허락 `POST /api/admin/backups/{id}/download` 가 superuser·재인증·CSRF 를 보고 작업 로그 `backup.download` 를 남긴 뒤 세션에 그 id 를 찍는다(204). 화면은 이어서 `GET /api/admin/backups/{id}` 로 옮겨 브라우저가 파일로 받는다.
+  - GET 은 superuser·재인증 창·세션의 허락 id 만 보고 **기록하지 않는다.** CloudFront 가 GET 을 다시 보내도 기록·파일이 늘지 않는다.
+  - 까닭: POST 응답으로 zip 을 받으면 화면이 묶음을 메모리에 올려야 한다. 허락은 세션에 마지막 하나만 남는다.
+  - 한계: 허락과 GET 사이에 재인증 창(15분)이 닫히면 GET 이 JSON 403 이다(허락 직후에 옮기므로 틈은 짧다).
+- **목록 GET 은 superuser 만 보고 재인증을 묻지 않는다.** 데이터를 내보내지 않는다. 만들기·허락·파일은 재인증 대상이다(`ReauthTargetsTest` 표에 둘 더함).
+- **메뉴 「백업」은 `settings.update` 가 있으면 보인다**(시스템 정보 뒤). superuser 가 아닌 운영자(operator)도 메뉴는 보이고, 화면은 서버 403 이라 「권한이 없습니다」다. `/api/me` 에 superuser 표시가 없어 메뉴에서 거르지 않았다. 메뉴 숨김 키 `backup` 을 CORE 에 더했다.
+- **묶음은 앱이 지우지 않는다.** `backup.dir` 에 쌓인다. 보관 개수는 6-E 가 얹는다. 그때까지는 서버에서 직접 지운다(`deploy.md` 7절).
+- **디스크 검사는 만들기 실패로 보인다(503 이 아님).** 202 로 받은 뒤 실행기가 `backup.dir` 디스크의 남은 공간을 `ondolithj.media.min-free` 와 비교한다. 화면에 원인 문구가 보인다.
+- **시한 60분**은 원문에 없는 값이다(`ponytail:` 주석). 넘으면 `pg_dump` 를 끝내고 실패로 둔다.
+- **`upload.dir` 을 설정 파일 폴더(또는 그 위)로 두면 설정 파일도 묶음에 들어간다.** 업로드 폴더 아래의 정규 파일을 모두 넣고(백업 폴더만 건너뜀) 설정 파일 자리를 따로 거르지 않는다. 기본값(설정 파일 옆 `uploads`)에서는 들어가지 않는다(시험). 막지 않고 `deploy.md` 7절에 적었다 — 막으려면 실행기가 설정 파일 경로를 받아 건너뛴다.
+
+### 원문·개요와 다른 곳
+
+- 원문은 `PGPASSWORD` 로 비밀번호를 넘긴다. 여기서는 0600 임시 비밀번호 파일(`PGPASSFILE`)이다 — libpq 문서가 `PGPASSWORD` 를 「일부 OS 에서 ps 로 환경 변수가 보인다」며 권하지 않는다. 접속 값(호스트·포트·DB·계정·`sslmode`)은 인자가 아니라 libpq 환경 변수로 넘기고, 물려받은 `PG*` 는 지운다. 파일은 끝나면(실패·앱 멈춤 포함) 지운다.
+- 세션 제외는 원문 `public.sessions` 대신 `spring_session`·`spring_session_attributes` 두 표의 데이터다(표 정의는 남는다).
+- 묶음 안 덤프 이름은 원문 `ondolith.dump` 대신 `db.dump` 다. 업로드는 원문처럼 `uploads/…` 이고 압축하지 않는다(원문 Store 와 같다). 심볼릭 링크는 따라가지 않고 정규 파일만 넣는다. 업로드 폴더 안에 백업 폴더가 있으면 건너뛴다.
+- 원문은 요청 안에서 만든다. 여기서는 R1 대로 202 + 실행기 하나(겹치면 409 「다른 백업을 만드는 중입니다. 끝난 뒤 다시 시도하세요.」)다. 상태는 대기·만드는 중·완료·실패이고 앱이 뜬 뒤의 마지막 만들기만 기억한다.
+- id 는 서버 시각 `yyyyMMdd-HHmmss-SSS`(밀리초까지)이고 파일 이름은 `ondolith-j-backup-<id>.zip` 이다. 꼴이 아니거나·없거나·링크·폴더면 모두 같은 404 「그 백업 파일이 없습니다.」다.
+- `db.url` 은 `jdbc:postgresql://호스트[:포트]/DB` 꼴만 받는다. 매개변수는 `sslmode` 만 넘기고 Testcontainers 의 `loggerLevel` 은 버린다. 그 밖(사용자 정보·여러 호스트·다른 매개변수)은 「db.url 을 pg_dump 접속 값으로 바꿀 수 없습니다: …」 실패다(값은 문구에 넣지 않는다).
+- `pg_dump` 경로는 `config/application.properties` 의 `ondolithj.backup.pg-dump`(기본 `pg_dump`, PATH)다. API·DB 로는 바꿀 수 없다. 셸 없이 인자 배열로 부른다.
+- 실패 문구: 실행 못 함(경로와 설치 안내), 판 불일치(stderr 에 `server version mismatch` 가 있으면 「pg_dump 판이 DB 서버보다 낮습니다…」), 그 밖은 종료 코드와 stderr 끝 5줄(4 KiB 안, 비밀번호는 `***`).
+- 임시 파일은 `backup.dir` 의 `.ondolith-j-backup-<id>.(dump|err|pgpass|zip).part` 이고, 다 만든 zip 만 원자적으로 옮긴다. 실패해도 이전 묶음은 남는다. 기동 때 이 꼴의 남은 파일만 지운다.
+
+### 만든 것
+
+- 서버
+  - `admin/Backups.java`: 실행기(위 내용). 폴더 0700·파일 0600.
+  - `admin/BackupController.java`: `GET /api/admin/backups`(`{state, error, files:[{id, size, created_at}]}`), `POST /api/admin/backups`(202 `{id}`·409), `POST /api/admin/backups/{id}/download`(204), `GET /api/admin/backups/{id}`(`application/zip`, `Content-Disposition: attachment`, nosniff·no-store 는 보안 체인 기본). 모두 `settings.update` + superuser, 거절은 기록하지 않는다(원문 A-604).
+  - `OperationLog.Action` 에 `backup.create`·`backup.download`. `Launcher` 가 `backup.dir` 을 `ondolithj.backup-dir` 로 넘긴다. `HiddenMenus.CORE` 에 `backup`.
+- 프런트: `BackupPage.tsx`(`/admin/backup`) — 경고(암호화 없음·개인정보와 봉인 값·설정 파일을 따로 보관해야 봉인 값이 열림·복원은 `deploy.md` 9절), 만들기 `ConfirmButton` + `useSave`, `running` 일 때만 5초 폴링, 실패 원인, 목록과 줄마다 내려받기(허락 뒤 `location.assign`). 계약 시험 PLAIN 에 POST 둘(FR-725 목록 밖), 작업 로그 이름표 둘.
+- 생성물: `openapi.json`·`schema.d.ts`. 새 스키마는 `BackupsView`·`BackupFile`·`BackupCreated`.
+- 문서: `deploy.md` 2절(`ReadWritePaths`)·설정 표 `backup.dir`·7절(A-604 로도 받음, `postgresql-client-18`, `ondolithj.backup.pg-dump`)·9절(묶음 복원).
+
+### 시험의 `pg_dump`
+
+- 맥에는 `pg_dump` 가 PATH 에 없다. mise 로 고정하지 않았다(지시).
+- 단위 시험 `BackupsTest`(14건)는 가짜 `pg_dump` 셸 스크립트로 인자·환경·비밀번호 파일·실패 문구·겹침·멈춤·정리를 본다.
+- 통합 시험 `BackupApiTest`(5건)는 Testcontainers DB 컨테이너 안의 진짜 `pg_dump` 18 을 `docker exec` 래퍼로 부른다(`ondolithj.backup.pg-dump=<래퍼>`). 받은 덤프를 컨테이너에 넣어 `pg_restore --list` 와 새 DB 복원을 돌린다. 제품 코드는 경로 설정 하나뿐이다.
+  - 한계: 래퍼는 컨테이너 안 소켓으로 들어가므로 비밀번호 파일·TCP 접속은 진짜 `pg_dump` 로 보지 않았다(가짜 스크립트로만 봤다).
+
+### 검증
+
+- Red 는 옳은 이유로 섰다: `BackupsTest` 14 중 실패 4·오류 10(껍데기), `BackupApiTest` 5 모두 404(경로 없음), `HiddenMenusApiTest` 7 중 1(CORE 에 `backup` 없음), 프런트 `BackupPage` 8 모두(요소 없음)·`adminContract` 1(표에 없는 경로)·`AdminLayout` 1(메뉴 표 불일치).
+- 검증 항목(`BackupApiTest`): 묶음 항목이 업로드 셋의 이름·해시와 같다, 묶음 바이트에 `seal.key` 값·DB 비밀번호가 없다, `pg_restore --list` 에 세션 두 표는 표만 있고 데이터가 없다, 복원한 DB 의 세션 행 0·사용자 수 같음, superuser 아님 403(operator·editor), 재인증 없음 403(목록은 200), 작업 로그 만들기 1·허락 1(두 번 받아도 1), 겹친 만들기 409(`pg_dump` 호출 1번), 경로 조작·없는 id·링크 404, `pg_dump` 인자에 비밀번호·계정·포트·`jdbc:` 없음.
+- 변이(Red 확인 뒤 `cmp` 로 되돌림, 백업은 세션 scratchpad) — 모두 Red.
+  - 실행기(`BackupsTest`): 세션 제외 인자 제거, 링크 따라가기, `PGPASSFILE` 빼기, 비밀번호 가림 빼기, 겹침 막기 빼기, 기동 정리 빼기.
+  - API(`BackupApiTest`): 세션 제외 인자 제거, 만들기 재인증 제거, 목록 superuser 제거, GET 허락 검사 제거, GET 재인증 제거, 허락 기록 제거.
+  - 화면(`BackupPage.test`): 늘 폴링, 허락 뒤 이동 빼기, 허락 없이 바로 이동.
+- 마무리 시험
+  - 백엔드 전체: BACKEND_RESULT
+  - 프런트 `npm test` 1,328건(106파일, 6-J3 끝 1,320 + 새 8)과 `npm run typecheck` 가 녹색이다.
+  - 셸 시험 7파일이 녹색이다.
+
+### 미실행
+
+- E2E 를 쓰지 않았고 로컬에서 돌리지 않았다.
+- 실제 Ubuntu 서버에서의 `pg_dump`(PGDG `postgresql-client-18` 설치 명령, `pg_wrapper`, systemd `ProtectSystem=strict` 아래 실행)와 `deploy.md` 9절의 묶음 복원 명령 전체. 복원은 `pg_restore` 만 시험 컨테이너에서 돌렸다.
+- CI(ubuntu-24.04 러너)에서 `docker exec` 래퍼가 도는지. 로컬 맥 Docker 에서만 돌렸다.
+- 큰 DB·큰 업로드에서의 시간·메모리, 백업 중 메모리 재측정(4-I, Phase 6 끝난 뒤 한 번에).
+- 브라우저 렌더·스크린 리더, 실제 브라우저의 파일 받기. jsdom 시험만이다.
+- 독립 검토는 하지 않았다.
+- 이번에도 셸에서 어떤 파일도 지우지 않았다. 변이 백업은 세션 scratchpad 에만 있다.

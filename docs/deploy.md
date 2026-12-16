@@ -79,7 +79,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now ondolith-j
 ```
 
-- `ProtectSystem=strict` 를 켜면 `/dev`·`/proc`·`/sys` 를 뺀 파일 시스템이 모두 읽기 전용이 된다. 쓸 수 있는 곳은 `ReadWritePaths` 뿐이다. `PrivateTmp=true` 와 함께 쓰면 `/tmp` 는 쓸 수 있다(systemd 문서). 설정 파일 쓰기(설치)와 업로드가 모두 `/opt/ondolith-j` 안에서 일어난다.
+- `ProtectSystem=strict` 를 켜면 `/dev`·`/proc`·`/sys` 를 뺀 파일 시스템이 모두 읽기 전용이 된다. 쓸 수 있는 곳은 `ReadWritePaths` 뿐이다. `PrivateTmp=true` 와 함께 쓰면 `/tmp` 는 쓸 수 있다(systemd 문서). 설정 파일 쓰기(설치)·업로드·관리자 백업 묶음(A-604, `backup.dir`)이 모두 `/opt/ondolith-j` 안에서 일어난다. `upload.dir`·`backup.dir` 을 그 밖으로 옮기면 `ReadWritePaths` 에 그 폴더를 더한다.
 - 비밀 값(DB 비밀번호·`origin.secret`)을 `ExecStart` 인자로 주지 않는다. `ps` 에 보인다.
 - JVM 힙·스택 옵션은 두지 않는다(U5 — 사용자 확인 전).
   - 측정은 1GB(S5)와 512MB+swap(S6)을 JVM 기본값으로 통과했다. 512MB 는 `-Xss512k -XX:TieredStopAtLevel=1`(S7)로도 통과했다.
@@ -115,7 +115,7 @@ rm -f /tmp/install.json /tmp/cj
 | `cookies.secure` | `site.url` 이 https 면 `true` |
 | `seal.key` | 봉인 키(base64 32바이트). SMTP 비밀번호와 PG 키를 이것으로 봉인한다 |
 | `upload.dir` | 업로드 폴더. 설치는 설정 파일 옆의 `uploads` 를 절대 경로로 적는다. 상대 경로를 쓰면 설정 파일 폴더가 기준이다 |
-| `backup.dir` | 지금은 아무 코드도 쓰지 않는다(앱 안 백업은 Phase 6) |
+| `backup.dir` | 관리자 백업(A-604)이 묶음을 만드는 폴더. 설치는 설정 파일 옆의 `backups` 를 절대 경로로 적는다 |
 | `installed.at` | 설치 시각(UTC) |
 | `origin.secret` | 원본 확인 값. 설치는 쓰지 않는다 — 3절에서 직접 더한다 |
 
@@ -276,7 +276,14 @@ echo "백업 끝: $T")
 - 정기 백업은 Lightsail 자동 스냅숏을 켠다(AWS 문서, 미실행).
   - 매일 뜨고 최근 7개만 남는다.
   - **인스턴스를 지우면 자동 스냅숏도 지워진다.** 남길 것은 수동 스냅숏으로 복사한다.
-- 관리자 화면의 백업 기능은 없다(Phase 6).
+- **관리자 화면 「백업」(A-604)으로도 받는다.** 「관리자」 역할(superuser)만 쓰고, 만들기·내려받기 때 비밀번호를 다시 묻는다.
+  - 묶음은 zip 하나다: `db.dump`(`pg_dump -Fc`, 로그인 세션 두 표의 데이터는 뺀다) + `uploads/`. **설정 파일·jar 는 넣지 않는다** — 위 명령으로 설정 파일을 따로 뜬다. 설정 파일 없이는 복원해도 봉인 값이 열리지 않는다.
+  - 암호화하지 않는다. 덤프에 비밀번호 해시·봉인된 비밀이 있으니 위 `/backup` 과 같게 다룬다.
+  - 앱이 `pg_dump` 를 자식 프로세스로 부른다(만들 때만 돈다). 서버에 DB 와 같은 판 이상의 클라이언트가 있어야 한다: `sudo apt-get install -y postgresql-client-18`(PGDG 저장소, 명령은 확인 안 함 — 같은 서버에 PostgreSQL 18 서버를 깔았으면 이미 있을 수 있다). PATH 밖이면 `config/application.properties` 에 `ondolithj.backup.pg-dump=<절대 경로>` 를 둔다.
+  - 접속은 설정 파일의 `db.url`·`db.user`·`db.password` 다. `db.url` 의 매개변수는 `sslmode` 만 받는다. 비밀번호는 0600 임시 비밀번호 파일로 넘기고 끝나면 지운다(명령줄·로그에 남지 않는다).
+  - 한 번에 하나만 만든다. 60분 안에 끝나야 하고, `backup.dir` 디스크의 남은 공간이 `ondolithj.media.min-free`(1 GiB) 아래면 실패로 보인다.
+  - 묶음은 `backup.dir` 에 `ondolith-j-backup-<시각>.zip` 으로 쌓이고 앱이 지우지 않는다. 내려받은 뒤 서버에서 직접 지운다.
+  - 묶음에는 `upload.dir` 아래의 정규 파일이 모두 들어간다. **`upload.dir` 을 설정 파일이 있는 폴더(또는 그 위)로 두지 않는다** — 설정 파일도 묶음에 들어간다. 기본값(설정 파일 옆 `uploads`)은 괜찮다.
 
 ## 8. 업그레이드 — 3단계(NFR-301)
 
@@ -325,6 +332,27 @@ echo "복원 끝")
 
 - 설정 파일을 잃었으면 백업의 `ondolith-j-<시각>.properties`·`application-<시각>.properties` 를 되돌려 놓는다. `seal.key` 가 DB 와 맞지 않으면 SMTP 비밀번호(A-205), PG 키와 웹훅 보안 키(A-209)를 다시 넣는다(`저장된 SMTP 비밀번호를 열 수 없습니다…` WARN).
 - 다른 서버로 옮길 때는 1·2절의 계정·폴더·DB(`createuser` 포함)와 인증서를 먼저 만들고 위 순서를 밟는다. `upload.dir` 이 옛 절대 경로면 고친다.
+
+**관리자 백업 묶음(A-604)으로 복원할 때.** 위 순서에서 덤프와 업로드만 묶음에서 꺼낸다. jar 와 설정 파일은 묶음에 없으니 7절 명령으로 뜬 것을 쓴다.
+
+```bash
+sudo systemctl stop ondolith-j
+(set -eo pipefail
+Z=<묶음 경로>   # ondolith-j-backup-<시각>.zip
+D=$(sudo mktemp -d)
+sudo unzip -q "$Z" -d "$D"   # unzip 이 없으면 sudo apt-get install -y unzip
+sudo -u postgres createdb -O ondolithj ondolithj_restored
+sudo cat "$D/db.dump" | sudo -u postgres pg_restore --exit-on-error --no-owner --role=ondolithj -d ondolithj_restored
+sudo -u postgres psql -v ON_ERROR_STOP=1 -c 'ALTER DATABASE ondolithj RENAME TO ondolithj_before_restore' -c 'ALTER DATABASE ondolithj_restored RENAME TO ondolithj'
+sudo -u ondolithj mv /opt/ondolith-j/uploads /opt/ondolith-j/uploads.before-restore
+sudo install -d -o ondolithj -g ondolithj -m 700 /opt/ondolith-j/uploads
+[ ! -d "$D/uploads" ] || sudo cp -a "$D/uploads/." /opt/ondolith-j/uploads/
+sudo chown -R ondolithj:ondolithj /opt/ondolith-j/uploads
+echo "복원 끝: $D 는 확인 뒤 지운다")
+```
+
+- 로그인 세션은 묶음에 없다. 복원한 사이트에서는 모두 다시 로그인한다.
+- 그다음은 위 1~3번과 같다(`uploads.before-<시각>` 대신 `uploads.before-restore`).
 
 ## 10. 로그와 점검
 
