@@ -4249,6 +4249,28 @@
         },
         "type" : "object"
       },
+      "ThemeScreenItem" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ThemeScreenList" : {
+        "properties" : {
+          "screens" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ThemeScreenItem"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "TokenInput" : {
         "properties" : {
           "token" : {
@@ -12530,6 +12552,54 @@
           }
         },
         "tags" : [ "system-controller" ]
+      }
+    },
+    "/api/admin/theme-screens" : {
+      "get" : {
+        "operationId" : "listThemeScreens",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ThemeScreenList"
+                }
+              }
+            },
+            "description" : "활성 테마가 선언한 화면 가운데 요청자가 고칠 수 있는 것(최고 관리자·전역 부여면 모두, 화면 범위 부여면 그 화면), 선언 차례. 없으면 빈 목록"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "admin.access 가 없음"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "theme-screens-controller" ]
       }
     },
     "/api/admin/theme-screens/{key}" : {

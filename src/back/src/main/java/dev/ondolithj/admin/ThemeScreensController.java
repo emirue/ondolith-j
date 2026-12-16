@@ -72,6 +72,13 @@ class ThemeScreensController {
 
 	private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
+	/** 사이드바 항목 하나(6-J2). 칸·값은 화면을 열 때 GET /{key} 가 준다. */
+	record ThemeScreenItem(String key, String title) {
+	}
+
+	record ThemeScreenList(List<ThemeScreenItem> screens) {
+	}
+
 	/** 화면 하나. fields 는 선언 차례, values 는 값이 있는 칸만(칸 키 → 글자). 사진은 media id 다. */
 	record ScreenView(String themeKey, String key, String title, List<ThemeSpec.Field> fields, Map<String, String> values) {
 	}
@@ -94,6 +101,22 @@ class ThemeScreensController {
 		this.jdbc = jdbc;
 		this.themes = themes;
 		this.operationLog = operationLog;
+	}
+
+	/**
+	 * 요청자가 고칠 수 있는 화면(6-J2 사이드바). 판정은 GET·POST 와 같은 allowed 다 — /api/me 의 can 은 범위 부여만 있어도 참이라(J1 검토 M-6)
+	 * 사이드바가 그것으로 「모든 화면」을 그리지 않게 화면마다 판정해 돌려준다. 범위 부여는 화면 키만 본다(J1 검토 I-1 — 사용자 결정 대기).
+	 */
+	@RequiresPermission(Permission.ADMIN_ACCESS)
+	@ThemeScreenScope
+	@GetMapping("/api/admin/theme-screens")
+	@ApiResponse(responseCode = "200", description = "활성 테마가 선언한 화면 가운데 요청자가 고칠 수 있는 것(최고 관리자·전역 부여면 모두, 화면 범위 부여면 그 화면), 선언 차례. 없으면 빈 목록")
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "admin.access 가 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ThemeScreenList listThemeScreens(@AuthenticationPrincipal Actor actor) {
+		return new ThemeScreenList(themes.active().screens().stream().filter(s -> allowed(s.key(), actor))
+			.map(s -> new ThemeScreenItem(s.key(), s.title())).toList());
 	}
 
 	@RequiresPermission(Permission.ADMIN_ACCESS)
@@ -180,13 +203,18 @@ class ThemeScreensController {
 		if (!CustomFields.KEY.matcher(key).matches()) {
 			throw new Refused(HttpStatus.NOT_FOUND, NOT_FOUND);
 		}
-		if (!actor.covers(EnumSet.of(Permission.THEME_EDIT_CONTENT))
-				&& !jdbc.sql(SCOPED).params(key, actor.id()).query(Boolean.class).single()) {
+		if (!allowed(key, actor)) {
 			throw new Refused(HttpStatus.FORBIDDEN, DENIED);
 		}
 		Themes.Active active = themes.active();
 		ThemeSpec.Screen screen = active.screens().stream().filter(x -> x.key().equals(key)).findFirst()
 			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND));
 		return new Found(active.key(), screen);
+	}
+
+	/** 최고 관리자 ∨ 전역 부여 ∨ 그 화면 부여(원문 D41 4절 CanOnScreen). 목록·읽기·저장이 함께 쓴다. */
+	private boolean allowed(String key, Actor actor) {
+		return actor.covers(EnumSet.of(Permission.THEME_EDIT_CONTENT))
+				|| jdbc.sql(SCOPED).params(key, actor.id()).query(Boolean.class).single();
 	}
 }

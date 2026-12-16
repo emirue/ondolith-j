@@ -345,6 +345,51 @@ class ThemeScreensApiTest {
 		assertThat(get(global.http(), "nope").statusCode()).isEqualTo(404);
 	}
 
+	/** 사이드바 목록(6-J2) `키 제목`, 응답 차례. 항목은 key·title 두 칸뿐이다. */
+	static List<String> listed(TestHttp http) throws Exception {
+		List<String> out = new ArrayList<>();
+		for (JsonNode s : ok(http.get("/api/admin/theme-screens")).get("screens")) {
+			assertThat(s.propertyNames()).containsExactly("key", "title");
+			out.add(s.get("key").asString() + " " + s.get("title").asString());
+		}
+		return out;
+	}
+
+	@Test
+	void 고칠_수_있는_화면_목록은_GET_이_여는_화면과_같고_선언_차례다() throws Exception {
+		uploaded(OCEAN);
+		activeTheme("ocean");
+		Map<String, TestHttp> who = new LinkedHashMap<>();
+		who.put("admin", login("admin").http());
+		who.put("operator", login("operator").http());
+		who.put("전역 부여", login(scopedRole(null)).http());
+		who.put("hero 범위", login(scopedRole("hero")).http());
+		who.put("없는 화면 범위", login(scopedRole("nope")).http());
+		who.put("editor", login("editor").http());
+		for (Map.Entry<String, TestHttp> e : who.entrySet()) {
+			List<String> open = new ArrayList<>();
+			for (String key : List.of("hero", "links")) {
+				if (get(e.getValue(), key).statusCode() == 200) {
+					open.add(key);
+				}
+			}
+			assertThat(listed(e.getValue()).stream().map(s -> s.split(" ")[0]).toList()).as(e.getKey()).isEqualTo(open);
+		}
+		assertThat(listed(who.get("admin"))).containsExactly("hero 메인 배너", "links 링크");
+		assertThat(listed(who.get("전역 부여"))).containsExactly("hero 메인 배너", "links 링크");
+		assertThat(listed(who.get("hero 범위"))).containsExactly("hero 메인 배너");
+		// 관리자 진입은 있고 테마 화면 권한이 없으면 403 이 아니라 빈 목록이다(사이드바가 부른다)
+		assertThat(listed(who.get("없는 화면 범위"))).isEmpty();
+		assertThat(listed(who.get("editor"))).isEmpty();
+		// 화면이 없는 테마가 활성이면 모두 빈 목록
+		activeTheme("dark");
+		assertThat(listed(who.get("admin"))).isEmpty();
+		assertThat(listed(who.get("hero 범위"))).isEmpty();
+		// 로그인 없음 401, 관리자 진입 없음 403
+		assertThat(f.http().get("/api/admin/theme-screens").statusCode()).isEqualTo(401);
+		assertThat(login().http().get("/api/admin/theme-screens").statusCode()).isEqualTo(403);
+	}
+
 	@Test
 	void 없는_화면과_틀린_꼴의_키와_화면이_없는_테마는_404() throws Exception {
 		Login op = login("operator");
