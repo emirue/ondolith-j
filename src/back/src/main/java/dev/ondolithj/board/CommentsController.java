@@ -1,5 +1,6 @@
 package dev.ondolithj.board;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import dev.ondolithj.auth.Actor;
 import dev.ondolithj.auth.BoardAccess;
 import dev.ondolithj.auth.BoardScope;
@@ -7,6 +8,7 @@ import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.PublicApi;
 import dev.ondolithj.auth.SignedIn;
 import dev.ondolithj.shared.FieldErrors;
+import dev.ondolithj.shared.Honeypot;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.SiteName;
 import dev.ondolithj.shared.Unverified;
@@ -114,8 +116,9 @@ class CommentsController {
 	record CommentList(List<CommentItem> items) {
 	}
 
-	/** 작성 본문 — 받을 칸만(스펙 1.7). post_id·author_id·deleted_at 은 보내도 읽지 않는다. parentId 가 null 이면 최상위다. */
-	record CommentInput(String body, @Schema(nullable = true) UUID parentId) {
+	/** 작성 본문 — 받을 칸만(스펙 1.7). post_id·author_id·deleted_at 은 보내도 읽지 않는다. parentId 가 null 이면 최상위다. websiteUrl 은 숨은 칸이다(6-C). */
+	record CommentInput(String body, @Schema(nullable = true) UUID parentId,
+			@JsonProperty(Honeypot.FIELD) @Schema(description = "숨은 칸 — 사람은 비워 둔다. 채우면 422") String websiteUrl) {
 	}
 
 	/** 수정 본문 — 본문 하나(parent_id 는 넣은 뒤 바뀌지 않는다). A-308 수정도 쓴다. */
@@ -194,7 +197,7 @@ class CommentsController {
 	@ApiResponse(responseCode = "403", description = "이메일 인증 전 계정(인증 필수 켬)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "없는 글·숨긴 글·읽을 수 없는 비밀글·댓글을 쓸 수 없는 게시판·다른 게시판의 슬러그·UUID 가 아닌 경로(글과 같은 몸, 관문보다 앞)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "409", description = "댓글을 받지 않는 게시판(입력 검사보다 앞)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.body(빈 값·쓸 수 없는 문자·2,000자 초과)·errors.parent_id(같은 글의 살아 있는 최상위 댓글이 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.body(빈 값·쓸 수 없는 문자·2,000자 초과)·errors.parent_id(같은 글의 살아 있는 최상위 댓글이 아님)·숨은 칸을 채움(detail 만, errors 없음 — 본문 검사 뒤)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<CommentCreated> create(@PathVariable String slug, @PathVariable UUID id, @RequestBody CommentInput in,
 			@AuthenticationPrincipal Actor actor) {
 		// 판정 순서(스펙 1.10): 존재 404 → 관문 403 → 상태 409 → 입력 422
@@ -210,6 +213,10 @@ class CommentsController {
 			throw new Refused(HttpStatus.CONFLICT, CLOSED);
 		}
 		checkBody(in.body());
+		// 숨은 칸(6-C): 본문 검사 뒤, INSERT 앞(원문 P-208). 원문대로 422 다
+		if (Honeypot.filled(in.websiteUrl())) {
+			throw new Refused(HttpStatus.UNPROCESSABLE_ENTITY, Honeypot.REJECTED);
+		}
 		UUID parent = in.parentId();
 		try {
 			UUID made = jdbc.sql(INSERT).params(id, parent, actor.id(), SiteName.strip(in.body()), parent, parent, id)

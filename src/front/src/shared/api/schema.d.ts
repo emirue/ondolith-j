@@ -2751,6 +2751,8 @@ export interface components {
             body?: string;
             /** Format: uuid */
             parent_id?: string | null;
+            /** @description 숨은 칸 — 사람은 비워 둔다. 채우면 422 */
+            "website-url"?: string;
         };
         CommentItem: {
             author_name?: string | null;
@@ -2916,6 +2918,8 @@ export interface components {
         };
         ForgotInput: {
             email?: string;
+            /** @description 숨은 칸 — 사람은 비워 둔다. 채우면 메일·토큰 없이 정상과 같은 204 */
+            "website-url"?: string;
         };
         FrontShell: {
             /** Format: date-time */
@@ -3421,6 +3425,8 @@ export interface components {
             };
             secret?: boolean;
             title?: string;
+            /** @description 숨은 칸 — 사람은 비워 둔다. 작성에서 채우면 422(수정은 읽지 않는다) */
+            "website-url"?: string;
         };
         PostItem: {
             author_name?: string | null;
@@ -3869,6 +3875,8 @@ export interface components {
             display_name?: string;
             email?: string;
             password?: string;
+            /** @description 숨은 칸 — 사람은 비워 둔다. 채우면 저장하지 않고 정상과 같은 204 */
+            "website-url"?: string;
         };
         Site: {
             business?: components["schemas"]["Business"];
@@ -12734,7 +12742,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.title·errors.body_html·errors.secret·errors.custom_fields(객체가 아님·키 꼴이 아님·16,384바이트 초과)·errors['custom_fields.<키>'](모르는 키·값 형식·필수) */
+            /** @description 입력 오류. errors.title·errors.body_html·errors.secret·errors.custom_fields(객체가 아님·키 꼴이 아님·16,384바이트 초과)·errors['custom_fields.<키>'](모르는 키·값 형식·필수)·숨은 칸을 채움(detail 만, errors 없음 — 칸 검사 뒤) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -13070,7 +13078,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.body(빈 값·쓸 수 없는 문자·2,000자 초과)·errors.parent_id(같은 글의 살아 있는 최상위 댓글이 아님) */
+            /** @description 입력 오류. errors.body(빈 값·쓸 수 없는 문자·2,000자 초과)·errors.parent_id(같은 글의 살아 있는 최상위 댓글이 아님)·숨은 칸을 채움(detail 만, errors 없음 — 본문 검사 뒤) */
             422: {
                 headers: {
                     [name: string]: unknown;

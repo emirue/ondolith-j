@@ -692,6 +692,30 @@ class CommentsApiTest {
 		}
 	}
 
+	/** 6-C(FR-216): 숨은 칸(website-url)을 채운 작성은 최상위·답글 모두 422 「자동 입력 방지…」(원문 P-208)이고 행이 없다. 정상 작성은 그대로 저장된다. */
+	@Test
+	void 숨은_칸을_채운_작성은_최상위_답글_모두_422_이고_행이_없다() throws Exception {
+		UUID b = board("cm-trap");
+		try {
+			Login w = login();
+			UUID p = post(b, w.id());
+			UUID top = created(write(w.http(), "cm-trap", p, input("정상", null)));
+			for (UUID parent : java.util.Arrays.asList(null, top)) {
+				Map<String, Object> m = new LinkedHashMap<>();
+				m.put("body", "스팸");
+				m.put("parent_id", parent);
+				m.put("website-url", "http://spam.example/");
+				ObjectNode r = refused(write(w.http(), "cm-trap", p, json.writeValueAsString(m)), 422,
+						"자동 입력 방지 확인을 통과하지 못했습니다. 다시 시도하세요.");
+				assertThat(r.has("errors")).as("%s", r).isFalse();
+			}
+			assertThat(count(p)).isEqualTo(1);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
 	@Test
 	void 익명의_작성_수정_삭제는_401() throws Exception {
 		UUID b = board("cm-anon", List.of("anonymous post.read", "anonymous comment.write"));

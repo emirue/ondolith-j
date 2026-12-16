@@ -1254,6 +1254,25 @@ class PostsApiTest {
 		}
 	}
 
+	/** 6-C(FR-216): 숨은 칸(website-url)을 채운 작성은 422 「자동 입력 방지…」(원문 P-205, errors 없음)이고 행이 없다. 정상 작성은 그대로 저장된다. */
+	@Test
+	void 숨은_칸을_채운_작성은_422_이고_행이_없다() throws Exception {
+		UUID b = board("ps-trap", PUBLIC);
+		try {
+			Login w = login();
+			created(write(w.http(), "ps-trap", input("정상 글")));
+			Map<String, Object> m = new LinkedHashMap<>(Map.of("title", "스팸", "body_html", "<p>a</p>", "secret", false,
+					"website-url", "http://spam.example/"));
+			HttpResponse<String> r = write(w.http(), "ps-trap", json.writeValueAsString(m));
+			refused(r, 422, "자동 입력 방지 확인을 통과하지 못했습니다. 다시 시도하세요.");
+			assertThat(json.readTree(r.body()).has("errors")).as("%s", r.body()).isFalse();
+			assertThat(postCount(b)).isEqualTo(1);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
 	/** 원문 19 P-205·P-206 「받지 않는 필드」: 요청 레코드에 없는 칸은 보내도 읽지 않는다. */
 	@Test
 	void P2B_3_작성과_수정_본문의_board_id_author_id_status_is_pinned_view_count_는_반영되지_않는다() throws Exception {

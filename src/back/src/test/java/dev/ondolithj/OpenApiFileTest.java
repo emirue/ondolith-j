@@ -342,7 +342,7 @@ class OpenApiFileTest {
 		assertThat(fieldNames(written.at("/paths/~1api~1boards~1{slug}~1posts~1{id}~1comments"))).containsExactlyInAnyOrder("get",
 				"post");
 		assertThat(fieldNames(written.at("/components/schemas/CommentInput/properties"))).containsExactlyInAnyOrder("body",
-				"parent_id");
+				"parent_id", "website-url");
 		assertThat(fieldNames(written.at("/components/schemas/CommentBody/properties"))).containsExactly("body");
 		assertThat(fieldNames(written.at("/components/schemas/CommentCreated/properties"))).containsExactly("id");
 		// A-308 댓글 관리(Phase 2 스펙 5.3). boards 는 조정할 수 있는 게시판만, 툼스톤에도 작성자 이름(해석 14)
@@ -407,7 +407,7 @@ class OpenApiFileTest {
 		// 공개 글 쓰기(Phase 2 스펙 3.3). 요청 레코드는 받을 칸만이다(1.7)
 		assertThat(fieldNames(written.at("/paths/~1api~1boards~1{slug}~1posts"))).containsExactlyInAnyOrder("get", "post");
 		assertThat(fieldNames(written.at("/components/schemas/PostInput/properties"))).containsExactlyInAnyOrder("title",
-				"body_html", "secret", "custom_fields");
+				"body_html", "secret", "custom_fields", "website-url");
 		assertThat(fieldNames(written.at("/components/schemas/PostCreated/properties"))).containsExactly("id");
 		// A-304 목록·상세, A-305 만들기(Phase 2 스펙 2.3)
 		assertThat(fieldNames(written.at("/components/schemas/BoardList/properties"))).containsExactly("items");
@@ -455,7 +455,7 @@ class OpenApiFileTest {
 			.isEqualTo("#/components/schemas/ProfileField");
 		assertThat(fieldNames(written.at("/components/schemas/MyFieldsInput/properties"))).containsExactly("custom_fields");
 		assertThat(fieldNames(written.at("/components/schemas/SignupInput/properties"))).containsExactlyInAnyOrder("email",
-				"display_name", "password", "custom_fields");
+				"display_name", "password", "custom_fields", "website-url");
 		assertThat(written.at("/paths/~1api~1account~1signup/post/responses/422/description").asString()).contains("custom_fields");
 		// 공개 회원 항목 정의(8.3). 칸 다섯 — id·sort_order·show_in_list 가 없다
 		assertThat(fieldNames(written.at("/paths/~1api~1user-fields/get/responses"))).containsExactly("200");
