@@ -121,7 +121,10 @@ class BackupsTest {
 		Files.createSymbolicLink(uploads.resolve("media/link"), outside.resolve("seal.key"));
 		Files.createSymbolicLink(uploads.resolve("linkdir"), outside);
 
+		// 첫 기동: 설치는 backup.dir 경로만 적는다 — 폴더가 없어도 뜨고 목록은 비며, 만들 때 0700 으로 생긴다
 		Backups b = backups(script("printf 'PGDMP-fake'"));
+		assertThat(dir).doesNotExist();
+		assertThat(b.list()).isEmpty();
 		String id = b.start().orElseThrow();
 		Backups.Status s = await(b);
 		assertThat(s.state()).as(s.error()).isEqualTo("done");

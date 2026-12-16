@@ -9277,14 +9277,15 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 
 ### 검증
 
-- Red 는 옳은 이유로 섰다: `BackupsTest` 14 중 실패 4·오류 10(껍데기), `BackupApiTest` 5 모두 404(경로 없음), `HiddenMenusApiTest` 7 중 1(CORE 에 `backup` 없음), 프런트 `BackupPage` 8 모두(요소 없음)·`adminContract` 1(표에 없는 경로)·`AdminLayout` 1(메뉴 표 불일치).
+- Red 는 옳은 이유로 섰다: `BackupsTest` 14 중 실패 4·오류 10(껍데기), `BackupApiTest` 5 모두 404(경로 없음), `HiddenMenusApiTest` 7 중 1(CORE 에 `backup` 없음), 프런트 `BackupPage` 8 모두(요소 없음)·`adminContract` 1(표에 없는 경로)·`AdminLayout` 1(서버 CORE 와 메뉴 표 불일치).
+- Red 를 먼저 보지 않은 것: `ReauthTargetsTest` 표에 POST 둘 더함, `OpenApiFileTest` 기대값(구현 뒤 처음 돌림), `AdminLayout.test` 의 기존 메뉴 기대값 9줄(메뉴를 더한 뒤 8건이 Red 였고, 목록에 「백업」을 넣고 개수 12→13·「결제 설정」 자리 3→4 로 고쳤다 — 항목을 더한 것이고 단언을 느슨하게 하지 않았다). 첫 기동(백업 폴더 없음) 단언은 지킴 시험이라 변이로 Red 를 봤다.
 - 검증 항목(`BackupApiTest`): 묶음 항목이 업로드 셋의 이름·해시와 같다, 묶음 바이트에 `seal.key` 값·DB 비밀번호가 없다, `pg_restore --list` 에 세션 두 표는 표만 있고 데이터가 없다, 복원한 DB 의 세션 행 0·사용자 수 같음, superuser 아님 403(operator·editor), 재인증 없음 403(목록은 200), 작업 로그 만들기 1·허락 1(두 번 받아도 1), 겹친 만들기 409(`pg_dump` 호출 1번), 경로 조작·없는 id·링크 404, `pg_dump` 인자에 비밀번호·계정·포트·`jdbc:` 없음.
 - 변이(Red 확인 뒤 `cmp` 로 되돌림, 백업은 세션 scratchpad) — 모두 Red.
   - 실행기(`BackupsTest`): 세션 제외 인자 제거, 링크 따라가기, `PGPASSFILE` 빼기, 비밀번호 가림 빼기, 겹침 막기 빼기, 기동 정리 빼기.
   - API(`BackupApiTest`): 세션 제외 인자 제거, 만들기 재인증 제거, 목록 superuser 제거, GET 허락 검사 제거, GET 재인증 제거, 허락 기록 제거.
   - 화면(`BackupPage.test`): 늘 폴링, 허락 뒤 이동 빼기, 허락 없이 바로 이동.
 - 마무리 시험
-  - 백엔드 전체: BACKEND_RESULT
+  - 백엔드 전체 2,402건(142 클래스)이 녹색이다(실패·오류·건너뜀 0). 6-J3 끝의 2,383건에 `BackupsTest` 14·`BackupApiTest` 5 를 더한 수다. 시작 시각보다 새 보고서만 세었다. 그 뒤 `BackupsTest` 첫 시험에 첫 기동 단언 둘을 더해 그 클래스만 다시 돌렸다(14건 녹색, 목록의 없는 폴더 막기를 빼는 변이가 오류 1 로 Red).
   - 프런트 `npm test` 1,328건(106파일, 6-J3 끝 1,320 + 새 8)과 `npm run typecheck` 가 녹색이다.
   - 셸 시험 7파일이 녹색이다.
 
