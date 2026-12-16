@@ -1,6 +1,7 @@
 package dev.ondolithj.mail;
 
 import dev.ondolithj.shared.EmailCheck;
+import dev.ondolithj.shared.MetadataAddress;
 import jakarta.mail.Address;
 import jakarta.mail.AuthenticationFailedException;
 import jakarta.mail.Message;
@@ -14,7 +15,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UnsupportedEncodingException;
 import java.net.ConnectException;
-import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -257,20 +257,16 @@ public class SmtpTransport {
 	}
 
 	/**
-	 * 접속 직전 판정(1-E 스펙 5.1). 라이브러리가 이름을 한 번 풀어 넘긴 주소가 169.254.0.0/16 이면 접속하지 않는다. 판정한 그
-	 * 주소로 접속하고 다시 풀지 않는다(판정 주소 = 접속 주소). 세 모드 모두 이 소켓을 지난다. 사설·루프백은 막지 않는다.
-	 * ponytail: IPv6 메타데이터 주소(예 fd00:ec2::254)는 막지 않는다(원문 규칙은 169.254 만, 스펙 21절). IPv6 메타데이터를 켠
-	 * 설치처를 받을 때 여기에 더한다.
+	 * 접속 직전 판정(1-E 스펙 5.1). 라이브러리가 이름을 한 번 풀어 넘긴 주소가 메타데이터 대역({@link MetadataAddress} — 169.254.0.0/16,
+	 * 6-F2 부터 IPv6 링크 로컬·fd00:ec2::254 도)이면 접속하지 않는다. 판정한 그 주소로 접속하고 다시 풀지 않는다(판정 주소 = 접속 주소).
+	 * 세 모드 모두 이 소켓을 지난다. 사설·루프백은 막지 않는다.
 	 */
 	private static class Guarded extends Socket {
 
 		@Override
 		public void connect(SocketAddress endpoint, int timeout) throws IOException {
-			// IPv4 사상 IPv6(::ffff:a.b.c.d)는 리터럴이면 JDK 가 Inet4Address 로 접지만 해석기가 준 Inet6Address 는 그대로 오고
-			// IPv4 로 접속된다 — 바이트로 다시 만들어 접는다. 못 푼 이름(주소 null)은 super.connect 가 실패시킨다
-			if (endpoint instanceof InetSocketAddress a && a.getAddress() != null
-					&& InetAddress.getByAddress(a.getAddress().getAddress()) instanceof Inet4Address v4
-					&& v4.isLinkLocalAddress()) {
+			// 못 푼 이름(주소 null)은 super.connect 가 실패시킨다
+			if (endpoint instanceof InetSocketAddress a && a.getAddress() != null && MetadataAddress.is(a.getAddress())) {
 				throw new Blocked();
 			}
 			super.connect(endpoint, timeout);

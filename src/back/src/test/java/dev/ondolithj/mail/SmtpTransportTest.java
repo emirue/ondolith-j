@@ -362,6 +362,21 @@ class SmtpTransportTest {
 		}
 	}
 
+	/** 6-F2: 판정은 S3 와 같은 함수(MetadataAddress)다 — IPv6 링크 로컬·AWS IPv6 메타데이터 주소로 풀리는 이름도 막는다. */
+	@Test
+	void IPv6_메타데이터_주소로_풀리는_이름도_blocked() throws Exception {
+		try (FakeSmtp smtp = FakeSmtp.start(new FakeSmtp.Script())) {
+			TestResolver.answer("ll6.ondolith.test", Inet6Address.getByAddress(null, InetAddress.getByName("fe80::1").getAddress(), -1));
+			TestResolver.answer("ec2v6.ondolith.test",
+					Inet6Address.getByAddress(null, InetAddress.getByName("fd00:ec2::254").getAddress(), -1));
+			for (String host : List.of("ll6.ondolith.test", "ec2v6.ondolith.test")) {
+				assertThat(transport.send(new Config(host, smtp.port(), "none", "", null, FROM, ""), to(), "제목", "본문")).as(host)
+					.isEqualTo(new Result(false, "blocked", null));
+			}
+			assertThat(smtp.connections()).isZero();
+		}
+	}
+
 	@Test
 	void 인증_없는_발송도_주소_169_254_는_세_모드_모두_blocked_이고_접속하지_않는다() throws Exception {
 		// jakarta.mail Service.connect 는 비밀번호가 null 이면 세션 비밀번호 캐시의 키(URLName.hashCode)를 구하려고 이름을 더

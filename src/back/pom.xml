@@ -18,6 +18,18 @@
 		<revision>0.0.1-SNAPSHOT</revision>
 		<java.version>25</java.version>
 	</properties>
+	<!-- AWS SDK 판은 BOM 하나로 묶는다(6-F2 — 업로드 S3 저장소) -->
+	<dependencyManagement>
+		<dependencies>
+			<dependency>
+				<groupId>software.amazon.awssdk</groupId>
+				<artifactId>bom</artifactId>
+				<version>2.61.1</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
 	<dependencies>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
@@ -82,6 +94,22 @@
 			<groupId>com.google.zxing</groupId>
 			<artifactId>core</artifactId>
 			<version>3.5.4</version>
+		</dependency>
+		<!-- 업로드 S3 호환 저장소(6-F2, A-210). 동기 S3Client 하나와 이름 해석기를 끼울 수 있는 Apache5 HTTP 클라이언트만 -->
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>s3</artifactId>
+			<exclusions>
+				<!-- 비동기 클라이언트(S3AsyncClient)의 Netty 전송. 쓰지 않는다 -->
+				<exclusion>
+					<groupId>software.amazon.awssdk</groupId>
+					<artifactId>netty-nio-client</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>apache5-client</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>org.projectlombok</groupId>
