@@ -72,6 +72,8 @@ class ReauthTargetsTest {
 			"POST /api/admin/pages/{id}/unpublish", "POST /api/admin/pages/{id}", "POST /api/admin/pages/{id}/delete",
 			"POST /api/admin/pages/media", "POST /api/admin/menus", "POST /api/admin/menus/{id}", "POST /api/admin/menus/{id}/delete",
 			"POST /api/admin/themes/active", "POST /api/admin/themes/{key}/delete",
+			// 6-J1: 테마 화면 값 저장은 일상 편집이다 — 원문 D15 5.3-1 재인증 표에 A-212 가 없다
+			"POST /api/admin/theme-screens/{key}",
 			"POST /api/admin/users/{id}/display-name", "POST /api/admin/mail/test", "POST /api/admin/boards",
 			"POST /api/admin/boards/{id}", "POST /api/admin/boards/{id}/fields", "POST /api/admin/boards/{id}/fields/{fieldId}",
 			"POST /api/admin/boards/{id}/fields/{fieldId}/delete", "POST /api/admin/comments/delete",
@@ -236,6 +238,15 @@ class ReauthTargetsTest {
 			case "POST /api/admin/themes" -> new Call("/api/admin/themes",
 					"{\"format\": 1, \"key\": \"rt-up\", \"name\": \"시험\", \"base\": \"light\"}");
 			case "POST /api/admin/themes/{key}/delete" -> new Call("/api/admin/themes/rt-doomed/delete", "");
+			// 6-J1: 활성 테마가 화면을 선언해야 204 다. 테마 켜기의 call 이 활성을 default 로 바꾸므로 부를 때마다 다시 켠다
+			case "POST /api/admin/theme-screens/{key}" -> {
+				f.sql("INSERT INTO themes (key, definition) VALUES ('rt-screens', ?::jsonb) ON CONFLICT (key) DO NOTHING",
+						"{\"format\": 1, \"key\": \"rt-screens\", \"name\": \"시험\", \"base\": \"light\", \"screens\": [{\"key\": \"hero\", "
+								+ "\"title\": \"시험\", \"fields\": [{\"key\": \"headline\", \"label\": \"제목\", \"type\": \"text\"}]}]}");
+				f.sql("INSERT INTO settings (key, value) VALUES ('theme.active', 'rt-screens') "
+						+ "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value");
+				yield new Call("/api/admin/theme-screens/hero", "{\"values\": {\"headline\": \"시험\"}}");
+			}
 			// 표시 이름 수정은 대상 아님(1-E4 스펙 3.7)
 			case "POST /api/admin/users/{id}/display-name" -> new Call("/api/admin/users/" + ids.user() + "/display-name",
 					"{\"display_name\": \"시험 이름\"}");

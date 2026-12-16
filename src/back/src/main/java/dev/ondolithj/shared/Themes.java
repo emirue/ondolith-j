@@ -83,6 +83,23 @@ public class Themes {
 		return c != null && c.state().equals(OK) ? c.declaration().resolved() : DEFAULT;
 	}
 
+	/** 활성 키와 그 테마가 선언한 화면(6-J1). */
+	public record Active(String key, List<ThemeSpec.Screen> screens) {
+	}
+
+	/**
+	 * 활성 테마의 화면. effective 와 같은 판정이다 — 내장·행 없음·깨짐·요구 미달(기본으로 대체되는 경우)이면 화면이 없다. 질의 둘(설정·선언).
+	 */
+	public Active active() {
+		String key = jdbc.sql("SELECT value FROM settings WHERE key = 'theme.active'").query(String.class).optional()
+			.orElse(DEFAULT.key());
+		if (BUILTIN_KEYS.contains(key)) {
+			return new Active(key, List.of());
+		}
+		Checked c = definition(key).map(d -> check(key, d)).orElse(null);
+		return new Active(key, c != null && c.state().equals(OK) ? c.declaration().screens() : List.of());
+	}
+
 	/** 키 하나의 상태. 내장은 ok, 행이 없으면 null. */
 	public String state(String key) {
 		if (BUILTIN_KEYS.contains(key)) {

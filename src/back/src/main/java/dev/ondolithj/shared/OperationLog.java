@@ -41,6 +41,7 @@ public class OperationLog {
 		PRODUCT_IMAGE_DELETE("product.image_delete", "product"),
 		TERMS_CREATE("terms.create", "terms"),
 		THEME_ACTIVATE("theme.activate", "theme"), THEME_UPLOAD("theme.upload", "theme"), THEME_DELETE("theme.delete", "theme"),
+		THEME_EDIT_CONTENT("theme.edit_content", "theme_screen"),
 		BOARD_CREATE("board.create", "board"), BOARD_UPDATE("board.update", "board"), BOARD_DELETE("board.delete", "board"),
 		BOARD_DENIED("board.denied", "board"),
 		BOARD_FIELD_CREATE("board.field_create", "board_field"), BOARD_FIELD_UPDATE("board.field_update", "board_field"),

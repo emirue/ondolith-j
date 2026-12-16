@@ -260,6 +260,9 @@ public class GuardCheck implements SmartInitializingSingleton {
 			if (scope != null) {
 				used.addAll(Arrays.asList(scope.value()));
 			}
+			if (AnnotatedElementUtils.hasAnnotation(h.getMethod(), ThemeScreenScope.class)) {
+				used.add(Permission.THEME_EDIT_CONTENT);
+			}
 		}
 		return used;
 	}

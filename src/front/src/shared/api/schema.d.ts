@@ -1316,6 +1316,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/theme-screens/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getThemeScreen"];
+        put?: never;
+        post: operations["saveThemeScreen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/themes": {
         parameters: {
             query?: never;
@@ -2887,6 +2903,11 @@ export interface components {
             order_name?: string;
             success_url?: string;
         };
+        Field: {
+            key?: string;
+            label?: string;
+            type?: string;
+        };
         FieldCreated: {
             /** Format: uuid */
             id?: string;
@@ -2932,6 +2953,7 @@ export interface components {
             board_name?: string | null;
             effective?: boolean;
             key?: string;
+            theme_screen?: string | null;
         };
         GuestFound: {
             order_no?: string;
@@ -3323,6 +3345,7 @@ export interface components {
             /** Format: uuid */
             board_id?: string;
             permission?: string;
+            theme_screen?: string;
         };
         PermissionView: {
             description?: string;
@@ -3803,6 +3826,21 @@ export interface components {
             boards?: components["schemas"]["BoardRef"][];
             permissions?: components["schemas"]["PermissionView"][];
             roles?: components["schemas"]["RoleView"][];
+        };
+        ScreenInput: {
+            /** @description 칸 키 → 글자. 보낸 칸만 바뀌고 빈 글자는 그 칸을 지운다 */
+            values?: {
+                [key: string]: unknown;
+            };
+        };
+        ScreenView: {
+            fields?: components["schemas"]["Field"][];
+            key?: string;
+            theme_key?: string;
+            title?: string;
+            values?: {
+                [key: string]: string;
+            };
         };
         SearchItem: {
             author_name?: string | null;
@@ -6890,7 +6928,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id */
+            /** @description 칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id. 테마 화면 범위가 theme.edit_content 가 아님·게시판과 함께·활성 테마가 선언하지 않은 화면. errors.theme_screen */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -11000,6 +11038,142 @@ export interface operations {
             };
             /** @description settings.view 권한 없음 */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    getThemeScreen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 활성 테마가 선언한 화면과 저장값. 지금 선언과 맞지 않는 저장값·선언에 없는 칸은 내지 않는다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ScreenView"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description admin.access 가 없음·theme.edit_content 가 전역으로도 이 화면으로도 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 키 꼴이 틀림·활성 테마가 선언하지 않은 화면(내장 테마·깨진 선언 포함) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    saveThemeScreen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScreenInput"];
+            };
+        };
+        responses: {
+            /** @description 저장함. 작업 로그에는 테마 키와 보낸 칸 이름만 남긴다(값은 남기지 않는다) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description admin.access 가 없음·theme.edit_content 가 전역으로도 이 화면으로도 없음·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 키 꼴이 틀림·활성 테마가 선언하지 않은 화면 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description errors.values(객체가 아님·선언에 없는 칸 — 칸 이름을 되비추지 않는다)·errors["values.<칸 키>"](글 500자·긴 글 5,000자·제어 문자·링크 꼴·올린 사진이 아님·글자가 아님) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1,0 +1,496 @@
+package dev.ondolithj.admin;
+
+import static dev.ondolithj.admin.PagesApiTest.fieldError;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.ondolithj.TestHttp;
+import dev.ondolithj.auth.AuthFixture;
+import java.net.http.HttpResponse;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * A-212 테마 화면 값 읽기·저장과 화면 범위 권한(6-J1, U12 (가)+(다) 설정형만). 시험마다 테마·값·활성 키를 비운다.
+ * operation_logs 는 비울 수 없으니 시험마다 새 계정으로 센다.
+ */
+class ThemeScreensApiTest {
+
+	static final AtomicInteger SEQ = new AtomicInteger();
+
+	static final JsonMapper json = JsonMapper.builder().build();
+
+	static final String COLORS = """
+			"colors": {"background": "#fbfdff", "foreground": "#0b1b2b", "muted": "#e6eef7", "muted-foreground": "#3a4d63",
+			           "primary": "#0b5cad", "primary-foreground": "#ffffff", "border": "#b8c7d9"}""";
+
+	/** 화면 둘(hero: 칸 종류 넷, links: 링크 하나). */
+	static final String OCEAN = """
+			{"format": 1, "key": "ocean", "name": "오션", "base": "light", %s,
+			 "screens": [
+			   {"key": "hero", "title": "메인 배너", "fields": [
+			     {"key": "headline", "label": "큰 제목", "type": "text"},
+			     {"key": "intro", "label": "소개", "type": "textarea"},
+			     {"key": "more", "label": "더 보기", "type": "url"},
+			     {"key": "photo", "label": "배경 사진", "type": "image"}]},
+			   {"key": "links", "title": "링크", "fields": [{"key": "home", "label": "누리집", "type": "url"}]}]}"""
+		.formatted(COLORS);
+
+	static AuthFixture f;
+
+	@BeforeAll
+	static void start() throws Exception {
+		f = new AuthFixture().start(false);
+	}
+
+	@AfterAll
+	static void stop() {
+		f.close();
+	}
+
+	@BeforeEach
+	void clear() throws SQLException {
+		f.sql("DELETE FROM themes");
+		f.sql("DELETE FROM theme_screen_values");
+		f.sql("DELETE FROM settings WHERE key = 'theme.active'");
+	}
+
+	record Login(UUID id, TestHttp http) {
+	}
+
+	static Login login(String... roles) throws Exception {
+		String email = "screens" + SEQ.incrementAndGet() + "@ondolith.test";
+		UUID id = f.user(email, roles);
+		return new Login(id, f.loginAs(email));
+	}
+
+	/** 시험 역할에 admin.access 와 theme.edit_content(화면 범위 screen, null 이면 전역)를 준다. 역할 키를 돌려준다. */
+	static String scopedRole(String screen) throws SQLException {
+		String key = "probe_ts" + SEQ.incrementAndGet();
+		f.sql("INSERT INTO roles (key, name) VALUES (?, '시험')", key);
+		f.sql("INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r, permissions p "
+				+ "WHERE r.key = ? AND p.key = 'admin.access'", key);
+		f.sql("INSERT INTO role_permissions (role_id, permission_id, theme_screen) SELECT r.id, p.id, ? FROM roles r, permissions p "
+				+ "WHERE r.key = ? AND p.key = 'theme.edit_content'", screen, key);
+		return key;
+	}
+
+	static void theme(String key, String definition) throws SQLException {
+		f.sql("INSERT INTO themes (key, definition) VALUES (?, ?::jsonb)", key, definition);
+	}
+
+	static void activeTheme(String key) throws SQLException {
+		f.sql("INSERT INTO settings (key, value) VALUES ('theme.active', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+				key);
+	}
+
+	/** 저장한 선언(ThemeSpec 을 지나 정규화한 꼴)을 둔다 — 올리기 API 를 거친다. */
+	static void uploaded(String definition) throws Exception {
+		HttpResponse<String> r = login("admin").http().post("/api/admin/themes", definition);
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(201);
+	}
+
+	static UUID media() throws SQLException {
+		UUID id = UUID.randomUUID();
+		f.sql("INSERT INTO media (id, stored_path, mime_type, width, height, byte_size) VALUES (?, ?, 'image/png', 1, 1, 1)", id,
+				"media/2026/12/" + id);
+		return id;
+	}
+
+	static HttpResponse<String> get(TestHttp http, String screen) throws Exception {
+		return http.get("/api/admin/theme-screens/" + screen);
+	}
+
+	static HttpResponse<String> save(TestHttp http, String screen, Map<String, ?> values) throws Exception {
+		return http.post("/api/admin/theme-screens/" + screen, json.writeValueAsString(Map.of("values", values)));
+	}
+
+	static JsonNode ok(HttpResponse<String> r) {
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+		return json.readTree(r.body());
+	}
+
+	static void noContent(HttpResponse<String> r) {
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(204);
+	}
+
+	static Map<String, String> values(HttpResponse<String> r) {
+		Map<String, String> out = new LinkedHashMap<>();
+		ok(r).get("values").properties().forEach(e -> out.put(e.getKey(), e.getValue().asString()));
+		return out;
+	}
+
+	static String stored(String theme, String screen) throws SQLException {
+		return text("SELECT data::text FROM theme_screen_values WHERE theme_key = ? AND screen_key = ?", theme, screen);
+	}
+
+	static String text(String sql, Object... params) throws SQLException {
+		try (Connection c = f.db(); PreparedStatement s = c.prepareStatement(sql)) {
+			for (int i = 0; i < params.length; i++) {
+				s.setObject(i + 1, params[i]);
+			}
+			try (ResultSet r = s.executeQuery()) {
+				return r.next() ? r.getString(1) : null;
+			}
+		}
+	}
+
+	/** 그 계정의 작업 로그(로그인 빼고) `action|target_type|target_id|summary`, 남긴 순서. */
+	static List<String> logs(UUID actor) throws SQLException {
+		List<String> out = new ArrayList<>();
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement("SELECT action || '|' || target_type || '|' || coalesce(target_id, '') || '|' || summary "
+						+ "FROM operation_logs WHERE actor_user_id = ? AND action <> 'auth.login' ORDER BY created_at, id")) {
+			s.setObject(1, actor);
+			try (ResultSet r = s.executeQuery()) {
+				while (r.next()) {
+					out.add(r.getString(1));
+				}
+			}
+		}
+		return out;
+	}
+
+	// ---- 읽기·저장 ----
+
+	@Test
+	void 활성_테마가_선언한_화면을_읽고_값을_저장한다() throws Exception {
+		uploaded(OCEAN);
+		activeTheme("ocean");
+		Login op = login("operator");
+		JsonNode view = ok(get(op.http(), "hero"));
+		assertThat(view.get("theme_key").asString()).isEqualTo("ocean");
+		assertThat(view.get("key").asString()).isEqualTo("hero");
+		assertThat(view.get("title").asString()).isEqualTo("메인 배너");
+		assertThat(view.get("fields").toString()).isEqualTo("[{\"key\":\"headline\",\"label\":\"큰 제목\",\"type\":\"text\"},"
+				+ "{\"key\":\"intro\",\"label\":\"소개\",\"type\":\"textarea\"},{\"key\":\"more\",\"label\":\"더 보기\",\"type\":\"url\"},"
+				+ "{\"key\":\"photo\",\"label\":\"배경 사진\",\"type\":\"image\"}]");
+		assertThat(view.get("values").isEmpty()).isTrue();
+
+		UUID photo = media();
+		noContent(save(op.http(), "hero", Map.of("headline", "  환영합니다 ", "intro", "첫 줄\n둘째 줄", "more", "https://example.test/about",
+				"photo", photo.toString().toUpperCase())));
+		assertThat(values(get(op.http(), "hero"))).containsExactly(Map.entry("headline", "환영합니다"), Map.entry("intro", "첫 줄\n둘째 줄"),
+				Map.entry("more", "https://example.test/about"), Map.entry("photo", photo.toString()));
+		// 작업 로그에는 화면 키와 칸 이름만 — 값은 남기지 않는다
+		assertThat(logs(op.id())).containsExactly("theme.edit_content|theme_screen|hero|ocean: headline,intro,more,photo");
+		assertThat(String.join("", logs(op.id()))).doesNotContain("환영").doesNotContain("example.test").doesNotContain(photo.toString());
+	}
+
+	@Test
+	void 보낸_칸만_바꾸고_빈_글자는_그_칸을_지운다() throws Exception {
+		uploaded(OCEAN);
+		activeTheme("ocean");
+		Login op = login("operator");
+		noContent(save(op.http(), "hero", Map.of("headline", "가", "intro", "나")));
+		noContent(save(op.http(), "hero", Map.of("more", "/about")));
+		assertThat(values(get(op.http(), "hero"))).containsOnly(Map.entry("headline", "가"), Map.entry("intro", "나"),
+				Map.entry("more", "/about"));
+		noContent(save(op.http(), "hero", Map.of("headline", "", "intro", " ​ ")));
+		assertThat(values(get(op.http(), "hero"))).containsOnly(Map.entry("more", "/about"));
+		assertThat(json.readTree(stored("ocean", "hero")).propertyNames()).containsExactly("more");
+	}
+
+	@Test
+	void 칸_값이_틀리면_422_이고_저장도_기록도_없다() throws Exception {
+		uploaded(OCEAN);
+		activeTheme("ocean");
+		Login op = login("operator");
+		noContent(save(op.http(), "hero", Map.of("headline", "그대로")));
+		List<String> before = logs(op.id());
+		String saved = stored("ocean", "hero");
+		UUID missing = UUID.randomUUID();
+		Map<String, Object> bad = new LinkedHashMap<>();
+		bad.put("headline", "줄\n바꿈");
+		bad.put("intro", "가".repeat(5001));
+		bad.put("more", "javascript:alert(1)");
+		bad.put("photo", missing.toString());
+		HttpResponse<String> r = save(op.http(), "hero", bad);
+		for (String k : List.of("headline", "intro", "more", "photo")) {
+			fieldError(r, "values." + k);
+		}
+		// 종류가 글자가 아님·제어 문자·긴 글
+		fieldError(save(op.http(), "hero", Map.of("headline", 1)), "values.headline");
+		fieldError(save(op.http(), "hero", Map.of("headline", List.of("a"))), "values.headline");
+		fieldError(save(op.http(), "hero", Map.of("headline", "a\u0000b")), "values.headline");
+		fieldError(save(op.http(), "hero", Map.of("headline", "\u001b[31m빨강")), "values.headline");
+		fieldError(save(op.http(), "hero", Map.of("headline", "가".repeat(501))), "values.headline");
+		fieldError(save(op.http(), "hero", Map.of("photo", "../media/x")), "values.photo");
+		// 선언에 없는 칸은 이름을 되비추지 않고 values 하나다
+		HttpResponse<String> unknown = save(op.http(), "hero", Map.of("evil_key", "x", "headline", "새 값"));
+		fieldError(unknown, "values");
+		assertThat(unknown.body()).doesNotContain("evil");
+		HttpResponse<String> notObject = op.http().post("/api/admin/theme-screens/hero", "{\"values\": [\"evil\"]}");
+		fieldError(notObject, "values");
+		fieldError(op.http().post("/api/admin/theme-screens/hero", "{}"), "values");
+		assertThat(stored("ocean", "hero")).isEqualTo(saved);
+		assertThat(logs(op.id())).isEqualTo(before);
+	}
+
+	@Test
+	void 테마를_바꿨다_되돌려도_값이_남고_테마마다_따로다() throws Exception {
+		uploaded(OCEAN);
+		uploaded(OCEAN.replace("\"ocean\"", "\"dusk\"").replace("오션", "황혼"));
+		activeTheme("ocean");
+		Login op = login("operator");
+		noContent(save(op.http(), "hero", Map.of("headline", "오션의 값")));
+		noContent(ThemesApiTest.activate(op.http(), "dusk"));
+		assertThat(ok(get(op.http(), "hero")).get("theme_key").asString()).isEqualTo("dusk");
+		assertThat(values(get(op.http(), "hero"))).isEmpty();
+		noContent(save(op.http(), "hero", Map.of("headline", "황혼의 값")));
+		noContent(ThemesApiTest.activate(op.http(), "dark"));
+		assertThat(get(op.http(), "hero").statusCode()).isEqualTo(404);
+		noContent(ThemesApiTest.activate(op.http(), "ocean"));
+		assertThat(values(get(op.http(), "hero"))).containsExactly(Map.entry("headline", "오션의 값"));
+	}
+
+	@Test
+	void 테마를_지워도_값은_남고_같은_키로_다시_올리면_돌아온다() throws Exception {
+		uploaded(OCEAN);
+		activeTheme("ocean");
+		Login op = login("operator");
+		noContent(save(op.http(), "hero", Map.of("headline", "남는 값")));
+		Login admin = login("admin");
+		noContent(ThemesApiTest.activate(admin.http(), "default"));
+		noContent(ThemesApiTest.delete(admin.http(), "ocean"));
+		assertThat(stored("ocean", "hero")).isEqualTo("{\"headline\": \"남는 값\"}");
+		uploaded(OCEAN);
+		noContent(ThemesApiTest.activate(admin.http(), "ocean"));
+		assertThat(values(get(op.http(), "hero"))).containsExactly(Map.entry("headline", "남는 값"));
+	}
+
+	@Test
+	void 선언이_바뀌면_맞지_않는_옛_값과_선언_밖_칸은_읽기에서_빠지고_저장값에는_남는다() throws Exception {
+		uploaded(OCEAN);
+		activeTheme("ocean");
+		Login op = login("operator");
+		noContent(save(op.http(), "hero", Map.of("headline", "javascript:alert(1)", "intro", "소개")));
+		// 같은 키를 다시 올린다: headline 이 링크로 바뀌고 intro 가 빠진다(활성은 덮어쓸 수 없어 잠시 다른 테마를 켠다)
+		Login admin = login("admin");
+		noContent(ThemesApiTest.activate(admin.http(), "default"));
+		uploaded(OCEAN.replace("\"headline\", \"label\": \"큰 제목\", \"type\": \"text\"", "\"headline\", \"label\": \"큰 제목\", \"type\": \"url\"")
+			.replace("{\"key\": \"intro\", \"label\": \"소개\", \"type\": \"textarea\"},", ""));
+		noContent(ThemesApiTest.activate(admin.http(), "ocean"));
+		assertThat(values(get(op.http(), "hero"))).isEmpty();
+		noContent(save(op.http(), "hero", Map.of("more", "/a")));
+		assertThat(json.readTree(stored("ocean", "hero")).propertyNames()).containsExactlyInAnyOrder("headline", "intro", "more");
+	}
+
+	// ---- 권한과 없는 화면 ----
+
+	@Test
+	void 로그인_관리자_진입_theme_edit_content_순서로_막는다() throws Exception {
+		uploaded(OCEAN);
+		activeTheme("ocean");
+		TestHttp anon = f.http();
+		assertThat(get(anon, "hero").statusCode()).isEqualTo(401);
+		assertThat(save(anon, "hero", Map.of("headline", "x")).statusCode()).isEqualTo(401);
+		Login member = login();
+		assertThat(get(member.http(), "hero").statusCode()).isEqualTo(403);
+		// editor 는 관리자 진입은 있지만 theme.edit_content 가 없다
+		Login editor = login("editor");
+		assertThat(get(editor.http(), "hero").statusCode()).isEqualTo(403);
+		assertThat(save(editor.http(), "hero", Map.of("headline", "x")).statusCode()).isEqualTo(403);
+		ok(get(login("admin").http(), "hero"));
+		ok(get(login("operator").http(), "hero"));
+		// CSRF 토큰 없는 저장은 403
+		assertThat(login("operator").http().postRaw("/api/admin/theme-screens/hero", "{\"values\": {\"headline\": \"x\"}}").statusCode())
+			.isEqualTo(403);
+		assertThat(stored("ocean", "hero")).isNull();
+	}
+
+	@Test
+	void 화면_범위_부여는_그_화면만_열고_다른_화면은_403() throws Exception {
+		uploaded(OCEAN);
+		activeTheme("ocean");
+		Login hero = login(scopedRole("hero"));
+		ok(get(hero.http(), "hero"));
+		noContent(save(hero.http(), "hero", Map.of("headline", "범위 안")));
+		assertThat(get(hero.http(), "links").statusCode()).isEqualTo(403);
+		assertThat(save(hero.http(), "links", Map.of("home", "/x")).statusCode()).isEqualTo(403);
+		// 권한을 먼저 본다 — 선언에 없는 화면도 범위 밖이면 403 이라 있는지 새지 않는다
+		assertThat(get(hero.http(), "nope").statusCode()).isEqualTo(403);
+		assertThat(stored("ocean", "links")).isNull();
+		// 전역 부여면 모든 화면
+		Login global = login(scopedRole(null));
+		ok(get(global.http(), "links"));
+		assertThat(get(global.http(), "nope").statusCode()).isEqualTo(404);
+	}
+
+	@Test
+	void 없는_화면과_틀린_꼴의_키와_화면이_없는_테마는_404() throws Exception {
+		Login op = login("operator");
+		// 내장 테마(행 없음)에는 화면이 없다
+		assertThat(get(op.http(), "hero").statusCode()).isEqualTo(404);
+		uploaded(OCEAN);
+		activeTheme("ocean");
+		for (String key : List.of("nope", "Hero", "a-b", "a.b", "_a", "1a", "a".repeat(33))) {
+			assertThat(get(op.http(), key).statusCode()).as(key).isEqualTo(404);
+			assertThat(save(op.http(), key, Map.of("headline", "x")).statusCode()).as(key).isEqualTo(404);
+		}
+		// 깨진 선언이 활성이면 기본 테마로 대체되므로 화면이 없다
+		f.sql("UPDATE themes SET definition = jsonb_set(definition, '{format}', '2') WHERE key = 'ocean'");
+		assertThat(get(op.http(), "hero").statusCode()).isEqualTo(404);
+		assertThat(text("SELECT count(*) FROM theme_screen_values")).isEqualTo("0");
+	}
+
+	// ---- 선언의 크기와 공개 출력 ----
+
+	@Test
+	void 상한을_모두_채운_선언도_올라가고_화면을_읽는다() throws Exception {
+		List<String> screens = new ArrayList<>();
+		for (int i = 0; i < 10; i++) {
+			List<String> fields = new ArrayList<>();
+			for (int j = 0; j < 20; j++) {
+				// 3바이트 글자 50자, 칸마다 달라 압축되지 않는다
+				StringBuilder label = new StringBuilder();
+				for (int k = 0; k < 50; k++) {
+					label.append((char) ('가' + i * 1000 + j * 50 + k));
+				}
+				fields.add("{\"key\": \"" + "f".repeat(30) + String.format("%02d", j) + "\", \"label\": \"" + label
+						+ "\", \"type\": \"textarea\"}");
+			}
+			screens.add("{\"key\": \"" + "s".repeat(30) + String.format("%02d", i) + "\", \"title\": \"" + "제".repeat(50)
+					+ "\", \"fields\": [" + String.join(", ", fields) + "]}");
+		}
+		String big = "{\"format\": 1, \"key\": \"big\", \"name\": \"큰 선언\", \"base\": \"light\", " + COLORS + ", \"screens\": ["
+				+ String.join(", ", screens) + "]}";
+		uploaded(big);
+		assertThat(Long.parseLong(text("SELECT pg_column_size(definition) FROM themes WHERE key = 'big'"))).isGreaterThan(4096);
+		activeTheme("big");
+		JsonNode view = ok(get(login("operator").http(), "s".repeat(30) + "09"));
+		assertThat(view.get("fields")).hasSize(20);
+	}
+
+	@Test
+	void 라벨과_값의_태그는_글자로만_다루고_공개_화면에_나가지_않는다() throws Exception {
+		uploaded(OCEAN.replace("메인 배너", "<script>alert('evil')</script>").replace("큰 제목", "<img src=x onerror=alert(1)>"));
+		activeTheme("ocean");
+		Login op = login("operator");
+		noContent(save(op.http(), "hero", Map.of("headline", "<script>alert('evil')</script>")));
+		JsonNode view = ok(get(op.http(), "hero"));
+		assertThat(view.get("title").asString()).isEqualTo("<script>alert('evil')</script>");
+		assertThat(values(get(op.http(), "hero"))).containsExactly(Map.entry("headline", "<script>alert('evil')</script>"));
+		// 화면·값은 공개 값이 아니다(J2 몫) — /api/site 와 껍데기 HTML 에 없다
+		for (String path : List.of("/api/site", "/")) {
+			String body = f.http().get(path).body();
+			assertThat(body).as(path).doesNotContain("evil").doesNotContain("onerror").doesNotContain("메인 배너");
+		}
+	}
+
+	// ---- 화면 범위 부여 API(A-404) ----
+
+	static String roleId(String key) throws SQLException {
+		return text("SELECT id FROM roles WHERE key = ?", key);
+	}
+
+	static HttpResponse<String> grant(TestHttp http, String roleId, String body) throws Exception {
+		return http.post("/api/admin/roles/" + roleId + "/permissions", body);
+	}
+
+	static HttpResponse<String> revoke(TestHttp http, String roleId, String body) throws Exception {
+		return http.post("/api/admin/roles/" + roleId + "/permissions/revoke", body);
+	}
+
+	static List<String> grants(String roleKey) throws SQLException {
+		List<String> out = new ArrayList<>();
+		try (Connection c = f.db();
+				PreparedStatement s = c.prepareStatement("SELECT p.key || ' ' || coalesce(rp.theme_screen, '-') FROM role_permissions rp "
+						+ "JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id WHERE r.key = ? ORDER BY 1")) {
+			s.setString(1, roleKey);
+			try (ResultSet r = s.executeQuery()) {
+				while (r.next()) {
+					out.add(r.getString(1));
+				}
+			}
+		}
+		return out;
+	}
+
+	@Test
+	void 화면_범위로_부여하고_목록에_보이고_그_범위만_뺀다() throws Exception {
+		uploaded(OCEAN);
+		activeTheme("ocean");
+		String role = "probe_ts" + SEQ.incrementAndGet();
+		f.sql("INSERT INTO roles (key, name) VALUES (?, '시험')", role);
+		Login admin = login("admin");
+		String id = roleId(role);
+		noContent(grant(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"hero\"}"));
+		noContent(grant(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"links\"}"));
+		noContent(grant(admin.http(), id, "{\"permission\": \"theme.edit_content\"}"));
+		assertThat(grants(role)).containsExactly("theme.edit_content -", "theme.edit_content hero", "theme.edit_content links");
+		JsonNode listed = ok(admin.http().get("/api/admin/roles"));
+		List<String> shown = new ArrayList<>();
+		for (JsonNode r : listed.get("roles")) {
+			if (r.get("key").asString().equals(role)) {
+				r.get("permissions").forEach(g -> shown.add(g.get("key").asString() + " "
+						+ (g.get("theme_screen").isNull() ? "-" : g.get("theme_screen").asString())));
+			}
+		}
+		assertThat(shown).containsExactly("theme.edit_content -", "theme.edit_content hero", "theme.edit_content links");
+		// 전역 빼기는 전역 행만, 화면 빼기는 그 화면만
+		noContent(revoke(admin.http(), id, "{\"permission\": \"theme.edit_content\"}"));
+		assertThat(grants(role)).containsExactly("theme.edit_content hero", "theme.edit_content links");
+		noContent(revoke(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"hero\"}"));
+		assertThat(grants(role)).containsExactly("theme.edit_content links");
+		assertThat(revoke(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"hero\"}").statusCode())
+			.isEqualTo(404);
+		assertThat(logs(admin.id())).containsExactly("role.grant_permission|role|" + id + "|theme.edit_content screen=hero",
+				"role.grant_permission|role|" + id + "|theme.edit_content screen=links", "role.grant_permission|role|" + id + "|theme.edit_content",
+				"role.revoke_permission|role|" + id + "|theme.edit_content", "role.revoke_permission|role|" + id + "|theme.edit_content screen=hero");
+	}
+
+	@Test
+	void 화면_범위는_theme_edit_content_에만_활성_테마가_선언한_화면에만_게시판과_함께는_안_된다() throws Exception {
+		uploaded(OCEAN);
+		activeTheme("ocean");
+		String role = "probe_ts" + SEQ.incrementAndGet();
+		f.sql("INSERT INTO roles (key, name) VALUES (?, '시험')", role);
+		UUID board = UUID.randomUUID();
+		f.sql("INSERT INTO boards (id, slug, name) VALUES (?, ?, '시험')", board, "ts-board-" + SEQ.incrementAndGet());
+		Login admin = login("admin");
+		String id = roleId(role);
+		fieldError(grant(admin.http(), id, "{\"permission\": \"post.read\", \"theme_screen\": \"hero\"}"), "theme_screen");
+		fieldError(grant(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"nope\"}"), "theme_screen");
+		fieldError(grant(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"../evil\"}"), "theme_screen");
+		fieldError(grant(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"hero\", \"board_id\": \"" + board
+				+ "\"}"), "theme_screen");
+		assertThat(grants(role)).isEmpty();
+		// 화면이 없는 테마가 활성이면 어떤 화면도 줄 수 없다
+		noContent(ThemesApiTest.activate(admin.http(), "default"));
+		fieldError(grant(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"hero\"}"), "theme_screen");
+		assertThat(grants(role)).isEmpty();
+	}
+
+	@Test
+	void 화면_범위만_가진_역할은_전역_부여를_할_수_없다() throws Exception {
+		uploaded(OCEAN);
+		activeTheme("ocean");
+		// role.manage 와 화면 hero 범위의 theme.edit_content 를 가진 관리자: R4 는 전역 보유만 센다
+		String mine = scopedRole("hero");
+		f.sql("INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r, permissions p "
+				+ "WHERE r.key = ? AND p.key IN ('role.manage', 'role.view')", mine);
+		Login lead = login(mine);
+		String target = "probe_ts" + SEQ.incrementAndGet();
+		f.sql("INSERT INTO roles (key, name) VALUES (?, '시험')", target);
+		assertThat(grant(lead.http(), roleId(target), "{\"permission\": \"theme.edit_content\"}").statusCode()).isEqualTo(403);
+		assertThat(grant(lead.http(), roleId(target), "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"hero\"}").statusCode())
+			.isEqualTo(403);
+		assertThat(grants(target)).isEmpty();
+		// /api/me 는 범위 부여도 「어딘가에서 가진다」로 보인다(게시판 범위와 같은 표시)
+		assertThat(json.readTree(lead.http().get("/api/me").body()).at("/can/theme.edit_content").asBoolean()).isTrue();
+	}
+}

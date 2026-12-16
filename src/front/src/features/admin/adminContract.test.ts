@@ -103,6 +103,8 @@ const PLAIN = new Set([
   "/api/admin/shop/stock/receive",
   "/api/admin/shop/terms",
   "/api/admin/site-type",
+  // 6-J1 A-212 테마 화면 값 저장 — 설정 저장과 같은 일상 편집이다. 부르는 화면은 J2 에서 생긴다(ASK 가 아니라 화면이 없어도 헛돌지 않는다)
+  "/api/admin/theme-screens/{key}",
   "/api/admin/themes",
   "/api/admin/themes/active",
   "/api/admin/user-fields",

@@ -1168,6 +1168,20 @@
         },
         "type" : "object"
       },
+      "Field" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "FieldCreated" : {
         "properties" : {
           "id" : {
@@ -1290,6 +1304,9 @@
           },
           "key" : {
             "type" : "string"
+          },
+          "theme_screen" : {
+            "type" : [ "string", "null" ]
           }
         },
         "type" : "object"
@@ -2349,6 +2366,9 @@
             "type" : "string"
           },
           "permission" : {
+            "type" : "string"
+          },
+          "theme_screen" : {
             "type" : "string"
           }
         },
@@ -3627,6 +3647,42 @@
               "$ref" : "#/components/schemas/RoleView"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "ScreenInput" : {
+        "properties" : {
+          "values" : {
+            "additionalProperties" : { },
+            "description" : "칸 키 → 글자. 보낸 칸만 바뀌고 빈 글자는 그 칸을 지운다",
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "ScreenView" : {
+        "properties" : {
+          "fields" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Field"
+            },
+            "type" : "array"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "theme_key" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "values" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
           }
         },
         "type" : "object"
@@ -7675,7 +7731,7 @@
                 }
               }
             },
-            "description" : "칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id"
+            "description" : "칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id. 테마 화면 범위가 theme.edit_content 가 아님·게시판과 함께·활성 테마가 선언하지 않은 화면. errors.theme_screen"
           },
           "429" : {
             "content" : {
@@ -12474,6 +12530,159 @@
           }
         },
         "tags" : [ "system-controller" ]
+      }
+    },
+    "/api/admin/theme-screens/{key}" : {
+      "get" : {
+        "operationId" : "getThemeScreen",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ScreenView"
+                }
+              }
+            },
+            "description" : "활성 테마가 선언한 화면과 저장값. 지금 선언과 맞지 않는 저장값·선언에 없는 칸은 내지 않는다"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "admin.access 가 없음·theme.edit_content 가 전역으로도 이 화면으로도 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "키 꼴이 틀림·활성 테마가 선언하지 않은 화면(내장 테마·깨진 선언 포함)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "theme-screens-controller" ]
+      },
+      "post" : {
+        "operationId" : "saveThemeScreen",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ScreenInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "저장함. 작업 로그에는 테마 키와 보낸 칸 이름만 남긴다(값은 남기지 않는다)"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "admin.access 가 없음·theme.edit_content 가 전역으로도 이 화면으로도 없음·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "키 꼴이 틀림·활성 테마가 선언하지 않은 화면"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "errors.values(객체가 아님·선언에 없는 칸 — 칸 이름을 되비추지 않는다)·errors[\"values.<칸 키>\"](글 500자·긴 글 5,000자·제어 문자·링크 꼴·올린 사진이 아님·글자가 아님)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "theme-screens-controller" ]
       }
     },
     "/api/admin/themes" : {
