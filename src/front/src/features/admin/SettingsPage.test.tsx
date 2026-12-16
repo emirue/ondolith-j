@@ -459,6 +459,17 @@ describe("사이트 설정", () => {
       expect(await saves(f)[0]![0].json()).toMatchObject({ logo: ids[1], favicon: ids[2] });
     });
 
+    it("사진_올리기가_415_면_설정을_저장하지_않는다", async () => {
+      const f = renderPhotos({ upload: () => json(415, { status: 415, detail: "jpg·png 사진만 올릴 수 있습니다" }) });
+      const u = userEvent.setup();
+      await u.upload(await screen.findByLabelText("파비콘 파일"), png());
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      expect(uploads(f)).toHaveLength(1);
+      expect(saves(f)).toHaveLength(0);
+      expect(screen.getByTestId("notice")).toBeEmptyDOMElement();
+    });
+
     it("page_update_가_없으면_파일_칸_대신_안내이고_빼기는_된다", async () => {
       const f = renderPhotos({ pageUpdate: false });
       const u = userEvent.setup();
