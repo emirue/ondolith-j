@@ -1927,7 +1927,15 @@ class MigrationTest {
 		String old = "INSERT INTO role_permissions (role_id, permission_id, theme_screen) VALUES (?::uuid, ?::uuid, ?)";
 		exec(old, role, perm, "hero");
 		exec(old, role, perm, null);
+		// 게시판 범위 행과 다른 권한의 전역 행(심은 부여)은 그대로다(6-J3 독립 검토 M-5)
+		UUID kept = UUID.fromString(rows("INSERT INTO boards (slug, name) VALUES ('mig-kept', '시험') RETURNING id").get(0));
+		exec("INSERT INTO role_permissions (role_id, permission_id, board_id) SELECT ?::uuid, id, ?::uuid FROM permissions WHERE key = 'post.read'",
+				role, kept.toString());
+		String others = "SELECT count(*) FILTER (WHERE board_id IS NOT NULL) || ' ' || count(*) FILTER (WHERE board_id IS NULL "
+				+ "AND theme_screen IS NULL) FROM role_permissions";
+		List<String> before = rows(others);
 		flyway("classpath:db/migration").migrate();
+		assertThat(rows(others)).isEqualTo(before);
 		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
 		assertThat(rows("SELECT r.key || ' ' || coalesce(rp.theme_key, '-') || ' ' || coalesce(rp.theme_screen, '-') FROM role_permissions rp "
 				+ "JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id WHERE p.key = 'theme.edit_content' ORDER BY 1"))
