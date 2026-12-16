@@ -131,7 +131,8 @@ describe("useSave", () => {
     const { unmount } = renderWithQuery(<Focus focus />, "/", { notice: true });
     fireEvent.click(screen.getByRole("button"));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveFocus();
+    // 초점은 effect 가 준다 — 알림이 보인 직후에는 아직일 수 있다(CI 에서 한 번 실패)
+    await waitFor(() => expect(alert).toHaveFocus());
     expect(alert).toHaveAttribute("tabindex", "-1");
     // 같은 실패를 되풀이해도 다시 초점을 받는다
     (screen.getByRole("button") as HTMLButtonElement).focus();
