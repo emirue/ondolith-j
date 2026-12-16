@@ -245,7 +245,7 @@ class ReauthTargetsTest {
 								+ "\"title\": \"시험\", \"fields\": [{\"key\": \"headline\", \"label\": \"제목\", \"type\": \"text\"}]}]}");
 				f.sql("INSERT INTO settings (key, value) VALUES ('theme.active', 'rt-screens') "
 						+ "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value");
-				yield new Call("/api/admin/theme-screens/hero", "{\"values\": {\"headline\": \"시험\"}}");
+				yield new Call("/api/admin/theme-screens/hero", "{\"theme_key\": \"rt-screens\", \"values\": {\"headline\": \"시험\"}}");
 			}
 			// 표시 이름 수정은 대상 아님(1-E4 스펙 3.7)
 			case "POST /api/admin/users/{id}/display-name" -> new Call("/api/admin/users/" + ids.user() + "/display-name",

@@ -607,10 +607,10 @@ class RolesApiTest {
 		try {
 			JsonNode list = roles(login("operator").http());
 			assertThat(roleIn(list, "member").get("permissions").toString())
-				.isEqualTo("[{\"key\":\"log.view\",\"board_id\":null,\"board_name\":null,\"theme_screen\":null,\"effective\":false}]");
+				.isEqualTo("[{\"key\":\"log.view\",\"board_id\":null,\"board_name\":null,\"theme_key\":null,\"theme_screen\":null,\"effective\":false}]");
 			assertThat(roleIn(list, other).get("permissions").toString())
-				.isEqualTo("[{\"key\":\"admin.access\",\"board_id\":null,\"board_name\":null,\"theme_screen\":null,\"effective\":true},"
-						+ "{\"key\":\"log.view\",\"board_id\":null,\"board_name\":null,\"theme_screen\":null,\"effective\":true}]");
+				.isEqualTo("[{\"key\":\"admin.access\",\"board_id\":null,\"board_name\":null,\"theme_key\":null,\"theme_screen\":null,\"effective\":true},"
+						+ "{\"key\":\"log.view\",\"board_id\":null,\"board_name\":null,\"theme_key\":null,\"theme_screen\":null,\"effective\":true}]");
 		}
 		finally {
 			f.sql("DELETE FROM role_permissions WHERE role_id = ?", member);
@@ -719,7 +719,7 @@ class RolesApiTest {
 			assertThat(roleKeys(t)).isEmpty();
 			// 목록은 (키, 게시판)이고 R2 셈은 키다(스펙 12절 2)
 			assertThat(roleIn(roles(login("operator").http()), scoped).get("permissions").toString()).isEqualTo(
-					"[{\"key\":\"post.moderate\",\"board_id\":\"" + x + "\",\"board_name\":\"시험\",\"theme_screen\":null,\"effective\":true}]");
+					"[{\"key\":\"post.moderate\",\"board_id\":\"" + x + "\",\"board_name\":\"시험\",\"theme_key\":null,\"theme_screen\":null,\"effective\":true}]");
 		}
 		finally {
 			f.sql("DELETE FROM boards WHERE id = ?", x);
@@ -744,7 +744,7 @@ class RolesApiTest {
 			grantOn(r, "post.read", "rf4-na");
 			grantOn(r, "post.read", "rf4-ga");
 			JsonNode list = roles(login("operator").http());
-			String grant = "{\"key\":\"post.read\",\"board_id\":%s,\"board_name\":%s,\"theme_screen\":null,\"effective\":true}";
+			String grant = "{\"key\":\"post.read\",\"board_id\":%s,\"board_name\":%s,\"theme_key\":null,\"theme_screen\":null,\"effective\":true}";
 			assertThat(roleIn(list, r).get("permissions").toString()).isEqualTo("[" + grant.formatted("null", "null") + ","
 					+ grant.formatted("\"" + ga + "\"", "\"가\"") + "," + grant.formatted("\"" + na + "\"", "\"나\"") + "]");
 			// A-404 게시판 고르기용 목록: 이름 순, {id, name, slug} — 이름은 유일하지 않아 주소로 가른다(2-A1 최종 검토 Minor 3)

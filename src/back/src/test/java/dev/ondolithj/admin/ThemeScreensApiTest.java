@@ -83,14 +83,14 @@ class ThemeScreensApiTest {
 		return new Login(id, f.loginAs(email));
 	}
 
-	/** 시험 역할에 admin.access 와 theme.edit_content(화면 범위 screen, null 이면 전역)를 준다. 역할 키를 돌려준다. */
-	static String scopedRole(String screen) throws SQLException {
+	/** 시험 역할에 admin.access 와 theme.edit_content(화면 범위 (theme, screen), 둘 다 null 이면 전역)를 준다. 역할 키를 돌려준다. */
+	static String scopedRole(String theme, String screen) throws SQLException {
 		String key = "probe_ts" + SEQ.incrementAndGet();
 		f.sql("INSERT INTO roles (key, name) VALUES (?, '시험')", key);
 		f.sql("INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r, permissions p "
 				+ "WHERE r.key = ? AND p.key = 'admin.access'", key);
-		f.sql("INSERT INTO role_permissions (role_id, permission_id, theme_screen) SELECT r.id, p.id, ? FROM roles r, permissions p "
-				+ "WHERE r.key = ? AND p.key = 'theme.edit_content'", screen, key);
+		f.sql("INSERT INTO role_permissions (role_id, permission_id, theme_key, theme_screen) SELECT r.id, p.id, ?, ? FROM roles r, permissions p "
+				+ "WHERE r.key = ? AND p.key = 'theme.edit_content'", theme, screen, key);
 		return key;
 	}
 
@@ -120,8 +120,17 @@ class ThemeScreensApiTest {
 		return http.get("/api/admin/theme-screens/" + screen);
 	}
 
+	/** 새로 연 폼의 저장 — 폼이 연 테마는 지금 켜진 테마다. 낡은 폼은 아래 것으로 테마 키를 정해 보낸다. */
 	static HttpResponse<String> save(TestHttp http, String screen, Map<String, ?> values) throws Exception {
-		return http.post("/api/admin/theme-screens/" + screen, json.writeValueAsString(Map.of("values", values)));
+		return save(http, screen, text("SELECT coalesce((SELECT value FROM settings WHERE key = 'theme.active'), 'default')"), values);
+	}
+
+	/** theme 은 폼이 연 때의 테마 키(6-J3). null 이면 칸을 null 로 보낸다. */
+	static HttpResponse<String> save(TestHttp http, String screen, String theme, Map<String, ?> values) throws Exception {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("theme_key", theme);
+		body.put("values", values);
+		return http.post("/api/admin/theme-screens/" + screen, json.writeValueAsString(body));
 	}
 
 	static JsonNode ok(HttpResponse<String> r) {
@@ -254,9 +263,9 @@ class ThemeScreensApiTest {
 		HttpResponse<String> unknown = save(op.http(), "hero", Map.of("evil_key", "x", "headline", "새 값"));
 		fieldError(unknown, "values");
 		assertThat(unknown.body()).doesNotContain("evil");
-		HttpResponse<String> notObject = op.http().post("/api/admin/theme-screens/hero", "{\"values\": [\"evil\"]}");
+		HttpResponse<String> notObject = op.http().post("/api/admin/theme-screens/hero", "{\"theme_key\": \"ocean\", \"values\": [\"evil\"]}");
 		fieldError(notObject, "values");
-		fieldError(op.http().post("/api/admin/theme-screens/hero", "{}"), "values");
+		fieldError(op.http().post("/api/admin/theme-screens/hero", "{\"theme_key\": \"ocean\"}"), "values");
 		assertThat(stored("ocean", "hero")).isEqualTo(saved);
 		assertThat(logs(op.id())).isEqualTo(before);
 	}
@@ -337,7 +346,7 @@ class ThemeScreensApiTest {
 	void 화면_범위_부여는_그_화면만_열고_다른_화면은_403() throws Exception {
 		uploaded(OCEAN);
 		activeTheme("ocean");
-		Login hero = login(scopedRole("hero"));
+		Login hero = login(scopedRole("ocean", "hero"));
 		ok(get(hero.http(), "hero"));
 		noContent(save(hero.http(), "hero", Map.of("headline", "범위 안")));
 		assertThat(get(hero.http(), "links").statusCode()).isEqualTo(403);
@@ -346,9 +355,67 @@ class ThemeScreensApiTest {
 		assertThat(get(hero.http(), "nope").statusCode()).isEqualTo(403);
 		assertThat(stored("ocean", "links")).isNull();
 		// 전역 부여면 모든 화면
-		Login global = login(scopedRole(null));
+		Login global = login(scopedRole(null, null));
 		ok(get(global.http(), "links"));
 		assertThat(get(global.http(), "nope").statusCode()).isEqualTo(404);
+	}
+
+	/**
+	 * 6-J1 검토 I-1(사용자 확정 — 부여에 테마 키): ocean 의 hero 범위만 받은 역할은 같은 키 hero 를 선언한 dusk 를 켜면 읽지도 쓰지도
+	 * 못한다. 부여 행은 남아 ocean 으로 되돌리면 다시 연다. 전역 부여는 테마와 상관없다.
+	 */
+	@Test
+	void 화면_범위_부여는_그_테마에서만_열고_테마를_바꾸면_403_이고_되돌리면_다시_연다() throws Exception {
+		uploaded(OCEAN);
+		uploaded(OCEAN.replace("\"ocean\"", "\"dusk\"").replace("오션", "황혼"));
+		activeTheme("ocean");
+		String role = scopedRole("ocean", "hero");
+		Login hero = login(role);
+		Login global = login(scopedRole(null, null));
+		ok(get(hero.http(), "hero"));
+		assertThat(listed(hero.http())).containsExactly("hero 메인 배너");
+
+		activeTheme("dusk");
+		assertThat(get(hero.http(), "hero").statusCode()).isEqualTo(403);
+		assertThat(save(hero.http(), "hero", Map.of("headline", "황혼에 쓰기")).statusCode()).isEqualTo(403);
+		assertThat(listed(hero.http())).isEmpty();
+		assertThat(stored("dusk", "hero")).isNull();
+		ok(get(global.http(), "hero"));
+		assertThat(listed(global.http())).containsExactly("hero 메인 배너", "links 링크");
+		assertThat(grants(role)).containsExactly("admin.access -", "theme.edit_content ocean/hero");
+
+		activeTheme("ocean");
+		ok(get(hero.http(), "hero"));
+		noContent(save(hero.http(), "hero", Map.of("headline", "오션에 쓰기")));
+		assertThat(listed(hero.http())).containsExactly("hero 메인 배너");
+	}
+
+	/**
+	 * 6-J3: 폼이 연 테마(theme_key)가 지금 켜진 테마와 다르면 409 이고 저장·기록이 없다. 권한(403) 뒤, 선언(404) 앞이다 — 새 테마가 그 화면을
+	 * 선언하지 않아도 409 다. 테마 키가 없으면 422 다.
+	 */
+	@Test
+	void 폼이_연_테마가_지금_테마가_아니면_409_이고_저장도_기록도_없다() throws Exception {
+		uploaded(OCEAN);
+		uploaded(OCEAN.replace("\"ocean\"", "\"dusk\"").replace("오션", "황혼"));
+		activeTheme("ocean");
+		Login op = login("operator");
+		String opened = ok(get(op.http(), "hero")).get("theme_key").asString();
+		assertThat(opened).isEqualTo("ocean");
+		activeTheme("dusk");
+		HttpResponse<String> stale = save(op.http(), "hero", opened, Map.of("headline", "오션 폼의 값"));
+		assertThat(stale.statusCode()).as(stale.body()).isEqualTo(409);
+		assertThat(json.readTree(stale.body()).get("detail").asString()).isEqualTo("테마가 바뀌었습니다. 새로 고침해 주세요");
+		assertThat(save(op.http(), "nope", opened, Map.of("headline", "x")).statusCode()).isEqualTo(409);
+		fieldError(save(op.http(), "hero", null, Map.of("headline", "x")), "theme_key");
+		assertThat(text("SELECT count(*) FROM theme_screen_values")).isEqualTo("0");
+		assertThat(logs(op.id())).isEmpty();
+		// 권한을 먼저 본다 — 화면 권한이 없으면 낡은 폼이어도 403
+		assertThat(save(login("editor").http(), "hero", opened, Map.of("headline", "x")).statusCode()).isEqualTo(403);
+		// 다시 읽은 폼(dusk)은 저장된다
+		noContent(save(op.http(), "hero", "dusk", Map.of("headline", "황혼 값")));
+		assertThat(stored("dusk", "hero")).isEqualTo("{\"headline\": \"황혼 값\"}");
+		assertThat(stored("ocean", "hero")).isNull();
 	}
 
 	/** 사이드바 목록(6-J2) `키 제목`, 응답 차례. 항목은 key·title 두 칸뿐이다. */
@@ -368,9 +435,10 @@ class ThemeScreensApiTest {
 		Map<String, TestHttp> who = new LinkedHashMap<>();
 		who.put("admin", login("admin").http());
 		who.put("operator", login("operator").http());
-		who.put("전역 부여", login(scopedRole(null)).http());
-		who.put("hero 범위", login(scopedRole("hero")).http());
-		who.put("없는 화면 범위", login(scopedRole("nope")).http());
+		who.put("전역 부여", login(scopedRole(null, null)).http());
+		who.put("hero 범위", login(scopedRole("ocean", "hero")).http());
+		who.put("없는 화면 범위", login(scopedRole("ocean", "nope")).http());
+		who.put("다른 테마의 hero 범위", login(scopedRole("dusk", "hero")).http());
 		who.put("editor", login("editor").http());
 		for (Map.Entry<String, TestHttp> e : who.entrySet()) {
 			List<String> open = new ArrayList<>();
@@ -386,6 +454,7 @@ class ThemeScreensApiTest {
 		assertThat(listed(who.get("hero 범위"))).containsExactly("hero 메인 배너");
 		// 관리자 진입은 있고 테마 화면 권한이 없으면 403 이 아니라 빈 목록이다(사이드바가 부른다)
 		assertThat(listed(who.get("없는 화면 범위"))).isEmpty();
+		assertThat(listed(who.get("다른 테마의 hero 범위"))).isEmpty();
 		assertThat(listed(who.get("editor"))).isEmpty();
 		// 화면이 없는 테마가 활성이면 모두 빈 목록
 		activeTheme("dark");
@@ -545,10 +614,11 @@ class ThemeScreensApiTest {
 		return http.post("/api/admin/roles/" + roleId + "/permissions/revoke", body);
 	}
 
+	/** 역할의 부여 `키 테마/화면`(전역은 `키 -`), 글자 차례. */
 	static List<String> grants(String roleKey) throws SQLException {
 		List<String> out = new ArrayList<>();
 		try (Connection c = f.db();
-				PreparedStatement s = c.prepareStatement("SELECT p.key || ' ' || coalesce(rp.theme_screen, '-') FROM role_permissions rp "
+				PreparedStatement s = c.prepareStatement("SELECT p.key || ' ' || coalesce(rp.theme_key || '/' || rp.theme_screen, '-') FROM role_permissions rp "
 						+ "JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id WHERE r.key = ? ORDER BY 1")) {
 			s.setString(1, roleKey);
 			try (ResultSet r = s.executeQuery()) {
@@ -560,37 +630,57 @@ class ThemeScreensApiTest {
 		return out;
 	}
 
+	/** 부여 본문: theme.edit_content 를 (테마, 화면)으로. */
+	static String screenGrant(String theme, String screen) {
+		return "{\"permission\": \"theme.edit_content\", \"theme_key\": \"" + theme + "\", \"theme_screen\": \"" + screen + "\"}";
+	}
+
 	@Test
 	void 화면_범위로_부여하고_목록에_보이고_그_범위만_뺀다() throws Exception {
 		uploaded(OCEAN);
+		uploaded(OCEAN.replace("\"ocean\"", "\"dusk\"").replace("오션", "황혼"));
 		activeTheme("ocean");
 		String role = "probe_ts" + SEQ.incrementAndGet();
 		f.sql("INSERT INTO roles (key, name) VALUES (?, '시험')", role);
 		Login admin = login("admin");
 		String id = roleId(role);
-		noContent(grant(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"hero\"}"));
-		noContent(grant(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"links\"}"));
+		noContent(grant(admin.http(), id, screenGrant("ocean", "hero")));
+		noContent(grant(admin.http(), id, screenGrant("ocean", "links")));
 		noContent(grant(admin.http(), id, "{\"permission\": \"theme.edit_content\"}"));
-		assertThat(grants(role)).containsExactly("theme.edit_content -", "theme.edit_content hero", "theme.edit_content links");
+		// 같은 화면 키라도 다른 테마에서 준 것은 다른 부여다
+		activeTheme("dusk");
+		noContent(grant(admin.http(), id, screenGrant("dusk", "hero")));
+		assertThat(grants(role)).containsExactly("theme.edit_content -", "theme.edit_content dusk/hero", "theme.edit_content ocean/hero",
+				"theme.edit_content ocean/links");
 		JsonNode listed = ok(admin.http().get("/api/admin/roles"));
 		List<String> shown = new ArrayList<>();
 		for (JsonNode r : listed.get("roles")) {
 			if (r.get("key").asString().equals(role)) {
 				r.get("permissions").forEach(g -> shown.add(g.get("key").asString() + " "
-						+ (g.get("theme_screen").isNull() ? "-" : g.get("theme_screen").asString())));
+						+ (g.get("theme_key").isNull() ? "-" : g.get("theme_key").asString() + "/" + g.get("theme_screen").asString())));
 			}
 		}
-		assertThat(shown).containsExactly("theme.edit_content -", "theme.edit_content hero", "theme.edit_content links");
-		// 전역 빼기는 전역 행만, 화면 빼기는 그 화면만
+		assertThat(shown).containsExactly("theme.edit_content -", "theme.edit_content dusk/hero", "theme.edit_content ocean/hero",
+				"theme.edit_content ocean/links");
+		// A-404 의 화면 고르기: 지금 켜진 테마와 그 테마가 선언한 화면(선언 차례)
+		assertThat(listed.get("theme").toString())
+			.isEqualTo("{\"key\":\"dusk\",\"screens\":[{\"key\":\"hero\",\"title\":\"메인 배너\"},{\"key\":\"links\",\"title\":\"링크\"}]}");
+		// 전역 빼기는 전역 행만, 화면 빼기는 그 (테마, 화면)만 — 켜진 테마가 아니어도 뺄 수 있다
 		noContent(revoke(admin.http(), id, "{\"permission\": \"theme.edit_content\"}"));
-		assertThat(grants(role)).containsExactly("theme.edit_content hero", "theme.edit_content links");
-		noContent(revoke(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"hero\"}"));
-		assertThat(grants(role)).containsExactly("theme.edit_content links");
+		assertThat(grants(role)).containsExactly("theme.edit_content dusk/hero", "theme.edit_content ocean/hero", "theme.edit_content ocean/links");
+		noContent(revoke(admin.http(), id, screenGrant("ocean", "hero")));
+		assertThat(grants(role)).containsExactly("theme.edit_content dusk/hero", "theme.edit_content ocean/links");
+		assertThat(revoke(admin.http(), id, screenGrant("ocean", "hero")).statusCode()).isEqualTo(404);
+		// 짝이 없는 빼기는 어떤 행도 지우지 않는다
 		assertThat(revoke(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"hero\"}").statusCode())
 			.isEqualTo(404);
-		assertThat(logs(admin.id())).containsExactly("role.grant_permission|role|" + id + "|theme.edit_content screen=hero",
-				"role.grant_permission|role|" + id + "|theme.edit_content screen=links", "role.grant_permission|role|" + id + "|theme.edit_content",
-				"role.revoke_permission|role|" + id + "|theme.edit_content", "role.revoke_permission|role|" + id + "|theme.edit_content screen=hero");
+		assertThat(grants(role)).containsExactly("theme.edit_content dusk/hero", "theme.edit_content ocean/links");
+		String log = "role.grant_permission|role|" + id + "|theme.edit_content";
+		String unlog = "role.revoke_permission|role|" + id + "|theme.edit_content";
+		assertThat(logs(admin.id())).containsExactly(log + " theme=ocean screen=hero", log + " theme=ocean screen=links", log,
+				log + " theme=dusk screen=hero", unlog, unlog + " theme=ocean screen=hero");
+		activeTheme("dark");
+		assertThat(ok(admin.http().get("/api/admin/roles")).get("theme").toString()).isEqualTo("{\"key\":\"dark\",\"screens\":[]}");
 	}
 
 	@Test
@@ -604,14 +694,20 @@ class ThemeScreensApiTest {
 		Login admin = login("admin");
 		String id = roleId(role);
 		fieldError(grant(admin.http(), id, "{\"permission\": \"post.read\", \"theme_screen\": \"hero\"}"), "theme_screen");
-		fieldError(grant(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"nope\"}"), "theme_screen");
-		fieldError(grant(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"../evil\"}"), "theme_screen");
-		fieldError(grant(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"hero\", \"board_id\": \"" + board
-				+ "\"}"), "theme_screen");
+		fieldError(grant(admin.http(), id, "{\"permission\": \"post.read\", \"theme_key\": \"ocean\", \"theme_screen\": \"hero\"}"), "theme_screen");
+		fieldError(grant(admin.http(), id, screenGrant("ocean", "nope")), "theme_screen");
+		fieldError(grant(admin.http(), id, screenGrant("ocean", "../evil")), "theme_screen");
+		fieldError(grant(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_key\": \"ocean\", \"theme_screen\": \"hero\", \"board_id\": \""
+				+ board + "\"}"), "theme_screen");
+		// 테마 키와 화면은 짝이다. 테마 키는 지금 켜진 테마여야 한다(다른 테마에서 고른 화면을 지금 테마에 붙이지 않는다)
+		fieldError(grant(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"hero\"}"), "theme_key");
+		fieldError(grant(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_key\": \"ocean\"}"), "theme_screen");
+		fieldError(grant(admin.http(), id, screenGrant("dusk", "hero")), "theme_key");
 		assertThat(grants(role)).isEmpty();
 		// 화면이 없는 테마가 활성이면 어떤 화면도 줄 수 없다
 		noContent(ThemesApiTest.activate(admin.http(), "default"));
-		fieldError(grant(admin.http(), id, "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"hero\"}"), "theme_screen");
+		fieldError(grant(admin.http(), id, screenGrant("ocean", "hero")), "theme_key");
+		fieldError(grant(admin.http(), id, screenGrant("default", "hero")), "theme_screen");
 		assertThat(grants(role)).isEmpty();
 	}
 
@@ -620,15 +716,14 @@ class ThemeScreensApiTest {
 		uploaded(OCEAN);
 		activeTheme("ocean");
 		// role.manage 와 화면 hero 범위의 theme.edit_content 를 가진 관리자: R4 는 전역 보유만 센다
-		String mine = scopedRole("hero");
+		String mine = scopedRole("ocean", "hero");
 		f.sql("INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r, permissions p "
 				+ "WHERE r.key = ? AND p.key IN ('role.manage', 'role.view')", mine);
 		Login lead = login(mine);
 		String target = "probe_ts" + SEQ.incrementAndGet();
 		f.sql("INSERT INTO roles (key, name) VALUES (?, '시험')", target);
 		assertThat(grant(lead.http(), roleId(target), "{\"permission\": \"theme.edit_content\"}").statusCode()).isEqualTo(403);
-		assertThat(grant(lead.http(), roleId(target), "{\"permission\": \"theme.edit_content\", \"theme_screen\": \"hero\"}").statusCode())
-			.isEqualTo(403);
+		assertThat(grant(lead.http(), roleId(target), screenGrant("ocean", "hero")).statusCode()).isEqualTo(403);
 		assertThat(grants(target)).isEmpty();
 		// /api/me 는 범위 부여도 「어딘가에서 가진다」로 보인다(게시판 범위와 같은 표시)
 		assertThat(json.readTree(lead.http().get("/api/me").body()).at("/can/theme.edit_content").asBoolean()).isTrue();

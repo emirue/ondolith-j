@@ -216,17 +216,22 @@ class OpenApiFileTest {
 		assertThat(roles.at("/403/content/application~1problem+json/schema/$ref").asString())
 			.isEqualTo("#/components/schemas/ProblemDetail");
 		assertThat(fieldNames(written.at("/components/schemas/RolesView/properties"))).containsExactlyInAnyOrder("roles",
-				"permissions", "boards");
+				"permissions", "boards", "theme");
 		assertThat(fieldNames(written.at("/components/schemas/RoleView/properties"))).containsExactlyInAnyOrder("id", "key",
 				"name", "description", "is_builtin", "is_superuser", "is_assignable", "visitor_only", "permissions");
 		assertThat(fieldNames(written.at("/components/schemas/Grant/properties"))).containsExactlyInAnyOrder("key",
-				"board_id", "board_name", "theme_screen", "effective");
+				"board_id", "board_name", "theme_key", "theme_screen", "effective");
 		assertThat(fieldNames(written.at("/components/schemas/PermissionView/properties"))).containsExactlyInAnyOrder("key",
 				"description", "visitor", "scoped");
 		assertThat(fieldNames(written.at("/components/schemas/BoardRef/properties"))).containsExactlyInAnyOrder("id",
 				"name", "slug");
 		assertThat(fieldNames(written.at("/components/schemas/PermissionRequest/properties"))).containsExactly("board_id",
-				"permission", "theme_screen");
+				"permission", "theme_key", "theme_screen");
+		assertThat(fieldNames(written.at("/components/schemas/ActiveTheme/properties"))).containsExactly("key", "screens");
+		// 6-J3: 테마 화면 저장은 폼이 연 테마 키를 싣고, 지금 테마와 다르면 409 다
+		assertThat(fieldNames(written.at("/components/schemas/ScreenInput/properties"))).containsExactly("theme_key", "values");
+		assertThat(fieldNames(written.at("/paths/~1api~1admin~1theme-screens~1{key}/post/responses")))
+			.containsExactlyInAnyOrder("204", "400", "401", "403", "404", "409", "422", "429");
 		assertThat(fieldNames(written.at("/components/schemas/RoleRequest/properties"))).containsExactly("role_id");
 		// A-302 작성·A-303 발행·발행 취소·P-202 공개 조회(1-C1 스펙 6절). status 는 거절하려고 받는 칸이라 문서에 적지 않는다
 		JsonNode createPage = written.at("/paths/~1api~1admin~1pages/post/responses");

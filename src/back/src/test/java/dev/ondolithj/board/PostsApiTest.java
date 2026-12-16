@@ -917,7 +917,7 @@ class PostsApiTest {
 	void 테마_화면_범위_행은_게시판_권한의_전역_부여가_아니다() throws Exception {
 		UUID b = board("ps-screen", List.of());
 		try {
-			f.sql("INSERT INTO role_permissions (role_id, permission_id, theme_screen) SELECT r.id, p.id, 'hero' FROM roles r, permissions p "
+			f.sql("INSERT INTO role_permissions (role_id, permission_id, theme_key, theme_screen) SELECT r.id, p.id, 'ocean', 'hero' FROM roles r, permissions p "
 					+ "WHERE r.key = 'anonymous' AND p.key = 'post.read'");
 			boolean raw = f.ctx.getBean(JdbcClient.class)
 				.sql(BoardAccess.ACTOR + " SELECT " + BoardAccess.canOn(Permission.POST_READ, "b.id")

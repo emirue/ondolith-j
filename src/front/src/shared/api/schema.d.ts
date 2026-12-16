@@ -2491,6 +2491,10 @@ export interface components {
         ActivateInput: {
             key?: string;
         };
+        ActiveTheme: {
+            key?: string;
+            screens?: components["schemas"]["ThemeScreenItem"][];
+        };
         AddInput: {
             /** Format: int32 */
             quantity?: number;
@@ -2985,6 +2989,7 @@ export interface components {
             board_name?: string | null;
             effective?: boolean;
             key?: string;
+            theme_key?: string | null;
             theme_screen?: string | null;
         };
         GuestFound: {
@@ -3377,6 +3382,7 @@ export interface components {
             /** Format: uuid */
             board_id?: string;
             permission?: string;
+            theme_key?: string;
             theme_screen?: string;
         };
         PermissionView: {
@@ -3858,8 +3864,11 @@ export interface components {
             boards?: components["schemas"]["BoardRef"][];
             permissions?: components["schemas"]["PermissionView"][];
             roles?: components["schemas"]["RoleView"][];
+            theme?: components["schemas"]["ActiveTheme"];
         };
         ScreenInput: {
+            /** @description 폼을 연 때의 테마 키(GET 의 theme_key). 지금 켜진 테마와 다르면 409, 없으면 422 */
+            theme_key?: string;
             /** @description 칸 키 → 글자. 보낸 칸만 바뀌고 빈 글자는 그 칸을 지운다 */
             values?: {
                 [key: string]: unknown;
@@ -6879,7 +6888,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 역할(키 순)과 A-404 가 고를 권한·게시판 목록. 부여는 (키, 게시판) 한 줄씩(전역 먼저). superuser 역할은 permissions 가 비어 있다 */
+            /** @description 역할(키 순)과 A-404 가 고를 권한·게시판·켜진 테마의 화면 목록. 부여는 (키, 게시판, 테마 화면) 한 줄씩(전역 먼저). superuser 역할은 permissions 가 비어 있다 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6975,7 +6984,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id. 테마 화면 범위가 theme.edit_content 가 아님·게시판과 함께·활성 테마가 선언하지 않은 화면. errors.theme_screen */
+            /** @description 칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id. 테마 화면 범위가 theme.edit_content 가 아님·게시판과 함께·활성 테마가 선언하지 않은 화면. errors.theme_screen. 테마 키가 없거나 지금 켜진 테마가 아님. errors.theme_key */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -11266,7 +11275,16 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description errors.values(객체가 아님·선언에 없는 칸 — 칸 이름을 되비추지 않는다)·errors["values.<칸 키>"](글 500자·긴 글 5,000자·제어 문자·링크 꼴·올린 사진이 아님·글자가 아님) */
+            /** @description 폼을 연 테마(theme_key)가 지금 켜진 테마가 아님 — 저장하지 않는다. 다시 읽어야 한다 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description errors.theme_key(없음)·errors.values(객체가 아님·선언에 없는 칸 — 칸 이름을 되비추지 않는다)·errors["values.<칸 키>"](글 500자·긴 글 5,000자·제어 문자·링크 꼴·올린 사진이 아님·글자가 아님) */
             422: {
                 headers: {
                     [name: string]: unknown;
