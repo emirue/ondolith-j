@@ -153,6 +153,13 @@ describe("테마 화면(A-212)", () => {
     expect(await sent(f)).toEqual({ values: { constructor: "가" } });
   });
 
+  it("칸_키가_public_이어도_라벨이_그_입력칸에_이어지고_공개_안내는_폼_설명이다", async () => {
+    // 칸 id 는 ts-<키> 다 — 화면의 고정 id 가 같은 접두를 쓰면 키 하나로 겹친다
+    renderScreen({ screens: { hero: { ...HERO, fields: [{ key: "public", label: "공개 칸", type: "text" }], values: { public: "값" } } } });
+    expect(await screen.findByLabelText("공개 칸")).toHaveValue("값");
+    expect(screen.getByRole("form", { name: "메인 배너" })).toHaveAccessibleDescription(/누구나 읽을 수 있는 공개 값입니다/);
+  });
+
   it("다른_화면으로_옮기면_값과_오류가_섞이지_않고_초점은_새_제목", async () => {
     renderScreen({ save: () => json(422, { status: 422, detail: "입력이 올바르지 않습니다", errors: { "values.headline": "500자 이하의 한 줄 글자만 받습니다" } }) });
     const u = userEvent.setup();

@@ -114,9 +114,10 @@ function ThemeScreenForm({ screen, canUpload }: { screen: Screen; canUpload: boo
     },
   });
   const err = save.fieldErrors;
+  // 칸 id 는 ts-<칸 키> 다. 고정 id 는 그 접두 밖에 둔다 — 칸 키 public 이 안내 문단 id 와 겹치지 않게
   return (
-    <form aria-label={screen.title} aria-describedby="ts-public" onSubmit={form.handleSubmit((v) => save.save({ ...v, files }))} noValidate className="max-w-lg space-y-4">
-      <p id="ts-public" className="text-sm text-muted-foreground">이 화면에 넣은 값은 누구나 읽을 수 있는 공개 값입니다(/api/theme-screens). 사이트가 공개 화면에 보이는 데 씁니다. 개인정보나 비밀을 넣지 마세요.</p>
+    <form aria-label={screen.title} aria-describedby="theme-screen-public" onSubmit={form.handleSubmit((v) => save.save({ ...v, files }))} noValidate className="max-w-lg space-y-4">
+      <p id="theme-screen-public" className="text-sm text-muted-foreground">이 화면에 넣은 값은 누구나 읽을 수 있는 공개 값입니다(/api/theme-screens). 사이트가 공개 화면에 보이는 데 씁니다. 개인정보나 비밀을 넣지 마세요.</p>
       <SaveAlert failure={save.failure} />
       {err.values && (
         <p ref={valuesError} tabIndex={-1} className="text-sm text-destructive outline-none">
