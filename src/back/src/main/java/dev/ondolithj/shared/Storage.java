@@ -7,7 +7,7 @@ import org.springframework.core.io.Resource;
 
 /**
  * 업로드 바이트의 저장소 경계(6-F1). 키는 행의 stored_path 그대로이고 썸네일은 부르는 쪽이 「-thumb」을 붙인다. 형식 검사·임시 파일·디스크 여유는
- * 경계 밖(업로드 폴더의 달 폴더)에서 하고, 다 지난 파일만 넘긴다. 헤더·권한·404 문구도 부르는 쪽 몫이다. 지금 구현은 {@link LocalStorage} 하나다.
+ * 경계 밖(업로드 폴더의 달 폴더)에서 하고, 다 지난 파일만 넘긴다. 헤더·권한·404 문구도 부르는 쪽 몫이다. 빈은 {@link FileStorage} 하나다(업로드 폴더 + A-210 의 버킷).
  */
 public interface Storage {
 

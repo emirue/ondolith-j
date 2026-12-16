@@ -65,7 +65,9 @@ class ReauthTargetsTest {
 			// 6-D: 백업 만들기·내려받기 허락은 DB 전체와 업로드를 내보낸다(원문 A-604 — superuser + 재인증)
 			"POST /api/admin/backups", "POST /api/admin/backups/{id}/download",
 			// 6-E: 자동 백업 설정은 지시대로 재인증 대상이다 — 원문 FR-726·A-604·D15:537 은 묻지 않는다(decisions.md 「Phase 6-E 구현 결과」 사용자 확인)
-			"POST /api/admin/backups/auto");
+			"POST /api/admin/backups/auto",
+			// 6-F2: A-210 저장·연결 확인은 superuser + 재인증이다(원문 A-210 「동작별 권한」)
+			"POST /api/admin/storage", "POST /api/admin/storage/verify");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -264,6 +266,11 @@ class ReauthTargetsTest {
 					"{\"host\":\"127.0.0.1\",\"port\":2525,\"tls\":\"none\",\"username\":\"\",\"password\":\"\",\"from\":\"rt@ondolith.test\",\"from_name\":\"\"}");
 			// 유형 전환은 대상이다(3-A1 스펙 A1-8, R-4). fixture 는 shop 이라 다른 유형을 보낸다 — 재인증 줄이 빠지면 상태가 바뀐다
 			case "POST /api/admin/site-type" -> new Call("/api/admin/site-type", "{\"type\": \"cms\"}");
+			// A-210: 로컬 저장은 늘 작업 로그를 남기고, 연결 확인은 닫힌 포트로 가 「닿지 못함」을 남긴다 — 재인증 줄이 빠지면 로그가 는다
+			case "POST /api/admin/storage" -> new Call("/api/admin/storage", "{\"backend\": \"local\"}");
+			case "POST /api/admin/storage/verify" -> new Call("/api/admin/storage/verify", "{\"backend\": \"s3\", \"endpoint\": "
+					+ "\"http://127.0.0.1:1\", \"region\": \"ap-northeast-2\", \"bucket\": \"rt-bucket\", \"access_key\": "
+					+ "\"fake-access-key-rt\", \"secret_key\": \"fake-secret-rt\"}");
 			// 시험 발송은 대상 아님(1-E 스펙 5.3)
 			case "POST /api/admin/mail/test" -> new Call("/api/admin/mail/test", "{\"subject\": \"\", \"body\": \"\"}");
 			// 게시판 만들기는 대상 아님(Phase 2 스펙 1.9). 슬러그는 매번 새로

@@ -5,20 +5,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Optional;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
-import org.springframework.stereotype.Component;
 
 /**
  * 업로드 폴더(ondolithj.upload-dir) 구현. 키가 폴더 밖으로 풀리면 열지도 지우지도 옮기지도 않는다 — stored_path CHECK 와 겹 둘이다.
+ * 빈이 아니다 — {@link FileStorage} 가 감싼다(6-F2).
  */
-@Component
 final class LocalStorage implements Storage {
 
 	private final Path root;
 
-	LocalStorage(@Value("${ondolithj.upload-dir}") Path root) {
+	LocalStorage(Path root) {
 		// 「폴더 밖」 판정이 정규화한 폴더로 본다
 		this.root = root.normalize();
 	}
