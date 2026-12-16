@@ -442,10 +442,13 @@ public class ShellController {
 			.body("잠시 뒤 다시 시도하세요".getBytes(StandardCharsets.UTF_8));
 	}
 
-	/** 모든 껍데기(404 밖)의 사이트 메타와 A-201 파비콘(6-I). 404 는 설정을 읽지 않아 파비콘이 없다(P4D-8) — 브라우저 기본이다. */
-	private String site(String name, Map<String, String> settings) {
+	/**
+	 * 모든 껍데기(404 밖)의 사이트 메타와 A-201 파비콘(6-I). 404 는 설정을 읽지 않아 파비콘이 없다(P4D-8) — 브라우저 기본이다. 파비콘은 상대 주소다 — 접속
+	 * 출처가 site-url 과 다르면(www·apex, 원본 직접 접속) 절대 주소는 CSP img-src 'self' 에 막힌다(6-I 검토 I-1). 검색엔진이 읽는 JSON-LD logo 만 절대 주소다.
+	 */
+	private static String site(String name, Map<String, String> settings) {
 		String icon = !settings.containsKey("site.favicon") ? ""
-				: "<link rel=\"icon\" href=\"" + text(url("/api/media/" + settings.get("site.favicon"))) + "\">";
+				: "<link rel=\"icon\" href=\"" + text("/api/media/" + settings.get("site.favicon")) + "\">";
 		return meta("property", "og:site_name", name) + meta("name", "twitter:card", "summary") + icon;
 	}
 

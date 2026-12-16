@@ -1597,16 +1597,17 @@ class ShellApiTest {
 	// ---- 6-I 로고·파비콘(A-201 사진, FR-310·FR-719)
 
 	/**
-	 * 파비콘: 404 밖 모든 껍데기(내용·앱·관리)의 head 에 site-url 기준 절대 주소의 <link rel="icon"> 가 하나다. 지정이 없으면 없다(브라우저 기본). 404 는 설정을
+	 * 파비콘: 404 밖 모든 껍데기(내용·앱·관리)의 head 에 상대 주소(/api/media/{id})의 <link rel="icon"> 가 하나다 — 접속 출처가 site-url 과 달라도 CSP
+	 * img-src 'self' 에 막히지 않게(6-I 검토 I-1, /api/site 와 같다). 지정이 없으면 없다(브라우저 기본). 404 는 설정을
 	 * 읽지 않아(P4D-8) 늘 없다. 쿠키가 붙어도 익명과 같다. 사진 행이 없어지거나 DB 값이 깨져도 싣지 않고 503 이 아니다. 빌드 index.html 에는 기본 아이콘이
 	 * 없어 둘이 나가지 않는다.
 	 */
 	@Test
-	void P6I_2_파비콘은_404_밖_모든_껍데기에_절대_주소_link_하나다() throws Exception {
+	void P6I_2_파비콘은_404_밖_모든_껍데기에_상대_주소_link_하나다() throws Exception {
 		List<String> paths = List.of("/", "/about", "/board/b-pub", "/board/b-pub/" + visible, "/login", "/me", "/admin", "/admin/users");
 		assertThat(Files.readString(Path.of("../front/index.html"))).doesNotContainPattern("(?i)rel=[\"']?[^\"'>]*icon");
 		UUID photo = media();
-		String url = "http://site.ondolith.test/api/media/" + photo;
+		String url = "/api/media/" + photo;
 		TestHttp admin = admin();
 		try {
 			for (String p : paths) {
