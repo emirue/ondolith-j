@@ -909,6 +909,28 @@ class PostsApiTest {
 		}
 	}
 
+	/**
+	 * 6-J1 검토 M-1: 테마 화면 범위 행(board_id NULL, theme_screen 있음)은 게시판 판정에서 전역이 아니다. API 는 그런 행을 theme.edit_content
+	 * 에만 만들지만, DB 에 직접 넣은 행도 게시판 권한을 열지 않는다.
+	 */
+	@Test
+	void 테마_화면_범위_행은_게시판_권한의_전역_부여가_아니다() throws Exception {
+		UUID b = board("ps-screen", List.of());
+		try {
+			f.sql("INSERT INTO role_permissions (role_id, permission_id, theme_screen) SELECT r.id, p.id, 'hero' FROM roles r, permissions p "
+					+ "WHERE r.key = 'anonymous' AND p.key = 'post.read'");
+			boolean raw = f.ctx.getBean(JdbcClient.class)
+				.sql(BoardAccess.ACTOR + " SELECT " + BoardAccess.canOn(Permission.POST_READ, "b.id")
+						+ " FROM boards b CROSS JOIN actor a WHERE b.slug = ?")
+				.params(null, false, "ps-screen").query(Boolean.class).single();
+			assertThat(raw).isFalse();
+		}
+		finally {
+			f.sql("DELETE FROM role_permissions WHERE theme_screen IS NOT NULL");
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
 	// ---- 커스텀 필드 읽기(2-C 스펙 4.3, S-26, P2C-5·8) ----
 
 	/** SQL 필드 정의. 라벨은 「라벨 <키>」. 게시판을 지우면 CASCADE 로 간다. */
