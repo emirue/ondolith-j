@@ -150,7 +150,7 @@
   - **J2 관리 화면·공개 값**: 사이드바, 칸 종류별 입력(링크는 `shared/LinkCheck.java`, 사진은 A-310 처리), 공개 API 의 값.
   - J1 결과(2026-12-16): U12 (가)+(다)대로 설정형 화면만이다. 칸은 `text`·`textarea`·`url`·`image` 넷, 값은 `theme_screen_values`(테마 키·화면 키·JSONB, V33), 권한은 원문 D41 대로 `theme.edit_content` 에 `role_permissions.theme_screen` 범위다. 관리자 API 는 GET·POST `/api/admin/theme-screens/{key}`(재인증 없음, 기록에 값 없음)다. 테마를 지워도 값은 남는다. 자세한 것은 `docs/decisions.md` 「Phase 6-J1 구현 결과」.
   - J2 결과(2026-12-16): 관리 사이드바 「테마 설정」은 고칠 수 있는 화면만 주는 `GET /api/admin/theme-screens` 로 그리고, A-212 화면(`/admin/theme-screens/:key`)은 선언대로 칸 넷을 그린다(사진은 A-310 올리기, `page.update`). 공개 값은 익명 `GET /api/theme-screens`(JSON 까지, 공개 읽기 IP 한도)이고 그리기는 설치처 몫이다(U12 (가)). 제목·라벨·값의 방향 제어 문자는 서버가 거부한다(J1 M-3). A-403 화면 고르기는 J1 I-1 결정 대기라 만들지 않았다. 자세한 것은 `docs/decisions.md` 「Phase 6-J2 구현 결과」.
-  - J3 결과(2026-12-16): J1 I-1 을 사용자 확정대로 풀었다 — 화면 범위 부여는 `(theme_key, theme_screen)` 쌍이고(V34, 짝 CHECK, 테마 키 없는 옛 행은 삭제) 켜진 테마의 같은 키일 때만 화면을 연다. A-403 은 켜진 테마의 화면 하나로 `theme.edit_content` 를 준다. A-212 저장은 폼이 연 `theme_key` 를 싣고, 테마가 바뀌었으면 409 다. 자세한 것은 `docs/decisions.md` 「Phase 6-J3 구현 결과」.
+  - J3 결과(2026-12-16): J1 I-1 을 사용자 확정대로 풀었다 — 화면 범위 부여는 `(theme_key, theme_screen)` 쌍이고(V34, 짝 CHECK, 테마 키 없는 옛 행은 삭제) 켜진 테마의 같은 키일 때만 화면을 연다. A-403 은 켜진 테마의 화면 하나로 `theme.edit_content` 를 준다. A-212 저장은 폼이 연 `theme_key` 를 싣고, 테마가 바뀌었으면 409 다. 테마를 지우면 그 테마의 화면 범위 부여도 지운다(독립 검토 I-1). 자세한 것은 `docs/decisions.md` 「Phase 6-J3 구현 결과」.
 
 **임계 경로**: U2 → 6-D → 6-E → U4·U5·U6 → 6-F1 → 6-F2a → 6-F2b → 6-F3 → 6-F4. 지도(6-H)는 이 길과 따로지만 U7 이 가장 늦게 풀릴 수 있다. 원문의 임계 경로 첫 작업은 W6-01(원문 81:519)인데, 여기서는 이미 있다.
 
