@@ -1,7 +1,10 @@
+import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, type ReactElement } from "react";
 import { NavLink, Outlet, Route } from "react-router";
 import { useLogout, useMe } from "@/features/auth/useMe";
 import { useSite } from "@/features/home/useSite";
+import { api } from "@/shared/api/client";
+import { LoadError } from "@/shared/api/load";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { Button } from "@/shared/ui/button";
 import { LoadFailed } from "@/shared/ui/LoadFailed";
@@ -21,6 +24,7 @@ import { RolesPage } from "./RolesPage";
 import { SeoPage } from "./SeoPage";
 import { SettingsPage } from "./SettingsPage";
 import { SystemPage } from "./SystemPage";
+import { ThemeScreenPage } from "./ThemeScreenPage";
 import { ThemesPage } from "./ThemesPage";
 import { UserDetailPage } from "./UserDetailPage";
 import { UserFieldsPage } from "./UserFieldsPage";
@@ -36,9 +40,9 @@ const ShopScreen = lazy(() => import("./shop").catch(() => ({ default: () => <Lo
  * orders 항목(A-504·A-505)은 /api/site 의 order_view 일 때 — shop 과 「cms + 주문 있음」(3-F PF-27). 그 화면도 커머스 chunk 안이다(3-F Ruling 1).
  */
 export const ADMIN_SCREENS: {
-  path: "settings" | "seo" | "mail" | "oplog" | "system" | "users" | "user-fields" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "posts" | "comments" | "attachments" | "menus" | "themes" | "shop/products" | "shop/categories" | "shop/products/new" | "shop/products/:id" | "shop/terms" | "shop/policy" | "shop/payment" | "shop/payments" | "shop/webhooks" | "shop/orders" | "shop/orders/:orderNo" | "shop/stock" | "shop/products/:id/labels" | "shop/orders/:orderNo/pick";
+  path: "settings" | "seo" | "mail" | "oplog" | "system" | "users" | "user-fields" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "posts" | "comments" | "attachments" | "menus" | "themes" | "theme-screens/:key" | "shop/products" | "shop/categories" | "shop/products/new" | "shop/products/:id" | "shop/terms" | "shop/policy" | "shop/payment" | "shop/payments" | "shop/webhooks" | "shop/orders" | "shop/orders/:orderNo" | "shop/stock" | "shop/products/:id/labels" | "shop/orders/:orderNo/pick";
   name: string;
-  perm: "settings.update" | "log.view" | "settings.view" | "user.view" | "role.view" | "user.create" | "user.update" | "page.view" | "page.create" | "board.view" | "board.manage" | "comment.moderate" | "post.moderate" | "menu.manage" | "theme.view" | "product.view" | "product.manage" | "payment.view" | "order.view" | "order.update";
+  perm: "settings.update" | "log.view" | "settings.view" | "user.view" | "role.view" | "user.create" | "user.update" | "page.view" | "page.create" | "board.view" | "board.manage" | "comment.moderate" | "post.moderate" | "menu.manage" | "theme.view" | "theme.edit_content" | "product.view" | "product.manage" | "payment.view" | "order.view" | "order.update";
   menu: boolean;
   shop?: true;
   orders?: true;
@@ -75,6 +79,8 @@ export const ADMIN_SCREENS: {
   { path: "boards/new", name: "새 게시판", perm: "board.manage", menu: false, element: <BoardEditPage /> },
   { path: "boards/:id", name: "게시판 편집", perm: "board.view", menu: false, element: <BoardEditPage /> },
   { path: "boards/:id/fields", name: "게시판 필드", perm: "board.manage", menu: false, element: <BoardFieldsPage /> },
+  // 테마가 선언한 화면(A-212, 6-J2). 메뉴는 이 표가 아니라 「테마 설정」 묶음이 목록 API 로 그린다 — 메뉴 숨김(FR-720) 대상도 아니다(원문 D41 4절)
+  { path: "theme-screens/:key", name: "테마 화면", perm: "theme.edit_content", menu: false, element: <ThemeScreenPage /> },
   { path: "shop/products/new", name: "새 상품", perm: "product.manage", menu: false, shop: true, element: <ShopScreen screen="productNew" /> },
   { path: "shop/products/:id", name: "상품 편집", perm: "product.view", menu: false, shop: true, element: <ShopScreen screen="product" /> },
   { path: "shop/products/:id/labels", name: "QR 라벨", perm: "product.view", menu: false, shop: true, element: <ShopScreen screen="labels" /> },
@@ -110,6 +116,17 @@ export function AdminLayout() {
   // site 읽기에 실패하면 쇼핑몰이 아니고 주문도 없고 숨긴 메뉴도 없는 것으로 본다
   const site = adminSite(siteData);
   const hidden = siteData?.hidden_menus ?? [];
+  // 테마 화면(6-J2): can 은 부를지만 정한다 — 화면 범위만 있어도 참이라(J1 검토 M-6) 그리는 항목은 서버가 화면마다 판정한 목록뿐이다.
+  // 키가 ["admin", "themes"] 아래라 테마 켜기·올리기·지우기(ThemesPage 의 무효화)가 이 목록도 다시 읽게 한다. 읽기 실패는 메뉴가 없는 것으로 본다
+  const themeScreens = useQuery({
+    queryKey: ["admin", "themes", "screens"],
+    enabled: can?.["theme.edit_content"] === true,
+    queryFn: async () => {
+      const { data, response } = await api.GET("/api/admin/theme-screens");
+      if (!response.ok) throw new LoadError(response.status);
+      return data?.screens ?? [];
+    },
+  }).data ?? [];
   // FR-721: 파일을 끄는 동안 칸 밖에 놓아도 브라우저가 파일을 열지 않게. 칸이 먼저 받은 끌기(기본 동작을 막음)와 파일이 아닌 끌기는 건드리지 않는다
   useEffect(() => {
     const guard = (e: DragEvent) => {
@@ -137,6 +154,18 @@ export function AdminLayout() {
             </li>
           ))}
         </ul>
+        {themeScreens.length > 0 && (
+          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+            <span id="theme-screens-menu" className="font-medium">테마 설정</span>
+            <ul aria-labelledby="theme-screens-menu" className="flex flex-wrap gap-x-4 gap-y-1">
+              {themeScreens.map((s) => (
+                <li key={s.key}>
+                  <NavLink to={`/admin/theme-screens/${s.key}`} className="underline aria-[current=page]:font-semibold">{s.title}</NavLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </nav>
       {/* 커머스 chunk 를 받는 동안 메뉴·제목은 남긴다 */}
       <Suspense fallback={null}>

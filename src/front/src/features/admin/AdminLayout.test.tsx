@@ -437,3 +437,65 @@ describe("관리자 셸 메뉴", () => {
     }
   });
 });
+
+describe("테마 설정 메뉴(A-212, 6-J2)", () => {
+  const OCEAN = { key: "ocean", name: "오션", author: "저자", version: "1.0.0", builtin: false, state: "ok" };
+  const DEFAULT = { key: "default", name: "기본", author: null, version: null, builtin: true, state: "ok" };
+
+  /** 사이드바 목록은 부를 때마다 lists 의 다음 것(끝이면 마지막). /api/me 의 can 은 인자. */
+  function renderThemeMenu(can: Record<string, boolean>, lists: { key: string; title: string }[][], route = "/admin") {
+    let n = 0;
+    const f = mockApi((req) => {
+      const path = new URL(req.url).pathname;
+      if (path === "/api/admin/theme-screens") return json(200, { screens: lists[Math.min(n++, lists.length - 1)] });
+      if (path === "/api/admin/theme-screens/hero") return json(200, { theme_key: "ocean", key: "hero", title: "메인 배너", fields: [{ key: "headline", label: "큰 제목", type: "text" }], values: {} });
+      if (path === "/api/admin/themes") return json(200, { items: [DEFAULT, OCEAN], active_key: "default", effective_key: "default", dev_build: false });
+      if (path === "/api/admin/themes/active") return new Response(null, { status: 204 });
+      if (path === "/api/admin/dashboard") return json(200, { posts: [] });
+      return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can: { "admin.access": true, ...can } });
+    });
+    renderWithQuery(
+      <Routes>
+        <Route path="/admin" element={<AdminLayout />}>{adminRoutes({ shop: false, orderView: false })}</Route>
+      </Routes>,
+      route,
+      { notice: true },
+    );
+    return f;
+  }
+
+  const listCalls = (f: ReturnType<typeof mockApi>) => f.mock.calls.filter(([req]) => new URL(req.url).pathname === "/api/admin/theme-screens");
+
+  it("목록_API_가_준_화면만_테마_설정_아래에_그리고_누르면_그_화면이_열린다", async () => {
+    renderThemeMenu({ "theme.edit_content": true }, [[{ key: "hero", title: "메인 배너" }]]);
+    const group = await screen.findByRole("list", { name: "테마 설정" });
+    const link = within(group).getByRole("link", { name: "메인 배너" });
+    expect(link).toHaveAttribute("href", "/admin/theme-screens/hero");
+    await userEvent.setup().click(link);
+    expect(await screen.findByRole("heading", { name: "메인 배너", level: 2 })).toHaveFocus();
+    expect(link).toHaveAttribute("aria-current", "page");
+    // 테마 화면은 메뉴 숨김(FR-720) 대상이 아니다(원문 D41 4절) — 메뉴 표에 없어 위 HiddenMenus 연결 시험이 그대로다
+    expect(ADMIN_SCREENS.filter((s) => s.menu).map((s) => s.path as string).filter((p) => p.startsWith("theme-screens"))).toEqual([]);
+  });
+
+  it("theme_edit_content_가_없으면_목록을_부르지_않고_빈_목록이면_묶음이_없다", async () => {
+    const f = renderThemeMenu({ "settings.update": true }, [[{ key: "hero", title: "메인 배너" }]]);
+    await within(screen.getByRole("navigation", { name: "관리자 메뉴" })).findByRole("link", { name: "사이트 설정" });
+    expect(listCalls(f)).toHaveLength(0);
+    expect(screen.queryByText("테마 설정")).toBeNull();
+    cleanup();
+    const g = renderThemeMenu({ "theme.edit_content": true }, [[]]);
+    await vi.waitFor(() => expect(listCalls(g)).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText("테마 설정")).toBeNull();
+  });
+
+  it("테마를_켜면_목록을_다시_읽어_메뉴가_바뀐다", async () => {
+    const f = renderThemeMenu({ "theme.view": true, "theme.activate": true, "theme.edit_content": true }, [[], [{ key: "hero", title: "메인 배너" }]], "/admin/themes");
+    await vi.waitFor(() => expect(listCalls(f)).toHaveLength(1));
+    const row = within((await screen.findByRole("table", { name: "테마 목록" })).querySelector("tbody")!).getByText("오션").closest("tr")!;
+    await userEvent.setup().click(within(row).getByRole("button", { name: "켜기" }));
+    expect(await within(await screen.findByRole("list", { name: "테마 설정" })).findByRole("link", { name: "메인 배너" })).toBeInTheDocument();
+    expect(listCalls(f)).toHaveLength(2);
+  });
+});
