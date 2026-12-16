@@ -150,6 +150,24 @@ describe("작업 로그", () => {
     expect(cells).toEqual(["주문 취소", "환불"]);
   });
 
+  it("백업_동작_넷의_이름표와_자동_백업의_시스템_주체", async () => {
+    const labels = { "backup.create": "백업 만들기", "backup.download": "백업 내려받기", "backup.auto": "자동 백업", "backup.settings": "자동 백업 설정" };
+    renderOplog(() =>
+      json(200, {
+        items: Object.keys(labels).map((action) =>
+          row(action === "backup.auto" ? { action, target_type: "backup", actor_user_id: null, actor_email: "" } : { action, target_type: "backup" }),
+        ),
+        page: 1,
+        page_size: 100,
+        total: 4,
+      }),
+    );
+    const table = await screen.findByRole("table", { name: "작업 로그" });
+    const rows = within(table).getAllByRole("row").slice(1).map((tr) => within(tr).getAllByRole("cell"));
+    expect(rows.map((c) => c[2]!.textContent)).toEqual(Object.values(labels));
+    expect(rows[2]![1]).toHaveTextContent("시스템");
+  });
+
   it("반품_이름표", async () => {
     renderOplog(() => json(200, { items: [row({ action: "order.return", target_type: "order", summary: "수거 확인 buyer · deduct 3000 · 5e700000" })], page: 1, page_size: 100, total: 1 }));
     const table = await screen.findByRole("table", { name: "작업 로그" });

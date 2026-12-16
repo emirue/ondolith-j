@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
+import java.time.LocalDateTime;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -291,6 +292,8 @@ class BackupsTest {
 		Files.createDirectories(dir);
 		for (String n : List.of(".ondolith-j-backup-20261216-010203-004.zip.part", ".ondolith-j-backup-20261216-010203-004.dump.part",
 				".ondolith-j-backup-20261216-010203-004.err.part", ".ondolith-j-backup-20261216-010203-004.pgpass.part",
+				// 자동 묶음(6-E)의 만드는 중 파일도 같은 꼴이다
+				".ondolith-j-backup-20261216-030000-000-auto.zip.part", ".ondolith-j-backup-20261216-030000-000-auto.pgpass.part",
 				"ondolith-j-backup-20261216-010203-004.zip", "keep.part", ".ondolith-j-backup-x.zip.part")) {
 			Files.writeString(dir.resolve(n), "x");
 		}
@@ -476,5 +479,161 @@ class BackupsTest {
 		Backups.libpq(env, Map.of("PGHOST", "h", "PGUSER", "u"), Path.of("/tmp/fake.pgpass"));
 		assertThat(env).isEqualTo(Map.of("PATH", "/usr/bin", "HOME", "/home/fake", "PGHOST", "h", "PGUSER", "u", "PGPASSFILE",
 				"/tmp/fake.pgpass"));
+	}
+
+	static final LocalDateTime AT = LocalDateTime.of(2026, 12, 16, 3, 0);
+
+	static final String NEW_AUTO = "20261216-030000-000-auto";
+
+	/** 자동 묶음(6-E) 셋 — 이름(id) 차례와 반대로 수정 시각을 준다(오래된 이름이 가장 새 수정 시각). 지우는 차례가 수정 시각이 아니라 id 임을 본다. */
+	List<String> oldAutos() throws IOException {
+		Files.createDirectories(dir);
+		List<String> ids = List.of("20251201-030000-000-auto", "20251202-030000-000-auto", "20251203-030000-000-auto");
+		for (int i = 0; i < ids.size(); i++) {
+			Path p = Files.writeString(dir.resolve("ondolith-j-backup-" + ids.get(i) + ".zip"), "old-" + i);
+			Files.setLastModifiedTime(p, java.nio.file.attribute.FileTime.from(java.time.Instant.parse("2026-01-0" + (9 - i) + "T00:00:00Z")));
+		}
+		return ids;
+	}
+
+	/** 자동 묶음에 딸린 것: 끝난 상태와, 그때 실행기의 상태(끝 처리가 상태를 바꾸기 전에 불리는지). */
+	record Finished(Backups.Status result, String stateThen) {
+	}
+
+	@Test
+	void 자동_묶음은_시작_시각에_auto_를_붙이고_다_만든_뒤에만_오래된_자동_묶음부터_보관_개수만큼_남긴다() throws Exception {
+		List<String> old = oldAutos();
+		// 지우지 않는 것: 수동 묶음, 자동 꼴 이름의 링크(바깥 파일을 가리킴)·폴더, 꼴이 아닌 파일(원문 이름 포함)
+		Files.writeString(dir.resolve("ondolith-j-backup-20251130-010000-000.zip"), "manual");
+		Path outside = Files.writeString(tmp.resolve("outside.zip"), "outside");
+		Files.createSymbolicLink(dir.resolve("ondolith-j-backup-20251101-030000-000-auto.zip"), outside);
+		Files.createDirectories(dir.resolve("ondolith-j-backup-20251102-030000-000-auto.zip"));
+		Files.writeString(dir.resolve("note.txt"), "n");
+		Files.writeString(dir.resolve("auto-20251201-0300.zip"), "o");
+		// pg_dump 가 도는 때(새 묶음 완성 전)의 폴더 — 이때 지우면 실패한 날 이전 묶음도 사라진다
+		Path seen = tmp.resolve("seen");
+		Backups b = backups(script("ls '" + dir + "' > '" + seen + "'\nprintf 'PGDMP-fake'"));
+		List<Finished> done = new java.util.concurrent.CopyOnWriteArrayList<>();
+		String id = b.startAuto(AT, 2, s -> done.add(new Finished(s, b.status().state()))).orElseThrow();
+		assertThat(id).isEqualTo(NEW_AUTO);
+		Backups.Status s = await(b);
+		assertThat(s).isEqualTo(new Backups.Status("done", NEW_AUTO, null));
+		assertThat(done).containsExactly(new Finished(s, "running"));
+		assertThat(Files.readAllLines(seen)).contains("ondolith-j-backup-" + old.get(0) + ".zip", "ondolith-j-backup-" + old.get(1) + ".zip");
+		assertThat(names(dir)).containsExactly("auto-20251201-0300.zip", "note.txt", "ondolith-j-backup-20251101-030000-000-auto.zip",
+				"ondolith-j-backup-20251102-030000-000-auto.zip", "ondolith-j-backup-20251130-010000-000.zip",
+				"ondolith-j-backup-" + old.get(2) + ".zip", "ondolith-j-backup-" + NEW_AUTO + ".zip");
+		assertThat(Files.isSymbolicLink(dir.resolve("ondolith-j-backup-20251101-030000-000-auto.zip"))).isTrue();
+		assertThat(Files.readString(outside)).isEqualTo("outside");
+		assertThat(b.list()).extracting(Backups.BackupFile::id, Backups.BackupFile::auto)
+			.containsExactly(org.assertj.core.groups.Tuple.tuple(NEW_AUTO, true), org.assertj.core.groups.Tuple.tuple(old.get(2), true),
+					org.assertj.core.groups.Tuple.tuple("20251130-010000-000", false));
+		assertThat(b.file(NEW_AUTO)).contains(dir.resolve("ondolith-j-backup-" + NEW_AUTO + ".zip"));
+		for (String bad : List.of(NEW_AUTO + "x", "20261216-030000-000-AUTO", "20261216-030000-000-", "20261216-030000-000auto")) {
+			assertThat(b.file(bad)).as(bad).isEmpty();
+		}
+		// 수동 만들기는 지우지 않는다 — 보관 개수는 자동 묶음에만 건다
+		b.start().orElseThrow();
+		assertThat(await(b).state()).isEqualTo("done");
+		assertThat(b.list().stream().filter(f -> !f.auto())).hasSize(2);
+		assertThat(b.list().stream().filter(Backups.BackupFile::auto)).hasSize(2);
+		b.destroy();
+	}
+
+	@Test
+	void 자동_백업이_실패하면_보관_정리를_하지_않고_이전_자동_묶음이_그대로다() throws Exception {
+		List<String> old = oldAutos();
+		Map<String, String> before = new TreeMap<>();
+		for (String id : old) {
+			before.put(id, Files.readString(dir.resolve("ondolith-j-backup-" + id + ".zip")));
+		}
+		Backups b = backups(script("echo boom >&2\nexit 2"));
+		List<Backups.Status> done = new java.util.concurrent.CopyOnWriteArrayList<>();
+		b.startAuto(AT, 1, done::add).orElseThrow();
+		Backups.Status s = await(b);
+		assertThat(s.state()).isEqualTo("failed");
+		assertThat(done).containsExactly(s);
+		Map<String, String> after = new TreeMap<>();
+		for (String id : old) {
+			after.put(id, Files.readString(dir.resolve("ondolith-j-backup-" + id + ".zip")));
+		}
+		assertThat(after).isEqualTo(before);
+		assertThat(names(dir)).hasSize(3).noneMatch(n -> n.endsWith(".part"));
+		b.destroy();
+	}
+
+	@Test
+	void 수동과_자동은_한_번에_하나다() throws Exception {
+		Path gate = Files.createFile(tmp.resolve("gate"));
+		Backups b = backups(script("while [ -f '" + gate + "' ]; do sleep 0.05; done\nprintf x"));
+		List<Backups.Status> done = new java.util.concurrent.CopyOnWriteArrayList<>();
+		String manual = b.start().orElseThrow();
+		assertThat(b.startAuto(AT, 1, done::add)).isEmpty();
+		Files.delete(gate);
+		assertThat(await(b)).isEqualTo(new Backups.Status("done", manual, null));
+		assertThat(done).isEmpty();
+		Files.createFile(gate);
+		b.startAuto(AT, 1, done::add).orElseThrow();
+		assertThat(b.start()).isEmpty();
+		Files.delete(gate);
+		assertThat(await(b)).isEqualTo(new Backups.Status("done", NEW_AUTO, null));
+		assertThat(done).hasSize(1);
+		b.destroy();
+	}
+
+	@Test
+	void 자동도_업로드_폴더가_설정_파일을_품거나_백업_폴더와_같으면_실패하고_이전_자동_묶음을_지우지_않는다() throws Exception {
+		List<String> old = oldAutos();
+		Path called = tmp.resolve("called");
+		config = Files.writeString(tmp.resolve("ondolith-j.properties"), "seal.key=fake-seal");
+		uploads = tmp;
+		Backups b = backups(script("touch '" + called + "'\nprintf x"));
+		List<Backups.Status> done = new java.util.concurrent.CopyOnWriteArrayList<>();
+		b.startAuto(AT, 1, done::add).orElseThrow();
+		assertThat(await(b).error()).isEqualTo(Backups.CONFIG_INSIDE);
+		b.destroy();
+		uploads = dir;
+		b = backups(script("touch '" + called + "'\nprintf x"));
+		b.startAuto(AT, 1, done::add).orElseThrow();
+		assertThat(await(b).error()).isEqualTo(Backups.SAME_DIR);
+		b.destroy();
+		assertThat(done).extracting(Backups.Status::state).containsExactly("failed", "failed");
+		assertThat(called).doesNotExist();
+		assertThat(b.list()).extracting(Backups.BackupFile::id).containsExactlyElementsOf(old.reversed());
+	}
+
+	@Test
+	void 폴더에_더_미래_id_의_자동_묶음이_있어도_방금_만든_묶음은_지우지_않는다() throws Exception {
+		// 서버 시계가 뒤로 갔거나 다른 서버의 묶음을 복사해 넣은 경우(6-E 독립 검토 C-1). 보관 2 는 방금 것 + 나머지 중 id 가 가장 큰 것, 보관 1 은 방금 것만
+		oldAutos();
+		Files.writeString(dir.resolve("ondolith-j-backup-20270101-030000-000-auto.zip"), "future-1");
+		Files.writeString(dir.resolve("ondolith-j-backup-20270102-030000-000-auto.zip"), "future-2");
+		Backups b = backups(script("printf x"));
+		b.startAuto(AT, 2, s -> {
+		}).orElseThrow();
+		assertThat(await(b)).isEqualTo(new Backups.Status("done", NEW_AUTO, null));
+		assertThat(b.list()).extracting(Backups.BackupFile::id).containsExactly("20270102-030000-000-auto", NEW_AUTO);
+		b.startAuto(AT.plusDays(1), 1, s -> {
+		}).orElseThrow();
+		assertThat(await(b)).isEqualTo(new Backups.Status("done", "20261217-030000-000-auto", null));
+		assertThat(b.list()).extracting(Backups.BackupFile::id).containsExactly("20261217-030000-000-auto");
+		b.destroy();
+	}
+
+	@Test
+	void 보관_정리에서_폴더를_읽지_못해도_새_묶음은_성공이고_이전_자동_묶음은_그대로다() throws Exception {
+		// 6-E 독립 검토 m-3. pg_dump 가 도는 동안 폴더의 읽기 권한만 뺀다 — 묶음 쓰기·옮기기(쓰기·찾기 권한)는 되고 정리의 목록 읽기만 실패한다
+		List<String> old = oldAutos();
+		Backups b = backups(script("chmod 300 '" + dir + "'\nprintf x"));
+		try {
+			b.startAuto(AT, 1, s -> {
+			}).orElseThrow();
+			assertThat(await(b)).isEqualTo(new Backups.Status("done", NEW_AUTO, null));
+		}
+		finally {
+			Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"));
+		}
+		assertThat(b.list()).extracting(Backups.BackupFile::id).containsExactly(NEW_AUTO, old.get(2), old.get(1), old.get(0));
+		b.destroy();
 	}
 }

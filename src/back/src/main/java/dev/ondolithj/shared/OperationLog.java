@@ -57,7 +57,8 @@ public class OperationLog {
 		ORDER_TRANSITION("order.transition", "order"), ORDER_SHIPMENT("order.shipment", "order"),
 		ORDER_CANCEL("order.cancel", "order"), ORDER_REFUND("order.refund", "order"), ORDER_RETURN("order.return", "order"),
 		ORDER_PICK("order.pick", "order"),
-		BACKUP_CREATE("backup.create", "backup"), BACKUP_DOWNLOAD("backup.download", "backup");
+		BACKUP_CREATE("backup.create", "backup"), BACKUP_DOWNLOAD("backup.download", "backup"),
+		BACKUP_AUTO("backup.auto", "backup"), BACKUP_SETTINGS("backup.settings", "backup");
 
 		private final String key;
 

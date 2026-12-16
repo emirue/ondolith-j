@@ -359,6 +359,56 @@
         },
         "type" : "object"
       },
+      "AutoRequest" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "hour" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "keep" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "AutoView" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "failed_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "failure" : {
+            "type" : "string"
+          },
+          "hour" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "keep" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "last_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "next_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "zone" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "BackupCreated" : {
         "properties" : {
           "id" : {
@@ -369,6 +419,9 @@
       },
       "BackupFile" : {
         "properties" : {
+          "auto" : {
+            "type" : "boolean"
+          },
           "created_at" : {
             "format" : "date-time",
             "type" : "string"
@@ -385,6 +438,9 @@
       },
       "BackupsView" : {
         "properties" : {
+          "auto" : {
+            "$ref" : "#/components/schemas/AutoView"
+          },
           "error" : {
             "type" : "string"
           },
@@ -5340,6 +5396,77 @@
               }
             },
             "description" : "다른 백업을 만드는 중"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "backup-controller" ]
+      }
+    },
+    "/api/admin/backups/auto" : {
+      "post" : {
+        "operationId" : "autoSave",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AutoRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "저장됨(값이 같아도). 바뀌었으면 작업 로그 backup.settings 한 줄(켜짐/꺼짐·시·보관 개수)"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·칸의 형이 맞지 않음"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "settings.update 권한 없음·superuser 아님·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.hour(0~23 밖·없음)·errors.keep(1~30 밖·없음)"
           },
           "429" : {
             "content" : {

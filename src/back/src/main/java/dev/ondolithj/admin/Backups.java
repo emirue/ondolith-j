@@ -34,6 +34,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.Deflater;
@@ -53,15 +54,18 @@ import org.springframework.stereotype.Component;
  * PGPASSWORD 는 libpq 문서가 권하지 않는다(일부 OS 는 남의 환경 변수를 ps 로 보인다). 실행 경로는 설정(ondolithj.backup.pg-dump)으로만 바꾼다.
  * 만드는 중 파일(.part)은 백업 폴더 안에 0600 으로 두고 끝나면 지운다. 완성본은 임시 이름에 다 쓴 뒤 원자적으로 옮긴다 — 실패해도 이전 묶음은 그대로다.
  * 상태는 메모리에만 있다. 재시작하면 idle 이고, 기동 때 남은 .part 를 지운다.
- * ponytail: 프로세스 하나 기준이다(원문 backup.Mu 와 같다). 6-E 자동 백업도 이 실행기에 얹는다.
+ * ponytail: 프로세스 하나 기준이다(원문 backup.Mu 와 같다). 6-E 자동 백업(AutoBackup)도 이 실행기에 얹는다 — 한 번에 하나는 수동·자동을 함께 센다.
  */
 @Component
 class Backups implements DisposableBean {
 
 	private static final Logger log = LoggerFactory.getLogger(Backups.class);
 
-	/** 묶음 id(서버 시계의 만든 시각, 밀리초까지 — 앞 묶음이 1초 안에 끝나도 이름이 겹치지 않게). 내려받기는 이 꼴의 id 로만 고른다. */
-	static final Pattern ID = Pattern.compile("\\d{8}-\\d{6}-\\d{3}");
+	/** 자동 묶음(6-E) id 의 끝. 보관 개수는 이것으로 가른 자동 묶음에만 건다. */
+	static final String AUTO = "-auto";
+
+	/** 묶음 id(서버 시계의 만든 시각, 밀리초까지 — 앞 묶음이 1초 안에 끝나도 이름이 겹치지 않게. 자동이면 끝에 -auto). 내려받기는 이 꼴의 id 로만 고른다. */
+	static final Pattern ID = Pattern.compile("\\d{8}-\\d{6}-\\d{3}(?:" + AUTO + ")?");
 
 	private static final Pattern NAME = Pattern.compile("ondolith-j-backup-(" + ID.pattern() + ")\\.zip");
 
@@ -96,7 +100,7 @@ class Backups implements DisposableBean {
 	record Status(String state, String id, String error) {
 	}
 
-	record BackupFile(String id, long size, Instant createdAt) {
+	record BackupFile(String id, long size, Instant createdAt, boolean auto) {
 	}
 
 	static final String CONFIG_INSIDE = "업로드 폴더(upload.dir)가 설정 파일을 품고 있어 백업하지 않습니다 — 묶음에 seal.key·DB 비밀번호가 "
@@ -162,12 +166,24 @@ class Backups implements DisposableBean {
 
 	/** 만들기를 맡기고 id 를 돌려준다. 이미 만드는 중이면 빈 값. */
 	synchronized Optional<String> start() {
+		return start(STAMP.format(LocalDateTime.now()), 0, s -> {
+		});
+	}
+
+	/**
+	 * 자동 백업(6-E). id 는 at(서버 시계의 시작 시각)에 -auto 를 붙인다. 다 만든 뒤에만 자동 묶음을 새것부터 keep 개 남기고 지운다(수동 묶음은 세지도 지우지도
+	 * 않는다). 끝나면(성공·실패·멈춤) 실행기 스레드에서 done 을 부른다 — 상태가 running 을 벗어나기 전이라, 그 사이 다른 만들기가 끼지 못한다.
+	 */
+	synchronized Optional<String> startAuto(LocalDateTime at, int keep, Consumer<Status> done) {
+		return start(STAMP.format(at) + AUTO, keep, done);
+	}
+
+	private synchronized Optional<String> start(String id, int keep, Consumer<Status> done) {
 		if (status.state().equals("running")) {
 			return Optional.empty();
 		}
-		String id = STAMP.format(LocalDateTime.now());
 		status = new Status("running", id, null);
-		worker.execute(() -> run(id));
+		worker.execute(() -> run(id, keep, done));
 		return Optional.of(id);
 	}
 
@@ -195,7 +211,7 @@ class Backups implements DisposableBean {
 					continue;
 				}
 				if (a.isRegularFile()) {
-					out.add(new BackupFile(m.group(1), a.size(), a.lastModifiedTime().toInstant()));
+					out.add(new BackupFile(m.group(1), a.size(), a.lastModifiedTime().toInstant(), m.group(1).endsWith(AUTO)));
 				}
 			}
 		}
@@ -265,11 +281,14 @@ class Backups implements DisposableBean {
 		return new Failed("db.url 을 pg_dump 접속 값으로 바꿀 수 없습니다: " + why);
 	}
 
-	private void run(String id) {
+	private void run(String id, int keep, Consumer<Status> done) {
 		String error = null;
 		String detail = "";
 		try {
 			make(id);
+			if (keep > 0) {
+				prune(id, keep);
+			}
 		}
 		catch (Failed e) {
 			error = e.getMessage();
@@ -299,8 +318,38 @@ class Backups implements DisposableBean {
 		else {
 			log.warn("백업 실패 {}: {}{}", id, error, detail.isEmpty() ? "" : " — " + mask(detail));
 		}
+		Status result = new Status(error == null ? "done" : "failed", id, error);
+		try {
+			done.accept(result);
+		}
+		catch (RuntimeException e) {
+			// 던지면 상태가 running 에 갇힌다
+			log.warn("백업 끝 처리 실패 {}: {}", id, e.getClass().getSimpleName());
+		}
 		synchronized (this) {
-			status = new Status(error == null ? "done" : "failed", id, error);
+			status = result;
+		}
+	}
+
+	/**
+	 * 방금 만든 자동 묶음(made)은 두고, 나머지 자동 묶음은 새것(id)부터 keep - 1 개 남기고 지운다(6-E). 폴더에 made 보다 id 가 큰 묶음이 있어도
+	 * (시계가 뒤로 감·복사해 넣음) made 를 지우지 않는다(6-E 독립 검토 C-1). list() 가 이름 꼴에 맞는 정규 파일(링크 아님)만 주므로 수동 묶음·링크·다른 파일은 건드리지 않는다.
+	 * 정리가 실패해도(폴더 읽기·지우기) 새 묶음은 다 만들었으니 성공으로 두고 로그만 남긴다 — 다음 자동 백업이 다시 지운다(m-3).
+	 */
+	private void prune(String made, int keep) {
+		try {
+			List<BackupFile> others = list().stream().filter(f -> f.auto() && !f.id().equals(made)).toList();
+			for (BackupFile f : others.subList(Math.min(keep - 1, others.size()), others.size())) {
+				try {
+					Files.deleteIfExists(dir.resolve("ondolith-j-backup-" + f.id() + ".zip"));
+				}
+				catch (IOException e) {
+					log.warn("오래된 자동 백업을 지우지 못했습니다 {}: {}", f.id(), e.getClass().getSimpleName());
+				}
+			}
+		}
+		catch (RuntimeException e) {
+			log.warn("오래된 자동 백업을 정리하지 못했습니다: {}", e.getClass().getSimpleName());
 		}
 	}
 

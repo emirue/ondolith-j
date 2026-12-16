@@ -63,6 +63,8 @@ const ASK: Record<string, string> = {
 const PLAIN = new Set([
   // 6-D A-604 백업 만들기·내려받기 허락 — FR-725 목록 밖. 묻는 몫은 서버의 재인증이다(superuser + 재인증)
   "/api/admin/backups",
+  // 6-E 자동 백업 설정 저장 — 설정이라 FR-725 목록 밖이다. 묻는 몫은 서버의 재인증이다(지시 — 원문 FR-726 은 묻지 않는다)
+  "/api/admin/backups/auto",
   "/api/admin/backups/{id}/download",
   "/api/admin/boards",
   "/api/admin/boards/{id}",
