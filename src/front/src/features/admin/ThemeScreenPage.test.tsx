@@ -264,6 +264,25 @@ describe("테마 화면(A-212)", () => {
     expect(await sent(f, 1)).toEqual({ theme_key: "dusk", values: { more: "/dusk", headline: "황혼" } });
   });
 
+  it("409_뒤_다시_읽기가_실패해도_안내는_하나이고_앞_폼의_입력은_남지_않는다", async () => {
+    // 새 테마가 이 화면을 선언하지 않았다 — 다시 읽기가 404 라 앞 선언이 그대로 남는다
+    let gone = false;
+    renderScreen({
+      get: () => (gone ? json(404, { status: 404, detail: "찾을 수 없습니다" }) : json(200, OCEAN_HERO)),
+      save: () => {
+        gone = true;
+        return json(409, { status: 409, detail: "테마가 바뀌었습니다. 새로 고침해 주세요" });
+      },
+    });
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText("큰 제목"), " 고침");
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(screen.getByLabelText("큰 제목")).toHaveValue("오션 제목"));
+    await settle();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("테마가 바뀌었습니다. 새로 고침해 주세요");
+  });
+
   it("권한이_없으면_폼_대신_권한이_없다고_한다", async () => {
     renderScreen({ get: () => json(403, { status: 403, detail: "권한이 없습니다" }) });
     expect(await screen.findByText("권한이 없습니다")).toBeInTheDocument();
