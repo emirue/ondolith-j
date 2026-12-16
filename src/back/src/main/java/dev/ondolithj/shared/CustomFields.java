@@ -37,9 +37,9 @@ public final class CustomFields {
 	private static final String FIELD = "custom_fields";
 
 	// jsonb 는 NUL(U+0000)을 받지 않아(22P05) 저장이 500 이 된다. 짝 없는 서로게이트도 거부한다(정규식은 코드 포인트로 돌아 짝 맞은 쌍은 지난다)
-	private static final Pattern TEXT_BAD = Pattern.compile("[\\p{Cc}\\p{Cs}]");
+	static final Pattern TEXT_BAD = Pattern.compile("[\\p{Cc}\\p{Cs}]");
 
-	private static final Pattern TEXTAREA_BAD = Pattern.compile("[\\p{Cc}\\p{Cs}&&[^\\n\\r\\t]]");
+	static final Pattern TEXTAREA_BAD = Pattern.compile("[\\p{Cc}\\p{Cs}&&[^\\n\\r\\t]]");
 
 	// ASCII 숫자만(전각 숫자·부호를 먼저 떨어뜨린다). ISO_LOCAL_DATE 는 STRICT 라 2026-02-30 을 거부한다
 	private static final Pattern DATE = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}");

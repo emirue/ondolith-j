@@ -153,8 +153,11 @@ class ThemeSpecTest {
 			}
 			oks += d.get("ok").asBoolean() ? 1 : 0;
 		}
-		assertThat(oks).isEqualTo(20);
+		assertThat(oks).isEqualTo(21);
 	}
+
+	/** 화면 경로(6-J1)는 칸 이름이 아니라 순번이다 — 작성자가 적은 키(`../evil` 등)가 경로에 실리지 않는다. */
+	static final String SCREEN_PATH = "screens(\\[[0-9]+\\](\\.(key|title|kind|unknown|fields(\\[[0-9]+\\](\\.(key|label|type|unknown))?)?))?)?";
 
 	@Test
 	void 오류_경로와_문구는_입력을_되비추지_않는_상수다() {
@@ -163,12 +166,12 @@ class ThemeSpecTest {
 			if (r instanceof ThemeSpec.Err err) {
 				assertThat(err.errors()).as(d.get("id").asString()).isNotEmpty().hasSizeLessThanOrEqualTo(12);
 				err.errors().forEach((path, message) -> {
-					assertThat(path).matches("declaration|[a-z]+(\\.[a-z-]+)?");
+					assertThat(path).matches("declaration|[a-z]+(\\.[a-z-]+)?|" + SCREEN_PATH);
 					assertThat(message).isNotBlank().doesNotContain("evil").doesNotContain("\u0000");
 				});
 			}
 		}
-		// 모르는 키 이름은 경로에 실리지 않는다(알려진 지원 안 함 칸 다섯만 이름이 경로다)
+		// 모르는 키 이름은 경로에 실리지 않는다(알려진 지원 안 함 칸 넷만 이름이 경로다)
 		ThemeSpec.Err err = (ThemeSpec.Err) ThemeSpec.parse(json("{\"evil.example/a\":1}"), true);
 		assertThat(err.errors()).containsKey("unknown").doesNotContainKey("evil.example/a");
 	}
@@ -354,6 +357,136 @@ class ThemeSpecTest {
 			assertThat(ThemeSpec.parse(n, true)).isInstanceOf(ThemeSpec.Err.class);
 		}
 		assertThat(ThemeSpec.parse(null, true)).isInstanceOf(ThemeSpec.Err.class);
+	}
+
+	// ---- 테마 화면(6-J1, U12 (가)+(다) 설정형만) ----
+
+	static final String SCREENS_BASE = "{\"format\":1,\"key\":\"ocean\",\"name\":\"오션\",\"base\":\"light\",\"screens\":%s}";
+
+	static JsonNode withScreens(String screens) {
+		return json(SCREENS_BASE.formatted(screens));
+	}
+
+	/** 칸 n 개짜리 화면 하나(키 s{i}·f{j}). */
+	static String screen(String key, int fields) {
+		List<String> f = new ArrayList<>();
+		for (int j = 0; j < fields; j++) {
+			f.add("{\"key\":\"f" + j + "\",\"label\":\"칸\",\"type\":\"text\"}");
+		}
+		return "{\"key\":\"" + key + "\",\"title\":\"화면\",\"fields\":[" + String.join(",", f) + "]}";
+	}
+
+	static String screens(int n, int fields) {
+		List<String> s = new ArrayList<>();
+		for (int i = 0; i < n; i++) {
+			s.add(screen("s" + i, fields));
+		}
+		return "[" + String.join(",", s) + "]";
+	}
+
+	@Test
+	void 화면_선언은_칸_종류_넷이고_선언_차례대로_정규화된다() {
+		assertThat(ThemeSpec.FIELD_TYPES).containsExactly("text", "textarea", "url", "image");
+		ThemeSpec.Declaration d = ok(ThemeSpec.parse(withScreens("""
+				[{"fields":[{"type":"text","label":" 큰 제목 ","key":"headline"},{"key":"photo","label":"사진","type":"image"}],
+				  "title":" 메인 배너 ","key":"hero","kind":"settings"},
+				 {"key":"links","title":"링크","fields":[{"key":"more","label":"더 보기","type":"url"},{"key":"intro","label":"소개","type":"textarea"}]}]"""),
+				true)).declaration();
+		assertThat(d.screens()).containsExactly(
+				new ThemeSpec.Screen("hero", "메인 배너",
+						List.of(new ThemeSpec.Field("headline", "큰 제목", "text"), new ThemeSpec.Field("photo", "사진", "image"))),
+				new ThemeSpec.Screen("links", "링크",
+						List.of(new ThemeSpec.Field("more", "더 보기", "url"), new ThemeSpec.Field("intro", "소개", "textarea"))));
+		// 저장 꼴은 key·title·fields 차례, kind 는 하나뿐이라 적지 않는다. 화면은 resolved(공개 /api/site·#theme-boot)에 없다
+		String stored = ThemeSpec.toJson(d);
+		assertThat(stored).endsWith(",\"layout\":{\"header\":\"bar\",\"menu\":\"inline\"},\"screens\":[{\"key\":\"hero\",\"title\":\"메인 배너\","
+				+ "\"fields\":[{\"key\":\"headline\",\"label\":\"큰 제목\",\"type\":\"text\"},{\"key\":\"photo\",\"label\":\"사진\",\"type\":\"image\"}]},"
+				+ "{\"key\":\"links\",\"title\":\"링크\",\"fields\":[{\"key\":\"more\",\"label\":\"더 보기\",\"type\":\"url\"},"
+				+ "{\"key\":\"intro\",\"label\":\"소개\",\"type\":\"textarea\"}]}]}");
+		assertThat(ok(ThemeSpec.parse(json(stored), false)).declaration()).isEqualTo(d);
+		assertThat(d.resolved().toString()).doesNotContain("hero");
+		// 화면이 없으면 빈 목록이고 저장 꼴에 screens 가 없다(기존 선언의 저장 값이 바뀌지 않는다)
+		ThemeSpec.Declaration plain = ok(ThemeSpec.parse(json(OCEAN), true)).declaration();
+		assertThat(plain.screens()).isEmpty();
+		assertThat(ThemeSpec.toJson(plain)).doesNotContain("screens");
+	}
+
+	@Test
+	void 화면_수_칸_수_제목_라벨_키_길이의_상한() {
+		ok(ThemeSpec.parse(withScreens(screens(ThemeSpec.MAX_SCREENS, ThemeSpec.MAX_FIELDS)), true));
+		assertThat(ThemeSpec.MAX_SCREENS).isEqualTo(10);
+		assertThat(ThemeSpec.MAX_FIELDS).isEqualTo(20);
+		// 넘치면 낱낱이 보지 않고 오류 하나다
+		assertThat(paths(ThemeSpec.parse(withScreens(screens(11, 1)), true))).containsExactly("screens");
+		assertThat(paths(ThemeSpec.parse(withScreens("[" + screen("hero", 21) + "]"), true))).containsExactly("screens[0].fields");
+		String fifty = "가".repeat(50);
+		ok(ThemeSpec.parse(withScreens("[{\"key\":\"" + "a".repeat(32) + "\",\"title\":\"" + fifty + "\",\"fields\":[{\"key\":\""
+				+ "b".repeat(32) + "\",\"label\":\"" + fifty + "\",\"type\":\"text\"}]}]"), true));
+		assertThat(paths(ThemeSpec.parse(withScreens("[{\"key\":\"" + "a".repeat(33) + "\",\"title\":\"" + fifty + "가\",\"fields\":[{\"key\":\""
+				+ "b".repeat(33) + "\",\"label\":\"" + fifty + "가\",\"type\":\"text\"}]}]"), true)))
+			.containsExactly("screens[0].fields[0].key", "screens[0].fields[0].label", "screens[0].key", "screens[0].title");
+	}
+
+	@Test
+	void 라벨의_태그는_글자_그대로이고_제어_문자는_거부된다() {
+		// 이름(name)과 같은 규칙 — 글자로 저장하고 그리는 쪽(React)이 이스케이프한다. 화면은 공개 값이 아니다(J2 몫)
+		ThemeSpec.Declaration d = ok(ThemeSpec.parse(withScreens(
+				"[{\"key\":\"hero\",\"title\":\"<script>alert(1)</script>\",\"fields\":[{\"key\":\"a\",\"label\":\"<img src=x onerror=alert(1)>\",\"type\":\"text\"}]}]"),
+				true)).declaration();
+		assertThat(d.screens().get(0).title()).isEqualTo("<script>alert(1)</script>");
+		assertThat(d.screens().get(0).fields().get(0).label()).isEqualTo("<img src=x onerror=alert(1)>");
+		assertThat(paths(ThemeSpec.parse(withScreens(
+				"[{\"key\":\"hero\",\"title\":\"a\\u0000b\",\"fields\":[{\"key\":\"a\",\"label\":\"줄\\n바꿈\",\"type\":\"text\"}]}]"), true)))
+			.containsExactly("screens[0].fields[0].label", "screens[0].title");
+	}
+
+	@Test
+	void 화면의_이상한_입력도_예외_없이_경로별_오류다() {
+		for (String odd : List.of("null", "1", "\"x\"", "[null]", "[1]", "[[]]", "[{}]", "[{\"fields\":null}]", "[{\"fields\":[null]}]",
+				"[{\"key\":1,\"title\":[],\"kind\":{},\"fields\":[{\"key\":null,\"label\":{},\"type\":1}]}]",
+				"[{\"key\":\"hero\",\"title\":\"t\",\"kind\":null,\"fields\":{}}]")) {
+			assertThat(ThemeSpec.parse(withScreens(odd), true)).as(odd).isInstanceOf(ThemeSpec.Err.class);
+			((ThemeSpec.Err) ThemeSpec.parse(withScreens(odd), true)).errors().keySet()
+				.forEach(p -> assertThat(p).as(odd).matches(SCREEN_PATH));
+		}
+	}
+
+	@Test
+	void 칸_값은_종류별로_검사하고_빈_값은_빈_글자다() {
+		JsonNode s = json("\"  안녕  \"");
+		assertThat(ThemeSpec.value("text", s)).isEqualTo("안녕");
+		assertThat(ThemeSpec.value("text", json("\"\""))).isEmpty();
+		assertThat(ThemeSpec.value("text", json("\"\\u200b \""))).isEmpty();
+		assertThat(ThemeSpec.value("text", json("\"<script>alert(1)</script>\""))).isEqualTo("<script>alert(1)</script>");
+		assertThat(ThemeSpec.value("text", json("\"" + "가".repeat(500) + "\""))).hasSize(500);
+		assertThat(ThemeSpec.value("textarea", json("\"가\\n나\\r\\n\\t다\""))).isEqualTo("가\n나\r\n\t다");
+		assertThat(ThemeSpec.value("textarea", json("\"" + "가".repeat(5000) + "\""))).hasSize(5000);
+		assertThat(ThemeSpec.value("url", json("\"https://example.test/a?b=1\""))).isEqualTo("https://example.test/a?b=1");
+		assertThat(ThemeSpec.value("url", json("\"/about\""))).isEqualTo("/about");
+		assertThat(ThemeSpec.value("image", json("\"0B5CAD00-0000-4000-8000-000000000001\"")))
+			.isEqualTo("0b5cad00-0000-4000-8000-000000000001");
+		// 맞지 않으면 null
+		for (String type : ThemeSpec.FIELD_TYPES) {
+			for (String bad : List.of("1", "null", "true", "{}", "[\"a\"]")) {
+				assertThat(ThemeSpec.value(type, json(bad))).as("%s %s", type, bad).isNull();
+			}
+			assertThat(ThemeSpec.value(type, null)).isNull();
+		}
+		assertThat(ThemeSpec.value("text", json("\"" + "가".repeat(501) + "\""))).isNull();
+		assertThat(ThemeSpec.value("text", json("\"줄\\n바꿈\""))).isNull();
+		assertThat(ThemeSpec.value("text", json("\"a\\u0000b\""))).isNull();
+		assertThat(ThemeSpec.value("text", json("\"\\u001b[31m빨강\""))).isNull();
+		assertThat(ThemeSpec.value("textarea", json("\"" + "가".repeat(5001) + "\""))).isNull();
+		assertThat(ThemeSpec.value("textarea", json("\"a\\u0007b\""))).isNull();
+		assertThat(ThemeSpec.value("textarea", json("\"a\\ud800b\""))).isNull();
+		for (String url : List.of("javascript:alert(1)", "//evil.example/a", "/%2e%2e//evil.example", "https://example.test/ a",
+				"data:text/html,x", "/" + "a".repeat(500))) {
+			assertThat(ThemeSpec.value("url", json(MAPPER.writeValueAsString(url)))).as(url).isNull();
+		}
+		for (String image : List.of("x", "../media/1", "0b5cad00-0000-4000-8000-00000000000g")) {
+			assertThat(ThemeSpec.value("image", json(MAPPER.writeValueAsString(image)))).as(image).isNull();
+		}
+		assertThat(ThemeSpec.value("list", json("\"a\""))).isNull();
 	}
 
 }

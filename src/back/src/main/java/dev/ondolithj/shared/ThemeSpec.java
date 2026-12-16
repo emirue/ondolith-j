@@ -1,7 +1,9 @@
 package dev.ondolithj.shared;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -11,6 +13,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -37,10 +40,37 @@ public final class ThemeSpec {
 			"primary-foreground", "border");
 
 	private static final Set<String> TOP_KEYS = Set.of("format", "key", "name", "author", "version", "requires", "base", "colors",
-			"font", "density", "radius", "layout");
+			"font", "density", "radius", "layout", "screens");
 
 	/** 스펙 3절이 「지원하지 않는 칸」으로 이름 붙인 것만 그 이름을 경로로 쓴다. 그 밖의 모르는 키는 이름을 싣지 않고 `unknown` 하나로 모은다. */
-	private static final Set<String> UNSUPPORTED_KEYS = Set.of("screens", "logo", "favicon", "css", "js");
+	private static final Set<String> UNSUPPORTED_KEYS = Set.of("logo", "favicon", "css", "js");
+
+	/**
+	 * 테마 화면의 칸 종류(6-J1, U12 (가)+(다)). 원문 D41 의 여섯(text·textarea·number·image·url·select) 가운데 쓰는 곳이 분명한 넷이다 —
+	 * 종류는 나중에 더해도 기존 선언이 깨지지 않지만 한 번 낸 것을 빼면 깨진다.
+	 */
+	public static final List<String> FIELD_TYPES = List.of("text", "textarea", "url", "image");
+
+	// ponytail: 화면 10·칸 20·제목·라벨 50자(원문 20·30·50·100 보다 작게) — 넓히기는 기존 선언을 깨지 않는다. 모자라다는 보고가 생기면 올린다
+	static final int MAX_SCREENS = 10;
+
+	static final int MAX_FIELDS = 20;
+
+	private static final int MAX_LABEL = 50;
+
+	/** 칸 값의 글자 수 상한(원문 A-212). 링크는 LinkCheck 의 500자다. */
+	static final int TEXT_MAX = 500;
+
+	static final int TEXTAREA_MAX = 5000;
+
+	private static final Set<String> SCREEN_ATTRS = Set.of("key", "title", "kind", "fields");
+
+	private static final Set<String> FIELD_ATTRS = Set.of("key", "label", "type");
+
+	private static final String SCREEN_KEY_RULE = "소문자로 시작하는 소문자·숫자·밑줄 32자 이하";
+
+	private static final Pattern UUID_FORMAT = Pattern
+		.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 
 	// 모두 matches()(전체 일치)로 본다. find() 의 $ 는 끝 개행 앞에서도 맞는다(1-C1 LinkCheck 와 같다)
 	private static final Pattern HEX_UPLOAD = Pattern.compile("#[0-9A-Fa-f]{6}");
@@ -82,8 +112,20 @@ public final class ThemeSpec {
 	public record Resolved(String key, String base, Colors colors, String font, String density, String radius, Layout layout) {
 	}
 
-	/** 정규화한 선언. 쓰지 않은 선택 칸(author·version·requires)은 null. */
-	public record Declaration(String name, String author, String version, String requires, Resolved resolved) {
+	/**
+	 * 정규화한 선언. 쓰지 않은 선택 칸(author·version·requires)은 null. 화면(6-J1)은 resolved 밖이다 — 공개 /api/site·#theme-boot 로
+	 * 나가지 않는다. 없으면 빈 목록.
+	 */
+	public record Declaration(String name, String author, String version, String requires, Resolved resolved,
+			List<Screen> screens) {
+	}
+
+	/** 테마 화면의 칸 하나. type 은 FIELD_TYPES 중 하나. */
+	public record Field(String key, String label, String type) {
+	}
+
+	/** 테마가 선언한 설정형 관리 화면 하나(6-J1). 키는 테마 안에서 겹치지 않는다. */
+	public record Screen(String key, String title, List<Field> fields) {
 	}
 
 	public sealed interface Result permits Ok, Err {
@@ -161,12 +203,34 @@ public final class ThemeSpec {
 		String radius = choice(in, "radius", RADII, "medium", e);
 		Layout layout = layout(in.get("layout"), e);
 		Colors colors = colors(in.get("colors"), upload, e);
+		List<Screen> screens = screens(in.get("screens"), e);
 
 		if (!e.isEmpty()) {
 			return new Err(Collections.unmodifiableMap(e));
 		}
 		return new Ok(new Declaration(name, author, version, requires,
-				new Resolved(key, base, colors, font, density, radius, layout)));
+				new Resolved(key, base, colors, font, density, radius, layout), screens));
+	}
+
+	/**
+	 * 칸 값 하나(6-J1). 앞뒤를 뗀 저장 값, 보이지 않는 글자만이면 빈 글자(지움), 맞지 않으면 null. 값은 글자로만 다룬다 — HTML 로 만들지 않는다.
+	 * 사진은 꼴만 본다(올린 사진인지는 부른 쪽이 DB 로 본다). 저장 때와 읽을 때 같이 쓴다 — 선언의 칸 종류가 바뀌어도 맞지 않는 옛 값이 새지 않게.
+	 */
+	public static String value(String type, JsonNode v) {
+		if (v == null || !v.isString()) {
+			return null;
+		}
+		String s = SiteName.optional(v.stringValue());
+		if (s.isEmpty()) {
+			return s;
+		}
+		return switch (type) {
+			case "text" -> s.length() <= TEXT_MAX && !CustomFields.TEXT_BAD.matcher(s).find() ? s : null;
+			case "textarea" -> s.length() <= TEXTAREA_MAX && !CustomFields.TEXTAREA_BAD.matcher(s).find() ? s : null;
+			case "url" -> LinkCheck.ok(s) ? s : null;
+			case "image" -> UUID_FORMAT.matcher(s).matches() ? s.toLowerCase(Locale.ROOT) : null;
+			default -> null;
+		};
 	}
 
 	/** 테마 키 형식(`^[a-z][a-z0-9-]{0,31}$`). 처리기가 DB 에 가기 전에 거른다. */
@@ -200,6 +264,15 @@ public final class ThemeSpec {
 		o.put("density", r.density());
 		o.put("radius", r.radius());
 		o.putObject("layout").put("header", r.layout().header()).put("menu", r.layout().menu());
+		// kind 는 settings 하나뿐이라 적지 않는다. 화면이 없으면 칸도 없다 — 1-D 의 저장 값이 그대로다
+		if (!d.screens().isEmpty()) {
+			ArrayNode screens = o.putArray("screens");
+			for (Screen s : d.screens()) {
+				ObjectNode so = screens.addObject().put("key", s.key()).put("title", s.title());
+				ArrayNode fields = so.putArray("fields");
+				s.fields().forEach(f -> fields.addObject().put("key", f.key()).put("label", f.label()).put("type", f.type()));
+			}
+		}
 		return MAPPER.writeValueAsString(o);
 	}
 
@@ -257,18 +330,112 @@ public final class ThemeSpec {
 
 	/** 문자열 칸. 없으면(필수일 때만) 오류, 문자열이 아니면 오류 — null 은 asString 이 강제 변환하지 않게 isString 으로만 본다. */
 	private static String string(JsonNode o, String field, boolean required, Map<String, String> e) {
+		return string(o, field, field, required, e);
+	}
+
+	private static String string(JsonNode o, String field, String path, boolean required, Map<String, String> e) {
 		JsonNode n = o.get(field);
 		if (n == null) {
 			if (required) {
-				e.put(field, "필수입니다");
+				e.put(path, "필수입니다");
 			}
 			return null;
 		}
 		if (!n.isString()) {
-			e.put(field, "글자여야 합니다");
+			e.put(path, "글자여야 합니다");
 			return null;
 		}
 		return n.stringValue();
+	}
+
+	/**
+	 * 테마 화면(6-J1). 설정형만이고 화면·칸 모두 모르는 속성은 거부한다(오타가 조용히 무시되지 않게). 경로는 순번이다 — 작성자가 적은 키를 싣지
+	 * 않는다(T10). 개수가 넘치면 낱낱이 보지 않는다.
+	 */
+	private static List<Screen> screens(JsonNode n, Map<String, String> e) {
+		if (n == null) {
+			return List.of();
+		}
+		if (!n.isArray() || n.isEmpty() || n.size() > MAX_SCREENS) {
+			e.put("screens", "화면 1~" + MAX_SCREENS + "개의 배열이어야 합니다");
+			return List.of();
+		}
+		List<Screen> out = new ArrayList<>();
+		Set<String> keys = new HashSet<>();
+		for (int i = 0; i < n.size(); i++) {
+			String p = "screens[" + i + "]";
+			JsonNode s = n.get(i);
+			if (!s.isObject()) {
+				e.put(p, "객체여야 합니다");
+				continue;
+			}
+			if (!SCREEN_ATTRS.containsAll(s.propertyNames())) {
+				e.put(p + ".unknown", "지원하지 않는 칸입니다");
+			}
+			String key = screenKey(s, p, keys, e);
+			String title = label(s, "title", p + ".title", e);
+			JsonNode kind = s.get("kind");
+			if (kind != null && !(kind.isString() && kind.stringValue().equals("settings"))) {
+				e.put(p + ".kind", "설정형(settings)만 됩니다 — 모음형 화면은 지원하지 않습니다");
+			}
+			out.add(new Screen(key, title, fields(s.get("fields"), p + ".fields", e)));
+		}
+		return List.copyOf(out);
+	}
+
+	private static List<Field> fields(JsonNode n, String path, Map<String, String> e) {
+		if (n == null) {
+			e.put(path, "필수입니다");
+			return List.of();
+		}
+		if (!n.isArray() || n.isEmpty() || n.size() > MAX_FIELDS) {
+			e.put(path, "칸 1~" + MAX_FIELDS + "개의 배열이어야 합니다");
+			return List.of();
+		}
+		List<Field> out = new ArrayList<>();
+		Set<String> keys = new HashSet<>();
+		for (int j = 0; j < n.size(); j++) {
+			String p = path + "[" + j + "]";
+			JsonNode f = n.get(j);
+			if (!f.isObject()) {
+				e.put(p, "객체여야 합니다");
+				continue;
+			}
+			if (!FIELD_ATTRS.containsAll(f.propertyNames())) {
+				e.put(p + ".unknown", "지원하지 않는 칸입니다");
+			}
+			String key = screenKey(f, p, keys, e);
+			String label = label(f, "label", p + ".label", e);
+			String type = string(f, "type", p + ".type", true, e);
+			if (type != null && !FIELD_TYPES.contains(type)) {
+				e.put(p + ".type", "text·textarea·url·image 만 됩니다(목록·모음형 칸은 지원하지 않습니다)");
+			}
+			out.add(new Field(key, label, type));
+		}
+		return List.copyOf(out);
+	}
+
+	/** 화면·칸 키. 커스텀 필드 키와 같은 꼴(원문 D41 2절) — `../`·대문자·하이픈이 여기서 떨어진다. 같은 목록 안에서 겹치면 뒤의 것이 오류. */
+	private static String screenKey(JsonNode o, String path, Set<String> seen, Map<String, String> e) {
+		String key = string(o, "key", path + ".key", true, e);
+		if (key != null && !CustomFields.KEY.matcher(key).matches()) {
+			e.put(path + ".key", SCREEN_KEY_RULE);
+			return null;
+		}
+		if (key != null && !seen.add(key)) {
+			e.put(path + ".key", "같은 키가 있습니다");
+		}
+		return key;
+	}
+
+	/** 화면 제목·칸 라벨. 이름(name)과 같은 규칙 — 제어 문자 거부, 태그는 글자 그대로다(그리는 쪽이 이스케이프한다). */
+	private static String label(JsonNode o, String field, String path, Map<String, String> e) {
+		String v = string(o, field, path, true, e);
+		if (v == null) {
+			return null;
+		}
+		SiteName.error(v, MAX_LABEL).ifPresent(m -> e.put(path, m));
+		return SiteName.strip(v);
 	}
 
 	private static String semver(JsonNode o, String field, Map<String, String> e) {

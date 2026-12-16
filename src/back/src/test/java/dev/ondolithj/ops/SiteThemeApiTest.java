@@ -173,7 +173,7 @@ class SiteThemeApiTest {
 	static List<Arguments> broken() {
 		String ok = OCEAN;
 		return List.of(
-				Arguments.of("모르는 키", ok.replace("\"format\": 1,", "\"format\": 1, \"screens\": {},")),
+				Arguments.of("screens 가 배열이 아님(6-J1 전에는 모르는 키)", ok.replace("\"format\": 1,", "\"format\": 1, \"screens\": {},")),
 				Arguments.of("색에 CSS 주입", ok.replace("#0b5cad", "#fff;}body{display:none}")),
 				Arguments.of("대비 4.5 미만", ok.replace("#0b1b2b", "#777777").replace("#fbfdff", "#ffffff")),
 				Arguments.of("requires 가 코어보다 높음", ok.replace("\"requires\": \"0.0.1\"", "\"requires\": \"99.0.0\"")),
