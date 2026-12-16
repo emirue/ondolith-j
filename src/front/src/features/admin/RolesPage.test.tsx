@@ -13,7 +13,7 @@ const R_MEMBER = "00000000-0000-0000-0000-0000000000a2";
 const R_OPERATOR = "00000000-0000-0000-0000-0000000000a3";
 const PASSWORD = "reauth-pass-fake-4";
 
-type Grant = { key: string; effective: boolean; board_id?: string | null; board_name?: string | null };
+type Grant = { key: string; effective: boolean; board_id?: string | null; board_name?: string | null; theme_screen?: string | null };
 type Role = { id: string; key: string; name: string; description: string; is_superuser: boolean; permissions: Grant[] };
 const roles = (): Role[] => [
   { id: R_ADMIN, key: "admin", name: "관리자", description: "설치 관리자", is_superuser: true, permissions: [] },
@@ -294,6 +294,43 @@ describe("역할", () => {
     renderRoles({ get: view(), list });
     expect(options(within(await role("운영자")).getByRole("combobox", { name: "줄 권한" }))).toEqual(["user.view", "post.read"]);
     expect(options(within(await role("회원")).getByRole("combobox", { name: "줄 권한" }))).toEqual(["admin.access", "user.view"]);
+  });
+
+  // 6-J1 검토 I-3: 테마 화면 범위 줄(theme_screen)은 전역 줄이 아니다 — 따로 보이고, 빼기는 자기 화면 키를 싣고, 전역 보유로 세지 않는다
+  it("테마_화면_범위_줄은_전역_줄과_따로_보이고_빼기가_자기_theme_screen_을_보내고_전역_보유로_세지_않는다", async () => {
+    const theme = [...SCOPED, { key: "theme.edit_content", description: "테마 화면 편집" }];
+    const list = withGrants(R_OPERATOR, [
+      { key: "theme.edit_content", effective: true, board_id: null, board_name: null, theme_screen: null },
+      { key: "theme.edit_content", effective: true, board_id: null, board_name: null, theme_screen: "hero" },
+      { key: "theme.edit_content", effective: true, board_id: null, board_name: null, theme_screen: "links" },
+    ]).map((r) => (r.id === R_MEMBER ? { ...r, permissions: [...r.permissions, { key: "theme.edit_content", effective: false, board_id: null, board_name: null, theme_screen: "hero" }] } : r));
+    // 줄 key 가 겹치면 React 가 console.error 로만 알린다 — 그걸 잡는다
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    let state: State;
+    try {
+      ({ state } = renderRoles({ get: view(theme), list }));
+      await role("운영자");
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
+    }
+    const u = userEvent.setup();
+    const rows = () => within(within(screen.getByRole("region", { name: "운영자" })).getByRole("list", { name: "권한" })).getAllByText("theme.edit_content").map((e) => e.closest("li")!);
+    expect(rows().map((li) => li.textContent?.replace("빼기", ""))).toEqual(["theme.edit_content", "theme.edit_content(테마 화면: hero)", "theme.edit_content(테마 화면: links)"]);
+    // 화면 범위로만 가진 키는 전역으로 다시 줄 수 있다
+    expect(options(within(await role("회원")).getByRole("combobox", { name: "줄 권한" }))).toContain("theme.edit_content");
+    await u.click(within(rows()[1]).getByRole("button", { name: "빼기" }));
+    const dialog = screen.getByRole("alertdialog", { name: "권한을 뺄까요?" });
+    expect(dialog).toHaveTextContent("이 역할에서 theme.edit_content(테마 화면: hero) 권한을 뺍니다");
+    await u.click(within(dialog).getByRole("button", { name: "확인" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await u.click(within(rows()[0]).getByRole("button", { name: "빼기" }));
+    await u.click(within(screen.getByRole("alertdialog", { name: "권한을 뺄까요?" })).getByRole("button", { name: "확인" }));
+    await waitFor(() => expect(state.sent).toHaveLength(2));
+    expect(bodies(state)).toEqual([
+      [`/api/admin/roles/${R_OPERATOR}/permissions/revoke`, { permission: "theme.edit_content", theme_screen: "hero" }],
+      [`/api/admin/roles/${R_OPERATOR}/permissions/revoke`, { permission: "theme.edit_content" }],
+    ]);
   });
 
   it("board_id_422_는_게시판_고르기_옆_칸_오류이고_초점은_게시판_고르기 — role=alert 없음", async () => {

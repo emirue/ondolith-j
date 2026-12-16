@@ -17,7 +17,7 @@ type Done = (gone: boolean) => void;
 /**
  * /admin/roles — 역할과 권한(A-403·A-404). superuser 역할은 편집할 수 없다(R5).
  * 모두가 갖는 역할(visitor_only)의 고르기에는 방문자 권한만 둔다 — 나머지는 R9 가 늘 거절한다.
- * 범위 가능 권한(scoped)은 게시판을 골라 줄 수 있다. 부여 줄은 (키, 게시판)이고, 빼기는 그 줄의 board_id 만 보낸다(전역 줄은 보내지 않는다).
+ * 범위 가능 권한(scoped)은 게시판을 골라 줄 수 있다. 부여 줄은 (키, 게시판, 테마 화면)이고, 빼기는 그 줄의 board_id·theme_screen 만 보낸다(전역 줄은 보내지 않는다).
  * 단추마다 부품과 useSave 를 따로 둔다(ConfirmButton 하나에 useSave 하나). /api/me 가 실패하면 단추만 숨긴다(사용자 목록과 같다).
  */
 export function RolesPage() {
@@ -66,8 +66,8 @@ function RoleSection({ role, all, scoped, boards, manage, done }: { role: RoleVi
   const title = useId();
   const id = role.id ?? "";
   const grants = role.permissions ?? [];
-  // 전역으로 가진 키만 뺀다 — 범위로만 가진 키는 다른 게시판이나 전역으로 다시 줄 수 있다
-  const held = new Set(grants.filter((g) => g.board_id == null).map((g) => g.key));
+  // 전역으로 가진 키만 뺀다 — 범위(게시판·테마 화면)로만 가진 키는 다른 범위나 전역으로 다시 줄 수 있다
+  const held = new Set(grants.filter((g) => g.board_id == null && g.theme_screen == null).map((g) => g.key));
   const options = all.filter((k) => !held.has(k));
   return (
     <section aria-labelledby={title} className="mb-6">
@@ -79,14 +79,16 @@ function RoleSection({ role, all, scoped, boards, manage, done }: { role: RoleVi
         <>
           <ul aria-label="권한" className="space-y-1 text-sm">
             {grants.map((g) => (
-              <li key={`${g.key}|${g.board_id ?? ""}`} className="flex items-center gap-2">
+              <li key={`${g.key}|${g.board_id ?? ""}|${g.theme_screen ?? ""}`} className="flex items-center gap-2">
                 <span>{g.key}</span>
                 {g.board_id != null && <span>(게시판: {g.board_name})</span>}
+                {/* 6-J1: 테마 화면 범위 — 고르기·화면 이름은 J2 */}
+                {g.theme_screen != null && <span>(테마 화면: {g.theme_screen})</span>}
                 {/* 이름은 유일하지 않다 — 주소로 가른다(slug 는 boards 에서) */}
                 {g.board_id != null && <span>/board/{boards.find((b) => b.id === g.board_id)?.slug}</span>}
                 {/* R9: 모두가 갖는 역할(anonymous·member)의 방문자 권한 밖 부여 — 서버가 효력을 정한다 */}
                 {g.effective === false && <span className="text-destructive">효력 없음 — 빼세요</span>}
-                {manage && <RevokePermission id={id} permission={g.key ?? ""} boardId={g.board_id} boardName={g.board_name} done={done} />}
+                {manage && <RevokePermission id={id} permission={g.key ?? ""} boardId={g.board_id} boardName={g.board_name} themeScreen={g.theme_screen} done={done} />}
               </li>
             ))}
           </ul>
@@ -97,15 +99,15 @@ function RoleSection({ role, all, scoped, boards, manage, done }: { role: RoleVi
   );
 }
 
-function RevokePermission({ id, permission, boardId, boardName, done }: { id: string; permission: string; boardId?: string | null; boardName?: string | null; done: Done }) {
+function RevokePermission({ id, permission, boardId, boardName, themeScreen, done }: { id: string; permission: string; boardId?: string | null; boardName?: string | null; themeScreen?: string | null; done: Done }) {
   const save = useSave({
-    send: (body: { permission?: string; board_id?: string }) => api.POST("/api/admin/roles/{id}/permissions/revoke", { params: { path: { id } }, body }),
+    send: (body: { permission?: string; board_id?: string; theme_screen?: string }) => api.POST("/api/admin/roles/{id}/permissions/revoke", { params: { path: { id } }, body }),
     success: "권한을 뺐습니다",
     onSuccess: () => done(true),
   });
-  const where = boardId ? `(게시판: ${boardName})` : "";
-  // 전역 줄은 board_id 칸이 없다(JSON 에서 빠진다) — 서버 ④ 는 그 줄만 지운다
-  return <ConfirmButton label="빼기" title="권한을 뺄까요?" description={`이 역할에서 ${permission}${where} 권한을 뺍니다`} destructive save={save} values={{ permission, board_id: boardId ?? undefined }} />;
+  const where = boardId ? `(게시판: ${boardName})` : themeScreen ? `(테마 화면: ${themeScreen})` : "";
+  // 전역 줄은 board_id·theme_screen 칸이 없다(JSON 에서 빠진다) — 서버 ④ 는 그 줄만 지운다
+  return <ConfirmButton label="빼기" title="권한을 뺄까요?" description={`이 역할에서 ${permission}${where} 권한을 뺍니다`} destructive save={save} values={{ permission, board_id: boardId ?? undefined, theme_screen: themeScreen ?? undefined }} />;
 }
 
 function GrantPermission({ id, options, scoped, boards, done }: { id: string; options: string[]; scoped: Set<string>; boards: BoardRef[]; done: Done }) {
