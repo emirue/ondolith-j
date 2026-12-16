@@ -9437,3 +9437,174 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 - 셸 시험: 7파일 통과.
 - 프런트는 바꾸지 않아 돌리지 않았다.
 - 이번에도 셸에서 어떤 파일도 지우지 않았다. 변이 백업은 세션 scratchpad 에만 있다.
+
+## Phase 6-F1 구현 결과 — 저장소 경계 (2026-12-16)
+
+개요 6-F1 을 지시대로 만들었다. 동작을 바꾸지 않는 리팩터링이다. 계획 문서는 없고 `6-F1` 로 시작하는 커밋 메시지로 대신한다. 새 라이브러리·설정 키·`pom.xml`·DB·URL·응답 헤더·파일 배치·프런트는 바꾸지 않았다.
+
+### 만든 것
+
+- 경계 `shared/Storage.java`: `put(key, file)`·`Optional<Resource> get(key)`·`delete(key)`. 키는 행의 `stored_path` 그대로이고 썸네일은 부르는 쪽이 `-thumb` 을 붙인다. 빈 `get` 이 「있는지 확인」이다. `delete` 는 없으면 조용하고 실패는 던진다(로그 문구는 부르는 쪽 것 그대로).
+- 구현 `shared/LocalStorage.java`(하나뿐, `ondolithj.upload-dir`): 원자 이동·`FileSystemResource`·`deleteIfExists`. 폴더 밖으로 풀리는 키는 열지도 지우지도 옮기지도 않는다(stored_path CHECK 와 겹 둘 — 전에는 `PhotoStore`·`AttachmentFiles` 가 따로 보던 것).
+- 경계를 지나게 한 곳: `PhotoStore`(옮기기·행 실패 때 되돌리기·서빙·지우기), `AttachmentsController`(옮기기·되돌리기·내려받기), `AttachmentFiles.remove`. `photos.*`·`files.*` 를 부르는 아홉 곳은 그대로다. `AttachmentFiles.resolve` 는 쓰는 곳이 없어져 지웠다.
+- 경계 밖에 둔 것: 형식 검사·임시 파일·디스크 여유(업로드 폴더의 달 폴더 — S3 여도 로컬 검증을 다 지난 뒤 올린다, 원문 86:110), 헤더·권한·404 문구, `Backups`(업로드 폴더를 직접 걷는다).
+
+### 사용자 확인 항목
+
+- **닿을 수 없는 경로 둘이 조금 달라졌다.** stored_path CHECK(V6·V18·V21)가 폴더 밖 키를 막아 API 로는 닿지 않는다.
+  - 사진 지우기가 이제 폴더 밖 키를 건드리지 않는다(전에는 판정 없이 지웠다).
+  - 사진 서빙에서 폴더 밖 키도 「사진 파일 없음」 WARN 을 남긴다(전에는 로그 없이 404).
+- **`Backups` 는 경계를 지나지 않는다.** 로컬 폴더를 걷는 백업과 `SAME_DIR`·`CONFIG_INSIDE` 판정은 로컬 경로에 대한 것이다. S3 일 때 묶음에서 업로드를 빼는 갈래(U3 (ㄱ))는 F2a 뒤 몫이다.
+
+### F2a 가 알 것
+
+- Range 는 Spring 이 `Resource` 몸 위에서 한다(spring-webmvc 7.0.10 바이트코드로 확인): `InputStreamResource` 는 빼고, `contentLength()` 로 구간을 만들고, `getInputStream()` + `StreamUtils.copyRange` 로 앞을 건너뛰며 쓴다. S3 `Resource` 는 길이를 알아야 206 이 되고, 그대로면 구간 앞 바이트도 받는다. 특성 시험 둘이 206 을 지킨다.
+- S3 `Resource` 는 `contentLength()` 를 객체 메타데이터 값으로 재정의해야 한다. `AbstractResource` 의 기본 구현은 스트림을 끝까지 읽어 길이를 세고, 200 응답에서도 `ResourceHttpMessageConverter` 가 그것을 부른다(같은 판 바이트코드로 확인) — 그대로면 객체를 두 번 받는다.
+- `put` 은 검증을 마친 로컬 임시 파일을 받는다. S3 구현은 올리기만 하면 되고, 남은 임시 파일은 부르는 쪽 `finally` 가 지운다.
+- 버킷이 삭제를 거부할 때 「행은 지우고 경고와 함께 성공」(갭 18, F3)은 부르는 쪽 catch 에 이미 있는 꼴이다.
+- 로컬과 S3 중 무엇을 쓸지 고르는 자리는 아직 없다(설정이 F2b 라 미리 만들지 않았다).
+
+### 시험
+
+- 옮기기 전에 더한 특성 시험 셋(지금 코드에서 녹색 확인): 사진 `/api/media/{id}`·첨부 `/api/attachments/{id}` 의 Range 206(`Content-Range`·헤더 그대로), 사진 파일 삭제가 실패해도 행은 지워지고 WARN 두 줄(예외 이름만). 첨부 삭제 실패(`P2E_15`)와 행 넣기 실패 때 되돌리기(첨부 `P2E_11`, 사진 `P3A2_14`)는 기존 시험이 지킨다.
+- 경계 단위 시험 `LocalStorageTest` 5건(클래스가 없어 컴파일 실패하는 Red 를 먼저 봤다).
+- 기존 시험의 단언·배선은 바꾸지 않았다(시험이 `PhotoStore`·`AttachmentFiles` 를 직접 만들지 않는다).
+- 관련 10개 클래스 215건 녹색(바꾸기 전 9개 클래스 207건 + 새 8건).
+- 백엔드 전체: `nice -n 19 ./mvnw -q -B test` 144개 클래스 2,438건, 실패·오류·skip 0(6-E 의 2,430 + 새 8). 시작 시각보다 새 보고서만 세었다.
+- 셸 시험 7파일 통과, `scripts/check-public.sh` 바뀐 파일 통과.
+
+### 미실행
+
+- 프런트 시험·E2E: 프런트를 바꾸지 않았다.
+- 메모리 측정: 동작·의존성이 그대로라 다시 재지 않았다.
+
+## Phase 6-F2 구현 결과 — S3 저장·서빙과 A-210 (2026-12-17)
+
+개요 6-F2a·F2b 를 함께 만들었다. 계획 문서는 없고 `6-F2` 로 시작하는 커밋 메시지로 대신한다. DB 마이그레이션은 없다(설정 키 `storage.backend`·`storage.s3.*` 일곱만). 옮기기(F3)·S3 자동 백업(F4)은 만들지 않았다.
+
+### 만든 것
+
+- `shared/S3Storage`(버킷 하나): 동기 `S3Client` + Apache5 HTTP 클라이언트.
+  - 메타데이터 대역 판정은 **Apache `DnsResolver` 안**이다. 재시도·IP 리터럴도 이곳을 지난다. 답 하나라도 대역이면 전체를 거부하고(걸러 내지 않는다), 판정한 그 주소로 접속한다.
+  - 프록시 끔(시스템 속성·환경 변수 둘 다 — 켜 두면 대상 이름을 프록시가 풀어 판정을 비껴간다).
+  - 자격증명 `StaticCredentialsProvider`, 리전 `Region.of`, 빈 프로필 파일, `defaultsMode(STANDARD)`(auto 는 리전을 알려고 인스턴스 메타데이터를 부른다), dualstack·FIPS·교차 리전 끔.
+  - 엔드포인트가 비면 `https://s3.<리전>.amazonaws.com` 을 우리가 넣는다 — 비워 두면 SDK 가 `AWS_ENDPOINT_URL*`·`aws.endpointUrl` 을 읽는다.
+  - 체크섬 계산·검증 `WHEN_REQUIRED`, `forcePathStyle` = 설정 `path_style`, 접속 5초·소켓 30초·호출 55초. 리다이렉트는 따라가지 않는다(SDK 의 Apache 설정).
+  - `get` 은 HEAD 로 있는지·길이·수정 시각만 보고, 몸은 `getInputStream` 이 연다. 끝까지 읽지 않고 닫으면 `abort` 한다(연결 풀을 붙잡지 않는다). `contentLength()`·`lastModified()` 는 HEAD 값이다(F1 메모).
+  - `check()`: `ondolith-j-check/<uuid>` 를 쓰고·읽고·지운 뒤 HEAD 가 404 인지 본다. 거부는 서비스 오류 코드(`[A-Za-z0-9]{1,64}` 가 아니면 `Http<상태>`), 없는 키를 403 으로 답하면 `s3:ListBucket`, 닿지 못하면 `IOException`(로그에는 예외 종류만).
+- `shared/MetadataAddress`: SMTP(`SmtpTransport`)와 S3 가 같이 쓰는 판정. IPv4 169.254/16(IPv4 사상 IPv6 포함), IPv6 링크 로컬 `fe80::/10`, AWS 의 `fd00:ec2::254`.
+- `shared/FileStorage`(Storage 빈 하나, `LocalStorage` 는 빈에서 뺐다): 요청마다 `storage.%` 행을 읽는다.
+  - 두기는 저장 위치 하나다. S3 면 로컬에 남기지 않고, 버킷이 실패하면 올리기가 실패한다.
+  - 읽기는 로컬 먼저, 없으면 버킷. 지우기는 양쪽(둘 다 해 보고 실패를 던진다).
+  - 열리지 않는 시크릿·빈 칸: 로컬이면 버킷이 없는 것처럼, S3 면 오류.
+  - 클라이언트는 설정이 같은 동안 재사용하고, 바뀌면 옛것을 닫는다.
+- `admin/StorageController`: `GET /api/admin/storage`(settings.update), `POST /api/admin/storage`·`POST /api/admin/storage/verify`(+ superuser + 재인증).
+  - 차례: superuser 403(기록 없음) → 재인증 → 칸 422(`errors.backend·endpoint·region·bucket·access_key·secret_key`) → 빠진 칸 422 → 연결 확인(거부 422 + `code`, 닿지 못함 502) → 저장 204.
+  - 엔드포인트는 `http(s)://호스트[:포트]` 만(끝 `/` 하나는 뗀다), 200자. 리전·버킷 정규식, 액세스 키 공백 거부는 원문 그대로.
+  - 시크릿은 봉인(`Seal`, AAD `storage.s3.secret_key`), 빈 칸이면 저장된 값. 조회는 `secret_key_set`·`secret_key_unreadable` 만.
+  - 작업 로그: 「파일 저장소 설정 변경: 저장 위치 로컬 → S3, 버킷 (없음) → b, 엔드포인트 …」, 「파일 저장소 연결 확인: 성공 / 거부 <code> / 닿지 못함」. 키 값은 없다.
+- 화면 `/admin/storage`(메뉴 「파일 저장소」, 「백업」 뒤, settings.update). 저장·연결 확인은 단추마다 `useSave`. `can_manage` 가 아니면 읽기 전용 목록. 백업 화면 안내에 「버킷에 둔 파일은 백업 밖 — 버전 관리」 한 줄. 문서 `aws-config.md` 6절 「업로드 버킷」, `deploy.md` 7절 한 줄.
+
+### 의존성
+
+- AWS SDK for Java 2.x BOM **2.61.1**(Maven Central `maven-metadata.xml` 의 release·latest, 2026-12-15). `s3` + `apache5-client`. context7 은 월 한도 초과라 못 썼고 SDK 변경 기록과 jar 의 `javap` 로 API 를 확인했다.
+  - `apache5-client` 를 고른 까닭: `Apache5HttpClient.Builder.dnsResolver(DnsResolver)` 로 이름 해석에 끼어들 수 있다. 2.41.11 부터 동기 기본이고 `apache-client`(4.x)는 2.40.1 부터 폐기 예고다(변경 기록).
+  - 뺀 것: `s3` 의 부모 pom 이 runtime 으로 다는 `netty-nio-client`(비동기 전송, `io.netty` 4.2.19 여럿). `url-connection-client`·`aws-crt` 는 원래 딸려 오지 않는다(`dependency:tree`).
+  - 들어온 것: SDK jar 30개(2.61.1)와 `httpclient5` 5.6.5·`httpcore5`/`httpcore5-h2` 5.4.4·`reactive-streams` 1.0.4.
+- OSV: `release.sh` 와 같은 `osv-scanner scan source --lockfile=src/back/pom.xml --lockfile=src/front/package-lock.json`(2.7.1) → 「No issues found」, 종료 0. `--all-packages` JSON 에 전이 의존성(`httpclient5`·SDK jar 들)이 들어 있는 것을 확인했고 `netty` 는 없다.
+- 실행 jar: 63,399,665 → 74,803,661 바이트(+11,403,996, 약 10.9 MiB), `BOOT-INF/lib` 96 → 129개.
+
+### 169.254·IP 리터럴 확인
+
+- IP 리터럴 엔드포인트(`169.254.169.254`, `[::ffff:169.254.169.254]`, `[fd00:ec2::254]`, `[fe80::1]`)도 해석기를 지난다 — 판정을 빼는 변이에서 이 시험이 Red 였다. SDK 가 Apache 에 주소 없는 `HttpHost`(이름 글자)로 넘기기 때문이다(추정, 시험으로 확인한 것은 「해석기가 불렸고 접속이 없었다」). 그래서 저장 검증에 따로 막는 줄은 두지 않았다.
+- 이름이 169.254 로 풀리는 경우(주입 해석기), 답 [127.0.0.1(가짜 버킷), 169.254.169.254] 섞인 경우 둘 다 가짜 버킷 접속 0.
+- **공유 판정의 구멍을 고쳤다**: 옛 SMTP 판정(IPv4 169.254 만)은 `fe80::/10`·`fd00:ec2::254` 를 막지 않았다(`MetadataAddressTest` 가 옛 판정으로 Red). IPv4 호환(`::a.b.c.d`)·NAT64(`64:ff9b::/96`) 꼴은 막지 않는다 — 앞은 폐기된 꼴이고 뒤는 NAT64 게이트웨이가 IPv4 로 바꾸므로 판정 자리가 다르다(시험 주석).
+- 리다이렉트(307 + 다른 루프백 서버 `Location`)는 따라가지 않는다 — 다른 서버로 간 요청 0, 연결 확인은 `TemporaryRedirect` 코드.
+- 시스템 속성 `aws.accessKeyId`·`aws.secretAccessKey`·`aws.region`·`aws.endpointUrl(S3)`·`aws.defaultsMode=auto`·`aws.ec2MetadataServiceEndpoint`·`aws.configFile`·`aws.sharedCredentialsFile`(다른 키·리전·엔드포인트가 든 프로필)·`http(s).proxyHost/Port`·`http.nonProxyHosts` 를 모두 다른 가짜 서버로 걸어 둬도 설정의 키·리전으로 설정의 엔드포인트에만 갔다. 환경 변수(`AWS_*`)는 시험에서 바꿀 수 없어 시험하지 않았다(같은 공급자를 시스템 속성으로 대신 봤다).
+- 시험은 실제 AWS 로 나가지 않는다: 시험 JVM 의 `TestResolver` 가 `*.amazonaws.com(.cn)` 을 늘 못 풀고 조회를 센다. 빈 엔드포인트 시험은 그 조회(`uploads-6f2.s3.ap-northeast-2.amazonaws.com`)로 AWS 주소를 골랐는지 본다.
+
+### 사용자 확인 항목(원문·이전 결정과 달라진 곳)
+
+- **SMTP 판정이 넓어졌다.** 1-E 스펙(「169.254.0.0/16 만, IPv6 메타데이터 주소는 막지 않는다」)과 달리 이제 IPv6 링크 로컬·`fd00:ec2::254` 로 풀리는 SMTP 호스트도 `blocked` 다. 같은 판정을 두 곳이 쓰라는 지시를 따른 결과다.
+- **연결 확인을 경로로 나눴다**: 원문은 한 POST 의 `action`(빈 값·`verify`·`migrate`)이고, 여기는 `/api/admin/storage` 와 `/verify` 다. `migrate` 가 없어 「알 수 없는 동작 422」도 없다.
+- **차례와 거절 기록은 원문대로다** — superuser → 재인증, superuser 아님은 작업 로그에 남기지 않는다. 이 저장소의 메일·결제 설정(재인증 → superuser, `settings.denied` 기록)과 다르다.
+- 응답은 SPA 관례다: 저장·연결 확인 성공 204(원문 303·200), 형식 오류는 칸마다 `errors.<칸>`(원문은 문장 하나), 연결 확인 거부는 문제 응답의 `code` 속성 + 원문 안내 문구.
+- 저장은 값이 같아도 매번 작업 로그를 남긴다(원문과 같다, 메일 설정은 바뀔 때만).
+- **`useSave` 가 502 의 서버 detail 도 보인다**(저장소에 닿지 못함). 이미 502 를 내는 다른 화면(PG 조회 실패 `LOOKUP_FAILED`·`UNKNOWN` — 모두 코드 상수)도 「저장하지 못했습니다」 대신 그 문구가 보인다.
+- **조건부 요청**: 로컬 서빙도 `Last-Modified`·`ETag` 를 내지 않는다(Spring 은 `Resource` 에서 만들지 않는다 — 6-F1 특성). 그래서 304 는 원래 없고, 버킷 서빙도 같은 머리다(시험이 머리 집합을 견준다). Range 206 은 유지된다.
+- S3 인데 버킷 설정을 쓸 수 없으면(빈 칸·열리지 않는 시크릿) 올리기·로컬에 없는 파일 읽기·지우기가 오류다. 원문은 빈 칸이면 조용히 로컬로 쓴다(`s3ConfigOf` 가 not ok 면 쓰기 위치 로컬) — 지시 「조용히 로컬로 쓰지 않는다」를 따랐다. A-210 이 빈 칸 저장을 막으므로 손으로 넣은 값일 때만이다.
+- 버킷이 실패한 올리기는 500 「서버 오류가 났습니다. 서버 로그를 확인하세요」다(처리 못 한 `IOException`). 서버 로그에는 SDK 예외 메시지(서버의 `<Message>` 포함)가 남는다 — 시크릿·서명 머리는 없다(시험).
+- 저장된 시크릿을 지우는 길은 없다(원문과 같다 — 빈 칸은 「그대로」). 새 값으로 덮어쓸 수만 있다.
+- ponytail 로 받아들인 한계: Range 는 몸을 처음부터 받아 구간 앞을 건너뛴다(첨부 상한 20 MiB). 설정이 바뀌는 순간 옛 클라이언트로 흐르던 전송이 끊긴다. 빈 엔드포인트는 aws 파티션만이다.
+
+### 시험
+
+- 가짜 버킷 `FakeBucket`(루프백 JDK `HttpServer`, R4)은 엄격하다: SigV4 `Authorization` 의 access key·리전·서비스·서명 머리 목록을 보고, 몸을 `x-amz-content-sha256` 갈래대로 푼다(16진 해시는 대조, `STREAMING-AWS4-HMAC-SHA256-PAYLOAD` 는 aws-chunked 를 청크 서명 줄째 풀고 `x-amz-decoded-content-length` 대조, 그 밖 400). 체크섬 머리·`Content-MD5`·`x-amz-trailer`·`Range` 는 400. `FakeBucketTest` 2건이 너그럽지 않음을 지킨다.
+- SDK 는 http 엔드포인트에 aws-chunked(청크 서명)로 보냈고, 저장 바이트가 원본과 SHA-256 이 같다.
+- 단위: `MetadataAddressTest` 4, `SmtpTransportTest` 19(+1), `FakeBucketTest` 2, `S3StorageTest` 13. API: `StorageApiTest` 18, `ReauthTargetsTest` 8(대상 둘 더함), `HiddenMenusApiTest` 7, `OpenApiFileTest` 1.
+- 변이(Red 확인 뒤 `cmp` 로 복구): 판정 빼기(IP 리터럴·이름 둘 Red), 옛 SMTP 판정, `WHEN_REQUIRED` 빼기, 기본 모드 명시 빼기, 프록시 끄기 빼기, AWS 주소 명시 빼기, get 에서 몸까지 열기, ListBucket 판정 빼기, 코드 거르기 빼기, S3 인데 로컬에도 두기, superuser 검사 빼기, 재인증 빼기, 버킷 먼저 읽기, 지우기를 로컬만, 열리지 않는 시크릿이면 로컬로 쓰기, 저장 전 연결 확인 빼기, 작업 로그에 액세스 키 넣기, 설정이 바뀌어도 옛 클라이언트 쓰기 — 모두 Red.
+  - **고침(검토 I-5b)**: 처음 이 줄에 「`abort` 빼기」도 Red 로 적었는데 틀렸다. `abort()` 한 줄만 빼면 그때의 시험은 녹색이었다(검토가 재현). 닫기만 해도 HTTP 클라이언트가 남은 몸을 받아 연결을 돌려주므로, 연결 수를 세는 시험으로는 잡히지 않는다. 아래 「검토 반영」에서 남은 몸을 재는 시험을 더했다.
+  - 마지막 변이는 처음엔 녹색이었다. 그래서 「버킷 설정을 바꾸면 다음 올리기부터 새 버킷」 시험을 더했고, 그 시험에서 Red 를 봤다.
+  - 바뀔 때 옛 클라이언트를 닫는지는 시험하지 않았다.
+- 프런트: `StoragePage.test` 11건, `useSave` 502 1건(Red 먼저), 백업 안내 단언, 메뉴 기대값(`AdminLayout.test`·e2e `admin.spec.ts`·`users.spec.ts`), `adminContract` PLAIN 둘. `npm test` 107파일 1,347건, `npm run typecheck` 통과.
+- 백엔드 전체(`nice -n 19 ./mvnw -q -B test`): 마지막 실행(클라이언트 교체 시험을 더한 뒤)은 148 클래스 2,476건, 실패·오류·건너뜀 0, 종료 0. 그 앞 두 번째 실행(2,475건)도 녹색이었다.
+  - 첫 실행은 1건이 실패했다. `SecurityDefaultsTest` 「헬스_응답에_보안_헤더」에서 `X-Frame-Options` 가 비었고, 따로 다시 돌리면 6/6 통과했다.
+  - 그 회차의 로그에는 이 시험의 Tomcat 이 요청을 받은 흔적(`DispatcherServlet` 초기화)이 없다. 그래서 요청이 다른 리스너에 갔다고 **추정**한다.
+  - 추정한 까닭: 시험 앱은 `--server.port=0` 으로 모든 주소에 뜨고, 시험은 `127.0.0.1` 로 보낸다. macOS 에서는 다른 소켓이 이미 `127.0.0.1` 로 잡은 포트를 받을 수 있다.
+  - 그 리스너가 무엇이었는지는 확인하지 못했다. 6-F2 의 가짜 버킷은 모두 닫힌다(`try`·`@AfterAll`). 이 시험은 고치지 않았다(범위 밖).
+- 셸 시험 7파일 통과, `scripts/check-public.sh` 바뀐 파일 통과.
+
+### 미실행
+
+- 실제 S3·R2·MinIO 로 한 번 도는 실측(R4 「따로 적는다」) — AWS 자원을 만들지 않는다. 가짜 버킷이 받아들인 꼴이 실제 서비스와 같은지는 SDK 의 갈래(aws-chunked·체크섬 끔)를 가짜가 엄격히 푼 것까지만 안다.
+- E2E(`mise run e2e`): 로컬에서 돌리지 않았다. 메뉴 기대값만 고쳤다.
+- 환경 변수 `AWS_*` 오염 시험(JVM 안에서 바꿀 수 없다).
+- 메모리 측정: 의존성(+약 10.9 MiB jar)이 늘었지만 측정은 Phase 끝에 한 번에 한다(메모리 「측정은 개발 뒤에」).
+- 320px 넘침: jsdom 은 배치를 재지 않는다 — 칸 `w-full`·`min-w-0`, 폼·fieldset `min-w-0`, 읽기 전용 값 `[overflow-wrap:anywhere]` 를 시험으로 확인했을 뿐 실제 화면은 보지 않았다.
+
+### 독립 보안 검토 반영 (2026-12-17)
+
+6-F1·F2 를 따로 검토했다(Critical 0, Important 5). 고친 것마다 실패 시험을 먼저 보고(옳은 이유로 Red), 고친 뒤 변이로 다시 Red 를 봤다(`cmp` 로 복구).
+
+- **I-1(재현) 익명 경로의 버킷 GET 증폭**: HEAD 가 버킷에 GET 까지 보냈다. 여러 구간 Range 는 구간 수만큼 객체를 처음부터 받았다(20 MiB × 구간 수).
+  - Spring 은 HEAD 에도 `Resource` 의 몸을 읽는다. 그래서 `S3Storage` 가 `RequestContextHolder` 로 지금 요청을 보고, HEAD 면 빈 몸을 준다. 길이 머리는 `contentLength()` 그대로다.
+  - HEAD 에 한 구간 Range 가 오면 Spring 이 빈 몸에서 구간 앞을 건너뛴다. 처음 고친 `InputStream.nullInputStream()` 은 건너뛰지 못해 500 이었다(`copyRange` 의 「Skipped only 0 bytes」, 시험으로 재현). 그래서 빈 몸은 건너뛰기를 다 된 것으로 답한다. HEAD + 한 구간이 206·버킷 GET 0 인 것을 시험한다.
+  - 여러 구간이면 `InputStreamResource` 로 감싸 전체 200 을 낸다. Spring 은 이 꼴에 Range 를 적용하지 않는다. RFC 9110 14.2 가 허용한다. 길이 머리 없이 chunked 로 나가는 것은 바이트코드로만 봤고, 응답 머리는 시험하지 않았다.
+  - 버킷 GET 은 요청당 많아야 하나다. 한 구간과 로컬 파일은 그대로다(로컬 여러 구간은 206 — 시험).
+  - 이 판단을 `S3Storage` 에 둔 까닭: 서빙하는 곳 둘(`PhotoStore.serve`·첨부 내려받기)과 경로 다섯을 한 곳에서 다룬다.
+- **I-2 지우기 묶음에 시한이 없었다**: 새 `FileStorage.deleteAll` 을 첨부·사진 지우기가 쓴다(원문 `RemoveAll`).
+  - 묶음 전체에 시한 하나(`ondolithj.storage.remove-budget`, 기본 30초)다. 버킷 호출은 남은 시간을 요청별 `apiCallTimeout` 으로 받는다.
+  - 시한을 넘기면 남은 키는 손대지 않고 WARN 만 남긴다. 요청은 성공이다(행은 이미 갔다).
+  - 사진 WARN 은 원래대로 예외 이름만 남긴다. 손대지 않은 키는 `TimeoutException` 으로 찍힌다.
+  - 원문은 설정을 묶음마다 한 번 읽는데, 여기는 키마다 읽는다(옛 `delete` 그대로).
+  - 커밋 뒤 지우기는 모두 `AttachmentFiles.remove`·`PhotoStore.remove` 를 지난다. 주입 타입으로 호출처를 찾아 확인했다. 키마다 `delete` 를 바로 부르는 곳은 올리기 실패의 되돌리기 둘뿐이다(커밋 전).
+- **I-3 사진 처리 자리를 쥔 채 버킷에 올렸다**: 자리는 본문 읽기와 `Photo.process` 까지만 쥔다. 두기·행 넣기·되돌리기는 자리 밖이다.
+  - 행 넣기 콜백은 자리에 기대지 않는다(확인). 미디어는 INSERT 하나다. 상품 사진은 상품 행을 잠그고 다시 센다(3-A2 주석 「자리가 넓어져도 개수가 맞다」).
+- **I-4(재현) 로컬 저장의 404 가 500 이 됐다**: 저장 위치가 로컬이면 A-210 은 연결 확인 없이 버킷 칸을 저장한다. 그래서 닿지 않는 주소면 로컬에 없는 파일 요청이 500 이었다.
+  - 이제 로컬일 때 버킷 읽기 실패(닿지 않음·거부·클라이언트를 못 만듦)는 「없음」(404)이다. WARN 에는 키와 예외 종류만 남긴다.
+  - S3 일 때는 그대로 오류다.
+- **I-5 시험 구멍**
+  - (a) S3 인데 설정을 쓸 수 없을 때 읽기(500)와 지우기(WARN) 갈래 시험을 더했다.
+  - (b) `abort` 시험을 더했다. 32 MiB 객체를 10바이트 읽고 닫으면 가짜 버킷이 몸을 다 보내지 못한다. 앞 기록의 「abort 빼기 Red」 정정은 위 「시험」에 적었다.
+- **Minor 고침**
+  - 연결 확인이 읽기에서 실패해도 시험 객체를 한 번 지운다.
+  - 지우기 묶음은 `SdkException` 밖의 예외도 잡아 WARN 으로 남긴다(커밋 뒤 500 이 되지 않게). 시험은 깨진 엔드포인트로 클라이언트를 못 만드는 경우다. 「전환 순간 닫힌 클라이언트」 자체는 재현하지 않았다.
+  - `useSave.tsx` 주석을 사실대로 고쳤다. 422 detail 에 DB 의 이름이나 저장소 오류 코드가 섞인다.
+- 시험
+  - 더한 것: `StorageApiTest` +6(I-1·I-2·I-3·I-4·I-5a·catch), `S3StorageTest` +2(abort·연결 확인 지우기).
+  - 가짜 버킷에 손잡이 셋을 더했다: 메서드 붙잡기, 메서드 하나만 거부, GET 몸을 보낸 바이트 수.
+  - 변이 11개가 모두 Red 였다: HEAD 빈 몸 빼기, 여러 구간 그대로, 호출 시한을 남은 시간으로 줄이지 않기, 묶음 시한 설정 무시, 자리를 쥔 채 올리기, 로컬 저장의 버킷 실패를 오류로, S3 인데 못 쓰는 설정의 읽기·지우기를 오류로 하지 않기(둘), `abort` 빼기, 읽기 실패 뒤 지우기 빼기, `IOException` 만 잡기.
+  - 백엔드 전체(`nice -n 19 ./mvnw -q -B test`): 148 클래스 2,484건, 실패·오류·건너뜀 0, 종료 0. HEAD + 한 구간 고침 뒤 다시 돌려도 같다(단언 하나를 더했을 뿐 시험 수는 같다). 이 고침의 Red 는 고치기 전 코드(`nullInputStream`)에서 본 500 이다.
+  - 프런트 `npm test` 107파일 1,347건, `npm run typecheck` 통과(주석만 바꿨다). 셸 시험 7파일, `check-public` 통과.
+
+### 검토 — 기록만(고치지 않음)
+
+- **사용자 확인 항목 — 저장된 시크릿과 바뀐 엔드포인트**: 시크릿 칸을 비우고 엔드포인트만 바꿔 연결 확인이나 저장을 하면, 저장된 시크릿으로 서명한 요청이 새 주소로 간다(원문 그대로).
+  - 시크릿 자체는 나가지 않는다(SigV4 서명만 간다). 최고 관리자 + 재인증 뒤의 동작이다.
+  - 막으려면 엔드포인트가 바뀔 때 시크릿을 다시 입력하게 한다.
+- HEAD 와 GET 사이에 객체가 지워지면 `getInputStream` 이 `FileNotFoundException` 이다. 응답은 오류가 된다(재현하지 않았다).
+- 설정이 바뀌는 순간 옛 클라이언트를 닫아, 흐르던 전송이 끊긴다(`FileStorage` 의 ponytail 주석 그대로).
+- 지우기 시한을 넘긴 키는 로컬 파일도 손대지 않는다(원문 `RemoveAll` 과 같다). 저장 위치가 로컬이고 확인하지 않은 버킷 칸이 답하지 않으면, 지운 글의 로컬 파일 일부가 디스크에 남는다. WARN 에 키가 남는다(첨부).
+- 버킷 키에는 겹 방어가 없다. 로컬은 업로드 폴더 밖을 막지만, 버킷 키는 행의 `stored_path`(서버가 만든 꼴)를 그대로 쓴다.
+- 올리기 실패의 500 로그에 SDK 예외 문장(서버 `<Message>`·주소)이 남는다. 시크릿·서명 머리는 없다(시험).
+- 가짜 버킷의 한계: 실제 S3·R2·MinIO 와 같은 꼴인지는 미실행이다(위 「미실행」).

@@ -25,8 +25,11 @@ export type Save<V> = {
 type Problem = { type?: unknown; detail?: unknown; errors?: Record<string, string> } | null | undefined;
 
 const FAILURES: Record<number, string> = { 403: "권한이 없습니다", 429: "잠시 뒤 다시 시도하세요" };
-/** 서버 detail 은 코드 상수 문구다(요청 값이 섞이지 않는다). React 가 이스케이프해 그린다. 422 는 errors 가 없을 때만(3-C 주문 생성의 살 수 없는 줄·20억). */
-const DETAILED = [403, 404, 409, 422];
+/**
+ * 서버 detail 은 서버가 만든 문구다. 다만 상수만은 아니다: 422 에는 DB 의 상품명·옵션 라벨(3-C 주문 생성의 살 수 없는 줄)이나 저장소가 돌려준 오류 코드(A-210 연결 확인,
+ * 영숫자 64자까지)가 섞인다. React 가 이스케이프해 그린다. 422 는 errors 가 없을 때만(3-C 주문 생성의 살 수 없는 줄·20억). 502 는 바깥(저장소·PG)에 닿지 못한 까닭(6-F2).
+ */
+const DETAILED = [403, 404, 409, 422, 502];
 
 const isReauth = (status: number, problem: Problem) => status === 403 && problem?.type === REAUTH_TYPE;
 

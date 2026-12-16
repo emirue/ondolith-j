@@ -40,6 +40,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
  * 상품 사진 올리기·지우기·서빙(3-A2 스펙 2.4·2.5, P3A2-6·7·13~17). shop 으로 띄운다. 스프링 애너테이션을 달지 않는다(ProductsApiTest 와 같다).
@@ -397,6 +400,28 @@ class ProductImagesApiTest {
 		assertThat(files()).isEqualTo(2);
 		refused(admin.post("/api/admin/shop/images/" + first + "/delete", ""), 404, GONE);
 		assertThat(row(ok(admin.get(LIST)).get("items"), p).get("image_id").asString()).isEqualTo(second.toString());
+	}
+
+	/** 6-F1 특성 시험: 파일 삭제가 실패해도 행 삭제는 커밋되고, 파일마다 WARN 한 줄에 예외 이름만 있다(경로 없음). */
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void 폴더_권한을_없애_사진_파일_삭제가_실패해도_행은_지워지고_WARN_두_줄(CapturedOutput out) throws Exception {
+		UUID p = product("p3a2-i17p", false);
+		UUID id = photo(f, p);
+		String stored = stored(id);
+		Path dir = f.uploads.resolve(stored).getParent();
+		Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("r-x------"));
+		try {
+			noContent(admin.post("/api/admin/shop/images/" + id + "/delete", ""));
+			assertThat(count("SELECT count(*) FROM product_images WHERE id = ?", id)).isZero();
+			assertThat(f.uploads.resolve(stored)).exists();
+			assertThat(f.uploads.resolve(stored + "-thumb")).exists();
+			List<String> warns = out.getAll().lines().filter(l -> l.contains("사진 파일을 지우지 못했습니다")).toList();
+			assertThat(warns).hasSize(2).allMatch(l -> l.contains("AccessDeniedException")).noneMatch(l -> l.contains("products/"));
+		}
+		finally {
+			Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"));
+		}
 	}
 
 	@Test

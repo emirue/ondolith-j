@@ -50,6 +50,7 @@ export function BackupPage({ intervalMs = 5000 }: { intervalMs?: number }) {
         <p>백업 파일 하나에 DB 덤프와 올린 파일(사진·첨부)이 모두 들어 있습니다. 회원 이메일·비밀번호 해시·주문과 봉인된 비밀(SMTP 비밀번호·결제 키)도 들어 있고, 암호화하지 않습니다. 받은 파일은 안전한 곳에 두세요.</p>
         <p>설정 파일(ondolith-j.properties — seal.key·DB 비밀번호·origin.secret)은 넣지 않습니다. 설정 파일을 따로 보관하지 않으면 복원해도 봉인된 값이 열리지 않습니다. 백업 파일과 설정 파일은 같은 곳에 두지 마세요.</p>
         <p>로그인 세션은 넣지 않습니다 — 복원한 사이트에서는 모두 다시 로그인합니다. 복원 절차는 docs/deploy.md 9절에 있습니다.</p>
+        <p>파일 저장소가 S3 면 버킷에 둔 파일은 백업 파일에 들어가지 않습니다(업로드 폴더에 남은 파일만 담습니다) — 버킷의 버전 관리를 켜 두세요.</p>
       </div>
       {backups.isError && <LoadFailure error={backups.error} failed="백업 목록을 불러오지 못했습니다" />}
       {data && (

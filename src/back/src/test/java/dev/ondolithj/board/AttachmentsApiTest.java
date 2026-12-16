@@ -784,6 +784,30 @@ class AttachmentsApiTest {
 		}
 	}
 
+	/** 6-F1 특성 시험: 내려받기 Range 는 206 이고 헤더는 200 과 같다. */
+	@Test
+	void 내려받기_Range_는_206_이고_Content_Range_와_헤더가_그대로다() throws Exception {
+		UUID b = board("at-range");
+		Login m = login(f);
+		try {
+			UUID p = post(m.http(), "at-range");
+			byte[] body = text("0123456789abcdefghij");
+			UUID id = created(upload(m.http(), "at-range", p, "text/plain", "범위.txt", body), "범위.txt", body.length);
+			HttpResponse<String> r = f.http().get(download(id), Map.of("Range", "bytes=0-9"));
+			assertThat(r.statusCode()).isEqualTo(206);
+			assertThat(r.headers().firstValue("Content-Range")).hasValue("bytes 0-9/" + body.length);
+			assertThat(r.body()).isEqualTo("0123456789");
+			assertThat(r.headers().firstValue("Content-Type")).hasValue("text/plain");
+			assertThat(r.headers().firstValue("Content-Disposition").orElseThrow()).startsWith("attachment").contains("filename*=UTF-8''");
+			assertThat(r.headers().firstValue("X-Content-Type-Options")).hasValue("nosniff");
+			assertThat(r.headers().firstValue("Cache-Control")).hasValue("no-cache, no-store, max-age=0, must-revalidate");
+			assertThat(r.headers().firstValue("Cross-Origin-Resource-Policy")).hasValue("same-origin");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
 	@Test
 	void P2E_10_비표준_선언_zip_의_내려받기_Content_Type_은_application_zip() throws Exception {
 		UUID b = board("at-down-zip");
