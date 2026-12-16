@@ -19,7 +19,7 @@ export function PhotoField({ name, label, note, src, remove, canUpload, input, o
   error?: string;
 }) {
   return (
-    <fieldset className="space-y-2" aria-describedby={[`${name}-note`, error && `${name}-error`].filter(Boolean).join(" ")}>
+    <fieldset className="min-w-0 space-y-2" aria-describedby={[`${name}-note`, error && `${name}-error`].filter(Boolean).join(" ")}>
       <legend className="text-sm font-medium">{label}</legend>
       <p id={`${name}-note`} className="text-sm text-muted-foreground">{note}</p>
       {src && (
@@ -34,7 +34,7 @@ export function PhotoField({ name, label, note, src, remove, canUpload, input, o
       {canUpload ? (
         <div className="space-y-1">
           <Label htmlFor={`${name}-file`}>{src ? `새 ${label}` : `${label} 파일`}</Label>
-          <input id={`${name}-file`} ref={input} type="file" accept="image/jpeg,image/png" onChange={(e) => onFile(e.target.files?.[0] ?? null)} />
+          <input id={`${name}-file`} ref={input} type="file" className="block w-full min-w-0 text-sm" accept="image/jpeg,image/png" onChange={(e) => onFile(e.target.files?.[0] ?? null)} />
         </div>
       ) : (
         <p className="text-sm">사진을 올리려면 페이지 편집 권한(page.update)이 있어야 합니다</p>
