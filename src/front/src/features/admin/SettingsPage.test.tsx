@@ -343,13 +343,13 @@ describe("사이트 설정", () => {
     const uploads = (f: ReturnType<typeof mockApi>) => f.mock.calls.filter(([req]) => req.url.endsWith("/api/admin/pages/media"));
 
     /** /api/site 는 site, 사진 올리기는 upload(없으면 NEW 차례로 201), 저장은 save(없으면 204). */
-    function renderPhotos({ site = SAVED, pageUpdate = true, save, upload }: { site?: Record<string, unknown>; pageUpdate?: boolean; save?: () => Response; upload?: () => Response } = {}) {
+    function renderPhotos({ site = SAVED, pageUpdate = true, save, upload }: { site?: Record<string, unknown>; pageUpdate?: boolean; save?: () => Response; upload?: (req: Request) => Response | Promise<Response> } = {}) {
       let n = 0;
       const f = mockApi((req) => {
         if (req.url.endsWith("/api/me")) return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can: { "admin.access": true, "settings.update": true, "page.update": pageUpdate } });
         if (req.url.endsWith("/api/site")) return json(200, site);
         if (req.url.endsWith("/api/admin/reauth")) return new Response(null, { status: 204 });
-        if (req.url.endsWith("/api/admin/pages/media")) return upload ? upload() : json(201, { id: NEW[n], url: `/api/media/${NEW[n++]}` });
+        if (req.url.endsWith("/api/admin/pages/media")) return upload ? upload(req) : json(201, { id: NEW[n], url: `/api/media/${NEW[n++]}` });
         return save ? save() : new Response(null, { status: 204 });
       });
       renderWithQuery(
@@ -444,6 +444,19 @@ describe("사이트 설정", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent("사진 형식이 선언과 다릅니다");
       expect(saves(f)).toHaveLength(0);
       expect(screen.getByTestId("notice")).toBeEmptyDOMElement();
+    });
+
+    it("로고와_파비콘을_함께_올리면_각_파일의_id_가_제_칸으로_간다", async () => {
+      // 올린 바이트로 id 를 고른다 — 올리는 차례와 상관없이 어느 파일이 어느 칸인지 본다
+      const ids: Record<number, string> = { 1: "11111111-0000-4000-8000-000000000001", 2: "22222222-0000-4000-8000-000000000002" };
+      const f = renderPhotos({ upload: async (req) => json(201, { id: ids[new Uint8Array(await req.clone().arrayBuffer())[0]!] }) });
+      const u = userEvent.setup();
+      await u.upload(await screen.findByLabelText("새 로고"), new File([new Uint8Array([1])], "logo.png", { type: "image/png" }));
+      await u.upload(screen.getByLabelText("파비콘 파일"), new File([new Uint8Array([2])], "icon.png", { type: "image/png" }));
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(saves(f)).toHaveLength(1));
+      expect(uploads(f)).toHaveLength(2);
+      expect(await saves(f)[0]![0].json()).toMatchObject({ logo: ids[1], favicon: ids[2] });
     });
 
     it("page_update_가_없으면_파일_칸_대신_안내이고_빼기는_된다", async () => {
