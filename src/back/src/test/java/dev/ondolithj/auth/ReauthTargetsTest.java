@@ -61,7 +61,9 @@ class ReauthTargetsTest {
 			// 3-H2 보완: 차액 면제는 받을 돈을 포기한다(직접 받음과 같은 문)
 			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/waive-difference",
 			// 3-J: 되돌릴 수 없는 사용자 삭제(스펙 PJ-2)
-			"POST /api/admin/users/{id}/delete");
+			"POST /api/admin/users/{id}/delete",
+			// 6-D: 백업 만들기·내려받기 허락은 DB 전체와 업로드를 내보낸다(원문 A-604 — superuser + 재인증)
+			"POST /api/admin/backups", "POST /api/admin/backups/{id}/download");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -200,6 +202,9 @@ class ReauthTargetsTest {
 		return switch (key) {
 			case "POST /api/admin/settings" -> new Call("/api/admin/settings", "{\"name\": \"이름-" + SEQ.incrementAndGet() + "\"}");
 			case "POST /api/admin/seo" -> new Call("/api/admin/seo", "{\"noindex\": false}");
+			// 재인증 줄이 빠지면 만들기는 작업 로그가 생겨 state 가 바뀌고, 내려받기 허락은 없는 묶음이라 404 다(재인증 403 단언이 잡는다)
+			case "POST /api/admin/backups" -> new Call("/api/admin/backups", "");
+			case "POST /api/admin/backups/{id}/download" -> new Call("/api/admin/backups/20261216-000000-000/download", "");
 			case "POST /api/admin/reauth" -> new Call("/api/admin/reauth", "{\"password\": \"" + PASSWORD + "\"}");
 			case "POST /api/admin/users" -> new Call("/api/admin/users", "{\"email\": \"created" + SEQ.incrementAndGet()
 					+ "@ondolith.test\", \"display_name\": \"새 사용자\"}");

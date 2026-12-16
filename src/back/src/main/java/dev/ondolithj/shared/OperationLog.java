@@ -56,7 +56,8 @@ public class OperationLog {
 		PAYMENT_RESOLVE("payment.resolve", "payment"),
 		ORDER_TRANSITION("order.transition", "order"), ORDER_SHIPMENT("order.shipment", "order"),
 		ORDER_CANCEL("order.cancel", "order"), ORDER_REFUND("order.refund", "order"), ORDER_RETURN("order.return", "order"),
-		ORDER_PICK("order.pick", "order");
+		ORDER_PICK("order.pick", "order"),
+		BACKUP_CREATE("backup.create", "backup"), BACKUP_DOWNLOAD("backup.download", "backup");
 
 		private final String key;
 
