@@ -441,6 +441,28 @@ class ThemeSpecTest {
 	}
 
 	@Test
+	void 제목_라벨_값의_방향_제어_문자는_거부되고_제목_라벨의_짝_없는_서로게이트도_거부된다() {
+		// J1 검토 M-3(6-J2): 제목·라벨은 관리 사이드바·폼에, 값은 공개 값 API 로 그려진다. 그리는 곳마다 격리하지 않고 서버가 받지 않는다
+		for (char c : "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069".toCharArray()) {
+			String esc = String.format("\\u%04x", (int) c);
+			assertThat(paths(ThemeSpec.parse(withScreens("[{\"key\":\"hero\",\"title\":\"배너" + esc + "exe\",\"fields\":[{\"key\":\"a\",\"label\":\""
+					+ esc + "가\",\"type\":\"text\"}]}]"), true))).as(esc).containsExactly("screens[0].fields[0].label", "screens[0].title");
+			for (String type : List.of("text", "textarea")) {
+				assertThat(ThemeSpec.value(type, json("\"가" + esc + "나\""))).as("%s %s", type, esc).isNull();
+			}
+		}
+		// 짝 없는 서로게이트: 값은 맞춤 칸 규칙이 이미 거부한다. 제목·라벨도 거부한다
+		assertThat(paths(ThemeSpec.parse(withScreens("[{\"key\":\"hero\",\"title\":\"a\\ud800\",\"fields\":[{\"key\":\"a\",\"label\":\"\\udc00b\",\"type\":\"text\"}]}]"),
+				true))).containsExactly("screens[0].fields[0].label", "screens[0].title");
+		// 경계: 짝 맞은 서로게이트(이모지)와 방향 표시(U+200F, 덮어쓰기·격리가 아니다)는 받는다
+		ThemeSpec.Screen s = ok(ThemeSpec.parse(withScreens("[{\"key\":\"hero\",\"title\":\"배너 \\ud83d\\ude00\",\"fields\":[{\"key\":\"a\",\"label\":\"가\\u200f\",\"type\":\"text\"}]}]"),
+				true)).declaration().screens().get(0);
+		assertThat(s.title()).isEqualTo("배너 \ud83d\ude00");
+		assertThat(s.fields().get(0).label()).isEqualTo("가\u200f");
+		assertThat(ThemeSpec.value("text", json("\"\\ud83d\\ude00 \\u200f\""))).isEqualTo("\ud83d\ude00 \u200f");
+	}
+
+	@Test
 	void 화면의_이상한_입력도_예외_없이_경로별_오류다() {
 		for (String odd : List.of("null", "1", "\"x\"", "[null]", "[1]", "[[]]", "[{}]", "[{\"fields\":null}]", "[{\"fields\":[null]}]",
 				"[{\"key\":1,\"title\":[],\"kind\":{},\"fields\":[{\"key\":null,\"label\":{},\"type\":1}]}]",

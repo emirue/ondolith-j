@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -68,6 +69,10 @@ public final class ThemeSpec {
 	private static final Set<String> FIELD_ATTRS = Set.of("key", "label", "type");
 
 	private static final String SCREEN_KEY_RULE = "소문자로 시작하는 소문자·숫자·밑줄 32자 이하";
+
+	// 방향 덮어쓰기·묻기·격리(U+202A–202E·2066–2069)와 짝 없는 서로게이트. 제목·라벨은 관리 화면에, 값은 공개 값 API 로 그려진다(6-J2, J1 검토 M-3) —
+	// 그리는 곳마다 격리하지 않고 받지 않는다. 사이트 이름·맞춤 칸의 공용 규칙(SiteName·CustomFields)은 그대로 둔다
+	private static final Pattern BIDI = Pattern.compile("[\\u202A-\\u202E\\u2066-\\u2069\\p{Cs}]");
 
 	private static final Pattern UUID_FORMAT = Pattern
 		.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
@@ -223,6 +228,9 @@ public final class ThemeSpec {
 		String s = SiteName.optional(v.stringValue());
 		if (s.isEmpty()) {
 			return s;
+		}
+		if (BIDI.matcher(s).find()) {
+			return null;
 		}
 		return switch (type) {
 			case "text" -> s.length() <= TEXT_MAX && !CustomFields.TEXT_BAD.matcher(s).find() ? s : null;
@@ -428,13 +436,14 @@ public final class ThemeSpec {
 		return key;
 	}
 
-	/** 화면 제목·칸 라벨. 이름(name)과 같은 규칙 — 제어 문자 거부, 태그는 글자 그대로다(그리는 쪽이 이스케이프한다). */
+	/** 화면 제목·칸 라벨. 이름(name)과 같은 규칙에 방향 문자·짝 없는 서로게이트 거부(BIDI)를 더한다. 태그는 글자 그대로다(그리는 쪽이 이스케이프한다). */
 	private static String label(JsonNode o, String field, String path, Map<String, String> e) {
 		String v = string(o, field, path, true, e);
 		if (v == null) {
 			return null;
 		}
-		SiteName.error(v, MAX_LABEL).ifPresent(m -> e.put(path, m));
+		SiteName.error(v, MAX_LABEL).or(() -> BIDI.matcher(v).find() ? Optional.of("쓸 수 없는 문자가 있습니다") : Optional.empty())
+			.ifPresent(m -> e.put(path, m));
 		return SiteName.strip(v);
 	}
 

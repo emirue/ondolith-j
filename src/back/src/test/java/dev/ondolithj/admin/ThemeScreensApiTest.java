@@ -241,6 +241,9 @@ class ThemeScreensApiTest {
 		fieldError(save(op.http(), "hero", Map.of("headline", "\u001b[31m빨강")), "values.headline");
 		fieldError(save(op.http(), "hero", Map.of("headline", "가".repeat(501))), "values.headline");
 		fieldError(save(op.http(), "hero", Map.of("photo", "../media/x")), "values.photo");
+		// 방향 덮어쓰기·격리 문자(6-J2, J1 검토 M-3)
+		fieldError(save(op.http(), "hero", Map.of("headline", "배너‮gpj.exe")), "values.headline");
+		fieldError(save(op.http(), "hero", Map.of("intro", "첫 줄\n⁦둘째⁩")), "values.intro");
 		// 선언에 없는 칸은 이름을 되비추지 않고 values 하나다
 		HttpResponse<String> unknown = save(op.http(), "hero", Map.of("evil_key", "x", "headline", "새 값"));
 		fieldError(unknown, "values");
