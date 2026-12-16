@@ -134,8 +134,9 @@ public final class Launcher {
 					// 세션 쿠키(스펙 3절). 세션은 Phase 1 에서 생긴다
 					"server.servlet.session.cookie.http-only", "true", "server.servlet.session.cookie.same-site", "lax",
 					"server.servlet.session.cookie.secure", Boolean.toString(config.secureCookies())))
-			// 백업 폴더(6-D). properties 는 앞 값에 더한다(putAll) — 위 Map.of 가 10쌍으로 차서 따로 넘긴다
-			.properties(Map.of("ondolithj.backup-dir", config.backupDir().toString()))
+			// 백업 폴더와 설정 파일 자리(6-D — 업로드 폴더가 설정 파일을 품으면 백업을 거절한다). properties 는 앞 값에 더한다(putAll) — 위 Map.of 가 10쌍으로 차서 따로 넘긴다
+			.properties(Map.of("ondolithj.backup-dir", config.backupDir().toString(), "ondolithj.config-file",
+					configPath(args).toAbsolutePath().normalize().toString()))
 			.run(args);
 		return current;
 	}

@@ -226,6 +226,52 @@ class BackupApiTest {
 		assertThat(http.get("/api/admin/backups").body()).doesNotContain(f.pg.getPassword());
 	}
 
+	/**
+	 * 허락은 그때의 사용자와 재인증 시각에 묶인다(6-D 독립 검토 I-1). 창 안의 같은 허락은 다시 받아도(CloudFront 재전송)·이어 받아도(Range) 된다.
+	 * 다른 일로 다시 재인증하거나, 같은 쿠키 통에서 다른 superuser 로 로그인하면(세션 속성은 로그인 뒤에도 남는다) 새 허락 없이 받지 못한다.
+	 */
+	@Test
+	void 내려받기_허락은_그_사용자와_재인증_시각에만_묶이고_같은_허락의_재전송과_Range_는_된다() throws Exception {
+		TestHttp http = as("admin");
+		awaitIdle(http);
+		HttpResponse<String> created = http.post("/api/admin/backups", "");
+		assertThat(created.statusCode()).as(created.body()).isEqualTo(202);
+		String id = JSON.readTree(created.body()).get("id").asString();
+		assertThat(awaitIdle(http).get("state").asString()).isEqualTo("done");
+		String path = "/api/admin/backups/" + id;
+		java.time.Instant at = java.time.Instant.now().minusSeconds(60);
+		f.reauthAt(http, at);
+		assertThat(http.post(path + "/download", "").statusCode()).isEqualTo(204);
+		HttpResponse<byte[]> whole = http.bytes("GET", path);
+		assertThat(whole.statusCode()).isEqualTo(200);
+		assertThat(http.bytes("GET", path).body()).isEqualTo(whole.body());
+		HttpResponse<String> part = http.get(path, Map.of("Range", "bytes=0-9"));
+		assertThat(part.statusCode()).isEqualTo(206);
+		assertThat(part.headers().firstValue("Content-Range")).hasValue("bytes 0-9/" + whole.body().length);
+
+		// 창이 닫힌 뒤 다른 일로 다시 재인증했다 — 그 재인증으로는 앞 허락을 쓸 수 없다
+		f.reauthAt(http, java.time.Instant.now());
+		refused(http.get(path), 403, BackupController.NOT_ALLOWED);
+		f.reauthAt(http, at);
+		assertThat(http.post(path + "/download", "").statusCode()).isEqualTo(204);
+		assertThat(http.bytes("GET", path).statusCode()).isEqualTo(200);
+
+		// 같은 쿠키 통에서 다른 superuser 로 로그인 — 재인증 시각을 앞 허락과 같게 맞춰도 넘어가지 않는다
+		String other = "backup" + SEQ.incrementAndGet() + "@ondolith.test";
+		f.user(other, "admin");
+		assertThat(http.post("/api/auth/login", AuthFixture.loginBody(other, AuthFixture.PASSWORD)).statusCode()).isEqualTo(204);
+		f.reauthAt(http, at);
+		refused(http.get(path), 403, BackupController.NOT_ALLOWED);
+		assertThat(logs("backup.download", id)).isEqualTo(2);
+	}
+
+	@Test
+	void 기동은_설정_파일_경로를_백업_실행기에_넘긴다() {
+		// 업로드 폴더가 설정 파일을 품으면 만들기를 거절하려고 쓴다(6-D 독립 검토 I-2). 시험은 --config 를 주지 않아 기본 자리다
+		assertThat(f.ctx.getEnvironment().getProperty("ondolithj.config-file"))
+			.isEqualTo(Path.of("./ondolith-j.properties").toAbsolutePath().normalize().toString());
+	}
+
 	@Test
 	void 만드는_중의_두_번째_만들기는_409_이고_pg_dump_가_한_번만_돈다() throws Exception {
 		TestHttp http = as("admin");

@@ -4896,7 +4896,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description settings.update 권한 없음·superuser 아님·재인증 필요(type urn:ondolithj:problem:reauth-required)·이 id 의 내려받기 허락 없음 */
+            /** @description settings.update 권한 없음·superuser 아님·재인증 필요(type urn:ondolithj:problem:reauth-required)·이 id 의 내려받기 허락 없음(다른 사용자·그 뒤 다시 재인증함 포함) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4936,7 +4936,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 내려받기 허락. 세션에 이 id 를 찍는다 — 이어서 GET /api/admin/backups/{id} 로 받는다. 작업 로그 backup.download */
+            /** @description 내려받기 허락. 세션에 이 id·사용자·지금 재인증 시각을 찍는다 — 같은 재인증 창 안에서 이어서 GET /api/admin/backups/{id} 로 받는다. 작업 로그 backup.download */
             204: {
                 headers: {
                     [name: string]: unknown;
