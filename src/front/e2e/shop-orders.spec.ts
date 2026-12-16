@@ -105,6 +105,8 @@ test("비회원 주문을 바닥글의 비회원 주문 조회로 열면 가린 
   await page.getByLabel("택배사").selectOption({ label: "CJ대한통운" });
   await page.getByRole("textbox", { name: "송장번호" }).fill("1234-5678-9012");
   await page.getByRole("button", { name: "발송 처리" }).click();
+  // 발송 처리는 묻는다(FR-725, 6-A)
+  await page.getByRole("alertdialog", { name: "발송 처리할까요?" }).getByRole("button", { name: "확인" }).click();
   await expect(page.getByTestId("notice")).toHaveText("송장을 저장했습니다");
   await expect(page.getByRole("button", { name: "배송 완료로" })).toBeVisible();
   await page.setViewportSize({ width: 320, height: 700 });

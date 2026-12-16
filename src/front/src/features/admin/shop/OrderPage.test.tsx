@@ -131,7 +131,12 @@ describe("주문 상세(A-505·A-506·A-510)", () => {
     expect(within(carrier).getAllByRole("option").filter((o) => (o as HTMLOptionElement).value).map((o) => [(o as HTMLOptionElement).value, o.textContent])).toEqual([["lotte", "롯데택배"], ["zz", "<b>지역 택배</b>"]]);
     await u.selectOptions(carrier, "zz");
     await u.type(screen.getByRole("textbox", { name: "송장번호" }), "1234-5678-9012");
+    // 발송 처리는 배송준비 → 배송중으로 상태를 옮겨 묻는다(FR-725 「주문 상태 변경」, 6-A). 취소면 요청 0
     await u.click(screen.getByRole("button", { name: "발송 처리" }));
+    await u.click(within(await screen.findByRole("alertdialog", { name: "발송 처리할까요?" })).getByRole("button", { name: "취소" }));
+    expect(posts).toHaveLength(0);
+    await u.click(screen.getByRole("button", { name: "발송 처리" }));
+    await u.click(within(await screen.findByRole("alertdialog", { name: "발송 처리할까요?" })).getByRole("button", { name: "확인" }));
     await waitFor(() => expect(posts).toEqual([[`/api/admin/shop/orders/${NO}/shipment`, { from: "preparing", carrier: "zz", tracking_no: "1234-5678-9012" }]]));
     expect(await screen.findByRole("button", { name: "배송 완료로" })).toBeInTheDocument();
   });
@@ -148,6 +153,8 @@ describe("주문 상세(A-505·A-506·A-510)", () => {
     await u.type(tracking, "12 34");
     await u.click(screen.getByRole("button", { name: "송장 고치기" }));
     await waitFor(() => expect(tracking).toHaveAccessibleDescription("영문·숫자·- 만 64자까지 쓸 수 있습니다"));
+    // 송장 고치기는 상태를 옮기지 않아 묻지 않는다
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(posts).toEqual([[`/api/admin/shop/orders/${NO}/shipment`, { from: "in_transit", carrier: "hanjin", tracking_no: "12 34" }]]);
     await u.click(screen.getByRole("button", { name: "배송 완료로" }));
     await u.click(within(await screen.findByRole("alertdialog", { name: "배송 완료로 바꿀까요?" })).getByRole("button", { name: "확인" }));
@@ -315,7 +322,12 @@ describe("취소·환불 구역(A-505·A-507 — 3-G 6절)", () => {
     await u.click(await screen.findByRole("button", { name: "환불 접수" }));
     const form = screen.getByRole("form", { name: "환불 접수" });
     await u.type(within(form).getByRole("spinbutton", { name: "시험 상품 빨강 / S (남은 2개)" }), "1");
+    // 환불 접수는 묻는다(FR-725, 6-A). 취소면 요청 0
     await u.click(within(form).getByRole("button", { name: "접수" }));
+    await u.click(within(await screen.findByRole("alertdialog", { name: "환불을 접수할까요?" })).getByRole("button", { name: "취소" }));
+    expect(accepted.posts).toHaveLength(0);
+    await u.click(within(form).getByRole("button", { name: "접수" }));
+    await u.click(within(await screen.findByRole("alertdialog", { name: "환불을 접수할까요?" })).getByRole("button", { name: "확인" }));
     await waitFor(() => expect(accepted.posts).toHaveLength(1));
     await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent(/^환불을 접수했습니다 — 다른 환불을 보내고 있습니다$/));
   });
@@ -329,6 +341,11 @@ describe("취소·환불 구역(A-505·A-507 — 3-G 6절)", () => {
     ];
     const { posts } = renderOrder([order({ status: "in_transit", items })], { can: REFUNDER, answers: [json(422, { status: 422, errors: { items: "남은 수량을 넘습니다" } })] });
     const u = userEvent.setup();
+    // 접수는 묻는다(FR-725, 6-A)
+    const accept = async () => {
+      await u.click(within(form).getByRole("button", { name: "접수" }));
+      await u.click(within(await screen.findByRole("alertdialog", { name: "환불을 접수할까요?" })).getByRole("button", { name: "확인" }));
+    };
     const before = uuid.mock.calls.length;
     await u.click(await screen.findByRole("button", { name: "환불 접수" }));
     let form = screen.getByRole("form", { name: "환불 접수" });
@@ -339,9 +356,12 @@ describe("취소·환불 구역(A-505·A-507 — 3-G 6절)", () => {
     await u.type(mug, "7");
     expect(mug).toHaveValue(2);
     await u.type(within(form).getByRole("textbox", { name: "사유(선택)" }), "파손");
-    await u.click(within(form).getByRole("button", { name: "접수" }));
+    await accept();
     await waitFor(() => expect(within(form).getByRole("group", { name: "환불할 수량" })).toHaveAccessibleDescription("남은 수량을 넘습니다"));
-    await u.click(within(form).getByRole("button", { name: "접수" }));
+    // 422 면 대화가 닫히고 초점은 오류 칸
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(within(form).getByRole("group", { name: "환불할 수량" })).toHaveFocus());
+    await accept();
     await waitFor(() => expect(posts).toHaveLength(2));
     const [first, second] = posts.map((p) => p[1] as { request_key: string });
     expect(posts[0][0]).toBe(`/api/admin/shop/orders/${NO}/refunds`);
@@ -352,7 +372,7 @@ describe("취소·환불 구역(A-505·A-507 — 3-G 6절)", () => {
     await u.click(screen.getByRole("button", { name: "환불 접수" }));
     form = screen.getByRole("form", { name: "환불 접수" });
     await u.type(within(form).getByRole("spinbutton", { name: "접시 (남은 2개)" }), "1");
-    await u.click(within(form).getByRole("button", { name: "접수" }));
+    await accept();
     await waitFor(() => expect(posts).toHaveLength(3));
     expect((posts[2][1] as { request_key: string }).request_key).not.toBe(first.request_key);
     expect(uuid.mock.calls.length - before).toBe(2);
@@ -428,7 +448,9 @@ describe("취소·환불 구역(A-505·A-507 — 3-G 6절)", () => {
     const live = renderOrder([order({ status: "delivered", refunds: [refundRow()] })], { can: REFUNDER });
     const r = await rowOf(0);
     await u.type(within(r).getByRole("textbox", { name: "사유" }), "사용 흔적");
+    // 환불 거부는 묻는다(FR-725, 6-A — 3-G R-T7-4 를 뒤집음)
     await u.click(within(r).getByRole("button", { name: "거부" }));
+    await u.click(within(await screen.findByRole("alertdialog", { name: "환불을 거부할까요?" })).getByRole("button", { name: "확인" }));
     await waitFor(() => expect(live.posts).toHaveLength(1));
     await u.click(within(r).getByRole("button", { name: "결제사에서 확인함" }));
     await waitFor(() => expect(live.posts).toEqual([
@@ -553,18 +575,25 @@ describe("반품 구역(A-505 — 3-H1 5절)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(FEE_OVER);
   });
 
-  it("거부는_사유를_싣고_422_는_사유_칸_옆", async () => {
+  it("거부는_묻고_취소면_요청_0_확인하면_사유를_싣고_422_면_대화가_닫히고_사유_칸_옆(FR-725)", async () => {
     const { posts } = renderOrder([order({ status: "return_requested", return_fee: FEE, returns: [returnRow()] })], {
       can: RETURNER, answers: [json(422, { status: 422, errors: { reason: "사유를 1~500자로 적어 주세요" } }), new Response(null, { status: 204 })],
     });
     const u = userEvent.setup();
     const [row] = await returnRows();
-    await u.click(within(row).getByRole("button", { name: "거부" }));
+    const ask = async (answer: "확인" | "취소") => {
+      await u.click(within(row).getByRole("button", { name: "거부" }));
+      await u.click(within(await screen.findByRole("alertdialog", { name: "반품을 거부할까요?" })).getByRole("button", { name: answer }));
+    };
+    await ask("취소");
+    expect(posts).toHaveLength(0);
+    await ask("확인");
     const reason = within(row).getByRole("textbox", { name: "거부 사유" });
     await waitFor(() => expect(reason).toHaveAccessibleDescription("사유를 1~500자로 적어 주세요"));
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(reason).toHaveFocus());
     await u.type(reason, "사용 흔적이 있습니다");
-    await u.click(within(row).getByRole("button", { name: "거부" }));
+    await ask("확인");
     await waitFor(() => expect(posts).toHaveLength(2));
     expect(posts).toEqual([
       [`/api/admin/shop/orders/${NO}/returns/${TID}/reject`, { reason: "" }],

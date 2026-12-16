@@ -1,9 +1,11 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, mockApi, renderWithQuery } from "@/test-api";
-import { AdminLayout, adminRoutes } from "./AdminLayout";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { ADMIN_SCREENS, AdminLayout, adminRoutes } from "./AdminLayout";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -26,7 +28,69 @@ function renderLayout(can: Record<string, boolean>, route = "/admin") {
   );
 }
 
+describe("메뉴 숨김 키(FR-720, 6-A 독립 검토 M-5)", () => {
+  it("서버_HiddenMenus_의_CORE·COMMERCE_와_고정_화면이_메뉴_화면과_꼭_맞는다", () => {
+    const java = readFileSync(path.resolve(import.meta.dirname, "../../../../back/src/main/java/dev/ondolithj/shared/HiddenMenus.java"), "utf8");
+    const list = (name: string) => [...(java.match(new RegExp(`List<String> ${name} = List\\.of\\(([^)]*)\\)`))?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    const core = list("CORE");
+    const commerce = list("COMMERCE");
+    // 숨길 수 없는 메뉴(대시보드는 표 밖)
+    const fixed = ["settings", "roles", "shop/payment", "shop/terms"];
+    const menu = ADMIN_SCREENS.filter((s) => s.menu).map((s) => s.path as string);
+    expect(core.length).toBeGreaterThan(5);
+    expect(commerce.every((p) => p.startsWith("shop/")) && !core.some((p) => p.startsWith("shop/"))).toBe(true);
+    expect(fixed.every((p) => menu.includes(p))).toBe(true);
+    expect(menu.filter((p) => !fixed.includes(p)).sort()).toEqual([...core, ...commerce].sort());
+  });
+});
+
+describe("파일 끌어 놓기(FR-721, 6-A 독립 검토 I-3)", () => {
+  it("파일을_끄는_동안_칸_밖에_놓아도_브라우저가_열지_않고_파일이_아닌_끌기와_칸이_받은_놓기는_건드리지_않는다", async () => {
+    renderLayout({ "admin.access": true });
+    const heading = await screen.findByRole("heading", { name: "관리자" });
+    // 칸 밖: 기본 동작(파일 열기)을 막고 놓을 수 없다고 보인다
+    const outside = { types: ["Files"], dropEffect: "copy" };
+    expect(fireEvent.dragOver(heading, { dataTransfer: outside })).toBe(false);
+    expect(outside.dropEffect).toBe("none");
+    expect(fireEvent.drop(heading, { dataTransfer: { types: ["Files"] } })).toBe(false);
+    // 파일이 아닌 끌기(글자 등)는 그대로
+    expect(fireEvent.dragOver(heading, { dataTransfer: { types: ["text/plain"] } })).toBe(true);
+    expect(fireEvent.drop(heading, { dataTransfer: { types: ["text/plain"] } })).toBe(true);
+    // 칸이 먼저 받은 끌기는 칸의 몫 — 놓을 수 있다는 표시를 바꾸지 않는다
+    const zone = document.createElement("div");
+    zone.addEventListener("dragover", (e) => e.preventDefault());
+    document.body.append(zone);
+    const inside = { types: ["Files"], dropEffect: "copy" };
+    fireEvent.dragOver(zone, { dataTransfer: inside });
+    expect(inside.dropEffect).toBe("copy");
+    zone.remove();
+    // 셸이 사라지면 막지 않는다
+    cleanup();
+    expect(fireEvent.dragOver(document.body, { dataTransfer: { types: ["Files"] } })).toBe(true);
+  });
+});
+
 describe("관리자 셸 메뉴", () => {
+  it("숨긴 메뉴(/api/site 의 hidden_menus)는 최고 관리자에게도 빠지고 주소로는 열린다(FR-720)", async () => {
+    mockApi((req) => {
+      const path = new URL(req.url).pathname;
+      if (path === "/api/site") return json(200, { name: "t", type: "cms", hidden_menus: ["oplog", "mail"] });
+      if (path === "/api/admin/oplog") return json(200, { items: [], page: 1, page_size: 100, total: 0 });
+      return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "admin" }, can: { "admin.access": true, "settings.update": true, "log.view": true, "settings.view": true } });
+    });
+    renderWithQuery(
+      <Routes>
+        <Route path="/admin" element={<AdminLayout />}>{adminRoutes({ shop: false, orderView: false })}</Route>
+      </Routes>,
+      "/admin/oplog",
+      { notice: true },
+    );
+    expect(await screen.findByRole("heading", { name: "작업 로그" })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    await within(nav).findByRole("link", { name: "시스템 정보" });
+    await vi.waitFor(() => expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "시스템 정보"]));
+  });
+
   it("can 이 true 인 항목만 메뉴에 그린다", async () => {
     renderLayout({ "admin.access": true, "settings.update": true, "log.view": false, "settings.view": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });

@@ -1452,6 +1452,9 @@
             "maxLength" : 1000,
             "minLength" : 0,
             "type" : "string"
+          },
+          "remember" : {
+            "type" : "boolean"
           }
         },
         "required" : [ "email", "password" ],
@@ -3309,6 +3312,14 @@
         },
         "type" : "object"
       },
+      "Remembered" : {
+        "properties" : {
+          "email" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "type" : "object"
+      },
       "ResolveInput" : {
         "properties" : {
           "direct" : {
@@ -3673,6 +3684,12 @@
           "email_verification_required" : {
             "type" : "boolean"
           },
+          "hidden_menus" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "name" : {
             "type" : "string"
           },
@@ -3756,8 +3773,20 @@
           "email_verification_required" : {
             "type" : "boolean"
           },
+          "hidden_menus" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "mail_available" : {
             "type" : "boolean"
+          },
+          "menu_choices" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           },
           "name" : {
             "type" : "string"
@@ -7737,7 +7766,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)"
+            "description" : "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)"
           },
           "429" : {
             "content" : {
@@ -13807,7 +13836,7 @@
         },
         "responses" : {
           "204" : {
-            "description" : "로그인됨. 세션 쿠키와 새 CSRF 토큰"
+            "description" : "로그인됨. 세션 쿠키와 새 CSRF 토큰. remember 가 참이면 ondolithj_remember(이메일, HttpOnly·SameSite=Lax·Path=/api/auth·30일, Secure 는 세션 쿠키와 같다)를 쓰고 아니면 지운다"
           },
           "401" : {
             "content" : {
@@ -13869,6 +13898,24 @@
               }
             },
             "description" : "CSRF 토큰 없음"
+          }
+        },
+        "tags" : [ "login-controller" ]
+      }
+    },
+    "/api/auth/remembered" : {
+      "get" : {
+        "operationId" : "remembered",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Remembered"
+                }
+              }
+            },
+            "description" : "저장된 이메일. 쿠키가 없거나 손댄 값이면 null"
           }
         },
         "tags" : [ "login-controller" ]

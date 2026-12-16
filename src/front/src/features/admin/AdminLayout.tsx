@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactElement } from "react";
+import { lazy, Suspense, useEffect, type ReactElement } from "react";
 import { NavLink, Outlet, Route } from "react-router";
 import { useLogout, useMe } from "@/features/auth/useMe";
 import { useSite } from "@/features/home/useSite";
@@ -99,13 +99,29 @@ export function adminRoutes(site: AdminSite): ReactElement {
   );
 }
 
-/** 관리자 셸: 제목, 메뉴(`/api/me` 의 can 이 true 인 항목만), 로그아웃, 하위 화면. */
+/** 관리자 셸: 제목, 메뉴(`/api/me` 의 can 이 true 이고 A-201 에서 숨기지 않은 항목만 — 숨긴 화면도 라우트는 있다, FR-720), 로그아웃, 하위 화면. */
 export function AdminLayout() {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   const logout = useLogout();
   const can = useMe().data?.can;
-  // site 읽기에 실패하면 쇼핑몰이 아니고 주문도 없는 것으로 본다
-  const site = adminSite(useSite().data);
+  const siteData = useSite().data;
+  // site 읽기에 실패하면 쇼핑몰이 아니고 주문도 없고 숨긴 메뉴도 없는 것으로 본다
+  const site = adminSite(siteData);
+  const hidden = siteData?.hidden_menus ?? [];
+  // FR-721: 파일을 끄는 동안 칸 밖에 놓아도 브라우저가 파일을 열지 않게. 칸이 먼저 받은 끌기(기본 동작을 막음)와 파일이 아닌 끌기는 건드리지 않는다
+  useEffect(() => {
+    const guard = (e: DragEvent) => {
+      if (e.defaultPrevented || !e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "none";
+    };
+    window.addEventListener("dragover", guard);
+    window.addEventListener("drop", guard);
+    return () => {
+      window.removeEventListener("dragover", guard);
+      window.removeEventListener("drop", guard);
+    };
+  }, []);
   return (
     <main className="mx-auto max-w-3xl p-6">
       <h1 ref={heading} tabIndex={-1} className="mb-4 text-2xl font-semibold outline-none print:hidden">관리자</h1>
@@ -113,7 +129,7 @@ export function AdminLayout() {
       <Button type="button" variant="outline" className="print:hidden" onClick={logout}>로그아웃</Button>
       <nav aria-label="관리자 메뉴" className="my-4 print:hidden">
         <ul className="flex flex-wrap gap-x-4 gap-y-1">
-          {ADMIN_SCREENS.filter((s) => s.menu && can?.[s.perm] === true && opens(s, site)).map((s) => (
+          {ADMIN_SCREENS.filter((s) => s.menu && can?.[s.perm] === true && opens(s, site) && !hidden.includes(s.path)).map((s) => (
             <li key={s.path}>
               <NavLink to={`/admin/${s.path}`} className="underline aria-[current=page]:font-semibold">{s.name}</NavLink>
             </li>

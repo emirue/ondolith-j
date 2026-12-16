@@ -324,6 +324,44 @@ describe("사이트 설정", () => {
     });
   });
 
+  describe("6-A 메뉴 숨김(FR-720)", () => {
+    const NO_CONTENT = () => new Response(null, { status: 204 });
+    const SAVED = { name: "옛 이름", type: "cms", hidden_menus: ["mail"], menu_choices: ["mail", "users", "themes", "nope"] };
+
+    it("고를_수_있는_메뉴만_체크_칸이고_저장값이_켜져_있으며_바꾸면_본문에_싣는다", async () => {
+      const f = renderSettings(NO_CONTENT, true, SAVED);
+      const u = userEvent.setup();
+      const group = await screen.findByRole("group", { name: "메뉴 숨김" });
+      // 표에 없는 키(nope)는 그리지 않는다. 고정 화면(사이트 설정 등)은 서버가 choices 에 넣지 않는다
+      expect(within(group).getAllByRole("checkbox").map((c) => c.getAttribute("aria-label") ?? c.id)).toHaveLength(3);
+      expect(within(group).getByRole("checkbox", { name: "메일 설정" })).toBeChecked();
+      expect(within(group).getByRole("checkbox", { name: "사용자" })).not.toBeChecked();
+      expect(within(group).queryByRole("checkbox", { name: "사이트 설정" })).toBeNull();
+      await u.click(within(group).getByRole("checkbox", { name: "사용자" }));
+      await u.click(within(group).getByRole("checkbox", { name: "메일 설정" }));
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(saves(f)).toHaveLength(1));
+      expect((await saves(f)[0]![0].json()).hidden_menus).toEqual(["users"]);
+      await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("사이트 설정을 저장했습니다"));
+    });
+
+    it("저장된_값과_같으면_hidden_menus_를_싣지_않는다", async () => {
+      const f = renderSettings(NO_CONTENT, true, SAVED);
+      await userEvent.setup().click(await screen.findByRole("button", { name: "저장" }));
+      await waitFor(() => expect(saves(f)).toHaveLength(1));
+      expect(await saves(f)[0]![0].json()).not.toHaveProperty("hidden_menus");
+    });
+
+    it("422_errors_hidden_menus_는_묶음_옆이다", async () => {
+      renderSettings(() => json(422, { status: 422, detail: "입력이 올바르지 않습니다", errors: { hidden_menus: "고를 수 없는 메뉴가 있습니다" } }), true, SAVED);
+      const u = userEvent.setup();
+      const group = await screen.findByRole("group", { name: "메뉴 숨김" });
+      await u.click(within(group).getByRole("checkbox", { name: "테마" }));
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(group).toHaveAccessibleDescription(/고를 수 없는 메뉴가 있습니다$/));
+    });
+  });
+
   describe("3-A1 사이트 유형 카드", () => {
     const WAIT = "사이트를 다시 띄우고 있습니다";
     const SLOW = "오래 걸립니다. 그사이 다른 관리자가 유형을 바꿨을 수 있으니 새로 고쳐 지금 유형을 확인하세요. 계속 응답이 없으면 서버 로그를 확인하세요";

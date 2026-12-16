@@ -15,11 +15,15 @@ import { safeNext } from "./safeNext";
 const loginSchema = z.object({
   email: z.string().trim().min(1, "필수입니다").max(254, "254자 이하"),
   password: z.string().min(1, "필수입니다").max(1000, "1000자 이하"),
+  remember: z.boolean(),
 });
 
 type LoginValues = z.infer<typeof loginSchema>;
 
-/** 로그인 화면(P-101). 실패 사유는 서버 문구 그대로 — 서버가 계정 존재를 구분하지 않는다(FR-201). */
+/**
+ * 로그인 화면(P-101). 실패 사유는 서버 문구 그대로 — 서버가 계정 존재를 구분하지 않는다(FR-201).
+ * 아이디 저장(FR-218): 서버가 로그인 성공 때 쓴 HttpOnly 쿠키의 이메일을 GET /api/auth/remembered 로 받아 빈 이메일 칸만 채운다. 끄고 로그인하면 칸을 싣지 않아 서버가 지운다.
+ */
 export function LoginPage() {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   const alertRef = useRef<HTMLParagraphElement>(null);
@@ -28,18 +32,27 @@ export function LoginPage() {
   const navigate = useNavigate();
   const queries = useQueryClient();
   const signupOpen = useSite().data?.signup_open === true; // 링크는 정확히 true 일 때만 — 값을 모르면 늘 실패할 수 있는 링크를 내놓지 않는다
-  const form = useForm<LoginValues>({ resolver: zodResolver(loginSchema), defaultValues: { email: "", password: "" } });
+  const form = useForm<LoginValues>({ resolver: zodResolver(loginSchema), defaultValues: { email: "", password: "", remember: false } });
   const { register, formState: { errors, isSubmitting } } = form;
+
+  // 손댄 쿠키는 서버가 null 로 돌려준다. 늦게 와도 이미 쓴 이메일은 덮지 않는다. 실패는 조용히 — 칸이 비어 있을 뿐이다
+  useEffect(() => {
+    api.GET("/api/auth/remembered").then(({ data }) => {
+      if (!data?.email || form.getValues("email") !== "") return;
+      form.setValue("email", data.email);
+      form.setValue("remember", true);
+    }, () => {});
+  }, [form]);
 
   // 오류가 뜨면 알림으로 포커스를 옮겨 키보드·스크린 리더 사용자도 알게 한다
   useEffect(() => {
     if (error) alertRef.current?.focus();
   }, [error]);
 
-  const onSubmit = form.handleSubmit(async (values) => {
+  const onSubmit = form.handleSubmit(async ({ remember, ...values }) => {
     setError(null);
     try {
-      const { response, error: problem } = await api.POST("/api/auth/login", { body: values });
+      const { response, error: problem } = await api.POST("/api/auth/login", { body: remember ? { ...values, remember } : values });
       if (response.status === 204) {
         queries.removeQueries({ queryKey: ["me"] });
         queries.removeQueries({ queryKey: ["admin"] });
@@ -75,6 +88,10 @@ export function LoginPage() {
             {errors[name] && <p id={`${name}-error`} className="text-sm text-destructive">{errors[name]?.message}</p>}
           </div>
         ))}
+        <div className="flex items-center gap-2">
+          <input id="remember" type="checkbox" {...register("remember")} />
+          <Label htmlFor="remember">아이디 저장</Label>
+        </div>
         <Button type="submit" disabled={isSubmitting}>로그인</Button>
       </form>
       <p className="mt-4 text-sm">

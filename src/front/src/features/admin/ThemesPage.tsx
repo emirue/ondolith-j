@@ -134,6 +134,8 @@ type Declaration = Record<string, unknown>;
 /**
  * 「테마 올리기」(A-203). 파일을 브라우저가 읽어 JSON 으로 파싱해 보낸다(multipart 아님). 재인증은 ConfirmButton 이 맡는다(ask 없이 바로 보내고, 서버가 물으면 비밀번호 칸이 뜬다).
  * 422 errors 는 경로: 서버 문구를 글자로 보인다 — 요청 값은 되비추지 않는다. 올린 즉시 켜지 않는다.
+ * 파일 칸에 끌어다 놓아도 된다(FR-721, 6-A). 받은 파일은 칸에도 넣어 칸의 이름 표시와 올라가는 선언이 같다.
+ * 두 개 이상이거나 JSON 이 아니거나 1 MiB 를 넘으면 칸 오류만 보이고 앞서 고른 파일·선언은 그대로 둔다.
  */
 function UploadForm({ changed, focus, preview }: { changed: () => void; focus: () => void; preview: (d: Declaration) => void }) {
   const fileId = useId();
@@ -149,6 +151,7 @@ function UploadForm({ changed, focus, preview }: { changed: () => void; focus: (
     onSuccess: () => {
       if (file.current) file.current.value = "";
       setDeclaration(null);
+      setFileError(null);
       changed();
       focus();
     },
@@ -173,7 +176,22 @@ function UploadForm({ changed, focus, preview }: { changed: () => void; focus: (
   return (
     <section aria-labelledby={`${fileId}-h`} className="mt-8">
       <h3 id={`${fileId}-h`} className="mb-2 text-lg font-semibold">테마 올리기</h3>
-      <div className="space-y-1">
+      <div
+        className="space-y-1"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          const dropped = e.dataTransfer.files;
+          const picked = dropped[0];
+          if (!picked) return;
+          if (dropped.length > 1) return setFileError("파일 하나만 놓을 수 있습니다");
+          // accept 와 같다 — 확장자만 맞고 type 이 빈 파일도 있다
+          if (picked.type !== "application/json" && !picked.name.toLowerCase().endsWith(".json")) return setFileError("JSON 파일만 놓을 수 있습니다");
+          if (picked.size > MAX_BYTES) return setFileError("파일이 너무 큽니다(1 MiB 까지)");
+          if (file.current) file.current.files = dropped;
+          void read(picked);
+        }}
+      >
         <Label htmlFor={fileId}>선언 파일(.json)</Label>
         <Input
           ref={file}

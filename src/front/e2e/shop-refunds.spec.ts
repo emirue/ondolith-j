@@ -137,6 +137,8 @@ test("비회원이 결제완료 주문을 취소하면 환불이 접수로 남�
   await expect(partial).toContainText("12,000원");
   await partial.getByRole("textbox", { name: "사유" }).fill("사용 흔적이 있습니다");
   await partial.getByRole("button", { name: "거부" }).click();
+  // 거부는 묻는다(FR-725, 6-A)
+  await page.getByRole("alertdialog", { name: "환불을 거부할까요?" }).getByRole("button", { name: "확인" }).click();
   await expect(page.getByTestId("notice")).toHaveText("환불을 거부했습니다");
   await expect(partial).toContainText("거부");
   await expect(page.getByRole("list", { name: "상품" })).toContainText("환불 0 · 남은 2");

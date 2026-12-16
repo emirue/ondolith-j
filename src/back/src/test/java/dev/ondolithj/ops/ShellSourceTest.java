@@ -66,14 +66,18 @@ class ShellSourceTest {
 	}
 
 	@Test
-	void 위치_셋으로_이어_붙인_결과는_같은_자리에_손으로_넣은_문자열과_같다() {
+	void 위치_넷으로_이어_붙인_결과는_같은_자리에_손으로_넣은_문자열과_같다() {
 		Shell s = source(LONG).current().orElseThrow();
+		String html = " class=\"dark\" data-font=\"$1\"";
 		String title = "새 제목 $1 \\ &amp;";
 		String meta = "<meta name=\"x\" content=\"y\">";
-		String expected = FakeS3.SHELL.substring(0, FakeS3.SHELL.indexOf("<title>") + 7) + title
+		// 속성은 <html 바로 뒤다(PD-15) — 껍데기에 이미 있는 속성과 겹치면 앞의 것이 이긴다
+		String expected = FakeS3.SHELL.substring(0, FakeS3.SHELL.indexOf("<html") + 5) + html
+				+ FakeS3.SHELL.substring(FakeS3.SHELL.indexOf("<html") + 5, FakeS3.SHELL.indexOf("<title>") + 7) + title
 				+ FakeS3.SHELL.substring(FakeS3.SHELL.indexOf("</title>"), FakeS3.SHELL.indexOf("</head>")) + meta
 				+ FakeS3.SHELL.substring(FakeS3.SHELL.indexOf("</head>"));
-		assertThat(new String(s.render(title, meta), StandardCharsets.UTF_8)).isEqualTo(expected);
+		assertThat(expected).contains("<html class=\"dark\" data-font=\"$1\" lang=\"ko\">");
+		assertThat(new String(s.render(html, title, meta), StandardCharsets.UTF_8)).isEqualTo(expected);
 		// 원래 바이트는 그대로다(요청마다 새로 이어 붙인다)
 		assertThat(text(s)).isEqualTo(FakeS3.SHELL);
 	}
@@ -151,6 +155,24 @@ class ShellSourceTest {
 		assertThat(source(LONG).current()).isPresent();
 		s3.reply = FakeS3.html(FakeS3.SHELL.replace("<title>ondolith-j</title>", "").replace("<body>", "<body><title>x</title>"), null);
 		assertThat(source(LONG).current()).isEmpty();
+	}
+
+	/** PD-15 가 PD-8 의 위치에 더한 것: <html 시작 태그가 정확히 한 번이고 <title> 앞이다(ASCII 대소문자 무시). */
+	@Test
+	void f_html_시작_태그가_없거나_둘이거나_title_뒤면_실패한다() {
+		s3.reply = FakeS3.html(FakeS3.SHELL.replace("<html lang=\"ko\">", ""), null);
+		assertThat(source(LONG).current()).isEmpty();
+		s3.reply = FakeS3.html(FakeS3.SHELL.replace("<body>", "<body><HTML>"), null);
+		assertThat(source(LONG).current()).isEmpty();
+		s3.reply = FakeS3.html(FakeS3.SHELL.replace("<html lang=\"ko\">", "").replace("</head>", "<html></head>"), null);
+		assertThat(source(LONG).current()).isEmpty();
+		// <htmlx 는 시작 태그가 아니다
+		s3.reply = FakeS3.html(FakeS3.SHELL.replace("<html lang=\"ko\">", "<htmlx lang=\"ko\">"), null);
+		assertThat(source(LONG).current()).isEmpty();
+		s3.reply = FakeS3.html(FakeS3.SHELL.replace("<html lang=\"ko\">", "<HTML\nlang=\"ko\">"), null);
+		assertThat(source(LONG).current()).isPresent();
+		s3.reply = FakeS3.html(FakeS3.SHELL.replace("<html lang=\"ko\">", "<html>"), null);
+		assertThat(source(LONG).current()).isPresent();
 	}
 
 	@Test

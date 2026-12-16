@@ -54,14 +54,19 @@ describe("교환 행 동작(A-505 — 3-H2 스펙 5절)", () => {
     expect(t.settledCalls()).toBe(1);
   });
 
-  it("거부는_사유를_싣고_묻지_않으며_422_는_사유_칸_옆", async () => {
+  it("거부는_묻고_사유를_싣고_422_면_대화가_닫히고_사유_칸_옆(FR-725)", async () => {
     const t = renderActions(exchangeRow(), { answers: [json(422, { status: 422, errors: { reason: "사유를 1~500자로 적어 주세요" } })] });
-    await t.u.click(screen.getByRole("button", { name: "거부" }));
+    const ask = async () => {
+      await t.u.click(screen.getByRole("button", { name: "거부" }));
+      await t.u.click(within(await screen.findByRole("alertdialog", { name: "교환을 거부할까요?" })).getByRole("button", { name: "확인" }));
+    };
+    await ask();
     const reason = screen.getByRole("textbox", { name: "거부 사유" });
     await waitFor(() => expect(reason).toHaveAccessibleDescription("사유를 1~500자로 적어 주세요"));
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(reason).toHaveFocus());
     await t.u.type(reason, "사용 흔적이 있습니다");
-    await t.u.click(screen.getByRole("button", { name: "거부" }));
+    await ask();
     await waitFor(() => expect(t.posts).toHaveLength(2));
     expect(t.posts).toEqual([[`${BASE}/reject`, { reason: "" }], [`${BASE}/reject`, { reason: "사용 흔적이 있습니다" }]]);
     await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("교환을 거부했습니다"));

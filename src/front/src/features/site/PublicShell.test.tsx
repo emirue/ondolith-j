@@ -317,6 +317,70 @@ describe("PublicShell 테마(1-D 스펙 6.3·6.4)", () => {
   });
 });
 
+describe("PublicShell 서버 테마(4-D 스펙 PD-15)", () => {
+  const boot = () => document.getElementById("theme-boot");
+  /** 서버 껍데기가 쓴 것을 흉내 낸다: <html> 의 class·data-* 와 head 의 #theme-boot */
+  function serverTheme() {
+    html().classList.add("dark");
+    Object.assign(html().dataset, { font: "serif", density: "compact", radius: "large" });
+    const style = document.createElement("style");
+    style.id = "theme-boot";
+    style.textContent = ":root{--primary:#0b5cad;}";
+    document.head.append(style);
+  }
+
+  afterEach(() => {
+    boot()?.remove();
+    html().classList.remove("dark");
+    for (const k of Object.keys(html().dataset)) delete html().dataset[k];
+  });
+
+  it("P4D_15_첫_응답_전에는_서버가_쓴_테마가_남고_셸이_사라지면_없다", async () => {
+    serverTheme();
+    mockApi((req) => (new URL(req.url).pathname === "/api/site" ? new Promise<Response>(() => {}) : ok(req)));
+    const { unmount } = renderShell("/login");
+    await screen.findByRole("navigation", { name: "사이트 메뉴" });
+    expect(html()).toHaveClass("dark");
+    expect(html().dataset).toMatchObject({ font: "serif", density: "compact", radius: "large" });
+    expect(boot()).not.toBeNull();
+    unmount();
+    expect(boot()).toBeNull();
+    expect(html()).not.toHaveClass("dark");
+    expect(Object.keys(html().dataset)).toEqual([]);
+  });
+
+  it("P4D_15_테마를_받으면_theme_boot_가_없고_받은_테마로_바뀐다", async () => {
+    serverTheme();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    mockApi(async (req) => {
+      if (new URL(req.url).pathname === "/api/site") await gate;
+      return withTheme({ ...OCEAN, base: "light", font: "mono", density: "relaxed", radius: "small" })(req);
+    });
+    renderShell("/login");
+    expect(boot()).not.toBeNull();
+    expect(html()).toHaveClass("dark");
+    await act(async () => release());
+    await waitFor(() => expect(boot()).toBeNull());
+    expect(html()).not.toHaveClass("dark");
+    expect(html().dataset).toMatchObject({ font: "mono", density: "relaxed", radius: "small" });
+    expect(html().style.getPropertyValue("--primary")).toBe("#0b5cad");
+  });
+
+  it("P4D_15_site_가_실패하면_서버가_쓴_테마가_남고_셸이_사라지면_없다", async () => {
+    serverTheme();
+    mockApi((req) => (new URL(req.url).pathname === "/api/site" ? json(500, { status: 500 }) : ok(req)));
+    const { unmount } = renderShell("/login");
+    await waitFor(() => expect(pending()).toBe(false));
+    expect(boot()).not.toBeNull();
+    expect(html()).toHaveClass("dark");
+    expect(html().dataset).toMatchObject({ font: "serif" });
+    unmount();
+    expect(boot()).toBeNull();
+    expect(html()).not.toHaveClass("dark");
+  });
+});
+
 describe("PublicShell 레이아웃(1-D2 스펙 6.5)", () => {
   const layoutOf = (layout: unknown) => withTheme({ ...OCEAN, layout });
 

@@ -264,6 +264,8 @@ function OrderView({ order: o }: { order: Order }) {
 /**
  * A-510 송장 칸. 배송준비면 빈 칸과 「발송 처리」(첫 입력), 배송중이면 지금 송장과 「송장 고치기」, 교환발송이면 교환 송장(없으면 빈 칸과 「교환 송장 넣기」).
  * 택배사 선택지는 응답의 carriers 그대로다(화면이 목록을 두지 않는다).
+ * 「발송 처리」만 묻는다 — 배송준비 → 배송중으로 상태를 옮긴다(FR-725 「주문 상태 변경」, 6-A). 송장 고치기·교환 송장 넣기는 상태를 옮기지 않아 묻지 않는다.
+ * 단추가 묻는 단추라 칸에서 Enter 로 보내지 않는다.
  */
 function ShipmentForm({ order, save }: { order: Order; save: Save<Shipment> }) {
   const first = order.status === "preparing";
@@ -280,14 +282,7 @@ function ShipmentForm({ order, save }: { order: Order; save: Save<Shipment> }) {
   });
   const errorLine = (field: string) => errors[field] && <p id={`order-${field}-error`} className="text-sm text-destructive">{errors[field]}</p>;
   return (
-    <form
-      noValidate
-      className="flex flex-wrap items-end gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save.save({ from: order.status, carrier, tracking_no: trackingNo });
-      }}
-    >
+    <form noValidate className="flex flex-wrap items-end gap-2" onSubmit={(e) => e.preventDefault()}>
       <div className="space-y-1">
         <Label htmlFor="order-carrier">택배사</Label>
         <select
@@ -307,7 +302,14 @@ function ShipmentForm({ order, save }: { order: Order; save: Save<Shipment> }) {
         <Input id="order-tracking_no" value={trackingNo} onChange={(e) => setTrackingNo(e.target.value)} autoComplete="off" {...described("tracking_no")} />
         {errorLine("tracking_no")}
       </div>
-      <Button type="submit" aria-disabled={save.pending || undefined}>{save.pending ? "처리 중…" : first ? "발송 처리" : swap && !now ? "교환 송장 넣기" : "송장 고치기"}</Button>
+      <ConfirmButton
+        label={first ? "발송 처리" : swap && !now ? "교환 송장 넣기" : "송장 고치기"}
+        title={first ? "발송 처리할까요?" : "송장을 저장할까요?"}
+        description={first ? "주문이 배송중으로 바뀝니다" : undefined}
+        ask={first}
+        save={save}
+        values={{ from: order.status, carrier, tracking_no: trackingNo }}
+      />
     </form>
   );
 }
@@ -370,7 +372,7 @@ function ReturnSection({ order, actions, refundable, settled }: { order: Order; 
 /**
  * 반품 한 건의 동작. 단추마다 useSave 하나(ConfirmButton). 응답마다 상세를 다시 읽는다(settled — 5xx 도 서버 글자로).
  * 수거 확인은 귀책을 고른 뒤에만 단추가 생기고, 확인 대화가 고른 귀책과 옮겨 적힐 배송비(A-512 의 지금 값, 판매자면 0)를 보인다(검토 I-3).
- * 거부는 사유 칸이 있어 묻지 않고 보낸다 — 묻는 대화는 422 에 닫히지 않는다(3-G R-T7-4 꼴). 환불 확정은 묻는 대화·재인증 대화에 환불 예정액을 보인다(검토 I-2).
+ * 거부는 묻는다(FR-725, 6-A) — 묻는 대화가 칸 오류 422 에 닫혀 사유 칸으로 간다(3-G R-T7-4 를 뒤집음). 환불 확정은 묻는 대화·재인증 대화에 환불 예정액을 보인다(검토 I-2).
  * 다시 읽어 단추가 사라져도 그 실패 문구는 남긴다.
  */
 function ReturnActions({ orderNo, fee, ret: t, refundable, settled }: { orderNo: string; fee?: components["schemas"]["ReturnFee"]; ret: Return; refundable: boolean; settled: Settled }) {
@@ -427,7 +429,7 @@ function ReturnActions({ orderNo, fee, ret: t, refundable, settled }: { orderNo:
             <Input id={`${id}-reason`} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby={described} />
             {error && <p id={`${id}-reason-error`} className="text-sm text-destructive">{error}</p>}
           </div>
-          <ConfirmButton label="거부" title="반품을 거부할까요?" save={reject} values={{ reason }} describedBy={described} />
+          <ConfirmButton label="거부" title="반품을 거부할까요?" ask save={reject} values={{ reason }} describedBy={described} />
         </div>
       )}
       {showSettle && (
@@ -484,7 +486,7 @@ function RefundTable({ order, actions, settled }: { order: Order; actions: boole
 }
 
 /**
- * 환불 한 줄의 동작(PG-13·31). 단추마다 useSave 하나(ConfirmButton). 사유 칸은 거부·결제사에서 확인함·직접 돌려줌이 함께 쓰고, 그 셋은 묻지 않고 보낸다 — 422 가 사유 칸 옆에 보이게.
+ * 환불 한 줄의 동작(PG-13·31). 단추마다 useSave 하나(ConfirmButton). 사유 칸은 거부·결제사에서 확인함·직접 돌려줌이 함께 쓰고 422 는 사유 칸 옆이다. 거부는 묻고(FR-725, 6-A), 나머지 둘은 묻지 않고 보낸다(직접 돌려줌은 확인란이 묻는 몫).
  * 거부는 취소된 주문·반품이 열린 주문·반품 환불·교환 차액 환불에서 없다(PG-13, 3-H1 PH-11·검토 I-4, 3-H2 5절 — 교환을 마쳤다).
  * 직접 돌려줌은 취소된 주문과 반품·교환 차액 환불의 requested·14일 지난 sent 에서 확인란을 고른 뒤에만이다.
  * 다시 읽어 단추가 사라져도 그 실패 문구는 남긴다(Review Focus 4).
@@ -550,7 +552,7 @@ function RefundActions({ orderNo, cancelled, returning, refund: r, settled }: { 
       <div className="flex flex-wrap gap-1">
         {showExecute && <ConfirmButton label="실행" title="환불을 실행할까요?" description="결제사에 먼저 조회한 뒤 보냅니다" ask save={execute} values={null} />}
         {showRecheck && <ConfirmButton label="다시 확인" title="결제사에 다시 확인할까요?" save={recheck} values={null} />}
-        {showReject && <ConfirmButton label="거부" title="환불을 거부할까요?" save={reject} values={{ reason }} describedBy={described} />}
+        {showReject && <ConfirmButton label="거부" title="환불을 거부할까요?" ask save={reject} values={{ reason }} describedBy={described} />}
         {showManual && <ConfirmButton label="결제사에서 확인함" title="결제사에서 확인한 것으로 닫을까요?" save={manual} values={{ reason, direct: false }} describedBy={described} />}
         {showDirect && <ConfirmButton label="직접 돌려줌" title="직접 돌려준 것으로 닫을까요?" save={direct} values={{ reason, direct: true }} describedBy={described} />}
       </div>
@@ -565,7 +567,10 @@ function RefundActions({ orderNo, cancelled, returning, refund: r, settled }: { 
   );
 }
 
-/** 환불 접수(A-507 /refunds). 요청 키 규칙은 손님 폼과 같다 — 폼이 열릴 때 하나, 닫고 열면 새 키. 접수하면 서버가 곧바로 결제사로 보낸다(결과는 result). */
+/**
+ * 환불 접수(A-507 /refunds). 요청 키 규칙은 손님 폼과 같다 — 폼이 열릴 때 하나, 닫고 열면 새 키. 접수하면 서버가 곧바로 결제사로 보낸다(결과는 result).
+ * 「접수」는 묻는다(FR-725 「환불 접수」, 6-A) — submit 꼴이 아니라 묻는 단추라 칸에서 Enter 로 보내지 않는다. 재인증은 같은 대화상자에서 묻는다.
+ */
 function AcceptRefund({ order, settled, onClose }: { order: Order; settled: Settled; onClose: () => void }) {
   const notice = useNotice();
   const [requestKey] = useState(() => crypto.randomUUID());
@@ -588,16 +593,7 @@ function AcceptRefund({ order, settled, onClose }: { order: Order; settled: Sett
     left: (l.quantity ?? 0) - (l.settled_quantity ?? 0),
   }));
   return (
-    <form
-      aria-label="환불 접수"
-      noValidate
-      className="space-y-3 rounded-md border p-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const items = lines.filter((l) => (picked[l.id] ?? 0) > 0).map((l) => ({ order_item_id: l.id, quantity: picked[l.id] }));
-        save.save({ request_key: requestKey, items, reason });
-      }}
-    >
+    <form aria-label="환불 접수" noValidate className="space-y-3 rounded-md border p-3" onSubmit={(e) => e.preventDefault()}>
       {/* I-5: 이 접수가 돌려주는 돈에 차액 결제는 들지 않는다(RX-2) */}
       {unrefunded && <p>{unrefunded}</p>}
       <fieldset id="accept-items" tabIndex={-1} aria-describedby={errors.items ? "accept-items-error" : undefined} className="space-y-2">
@@ -636,7 +632,14 @@ function AcceptRefund({ order, settled, onClose }: { order: Order; settled: Sett
       </div>
       {errors.request_key && <p id="accept-request_key" tabIndex={-1} className="text-sm text-destructive">{errors.request_key}</p>}
       <div className="flex gap-2">
-        <ConfirmButton submit label="접수" title="환불을 접수할까요?" description="관리자 비밀번호를 다시 확인한 뒤 접수합니다 — 접수하면 곧바로 결제사로 보냅니다" save={save} />
+        <ConfirmButton
+          ask
+          label="접수"
+          title="환불을 접수할까요?"
+          description="접수하면 곧바로 결제사로 보냅니다. 관리자 비밀번호를 다시 물을 수 있습니다"
+          save={save}
+          values={{ request_key: requestKey, items: lines.filter((l) => (picked[l.id] ?? 0) > 0).map((l) => ({ order_item_id: l.id, quantity: picked[l.id] })), reason }}
+        />
         <Button type="button" variant="outline" onClick={onClose}>닫기</Button>
       </div>
     </form>
