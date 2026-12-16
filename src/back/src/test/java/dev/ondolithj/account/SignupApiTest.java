@@ -677,6 +677,20 @@ class SignupApiTest {
 		}
 	}
 
+	/** 6-C: 숨은 칸을 빈 글자로 보내면 보내지 않은 것과 같다 — 정상 가입이고 행이 생긴다. */
+	@Test
+	void 숨은_칸이_빈_글자면_정상_가입이다() throws Exception {
+		String e = email();
+		Map<String, Object> m = new HashMap<>();
+		m.put("email", e);
+		m.put("display_name", NAME);
+		m.put("password", PASS);
+		m.put("website-url", "");
+		assertThat(post(JSON.writeValueAsString(m)).statusCode()).isEqualTo(204);
+		assertThat(one("SELECT count(*) FROM users WHERE email = ?", e)).isEqualTo(1);
+		f.drainMail();
+	}
+
 	/** 6-C: 숨은 칸은 칸 검사 뒤다(원문 차례) — 주소가 틀리면 채워 있어도 errors.email 의 422 이고 행이 없다. */
 	@Test
 	void 숨은_칸을_채워도_주소가_틀리면_주소의_422_다() throws Exception {
