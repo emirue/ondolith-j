@@ -14,6 +14,8 @@ const ACTIONS: Record<string, string> = {
   "settings.update": "사이트 설정 변경",
   "backup.create": "백업 만들기",
   "backup.download": "백업 내려받기",
+  "backup.auto": "자동 백업",
+  "backup.settings": "자동 백업 설정",
   "user.create": "사용자 생성",
   "user.deactivate": "사용자 비활성화",
   "user.activate": "사용자 활성화",

@@ -148,6 +148,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/backups/auto": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["autoSave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/backups/{id}": {
         parameters: {
             query?: never;
@@ -2670,10 +2686,33 @@ export interface components {
             /** Format: uuid */
             next?: string | null;
         };
+        AutoRequest: {
+            enabled?: boolean;
+            /** Format: int32 */
+            hour?: number;
+            /** Format: int32 */
+            keep?: number;
+        };
+        AutoView: {
+            enabled?: boolean;
+            /** Format: date-time */
+            failed_at?: string;
+            failure?: string;
+            /** Format: int32 */
+            hour?: number;
+            /** Format: int32 */
+            keep?: number;
+            /** Format: date-time */
+            last_at?: string;
+            /** Format: date-time */
+            next_at?: string;
+            zone?: string;
+        };
         BackupCreated: {
             id?: string;
         };
         BackupFile: {
+            auto?: boolean;
             /** Format: date-time */
             created_at?: string;
             id?: string;
@@ -2681,6 +2720,7 @@ export interface components {
             size?: number;
         };
         BackupsView: {
+            auto?: components["schemas"]["AutoView"];
             error?: string;
             files?: components["schemas"]["BackupFile"][];
             state?: string;
@@ -4849,6 +4889,73 @@ export interface operations {
             };
             /** @description 다른 백업을 만드는 중 */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    autoSave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoRequest"];
+            };
+        };
+        responses: {
+            /** @description 저장됨(값이 같아도). 바뀌었으면 작업 로그 backup.settings 한 줄(켜짐/꺼짐·시·보관 개수) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님·칸의 형이 맞지 않음 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description settings.update 권한 없음·superuser 아님·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.hour(0~23 밖·없음)·errors.keep(1~30 밖·없음) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
