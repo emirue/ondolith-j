@@ -1,5 +1,6 @@
 package dev.ondolithj.shared;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.io.FileNotFoundException;
 import java.io.FilterInputStream;
 import java.io.IOException;
@@ -22,7 +23,11 @@ import org.apache.hc.client5.http.DnsResolver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.AbstractResource;
+import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.awscore.defaultsmode.DefaultsMode;
@@ -63,6 +68,9 @@ public final class S3Storage implements Storage, AutoCloseable {
 
 	/** 서비스 오류 코드로 그대로 낼 수 있는 꼴. 그 밖은 서버가 넣은 글자라 내지 않는다(Http + 상태 코드). */
 	private static final Pattern CODE = Pattern.compile("[A-Za-z0-9]{1,64}");
+
+	/** 한 호출(재시도 포함)의 시한. 첨부 상한 20 MiB 올리기가 들어가고 CloudFront 응답 시한(60초) 안이다. */
+	static final Duration CALL = Duration.ofSeconds(55);
 
 	/** A-210 칸(storage.s3.*). endpoint 는 빈 값이거나 scheme://호스트[:포트]. */
 	public record Config(String endpoint, String region, String bucket, String accessKey, String secretKey,
@@ -138,8 +146,7 @@ public final class S3Storage implements Storage, AutoCloseable {
 			.dualstackEnabled(false)
 			.fipsEnabled(false)
 			.crossRegionAccessEnabled(false)
-			// 한 호출(재시도 포함)의 시한. 첨부 상한 20 MiB 올리기가 들어가고 CloudFront 응답 시한(60초) 안이다
-			.overrideConfiguration(o -> o.defaultProfileFile(ProfileFile.aggregator().build()).apiCallTimeout(Duration.ofSeconds(55)))
+			.overrideConfiguration(o -> o.defaultProfileFile(ProfileFile.aggregator().build()).apiCallTimeout(CALL))
 			.build();
 	}
 
@@ -169,13 +176,23 @@ public final class S3Storage implements Storage, AutoCloseable {
 		catch (SdkException e) {
 			throw new UncheckedIOException(new IOException("버킷에서 읽지 못했습니다: " + key, e));
 		}
-		return Optional.of(new Obj(key, h.contentLength(), h.lastModified()));
+		Obj obj = new Obj(key, h.contentLength(), h.lastModified());
+		HttpServletRequest r = request();
+		String range = r == null ? null : r.getHeader(HttpHeaders.RANGE);
+		// 여러 구간이면 Spring 이 구간마다 몸을 처음부터 받는다(익명 경로) — 구간을 무시하고 전체 200 이다(RFC 9110 14.2). Spring 은 InputStreamResource 에
+		// Range 를 적용하지 않는다(길이 머리 없이 chunked 로 나간다)
+		return Optional.of(range != null && range.contains(",") ? new InputStreamResource(obj) : obj);
 	}
 
 	@Override
 	public void delete(String key) throws IOException {
+		delete(key, CALL);
+	}
+
+	/** 시한을 줄여 지운다(지우기 묶음의 남은 시간, FileStorage.deleteAll). */
+	void delete(String key, Duration timeout) throws IOException {
 		try {
-			s3.deleteObject(b -> b.bucket(bucket).key(key));
+			s3.deleteObject(b -> b.bucket(bucket).key(key).overrideConfiguration(o -> o.apiCallTimeout(timeout)));
 		}
 		catch (SdkException e) {
 			throw new IOException("버킷에서 지우지 못했습니다: " + key, e);
@@ -194,6 +211,16 @@ public final class S3Storage implements Storage, AutoCloseable {
 			byte[] got;
 			try (ResponseInputStream<GetObjectResponse> in = s3.getObject(b -> b.bucket(bucket).key(key))) {
 				got = in.readAllBytes();
+			}
+			catch (SdkException | IOException e) {
+				// 읽기가 실패해도 시험 객체를 한 번 지워 본다. 그 실패는 읽기 오류 뒤에 묻는다
+				try {
+					s3.deleteObject(b -> b.bucket(bucket).key(key));
+				}
+				catch (SdkException d) {
+					e.addSuppressed(d);
+				}
+				throw e;
 			}
 			s3.deleteObject(b -> b.bucket(bucket).key(key));
 			if (!Arrays.equals(got, body)) {
@@ -218,6 +245,11 @@ public final class S3Storage implements Storage, AutoCloseable {
 		}
 	}
 
+	/** 지금 요청. 서빙 밖(연결 확인·시험)이면 null 이다. */
+	private static HttpServletRequest request() {
+		return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes a ? a.getRequest() : null;
+	}
+
 	/** 예외 종류만 원인 차례대로(메시지에는 주소가 있다). */
 	static String causes(Throwable t) {
 		return Stream.iterate(t, c -> c != null, Throwable::getCause).map(c -> c.getClass().getSimpleName())
@@ -232,8 +264,8 @@ public final class S3Storage implements Storage, AutoCloseable {
 	/**
 	 * 버킷 객체. 길이·수정 시각은 HEAD 의 메타데이터다 — Spring 이 Range 구간과 200 의 Content-Length 를 contentLength() 로 만든다(기본 구현은 몸을 끝까지
 	 * 읽어 센다).
-	 * ponytail: Range 는 getInputStream 의 처음부터 받아 구간 앞을 건너뛴다(Spring 의 copyRange). 첨부 상한이 20 MiB 라 받아들인다 — 큰 파일을 버킷에 둘
-	 * 때 버킷에 Range 를 보내는 Resource 로 바꾼다.
+	 * ponytail: 한 구간 Range 는 getInputStream 의 처음부터 받아 구간 앞을 건너뛴다(Spring 의 copyRange). 첨부 상한이 20 MiB 라 받아들인다 — 큰 파일을
+	 * 버킷에 둘 때 버킷에 Range 를 보내는 Resource 로 바꾼다. 여러 구간은 get 이 전체 200 으로 돌린다.
 	 */
 	private final class Obj extends AbstractResource {
 
@@ -252,6 +284,11 @@ public final class S3Storage implements Storage, AutoCloseable {
 		/** 끝까지 읽지 않고 닫으면 연결을 버린다(abort) — 남은 몸을 받아 버리지 않는다. */
 		@Override
 		public InputStream getInputStream() throws IOException {
+			HttpServletRequest r = request();
+			if (r != null && "HEAD".equals(r.getMethod())) {
+				// HEAD 에도 Spring 은 몸을 읽어 버린다 — 버킷에 GET 을 보내지 않게 빈 몸이다(길이 머리는 contentLength)
+				return InputStream.nullInputStream();
+			}
 			ResponseInputStream<GetObjectResponse> body;
 			try {
 				body = s3.getObject(b -> b.bucket(bucket).key(key));

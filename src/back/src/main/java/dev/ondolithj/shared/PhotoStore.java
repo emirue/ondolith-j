@@ -19,6 +19,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -79,7 +80,7 @@ public final class PhotoStore {
 
 	private final JdbcClient jdbc;
 
-	private final Storage storage;
+	private final FileStorage storage;
 
 	private final Path uploadDir;
 
@@ -92,7 +93,7 @@ public final class PhotoStore {
 	/** 처리는 한 번에 하나(1-C3 스펙 4.3). 공정 — 먼저 온 요청이 먼저 얻는다. A-310 과 P-214 가 함께 쓴다. */
 	private final Semaphore slot = new Semaphore(1, true);
 
-	PhotoStore(JdbcClient jdbc, Storage storage, @Value("${ondolithj.upload-dir}") Path uploadDir,
+	PhotoStore(JdbcClient jdbc, FileStorage storage, @Value("${ondolithj.upload-dir}") Path uploadDir,
 			@Value("${ondolithj.media.min-free:1073741824}") long minFree,
 			@Value("${ondolithj.media.wait:10s}") Duration wait,
 			@Value("${ondolithj.media.read-limit:60s}") Duration readLimit) {
@@ -121,8 +122,8 @@ public final class PhotoStore {
 
 	/**
 	 * 1-C3 차례 그대로: 415(Content-Type 이 정확히 image/jpeg·image/png 아님) → 디스크 503 → 자리 503 → 본문 읽기(413·408) → Photo
-	 * 422 → 저장. 거절은 {@link Refused} 다. 폴더는 root/YYYY/MM 이다. 행은 insert 가 자리를 쥔 채 넣고, 그것이 던지면 파일 둘을 지우고 그대로
-	 * 던진다.
+	 * 422 → 저장. 거절은 {@link Refused} 다. 폴더는 root/YYYY/MM 이다. 자리는 본문 읽기·Photo 처리(메모리)까지만 쥐고, 저장소에 두기·행 넣기는 자리 밖이다
+	 * — 답하지 않는 버킷이 모든 올리기를 503 으로 만들지 않게. 행은 insert 가 넣고, 그것이 던지면 파일 둘을 지우고 그대로 던진다.
 	 */
 	public Stored store(String type, InputStream body, String root, Consumer<Stored> insert)
 			throws IOException, InterruptedException {
@@ -142,43 +143,50 @@ public final class PhotoStore {
 		}
 		Path tmp = null, thumbTmp = null;
 		try {
-			byte[] bytes;
-			long deadline = System.nanoTime() + readLimit.toNanos();
+			Photo.Ok ok;
 			try {
-				bytes = new FilterInputStream(body) {
+				byte[] bytes;
+				long deadline = System.nanoTime() + readLimit.toNanos();
+				try {
+					bytes = new FilterInputStream(body) {
 
-					@Override
-					public int read() throws IOException {
-						return inTime(super.read());
-					}
-
-					@Override
-					public int read(byte[] b, int off, int len) throws IOException {
-						return inTime(super.read(b, off, len));
-					}
-
-					private int inTime(int n) {
-						if (System.nanoTime() - deadline > 0) {
-							throw new Refused(HttpStatus.REQUEST_TIMEOUT, "사진을 받는 데 시간이 너무 걸립니다. 다시 시도하세요");
+						@Override
+						public int read() throws IOException {
+							return inTime(super.read());
 						}
-						return n;
-					}
-				}.readAllBytes();
+
+						@Override
+						public int read(byte[] b, int off, int len) throws IOException {
+							return inTime(super.read(b, off, len));
+						}
+
+						private int inTime(int n) {
+							if (System.nanoTime() - deadline > 0) {
+								throw new Refused(HttpStatus.REQUEST_TIMEOUT, "사진을 받는 데 시간이 너무 걸립니다. 다시 시도하세요");
+							}
+							return n;
+						}
+					}.readAllBytes();
+				}
+				catch (RequestSizeLimit.TooLarge e) {
+					// MVC 안이라 그대로 두면 ApiErrors 의 500 이다(스펙 2.2)
+					throw new Refused(HttpStatus.CONTENT_TOO_LARGE, "사진이 너무 큽니다 (한 장에 10MB 까지)");
+				}
+				if (bytes.length == 0) {
+					throw new Refused(HttpStatus.UNPROCESSABLE_CONTENT, UNREADABLE);
+				}
+				// 같은 폴더라 원자적으로 옮길 수 있다. 거부(Bad)면 쓰다 만 바이트째 finally 가 지운다
+				tmp = Files.createTempFile(dir, ".up-", ".tmp", FILE);
+				thumbTmp = Files.createTempFile(dir, ".up-", ".tmp", FILE);
+				ok = switch (Photo.process(bytes, type, AVAILABLE, tmp, thumbTmp)) {
+					case Photo.Ok o -> o;
+					case Photo.Bad b -> throw refused(b);
+				};
 			}
-			catch (RequestSizeLimit.TooLarge e) {
-				// MVC 안이라 그대로 두면 ApiErrors 의 500 이다(스펙 2.2)
-				throw new Refused(HttpStatus.CONTENT_TOO_LARGE, "사진이 너무 큽니다 (한 장에 10MB 까지)");
+			finally {
+				// 무엇이 던져도 자리는 돌려준다 — 자리가 하나라 새면 재시작까지 모든 올리기가 503 이다. 원본 바이트는 이 블록 밖에서 붙잡지 않는다
+				slot.release();
 			}
-			if (bytes.length == 0) {
-				throw new Refused(HttpStatus.UNPROCESSABLE_CONTENT, UNREADABLE);
-			}
-			// 같은 폴더라 원자적으로 옮길 수 있다. 거부(Bad)면 쓰다 만 바이트째 finally 가 지운다
-			tmp = Files.createTempFile(dir, ".up-", ".tmp", FILE);
-			thumbTmp = Files.createTempFile(dir, ".up-", ".tmp", FILE);
-			Photo.Ok ok = switch (Photo.process(bytes, type, AVAILABLE, tmp, thumbTmp)) {
-				case Photo.Ok o -> o;
-				case Photo.Bad b -> throw refused(b);
-			};
 			UUID id = UUID.randomUUID();
 			String stored = month + "/" + id;
 			// 썸네일은 stored_path 옆 -thumb(원문 30), 형식은 본문용과 같다
@@ -203,16 +211,10 @@ public final class PhotoStore {
 			return result;
 		}
 		finally {
-			// 지우기가 던져도 자리는 돌려준다 — 자리가 하나라 새면 재시작까지 모든 올리기가 503 이다
-			try {
-				for (Path p : new Path[] { tmp, thumbTmp }) {
-					if (p != null) {
-						Files.deleteIfExists(p);
-					}
+			for (Path p : new Path[] { tmp, thumbTmp }) {
+				if (p != null) {
+					Files.deleteIfExists(p);
 				}
-			}
-			finally {
-				slot.release();
 			}
 		}
 	}
@@ -235,18 +237,13 @@ public final class PhotoStore {
 			.body(file.get());
 	}
 
-	/** 본 파일과 -thumb 을 지운다. 실패는 WARN 한 줄 — 예외 메시지에 경로가 들어 있어 예외 이름만 남긴다. 행이 먼저 사라져도 고아 파일만 남는다. */
+	/**
+	 * 본 파일과 -thumb 을 지운다. 실패는 WARN 한 줄 — 예외 메시지에 경로가 들어 있어 예외 이름만 남긴다. 행이 먼저 사라져도 고아 파일만 남는다. 묶음 전체에
+	 * 시한이 하나다(FileStorage.deleteAll) — 넘겨 손대지 않은 파일은 TimeoutException 이다.
+	 */
 	public void remove(List<String> storedPaths) {
-		for (String stored : storedPaths) {
-			for (String key : new String[] { stored, stored + "-thumb" }) {
-				try {
-					storage.delete(key);
-				}
-				catch (IOException e) {
-					log.warn("사진 파일을 지우지 못했습니다: {}", e.getClass().getSimpleName());
-				}
-			}
-		}
+		List<String> keys = storedPaths.stream().flatMap(s -> Stream.of(s, s + "-thumb")).toList();
+		storage.deleteAll(keys).values().forEach(e -> log.warn("사진 파일을 지우지 못했습니다: {}", e.getClass().getSimpleName()));
 	}
 
 	/** 스펙 3.1 의 422 네 문구. 메모리 거부만 WARN 한 줄 — 바이트 숫자만(요청 값 없음), 측정이 거부의 크기를 읽는다(11.5). */

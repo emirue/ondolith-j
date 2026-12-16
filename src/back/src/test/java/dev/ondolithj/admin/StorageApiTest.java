@@ -17,6 +17,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -25,7 +26,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -74,7 +77,8 @@ class StorageApiTest {
 
 	@BeforeAll
 	static void start() throws Exception {
-		f = new AuthFixture().startShop(false);
+		// 지우기 묶음 시한(운영 30초)을 줄인다 — 가짜 버킷의 보통 지우기는 몇 밀리초다
+		f = new AuthFixture().startShop(false, "--ondolithj.storage.remove-budget=2s");
 		bucket = new FakeBucket(BUCKET, KEY_ID, REGION);
 		admin = login("admin");
 	}
@@ -96,8 +100,36 @@ class StorageApiTest {
 	void reset() throws SQLException {
 		f.sql("DELETE FROM settings WHERE key LIKE 'storage.%'");
 		bucket.rejectCode = null;
+		bucket.rejectOnly = null;
 		bucket.missingDenied = false;
 		bucket.redirectTo = null;
+		bucket.hold = null;
+	}
+
+	/** from 번째 뒤로 버킷이 받은 이 메서드의 요청 수. */
+	static long requests(int from, String method) {
+		return bucket.seen.subList(from, bucket.seen.size()).stream().filter(s -> s.method().equals(method)).count();
+	}
+
+	static void until(BooleanSupplier done, String what) throws InterruptedException {
+		long end = System.nanoTime() + 5_000_000_000L;
+		while (!done.getAsBoolean()) {
+			assertThat(System.nanoTime() - end).as("5초 안에: " + what).isNegative();
+			Thread.sleep(10);
+		}
+	}
+
+	static HttpResponse<String> uploadPhoto() {
+		try {
+			return MediaApiTest.upload(admin, "image/png", MediaApiTest.png(40, 30));
+		}
+		catch (Exception e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	static List<String> warns(CapturedOutput out, String text) {
+		return out.getAll().lines().filter(l -> l.contains(text)).toList();
 	}
 
 	static TestHttp login(String... roles) throws Exception {
@@ -379,6 +411,116 @@ class StorageApiTest {
 		assertThat(member.post("/api/attachments/" + att + "/delete", "").statusCode()).isEqualTo(204);
 		assertThat(local(key)).isFalse();
 		assertThat(bucket.object(key)).isEmpty();
+	}
+
+	/** 익명 경로라 버킷 GET 은 요청당 많아야 하나다: HEAD 는 몸을 열지 않고, 여러 구간 Range 는 구간마다 객체를 처음부터 받으므로 무시하고 전체 200(RFC 9110 14.2). */
+	@Test
+	void 버킷_객체의_HEAD_는_몸을_받지_않고_여러_구간_Range_는_전체_200_이다() throws Exception {
+		TestHttp member = login("member");
+		String[] post = post(member, PUBLIC);
+		String body = "0123456789".repeat(10);
+		UUID localAtt = attachment(member, post, text(body));
+		useBucket();
+		UUID att = attachment(member, post, text(body));
+		String path = "/api/attachments/" + att;
+
+		int from = bucket.seen.size();
+		assertThat(f.http().headersOnly("HEAD", path)).isEqualTo(200);
+		assertThat(requests(from, "GET")).isZero();
+
+		from = bucket.seen.size();
+		HttpResponse<String> many = f.http().get(path, Map.of("Range", "bytes=0-0,50-50,99-99"));
+		assertThat(many.statusCode()).isEqualTo(200);
+		assertThat(many.body()).isEqualTo(body);
+		assertThat(requests(from, "GET")).isEqualTo(1);
+
+		HttpResponse<String> one = f.http().get(path, Map.of("Range", "bytes=10-19"));
+		assertThat(one.statusCode()).isEqualTo(206);
+		assertThat(one.body()).isEqualTo("0123456789");
+		// 로컬 파일은 그대로 — 여러 구간도 206
+		assertThat(f.http().get("/api/attachments/" + localAtt, Map.of("Range", "bytes=0-0,50-50")).statusCode()).isEqualTo(206);
+	}
+
+	@Test
+	void 지우기_묶음은_시한_하나이고_넘기면_남은_키는_WARN_만_남기고_성공한다(CapturedOutput out) throws Exception {
+		useBucket();
+		TestHttp member = login("member");
+		String[] post = post(member, PUBLIC);
+		String first = attachmentKey(attachment(member, post, text("하나")));
+		String second = attachmentKey(attachment(member, post, text("둘")));
+		bucket.hold = "DELETE";
+		long t = System.nanoTime();
+		assertThat(member.post("/api/boards/" + post[0] + "/posts/" + post[1] + "/delete", "").statusCode()).isEqualTo(204);
+		// 시한(이 시험은 2초)이 붙잡힌 버킷 호출도 끊는다 — 소켓 시한(30초)까지 기다리지 않는다
+		assertThat(Duration.ofNanos(System.nanoTime() - t)).isLessThan(Duration.ofSeconds(10));
+		assertThat(count("SELECT count(*) FROM attachments WHERE stored_path IN ('" + first + "', '" + second + "')")).isZero();
+		List<String> warns = warns(out, "첨부 파일을 지우지 못했습니다");
+		for (String key : List.of(first, second)) {
+			assertThat(warns).as(key).anyMatch(l -> l.contains(key));
+		}
+	}
+
+	@Test
+	void 버킷에_올리는_동안에도_다른_사진의_처리_자리가_잡힌다() throws Exception {
+		useBucket();
+		int from = bucket.seen.size();
+		bucket.hold = "PUT";
+		CompletableFuture<HttpResponse<String>> a, b;
+		try {
+			a = CompletableFuture.supplyAsync(StorageApiTest::uploadPhoto);
+			until(() -> requests(from, "PUT") == 1, "첫 사진이 버킷에 닿는다");
+			// 처리 자리를 쥔 채 올리면 둘째는 자리를 기다린다(ondolithj.media.wait 10초) — 버킷에 닿지 못한다
+			b = CompletableFuture.supplyAsync(StorageApiTest::uploadPhoto);
+			until(() -> requests(from, "PUT") == 2, "첫 사진이 버킷에 붙잡힌 동안 둘째가 처리를 마치고 버킷에 닿는다");
+		}
+		finally {
+			bucket.hold = null;
+		}
+		assertThat(a.get().statusCode()).as(a.get().body()).isEqualTo(201);
+		assertThat(b.get().statusCode()).as(b.get().body()).isEqualTo(201);
+	}
+
+	@Test
+	void 저장_위치가_로컬이면_닿지_않는_버킷은_없는_파일로_본다(CapturedOutput out) throws Exception {
+		UUID photo = media();
+		Files.delete(f.uploads.resolve(mediaKey(photo)));
+		// 로컬 저장은 연결 확인을 하지 않는다 — 닿지 않는 주소도 저장된다
+		saved(save(admin, with(s3(), "backend", "local", "endpoint", "http://127.0.0.1:" + closedPort())));
+		assertThat(f.http().get("/api/media/" + photo).statusCode()).isEqualTo(404);
+		assertThat(warns(out, "버킷을 읽지 못한 파일은 없는 것으로 봅니다")).hasSize(1);
+	}
+
+	@Test
+	void S3_인데_시크릿이_열리지_않으면_로컬에_없는_파일_읽기와_버킷_지우기가_오류다(CapturedOutput out) throws Exception {
+		TestHttp member = login("member");
+		String[] post = post(member, PUBLIC);
+		UUID att = attachment(member, post, text("로컬에 둔 첨부"));
+		String key = attachmentKey(att);
+		UUID photo = media();
+		Files.delete(f.uploads.resolve(mediaKey(photo)));
+		useBucket();
+		f.sql("UPDATE settings SET value = 'v1.AAAA' WHERE key = 'storage.s3.secret_key'");
+		assertThat(f.http().get("/api/media/" + photo).statusCode()).isEqualTo(500);
+		assertThat(member.post("/api/attachments/" + att + "/delete", "").statusCode()).isEqualTo(204);
+		assertThat(local(key)).isFalse();
+		assertThat(warns(out, "첨부 파일을 지우지 못했습니다")).anyMatch(l -> l.contains(key));
+	}
+
+	/** 버킷 클라이언트가 SdkException 이 아닌 예외를 던져도(전환 순간 닫힌 클라이언트·깨진 설정) 행을 지운 뒤라 WARN 이다 — 500 이 아니다. */
+	@Test
+	void 버킷_클라이언트를_만들지_못해도_지우기는_WARN_이고_로컬_저장의_읽기는_404(CapturedOutput out) throws Exception {
+		TestHttp member = login("member");
+		String[] post = post(member, PUBLIC);
+		UUID att = attachment(member, post, text("깨진 설정"));
+		String key = attachmentKey(att);
+		UUID photo = media();
+		Files.delete(f.uploads.resolve(mediaKey(photo)));
+		saved(save(admin, with(s3(), "backend", "local")));
+		f.sql("UPDATE settings SET value = 'http://bad host' WHERE key = 'storage.s3.endpoint'");
+		assertThat(member.post("/api/attachments/" + att + "/delete", "").statusCode()).isEqualTo(204);
+		assertThat(local(key)).isFalse();
+		assertThat(warns(out, "첨부 파일을 지우지 못했습니다")).anyMatch(l -> l.contains(key));
+		assertThat(f.http().get("/api/media/" + photo).statusCode()).isEqualTo(404);
 	}
 
 	@Test

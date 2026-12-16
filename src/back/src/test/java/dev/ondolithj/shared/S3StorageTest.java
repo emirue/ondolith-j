@@ -183,6 +183,34 @@ class S3StorageTest {
 	}
 
 	@Test
+	void 연결_확인이_읽기에서_거부돼도_시험_객체를_한_번_지운다() throws Exception {
+		try (FakeBucket b = bucket(); S3Storage s = storage(b)) {
+			b.rejectCode = "AccessDenied";
+			b.rejectOnly = "GET";
+			assertThat(s.check()).hasValue("AccessDenied");
+			assertThat(b.seen.stream().map(FakeBucket.Seen::method)).containsExactly("PUT", "GET", "DELETE");
+			assertThat(b.keys()).isEmpty();
+		}
+	}
+
+	/** 다 읽지 않고 닫으면 연결을 버린다(abort) — 닫기만 하면 HTTP 클라이언트가 남은 몸을 끝까지 받아 버린다. 몸은 소켓 버퍼보다 크게. */
+	@Test
+	void 읽다_만_스트림을_닫으면_남은_몸을_받지_않는다() throws Exception {
+		try (FakeBucket b = bucket(); S3Storage s = storage(b)) {
+			byte[] big = random(32 << 20);
+			b.put(KEY, big);
+			try (InputStream in = s.get(KEY).orElseThrow().getInputStream()) {
+				assertThat(in.readNBytes(10)).hasSize(10);
+			}
+			long until = System.nanoTime() + 10_000_000_000L;
+			while (b.sent.isEmpty() && System.nanoTime() < until) {
+				Thread.sleep(10);
+			}
+			assertThat(b.sent).singleElement().satisfies(n -> assertThat(n).isLessThan(big.length));
+		}
+	}
+
+	@Test
 	void 없는_키를_거부로_답하면_ListBucket_권한_코드다() throws Exception {
 		try (FakeBucket b = bucket(); S3Storage s = storage(b)) {
 			b.missingDenied = true;

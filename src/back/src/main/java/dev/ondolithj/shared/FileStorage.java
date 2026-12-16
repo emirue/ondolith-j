@@ -3,9 +3,15 @@ package dev.ondolithj.shared;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.TimeoutException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
@@ -26,6 +32,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public final class FileStorage implements Storage, DisposableBean {
+
+	private static final Logger log = LoggerFactory.getLogger(FileStorage.class);
 
 	public static final String BACKEND = "storage.backend";
 
@@ -49,14 +57,18 @@ public final class FileStorage implements Storage, DisposableBean {
 
 	private final Seal seal;
 
+	private final Duration removeBudget;
+
 	private S3Storage.Config config;
 
 	private S3Storage bucket;
 
-	FileStorage(@Value("${ondolithj.upload-dir}") Path root, JdbcClient jdbc, Seal seal) {
+	FileStorage(@Value("${ondolithj.upload-dir}") Path root, JdbcClient jdbc, Seal seal,
+			@Value("${ondolithj.storage.remove-budget:30s}") Duration removeBudget) {
 		this.local = new LocalStorage(root);
 		this.jdbc = jdbc;
 		this.seal = seal;
+		this.removeBudget = removeBudget;
 	}
 
 	/** storage.* 행(없는 키는 지도에 없다). A-210 조회·저장도 이것으로 읽는다. */
@@ -85,16 +97,50 @@ public final class FileStorage implements Storage, DisposableBean {
 			return file;
 		}
 		Map<String, String> v = read();
-		Optional<S3Storage> b = bucket(v);
-		if (b.isEmpty() && s3(v)) {
-			throw new UncheckedIOException(new IOException(UNUSABLE));
+		if (s3(v)) {
+			return bucket(v).orElseThrow(() -> new UncheckedIOException(new IOException(UNUSABLE))).get(key);
 		}
-		return b.flatMap(s -> s.get(key));
+		// 저장 위치가 로컬이면 버킷은 옛 파일을 찾는 덤이다. A-210 은 로컬 저장에 연결 확인을 하지 않으므로 닿지 않는 주소·거부는 「없음」이다
+		try {
+			return bucket(v).flatMap(s -> s.get(key));
+		}
+		catch (RuntimeException e) {
+			log.warn("저장 위치가 로컬이라 버킷을 읽지 못한 파일은 없는 것으로 봅니다: {} ({})", key, S3Storage.causes(e));
+			return Optional.empty();
+		}
 	}
 
 	/** 양쪽을 다 해 본 뒤 실패를 던진다(둘 다 실패면 둘째를 덧붙인다). */
 	@Override
 	public void delete(String key) throws IOException {
+		delete(key, S3Storage.CALL);
+	}
+
+	/**
+	 * 행을 지운 뒤의 실물 지우기 묶음(원문 RemoveAll). 앞에서 실패해도 끝까지 해 보고, 묶음 전체에 시한이 하나다(ondolithj.storage.remove-budget, 30초) —
+	 * 버킷 호출은 남은 시간만 기다리고, 시한을 넘기면 남은 키는 손대지 않는다. 지우지 못한 키와 그 까닭을 돌려준다. 행은 이미 갔으므로 부르는 쪽은 WARN 만 남긴다.
+	 */
+	public Map<String, Exception> deleteAll(List<String> keys) {
+		long end = System.nanoTime() + removeBudget.toNanos();
+		Map<String, Exception> left = new LinkedHashMap<>();
+		for (String key : keys) {
+			long rest = end - System.nanoTime();
+			if (rest <= 0) {
+				left.put(key, new TimeoutException("지우기 시한을 넘겨 손대지 않았습니다"));
+				continue;
+			}
+			try {
+				delete(key, Duration.ofNanos(rest));
+			}
+			catch (IOException | RuntimeException e) {
+				// 버킷 클라이언트는 SdkException 밖의 것도 던진다(설정이 바뀌는 순간 닫힌 클라이언트)
+				left.put(key, e);
+			}
+		}
+		return left;
+	}
+
+	private void delete(String key, Duration timeout) throws IOException {
 		IOException failed = null;
 		try {
 			local.delete(key);
@@ -106,7 +152,7 @@ public final class FileStorage implements Storage, DisposableBean {
 		Optional<S3Storage> b = bucket(v);
 		try {
 			if (b.isPresent()) {
-				b.get().delete(key);
+				b.get().delete(key, timeout);
 			}
 			else if (s3(v)) {
 				throw new IOException(UNUSABLE);

@@ -1,5 +1,6 @@
 package dev.ondolithj.board;
 
+import dev.ondolithj.shared.FileStorage;
 import dev.ondolithj.shared.Storage;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -10,6 +11,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Collection;
+import java.util.List;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,13 +36,13 @@ final class AttachmentFiles {
 	private static final FileAttribute<Set<PosixFilePermission>> FILE = PosixFilePermissions
 		.asFileAttribute(PosixFilePermissions.fromString("rw-------"));
 
-	private final Storage storage;
+	private final FileStorage storage;
 
 	private final Path uploadDir;
 
 	private final long minFree;
 
-	AttachmentFiles(Storage storage, @Value("${ondolithj.upload-dir}") Path uploadDir,
+	AttachmentFiles(FileStorage storage, @Value("${ondolithj.upload-dir}") Path uploadDir,
 			@Value("${ondolithj.media.min-free:1073741824}") long minFree) {
 		this.storage = storage;
 		this.uploadDir = uploadDir.normalize();
@@ -70,16 +72,9 @@ final class AttachmentFiles {
 
 	/**
 	 * DB 삭제가 커밋된 뒤 파일 실물을 지운다(스펙 6.5, BQ24). 실패해도 던지지 않고 stored_path 만 담은 WARN 한 줄이다(S-18) — DB 는 되돌리지
-	 * 않는다. 파일 이름은 로그에 남기지 않는다.
+	 * 않는다. 파일 이름은 로그에 남기지 않는다. 묶음 전체에 시한이 하나다(FileStorage.deleteAll) — 넘겨 손대지 않은 키도 WARN 이다.
 	 */
 	void remove(Collection<String> storedPaths) {
-		for (String stored : storedPaths) {
-			try {
-				storage.delete(stored);
-			}
-			catch (IOException e) {
-				log.warn("첨부 파일을 지우지 못했습니다: {}", stored);
-			}
-		}
+		storage.deleteAll(List.copyOf(storedPaths)).keySet().forEach(stored -> log.warn("첨부 파일을 지우지 못했습니다: {}", stored));
 	}
 }

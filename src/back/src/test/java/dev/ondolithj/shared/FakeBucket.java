@@ -74,8 +74,17 @@ public final class FakeBucket implements AutoCloseable {
 	/** 없는 키를 404 NoSuchKey 대신 403 AccessDenied 로 답한다 — AWS 에서 키에 s3:ListBucket 이 없을 때. */
 	public volatile boolean missingDenied;
 
+	/** 있으면 rejectCode 를 이 메서드(GET 등)에만 준다. */
+	public volatile String rejectOnly;
+
 	/** 있으면 모든 요청에 307 과 Location: 이 주소 + 경로. */
 	public volatile String redirectTo;
+
+	/** 이 메서드(PUT·DELETE 등)의 요청은 받아 둔 채 답하지 않는다 — 답하지 않는 버킷. null 로 바꾸면 놓아준다. */
+	public volatile String hold;
+
+	/** GET 마다 몸을 보낸 바이트 수(보내기가 끝나거나 끊긴 뒤). 받는 쪽이 남은 몸을 받았는지 본다. */
+	public final List<Long> sent = new CopyOnWriteArrayList<>();
 
 	private final Map<String, Obj> objects = new ConcurrentHashMap<>();
 
@@ -143,12 +152,15 @@ public final class FakeBucket implements AutoCloseable {
 		seen.add(new Seen(x.getRequestMethod(), host, x.getRequestURI().getRawPath(), h.getFirst("Authorization"),
 				h.getFirst("x-amz-content-sha256"), names));
 		byte[] raw = x.getRequestBody().readAllBytes();
+		while (x.getRequestMethod().equals(hold)) {
+			Thread.sleep(10);
+		}
 		if (redirectTo != null) {
 			x.getResponseHeaders().set("Location", redirectTo + x.getRequestURI().getRawPath());
 			error(x, 307, "TemporaryRedirect");
 			return;
 		}
-		if (rejectCode != null) {
+		if (rejectCode != null && (rejectOnly == null || rejectOnly.equals(x.getRequestMethod()))) {
 			error(x, 403, rejectCode);
 			return;
 		}
@@ -225,8 +237,16 @@ public final class FakeBucket implements AutoCloseable {
 				}
 				else {
 					x.sendResponseHeaders(200, o.bytes().length);
+					long n = 0;
 					try (OutputStream out = x.getResponseBody()) {
-						out.write(o.bytes());
+						for (int i = 0; i < o.bytes().length; i += 65536) {
+							int len = Math.min(65536, o.bytes().length - i);
+							out.write(o.bytes(), i, len);
+							n += len;
+						}
+					}
+					finally {
+						sent.add(n);
 					}
 				}
 			}
