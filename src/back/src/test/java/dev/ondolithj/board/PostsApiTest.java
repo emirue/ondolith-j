@@ -1273,6 +1273,23 @@ class PostsApiTest {
 		}
 	}
 
+	/** 6-C: 글 수정은 숨은 칸을 읽지 않는다(원문은 P-205 새 글만) — 채워 보내도 204 이고 고친 제목이 저장된다. */
+	@Test
+	void 글_수정은_숨은_칸을_채워도_저장된다() throws Exception {
+		UUID b = board("ps-trap3", PUBLIC);
+		try {
+			Login w = login();
+			UUID id = created(write(w.http(), "ps-trap3", input("처음 글")));
+			Map<String, Object> m = new LinkedHashMap<>(Map.of("title", "고친 글", "body_html", "<p>a</p>", "secret", false,
+					"website-url", "http://spam.example/"));
+			noContent(edit(w.http(), "ps-trap3", id, json.writeValueAsString(m)));
+			assertThat(one("SELECT title FROM posts WHERE id = ?", id)).isEqualTo("고친 글");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
 	/** 6-C: 숨은 칸은 칸 검사 뒤다(원문 P-205 「다른 검증을 다 지난 뒤」) — 제목이 비면 채워 있어도 errors.title 의 422 이고 행이 없다. */
 	@Test
 	void 숨은_칸을_채워도_제목이_비면_제목의_422_다() throws Exception {
