@@ -462,7 +462,7 @@ class ThemeScreensApiTest {
 	static final String PUBLIC = "/api/theme-screens";
 
 	@Test
-	void 공개_값은_익명에게_활성_테마가_선언한_칸만_다시_검사해_내고_값이_없으면_null_이다() throws Exception {
+	void 공개_값은_익명에게_활성_테마가_선언한_칸만_다시_검사해_내고_값이_없으면_빈_글자다() throws Exception {
 		uploaded(OCEAN);
 		uploaded(OCEAN.replace("\"ocean\"", "\"dusk\"").replace("오션", "황혼"));
 		activeTheme("dusk");
@@ -478,13 +478,18 @@ class ThemeScreensApiTest {
 				+ "('ocean', 'gone', '{\"x\": \"사라진 화면\"}')");
 		HttpResponse<String> r = f.http().get(PUBLIC);
 		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
-		// 선언 차례, 선언된 칸은 모두 키가 있다(원문 D41 7절). 사진은 공개 주소
-		assertThat(r.body()).isEqualTo("{\"screens\":{\"hero\":{\"headline\":\"환영합니다\",\"intro\":\"첫 줄\\n둘째 줄\",\"more\":null,"
-				+ "\"photo\":\"/api/media/" + photo + "\"},\"links\":{\"home\":null}}}");
+		// 선언 차례, 선언된 칸은 모두 키가 있고 값이 없으면 빈 글자다(원문 D41 7절 — 생성 타입 string 과 맞다). 사진은 공개 주소
+		assertThat(r.body()).isEqualTo("{\"screens\":{\"hero\":{\"headline\":\"환영합니다\",\"intro\":\"첫 줄\\n둘째 줄\",\"more\":\"\","
+				+ "\"photo\":\"/api/media/" + photo + "\"},\"links\":{\"home\":\"\"}}}");
 		// 세션을 읽지 않는다 — 로그인한 관리자에게도 같은 바이트, 같은 Cache-Control 이 /api/site 와 같다
 		HttpResponse<String> signedIn = op.http().get(PUBLIC);
 		assertThat(signedIn.body()).isEqualTo(r.body());
 		assertThat(r.headers().firstValue("Cache-Control")).isPresent().isEqualTo(f.http().get("/api/site").headers().firstValue("Cache-Control"));
+		// 사진 칸도 값이 없으면 빈 글자다(null 이 아니다)
+		f.sql("UPDATE theme_screen_values SET data = data - 'photo' WHERE theme_key = 'ocean' AND screen_key = 'hero'");
+		JsonNode photoless = json.readTree(f.http().get(PUBLIC).body()).at("/screens/hero/photo");
+		assertThat(photoless.isString()).isTrue();
+		assertThat(photoless.asString()).isEmpty();
 	}
 
 	@Test

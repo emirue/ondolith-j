@@ -4085,7 +4085,7 @@ export interface components {
             screens?: components["schemas"]["ThemeScreenItem"][];
         };
         ThemeValues: {
-            /** @description 화면 키 → (칸 키 → 값). 활성 테마가 선언한 화면·칸 차례이고 값이 없으면 null. 사진은 /api/media/{id} */
+            /** @description 화면 키 → (칸 키 → 값). 활성 테마가 선언한 화면·칸 차례이고 값이 없으면 빈 글자. 사진은 /api/media/{id} */
             screens?: {
                 [key: string]: {
                     [key: string]: string;
