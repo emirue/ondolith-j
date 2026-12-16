@@ -13,6 +13,7 @@ import { DISPLAY_NAME_MAX, nameSchema } from "@/shared/lib/siteName";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { Button } from "@/shared/ui/button";
 import { CustomFieldsForm } from "@/shared/ui/CustomFieldsForm";
+import { Honeypot, trapped } from "@/shared/ui/Honeypot";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 
@@ -110,6 +111,7 @@ function Ask({ settled, open, required, method, onSent }: { settled: boolean; op
 function SignupForm({ defs, required, method, onSent }: { defs: FieldDef[]; required?: boolean; method?: string; onSent: (address: string) => void }) {
   const alertRef = useRef<HTMLParagraphElement>(null);
   const lock = useRef(false);
+  const trap = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(false);
   // 같은 문구가 다시 와도 초점을 다시 받게 새 객체로 둔다
   const [alert, setAlert] = useState<{ text: string } | null>(null);
@@ -158,7 +160,7 @@ function SignupForm({ defs, required, method, onSent }: { defs: FieldDef[]; requ
     const fields = toPayload(cf.defs, values, cf.initial);
     const custom = Object.keys(fields).length ? { custom_fields: fields } : {};
     api
-      .POST("/api/account/signup", { body: linkShape ? { email, display_name, ...custom } : { email, display_name, password, ...custom } })
+      .POST("/api/account/signup", { body: linkShape ? { email, display_name, ...custom, ...trapped(trap) } : { email, display_name, password, ...custom, ...trapped(trap) } })
       .then(({ response, error }) => {
         const status = response.status;
         const problem = error as { detail?: unknown; errors?: Record<string, string> } | undefined;
@@ -204,6 +206,7 @@ function SignupForm({ defs, required, method, onSent }: { defs: FieldDef[]; requ
         {!linkShape && field("password", "비밀번호", { type: "password", autoComplete: "new-password", hint: "10자 이상, 72바이트 이하(한글은 약 24자)" })}
         {!linkShape && field("password_confirm", "비밀번호 확인", { type: "password", autoComplete: "new-password" })}
         <CustomFieldsForm defs={cf.defs} form={form} errors={serverErrors} changed={FIELDS_CHANGED} />
+        <Honeypot inputRef={trap} />
         <Button type="submit" aria-disabled={pending || undefined} className="aria-disabled:opacity-50">
           {pending ? "처리 중…" : "가입"}
         </Button>

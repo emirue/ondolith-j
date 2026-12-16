@@ -88,7 +88,7 @@ describe("관리자 셸 메뉴", () => {
     expect(await screen.findByRole("heading", { name: "작업 로그" })).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     await within(nav).findByRole("link", { name: "시스템 정보" });
-    await vi.waitFor(() => expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "시스템 정보"]));
+    await vi.waitFor(() => expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "시스템 정보", "백업"]));
   });
 
   it("can 이 true 인 항목만 메뉴에 그린다", async () => {
@@ -126,7 +126,7 @@ describe("관리자 셸 메뉴", () => {
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     expect(await within(nav).findByRole("link", { name: "사용자" })).toHaveAttribute("href", "/admin/users");
     expect(within(nav).getByRole("link", { name: "역할" })).toHaveAttribute("href", "/admin/roles");
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정", "작업 로그", "시스템 정보", "사용자", "역할"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "작업 로그", "시스템 정보", "백업", "사용자", "역할"]);
   });
 
   it("can['user.view']·can['role.view'] 가 false 면 「사용자」·「역할」이 없다", async () => {
@@ -217,11 +217,11 @@ describe("관리자 셸 메뉴", () => {
     expect(within(both).getAllByRole("link").map((a) => a.textContent)).toEqual(["글 관리", "댓글 관리", "첨부 관리"]);
   });
 
-  it("권한이 모두 true 면 메뉴는 아홉", async () => {
+  it("권한이 모두 true 면 메뉴는 열", async () => {
     renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "page.view": true, "menu.manage": true, "theme.view": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     await within(nav).findByRole("link", { name: "테마" });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정", "작업 로그", "시스템 정보", "사용자", "역할", "페이지", "메뉴", "테마"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "작업 로그", "시스템 정보", "백업", "사용자", "역할", "페이지", "메뉴", "테마"]);
   });
 
   // 항목이 열 개가 되자 Linux 글꼴의 320px 에서 8px 넘쳤다(2-A2 CI). 메뉴는 앞으로도 늘어나므로 줄바꿈으로 막는다
@@ -229,7 +229,7 @@ describe("관리자 셸 메뉴", () => {
     renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "page.view": true, "board.view": true, "comment.moderate": true, "menu.manage": true, "theme.view": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     await within(nav).findByRole("link", { name: "테마" });
-    expect(within(nav).getAllByRole("link")).toHaveLength(11);
+    expect(within(nav).getAllByRole("link")).toHaveLength(13);
     expect(within(nav).getByRole("list")).toHaveClass("flex", "flex-wrap");
   });
 
@@ -237,7 +237,7 @@ describe("관리자 셸 메뉴", () => {
     renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "user.create": true, "user.update": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     await within(nav).findByRole("link", { name: "역할" });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정", "작업 로그", "시스템 정보", "사용자", "회원 항목", "역할"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "작업 로그", "시스템 정보", "백업", "사용자", "회원 항목", "역할"]);
   });
 
   it("can_user_update_면_회원_항목이_사용자_바로_뒤", async () => {
@@ -282,14 +282,14 @@ describe("관리자 셸 메뉴", () => {
     const nav = render("shop");
     expect(await within(nav).findByRole("link", { name: "약관" })).toHaveAttribute("href", "/admin/shop/terms");
     expect(within(nav).getByRole("link", { name: "커머스 정책" })).toHaveAttribute("href", "/admin/shop/policy");
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정", "결제 설정", "약관", "커머스 정책"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "백업", "결제 설정", "약관", "커머스 정책"]);
     cleanup();
     vi.unstubAllGlobals();
     // cms 면 settings.update 가 있어도 메뉴가 없다(A1-14)
     const after = render("cms");
     await within(after).findByRole("link", { name: "메일 설정" });
     await new Promise((r) => setTimeout(r, 20));
-    expect(within(after).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정"]);
+    expect(within(after).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "백업"]);
   });
 
   it("shop_사이트에서_settings_update_면_결제_설정_메뉴", async () => {
@@ -302,7 +302,7 @@ describe("관리자 셸 메뉴", () => {
     const nav = render("shop");
     // 자리는 약관 앞(3-C Ruling 28 — 상품·카테고리가 마지막 둘)
     expect(await within(nav).findByRole("link", { name: "결제 설정" })).toHaveAttribute("href", "/admin/shop/payment");
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent).indexOf("결제 설정")).toBe(2);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent).indexOf("결제 설정")).toBe(4);
     cleanup();
     vi.unstubAllGlobals();
     // cms 면 settings.update 가 있어도 메뉴가 없다(A1-14)
@@ -323,7 +323,7 @@ describe("관리자 셸 메뉴", () => {
     expect(await within(nav).findByRole("link", { name: "결제 목록" })).toHaveAttribute("href", "/admin/shop/payments");
     expect(within(nav).getByRole("link", { name: "웹훅 이력" })).toHaveAttribute("href", "/admin/shop/webhooks");
     // 자리는 결제 설정 바로 뒤(상품·카테고리가 마지막 둘 — 3-C Ruling 28)
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정", "결제 설정", "결제 목록", "웹훅 이력", "약관", "커머스 정책", "상품", "재고"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "백업", "결제 설정", "결제 목록", "웹훅 이력", "약관", "커머스 정책", "상품", "재고"]);
     cleanup();
     vi.unstubAllGlobals();
     // payment.view 가 없으면 없다
@@ -339,7 +339,7 @@ describe("관리자 셸 메뉴", () => {
     const after = render("cms");
     await within(after).findByRole("link", { name: "메일 설정" });
     await new Promise((r) => setTimeout(r, 20));
-    expect(within(after).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "메일 설정"]);
+    expect(within(after).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "백업"]);
   });
 
   it("P3F_18_주문_메뉴는_order_view_이고_order_view_권한일_때_테마_뒤", async () => {
@@ -435,5 +435,67 @@ describe("관리자 셸 메뉴", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+describe("테마 설정 메뉴(A-212, 6-J2)", () => {
+  const OCEAN = { key: "ocean", name: "오션", author: "저자", version: "1.0.0", builtin: false, state: "ok" };
+  const DEFAULT = { key: "default", name: "기본", author: null, version: null, builtin: true, state: "ok" };
+
+  /** 사이드바 목록은 부를 때마다 lists 의 다음 것(끝이면 마지막). /api/me 의 can 은 인자. */
+  function renderThemeMenu(can: Record<string, boolean>, lists: { key: string; title: string }[][], route = "/admin") {
+    let n = 0;
+    const f = mockApi((req) => {
+      const path = new URL(req.url).pathname;
+      if (path === "/api/admin/theme-screens") return json(200, { screens: lists[Math.min(n++, lists.length - 1)] });
+      if (path === "/api/admin/theme-screens/hero") return json(200, { theme_key: "ocean", key: "hero", title: "메인 배너", fields: [{ key: "headline", label: "큰 제목", type: "text" }], values: {} });
+      if (path === "/api/admin/themes") return json(200, { items: [DEFAULT, OCEAN], active_key: "default", effective_key: "default", dev_build: false });
+      if (path === "/api/admin/themes/active") return new Response(null, { status: 204 });
+      if (path === "/api/admin/dashboard") return json(200, { posts: [] });
+      return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can: { "admin.access": true, ...can } });
+    });
+    renderWithQuery(
+      <Routes>
+        <Route path="/admin" element={<AdminLayout />}>{adminRoutes({ shop: false, orderView: false })}</Route>
+      </Routes>,
+      route,
+      { notice: true },
+    );
+    return f;
+  }
+
+  const listCalls = (f: ReturnType<typeof mockApi>) => f.mock.calls.filter(([req]) => new URL(req.url).pathname === "/api/admin/theme-screens");
+
+  it("목록_API_가_준_화면만_테마_설정_아래에_그리고_누르면_그_화면이_열린다", async () => {
+    renderThemeMenu({ "theme.edit_content": true }, [[{ key: "hero", title: "메인 배너" }]]);
+    const group = await screen.findByRole("list", { name: "테마 설정" });
+    const link = within(group).getByRole("link", { name: "메인 배너" });
+    expect(link).toHaveAttribute("href", "/admin/theme-screens/hero");
+    await userEvent.setup().click(link);
+    expect(await screen.findByRole("heading", { name: "메인 배너", level: 2 })).toHaveFocus();
+    expect(link).toHaveAttribute("aria-current", "page");
+    // 테마 화면은 메뉴 숨김(FR-720) 대상이 아니다(원문 D41 4절) — 메뉴 표에 없어 위 HiddenMenus 연결 시험이 그대로다
+    expect(ADMIN_SCREENS.filter((s) => s.menu).map((s) => s.path as string).filter((p) => p.startsWith("theme-screens"))).toEqual([]);
+  });
+
+  it("theme_edit_content_가_없으면_목록을_부르지_않고_빈_목록이면_묶음이_없다", async () => {
+    const f = renderThemeMenu({ "settings.update": true }, [[{ key: "hero", title: "메인 배너" }]]);
+    await within(screen.getByRole("navigation", { name: "관리자 메뉴" })).findByRole("link", { name: "사이트 설정" });
+    expect(listCalls(f)).toHaveLength(0);
+    expect(screen.queryByText("테마 설정")).toBeNull();
+    cleanup();
+    const g = renderThemeMenu({ "theme.edit_content": true }, [[]]);
+    await vi.waitFor(() => expect(listCalls(g)).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText("테마 설정")).toBeNull();
+  });
+
+  it("테마를_켜면_목록을_다시_읽어_메뉴가_바뀐다", async () => {
+    const f = renderThemeMenu({ "theme.view": true, "theme.activate": true, "theme.edit_content": true }, [[], [{ key: "hero", title: "메인 배너" }]], "/admin/themes");
+    await vi.waitFor(() => expect(listCalls(f)).toHaveLength(1));
+    const row = within((await screen.findByRole("table", { name: "테마 목록" })).querySelector("tbody")!).getByText("오션").closest("tr")!;
+    await userEvent.setup().click(within(row).getByRole("button", { name: "켜기" }));
+    expect(await within(await screen.findByRole("list", { name: "테마 설정" })).findByRole("link", { name: "메인 배너" })).toBeInTheDocument();
+    expect(listCalls(f)).toHaveLength(2);
   });
 });

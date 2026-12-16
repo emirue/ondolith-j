@@ -9,6 +9,20 @@
         },
         "type" : "object"
       },
+      "ActiveTheme" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "screens" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ThemeScreenItem"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "AddInput" : {
         "properties" : {
           "quantity" : {
@@ -341,6 +355,47 @@
           "next" : {
             "format" : "uuid",
             "type" : [ "string", "null" ]
+          }
+        },
+        "type" : "object"
+      },
+      "BackupCreated" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "BackupFile" : {
+        "properties" : {
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "size" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "BackupsView" : {
+        "properties" : {
+          "error" : {
+            "type" : "string"
+          },
+          "files" : {
+            "items" : {
+              "$ref" : "#/components/schemas/BackupFile"
+            },
+            "type" : "array"
+          },
+          "state" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -820,6 +875,10 @@
           "parent_id" : {
             "format" : "uuid",
             "type" : [ "string", "null" ]
+          },
+          "website-url" : {
+            "description" : "숨은 칸 — 사람은 비워 둔다. 채우면 422",
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -1164,6 +1223,20 @@
         },
         "type" : "object"
       },
+      "Field" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "FieldCreated" : {
         "properties" : {
           "id" : {
@@ -1252,6 +1325,10 @@
         "properties" : {
           "email" : {
             "type" : "string"
+          },
+          "website-url" : {
+            "description" : "숨은 칸 — 사람은 비워 둔다. 채우면 메일·토큰 없이 정상과 같은 204",
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -1282,6 +1359,12 @@
           },
           "key" : {
             "type" : "string"
+          },
+          "theme_key" : {
+            "type" : [ "string", "null" ]
+          },
+          "theme_screen" : {
+            "type" : [ "string", "null" ]
           }
         },
         "type" : "object"
@@ -2342,6 +2425,12 @@
           },
           "permission" : {
             "type" : "string"
+          },
+          "theme_key" : {
+            "type" : "string"
+          },
+          "theme_screen" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -2589,6 +2678,10 @@
             "type" : "boolean"
           },
           "title" : {
+            "type" : "string"
+          },
+          "website-url" : {
+            "description" : "숨은 칸 — 사람은 비워 둔다. 작성에서 채우면 422(수정은 읽지 않는다)",
             "type" : "string"
           }
         },
@@ -3615,6 +3708,49 @@
               "$ref" : "#/components/schemas/RoleView"
             },
             "type" : "array"
+          },
+          "theme" : {
+            "$ref" : "#/components/schemas/ActiveTheme"
+          }
+        },
+        "type" : "object"
+      },
+      "ScreenInput" : {
+        "properties" : {
+          "theme_key" : {
+            "description" : "폼을 연 때의 테마 키(GET 의 theme_key). 지금 켜진 테마와 다르면 409, 없으면 422",
+            "type" : "string"
+          },
+          "values" : {
+            "additionalProperties" : { },
+            "description" : "칸 키 → 글자. 보낸 칸만 바뀌고 빈 글자는 그 칸을 지운다",
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "ScreenView" : {
+        "properties" : {
+          "fields" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Field"
+            },
+            "type" : "array"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "theme_key" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "values" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
           }
         },
         "type" : "object"
@@ -3673,6 +3809,58 @@
         },
         "type" : "object"
       },
+      "SeoRequest" : {
+        "properties" : {
+          "bing_verification" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "google_verification" : {
+            "type" : "string"
+          },
+          "naver_verification" : {
+            "type" : "string"
+          },
+          "noindex" : {
+            "type" : "boolean"
+          },
+          "og_image" : {
+            "type" : "string"
+          },
+          "robots_extra" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SeoView" : {
+        "properties" : {
+          "bing_verification" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "google_verification" : {
+            "type" : "string"
+          },
+          "naver_verification" : {
+            "type" : "string"
+          },
+          "noindex" : {
+            "type" : "boolean"
+          },
+          "og_image" : {
+            "type" : "string"
+          },
+          "robots_extra" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "SettingsRequest" : {
         "properties" : {
           "business" : {
@@ -3684,11 +3872,17 @@
           "email_verification_required" : {
             "type" : "boolean"
           },
+          "favicon" : {
+            "type" : "string"
+          },
           "hidden_menus" : {
             "items" : {
               "type" : "string"
             },
             "type" : "array"
+          },
+          "logo" : {
+            "type" : "string"
           },
           "name" : {
             "type" : "string"
@@ -3758,6 +3952,10 @@
           },
           "password" : {
             "type" : "string"
+          },
+          "website-url" : {
+            "description" : "숨은 칸 — 사람은 비워 둔다. 채우면 저장하지 않고 정상과 같은 204",
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -3773,11 +3971,17 @@
           "email_verification_required" : {
             "type" : "boolean"
           },
+          "favicon" : {
+            "type" : [ "string", "null" ]
+          },
           "hidden_menus" : {
             "items" : {
               "type" : "string"
             },
             "type" : "array"
+          },
+          "logo" : {
+            "type" : [ "string", "null" ]
           },
           "mail_available" : {
             "type" : "boolean"
@@ -4109,6 +4313,43 @@
           },
           "version" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ThemeScreenItem" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ThemeScreenList" : {
+        "properties" : {
+          "screens" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ThemeScreenItem"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "ThemeValues" : {
+        "properties" : {
+          "screens" : {
+            "additionalProperties" : {
+              "additionalProperties" : {
+                "type" : "string"
+              },
+              "type" : "object"
+            },
+            "description" : "화면 키 → (칸 키 → 값). 활성 테마가 선언한 화면·칸 차례이고 값이 없으면 빈 글자. 사진은 /api/media/{id}",
+            "type" : "object"
           }
         },
         "type" : "object"
@@ -5008,6 +5249,236 @@
           }
         },
         "tags" : [ "attachments-mod-controller" ]
+      }
+    },
+    "/api/admin/backups" : {
+      "get" : {
+        "operationId" : "backupList",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BackupsView"
+                }
+              }
+            },
+            "description" : "만들기 상태와 다 만든 묶음 목록. 재인증을 묻지 않는다"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "settings.update 권한 없음·superuser 아님"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "backup-controller" ]
+      },
+      "post" : {
+        "operationId" : "backupCreate",
+        "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BackupCreated"
+                }
+              }
+            },
+            "description" : "만들기를 맡김. 끝났는지는 목록의 state 로 본다. 작업 로그 backup.create"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "settings.update 권한 없음·superuser 아님·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "다른 백업을 만드는 중"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "backup-controller" ]
+      }
+    },
+    "/api/admin/backups/{id}" : {
+      "get" : {
+        "operationId" : "backupFile",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/zip" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "묶음 zip(db.dump + uploads/). Content-Disposition: attachment, nosniff·no-store. 기록하지 않는다(허락이 남겼다)"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "settings.update 권한 없음·superuser 아님·재인증 필요(type urn:ondolithj:problem:reauth-required)·이 id 의 내려받기 허락 없음(다른 사용자·그 뒤 다시 재인증함 포함)"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "꼴이 아닌 id·없는 묶음(모두 같은 몸)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "backup-controller" ]
+      }
+    },
+    "/api/admin/backups/{id}/download" : {
+      "post" : {
+        "operationId" : "backupAllow",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "내려받기 허락. 세션에 이 id·사용자·지금 재인증 시각을 찍는다 — 같은 재인증 창 안에서 이어서 GET /api/admin/backups/{id} 로 받는다. 작업 로그 backup.download"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "settings.update 권한 없음·superuser 아님·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "꼴이 아닌 id·없는 묶음(모두 같은 몸)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "backup-controller" ]
       }
     },
     "/api/admin/boards" : {
@@ -6023,7 +6494,7 @@
     },
     "/api/admin/mail" : {
       "get" : {
-        "operationId" : "view_3",
+        "operationId" : "view_4",
         "responses" : {
           "200" : {
             "content" : {
@@ -6069,7 +6540,7 @@
         "tags" : [ "mail-controller" ]
       },
       "post" : {
-        "operationId" : "save_4",
+        "operationId" : "save_5",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -7485,7 +7956,7 @@
                 }
               }
             },
-            "description" : "역할(키 순)과 A-404 가 고를 권한·게시판 목록. 부여는 (키, 게시판) 한 줄씩(전역 먼저). superuser 역할은 permissions 가 비어 있다"
+            "description" : "역할(키 순)과 A-404 가 고를 권한·게시판·켜진 테마의 화면 목록. 부여는 (키, 게시판, 테마 화면) 한 줄씩(전역 먼저). superuser 역할은 permissions 가 비어 있다"
           },
           "401" : {
             "content" : {
@@ -7595,7 +8066,7 @@
                 }
               }
             },
-            "description" : "칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id"
+            "description" : "칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id. 테마 화면 범위가 theme.edit_content 가 아님·게시판과 함께·활성 테마가 선언하지 않은 화면. errors.theme_screen. 테마 키가 없거나 지금 켜진 테마가 아님. errors.theme_key"
           },
           "429" : {
             "content" : {
@@ -7701,6 +8172,113 @@
         "tags" : [ "roles-controller" ]
       }
     },
+    "/api/admin/seo" : {
+      "get" : {
+        "operationId" : "view_3",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SeoView"
+                }
+              }
+            },
+            "description" : "저장된 값. 없으면 끔·빈 글자"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "settings.update 권한 없음"
+          }
+        },
+        "tags" : [ "seo-controller" ]
+      },
+      "post" : {
+        "operationId" : "save_4",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SeoRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "저장됨(값이 같아도)"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님·noindex 가 참거짓이 아님"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "settings.update 권한 없음·CSRF 토큰 없음"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.description(300자 초과·제어 문자)·errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)·errors.google_verification·naver_verification·bing_verification(값 모양이 아님·다른 콘솔의 태그)·errors.og_image(올린 사진 id 가 아님)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "seo-controller" ]
+      }
+    },
     "/api/admin/settings" : {
       "post" : {
         "operationId" : "save_3",
@@ -7766,7 +8344,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)"
+            "description" : "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)·errors.logo·errors.favicon(올린 사진 id 가 아님)"
           },
           "429" : {
             "content" : {
@@ -12289,6 +12867,217 @@
         "tags" : [ "system-controller" ]
       }
     },
+    "/api/admin/theme-screens" : {
+      "get" : {
+        "operationId" : "listThemeScreens",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ThemeScreenList"
+                }
+              }
+            },
+            "description" : "활성 테마가 선언한 화면 가운데 요청자가 고칠 수 있는 것(최고 관리자·전역 부여면 모두, 화면 범위 부여면 그 화면), 선언 차례. 없으면 빈 목록"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "admin.access 가 없음"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "theme-screens-controller" ]
+      }
+    },
+    "/api/admin/theme-screens/{key}" : {
+      "get" : {
+        "operationId" : "getThemeScreen",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ScreenView"
+                }
+              }
+            },
+            "description" : "활성 테마가 선언한 화면과 저장값. 지금 선언과 맞지 않는 저장값·선언에 없는 칸은 내지 않는다"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "admin.access 가 없음·theme.edit_content 가 전역으로도 이 화면으로도 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "키 꼴이 틀림·활성 테마가 선언하지 않은 화면(내장 테마·깨진 선언 포함)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "theme-screens-controller" ]
+      },
+      "post" : {
+        "operationId" : "saveThemeScreen",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ScreenInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "저장함. 작업 로그에는 테마 키와 보낸 칸 이름만 남긴다(값은 남기지 않는다)"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "admin.access 가 없음·theme.edit_content 가 전역으로도 이 화면으로도 없음·CSRF 토큰 없음"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "키 꼴이 틀림·활성 테마가 선언하지 않은 화면"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "폼을 연 테마(theme_key)가 지금 켜진 테마가 아님 — 저장하지 않는다. 다시 읽어야 한다"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "errors.theme_key(없음)·errors.values(객체가 아님·선언에 없는 칸 — 칸 이름을 되비추지 않는다)·errors[\"values.<칸 키>\"](글 500자·긴 글 5,000자·제어 문자·링크 꼴·올린 사진이 아님·글자가 아님)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "theme-screens-controller" ]
+      }
+    },
     "/api/admin/themes" : {
       "get" : {
         "operationId" : "listThemes",
@@ -12595,7 +13384,7 @@
         } ],
         "responses" : {
           "204" : {
-            "description" : "지움(다시 올릴 수 있다)"
+            "description" : "지움(다시 올릴 수 있다). 그 테마 키의 화면 범위 부여(theme.edit_content)도 지운다 — 테마 화면 값은 남긴다"
           },
           "401" : {
             "content" : {
@@ -14236,7 +15025,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.title·errors.body_html·errors.secret·errors.custom_fields(객체가 아님·키 꼴이 아님·16,384바이트 초과)·errors['custom_fields.<키>'](모르는 키·값 형식·필수)"
+            "description" : "입력 오류. errors.title·errors.body_html·errors.secret·errors.custom_fields(객체가 아님·키 꼴이 아님·16,384바이트 초과)·errors['custom_fields.<키>'](모르는 키·값 형식·필수)·숨은 칸을 채움(detail 만, errors 없음 — 칸 검사 뒤)"
           },
           "429" : {
             "content" : {
@@ -14665,7 +15454,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.body(빈 값·쓸 수 없는 문자·2,000자 초과)·errors.parent_id(같은 글의 살아 있는 최상위 댓글이 아님)"
+            "description" : "입력 오류. errors.body(빈 값·쓸 수 없는 문자·2,000자 초과)·errors.parent_id(같은 글의 살아 있는 최상위 댓글이 아님)·숨은 칸을 채움(detail 만, errors 없음 — 본문 검사 뒤)"
           }
         },
         "tags" : [ "comments-controller" ]
@@ -15472,7 +16261,7 @@
     },
     "/api/shop/cart" : {
       "get" : {
-        "operationId" : "view_6",
+        "operationId" : "view_7",
         "responses" : {
           "200" : {
             "content" : {
@@ -15713,7 +16502,7 @@
     },
     "/api/shop/checkout" : {
       "get" : {
-        "operationId" : "view_5",
+        "operationId" : "view_6",
         "responses" : {
           "200" : {
             "content" : {
@@ -16984,7 +17773,7 @@
     },
     "/api/shop/terms/{id}" : {
       "get" : {
-        "operationId" : "view_4",
+        "operationId" : "view_5",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -17035,6 +17824,34 @@
           }
         },
         "tags" : [ "site-controller" ]
+      }
+    },
+    "/api/theme-screens" : {
+      "get" : {
+        "operationId" : "themeScreens",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ThemeValues"
+                }
+              }
+            },
+            "description" : "활성 테마가 선언한 화면의 공개 값. 화면이 없는 테마(내장·깨진 선언)면 빈 객체"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "IP 의 분당 공개 읽기 한도(검색·글 목록·상품 목록과 합산). Retry-After"
+          }
+        },
+        "tags" : [ "theme-values-controller" ]
       }
     },
     "/api/user-fields" : {

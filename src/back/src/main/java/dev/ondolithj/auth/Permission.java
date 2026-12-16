@@ -71,6 +71,12 @@ public enum Permission {
 	/** 테마 올리기·지우기(A-203). 어떤 내장 역할에도 없다 — admin(superuser)만 갖는다. */
 	THEME_UPLOAD("theme.upload", false, false),
 
+	/**
+	 * 테마가 선언한 화면의 값 읽기·저장(A-212, 6-J1). 전역 부여이거나 화면 하나로 좁힌 부여(role_permissions.theme_screen)다 — 게시판 범위
+	 * (scoped)와 다른 칸이다. 전역 permissions 에는 전역 부여만 든다(ActorQuery). operator 전역.
+	 */
+	THEME_EDIT_CONTENT("theme.edit_content", false, false),
+
 	/** 게시판 정의 조회(A-304). */
 	BOARD_VIEW("board.view", false, false),
 

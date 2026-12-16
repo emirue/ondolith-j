@@ -22,6 +22,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -49,6 +51,9 @@ class SettingsController {
 
 	static final String BAD_MENU = "고를 수 없는 메뉴가 있습니다";
 
+	private static final Pattern UUID_FORMAT = Pattern
+		.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+
 	// 값이 실제로 바뀌었을 때만 행을 돌려준다 — 문장 하나라 동시 저장에도 기록 수가 맞다. 유형 전환(SiteTypeController)도 쓴다
 	static final String UPSERT = """
 			INSERT INTO settings (key, value) VALUES (?, ?)
@@ -65,9 +70,10 @@ class SettingsController {
 	 * 고정 레코드 — 다른 칸(type·mail.* 등)은 읽지 않는다(D86 2.5). 새 칸 셋은 빠지거나 null 이면 그대로다(N-21).
 	 * business 도 빠지거나 칸이 null 이면 그 키를 건드리지 않는다(3-A1 스펙 3절). description(기본 설명, 4-D PD-18)도 같다.
 	 * hiddenMenus(메뉴 숨김, 6-A)도 같다 — 보내면 이 모드에서 고를 수 있는 키만 받는다(HiddenMenus).
+	 * logo·favicon(6-I)도 같다 — 보내면 사진(media) id 이거나 빈 글자(빼기)다.
 	 */
 	record SettingsRequest(String name, Boolean emailVerificationRequired, String signupMethod, Boolean signupClosed,
-			Business business, String description, List<String> hiddenMenus) {
+			Business business, String description, List<String> hiddenMenus, String logo, String favicon) {
 	}
 
 	private final JdbcClient jdbc;
@@ -100,7 +106,7 @@ class SettingsController {
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음·CSRF 토큰 없음·이메일 인증을 끄는데 재인증 필요(type urn:ondolithj:problem:reauth-required)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "409", description = "이메일 인증을 켜는데 요청자 본인의 이메일 확인이 끝나지 않음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)·errors.logo·errors.favicon(올린 사진 id 가 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> save(@RequestBody SettingsRequest req, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
@@ -122,6 +128,8 @@ class SettingsController {
 		if (req.hiddenMenus() != null && !req.hiddenMenus().stream().allMatch(k -> k != null && choices.contains(k))) {
 			errors.put("hidden_menus", BAD_MENU);
 		}
+		String logo = photo(req.logo(), "logo", errors);
+		String favicon = photo(req.favicon(), "favicon", errors);
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
 		}
@@ -156,6 +164,12 @@ class SettingsController {
 				values.put("business." + k, SiteName.optional(v));
 			}
 		});
+		if (logo != null) {
+			values.put("site.logo", logo);
+		}
+		if (favicon != null) {
+			values.put("site.favicon", favicon);
+		}
 		// 메뉴 숨김의 이전 값은 같은 트랜잭션에서 읽는다 — 기록에 이전 → 새 값을 남기고 cms 저장이 커머스 키를 남긴다
 		String[] menus = new String[2];
 		List<String> changed = tx.execute(s -> {
@@ -187,6 +201,26 @@ class SettingsController {
 					HiddenMenus.KEY + ": " + shown(menus[0]) + " → " + shown(menus[1]), ClientIp.of(request));
 		}
 		return ResponseEntity.noContent().build();
+	}
+
+	/**
+	 * 로고·파비콘(6-I, U13 (가)). 6-B 대표 이미지(SeoController)와 같은 규칙: media 행이 있는 사진 id 만 받는다. A-310 이 jpg·png 로만 다시 인코딩하고
+	 * media.mime_type 이 둘뿐이라 이것이 형식 검사다 — SVG·ICO 는 들어올 길이 없다. 빈 값은 빼기(기본 마크). 보내지 않았거나 틀리면 null.
+	 */
+	private String photo(String raw, String field, Map<String, String> errors) {
+		if (raw == null) {
+			return null;
+		}
+		String id = raw.strip();
+		if (id.isEmpty()) {
+			return "";
+		}
+		if (UUID_FORMAT.matcher(id).matches()
+				&& jdbc.sql("SELECT EXISTS (SELECT 1 FROM media WHERE id = ?)").param(UUID.fromString(id)).query(Boolean.class).single()) {
+			return UUID.fromString(id).toString();
+		}
+		errors.put(field, SeoController.BAD_IMAGE);
+		return null;
 	}
 
 	private static String shown(String menus) {

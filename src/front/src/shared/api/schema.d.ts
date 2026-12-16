@@ -132,6 +132,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["backupList"];
+        put?: never;
+        post: operations["backupCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["backupFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["backupAllow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/boards": {
         parameters: {
             query?: never;
@@ -299,9 +347,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_3"];
+        get: operations["view_4"];
         put?: never;
-        post: operations["save_4"];
+        post: operations["save_5"];
         delete?: never;
         options?: never;
         head?: never;
@@ -574,6 +622,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["revokePermission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/seo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["view_3"];
+        put?: never;
+        post: operations["save_4"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1300,6 +1364,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/theme-screens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listThemeScreens"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/theme-screens/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getThemeScreen"];
+        put?: never;
+        post: operations["saveThemeScreen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/themes": {
         parameters: {
             query?: never;
@@ -1979,7 +2075,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_6"];
+        get: operations["view_7"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2075,7 +2171,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_5"];
+        get: operations["view_6"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2363,7 +2459,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_4"];
+        get: operations["view_5"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2380,6 +2476,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["site"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/theme-screens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["themeScreens"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2426,6 +2538,10 @@ export interface components {
     schemas: {
         ActivateInput: {
             key?: string;
+        };
+        ActiveTheme: {
+            key?: string;
+            screens?: components["schemas"]["ThemeScreenItem"][];
         };
         AddInput: {
             /** Format: int32 */
@@ -2553,6 +2669,21 @@ export interface components {
             items?: components["schemas"]["AttachmentModItem"][];
             /** Format: uuid */
             next?: string | null;
+        };
+        BackupCreated: {
+            id?: string;
+        };
+        BackupFile: {
+            /** Format: date-time */
+            created_at?: string;
+            id?: string;
+            /** Format: int64 */
+            size?: number;
+        };
+        BackupsView: {
+            error?: string;
+            files?: components["schemas"]["BackupFile"][];
+            state?: string;
         };
         BoardCan: {
             comment?: boolean;
@@ -2735,6 +2866,8 @@ export interface components {
             body?: string;
             /** Format: uuid */
             parent_id?: string | null;
+            /** @description 숨은 칸 — 사람은 비워 둔다. 채우면 422 */
+            "website-url"?: string;
         };
         CommentItem: {
             author_name?: string | null;
@@ -2869,6 +3002,11 @@ export interface components {
             order_name?: string;
             success_url?: string;
         };
+        Field: {
+            key?: string;
+            label?: string;
+            type?: string;
+        };
         FieldCreated: {
             /** Format: uuid */
             id?: string;
@@ -2900,6 +3038,8 @@ export interface components {
         };
         ForgotInput: {
             email?: string;
+            /** @description 숨은 칸 — 사람은 비워 둔다. 채우면 메일·토큰 없이 정상과 같은 204 */
+            "website-url"?: string;
         };
         FrontShell: {
             /** Format: date-time */
@@ -2912,6 +3052,8 @@ export interface components {
             board_name?: string | null;
             effective?: boolean;
             key?: string;
+            theme_key?: string | null;
+            theme_screen?: string | null;
         };
         GuestFound: {
             order_no?: string;
@@ -3303,6 +3445,8 @@ export interface components {
             /** Format: uuid */
             board_id?: string;
             permission?: string;
+            theme_key?: string;
+            theme_screen?: string;
         };
         PermissionView: {
             description?: string;
@@ -3405,6 +3549,8 @@ export interface components {
             };
             secret?: boolean;
             title?: string;
+            /** @description 숨은 칸 — 사람은 비워 둔다. 작성에서 채우면 422(수정은 읽지 않는다) */
+            "website-url"?: string;
         };
         PostItem: {
             author_name?: string | null;
@@ -3781,6 +3927,24 @@ export interface components {
             boards?: components["schemas"]["BoardRef"][];
             permissions?: components["schemas"]["PermissionView"][];
             roles?: components["schemas"]["RoleView"][];
+            theme?: components["schemas"]["ActiveTheme"];
+        };
+        ScreenInput: {
+            /** @description 폼을 연 때의 테마 키(GET 의 theme_key). 지금 켜진 테마와 다르면 409, 없으면 422 */
+            theme_key?: string;
+            /** @description 칸 키 → 글자. 보낸 칸만 바뀌고 빈 글자는 그 칸을 지운다 */
+            values?: {
+                [key: string]: unknown;
+            };
+        };
+        ScreenView: {
+            fields?: components["schemas"]["Field"][];
+            key?: string;
+            theme_key?: string;
+            title?: string;
+            values?: {
+                [key: string]: string;
+            };
         };
         SearchItem: {
             author_name?: string | null;
@@ -3803,11 +3967,31 @@ export interface components {
             /** Format: int64 */
             total?: number;
         };
+        SeoRequest: {
+            bing_verification?: string;
+            description?: string;
+            google_verification?: string;
+            naver_verification?: string;
+            noindex?: boolean;
+            og_image?: string;
+            robots_extra?: string;
+        };
+        SeoView: {
+            bing_verification?: string;
+            description?: string;
+            google_verification?: string;
+            naver_verification?: string;
+            noindex?: boolean;
+            og_image?: string;
+            robots_extra?: string;
+        };
         SettingsRequest: {
             business?: components["schemas"]["Business"];
             description?: string;
             email_verification_required?: boolean;
+            favicon?: string;
             hidden_menus?: string[];
+            logo?: string;
             name?: string;
             signup_closed?: boolean;
             signup_method?: string;
@@ -3835,12 +4019,16 @@ export interface components {
             display_name?: string;
             email?: string;
             password?: string;
+            /** @description 숨은 칸 — 사람은 비워 둔다. 채우면 저장하지 않고 정상과 같은 204 */
+            "website-url"?: string;
         };
         Site: {
             business?: components["schemas"]["Business"];
             description?: string;
             email_verification_required?: boolean;
+            favicon?: string | null;
             hidden_menus?: string[];
+            logo?: string | null;
             mail_available?: boolean;
             menu_choices?: string[];
             name?: string;
@@ -3960,6 +4148,21 @@ export interface components {
             name?: string;
             state?: string;
             version?: string;
+        };
+        ThemeScreenItem: {
+            key?: string;
+            title?: string;
+        };
+        ThemeScreenList: {
+            screens?: components["schemas"]["ThemeScreenItem"][];
+        };
+        ThemeValues: {
+            /** @description 화면 키 → (칸 키 → 값). 활성 테마가 선언한 화면·칸 차례이고 값이 없으면 빈 글자. 사진은 /api/media/{id} */
+            screens?: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
         };
         TokenInput: {
             token?: string;
@@ -4542,6 +4745,223 @@ export interface operations {
                 };
             };
             /** @description 없는 첨부·보이지 않는 첨부·UUID 가 아닌 경로 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    backupList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 만들기 상태와 다 만든 묶음 목록. 재인증을 묻지 않는다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["BackupsView"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description settings.update 권한 없음·superuser 아님 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    backupCreate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 만들기를 맡김. 끝났는지는 목록의 state 로 본다. 작업 로그 backup.create */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["BackupCreated"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description settings.update 권한 없음·superuser 아님·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 다른 백업을 만드는 중 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    backupFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 묶음 zip(db.dump + uploads/). Content-Disposition: attachment, nosniff·no-store. 기록하지 않는다(허락이 남겼다) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description settings.update 권한 없음·superuser 아님·재인증 필요(type urn:ondolithj:problem:reauth-required)·이 id 의 내려받기 허락 없음(다른 사용자·그 뒤 다시 재인증함 포함) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 꼴이 아닌 id·없는 묶음(모두 같은 몸) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    backupAllow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 내려받기 허락. 세션에 이 id·사용자·지금 재인증 시각을 찍는다 — 같은 재인증 창 안에서 이어서 GET /api/admin/backups/{id} 로 받는다. 작업 로그 backup.download */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description settings.update 권한 없음·superuser 아님·재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 꼴이 아닌 id·없는 묶음(모두 같은 몸) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -5448,7 +5868,7 @@ export interface operations {
             };
         };
     };
-    view_3: {
+    view_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -5495,7 +5915,7 @@ export interface operations {
             };
         };
     };
-    save_4: {
+    save_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -6748,7 +7168,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 역할(키 순)과 A-404 가 고를 권한·게시판 목록. 부여는 (키, 게시판) 한 줄씩(전역 먼저). superuser 역할은 permissions 가 비어 있다 */
+            /** @description 역할(키 순)과 A-404 가 고를 권한·게시판·켜진 테마의 화면 목록. 부여는 (키, 게시판, 테마 화면) 한 줄씩(전역 먼저). superuser 역할은 permissions 가 비어 있다 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6844,7 +7264,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id */
+            /** @description 칸이 비었음·모르는 권한·모두가 갖는 역할에 방문자 권한 밖(R9). errors.permission. 없는 게시판·게시판 범위로 줄 수 없는 권한. errors.board_id. 테마 화면 범위가 theme.edit_content 가 아님·게시판과 함께·활성 테마가 선언하지 않은 화면. errors.theme_screen. 테마 키가 없거나 지금 켜진 테마가 아님. errors.theme_key */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6942,6 +7362,111 @@ export interface operations {
             };
         };
     };
+    view_3: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 저장된 값. 없으면 끔·빈 글자 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SeoView"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description settings.update 권한 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    save_4: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeoRequest"];
+            };
+        };
+        responses: {
+            /** @description 저장됨(값이 같아도) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님·noindex 가 참거짓이 아님 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description settings.update 권한 없음·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.description(300자 초과·제어 문자)·errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)·errors.google_verification·naver_verification·bing_verification(값 모양이 아님·다른 콘솔의 태그)·errors.og_image(올린 사진 id 가 아님) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     save_3: {
         parameters: {
             query?: never;
@@ -6998,7 +7523,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.name·errors.signup_method·errors["business.<키>"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null) */
+            /** @description 입력 오류. errors.name·errors.signup_method·errors["business.<키>"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)·errors.logo·errors.favicon(올린 사진 id 가 아님) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -10867,6 +11392,198 @@ export interface operations {
             };
         };
     };
+    listThemeScreens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 활성 테마가 선언한 화면 가운데 요청자가 고칠 수 있는 것(최고 관리자·전역 부여면 모두, 화면 범위 부여면 그 화면), 선언 차례. 없으면 빈 목록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ThemeScreenList"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description admin.access 가 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    getThemeScreen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 활성 테마가 선언한 화면과 저장값. 지금 선언과 맞지 않는 저장값·선언에 없는 칸은 내지 않는다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ScreenView"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description admin.access 가 없음·theme.edit_content 가 전역으로도 이 화면으로도 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 키 꼴이 틀림·활성 테마가 선언하지 않은 화면(내장 테마·깨진 선언 포함) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    saveThemeScreen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScreenInput"];
+            };
+        };
+        responses: {
+            /** @description 저장함. 작업 로그에는 테마 키와 보낸 칸 이름만 남긴다(값은 남기지 않는다) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description admin.access 가 없음·theme.edit_content 가 전역으로도 이 화면으로도 없음·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 키 꼴이 틀림·활성 테마가 선언하지 않은 화면 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 폼을 연 테마(theme_key)가 지금 켜진 테마가 아님 — 저장하지 않는다. 다시 읽어야 한다 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description errors.theme_key(없음)·errors.values(객체가 아님·선언에 없는 칸 — 칸 이름을 되비추지 않는다)·errors["values.<칸 키>"](글 500자·긴 글 5,000자·제어 문자·링크 꼴·올린 사진이 아님·글자가 아님) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     listThemes: {
         parameters: {
             query?: never;
@@ -11148,7 +11865,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 지움(다시 올릴 수 있다) */
+            /** @description 지움(다시 올릴 수 있다). 그 테마 키의 화면 범위 부여(theme.edit_content)도 지운다 — 테마 화면 값은 남긴다 */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -12595,7 +13312,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.title·errors.body_html·errors.secret·errors.custom_fields(객체가 아님·키 꼴이 아님·16,384바이트 초과)·errors['custom_fields.<키>'](모르는 키·값 형식·필수) */
+            /** @description 입력 오류. errors.title·errors.body_html·errors.secret·errors.custom_fields(객체가 아님·키 꼴이 아님·16,384바이트 초과)·errors['custom_fields.<키>'](모르는 키·값 형식·필수)·숨은 칸을 채움(detail 만, errors 없음 — 칸 검사 뒤) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -12931,7 +13648,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.body(빈 값·쓸 수 없는 문자·2,000자 초과)·errors.parent_id(같은 글의 살아 있는 최상위 댓글이 아님) */
+            /** @description 입력 오류. errors.body(빈 값·쓸 수 없는 문자·2,000자 초과)·errors.parent_id(같은 글의 살아 있는 최상위 댓글이 아님)·숨은 칸을 채움(detail 만, errors 없음 — 본문 검사 뒤) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -13666,7 +14383,7 @@ export interface operations {
             };
         };
     };
-    view_6: {
+    view_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -13898,7 +14615,7 @@ export interface operations {
             };
         };
     };
-    view_5: {
+    view_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -14964,7 +15681,7 @@ export interface operations {
             };
         };
     };
-    view_4: {
+    view_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -15011,6 +15728,35 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["Site"];
+                };
+            };
+        };
+    };
+    themeScreens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 활성 테마가 선언한 화면의 공개 값. 화면이 없는 테마(내장·깨진 선언)면 빈 객체 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ThemeValues"];
+                };
+            };
+            /** @description IP 의 분당 공개 읽기 한도(검색·글 목록·상품 목록과 합산). Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
         };

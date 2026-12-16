@@ -1,0 +1,40 @@
+2026-12-16T04:59:04.144Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "21 - products"
+2026-12-16T04:59:04.158Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "22 - carts"
+2026-12-16T04:59:04.210Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "23 - orders"
+2026-12-16T04:59:04.225Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "24 - payments"
+2026-12-16T04:59:04.233Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "25 - webhooks"
+2026-12-16T04:59:04.240Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "26 - shipments"
+2026-12-16T04:59:04.248Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "27 - refunds"
+2026-12-16T04:59:04.257Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "28 - returns"
+2026-12-16T04:59:04.310Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "29 - exchanges"
+2026-12-16T04:59:04.319Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "30 - exchange payments"
+2026-12-16T04:59:04.323Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "31 - return split"
+2026-12-16T04:59:04.327Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "32 - user delete"
+2026-12-16T04:59:04.332Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "33 - theme screens"
+2026-12-16T04:59:04.340Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 33 migrations to schema "public", now at version v33 (execution time 00:00.190s)
+2026-12-16T04:59:04.446Z  INFO 1 --- [ondolith-j] [           main] org.hibernate.orm.jpa                    : HHH008540: Processing PersistenceUnitInfo [name: default]
+2026-12-16T04:59:04.524Z  INFO 1 --- [ondolith-j] [           main] org.hibernate.orm.core                   : HHH000001: Hibernate ORM core version 7.4.13.Final
+2026-12-16T04:59:04.916Z  INFO 1 --- [ondolith-j] [           main] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-12-16T04:59:04.953Z  INFO 1 --- [ondolith-j] [           main] org.hibernate.orm.connections.pooling    : HHH10001005: Database info:
+	Database JDBC URL [jdbc:postgresql://bench-db:5432/m]
+	Database driver: PostgreSQL JDBC Driver
+	Database dialect: PostgreSQLDialect
+	Database version: 18.7
+	Default catalog/schema: m/public
+	Autocommit mode: undefined/unknown
+	Isolation level: READ_COMMITTED [default READ_COMMITTED]
+	JDBC fetch size: none
+	Pool: DataSourceConnectionProvider
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-12-16T04:59:05.456Z  INFO 1 --- [ondolith-j] [           main] org.hibernate.orm.core                   : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-12-16T04:59:05.529Z  INFO 1 --- [ondolith-j] [           main] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-12-16T04:59:06.026Z  INFO 1 --- [ondolith-j] [           main] dev.ondolithj.shared.PhotoStore          : JPEG 리더: com.twelvemonkeys.imageio.plugins.jpeg.JPEGImageReader
+2026-12-16T04:59:06.147Z  WARN 1 --- [ondolith-j] [           main] dev.ondolithj.ops.ShellSource            : ondolithj.shell-url 이 없어 공개 HTML 껍데기가 꺼져 있습니다 — 문서 요청은 503 입니다
+2026-12-16T04:59:07.646Z  INFO 1 --- [ondolith-j] [           main] dev.ondolithj.auth.GuardCheck            : 사이트 유형 cms — 쇼핑몰이 아니라 등록하지 않은 API·권한: product.manage, product.view, payment.view, order.update, order.view, order.cancel, order.refund, order.return
+2026-12-16T04:59:07.715Z  INFO 1 --- [ondolith-j] [           main] o.s.boot.tomcat.TomcatWebServer          : Tomcat started on port 8080 (http) with context path '/'
+2026-12-16T04:59:07.721Z  INFO 1 --- [ondolith-j] [           main] dev.ondolithj.Launcher                   : Started Launcher in 7.501 seconds (process running for 8.364)
+2026-12-16T04:59:08.541Z  INFO 1 --- [ondolith-j] [nio-8080-exec-1] o.a.c.c.C.[Tomcat].[localhost].[/]       : Initializing Spring DispatcherServlet 'dispatcherServlet'
+2026-12-16T04:59:08.541Z  INFO 1 --- [ondolith-j] [nio-8080-exec-1] o.s.web.servlet.DispatcherServlet        : Initializing Servlet 'dispatcherServlet'
+2026-12-16T04:59:08.543Z  INFO 1 --- [ondolith-j] [nio-8080-exec-1] o.s.web.servlet.DispatcherServlet        : Completed initialization in 2 ms
+2026-12-16T04:59:20.381Z  INFO 1 --- [ondolith-j] [nio-8080-exec-3] dev.ondolithj.auth.LoginController       : 로그인 성공: 사용자 de01fd2a-0907-4c64-b87b-eca7df9f371a

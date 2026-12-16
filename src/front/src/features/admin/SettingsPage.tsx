@@ -17,6 +17,7 @@ import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 // 순환 import 다(AdminLayout 이 이 화면을 표에 넣는다). 표는 그릴 때만 읽어 모듈 평가 차례와 상관없다
 import { ADMIN_SCREENS } from "./AdminLayout";
+import { PhotoField } from "./PhotoField";
 
 type Site = components["schemas"]["Site"];
 
@@ -25,15 +26,18 @@ const settingsSchema = z.object({
   email_verification_required: z.boolean(),
   signup_method: z.enum(["link", "password"]),
   signup_closed: z.boolean(),
-  // 기본 설명(300자·제어 문자)도 서버가 검사한다. 422 의 errors.description 이 칸 옆에 보인다
-  description: z.string(),
   // 사업자 칸은 서버가 검사한다(200자·제어 문자). 422 의 errors["business.<키>"] 가 칸 이름과 같아 그 칸 옆에 보인다
   business: z.object(Object.fromEntries(BUSINESS.map((f) => [f.key, z.string()])) as Record<BusinessKey, z.ZodString>),
   // 메뉴 숨김(FR-720). 고를 수 있는 키는 서버가 정한다(/api/site 의 menu_choices). 422 의 errors.hidden_menus 는 묶음 옆
   hidden_menus: z.array(z.string()),
+  // 로고·파비콘(6-I) 빼기. 고른 파일은 폼 밖 상태다(값은 저장할 때 올려 받은 사진 id)
+  remove_logo: z.boolean(),
+  remove_favicon: z.boolean(),
 });
 
 type SettingsValues = z.infer<typeof settingsSchema>;
+
+type Photo = "logo" | "favicon";
 
 const METHODS = [
   { value: "link", label: "메일 링크로 비밀번호 정하기", note: "가입한 사람은 메일의 링크를 열어 비밀번호를 정하면 가입이 끝납니다." },
@@ -56,7 +60,7 @@ export function SettingsPage() {
       ) : site.data ? (
         // 처음 값이 온 뒤에 폼을 그린다(defaultValues 는 첫 그리기 값만 쓴다). 저장 뒤 다시 읽기가 실패해도 폼은 남는다
         <>
-          <SettingsForm site={site.data} />
+          <SettingsForm site={site.data} canUpload={me.data?.can?.["page.update"] === true} />
           <SiteTypeCard type={site.data.type === "shop" ? "shop" : "cms"} />
         </>
       ) : (
@@ -69,9 +73,14 @@ export function SettingsPage() {
 /**
  * 인증·방식·가입 닫기의 처음 값은 /api/site 의 원래 값이다(signup_open 은 메일 상태가 섞인 계산값이라 쓰지 않는다). 없으면 서버 기본 — 켬·링크·받음.
  * 설명은 지금 폼 값을 저장된 값과 견줘 바뀐다(끌 때·켤 때 경고). 끄는 저장의 재인증은 서버가 물을 때만 대화상자로 열린다(ConfirmButton submit).
+ * 로고·파비콘은 검색 노출(SeoPage)의 대표 이미지와 같다: A-310 사진 올리기(page.update)를 저장할 때 부르고 받은 id 를 같은 저장에 싣는다(알림은 저장 하나).
  */
-function SettingsForm({ site }: { site: Site }) {
+function SettingsForm({ site, canUpload }: { site: Site; canUpload: boolean }) {
   const queries = useQueryClient();
+  const inputs = { logo: useRef<HTMLInputElement>(null), favicon: useRef<HTMLInputElement>(null) };
+  const [files, setFiles] = useState<Record<Photo, File | null>>({ logo: null, favicon: null });
+  // 올린 파일과 받은 id — 저장이 422·재인증으로 돌아와 다시 보내도 같은 파일을 또 올리지 않는다(실패마다 media 행이 남지 않게)
+  const uploaded = useRef<Partial<Record<Photo, { file: File; id?: string }>>>({});
   const saved = site.email_verification_required !== false;
   const form = useForm<SettingsValues>({
     resolver: zodResolver(settingsSchema),
@@ -80,9 +89,10 @@ function SettingsForm({ site }: { site: Site }) {
       email_verification_required: saved,
       signup_method: site.signup_method === "password" ? "password" : "link",
       signup_closed: site.signup_closed === true,
-      description: site.description ?? "",
       business: Object.fromEntries(BUSINESS.map((f) => [f.key, site.business?.[f.key] ?? ""])) as Record<BusinessKey, string>,
       hidden_menus: site.hidden_menus ?? [],
+      remove_logo: false,
+      remove_favicon: false,
     },
   });
   const savedMenus = site.hidden_menus ?? [];
@@ -90,22 +100,43 @@ function SettingsForm({ site }: { site: Site }) {
   const required = form.watch("email_verification_required");
   const method = form.watch("signup_method");
   const save = useSave({
-    // description·business 가 빠지면 서버는 그 칸을 그대로 둔다 — 저장된 값과 다를 때만 싣는다(사업자는 한 칸이라도 다르면 열 칸)
-    send: ({ description, business, hidden_menus, ...rest }: SettingsValues) =>
-      api.POST("/api/admin/settings", {
+    // business 가 빠지면 서버는 그 칸을 그대로 둔다 — 저장된 값과 다를 때만 싣는다(사업자는 한 칸이라도 다르면 열 칸). 기본 설명은 A-211(SeoPage)로 옮겼다
+    // 로고·파비콘은 파일을 골랐으면 올린 id, 빼기면 "", 아니면 싣지 않는다
+    send: async ({ business, hidden_menus, remove_logo, remove_favicon, files, ...rest }: SettingsValues & { files: Record<Photo, File | null> }) => {
+      const photos: Partial<Record<Photo, string>> = {};
+      for (const [key, remove] of [["logo", remove_logo], ["favicon", remove_favicon]] as const) {
+        const file = files[key];
+        if (file && uploaded.current[key]?.file !== file) {
+          // 몸통은 파일 바이트 그대로(생성 형은 string — binary). CSRF 헤더는 api 클라이언트가 붙인다
+          const up = await api.POST("/api/admin/pages/media", { body: file as unknown as string, bodySerializer: (b) => b, headers: { "Content-Type": file.type } });
+          if (!up.response.ok || !up.data) return up;
+          uploaded.current[key] = { file, id: up.data.id };
+        }
+        if (file) photos[key] = uploaded.current[key]!.id;
+        else if (remove) photos[key] = "";
+      }
+      return api.POST("/api/admin/settings", {
         body: {
           ...rest,
-          ...(description !== (site.description ?? "") ? { description } : {}),
           ...(BUSINESS.some((f) => business[f.key] !== (site.business?.[f.key] ?? "")) ? { business } : {}),
           ...(hidden_menus.length !== savedMenus.length || hidden_menus.some((k) => !savedMenus.includes(k)) ? { hidden_menus } : {}),
+          ...photos,
         },
-      }),
+      });
+    },
     success: "사이트 설정을 저장했습니다",
-    onSuccess: () => queries.invalidateQueries({ queryKey: ["site"] }),
+    // 로고·파비콘 오류는 사진을 올린 뒤에만 난다(빼기는 늘 받는다) — 파일 칸이 있다
+    focus: (field) => (field === "logo" || field === "favicon" ? inputs[field].current?.focus() : undefined),
+    onSuccess: () => {
+      setFiles({ logo: null, favicon: null });
+      for (const input of Object.values(inputs)) if (input.current) input.current.value = "";
+      form.resetField("remove_logo");
+      form.resetField("remove_favicon");
+      void queries.invalidateQueries({ queryKey: ["site"] });
+    },
   });
   const error = form.formState.errors.name?.message ?? save.fieldErrors.name;
   const methodError = save.fieldErrors.signup_method;
-  const descriptionError = save.fieldErrors.description;
   const menuError = save.fieldErrors.hidden_menus;
   const menuChoices = ADMIN_SCREENS.filter((s) => s.menu && site.menu_choices?.includes(s.path));
   const verifyNotes = [
@@ -120,18 +151,34 @@ function SettingsForm({ site }: { site: Site }) {
   // 경고는 저장된 값으로 계산한다(R-11). 저장은 막지 않는다
   const missing = site.type === "shop" ? missingRequired(site.business) : [];
   return (
-    <form onSubmit={form.handleSubmit(save.save)} noValidate className="max-w-lg space-y-4">
+    <form onSubmit={form.handleSubmit((v) => save.save({ ...v, files }))} noValidate className="max-w-lg space-y-4">
       <div className="space-y-1">
         <Label htmlFor="name">사이트 이름</Label>
         <Input id="name" aria-invalid={error ? true : undefined} aria-describedby={error ? "name-error" : undefined} {...form.register("name")} />
         {error && <p id="name-error" className="text-sm text-destructive">{error}</p>}
       </div>
-      <div className="space-y-1">
-        <Label htmlFor="description">기본 설명</Label>
-        <Input id="description" autoComplete="off" aria-invalid={descriptionError ? true : undefined} aria-describedby={descriptionError ? "description-note description-error" : "description-note"} {...form.register("description")} />
-        <p id="description-note" className="text-sm text-muted-foreground">검색 결과와 링크 미리보기에 나오는 사이트 설명입니다. 홈·게시판·상품 목록처럼 자기 설명이 없는 화면에 쓰입니다. 300자 이하</p>
-        {descriptionError && <p id="description-error" className="text-sm text-destructive">{descriptionError}</p>}
-      </div>
+      <PhotoField
+        name="logo"
+        label="로고"
+        note="공개 화면 머리글의 홈 링크에 사이트 이름 대신 나오고, 사업자 정보의 상호가 있으면 검색엔진에 알리는 상호 정보에도 실립니다. 비우면 사이트 이름 글자입니다. JPEG·PNG"
+        src={site.logo ?? ""}
+        remove={form.register("remove_logo")}
+        canUpload={canUpload}
+        input={inputs.logo}
+        onFile={(file) => setFiles((f) => ({ ...f, logo: file }))}
+        error={save.fieldErrors.logo}
+      />
+      <PhotoField
+        name="favicon"
+        label="파비콘"
+        note="브라우저 탭에 나오는 사이트 아이콘입니다. 비우면 브라우저 기본 아이콘입니다. 정사각형 JPEG·PNG"
+        src={site.favicon ?? ""}
+        remove={form.register("remove_favicon")}
+        canUpload={canUpload}
+        input={inputs.favicon}
+        onFile={(file) => setFiles((f) => ({ ...f, favicon: file }))}
+        error={save.fieldErrors.favicon}
+      />
       <div className="space-y-1">
         <div className="flex items-center gap-2">
           <input id="email_verification_required" type="checkbox" aria-describedby="verify-note" {...form.register("email_verification_required")} />

@@ -1177,4 +1177,516 @@ class ShellApiTest {
 			noTheme();
 		}
 	}
+
+	// ---- 6-B 검색 노출(A-211, FR-718)
+
+	/** 설정 한 키. 부른 시험은 finally 에서 noSeo() 로 지운다 — 다른 시험의 바이트·질의 수가 흔들리지 않게(noTheme 과 같다). */
+	static void seo(AuthFixture x, String key, String value) throws Exception {
+		x.sql("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", key, value);
+	}
+
+	static void noSeo() throws Exception {
+		for (AuthFixture x : List.of(f, shop)) {
+			x.sql("DELETE FROM settings WHERE key LIKE 'seo.%'");
+		}
+	}
+
+	static List<String> robotsTag(HttpResponse<?> r) {
+		return r.headers().allValues("X-Robots-Tag");
+	}
+
+	/** 차가운 sitemap 인스턴스의 처리기 응답(HTTP 로 부르면 앞 시험이 데운 60초 캐시를 읽는다). */
+	static org.springframework.http.ResponseEntity<byte[]> coldSitemap() {
+		return sitemap(f, 500, 5_000, 50_000, Duration.ZERO).sitemap(new org.springframework.mock.web.MockHttpServletRequest());
+	}
+
+	/**
+	 * 「검색 노출 끄기」: 켜면 내용 경로·앱 경로·404·robots·sitemap 에 X-Robots-Tag: noindex 이고 HTML 에는 robots 메타가 하나다. 끄면 내용 경로·앱 경로·
+	 * robots·sitemap 에 헤더가 없고 내용 경로에 메타가 없다. 앱 경로·404 의 메타는 4-D 상수라 늘 하나이고(겹치지 않는다), 404 는 설정을 읽지 않아 헤더도 늘
+	 * 붙는다. /admin·/api 에는 헤더가 없다. robots.txt 의 몸은 바뀌지 않는다(막으면 크롤러가 noindex 를 못 읽는다 — 원문 A-211).
+	 */
+	@Test
+	void P6B_1_검색_노출_끄기는_공개_문서에_noindex_메타와_X_Robots_Tag_를_싣는다() throws Exception {
+		List<String> content = List.of("/", "/about", "/board/b-pub", "/board/b-pub/" + visible);
+		List<String> app = List.of("/login", "/me", "/board/b-pub/write");
+		TestHttp admin = admin();
+		String robotsOff = f.http().get("/robots.txt").body();
+		try {
+			for (boolean on : List.of(false, true)) {
+				if (on) {
+					seo(f, "seo.noindex", "true");
+				}
+				List<String> header = on ? List.of("noindex") : List.of();
+				for (String p : content) {
+					HttpResponse<byte[]> r = get(f.http(), p);
+					assertThat(r.statusCode()).as(p).isEqualTo(200);
+					assertThat(doc(r).select("meta[name=robots]")).as(p).hasSize(on ? 1 : 0);
+					assertThat(robotsTag(r)).as(p).isEqualTo(header);
+					outsideIsShell(body(r));
+					// 쿠키가 붙어도 익명과 같다(껍데기 체인 그대로)
+					same(r, get(admin, p));
+				}
+				for (String p : app) {
+					HttpResponse<byte[]> r = get(f.http(), p);
+					assertThat(doc(r).select("meta[name=robots]")).as(p).hasSize(1);
+					assertThat(metaContent(doc(r), "meta[name=robots]")).as(p).isEqualTo("noindex");
+					assertThat(robotsTag(r)).as(p).isEqualTo(header);
+				}
+				HttpResponse<byte[]> missing = get(f.http(), "/no-such");
+				assertThat(missing.statusCode()).isEqualTo(404);
+				assertThat(doc(missing).select("meta[name=robots]")).hasSize(1);
+				assertThat(robotsTag(missing)).containsExactly("noindex");
+				HttpResponse<String> robots = f.http().get("/robots.txt");
+				assertThat(robotsTag(robots)).isEqualTo(header);
+				assertThat(robots.body()).isEqualTo(robotsOff);
+				assertThat(coldSitemap().getHeaders().get("X-Robots-Tag")).isEqualTo(on ? header : null);
+				assertThat(robotsTag(get(f.http(), "/admin/users"))).as("/admin").isEmpty();
+				assertThat(robotsTag(f.http().get("/api/site"))).as("/api").isEmpty();
+			}
+			seo(f, "seo.noindex", "false");
+			assertThat(robotsTag(get(f.http(), "/about"))).isEmpty();
+		}
+		finally {
+			noSeo();
+		}
+	}
+
+	/** A-211 을 저장하는 운영자(작업 로그를 계정마다 센다 — operation_logs 는 비울 수 없다). */
+	record Seo(String email, TestHttp http) {
+
+		HttpResponse<String> save(Map<String, ?> body) throws Exception {
+			return http.post("/api/admin/seo", JSON.writeValueAsString(body));
+		}
+
+		JsonNode view() throws Exception {
+			HttpResponse<String> r = http.get("/api/admin/seo");
+			assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+			return JSON.readTree(r.body());
+		}
+
+		List<String> logs() throws Exception {
+			List<String> out = new ArrayList<>();
+			try (var c = f.db(); var s = c.prepareStatement(
+					"SELECT summary FROM operation_logs WHERE action = 'settings.update' AND actor_email = ? ORDER BY created_at, id")) {
+				s.setString(1, email);
+				try (ResultSet r = s.executeQuery()) {
+					while (r.next()) {
+						out.add(r.getString(1));
+					}
+				}
+			}
+			return out;
+		}
+	}
+
+	static Seo seoAdmin() throws Exception {
+		String email = "seo" + SEQ.incrementAndGet() + "@ondolith.test";
+		f.user(email, "operator");
+		return new Seo(email, f.loginAs(email));
+	}
+
+	static String setting(String key) throws Exception {
+		try (var c = f.db(); var s = c.prepareStatement("SELECT value FROM settings WHERE key = ?")) {
+			s.setString(1, key);
+			try (ResultSet r = s.executeQuery()) {
+				return r.next() ? r.getString(1) : null;
+			}
+		}
+	}
+
+	static void unprocessable(HttpResponse<String> r, String field) throws Exception {
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(422);
+		assertThat(JSON.readTree(r.body()).at("/errors/" + field).isString()).as(r.body()).isTrue();
+	}
+
+	/** 기본 규칙(PD-17). 추가 규칙의 User-agent 줄 묶음 뒤마다 되풀이된다. */
+	static final String DISALLOWS = "Disallow: /admin/\nDisallow: /me$\nDisallow: /me/\nDisallow: /search$\nDisallow: /search?\n";
+
+	/**
+	 * 그룹을 합치지 않는 파서처럼 읽는다(6-B 검토 M-1 — 파이썬 robotparser 꼴): User-agent 줄 묶음 하나(사이의 주석은 건너뜀)가 그룹 하나이고, 다음 묶음까지의
+	 * Disallow 가 그 그룹 것이다. Sitemap 은 그룹 밖이다.
+	 */
+	static List<List<String>> groupDisallows(String robots) {
+		List<List<String>> groups = new ArrayList<>();
+		boolean agents = false;
+		for (String line : robots.lines().toList()) {
+			String l = line.toLowerCase(java.util.Locale.ROOT);
+			if (l.startsWith("user-agent")) {
+				if (!agents) {
+					groups.add(new ArrayList<>());
+				}
+				agents = true;
+			}
+			else if (!l.startsWith("#") && !l.startsWith("sitemap")) {
+				agents = false;
+				if (l.startsWith("disallow")) {
+					groups.getLast().add(line);
+				}
+			}
+		}
+		return groups;
+	}
+
+	/** 그룹마다 기본 Disallow 다섯이 있다 — 합치는 파서(RFC 9309 2.2.1)든 합치지 않는 파서든 기본 규칙을 잃지 않는다. */
+	static void defaultsInEveryGroup(String robots, int groups) {
+		assertThat(groupDisallows(robots)).as(robots).hasSize(groups).allSatisfy(g -> assertThat(g).containsAll(DISALLOWS.lines().toList()));
+	}
+
+	/**
+	 * robots 추가 규칙(A-211): 지시어(User-agent·Disallow·Crawl-delay·Sitemap)와 # 주석 줄만, 앞뒤 공백을 걷고 빈 줄을 버려 기본 규칙 뒤·Sitemap 앞에 붙는다.
+	 * 기본 규칙을 덮지 못한다 — Allow 는 받지 않고(RFC 9309 2.2.2: 가장 긴 일치, 같으면 Allow), 추가 규칙의 User-agent 줄 묶음 뒤마다 기본 Disallow 를 되풀이한다
+	 * (이름 붙은 그룹만 읽는 크롤러에게도 걸린다 — 그룹을 합치는 파서든 아니든). Sitemap 은 이 사이트 주소만. 한 칸이 틀리면 422 이고 아무것도 저장하지 않는다.
+	 */
+	@Test
+	void P6B_2_robots_추가_규칙은_검사해_기본_규칙_뒤에_붙고_기본_규칙을_덮지_못한다() throws Exception {
+		Seo op = seoAdmin();
+		String base = "http://site.ondolith.test";
+		try {
+			for (String bad : List.of("Allow: /admin/", "Disallow: /x\nAllow: /", "Disallow: /x\rAllow: /me", "Host: example.test",
+					"Disallow: /x\u0000y", "Disallow: /x\u0085", "User-agent: bad bot", "User-agent: 봇", "Sitemap: https://evil.example.test/s.xml",
+					"Sitemap: http://site.ondolith.test.evil.example.test/s.xml", "Sitemap: http://site.ondolith.test@evil.example.test/s.xml",
+					"noindex", "Disallow: /" + "a".repeat(1990),
+					// 줄 구분 문자(U+2028·U+2029)로 주석 줄 안에 숨긴 지시어 — splitlines() 처럼 나누는 파서는 Zed 그룹의 Allow 를 읽는다(6-B 검토 I-1).
+					// 지시어 줄은 DIRECTIVE 의 . 가 두 문자를 받지 않아 이미 422 였다
+					"# c Allow: /admin/ User-agent: Zed Allow: /me", "# c Allow: /admin/", "# c User-agent: Zed Allow: /me")) {
+				HttpResponse<String> r = op.save(Map.of("robots_extra", bad, "noindex", true));
+				unprocessable(r, "robots_extra");
+				assertThat(setting("seo.robots_extra")).as(bad).isNull();
+				assertThat(setting("seo.noindex")).as(bad).isNull();
+			}
+			HttpResponse<String> line = op.save(Map.of("robots_extra", "# 주석\n\nDisallow: /x\r\nAllow: /admin/"));
+			assertThat(JSON.readTree(line.body()).at("/errors/robots_extra").asString()).contains("4번째 줄");
+
+			String extra = "Disallow: /tmp\n  User-agent: GPTBot \r\n\r\nDisallow: /\n# 주석 줄\rCrawl-delay: 5\nuser-agent : CCBot\nDisallow: /\n"
+					+ "Sitemap: " + base + "/extra.xml";
+			assertThat(op.save(Map.of("robots_extra", extra)).statusCode()).isEqualTo(204);
+			String stored = "Disallow: /tmp\nUser-agent: GPTBot\nDisallow: /\n# 주석 줄\nCrawl-delay: 5\nuser-agent : CCBot\nDisallow: /\nSitemap: " + base
+					+ "/extra.xml";
+			assertThat(setting("seo.robots_extra")).isEqualTo(stored);
+			assertThat(op.view().get("robots_extra").asString()).isEqualTo(stored);
+			HttpResponse<String> robots = f.http().get("/robots.txt");
+			documentHeaders(robots, "text/plain;charset=UTF-8");
+			assertThat(robots.body()).isEqualTo("User-agent: *\n" + DISALLOWS + "Disallow: /tmp\nUser-agent: GPTBot\n" + DISALLOWS + "Disallow: /\n# 주석 줄\n"
+					+ "Crawl-delay: 5\nuser-agent : CCBot\n" + DISALLOWS + "Disallow: /\nSitemap: " + base + "/extra.xml\nSitemap: " + base + "/sitemap.xml\n");
+			defaultsInEveryGroup(robots.body(), 3);
+			// 묶음 사이의 주석은 묶음을 끊지 않는다(RFC 9309 — 주석은 없는 줄). 추가 규칙의 * 그룹과 규칙 없이 끝나는 묶음도 기본 규칙을 받는다
+			assertThat(op.save(Map.of("robots_extra", "User-agent: Abot\n# 사이\nUser-agent: Bbot\nDisallow: /x\nSitemap: " + base
+					+ "/x.xml\nUser-agent: *\nCrawl-delay: 1\nUser-agent: Cbot")).statusCode()).isEqualTo(204);
+			String grouped = f.http().get("/robots.txt").body();
+			assertThat(grouped).isEqualTo("User-agent: *\n" + DISALLOWS + "User-agent: Abot\n# 사이\nUser-agent: Bbot\n" + DISALLOWS + "Disallow: /x\nSitemap: "
+					+ base + "/x.xml\nUser-agent: *\n" + DISALLOWS + "Crawl-delay: 1\nUser-agent: Cbot\n" + DISALLOWS + "Sitemap: " + base + "/sitemap.xml\n");
+			defaultsInEveryGroup(grouped, 4);
+			// 「2000자」는 코드 포인트다 — UTF-16 으로 3,998자인 이모지 줄도 받는다
+			assertThat(op.save(Map.of("robots_extra", "# " + "😀".repeat(1998))).statusCode()).isEqualTo(204);
+			// 상한 그 길이는 받는다 — 위 나쁜 값 목록의 2001자는 지시어로는 맞는 줄이라 길이 검사만 거른다(6-B 검토 I-2)
+			assertThat(op.save(Map.of("robots_extra", "Disallow: /" + "a".repeat(1989))).statusCode()).isEqualTo(204);
+			// 빈 값은 지우기다 — 기본 규칙만 남는다
+			assertThat(op.save(Map.of("robots_extra", " \n ")).statusCode()).isEqualTo(204);
+			assertThat(f.http().get("/robots.txt").body()).isEqualTo("User-agent: *\n" + DISALLOWS + "Sitemap: " + base + "/sitemap.xml\n");
+			assertThat(op.logs()).containsExactly("seo.robots_extra", "seo.robots_extra", "seo.robots_extra", "seo.robots_extra", "seo.robots_extra");
+			// 같은 값이면 기록하지 않는다
+			assertThat(op.save(Map.of("robots_extra", "")).statusCode()).isEqualTo(204);
+			assertThat(op.logs()).hasSize(5);
+		}
+		finally {
+			noSeo();
+		}
+	}
+
+	/** A-211 은 settings.update 다 — 편집자 403, 익명 401. 끄기는 참거짓만이다. 보내지 않은 칸은 그대로다. */
+	@Test
+	void P6B_2_검색_노출_저장은_settings_update_이고_끄기를_저장한다() throws Exception {
+		String email = "seo-editor" + SEQ.incrementAndGet() + "@ondolith.test";
+		f.user(email, "editor");
+		TestHttp editor = f.loginAs(email);
+		assertThat(editor.post("/api/admin/seo", "{\"noindex\": true}").statusCode()).isEqualTo(403);
+		assertThat(editor.get("/api/admin/seo").statusCode()).isEqualTo(403);
+		assertThat(f.http().get("/api/admin/seo").statusCode()).isEqualTo(401);
+		Seo op = seoAdmin();
+		try {
+			assertThat(op.view().get("noindex").asBoolean()).isFalse();
+			assertThat(op.save(Map.of("noindex", true)).statusCode()).isEqualTo(204);
+			assertThat(setting("seo.noindex")).isEqualTo("true");
+			assertThat(op.view().get("noindex").asBoolean()).isTrue();
+			assertThat(robotsTag(get(f.http(), "/about"))).containsExactly("noindex");
+			assertThat(op.save(Map.of("robots_extra", "Disallow: /x")).statusCode()).isEqualTo(204);
+			assertThat(setting("seo.noindex")).isEqualTo("true");
+			assertThat(op.http().post("/api/admin/seo", "{\"noindex\": \"maybe\"}").statusCode()).isEqualTo(400);
+			assertThat(op.save(Map.of("noindex", false)).statusCode()).isEqualTo(204);
+			assertThat(robotsTag(get(f.http(), "/about"))).isEmpty();
+			assertThat(op.logs()).containsExactly("seo.noindex", "seo.robots_extra", "seo.noindex");
+		}
+		finally {
+			noSeo();
+		}
+	}
+
+	/**
+	 * 소유 확인(구글·네이버·빙): 붙여 넣은 글에 < 가 있으면 HTML 파서로 그 이름의 meta 의 content 만 뽑고 나머지(다른 태그·스크립트)는 버린다 — 같은 이름
+	 * 태그가 여럿이면 첫 값이고, 태그·속성 이름의 대소문자는 가리지 않는다. 그 이름의 meta 가 없으면(다른 콘솔의 태그·스크립트뿐) 붙여 넣은 글 그대로 값 검사를
+	 * 받아 422 다. 값은 영문·숫자·-·_·= 100자(원문 A-211). 홈(/·/index.html) 에만 서버가 만든 meta 로 싣고, 다른 경로에는 없다. 빈 값은 끄기다.
+	 */
+	@Test
+	void P6B_3_소유_확인은_붙여_넣은_태그에서_값만_뽑아_홈에_싣는다() throws Exception {
+		Seo op = seoAdmin();
+		try {
+			for (var b : List.of(Map.entry("google_verification", "<meta name=\"naver-site-verification\" content=\"abc\" />"),
+					Map.entry("naver_verification", "<meta name=\"naver-site-verification\" content=\"a&quot;&gt;&lt;script&gt;x()&lt;/script&gt;\">"),
+					Map.entry("bing_verification", "<meta name=\"msvalidate.01\" content=\"" + "A".repeat(101) + "\">"),
+					Map.entry("google_verification", "a.b"), Map.entry("google_verification", "<script>x()</script>"))) {
+				unprocessable(op.save(Map.of(b.getKey(), b.getValue(), "noindex", true)), b.getKey());
+				assertThat(setting("seo." + b.getKey())).as(b.getValue()).isNull();
+				assertThat(setting("seo.noindex")).isNull();
+			}
+			HttpResponse<String> ok = op.save(Map.of("google_verification",
+					"  <meta name=\"google-site-verification\" content=\" Ab_9-z= \" />\n", "naver_verification",
+					"<meta name=\"naver-site-verification\" content=\"0123456789abcdef0123456789abcdef01234567\" />",
+					"bing_verification", " 0123456789ABCDEF0123456789ABCDEF "));
+			assertThat(ok.statusCode()).as(ok.body()).isEqualTo(204);
+			assertThat(setting("seo.google_verification")).isEqualTo("Ab_9-z=");
+			assertThat(setting("seo.naver_verification")).isEqualTo("0123456789abcdef0123456789abcdef01234567");
+			assertThat(setting("seo.bing_verification")).isEqualTo("0123456789ABCDEF0123456789ABCDEF");
+			JsonNode v = op.view();
+			assertThat(v.get("google_verification").asString()).isEqualTo("Ab_9-z=");
+			assertThat(v.get("bing_verification").asString()).isEqualTo("0123456789ABCDEF0123456789ABCDEF");
+			for (String home : List.of("/", "/index.html")) {
+				Document d = doc(get(f.http(), home));
+				assertThat(metaContent(d, "meta[name=google-site-verification]")).isEqualTo("Ab_9-z=");
+				assertThat(metaContent(d, "meta[name=naver-site-verification]")).isEqualTo("0123456789abcdef0123456789abcdef01234567");
+				assertThat(metaContent(d, "meta[name=msvalidate.01]")).isEqualTo("0123456789ABCDEF0123456789ABCDEF");
+				assertThat(d.select("meta[name$=verification], meta[name=msvalidate.01]")).hasSize(3);
+			}
+			for (String p : List.of("/about", "/board/b-pub", "/login", "/no-such")) {
+				assertThat(body(get(f.http(), p))).as(p).doesNotContain("verification").doesNotContain("msvalidate");
+			}
+			assertThat(op.logs()).containsExactly("seo.google_verification,seo.naver_verification,seo.bing_verification");
+			assertThat(op.save(Map.of("naver_verification", "")).statusCode()).isEqualTo(204);
+			assertThat(doc(get(f.http(), "/")).select("meta[name=naver-site-verification]")).isEmpty();
+			assertThat(op.save(Map.of("google_verification", "<META NAME=\"google-site-verification\" CONTENT=\"first\">"
+					+ "<meta name=\"google-site-verification\" content=\"second\"><script>x()</script>")).statusCode()).isEqualTo(204);
+			assertThat(setting("seo.google_verification")).isEqualTo("first");
+		}
+		finally {
+			noSeo();
+		}
+	}
+
+	/** DB 에 저장 검사를 거치지 않은 값이 있어도 서버가 만든 meta 의 속성으로만 실린다(PD-11 ② 벡터). */
+	@Test
+	void P6B_3_소유_확인_값은_속성으로_이스케이프된다() throws Exception {
+		try {
+			int scripts = doc(get(f.http(), "/")).select("script").size();
+			seo(f, "seo.google_verification", ATTACK);
+			HttpResponse<byte[]> r = get(f.http(), "/");
+			Document d = doc(r);
+			assertThat(metaContent(d, "meta[name=google-site-verification]")).isEqualTo(ATTACK.replace("\u0001", " "));
+			assertThat(d.select("script")).hasSize(scripts);
+			assertThat(d.select("img")).isEmpty();
+			outsideIsShell(body(r));
+		}
+		finally {
+			noSeo();
+		}
+	}
+
+	static UUID media() throws Exception {
+		UUID id = UUID.randomUUID();
+		f.sql("INSERT INTO media (id, stored_path, mime_type, width, height, byte_size) VALUES (?, ?, 'image/jpeg', 1, 1, 1)", id,
+				"media/2026/12/" + id);
+		return id;
+	}
+
+	/**
+	 * 대표 이미지: A-310 사진(media 행)의 id 만 받고(아니면 422), 자기 사진이 없는 내용 경로의 og:image·twitter:image 가 site-url 기준 절대 주소가 된다. 글의
+	 * 표지처럼 자기 사진이 있으면 그것이 먼저다(PD-10). 앱 경로·404 에는 없다. 사진 행이 없어지거나 DB 값이 깨져도 싣지 않고 503 이 아니다.
+	 */
+	@Test
+	void P6B_4_대표_이미지는_사진_id_이고_자기_사진이_없는_내용의_og_image_다() throws Exception {
+		Seo op = seoAdmin();
+		UUID photo = media();
+		String url = "http://site.ondolith.test/api/media/" + photo;
+		try {
+			for (String bad : List.of("not-a-uuid", UUID.randomUUID().toString(), "../" + photo, photo + " x")) {
+				unprocessable(op.save(Map.of("og_image", bad, "noindex", true)), "og_image");
+				assertThat(setting("seo.og_image")).as(bad).isNull();
+				assertThat(setting("seo.noindex")).isNull();
+			}
+			assertThat(op.save(Map.of("og_image", " " + photo.toString().toUpperCase(java.util.Locale.ROOT) + " ")).statusCode()).isEqualTo(204);
+			assertThat(setting("seo.og_image")).isEqualTo(photo.toString());
+			assertThat(op.view().get("og_image").asString()).isEqualTo(photo.toString());
+			for (String p : List.of("/", "/about", "/board/b-pub")) {
+				Document d = doc(get(f.http(), p));
+				assertThat(metaContent(d, "meta[property=og:image]")).as(p).isEqualTo(url);
+				assertThat(metaContent(d, "meta[name=twitter:image]")).as(p).isEqualTo(url);
+			}
+			Document post = doc(get(f.http(), "/board/b-pub/" + visible));
+			assertThat(metaContent(post, "meta[property=og:image]")).isEqualTo("http://site.ondolith.test/api/media/" + cover);
+			assertThat(metaContent(post, "meta[name=twitter:image]")).isEqualTo("http://site.ondolith.test/api/media/" + cover);
+			for (String p : List.of("/login", "/no-such", "/admin")) {
+				assertThat(body(get(f.http(), p))).as(p).doesNotContain(photo.toString());
+			}
+			assertThat(op.logs()).containsExactly("seo.og_image");
+			f.sql("DELETE FROM media WHERE id = ?", photo);
+			assertThat(doc(get(f.http(), "/")).select("meta[property=og:image]")).isEmpty();
+			for (String broken : List.of("x')::uuid", "00000000-0000-0000-0000-00000000000g", "")) {
+				seo(f, "seo.og_image", broken);
+				HttpResponse<byte[]> r = get(f.http(), "/");
+				assertThat(r.statusCode()).as(broken).isEqualTo(200);
+				assertThat(doc(r).select("meta[property=og:image], meta[name=twitter:image]")).as(broken).isEmpty();
+			}
+			assertThat(op.save(Map.of("og_image", "")).statusCode()).isEqualTo(204);
+			assertThat(op.view().get("og_image").asString()).isEmpty();
+		}
+		finally {
+			noSeo();
+		}
+	}
+
+	/** 기본 설명은 A-211 화면으로 옮겼다 — 키(site.description)와 규칙(300자·제어 문자, SettingsController 와 같은 SiteName)이 같다. A-201 저장도 그대로 받는다. */
+	@Test
+	void P6B_5_기본_설명을_A_211_로_저장한다() throws Exception {
+		Seo op = seoAdmin();
+		try {
+			unprocessable(op.save(Map.of("description", "가".repeat(301), "noindex", true)), "description");
+			unprocessable(op.save(Map.of("description", "a\u0001b")), "description");
+			assertThat(setting("site.description")).isNull();
+			assertThat(setting("seo.noindex")).isNull();
+			assertThat(op.save(Map.of("description", " " + "가".repeat(300) + " ")).statusCode()).isEqualTo(204);
+			assertThat(setting("site.description")).isEqualTo("가".repeat(300));
+			assertThat(op.view().get("description").asString()).isEqualTo("가".repeat(300));
+			assertThat(metaContent(doc(get(f.http(), "/")), "meta[name=description]")).isEqualTo("가".repeat(160));
+			assertThat(op.logs()).containsExactly("site.description");
+			assertThat(op.save(Map.of("noindex", false)).statusCode()).isEqualTo(204);
+			assertThat(setting("site.description")).isEqualTo("가".repeat(300));
+		}
+		finally {
+			noSeo();
+			f.sql("DELETE FROM settings WHERE key = 'site.description'");
+		}
+	}
+
+	/** robots.txt 가 설정을 못 읽으면 기본 규칙을 낸다 — 5xx 면 크롤러가 사이트 전체를 읽지 않는다(원문 handler_seo.go robots). */
+	/** 422 의 errors 는 화면(SeoPage)의 칸 차례다 — 화면은 첫 오류 칸에 초점을 준다(6-B 검토 M-8). 한 칸이라도 틀리면 아무것도 저장하지 않는다. */
+	@Test
+	void P6B_5_오류는_화면의_칸_차례로_온다() throws Exception {
+		Seo op = seoAdmin();
+		try {
+			HttpResponse<String> r = op.save(Map.of("og_image", "x", "robots_extra", "Allow: /", "bing_verification", "a.b", "naver_verification", "a.b",
+					"google_verification", "a.b", "description", "가".repeat(301), "noindex", true));
+			assertThat(r.statusCode()).as(r.body()).isEqualTo(422);
+			assertThat(JSON.readTree(r.body()).get("errors").propertyNames()).containsExactly("description", "google_verification", "naver_verification",
+					"bing_verification", "robots_extra", "og_image");
+			assertThat(setting("seo.noindex")).isNull();
+		}
+		finally {
+			noSeo();
+		}
+	}
+
+	@Test
+	void P6B_1_robots_는_DB_가_죽어도_기본_규칙이다() throws Exception {
+		Flaky ds = new Flaky(f.ctx.getBean(javax.sql.DataSource.class));
+		SitemapController s = sitemapOn(f, ds, Duration.ZERO);
+		String base = s.robots().getBody();
+		ds.down = true;
+		var r = s.robots();
+		assertThat(r.getStatusCode().value()).isEqualTo(200);
+		assertThat(r.getBody()).isEqualTo(base);
+	}
+
+	// ---- 6-I 로고·파비콘(A-201 사진, FR-310·FR-719)
+
+	/**
+	 * 파비콘: 404 밖 모든 껍데기(내용·앱·관리)의 head 에 상대 주소(/api/media/{id})의 <link rel="icon"> 가 하나다 — 접속 출처가 site-url 과 달라도 CSP
+	 * img-src 'self' 에 막히지 않게(6-I 검토 I-1, /api/site 와 같다). 지정이 없으면 없다(브라우저 기본). 404 는 설정을
+	 * 읽지 않아(P4D-8) 늘 없다. 쿠키가 붙어도 익명과 같다. 사진 행이 없어지거나 DB 값이 깨져도 싣지 않고 503 이 아니다. 빌드 index.html 에는 기본 아이콘이
+	 * 없어 둘이 나가지 않는다.
+	 */
+	@Test
+	void P6I_2_파비콘은_404_밖_모든_껍데기에_상대_주소_link_하나다() throws Exception {
+		List<String> paths = List.of("/", "/about", "/board/b-pub", "/board/b-pub/" + visible, "/login", "/me", "/admin", "/admin/users");
+		assertThat(Files.readString(Path.of("../front/index.html"))).doesNotContainPattern("(?i)rel=[\"']?[^\"'>]*icon");
+		UUID photo = media();
+		String url = "/api/media/" + photo;
+		TestHttp admin = admin();
+		try {
+			for (String p : paths) {
+				assertThat(doc(get(f.http(), p)).select("link[rel~=icon]")).as(p).isEmpty();
+			}
+			seo(f, "site.favicon", photo.toString());
+			for (String p : paths) {
+				HttpResponse<byte[]> r = get(f.http(), p);
+				assertThat(r.statusCode()).as(p).isEqualTo(200);
+				assertThat(doc(r).select("link[rel~=icon]")).as(p).hasSize(1);
+				assertThat(doc(r).selectFirst("link[rel~=icon]").attr("rel")).as(p).isEqualTo("icon");
+				assertThat(doc(r).selectFirst("link[rel~=icon]").attr("href")).as(p).isEqualTo(url);
+				outsideIsShell(body(r));
+				same(r, get(admin, p));
+			}
+			HttpResponse<byte[]> missing = get(f.http(), "/no-such");
+			assertThat(missing.statusCode()).isEqualTo(404);
+			assertThat(doc(missing).select("link[rel~=icon]")).isEmpty();
+			f.sql("DELETE FROM media WHERE id = ?", photo);
+			for (String broken : List.of(photo.toString(), "x')::uuid", "00000000-0000-0000-0000-00000000000g", "")) {
+				seo(f, "site.favicon", broken);
+				for (String p : List.of("/", "/login", "/admin")) {
+					HttpResponse<byte[]> r = get(f.http(), p);
+					assertThat(r.statusCode()).as(broken + " " + p).isEqualTo(200);
+					assertThat(doc(r).select("link[rel~=icon]")).as(broken + " " + p).isEmpty();
+				}
+			}
+		}
+		finally {
+			f.sql("DELETE FROM settings WHERE key = 'site.favicon'");
+		}
+	}
+
+	/**
+	 * 로고: 홈 JSON-LD Organization 의 logo 가 site-url 기준 절대 주소다(FR-719). Organization 은 상호가 있을 때만이라(PD-10) 상호가 없으면 로고도 싣지 않는다.
+	 * 로고가 없거나 사진 행이 없으면 logo 칸 자체가 없다. WebSite 에는 없다. 홈 밖(페이지·게시판·글·상품·앱 경로)의 JSON-LD 에는 없다 — 같은 사진을 파비콘
+	 * link 로는 모든 껍데기가 싣는다(6-I 검토 M-3).
+	 */
+	@Test
+	void P6I_3_로고는_홈_Organization_의_절대_주소_logo_다() throws Exception {
+		UUID photo = UUID.randomUUID();
+		shop.sql("INSERT INTO media (id, stored_path, mime_type, width, height, byte_size) VALUES (?, ?, 'image/png', 1, 1, 1)", photo,
+				"media/2026/12/" + photo);
+		shop.sql("INSERT INTO settings (key, value) VALUES ('business.name', '상호 표지') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value");
+		UUID cmsPhoto = media();
+		try {
+			assertThat(ld(get(shop.http(), "/")).get(1).has("logo")).isFalse();
+			seo(shop, "site.logo", photo.toString());
+			HttpResponse<byte[]> r = get(shop.http(), "/");
+			JsonNode ld = ld(r);
+			assertThat(ld.get(0).get("@type").asString()).isEqualTo("WebSite");
+			assertThat(ld.get(0).has("logo")).isFalse();
+			assertThat(ld.get(1).get("@type").asString()).isEqualTo("Organization");
+			assertThat(ld.get(1).get("name").asString()).isEqualTo("상호 표지");
+			assertThat(ld.get(1).path("logo").asString()).isEqualTo("https://ex.test:8443/api/media/" + photo);
+			assertThat(body(get(shop.http(), "/shop"))).doesNotContain(photo.toString());
+			assertThat(doc(get(shop.http(), "/shop/p/pr-ok")).select("script[type=application/ld+json]").html()).contains("Product")
+				.doesNotContain(photo.toString());
+			// 상호가 없는 사이트(cms 픽스처)는 Organization 이 없어 로고도 없다
+			seo(f, "site.logo", cmsPhoto.toString());
+			assertThat(ld(get(f.http(), "/"))).hasSize(1);
+			assertThat(body(get(f.http(), "/"))).doesNotContain(cmsPhoto.toString());
+			// 상호를 넣으면 홈 Organization 에만 실린다. 같은 사진을 파비콘으로도 지정해 link 와 JSON-LD 를 가른다
+			seo(f, "business.name", "cms 상호");
+			seo(f, "site.favicon", cmsPhoto.toString());
+			assertThat(ld(get(f.http(), "/")).get(1).path("logo").asString()).isEqualTo("http://site.ondolith.test/api/media/" + cmsPhoto);
+			for (String p : List.of("/about", "/board/b-pub", "/board/b-pub/" + visible, "/login", "/admin")) {
+				Document d = doc(get(f.http(), p));
+				assertThat(d.selectFirst("link[rel~=icon]").attr("href")).as(p).isEqualTo("/api/media/" + cmsPhoto);
+				assertThat(d.select("script[type=application/ld+json]").html()).as(p).doesNotContain(cmsPhoto.toString());
+			}
+			shop.sql("DELETE FROM media WHERE id = ?", photo);
+			assertThat(ld(get(shop.http(), "/")).get(1).has("logo")).isFalse();
+		}
+		finally {
+			for (AuthFixture x : List.of(f, shop)) {
+				x.sql("DELETE FROM settings WHERE key = 'site.logo'");
+			}
+			f.sql("DELETE FROM settings WHERE key IN ('business.name', 'site.favicon')");
+		}
+	}
 }

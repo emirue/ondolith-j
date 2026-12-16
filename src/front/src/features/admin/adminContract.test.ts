@@ -61,6 +61,9 @@ const ASK: Record<string, string> = {
 
 /** 묻지 않아도 되는 관리 POST. 묻는 것은 막지 않는다(유형 바꾸기·옵션 저장 등은 묻는다). */
 const PLAIN = new Set([
+  // 6-D A-604 백업 만들기·내려받기 허락 — FR-725 목록 밖. 묻는 몫은 서버의 재인증이다(superuser + 재인증)
+  "/api/admin/backups",
+  "/api/admin/backups/{id}/download",
   "/api/admin/boards",
   "/api/admin/boards/{id}",
   "/api/admin/boards/{id}/fields",
@@ -77,6 +80,8 @@ const PLAIN = new Set([
   "/api/admin/pages/{id}/unpublish",
   "/api/admin/reauth",
   "/api/admin/roles/{id}/permissions",
+  // 6-B A-211 검색 노출 저장 — 공개 설정 값 저장이라 A-201 과 같다
+  "/api/admin/seo",
   "/api/admin/settings",
   "/api/admin/shop/categories",
   "/api/admin/shop/categories/{id}",
@@ -101,6 +106,8 @@ const PLAIN = new Set([
   "/api/admin/shop/stock/receive",
   "/api/admin/shop/terms",
   "/api/admin/site-type",
+  // 6-J1 A-212 테마 화면 값 저장 — 설정 저장과 같은 일상 편집이다. 부르는 화면은 ThemeScreenPage(6-J2, useSave 안)
+  "/api/admin/theme-screens/{key}",
   "/api/admin/themes",
   "/api/admin/themes/active",
   "/api/admin/user-fields",

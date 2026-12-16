@@ -130,6 +130,28 @@ class IpLimitTest {
 		});
 	}
 
+	/** 6-J2: 공개 테마 값(/api/theme-screens)은 검색·목록과 한 read-ip 키에 센다(처리기 맨 앞). */
+	@Test
+	void P6J2_공개_테마_값은_검색과_한_read_ip_키에_센다() throws Exception {
+		withinOneWindow(() -> {
+			try (AuthFixture fx = new AuthFixture().startWith(false, "--ondolithj.origin-secret=" + SECRET,
+					"--ondolithj.rate-limit.public-read-ip=3")) {
+				TestHttp http = fx.http();
+				Map<String, String> a = via("203.0.113.30");
+				for (int i = 0; i < 3; i++) {
+					assertThat(http.get("/api/search?q=word", a).statusCode()).isEqualTo(200);
+				}
+				tooMany(http.get("/api/theme-screens", a));
+				Map<String, String> b = via("203.0.113.31");
+				for (int i = 0; i < 3; i++) {
+					assertThat(http.get("/api/theme-screens", b).statusCode()).isEqualTo(200);
+				}
+				tooMany(http.get("/api/search?q=word", b));
+				assertThat(http.get("/api/theme-screens", via("203.0.113.32")).statusCode()).isEqualTo(200);
+			}
+		});
+	}
+
 	@Test
 	void P4B_4_글_작성은_IP_분당_한도이고_404_403_은_세지_않고_422_와_201_은_센다() throws Exception {
 		withinOneWindow(() -> {
@@ -148,6 +170,24 @@ class IpLimitTest {
 				long rows = count(fx, "SELECT count(*) FROM posts");
 				// 다른 계정이라도 같은 IP 다
 				tooMany(b.http().post("/api/boards/ip-post/posts", POST));
+				assertThat(count(fx, "SELECT count(*) FROM posts")).isEqualTo(rows);
+			}
+		});
+	}
+
+	/** 6-C: 숨은 칸을 채운 글(422)도 post-ip 를 쓴다 — 검사가 한도 뒤다. 두 번 뒤의 정상 글은 429 이고 행이 없다. */
+	@Test
+	void P6C_숨은_칸을_채운_글도_IP_분당_한도를_쓴다() throws Exception {
+		withinOneWindow(() -> {
+			try (AuthFixture fx = new AuthFixture().startWith(false, "--ondolithj.rate-limit.post-ip=2")) {
+				BoardMediaApiTest.board(fx, "ip-trap", BoardMediaApiTest.PUBLIC);
+				Login a = BoardMediaApiTest.login(fx);
+				long rows = count(fx, "SELECT count(*) FROM posts");
+				String trap = "{\"title\":\"제목\",\"body_html\":\"<p>본문</p>\",\"website-url\":\"http://spam.example/\"}";
+				for (int i = 0; i < 2; i++) {
+					assertThat(a.http().post("/api/boards/ip-trap/posts", trap).statusCode()).isEqualTo(422);
+				}
+				tooMany(a.http().post("/api/boards/ip-trap/posts", POST));
 				assertThat(count(fx, "SELECT count(*) FROM posts")).isEqualTo(rows);
 			}
 		});

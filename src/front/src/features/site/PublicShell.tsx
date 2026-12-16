@@ -53,6 +53,7 @@ export function PublicShell() {
     <>
       <SiteHeader
         name={name}
+        logo={site.data?.logo}
         layout={theme?.layout?.header}
         menu={<SiteMenu layout={theme?.layout?.menu} />}
         search={<SiteSearch />}

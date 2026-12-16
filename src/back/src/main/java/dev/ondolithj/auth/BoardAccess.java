@@ -25,7 +25,7 @@ public final class BoardAccess {
 	}
 
 	/**
-	 * 요청자 a 가 게시판 boardId 에서 p 를 갖는가(원문 D15 2.4 CanOn). 부여는 전역(board_id NULL)이거나 그 게시판 것이다. 유효 역할은 익명
+	 * 요청자 a 가 게시판 boardId 에서 p 를 갖는가(원문 D15 2.4 CanOn). 부여는 전역(board_id·theme_screen NULL)이거나 그 게시판 것이다. 유효 역할은 익명
 	 * {anonymous}, 로그인 {anonymous, member} ∪ user_roles 이고, R9 로 anonymous·member 의 부여는 방문자 키만 센다(ActorQuery 와 같은
 	 * 상수). boardId 는 SQL 식(예: b.id)이다 — 요청 값을 넣지 않는다. 키는 enum 에서 오므로 SQL 에 그대로 넣는다.
 	 */
@@ -40,6 +40,7 @@ public final class BoardAccess {
 				   JOIN permissions pm ON pm.id = rp.permission_id
 				   WHERE pm.key = '%s'
 				     AND (rp.board_id IS NULL OR rp.board_id = %s)
+				     AND rp.theme_screen IS NULL
 				     AND (r.key = 'anonymous'
 				          OR (a.uid IS NOT NULL AND (r.key = 'member'
 				              OR r.id IN (SELECT ur.role_id FROM user_roles ur WHERE ur.user_id = a.uid))))

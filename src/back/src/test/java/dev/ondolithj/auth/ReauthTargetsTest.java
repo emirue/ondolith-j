@@ -61,7 +61,9 @@ class ReauthTargetsTest {
 			// 3-H2 보완: 차액 면제는 받을 돈을 포기한다(직접 받음과 같은 문)
 			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/waive-difference",
 			// 3-J: 되돌릴 수 없는 사용자 삭제(스펙 PJ-2)
-			"POST /api/admin/users/{id}/delete");
+			"POST /api/admin/users/{id}/delete",
+			// 6-D: 백업 만들기·내려받기 허락은 DB 전체와 업로드를 내보낸다(원문 A-604 — superuser + 재인증)
+			"POST /api/admin/backups", "POST /api/admin/backups/{id}/download");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -72,6 +74,8 @@ class ReauthTargetsTest {
 			"POST /api/admin/pages/{id}/unpublish", "POST /api/admin/pages/{id}", "POST /api/admin/pages/{id}/delete",
 			"POST /api/admin/pages/media", "POST /api/admin/menus", "POST /api/admin/menus/{id}", "POST /api/admin/menus/{id}/delete",
 			"POST /api/admin/themes/active", "POST /api/admin/themes/{key}/delete",
+			// 6-J1: 테마 화면 값 저장은 일상 편집이다 — 원문 D15 5.3-1 재인증 표에 A-212 가 없다
+			"POST /api/admin/theme-screens/{key}",
 			"POST /api/admin/users/{id}/display-name", "POST /api/admin/mail/test", "POST /api/admin/boards",
 			"POST /api/admin/boards/{id}", "POST /api/admin/boards/{id}/fields", "POST /api/admin/boards/{id}/fields/{fieldId}",
 			"POST /api/admin/boards/{id}/fields/{fieldId}/delete", "POST /api/admin/comments/delete",
@@ -97,7 +101,9 @@ class ReauthTargetsTest {
 			// 3-H2b: 차액 결제 다시 확인은 결과를 PG 가 정한다(3-E R-11 과 같다)
 			"POST /api/admin/shop/orders/{orderNo}/exchanges/{returnId}/payment/recheck",
 			// 3-I: 입고·조사는 A-503 조합 저장과 같은 재고 동작이고(스펙 PI-9) 피킹은 아무 행도 바꾸지 않는다(PI-8) — 돈이 오가지 않고 개요 재인증 행에 없다
-			"POST /api/admin/shop/stock/receive", "POST /api/admin/shop/stock/count", "POST /api/admin/shop/orders/{orderNo}/pick");
+			"POST /api/admin/shop/stock/receive", "POST /api/admin/shop/stock/count", "POST /api/admin/shop/orders/{orderNo}/pick",
+			// 6-B: A-211 검색 노출은 공개 값뿐이고 원문 A-211 에 재인증이 없다(A-201 과 같다)
+			"POST /api/admin/seo");
 
 	/**
 	 * role 은 editor, operator 는 A-405 로 줄 역할, page·doomed 는 @BeforeAll 이 만든 페이지(doomed 는 삭제만 쓴다).
@@ -195,6 +201,10 @@ class ReauthTargetsTest {
 	static Call call(String key, Ids ids, TestHttp http) throws Exception {
 		return switch (key) {
 			case "POST /api/admin/settings" -> new Call("/api/admin/settings", "{\"name\": \"이름-" + SEQ.incrementAndGet() + "\"}");
+			case "POST /api/admin/seo" -> new Call("/api/admin/seo", "{\"noindex\": false}");
+			// 재인증 줄이 빠지면 만들기는 작업 로그가 생겨 state 가 바뀌고, 내려받기 허락은 없는 묶음이라 404 다(재인증 403 단언이 잡는다)
+			case "POST /api/admin/backups" -> new Call("/api/admin/backups", "");
+			case "POST /api/admin/backups/{id}/download" -> new Call("/api/admin/backups/20261216-000000-000/download", "");
 			case "POST /api/admin/reauth" -> new Call("/api/admin/reauth", "{\"password\": \"" + PASSWORD + "\"}");
 			case "POST /api/admin/users" -> new Call("/api/admin/users", "{\"email\": \"created" + SEQ.incrementAndGet()
 					+ "@ondolith.test\", \"display_name\": \"새 사용자\"}");
@@ -233,6 +243,15 @@ class ReauthTargetsTest {
 			case "POST /api/admin/themes" -> new Call("/api/admin/themes",
 					"{\"format\": 1, \"key\": \"rt-up\", \"name\": \"시험\", \"base\": \"light\"}");
 			case "POST /api/admin/themes/{key}/delete" -> new Call("/api/admin/themes/rt-doomed/delete", "");
+			// 6-J1: 활성 테마가 화면을 선언해야 204 다. 테마 켜기의 call 이 활성을 default 로 바꾸므로 부를 때마다 다시 켠다
+			case "POST /api/admin/theme-screens/{key}" -> {
+				f.sql("INSERT INTO themes (key, definition) VALUES ('rt-screens', ?::jsonb) ON CONFLICT (key) DO NOTHING",
+						"{\"format\": 1, \"key\": \"rt-screens\", \"name\": \"시험\", \"base\": \"light\", \"screens\": [{\"key\": \"hero\", "
+								+ "\"title\": \"시험\", \"fields\": [{\"key\": \"headline\", \"label\": \"제목\", \"type\": \"text\"}]}]}");
+				f.sql("INSERT INTO settings (key, value) VALUES ('theme.active', 'rt-screens') "
+						+ "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value");
+				yield new Call("/api/admin/theme-screens/hero", "{\"theme_key\": \"rt-screens\", \"values\": {\"headline\": \"시험\"}}");
+			}
 			// 표시 이름 수정은 대상 아님(1-E4 스펙 3.7)
 			case "POST /api/admin/users/{id}/display-name" -> new Call("/api/admin/users/" + ids.user() + "/display-name",
 					"{\"display_name\": \"시험 이름\"}");

@@ -71,6 +71,20 @@ describe("/password/reset 화면", () => {
     expect(screen.queryByText(NO_MAIL)).toBeNull();
   });
 
+  // 6-C(FR-216): 서버는 정상과 같은 204 를 내므로 화면도 같은 결과다. 비면 싣지 않는다(아래 시험의 본문 그대로)
+  it("숨은_칸은_탭_순서와_보조기기_밖이고_채우면_website_url_로_실린다", async () => {
+    const f = renderReset();
+    await fill();
+    const trap = document.querySelector<HTMLInputElement>('input[name="website-url"]');
+    expect(trap).not.toBeNull();
+    expect(trap).toHaveAttribute("tabindex", "-1");
+    expect(trap!.closest('[aria-hidden="true"]')).not.toBeNull();
+    fireEvent.change(trap!, { target: { value: "http://spam.example/" } });
+    await userEvent.setup().click(submit());
+    await screen.findByRole("heading", { level: 1, name: "메일을 확인하세요" });
+    expect(await posts(f)[0]![0].json()).toEqual({ email: ADDRESS, "website-url": "http://spam.example/" });
+  });
+
   it("결과는_새_h1_초점이고_입력한_주소가_없다", async () => {
     const f = renderReset();
     await fill();

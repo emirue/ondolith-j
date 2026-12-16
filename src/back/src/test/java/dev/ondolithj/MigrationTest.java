@@ -74,7 +74,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34");
 	}
 
 	@Test
@@ -143,7 +143,7 @@ class MigrationTest {
 		List<String> pagePerms = List.of("page.view", "page.create", "page.update", "page.delete", "page.publish");
 		assertThat(rows("SELECT key FROM permissions WHERE key LIKE 'page.%'")).containsExactlyInAnyOrderElementsOf(pagePerms);
 		// V7 의 menu.manage, V8 의 theme.view·theme.activate, V10 의 theme.upload, V11 의 user.reset_password, V13 의 게시판 여덟까지 28
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("37");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("38");
 		for (String role : List.of("editor", "operator")) {
 			assertThat(rows(permsOf(role) + " AND p.key LIKE 'page.%'")).as(role).containsExactlyInAnyOrderElementsOf(pagePerms);
 		}
@@ -212,7 +212,7 @@ class MigrationTest {
 
 		assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
 				+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = 'menu.manage'")).containsExactly("operator");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("37");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("38");
 	}
 
 	/** 1-D 스펙 4절: definition 은 객체·4096 B 이하, 키는 소문자 형식. 선언의 의미는 DB 가 아니라 ThemeSpec 이 검사한다. */
@@ -225,7 +225,8 @@ class MigrationTest {
 			assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES (?, '{}'::jsonb)", key)).as("[%s]", key)
 				.isInstanceOf(SQLException.class);
 		}
-		for (String definition : List.of("[]", "\"x\"", "1", "null", "{\"a\":\"" + "x".repeat(4100) + "\"}")) {
+		// 크기 상한은 V33 이 4096 → 131072 로 올렸다(6-J1 — screens 가 든 선언). 최신 판의 상한을 넘는 값으로 본다
+		for (String definition : List.of("[]", "\"x\"", "1", "null", "{\"a\":\"" + "x".repeat(131100) + "\"}")) {
 			assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('ocean', ?::jsonb)", definition))
 				.as("[%.20s]", definition).isInstanceOf(SQLException.class);
 		}
@@ -240,7 +241,7 @@ class MigrationTest {
 			assertThat(rows("SELECT r.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
 					+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = '" + perm + "'")).as(perm).containsExactly("operator");
 		}
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("37");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("38");
 	}
 
 	/** 1-D 스펙 4절: theme.upload 는 어떤 내장 역할에도 없다(admin 은 superuser 라 행이 없다). 내장 키는 표에 둘 수 없다(M-2). */
@@ -252,7 +253,7 @@ class MigrationTest {
 		assertThat(rows("SELECT key FROM permissions WHERE key = 'theme.upload'")).containsExactly("theme.upload");
 		assertThat(rows("SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
 				+ "WHERE p.key = 'theme.upload'")).containsExactly("0");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("37");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("38");
 		for (String key : List.of("default", "dark")) {
 			assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES (?, '{}'::jsonb)", key)).as(key)
 				.isInstanceOf(SQLException.class);
@@ -271,7 +272,7 @@ class MigrationTest {
 		exec("INSERT INTO themes (key, definition) VALUES ('dark', '{}'::jsonb)");
 		flyway("classpath:db/migration").migrate();
 		assertThat(rows("SELECT key FROM themes")).containsExactly("dark");
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("32");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
 		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('default', '{}'::jsonb)"))
 			.isInstanceOf(SQLException.class);
 	}
@@ -298,7 +299,7 @@ class MigrationTest {
 		assertThat(rows("SELECT key FROM permissions WHERE key = 'user.reset_password'")).containsExactly("user.reset_password");
 		assertThat(rows("SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
 				+ "WHERE p.key = 'user.reset_password'")).containsExactly("0");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("37");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("38");
 	}
 
 	/** 1-E 스펙 7.1: 확인 표는 재설정 표와 모양이 같다. 백필은 인증 시각이 빈 행(비활성 포함)만 채운다 — 업그레이드 로그인이 403 으로 잠기지 않게. */
@@ -330,7 +331,7 @@ class MigrationTest {
 		assertThat(rows("SELECT indexname FROM pg_indexes WHERE indexname IN "
 				+ "('email_verification_tokens_user_id_idx', 'users_created_at_id_idx') ORDER BY indexname"))
 			.containsExactly("email_verification_tokens_user_id_idx", "users_created_at_id_idx");
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("37");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("38");
 	}
 
 	/**
@@ -382,7 +383,8 @@ class MigrationTest {
 			.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23505"));
 		assertThat(rows("SELECT conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint "
 				+ "WHERE conrelid = 'role_permissions'::regclass AND contype = 'u'"))
-			.containsExactly("role_permissions_uniq UNIQUE NULLS NOT DISTINCT (role_id, permission_id, board_id)");
+			// 최신 판: V33(6-J1)이 화면 범위 칸을, V34(6-J3)가 그 테마 키를 유일성에 더했다
+			.containsExactly("role_permissions_uniq UNIQUE NULLS NOT DISTINCT (role_id, permission_id, board_id, theme_key, theme_screen)");
 
 		UUID board = UUID.fromString(rows("INSERT INTO boards (slug, name) VALUES ('mig-board', '시험') RETURNING id").get(0));
 		String scoped = "INSERT INTO role_permissions (role_id, permission_id, board_id) SELECT r.id, p.id, ? "
@@ -410,7 +412,7 @@ class MigrationTest {
 		assertThat(rows("SELECT indexdef FROM pg_indexes WHERE indexname = 'role_permissions_board_id_idx'")).singleElement()
 			.asString().endsWith("WHERE (board_id IS NOT NULL)");
 
-		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("37");
+		assertThat(rows("SELECT count(*) FROM permissions")).containsExactly("38");
 		assertThat(rows(permsOf("editor"))).containsExactlyInAnyOrder("admin.access", "page.view", "page.create",
 				"page.update", "page.delete", "page.publish", "board.view", "post.read", "post.write", "post.moderate",
 				"post.read_secret", "comment.write", "comment.moderate");
@@ -1313,7 +1315,7 @@ class MigrationTest {
 		Flyway f = flyway("classpath:db/migration");
 		f.clean();
 		f.migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("32");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
 		assertThat(rows("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'refunds'"))
 			.containsExactlyInAnyOrder("id", "order_id", "payment_id", "kind", "status", "requester", "amount", "reason", "reject_reason",
 					"request_key", "attempt", "sent_at", "pg_code", "pg_response", "done_via", "done_at", "created_at", "updated_at", "return_id");
@@ -1474,7 +1476,7 @@ class MigrationTest {
 		Flyway f = flyway("classpath:db/migration");
 		f.clean();
 		f.migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("32");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
 		assertThat(rows("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'returns'"))
 			.containsExactlyInAnyOrder("id", "order_id", "kind", "status", "reason", "reject_reason", "fault", "fee_policy", "fee_amount",
 					"created_at", "updated_at", "new_variant_id", "new_option_label", "price_difference");
@@ -1585,7 +1587,7 @@ class MigrationTest {
 		Flyway f = flyway("classpath:db/migration");
 		f.clean();
 		f.migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("32");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
 		UUID o = orderId("MIG-EXC1");
 		exec(PAY, with(pay(o, "k-exc1"), 2, "approved", 7, "2026-12-13 00:00:00+00"));
 		UUID p = UUID.fromString(rows("SELECT id FROM payments WHERE payment_key = 'k-exc1'").get(0));
@@ -1669,7 +1671,7 @@ class MigrationTest {
 		assertThat(dataBefore).hasSize(6);
 
 		flyway("classpath:db/migration").migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("32");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
 		assertThat(rows(nodes)).isEqualTo(nodesBefore);
 		assertThat(rows(data)).isEqualTo(dataBefore);
 		assertThat(rows("SELECT count(*) FROM returns WHERE new_variant_id IS NULL AND new_option_label IS NULL AND price_difference IS NULL"))
@@ -1724,7 +1726,7 @@ class MigrationTest {
 		Flyway f = flyway("classpath:db/migration");
 		f.clean();
 		f.migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("32");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
 		assertThat(rows("SELECT indexdef FROM pg_indexes WHERE indexname = 'payments_exchange_live_key'")).containsExactly(
 				"CREATE UNIQUE INDEX payments_exchange_live_key ON public.payments USING btree (return_id) "
 						+ "WHERE ((kind = 'exchange_diff'::text) AND (status <> 'failed'::text))");
@@ -1786,7 +1788,7 @@ class MigrationTest {
 		assertThat(dataBefore).hasSize(2);
 
 		flyway("classpath:db/migration").migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("32");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
 		assertThat(rows(node)).isEqualTo(nodeBefore);
 		assertThat(rows(data)).isEqualTo(dataBefore);
 		assertThat(rows("SELECT count(*) FROM payments WHERE return_id IS NULL")).containsExactly("2");
@@ -1821,7 +1823,7 @@ class MigrationTest {
 		exec(ri, item, 0, 2000, key(2));
 
 		flyway("classpath:db/migration").migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("32");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
 		assertThat(rows("SELECT table_name || '|' || column_default || '|' || is_nullable || '|' || data_type FROM information_schema.columns "
 				+ "WHERE table_schema = 'public' AND column_name = 'exchanged_quantity' ORDER BY table_name"))
 			.containsExactly("refund_items|0|NO|integer", "return_items|0|NO|integer");
@@ -1862,5 +1864,100 @@ class MigrationTest {
 		assertThat(rows("SELECT key FROM permissions WHERE key = 'user.delete'")).containsExactly("user.delete");
 		assertThat(rows("SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
 				+ "WHERE p.key = 'user.delete'")).containsExactly("0");
+	}
+
+	/**
+	 * 6-J1(V33): theme.edit_content 는 operator 전역 하나. 화면 범위 칸(theme_screen)은 키 꼴·게시판 범위와 함께 불가이고 유일성에 들어간다.
+	 * 값 표는 (테마, 화면) 하나에 객체 하나이고 themes 에 외래 키가 없다(테마를 지워도 값이 남는다). themes 의 크기 상한은 131072 다.
+	 */
+	@Test
+	void V33_테마_화면_값_표와_화면_범위_부여() throws SQLException {
+		// V33 의 모양을 본다 — V34 가 화면 범위 행에 테마 키 짝을 요구한다(그 시험은 아래)
+		Flyway f = Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword())
+			.locations("classpath:db/migration").target("33").cleanDisabled(false).load();
+		f.clean();
+		f.migrate();
+		assertThat(rows("SELECT r.key || ' ' || coalesce(rp.theme_screen, '-') FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
+				+ "JOIN permissions p ON p.id = rp.permission_id WHERE p.key = 'theme.edit_content'")).containsExactly("operator -");
+
+		// 값 표
+		for (String[] keys : List.of(new String[] { "Ocean", "hero" }, new String[] { "../x", "hero" }, new String[] { "ocean", "a-b" },
+				new String[] { "ocean", "../x" }, new String[] { "ocean", "" }, new String[] { "ocean", "Hero" })) {
+			violates("23514", null, "INSERT INTO theme_screen_values (theme_key, screen_key, data) VALUES (?, ?, '{}'::jsonb)", keys[0],
+					keys[1]);
+		}
+		violates("23514", null, "INSERT INTO theme_screen_values (theme_key, screen_key, data) VALUES ('ocean', 'hero', '[]'::jsonb)");
+		exec("INSERT INTO theme_screen_values (theme_key, screen_key, data) VALUES ('ocean', 'hero', '{\"a\":\"b\"}'::jsonb)");
+		violates("23505", null, "INSERT INTO theme_screen_values (theme_key, screen_key, data) VALUES ('ocean', 'hero', '{}'::jsonb)");
+		exec("INSERT INTO theme_screen_values (theme_key, screen_key, data) VALUES ('dusk', 'hero', '{}'::jsonb)");
+
+		// 화면 범위 칸
+		String role = rows("SELECT id FROM roles WHERE key = 'editor'").get(0);
+		String perm = rows("SELECT id FROM permissions WHERE key = 'theme.edit_content'").get(0);
+		String grant = "INSERT INTO role_permissions (role_id, permission_id, board_id, theme_screen) VALUES (?::uuid, ?::uuid, ?::uuid, ?)";
+		for (String bad : List.of("Hero", "../x", "a-b", "")) {
+			violates("23514", null, grant, role, perm, null, bad);
+		}
+		UUID board = UUID.fromString(rows("INSERT INTO boards (slug, name) VALUES ('mig-screen', '시험') RETURNING id").get(0));
+		violates("23514", "role_permissions_one_scope", grant, role, perm, board.toString(), "hero");
+		exec(grant, role, perm, null, "hero");
+		exec(grant, role, perm, null, "footer");
+		exec(grant, role, perm, null, null);
+		violates("23505", "role_permissions_uniq", grant, role, perm, null, "hero");
+		violates("23505", "role_permissions_uniq", grant, role, perm, null, null);
+
+		// themes 크기 상한: 4096 을 넘는 선언이 들어가고 131072 를 넘으면 거부
+		exec("INSERT INTO themes (key, definition) VALUES ('ocean', ?::jsonb)", "{\"a\":\"" + "x".repeat(8000) + "\"}");
+		violates("23514", "themes_definition_check", "INSERT INTO themes (key, definition) VALUES ('big', ?::jsonb)",
+				"{\"a\":\"" + "x".repeat(131100) + "\"}");
+	}
+
+	/**
+	 * 6-J3(V34, J1 검토 I-1 사용자 확정): 화면 범위 부여는 (테마 키, 화면 키) 쌍이다. 둘은 함께 NULL(전역·게시판 범위)이거나 함께 값이 있다.
+	 * V33 에서 들어간 테마 키 없는 화면 범위 행은 지운다 — 어느 테마의 부여였는지 행에도 작업 로그에도 없다(fail-closed). 다른 행은 그대로다.
+	 */
+	@Test
+	void V34_화면_범위_부여에_테마_키를_짝으로_달고_테마_키_없는_옛_행은_지운다() throws SQLException {
+		Flyway to33 = Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword())
+			.locations("classpath:db/migration").target("33").cleanDisabled(false).load();
+		to33.clean();
+		to33.migrate();
+		String role = rows("SELECT id FROM roles WHERE key = 'editor'").get(0);
+		String perm = rows("SELECT id FROM permissions WHERE key = 'theme.edit_content'").get(0);
+		String old = "INSERT INTO role_permissions (role_id, permission_id, theme_screen) VALUES (?::uuid, ?::uuid, ?)";
+		exec(old, role, perm, "hero");
+		exec(old, role, perm, null);
+		// 게시판 범위 행과 다른 권한의 전역 행(심은 부여)은 그대로다(6-J3 독립 검토 M-5)
+		UUID kept = UUID.fromString(rows("INSERT INTO boards (slug, name) VALUES ('mig-kept', '시험') RETURNING id").get(0));
+		exec("INSERT INTO role_permissions (role_id, permission_id, board_id) SELECT ?::uuid, id, ?::uuid FROM permissions WHERE key = 'post.read'",
+				role, kept.toString());
+		String others = "SELECT count(*) FILTER (WHERE board_id IS NOT NULL) || ' ' || count(*) FILTER (WHERE board_id IS NULL "
+				+ "AND theme_screen IS NULL) FROM role_permissions";
+		List<String> before = rows(others);
+		flyway("classpath:db/migration").migrate();
+		assertThat(rows(others)).isEqualTo(before);
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
+		assertThat(rows("SELECT r.key || ' ' || coalesce(rp.theme_key, '-') || ' ' || coalesce(rp.theme_screen, '-') FROM role_permissions rp "
+				+ "JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id WHERE p.key = 'theme.edit_content' ORDER BY 1"))
+			.containsExactly("editor - -", "operator - -");
+
+		String grant = "INSERT INTO role_permissions (role_id, permission_id, board_id, theme_key, theme_screen) "
+				+ "VALUES (?::uuid, ?::uuid, ?::uuid, ?, ?)";
+		// 짝: 한쪽만 있으면 거부
+		violates("23514", "role_permissions_theme_pair", grant, role, perm, null, null, "hero");
+		violates("23514", "role_permissions_theme_pair", grant, role, perm, null, "ocean", null);
+		// 테마 키 꼴은 themes·theme_screen_values 와 같다
+		for (String bad : List.of("Ocean", "../x", "o_cean", "", "1ocean", "a".repeat(33))) {
+			violates("23514", null, grant, role, perm, null, bad, "hero");
+		}
+		UUID board = UUID.fromString(rows("INSERT INTO boards (slug, name) VALUES ('mig-pair', '시험') RETURNING id").get(0));
+		violates("23514", "role_permissions_one_scope", grant, role, perm, board.toString(), "ocean", "hero");
+		// 같은 화면 키라도 테마가 다르면 다른 부여다. 같은 쌍은 한 번
+		exec(grant, role, perm, null, "ocean", "hero");
+		exec(grant, role, perm, null, "dusk", "hero");
+		violates("23505", "role_permissions_uniq", grant, role, perm, null, "ocean", "hero");
+		violates("23505", "role_permissions_uniq", grant, role, perm, null, null, null);
+		assertThat(rows("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'role_permissions_uniq'"))
+			.containsExactly("UNIQUE NULLS NOT DISTINCT (role_id, permission_id, board_id, theme_key, theme_screen)");
 	}
 }

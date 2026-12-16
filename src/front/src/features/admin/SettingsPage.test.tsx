@@ -287,40 +287,13 @@ describe("사이트 설정", () => {
     });
   });
 
-  describe("4-D2a 기본 설명", () => {
-    const NO_CONTENT = () => new Response(null, { status: 204 });
-    const SAVED = { name: "옛 이름", type: "cms", description: "옛 설명" };
-
-    it("처음_값은_site_의_description_이고_바꾸면_본문에_싣는다", async () => {
-      const f = renderSettings(NO_CONTENT, true, SAVED);
-      const u = userEvent.setup();
-      const box = await screen.findByLabelText("기본 설명");
-      expect(box).toHaveValue("옛 설명");
-      await u.clear(box);
-      await u.type(box, "새 설명");
-      await u.click(screen.getByRole("button", { name: "저장" }));
-      await waitFor(() => expect(saves(f)).toHaveLength(1));
-      expect((await saves(f)[0]![0].json()).description).toBe("새 설명");
-    });
-
-    it("저장된_값과_같으면_description_을_싣지_않는다", async () => {
-      const f = renderSettings(NO_CONTENT, true, SAVED);
+  describe("기본 설명은 A-211 로 옮겼다(6-B)", () => {
+    it("A_201_폼에_기본_설명_칸이_없고_description_을_보내지_않는다", async () => {
+      const f = renderSettings(() => new Response(null, { status: 204 }), true, { name: "옛 이름", type: "cms", description: "옛 설명" });
       await userEvent.setup().click(await screen.findByRole("button", { name: "저장" }));
       await waitFor(() => expect(saves(f)).toHaveLength(1));
+      expect(screen.queryByLabelText("기본 설명")).toBeNull();
       expect(await saves(f)[0]![0].json()).not.toHaveProperty("description");
-    });
-
-    it("422_errors_description_은_칸_옆이고_알림은_없다", async () => {
-      // 오류 글은 안내(…300자 이하)에 없는 글이어야 접근 가능한 설명이 오류 칸을 잇는지 가른다
-      renderSettings(() => json(422, { status: 422, detail: "입력이 올바르지 않습니다", errors: { description: "쓸 수 없는 문자가 있습니다" } }));
-      const u = userEvent.setup();
-      const box = await screen.findByLabelText("기본 설명");
-      await u.type(box, "설명");
-      await u.click(screen.getByRole("button", { name: "저장" }));
-      expect(await screen.findByText("쓸 수 없는 문자가 있습니다")).toHaveAttribute("id", "description-error");
-      expect(box).toHaveAttribute("aria-invalid", "true");
-      expect(box).toHaveAccessibleDescription(/쓸 수 없는 문자가 있습니다$/);
-      expect(screen.queryByRole("alert")).toBeNull();
     });
   });
 
@@ -359,6 +332,153 @@ describe("사이트 설정", () => {
       await u.click(within(group).getByRole("checkbox", { name: "테마" }));
       await u.click(screen.getByRole("button", { name: "저장" }));
       await waitFor(() => expect(group).toHaveAccessibleDescription(/고를 수 없는 메뉴가 있습니다$/));
+    });
+  });
+
+  describe("6-I 로고·파비콘(FR-310)", () => {
+    const PHOTO = "11111111-2222-4333-8444-555555555555";
+    const NEW = ["99999999-2222-4333-8444-555555555555", "88888888-2222-4333-8444-555555555555"];
+    const SAVED = { name: "옛 이름", type: "cms", email_verification_required: true, logo: `/api/media/${PHOTO}`, favicon: null };
+    const png = () => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "a.png", { type: "image/png" });
+    const uploads = (f: ReturnType<typeof mockApi>) => f.mock.calls.filter(([req]) => req.url.endsWith("/api/admin/pages/media"));
+
+    /** /api/site 는 site, 사진 올리기는 upload(없으면 NEW 차례로 201), 저장은 save(없으면 204). */
+    function renderPhotos({ site = SAVED, pageUpdate = true, save, upload }: { site?: Record<string, unknown>; pageUpdate?: boolean; save?: () => Response; upload?: (req: Request) => Response | Promise<Response> } = {}) {
+      let n = 0;
+      const f = mockApi((req) => {
+        if (req.url.endsWith("/api/me")) return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can: { "admin.access": true, "settings.update": true, "page.update": pageUpdate } });
+        if (req.url.endsWith("/api/site")) return json(200, site);
+        if (req.url.endsWith("/api/admin/reauth")) return new Response(null, { status: 204 });
+        if (req.url.endsWith("/api/admin/pages/media")) return upload ? upload(req) : json(201, { id: NEW[n], url: `/api/media/${NEW[n++]}` });
+        return save ? save() : new Response(null, { status: 204 });
+      });
+      renderWithQuery(
+        <Routes>
+          <Route path="/admin/settings" element={<SettingsPage />} />
+        </Routes>,
+        "/admin/settings",
+        { notice: true },
+      );
+      return f;
+    }
+
+    it("지금_로고는_미리보기와_빼기이고_없는_파비콘은_미리보기가_없으며_고른_파일은_올려_받은_id_를_싣는다", async () => {
+      const f = renderPhotos();
+      const u = userEvent.setup();
+      expect(await screen.findByRole("img", { name: "지금 로고" })).toHaveAttribute("src", `/api/media/${PHOTO}`);
+      expect(screen.queryByRole("img", { name: "지금 파비콘" })).toBeNull();
+      expect(screen.getByLabelText("로고 빼기")).not.toBeChecked();
+      expect(screen.queryByLabelText("파비콘 빼기")).toBeNull();
+      expect(screen.getByRole("group", { name: "로고" })).toHaveAccessibleDescription(/JPEG·PNG/);
+      expect(screen.getByRole("group", { name: "파비콘" })).toHaveAccessibleDescription(/JPEG·PNG/);
+      expect(screen.getByLabelText("새 로고")).toHaveAttribute("accept", "image/jpeg,image/png");
+      await u.upload(screen.getByLabelText("파비콘 파일"), png());
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(saves(f)).toHaveLength(1));
+      const [up] = uploads(f)[0]!;
+      expect(up.headers.get("Content-Type")).toBe("image/png");
+      expect(new Uint8Array(await up.arrayBuffer())).toEqual(new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+      const body = await saves(f)[0]![0].json();
+      expect(body.favicon).toBe(NEW[0]);
+      expect(body).not.toHaveProperty("logo");
+      await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("사이트 설정을 저장했습니다"));
+      expect(uploads(f)).toHaveLength(1);
+    });
+
+    it("빼기는_빈_값을_보내고_저장_뒤에는_빼기와_파일_칸이_비워진다", async () => {
+      const f = renderPhotos();
+      const u = userEvent.setup();
+      await u.click(await screen.findByLabelText("로고 빼기"));
+      await u.upload(screen.getByLabelText("파비콘 파일"), png());
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(saves(f)).toHaveLength(1));
+      expect((await saves(f)[0]![0].json()).logo).toBe("");
+      await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("사이트 설정을 저장했습니다"));
+      await waitFor(() => expect(screen.getByLabelText("로고 빼기")).not.toBeChecked());
+      expect((screen.getByLabelText("파비콘 파일") as HTMLInputElement).files).toHaveLength(0);
+      // 다음 저장은 두 칸을 싣지 않는다
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(saves(f)).toHaveLength(2));
+      const next = await saves(f)[1]![0].json();
+      expect(next).not.toHaveProperty("logo");
+      expect(next).not.toHaveProperty("favicon");
+    });
+
+    it("422_errors_logo_는_파일_칸에_초점이고_다시_저장하면_올린_사진을_다시_올리지_않는다", async () => {
+      let n = 0;
+      const f = renderPhotos({ save: () => (++n === 1 ? json(422, { status: 422, detail: "입력이 올바르지 않습니다", errors: { logo: "올린 사진이 아닙니다" } }) : new Response(null, { status: 204 })) });
+      const u = userEvent.setup();
+      const input = await screen.findByLabelText("새 로고");
+      await u.upload(input, png());
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      expect(await screen.findByText("올린 사진이 아닙니다")).toBeInTheDocument();
+      await waitFor(() => expect(input).toHaveFocus());
+      expect(screen.getByRole("group", { name: "로고" })).toHaveAccessibleDescription(/올린 사진이 아닙니다$/);
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent("사이트 설정을 저장했습니다"));
+      expect(uploads(f)).toHaveLength(1);
+      expect((await saves(f)[1]![0].json()).logo).toBe(NEW[0]);
+    });
+
+    it("재인증_뒤_다시_보낼_때도_올린_사진을_다시_올리지_않는다", async () => {
+      let n = 0;
+      const reauth = { type: REAUTH_TYPE, status: 403, detail: "비밀번호를 다시 입력하세요" };
+      const f = renderPhotos({ save: () => (++n === 1 ? new Response(JSON.stringify(reauth), { status: 403, headers: { "Content-Type": "application/problem+json" } }) : new Response(null, { status: 204 })) });
+      const u = userEvent.setup();
+      await u.click(await screen.findByLabelText("이메일 인증 필수"));
+      await u.upload(screen.getByLabelText("새 로고"), png());
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      await screen.findByRole("alertdialog", { name: "사이트 설정을 저장할까요?" });
+      await u.type(screen.getByLabelText("관리자 비밀번호 재확인"), "reauth-pass-fake-6");
+      await u.click(screen.getByRole("button", { name: "확인" }));
+      await waitFor(() => expect(saves(f)).toHaveLength(2));
+      expect(uploads(f)).toHaveLength(1);
+      expect(await saves(f)[1]![0].json()).toMatchObject({ email_verification_required: false, logo: NEW[0] });
+    });
+
+    it("사진_올리기가_실패하면_저장하지_않고_그_실패를_알린다", async () => {
+      const f = renderPhotos({ upload: () => json(422, { status: 422, detail: "사진 형식이 선언과 다릅니다" }) });
+      const u = userEvent.setup();
+      await u.upload(await screen.findByLabelText("새 로고"), png());
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("사진 형식이 선언과 다릅니다");
+      expect(saves(f)).toHaveLength(0);
+      expect(screen.getByTestId("notice")).toBeEmptyDOMElement();
+    });
+
+    it("로고와_파비콘을_함께_올리면_각_파일의_id_가_제_칸으로_간다", async () => {
+      // 올린 바이트로 id 를 고른다 — 올리는 차례와 상관없이 어느 파일이 어느 칸인지 본다
+      const ids: Record<number, string> = { 1: "11111111-0000-4000-8000-000000000001", 2: "22222222-0000-4000-8000-000000000002" };
+      const f = renderPhotos({ upload: async (req) => json(201, { id: ids[new Uint8Array(await req.clone().arrayBuffer())[0]!] }) });
+      const u = userEvent.setup();
+      await u.upload(await screen.findByLabelText("새 로고"), new File([new Uint8Array([1])], "logo.png", { type: "image/png" }));
+      await u.upload(screen.getByLabelText("파비콘 파일"), new File([new Uint8Array([2])], "icon.png", { type: "image/png" }));
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(saves(f)).toHaveLength(1));
+      expect(uploads(f)).toHaveLength(2);
+      expect(await saves(f)[0]![0].json()).toMatchObject({ logo: ids[1], favicon: ids[2] });
+    });
+
+    it("사진_올리기가_415_면_설정을_저장하지_않는다", async () => {
+      const f = renderPhotos({ upload: () => json(415, { status: 415, detail: "jpg·png 사진만 올릴 수 있습니다" }) });
+      const u = userEvent.setup();
+      await u.upload(await screen.findByLabelText("파비콘 파일"), png());
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      expect(uploads(f)).toHaveLength(1);
+      expect(saves(f)).toHaveLength(0);
+      expect(screen.getByTestId("notice")).toBeEmptyDOMElement();
+    });
+
+    it("page_update_가_없으면_파일_칸_대신_안내이고_빼기는_된다", async () => {
+      const f = renderPhotos({ pageUpdate: false });
+      const u = userEvent.setup();
+      expect(await screen.findAllByText("사진을 올리려면 페이지 편집 권한(page.update)이 있어야 합니다")).toHaveLength(2);
+      expect(screen.queryByLabelText(/새 로고|로고 파일|새 파비콘|파비콘 파일/)).toBeNull();
+      await u.click(screen.getByLabelText("로고 빼기"));
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(saves(f)).toHaveLength(1));
+      expect((await saves(f)[0]![0].json()).logo).toBe("");
     });
   });
 

@@ -13,7 +13,7 @@ const R_MEMBER = "00000000-0000-0000-0000-0000000000a2";
 const R_OPERATOR = "00000000-0000-0000-0000-0000000000a3";
 const PASSWORD = "reauth-pass-fake-4";
 
-type Grant = { key: string; effective: boolean; board_id?: string | null; board_name?: string | null };
+type Grant = { key: string; effective: boolean; board_id?: string | null; board_name?: string | null; theme_key?: string | null; theme_screen?: string | null };
 type Role = { id: string; key: string; name: string; description: string; is_superuser: boolean; permissions: Grant[] };
 const roles = (): Role[] => [
   { id: R_ADMIN, key: "admin", name: "관리자", description: "설치 관리자", is_superuser: true, permissions: [] },
@@ -38,7 +38,10 @@ const B2 = "00000000-0000-0000-0000-0000000000b2";
 const BOARDS = [{ id: B1, name: "시험 공개", slug: "t-public" }, { id: B2, name: "시험 회원", slug: "t-members" }];
 // 범위 시험만 쓴다 — 기존 시험의 고르기 목록(PERMISSIONS)을 그대로 두려고 따로 둔다
 const SCOPED = [...PERMISSIONS, { key: "post.read", description: "글 읽기", scoped: true }];
-const view = (permissions: unknown[] = SCOPED) => (s: State) => json(200, { roles: s.roles, permissions, boards: BOARDS });
+// 켜진 테마와 그 선언 화면(서버가 준다 — 프런트는 키를 만들지 않는다)
+const OCEAN = { key: "ocean", screens: [{ key: "hero", title: "메인 배너" }, { key: "links", title: "링크" }] };
+const view = (permissions: unknown[] = SCOPED, theme: unknown = OCEAN) => (s: State) => json(200, { roles: s.roles, permissions, boards: BOARDS, theme });
+const THEMED = [...SCOPED, { key: "theme.edit_content", description: "테마 화면 편집" }];
 const withGrants = (id: string, add: Grant[]) => roles().map((r) => (r.id === id ? { ...r, permissions: [...r.permissions, ...add] } : r));
 
 const problem = (status: number, body: unknown) =>
@@ -294,6 +297,143 @@ describe("역할", () => {
     renderRoles({ get: view(), list });
     expect(options(within(await role("운영자")).getByRole("combobox", { name: "줄 권한" }))).toEqual(["user.view", "post.read"]);
     expect(options(within(await role("회원")).getByRole("combobox", { name: "줄 권한" }))).toEqual(["admin.access", "user.view"]);
+  });
+
+  // 6-J1 검토 I-3·6-J3: 테마 화면 범위 줄(theme_key·theme_screen)은 전역 줄이 아니다 — 따로 보이고, 빼기는 자기 테마·화면 키를 싣고, 전역 보유로 세지 않는다.
+  // 같은 화면 키를 다른 테마에서 준 줄도 따로 보이고, 켜진 테마가 아니면 효력이 없다고 보인다(빼라고 하지 않는다 — 그 테마를 켜면 돌아온다)
+  it("테마_화면_범위_줄은_테마마다_따로_보이고_빼기가_자기_theme_key·theme_screen_을_보내고_전역_보유로_세지_않는다", async () => {
+    const list = withGrants(R_OPERATOR, [
+      { key: "theme.edit_content", effective: true, board_id: null, board_name: null, theme_key: null, theme_screen: null },
+      { key: "theme.edit_content", effective: true, board_id: null, board_name: null, theme_key: "dusk", theme_screen: "hero" },
+      { key: "theme.edit_content", effective: true, board_id: null, board_name: null, theme_key: "ocean", theme_screen: "hero" },
+      { key: "theme.edit_content", effective: true, board_id: null, board_name: null, theme_key: "ocean", theme_screen: "links" },
+    ]).map((r) => (r.id === R_MEMBER ? { ...r, permissions: [...r.permissions, { key: "theme.edit_content", effective: false, board_id: null, board_name: null, theme_key: "ocean", theme_screen: "hero" }] } : r));
+    // 줄 key 가 겹치면 React 가 console.error 로만 알린다 — 그걸 잡는다
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    let state: State;
+    try {
+      ({ state } = renderRoles({ get: view(THEMED), list }));
+      await role("운영자");
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
+    }
+    const u = userEvent.setup();
+    const rows = () => within(within(screen.getByRole("region", { name: "운영자" })).getByRole("list", { name: "권한" })).getAllByText("theme.edit_content").map((e) => e.closest("li")!);
+    expect(rows().map((li) => li.textContent?.replace("빼기", ""))).toEqual([
+      "theme.edit_content",
+      "theme.edit_content(테마 화면: dusk/hero)켜진 테마가 아니라 효력 없음 — 그 테마를 켜면 돌아옵니다",
+      "theme.edit_content(테마 화면: ocean/hero)",
+      "theme.edit_content(테마 화면: ocean/links)",
+    ]);
+    // 화면 범위로만 가진 키는 전역으로 다시 줄 수 있다
+    expect(options(within(await role("회원")).getByRole("combobox", { name: "줄 권한" }))).toContain("theme.edit_content");
+    for (const i of [2, 1, 0]) {
+      await u.click(within(rows()[i]!).getByRole("button", { name: "빼기" }));
+      const dialog = screen.getByRole("alertdialog", { name: "권한을 뺄까요?" });
+      if (i === 2) expect(dialog).toHaveTextContent("이 역할에서 theme.edit_content(테마 화면: ocean/hero) 권한을 뺍니다");
+      await u.click(within(dialog).getByRole("button", { name: "확인" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    }
+    await waitFor(() => expect(state.sent).toHaveLength(3));
+    expect(bodies(state)).toEqual([
+      [`/api/admin/roles/${R_OPERATOR}/permissions/revoke`, { permission: "theme.edit_content", theme_key: "ocean", theme_screen: "hero" }],
+      [`/api/admin/roles/${R_OPERATOR}/permissions/revoke`, { permission: "theme.edit_content", theme_key: "dusk", theme_screen: "hero" }],
+      [`/api/admin/roles/${R_OPERATOR}/permissions/revoke`, { permission: "theme.edit_content" }],
+    ]);
+  });
+
+  it("theme_edit_content_를_고르면_켜진_테마의_화면_고르기가_보이고_고른_화면을_테마_키와_함께_보낸다 — 「모든 화면」이면 둘 다 없다", async () => {
+    const { state } = renderRoles({
+      get: view(THEMED.filter((p) => p.key !== "user.view")),
+      post: (_p, s) => {
+        const body = JSON.parse(s.sent.at(-1)!.body) as { permission: string; theme_key?: string; theme_screen?: string };
+        const row = { key: body.permission, effective: true, board_id: null, board_name: null, theme_key: body.theme_key ?? null, theme_screen: body.theme_screen ?? null };
+        s.roles = s.roles.map((r) => (r.id === R_OPERATOR ? { ...r, permissions: [...r.permissions, row] } : r));
+        return NO_CONTENT();
+      },
+    });
+    const u = userEvent.setup();
+    const op = await role("운영자");
+    const key = within(op).getByRole("combobox", { name: "줄 권한" });
+    expect(within(op).queryByRole("combobox", { name: "테마 화면" })).toBeNull();
+    await u.selectOptions(key, "theme.edit_content");
+    const picker = within(op).getByRole("combobox", { name: "테마 화면" });
+    expect(options(picker)).toEqual(["모든 화면", "메인 배너 (hero)", "링크 (links)"]);
+    expect(picker).toHaveValue("");
+    await u.selectOptions(picker, "links");
+    const button = within(op).getByRole("button", { name: "부여" });
+    await u.click(button);
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "운영자" })).getByText("(테마 화면: ocean/links)")).toBeInTheDocument());
+    // 범위 부여 뒤에도 단추가 남는다
+    await settle();
+    expect(button).toHaveFocus();
+    // 다른 키로 바꾸면 화면 고르기가 사라지고 고른 화면을 보내지 않는다
+    await u.selectOptions(within(op).getByRole("combobox", { name: "테마 화면" }), "hero");
+    await u.selectOptions(key, "post.read");
+    expect(within(op).queryByRole("combobox", { name: "테마 화면" })).toBeNull();
+    await u.click(within(op).getByRole("button", { name: "부여" }));
+    await waitFor(() => expect(state.sent).toHaveLength(2));
+    await u.selectOptions(within(op).getByRole("combobox", { name: "줄 권한" }), "theme.edit_content");
+    await u.selectOptions(within(op).getByRole("combobox", { name: "테마 화면" }), "");
+    await u.click(within(op).getByRole("button", { name: "부여" }));
+    await waitFor(() => expect(state.sent).toHaveLength(3));
+    expect(bodies(state)).toEqual([
+      [`/api/admin/roles/${R_OPERATOR}/permissions`, { permission: "theme.edit_content", theme_key: "ocean", theme_screen: "links" }],
+      [`/api/admin/roles/${R_OPERATOR}/permissions`, { permission: "post.read" }],
+      [`/api/admin/roles/${R_OPERATOR}/permissions`, { permission: "theme.edit_content" }],
+    ]);
+  });
+
+  it("켜진_테마에_화면이_없으면_화면_고르기가_없다", async () => {
+    renderRoles({ get: view(THEMED, { key: "dark", screens: [] }) });
+    const u = userEvent.setup();
+    const op = await role("운영자");
+    await u.selectOptions(within(op).getByRole("combobox", { name: "줄 권한" }), "theme.edit_content");
+    expect(within(op).queryByRole("combobox", { name: "테마 화면" })).toBeNull();
+  });
+
+  // 6-J3 독립 검토 M-2: 그 사이 다른 관리자가 테마를 바꿨다 — 화면 고르기를 새 테마로 다시 읽고 오류 안내는 남긴다
+  it("theme_key_422_면_역할_목록을_다시_읽어_새_테마의_화면을_보이고_오류는_남는다", async () => {
+    let theme: unknown = OCEAN;
+    const { f } = renderRoles({
+      get: (s) => json(200, { roles: s.roles, permissions: THEMED, boards: BOARDS, theme }),
+      post: () => {
+        theme = { key: "dusk", screens: [{ key: "hero", title: "황혼 배너" }] };
+        return problem(422, { status: 422, errors: { theme_key: "지금 켜진 테마의 키여야 합니다" } });
+      },
+    });
+    const u = userEvent.setup();
+    const op = await role("운영자");
+    await u.selectOptions(within(op).getByRole("combobox", { name: "줄 권한" }), "theme.edit_content");
+    await u.selectOptions(within(op).getByRole("combobox", { name: "테마 화면" }), "hero");
+    await u.click(within(op).getByRole("button", { name: "부여" }));
+    await waitFor(() => expect(options(within(op).getByRole("combobox", { name: "테마 화면" }))).toEqual(["모든 화면", "황혼 배너 (hero)"]));
+    expect(f.mock.calls.filter(([req]) => new URL(req.url).pathname === "/api/admin/roles" && req.method === "GET")).toHaveLength(2);
+    const picker = within(op).getByRole("combobox", { name: "테마 화면" });
+    expect(within(op).getByText("지금 켜진 테마의 키여야 합니다")).toHaveAttribute("id", picker.getAttribute("aria-describedby"));
+  });
+
+  it("theme_key·theme_screen_422_는_화면_고르기_옆_칸_오류이고_초점은_화면_고르기 — role=alert 없음", async () => {
+    let n = 0;
+    renderRoles({
+      get: view(THEMED),
+      post: () => problem(422, { status: 422, errors: ++n === 1 ? { theme_screen: "활성 테마가 선언한 화면이 아닙니다" } : { theme_key: "지금 켜진 테마의 키여야 합니다" } }),
+    });
+    const u = userEvent.setup();
+    const op = await role("운영자");
+    await u.selectOptions(within(op).getByRole("combobox", { name: "줄 권한" }), "theme.edit_content");
+    const picker = within(op).getByRole("combobox", { name: "테마 화면" });
+    await u.selectOptions(picker, "hero");
+    for (const message of ["활성 테마가 선언한 화면이 아닙니다", "지금 켜진 테마의 키여야 합니다"]) {
+      await u.click(within(op).getByRole("button", { name: "부여" }));
+      await waitFor(() => expect(picker).toHaveFocus());
+      expect(within(op).getByText(message)).toHaveAttribute("id", picker.getAttribute("aria-describedby"));
+      expect(picker).toHaveAttribute("aria-invalid", "true");
+      expect(within(op).getByRole("combobox", { name: "줄 권한" })).not.toHaveAttribute("aria-invalid");
+      expect(screen.queryByRole("alert")).toBeNull();
+      await u.click(within(op).getByRole("combobox", { name: "줄 권한" }));
+    }
   });
 
   it("board_id_422_는_게시판_고르기_옆_칸_오류이고_초점은_게시판_고르기 — role=alert 없음", async () => {

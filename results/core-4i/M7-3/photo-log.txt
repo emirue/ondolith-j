@@ -1,0 +1,2 @@
+2026-12-16T03:03:46.683Z  INFO 1 --- [ondolith-j] [           main] dev.ondolithj.shared.PhotoStore          : JPEG 리더: com.twelvemonkeys.imageio.plugins.jpeg.JPEGImageReader
+2026-12-16T03:04:24.255Z  WARN 1 --- [ondolith-j] [nio-8080-exec-5] dev.ondolithj.shared.PhotoStore          : 사진 거부(메모리): need=64543808 before=32614632 after=53738040 maxMemory=91226112

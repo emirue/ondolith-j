@@ -909,6 +909,28 @@ class PostsApiTest {
 		}
 	}
 
+	/**
+	 * 6-J1 검토 M-1: 테마 화면 범위 행(board_id NULL, theme_screen 있음)은 게시판 판정에서 전역이 아니다. API 는 그런 행을 theme.edit_content
+	 * 에만 만들지만, DB 에 직접 넣은 행도 게시판 권한을 열지 않는다.
+	 */
+	@Test
+	void 테마_화면_범위_행은_게시판_권한의_전역_부여가_아니다() throws Exception {
+		UUID b = board("ps-screen", List.of());
+		try {
+			f.sql("INSERT INTO role_permissions (role_id, permission_id, theme_key, theme_screen) SELECT r.id, p.id, 'ocean', 'hero' FROM roles r, permissions p "
+					+ "WHERE r.key = 'anonymous' AND p.key = 'post.read'");
+			boolean raw = f.ctx.getBean(JdbcClient.class)
+				.sql(BoardAccess.ACTOR + " SELECT " + BoardAccess.canOn(Permission.POST_READ, "b.id")
+						+ " FROM boards b CROSS JOIN actor a WHERE b.slug = ?")
+				.params(null, false, "ps-screen").query(Boolean.class).single();
+			assertThat(raw).isFalse();
+		}
+		finally {
+			f.sql("DELETE FROM role_permissions WHERE theme_screen IS NOT NULL");
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
 	// ---- 커스텀 필드 읽기(2-C 스펙 4.3, S-26, P2C-5·8) ----
 
 	/** SQL 필드 정의. 라벨은 「라벨 <키>」. 게시판을 지우면 CASCADE 로 간다. */
@@ -1248,6 +1270,58 @@ class PostsApiTest {
 				}
 			}
 			assertThat(failed).isEmpty();
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** 6-C(FR-216): 숨은 칸(website-url)을 채운 작성은 422 「자동 입력 방지…」(원문 P-205, errors 없음)이고 행이 없다. 정상 작성은 그대로 저장된다. */
+	@Test
+	void 숨은_칸을_채운_작성은_422_이고_행이_없다() throws Exception {
+		UUID b = board("ps-trap", PUBLIC);
+		try {
+			Login w = login();
+			created(write(w.http(), "ps-trap", input("정상 글")));
+			Map<String, Object> m = new LinkedHashMap<>(Map.of("title", "스팸", "body_html", "<p>a</p>", "secret", false,
+					"website-url", "http://spam.example/"));
+			HttpResponse<String> r = write(w.http(), "ps-trap", json.writeValueAsString(m));
+			refused(r, 422, "자동 입력 방지 확인을 통과하지 못했습니다. 다시 시도하세요.");
+			assertThat(json.readTree(r.body()).has("errors")).as("%s", r.body()).isFalse();
+			assertThat(postCount(b)).isEqualTo(1);
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** 6-C: 글 수정은 숨은 칸을 읽지 않는다(원문은 P-205 새 글만) — 채워 보내도 204 이고 고친 제목이 저장된다. */
+	@Test
+	void 글_수정은_숨은_칸을_채워도_저장된다() throws Exception {
+		UUID b = board("ps-trap3", PUBLIC);
+		try {
+			Login w = login();
+			UUID id = created(write(w.http(), "ps-trap3", input("처음 글")));
+			Map<String, Object> m = new LinkedHashMap<>(Map.of("title", "고친 글", "body_html", "<p>a</p>", "secret", false,
+					"website-url", "http://spam.example/"));
+			noContent(edit(w.http(), "ps-trap3", id, json.writeValueAsString(m)));
+			assertThat(one("SELECT title FROM posts WHERE id = ?", id)).isEqualTo("고친 글");
+		}
+		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/** 6-C: 숨은 칸은 칸 검사 뒤다(원문 P-205 「다른 검증을 다 지난 뒤」) — 제목이 비면 채워 있어도 errors.title 의 422 이고 행이 없다. */
+	@Test
+	void 숨은_칸을_채워도_제목이_비면_제목의_422_다() throws Exception {
+		UUID b = board("ps-trap2", PUBLIC);
+		try {
+			Login w = login();
+			Map<String, Object> m = new LinkedHashMap<>(Map.of("title", "", "body_html", "<p>a</p>", "secret", false,
+					"website-url", "http://spam.example/"));
+			fieldError(write(w.http(), "ps-trap2", json.writeValueAsString(m)), "title", "필수입니다");
+			assertThat(postCount(b)).isZero();
 		}
 		finally {
 			f.sql("DELETE FROM boards WHERE id = ?", b);

@@ -6,14 +6,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.auth.RateLimitProperties;
+import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.mail.FakeSmtp;
+import dev.ondolithj.mail.MailQueue;
+import dev.ondolithj.mail.MailSettings;
+import dev.ondolithj.shared.ClientIp;
+import dev.ondolithj.shared.EmailCheck;
+import dev.ondolithj.shared.OperationLog;
 import jakarta.mail.Multipart;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -30,6 +40,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -221,6 +233,54 @@ class PasswordResetApiTest {
 		assertThat(rcpt(smtp, none)).isFalse();
 		assertThat(rcpt(smtp, inactive)).isFalse();
 		assertThat(tokens(off)).isZero();
+	}
+
+	/** 6-C: 숨은 칸(website-url)을 채운 요청은 있는 주소·없는 주소 모두 정상과 같은 204 이고 토큰·메일이 없다. 정상 요청은 그대로 메일이 간다. */
+	@Test
+	void 숨은_칸을_채운_요청은_있는_주소_없는_주소_모두_정상과_같은_204_이고_토큰과_메일이_없다() throws Exception {
+		String normal = email();
+		String active = email();
+		String none = email();
+		f.user(normal);
+		UUID id = f.user(active);
+		String trapped = "http://spam.example/";
+		same204(List.of(forgot(normal), f.http().post(PATH, JSON.writeValueAsString(Map.of("email", active, "website-url", trapped))),
+				f.http().post(PATH, JSON.writeValueAsString(Map.of("email", none, "website-url", trapped)))));
+		f.drainMail();
+		assertThat(smtp.await(normal, WAIT).rcpts()).containsExactly(normal);
+		assertThat(rcpt(smtp, active)).isFalse();
+		assertThat(rcpt(smtp, none)).isFalse();
+		assertThat(tokens(id)).isZero();
+	}
+
+	/** 6-C: 숨은 칸은 이메일 검사 뒤다(원문 차례) — 주소가 틀리면 채워 있어도 errors.email 의 422 다. */
+	@Test
+	void 숨은_칸을_채워도_주소가_틀리면_주소의_422_다() throws Exception {
+		HttpResponse<String> r = f.http().post(PATH, JSON.writeValueAsString(Map.of("email", "not-an-email", "website-url", "x")));
+		assertThat(r.statusCode()).as("%s", r.body()).isEqualTo(422);
+		assertThat(JSON.readTree(r.body()).get("errors").propertyNames()).containsExactly("email");
+	}
+
+	/** 6-C: 숨은 칸 검사는 reset-ip 버킷 뒤라 걸러진 요청도 한도를 하나씩 쓴다(SignupApiTest 와 같은 꼴 — 새 제한기로 처리기를 직접 부른다). */
+	@Test
+	void 숨은_칸을_채운_요청도_reset_ip_한도를_쓴다() throws Exception {
+		// 고정 시계 — hit 사이에 시간 창이 바뀌지 않게
+		RateLimiter hourly = new RateLimiter(Clock.fixed(Instant.now(), ZoneOffset.UTC), Duration.ofHours(1), 10);
+		PasswordResetController c = new PasswordResetController(f.ctx.getBean(MailSettings.class), f.ctx.getBean(MailQueue.class),
+				f.ctx.getBean(PasswordReset.class), f.ctx.getBean(EmailCheck.class), hourly, f.ctx.getBean(RateLimitProperties.class),
+				f.ctx.getBean(PasswordEncoder.class), f.ctx.getBean(OperationLog.class), false);
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		String active = email();
+		UUID id = f.user(active);
+		for (int i = 0; i < 2; i++) {
+			assertThat(c.forgot(new PasswordResetController.ForgotInput(active, "http://spam.example/"), request).getStatusCode().value())
+				.isEqualTo(204);
+		}
+		// 둘을 이미 썼으면 한도 2 인 셋째 요청(정상)은 막힌다
+		assertThat(hourly.hit("reset-ip:" + ClientIp.key(request), 2).allowed()).isFalse();
+		f.drainMail();
+		assertThat(tokens(id)).isZero();
+		assertThat(rcpt(smtp, active)).isFalse();
 	}
 
 	@Test

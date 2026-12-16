@@ -57,6 +57,8 @@ public class ShellController {
 
 	private static final String NOINDEX = "<meta name=\"robots\" content=\"noindex\">";
 
+	static final String ROBOTS_TAG = "X-Robots-Tag";
+
 	private static final int DESCRIPTION_MAX = 160;
 
 	private static final Pattern UUID_FORMAT = Pattern
@@ -64,7 +66,11 @@ public class ShellController {
 
 	// 질의 하나로 제목·설명·JSON-LD 의 공개 값과 활성 테마 키를 읽는다(/api/site 와 같은 공개 값). 사용자 정의 테마면 Themes 가 한 번 더 읽는다
 	private static final String SETTINGS = "SELECT key, value FROM settings WHERE key IN ('site.name', 'site.description', 'business.name', "
-			+ "'theme.active')";
+			+ "'theme.active', 'seo.noindex', 'seo.google_verification', 'seo.naver_verification', 'seo.bing_verification', 'seo.og_image', "
+			+ "'site.logo', 'site.favicon') "
+			// 대표 이미지·로고·파비콘은 사진 행이 있을 때만 싣는다. 깨진 값은 캐스트 전에 거른다 — 캐스트가 실패하면 모든 문서가 503 이다
+			+ "AND (key NOT IN ('seo.og_image', 'site.logo', 'site.favicon') OR EXISTS (SELECT 1 FROM media m WHERE m.id = "
+			+ "CASE WHEN value ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN value::uuid END))";
 
 	// 전체 일치로 본다 — find() 의 $ 는 끝 개행 앞에서도 맞는다(ThemeSpec 과 같다)
 	private static final Pattern HEX = Pattern.compile("#[0-9a-f]{6}");
@@ -120,7 +126,12 @@ public class ShellController {
 		List<Object> ld = new ArrayList<>(List.of(thing("WebSite", settings.getOrDefault("site.name", ""))));
 		String business = settings.get("business.name");
 		if (business != null && !business.isBlank()) {
-			ld.add(thing("Organization", business));
+			Map<String, Object> org = thing("Organization", business);
+			// A-201 로고(6-I, FR-719). Organization 은 상호가 있을 때만이다(PD-10)
+			if (settings.containsKey("site.logo")) {
+				org.put("logo", url("/api/media/" + settings.get("site.logo")));
+			}
+			ld.add(org);
 		}
 		return content(settings, new Content(null, null, "/", "website", null, ld));
 	}
@@ -261,13 +272,22 @@ public class ShellController {
 		Map<String, String> settings = settings();
 		String name = settings.getOrDefault("site.name", "");
 		Resolved theme = themed ? themes.effective(settings.get("theme.active")) : Themes.DEFAULT;
-		return respond(HttpStatus.OK, shell.get(), theme, name, NOINDEX + site(name));
+		// 메타는 4-D 상수라 늘 있다 — 「검색 노출 끄기」는 헤더만 더한다(관리 화면은 원문처럼 걸지 않는다)
+		return respond(HttpStatus.OK, shell.get(), theme, name, NOINDEX + site(name, settings), themed && noindex(settings));
 	}
 
-	/** 404 껍데기(PD-4). 질의 없이 만든다 — 없음과 비공개가 바이트까지 같다. 요청 경로·테마를 싣지 않는다. 껍데기가 없으면 503. */
+	/**
+	 * 404 껍데기(PD-4). 질의 없이 만든다 — 없음과 비공개가 바이트까지 같다. 요청 경로·테마를 싣지 않는다. 껍데기가 없으면 503. 메타가 늘 noindex 라 헤더도 늘
+	 * 붙인다(설정을 읽으면 404 에 질의가 생긴다 — P4D-8).
+	 */
 	public ResponseEntity<byte[]> notFound() {
-		return shells.current().map(s -> respond(HttpStatus.NOT_FOUND, s, Themes.DEFAULT, "찾을 수 없습니다", NOINDEX))
+		return shells.current().map(s -> respond(HttpStatus.NOT_FOUND, s, Themes.DEFAULT, "찾을 수 없습니다", NOINDEX, true))
 			.orElseGet(ShellController::unavailable);
+	}
+
+	/** 「검색 노출 끄기」(A-211, FR-718). */
+	static boolean noindex(Map<String, String> settings) {
+		return "true".equals(settings.get("seo.noindex"));
 	}
 
 	/** DB 오류는 503(→ failover). 몸은 고정 문구다. */
@@ -291,6 +311,9 @@ public class ShellController {
 		String title = c.title() == null ? name : c.title();
 		String url = url(c.path());
 		StringBuilder meta = new StringBuilder();
+		if (noindex(settings)) {
+			meta.append(NOINDEX);
+		}
 		if (!description.isEmpty()) {
 			meta.append(meta("name", "description", description));
 		}
@@ -300,15 +323,30 @@ public class ShellController {
 			meta.append(meta("property", "og:description", description));
 		}
 		meta.append(meta("property", "og:url", url)).append(meta("property", "og:type", c.type()));
-		if (c.image() != null) {
-			meta.append(meta("property", "og:image", url(c.image())));
+		// 자기 사진이 먼저, 없으면 A-211 대표 이미지(PD-10). 트위터(X)도 같은 사진이다
+		String image = c.image() != null ? c.image() : settings.containsKey("seo.og_image") ? "/api/media/" + settings.get("seo.og_image") : null;
+		if (image != null) {
+			meta.append(meta("property", "og:image", url(image))).append(meta("name", "twitter:image", url(image)));
 		}
-		meta.append(site(name));
+		meta.append(site(name, settings));
+		// 소유 확인은 콘솔이 홈 <head> 에서 찾는다 — 홈에만 싣는다. 메타 이름은 admin SeoController 와 같다
+		if (c.path().equals("/")) {
+			verification(meta, settings, "seo.google_verification", "google-site-verification");
+			verification(meta, settings, "seo.naver_verification", "naver-site-verification");
+			verification(meta, settings, "seo.bing_verification", "msvalidate.01");
+		}
 		if (c.ld() != null) {
 			meta.append("<script type=\"application/ld+json\">").append(ld(c.ld())).append("</script>");
 		}
 		return respond(HttpStatus.OK, shell.get(), themes.effective(settings.get("theme.active")),
-				c.title() == null ? name : c.title() + " – " + name, meta.toString());
+				c.title() == null ? name : c.title() + " – " + name, meta.toString(), noindex(settings));
+	}
+
+	private static void verification(StringBuilder meta, Map<String, String> settings, String key, String name) {
+		String value = settings.get(key);
+		if (value != null && !value.isEmpty()) {
+			meta.append(meta("name", name, value));
+		}
 	}
 
 	private Map<String, Object> thing(String type, String name) {
@@ -339,8 +377,14 @@ public class ShellController {
 		return values;
 	}
 
-	private static ResponseEntity<byte[]> respond(HttpStatus status, Shell shell, Resolved theme, String title, String meta) {
-		return ResponseEntity.status(status).contentType(HTML).body(shell.render(htmlAttrs(theme), text(title), meta + bootStyle(theme)));
+	/** noindex 면 X-Robots-Tag 도 붙인다 — 메타를 못 읽는 크롤러·HTML 밖 처리에도 걸린다(원문 renderPage). */
+	private static ResponseEntity<byte[]> respond(HttpStatus status, Shell shell, Resolved theme, String title, String meta,
+			boolean noindex) {
+		ResponseEntity.BodyBuilder b = ResponseEntity.status(status).contentType(HTML);
+		if (noindex) {
+			b.header(ROBOTS_TAG, "noindex");
+		}
+		return b.body(shell.render(htmlAttrs(theme), text(title), meta + bootStyle(theme)));
 	}
 
 	/**
@@ -398,9 +442,14 @@ public class ShellController {
 			.body("잠시 뒤 다시 시도하세요".getBytes(StandardCharsets.UTF_8));
 	}
 
-	/** 모든 껍데기(404 밖)의 사이트 메타. */
-	private static String site(String name) {
-		return meta("property", "og:site_name", name) + meta("name", "twitter:card", "summary");
+	/**
+	 * 모든 껍데기(404 밖)의 사이트 메타와 A-201 파비콘(6-I). 404 는 설정을 읽지 않아 파비콘이 없다(P4D-8) — 브라우저 기본이다. 파비콘은 상대 주소다 — 접속
+	 * 출처가 site-url 과 다르면(www·apex, 원본 직접 접속) 절대 주소는 CSP img-src 'self' 에 막힌다(6-I 검토 I-1). 검색엔진이 읽는 JSON-LD logo 만 절대 주소다.
+	 */
+	private static String site(String name, Map<String, String> settings) {
+		String icon = !settings.containsKey("site.favicon") ? ""
+				: "<link rel=\"icon\" href=\"" + text("/api/media/" + settings.get("site.favicon")) + "\">";
+		return meta("property", "og:site_name", name) + meta("name", "twitter:card", "summary") + icon;
 	}
 
 	/** 속성 값은 늘 큰따옴표 안이다. key 는 코드의 상수만 온다. */

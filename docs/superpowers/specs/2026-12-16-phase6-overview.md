@@ -109,15 +109,18 @@
   - 왜 이 자리: 4-D 껍데기(`ops/ShellController.java:58` NOINDEX, `ops/SitemapController.java:51` ROBOTS)에 얹는 일이고 CSP 를 건드리지 않는다.
   - 검증: 끄기를 켜면 모든 공개 문서에 noindex 메타와 `X-Robots-Tag`, 끄면 둘 다 없음. 붙여 넣은 태그에서 값만 뽑고 PD-11 벡터로 이스케이프. robots 추가 규칙의 개행·지시어 밖 줄은 422 이고 통과한 줄은 `/robots.txt` 끝에 붙는다.
   - 사용자 확인 전: U11.
+  - 결과(2026-12-16): U11 (가)대로 A-211(`/admin/seo`, `POST /api/admin/seo`)을 만들고 기본 설명 칸을 옮겼다. robots 추가 규칙은 기본 규칙을 덮지 못하게 원문 목록에서 Allow 를 뺐고, 소유 확인은 홈에만 싣는다. 404 는 설정과 상관없이 늘 헤더를 붙인다. 자세한 것은 `docs/decisions.md` 「Phase 6-B 구현 결과」.
 - **6-C 스팸 방지 ① honeypot** (서버 + 프런트, 작다)
   - 무엇을: 05 의 앞 절반. 가입·재설정 요청·글·댓글 네 폼의 숨은 칸. 채운 제출은 저장하지 않는다.
   - 검증: 네 API 에 그 칸을 채워 보내면 행이 늘지 않는다. 지금은 모르는 칸을 버리고 저장하므로 Red 가 선다. Jackson 설정은 이름 규칙 한 줄뿐이고(`application.properties:3`), 모르는 칸 무시를 `PagesApiTest:411`·`MenusApiTest:396` 이 단언한다. 네 API 각각은 확인 안 함.
   - 사용자 확인 전: U10, R3.
+  - 결과(2026-12-16): U10 (가)대로 숨은 칸(원문 이름 `website-url`)만 만들었다. R3 은 원문(네 폼 모두 422)과 달리 가입·재설정은 정상과 같은 204, 글·댓글은 원문대로 422 다 — 성공 응답이 새 id 라 가짜를 낼 수 없다. 댓글에는 IP 한도가 원래 없다. 자세한 것은 `docs/decisions.md` 「Phase 6-C 구현 결과」.
 - **6-D 백업 내려받기 — A-604** (서버 + 화면 하나)
   - 무엇을: 06, 48 의 남은 것. superuser + 재인증 + 작업 로그(request-core.md:250). 만들기는 POST 202 로 받고, **뒤에서 만드는 실행기(한 번에 하나)를 이 단계가 만든다.** 다 만든 파일은 목록 id 로 내려받는다(R1). 묶음은 덤프(`pg_dump -Fc`) + 업로드(U3)다. 덤프에서 세션 두 표(`SPRING_SESSION`·`SPRING_SESSION_ATTRIBUTES`, `V2__auth.sql:33-53`)의 데이터는 `--exclude-table-data` 로 뺀다 — 살아 있는 세션 ID 가 평문이라 묶음을 받은 사람이 로그인 세션을 쓸 수 있다. `deploy.md` 7·9절은 고치되 새 복원 문서는 만들지 않는다(5절).
   - 검증: 받은 덤프가 `pg_restore --list` 로 읽힌다(Testcontainers 의 DB 컨테이너 안에서). 덤프에 세션 행이 0이다. 로컬 저장소일 때 업로드 파일 수·해시가 같다(S3 일 때는 U3). 묶음에 설정 파일·`seal.key` 가 없다. superuser 아님 403, 재인증 없음 403, 작업 로그 한 줄. 만드는 중의 두 번째 만들기 요청은 겹쳐 돌지 않는다. `pg_dump` 가 없거나 판이 낮으면 원인 문구가 나온다(가짜 실행 파일 경로로 Red).
   - 시험 환경 전제: 앱이 부르는 `pg_dump` 는 시험을 돌리는 호스트(맥·CI 러너)에 있어야 하고, DB 가 `postgres:18-alpine` 이라 18 이상이어야 한다. mise 로 고정할 수 있는지는 확인 안 함이다. 안 되면 시험만 컨테이너 안의 `pg_dump` 를 부르는 길을 스펙에서 정한다.
   - 사용자 확인 전: U2·U3, R1.
+  - 결과(2026-12-16): U2 (가)·U3·R1 추천안대로 만들었다. 내려받기는 허락 POST(재인증·작업 로그)와 파일 GET(기록 없음, CloudFront 재전송에 안전)으로 나눴다. 시험의 `pg_dump` 는 DB 컨테이너 안의 것을 `docker exec` 래퍼로 부른다. 자세한 것은 `docs/decisions.md` 「Phase 6-D 구현 결과」.
 - **6-E 자동 백업** (서버 + 같은 화면)
   - 무엇을: 08. 6-D 의 실행기에 시각 트리거와 보관만 얹는다. 같은 JVM 스케줄러(NFR-103), 시각(0~23시)·보관 개수(1~30), 만들다 실패하면 이전 백업이 남는다, 같은 날 재시작해도 다시 만들지 않는다, A-604 에 마지막 백업 시각.
   - 검증: 시계를 주입한 스케줄러 시험(`AutoConfirm`·`DepositExpiry` 의 꼴), 보관 개수를 넘으면 오래된 것부터 지움, 실패 때 이전 파일 그대로.
@@ -142,9 +145,13 @@
   - **H2 에디터 「지도 넣기」**: 장소 검색·지도 누르기·블록 넣기(Tiptap 노드). 키가 없으면 자리표시.
   - 사용자 확인 전: U7·U8·U9, R5.
 - **6-I 로고·파비콘** (작다, U13 뒤): 27·31, 24 의 Organization 넓히기. 검증: 지정이 없으면 기본 마크, 사진 처리를 거친 png·jpg 만 받음, JSON-LD `logo` 는 절대 주소.
+  - 결과(2026-12-16): U13 (가)대로 A-201 에 사진 두 칸(`site.logo`·`site.favicon`)을 두었고, 테마 JSON 의 로고 거부는 그대로다. 파비콘은 404 밖 모든 껍데기의 `<link rel="icon">`, 로고는 공개 머리글과 홈 Organization `logo`(상호가 있을 때만)다. `/api/site` 에 두 값이 공개된다. 자세한 것은 `docs/decisions.md` 「Phase 6-I 구현 결과」.
 - **6-J 테마 화면 A-212** (U12 뒤, 둘로)
   - **J1 선언·저장·권한**: `screens` 거부(`shared/ThemeSpec.java:43`)를 풀고, 값은 JSONB 한 표에 둔다(게시판별 CREATE TABLE 금지와 같은 길). 화면 스코프 권한을 두고, 테마를 바꿨다 되돌려도 값이 남는다.
   - **J2 관리 화면·공개 값**: 사이드바, 칸 종류별 입력(링크는 `shared/LinkCheck.java`, 사진은 A-310 처리), 공개 API 의 값.
+  - J1 결과(2026-12-16): U12 (가)+(다)대로 설정형 화면만이다. 칸은 `text`·`textarea`·`url`·`image` 넷, 값은 `theme_screen_values`(테마 키·화면 키·JSONB, V33), 권한은 원문 D41 대로 `theme.edit_content` 에 `role_permissions.theme_screen` 범위다. 관리자 API 는 GET·POST `/api/admin/theme-screens/{key}`(재인증 없음, 기록에 값 없음)다. 테마를 지워도 값은 남는다. 자세한 것은 `docs/decisions.md` 「Phase 6-J1 구현 결과」.
+  - J2 결과(2026-12-16): 관리 사이드바 「테마 설정」은 고칠 수 있는 화면만 주는 `GET /api/admin/theme-screens` 로 그리고, A-212 화면(`/admin/theme-screens/:key`)은 선언대로 칸 넷을 그린다(사진은 A-310 올리기, `page.update`). 공개 값은 익명 `GET /api/theme-screens`(JSON 까지, 공개 읽기 IP 한도)이고 그리기는 설치처 몫이다(U12 (가)). 제목·라벨·값의 방향 제어 문자는 서버가 거부한다(J1 M-3). A-403 화면 고르기는 J1 I-1 결정 대기라 만들지 않았다. 자세한 것은 `docs/decisions.md` 「Phase 6-J2 구현 결과」.
+  - J3 결과(2026-12-16): J1 I-1 을 사용자 확정대로 풀었다 — 화면 범위 부여는 `(theme_key, theme_screen)` 쌍이고(V34, 짝 CHECK, 테마 키 없는 옛 행은 삭제) 켜진 테마의 같은 키일 때만 화면을 연다. A-403 은 켜진 테마의 화면 하나로 `theme.edit_content` 를 준다. A-212 저장은 폼이 연 `theme_key` 를 싣고, 테마가 바뀌었으면 409 다. 테마를 지우면 그 테마의 화면 범위 부여도 지운다(독립 검토 I-1). 자세한 것은 `docs/decisions.md` 「Phase 6-J3 구현 결과」.
 
 **임계 경로**: U2 → 6-D → 6-E → U4·U5·U6 → 6-F1 → 6-F2a → 6-F2b → 6-F3 → 6-F4. 지도(6-H)는 이 길과 따로지만 U7 이 가장 늦게 풀릴 수 있다. 원문의 임계 경로 첫 작업은 W6-01(원문 81:519)인데, 여기서는 이미 있다.
 

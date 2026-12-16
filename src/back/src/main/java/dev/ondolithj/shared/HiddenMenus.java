@@ -15,7 +15,7 @@ public final class HiddenMenus {
 
 	public static final String KEY = "admin.hidden_menus";
 
-	static final List<String> CORE = List.of("mail", "oplog", "system", "users", "user-fields", "pages", "boards", "posts",
+	static final List<String> CORE = List.of("seo", "mail", "oplog", "system", "backup", "users", "user-fields", "pages", "boards", "posts",
 			"comments", "attachments", "menus", "themes");
 
 	static final List<String> COMMERCE = List.of("shop/orders", "shop/payments", "shop/webhooks", "shop/policy",

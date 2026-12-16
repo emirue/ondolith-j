@@ -13,6 +13,7 @@ import dev.ondolithj.mail.FakeSmtp;
 import dev.ondolithj.mail.MailLinks;
 import dev.ondolithj.mail.MailQueue;
 import dev.ondolithj.shared.AuthSettings.Branch;
+import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.EmailCheck;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.Seal;
@@ -22,7 +23,10 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -30,6 +34,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -217,7 +222,7 @@ class SignupApiTest {
 
 	/** 원격 주소 127.0.0.1(MockHttpServletRequest 기본값)에서 보낸 것과 같다. */
 	static ResponseEntity<?> direct(SignupController c, String email) {
-		return c.signup(new SignupController.SignupInput(email, NAME, PASS, null), new MockHttpServletRequest());
+		return c.signup(new SignupController.SignupInput(email, NAME, PASS, null, null), new MockHttpServletRequest());
 	}
 
 	/** 발송 스레드를 래치로 멈춘다(설정을 읽은 뒤 편지 함수에서 기다린다). 돌려준 래치를 내리면 풀린다. */
@@ -644,12 +649,101 @@ class SignupApiTest {
 		}
 	}
 
+	// --- 6-C 숨은 칸(FR-216) ---
+
+	/** 정상 본문에 숨은 칸(website-url)을 채워 보낸다. */
+	static HttpResponse<String> trapped(String email) throws Exception {
+		Map<String, Object> m = new HashMap<>();
+		m.put("email", email);
+		m.put("display_name", NAME);
+		m.put("password", PASS);
+		m.put("website-url", "http://spam.example/");
+		return post(JSON.writeValueAsString(m));
+	}
+
+	/** 상태·몸·헤더 전체. Date 는 빼고, Set-Cookie 는 값만 가린다(토큰 값은 요청마다 다르다) — 속성은 견준다. */
+	static String shape(HttpResponse<String> r) {
+		Map<String, List<String>> h = new TreeMap<>();
+		r.headers().map().forEach((k, v) -> {
+			String name = k.toLowerCase(Locale.ROOT);
+			if (!name.equals("date")) {
+				h.put(name, name.equals("set-cookie") ? v.stream().map(c -> c.replaceFirst("=[^;]*", "=…")).sorted().toList() : v);
+			}
+		});
+		return r.statusCode() + " " + h + " [" + r.body() + "]";
+	}
+
+	/** 6-C: 숨은 칸을 채운 가입은 정상과 같은 204(상태·몸·Date 밖의 헤더 전체)이고 행·메일이 없다 — 새 주소·기존 주소, 세 갈래 모두. 정상 가입은 그대로 저장된다. */
+	@Test
+	void 숨은_칸을_채운_가입은_세_갈래_모두_정상과_같은_204_이고_행과_메일이_없다() throws Exception {
+		for (Branch b : Branch.values()) {
+			branch(b);
+			String fresh = email();
+			String dup = email();
+			f.user(dup);
+			long before = users();
+			List<HttpResponse<String>> rs = List.of(signup(email()), trapped(fresh), trapped(dup));
+			same204(rs);
+			for (HttpResponse<String> r : rs) {
+				assertThat(shape(r)).as("%s", b).isEqualTo(shape(rs.get(0)));
+			}
+			assertThat(users()).as("%s", b).isEqualTo(before + 1);
+			assertThat(one("SELECT count(*) FROM users WHERE email = ?", fresh)).as("%s", b).isZero();
+			f.drainMail();
+			assertThat(List.of(rcpt(fresh), rcpt(dup))).as("%s", b).containsOnly(false);
+		}
+	}
+
+	/** 6-C: 숨은 칸을 빈 글자로 보내면 보내지 않은 것과 같다 — 정상 가입이고 행이 생긴다. */
+	@Test
+	void 숨은_칸이_빈_글자면_정상_가입이다() throws Exception {
+		String e = email();
+		Map<String, Object> m = new HashMap<>();
+		m.put("email", e);
+		m.put("display_name", NAME);
+		m.put("password", PASS);
+		m.put("website-url", "");
+		assertThat(post(JSON.writeValueAsString(m)).statusCode()).isEqualTo(204);
+		assertThat(one("SELECT count(*) FROM users WHERE email = ?", e)).isEqualTo(1);
+		f.drainMail();
+	}
+
+	/** 6-C: 숨은 칸은 칸 검사 뒤다(원문 차례) — 주소가 틀리면 채워 있어도 errors.email 의 422 이고 행이 없다. */
+	@Test
+	void 숨은_칸을_채워도_주소가_틀리면_주소의_422_다() throws Exception {
+		long before = users();
+		assertThat(errorKeys(trapped("not-an-email"))).containsExactly("email");
+		assertThat(users()).isEqualTo(before);
+	}
+
+	/** 6-C: 숨은 칸 검사는 signup-ip 버킷 뒤라 걸러진 제출도 한도를 하나 쓰고(봇이 한도 없이 두드리지 못한다), BCrypt 앞이다(원문 「해시 전에」). */
+	@Test
+	void 숨은_칸을_채운_가입은_IP_한도를_하나_쓰고_BCrypt_를_치르지_않는다() throws Exception {
+		branch(Branch.PASSWORD);
+		CountingEncoder encoder = new CountingEncoder();
+		// 고정 시계 — 두 hit 사이에 시간 창이 바뀌지 않게
+		RateLimiter hourly = new RateLimiter(Clock.fixed(Instant.now(), ZoneOffset.UTC), Duration.ofHours(1), 10);
+		SignupController c = new SignupController(f.ctx.getBean(JdbcClient.class), f.ctx.getBean(Seal.class),
+				f.ctx.getBean(MailQueue.class), f.ctx.getBean(MailLinks.class), f.ctx.getBean(PasswordReset.class),
+				f.ctx.getBean(EmailVerification.class), f.ctx.getBean(EmailCheck.class), hourly,
+				f.ctx.getBean(RateLimitProperties.class), encoder);
+		long before = users();
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		ResponseEntity<?> r = c.signup(new SignupController.SignupInput(email(), NAME, PASS, null, " "), request);
+		assertThat(r.getStatusCode().value()).isEqualTo(204);
+		assertThat(r.getBody()).isNull();
+		assertThat(encoder.encodes()).isZero();
+		assertThat(users()).isEqualTo(before);
+		// 이미 하나를 썼으면 한도 1 은 막힌다
+		assertThat(hourly.hit("signup-ip:" + ClientIp.key(request), 1).allowed()).isFalse();
+	}
+
 	// --- 로그·CSRF ---
 
 	/** T23: 가입 요청 INFO 한 줄. 주소·비밀번호가 없다. */
 	@Test
 	void 요청_레코드의_toString_은_비밀번호를_가리고_앱_로그에_주소와_비밀번호가_없다(CapturedOutput out) throws Exception {
-		assertThat(new SignupController.SignupInput("x@ondolith.test", NAME, PASS, null).toString()).isEqualTo("SignupInput[]");
+		assertThat(new SignupController.SignupInput("x@ondolith.test", NAME, PASS, null, null).toString()).isEqualTo("SignupInput[]");
 		String a = email();
 		String b = email();
 		branch(Branch.OFF);

@@ -115,7 +115,7 @@ class SiteThemeApiTest {
 		JsonNode site = json.readTree(r.body());
 		assertThat(names(site)).containsExactly("name", "type", "theme", "mail_available", "signup_open",
 				"email_verification_required", "signup_method", "signup_closed", "business", "order_view", "description",
-				"hidden_menus", "menu_choices");
+				"hidden_menus", "menu_choices", "logo", "favicon");
 		assertThat(site.get("theme")).isEqualTo(json.readTree(DEFAULT_THEME));
 		// 키 순서가 고정이고 colors 는 빠지지 않고 null 로 나간다
 		assertThat(names(site.get("theme"))).containsExactly("key", "base", "colors", "font", "density", "radius", "layout");
@@ -173,7 +173,7 @@ class SiteThemeApiTest {
 	static List<Arguments> broken() {
 		String ok = OCEAN;
 		return List.of(
-				Arguments.of("모르는 키", ok.replace("\"format\": 1,", "\"format\": 1, \"screens\": {},")),
+				Arguments.of("screens 가 배열이 아님(6-J1 전에는 모르는 키)", ok.replace("\"format\": 1,", "\"format\": 1, \"screens\": {},")),
 				Arguments.of("색에 CSS 주입", ok.replace("#0b5cad", "#fff;}body{display:none}")),
 				Arguments.of("대비 4.5 미만", ok.replace("#0b1b2b", "#777777").replace("#fbfdff", "#ffffff")),
 				Arguments.of("requires 가 코어보다 높음", ok.replace("\"requires\": \"0.0.1\"", "\"requires\": \"99.0.0\"")),

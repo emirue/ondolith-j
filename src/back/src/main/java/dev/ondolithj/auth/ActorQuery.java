@@ -35,12 +35,13 @@ public class ActorQuery {
 	// 유효 역할 = {anonymous, member} ∪ user_roles (D15 1.1).
 	// R9: anonymous·member 의 부여는 방문자 권한만 센다 — 이 규칙 전에 들어간 부여까지 효력이 없다
 	// 집계 셋(Phase 2 스펙 1.3): perms 전역만(authority), any_board 전역 ∪ 범위(/api/me), held 전역 + 사용자 역할의 범위 행(활성화 R2 의 대상 쪽).
+	// 테마 화면 범위(theme_screen, 6-J1)도 범위다 — perms 에 들면 화면 하나만 받은 역할이 모든 화면을 연다
 	// COALESCE 를 빼지 않는다 — FILTER 가 행을 모두 거르면 array_agg 는 빈 배열이 아니라 NULL 이고, 공개 프리셋 게시판이 있으면 역할 없는
 	// 회원의 행은 모두 범위 행이라 그 회원의 모든 요청이 500 이 된다(P2A-9)
 	private static final String SQL = """
 			SELECT u.email, u.display_name, u.is_active, u.sessions_valid_from,
 			       COALESCE(bool_or(%s), false) AS superuser,
-			       COALESCE(array_remove(array_agg(DISTINCT p.key) FILTER (WHERE rp.board_id IS NULL), NULL), '{}') AS perms,
+			       COALESCE(array_remove(array_agg(DISTINCT p.key) FILTER (WHERE rp.board_id IS NULL AND rp.theme_screen IS NULL), NULL), '{}') AS perms,
 			       COALESCE(array_remove(array_agg(DISTINCT p.key), NULL), '{}') AS any_board,
 			       COALESCE(array_remove(array_agg(DISTINCT p.key)
 			           FILTER (WHERE rp.board_id IS NULL OR r.key NOT IN ('anonymous', 'member')), NULL), '{}') AS held

@@ -150,7 +150,7 @@ test("나쁜 선언은 거부되고 화면이 안 바뀐다", async ({ page, sta
   const logs = stack.sql("SELECT count(*) FROM operation_logs");
 
   // themes.json 의 거부 벡터 중 대표 다섯: 색 6개·;} 탈출·모르는 키·대비 4.49 아래·format 2
-  const ids = ["오류: 색 6개(border 없음)", "오류: 색 한 칸이 ;} 탈출", "오류: 모르는 키 screens", "대비: 경계 아래 4.478 (#777777 위 흰색)", "오류: format 2"];
+  const ids = ["오류: 색 6개(border 없음)", "오류: 색 한 칸이 ;} 탈출", "오류: 모르는 키 logo", "대비: 경계 아래 4.478 (#777777 위 흰색)", "오류: format 2"];
   for (const id of ids) {
     const vector = VECTORS.declarations.find((d) => d.id === id);
     expect(vector, `벡터 ${id}`).toBeDefined();
