@@ -743,6 +743,20 @@ class ThemeScreensApiTest {
 		assertThat(grants(role)).isEmpty();
 	}
 
+	/** 6-J3 독립 검토 M-1: 빼기의 테마·화면 키가 꼴에 맞지 않으면(NUL 등) DB 에 보내지 않고 404 다(그런 부여는 있을 수 없다). */
+	@Test
+	void 빼기의_테마_키나_화면_키가_꼴에_맞지_않으면_404() throws Exception {
+		String role = scopedRole("ocean", "hero");
+		Login admin = login("admin");
+		String id = roleId(role);
+		for (List<String> bad : List.of(List.of("oc\u0000ean", "hero"), List.of("ocean", "he\u0000ro"), List.of("Ocean", "hero"), List.of("ocean", "../x"))) {
+			HttpResponse<String> r = revoke(admin.http(), id,
+					json.writeValueAsString(Map.of("permission", "theme.edit_content", "theme_key", bad.get(0), "theme_screen", bad.get(1))));
+			assertThat(r.statusCode()).as(bad + " " + r.body()).isEqualTo(404);
+		}
+		assertThat(grants(role)).containsExactly("admin.access -", "theme.edit_content ocean/hero");
+	}
+
 	@Test
 	void 화면_범위만_가진_역할은_전역_부여를_할_수_없다() throws Exception {
 		uploaded(OCEAN);

@@ -6,6 +6,7 @@ import dev.ondolithj.auth.AdminPermission;
 import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.Reauth;
 import dev.ondolithj.shared.ClientIp;
+import dev.ondolithj.shared.CustomFields;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.OperationLog;
 import dev.ondolithj.shared.OperationLog.Action;
@@ -247,6 +248,11 @@ class RolesController {
 			@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		reauth.require(request);
 		Permission p = permission(id, req, actor, Action.ROLE_REVOKE_PERMISSION, request).permission();
+		// 꼴이 틀린 테마·화면 키의 부여는 있을 수 없다 — DB 에 보내지 않는다(NUL 이 든 글자는 500 이었다, 6-J3 독립 검토 M-1)
+		if ((req.themeKey() != null && !ThemeSpec.validKey(req.themeKey()))
+				|| (req.themeScreen() != null && !CustomFields.KEY.matcher(req.themeScreen()).matches())) {
+			throw new Refused(HttpStatus.NOT_FOUND, "그런 부여가 없습니다");
+		}
 		// 그 범위만 — 전역 빼기가 범위 행을, 범위 빼기가 전역 행이나 다른 테마의 같은 화면 행을 지우지 않는다. 켜진 테마는 보지 않는다(다른 테마의
 		// 부여도 빼는 길이다). summary 의 게시판 id·테마·화면 키는 요청 값이 아니라 RETURNING
 		String summary = jdbc.sql("DELETE FROM role_permissions WHERE role_id = ? "
