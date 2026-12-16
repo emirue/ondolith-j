@@ -1593,4 +1593,86 @@ class ShellApiTest {
 		assertThat(r.getStatusCode().value()).isEqualTo(200);
 		assertThat(r.getBody()).isEqualTo(base);
 	}
+
+	// ---- 6-I 로고·파비콘(A-201 사진, FR-310·FR-719)
+
+	/**
+	 * 파비콘: 404 밖 모든 껍데기(내용·앱·관리)의 head 에 site-url 기준 절대 주소의 <link rel="icon"> 가 하나다. 지정이 없으면 없다(브라우저 기본). 404 는 설정을
+	 * 읽지 않아(P4D-8) 늘 없다. 쿠키가 붙어도 익명과 같다. 사진 행이 없어지거나 DB 값이 깨져도 싣지 않고 503 이 아니다. 빌드 index.html 에는 기본 아이콘이
+	 * 없어 둘이 나가지 않는다.
+	 */
+	@Test
+	void P6I_2_파비콘은_404_밖_모든_껍데기에_절대_주소_link_하나다() throws Exception {
+		List<String> paths = List.of("/", "/about", "/board/b-pub", "/board/b-pub/" + visible, "/login", "/me", "/admin", "/admin/users");
+		assertThat(Files.readString(Path.of("../front/index.html"))).doesNotContainPattern("(?i)rel=[\"']?[^\"'>]*icon");
+		UUID photo = media();
+		String url = "http://site.ondolith.test/api/media/" + photo;
+		TestHttp admin = admin();
+		try {
+			for (String p : paths) {
+				assertThat(doc(get(f.http(), p)).select("link[rel~=icon]")).as(p).isEmpty();
+			}
+			seo(f, "site.favicon", photo.toString());
+			for (String p : paths) {
+				HttpResponse<byte[]> r = get(f.http(), p);
+				assertThat(r.statusCode()).as(p).isEqualTo(200);
+				assertThat(doc(r).select("link[rel~=icon]")).as(p).hasSize(1);
+				assertThat(doc(r).selectFirst("link[rel~=icon]").attr("rel")).as(p).isEqualTo("icon");
+				assertThat(doc(r).selectFirst("link[rel~=icon]").attr("href")).as(p).isEqualTo(url);
+				outsideIsShell(body(r));
+				same(r, get(admin, p));
+			}
+			HttpResponse<byte[]> missing = get(f.http(), "/no-such");
+			assertThat(missing.statusCode()).isEqualTo(404);
+			assertThat(doc(missing).select("link[rel~=icon]")).isEmpty();
+			f.sql("DELETE FROM media WHERE id = ?", photo);
+			for (String broken : List.of(photo.toString(), "x')::uuid", "00000000-0000-0000-0000-00000000000g", "")) {
+				seo(f, "site.favicon", broken);
+				for (String p : List.of("/", "/login", "/admin")) {
+					HttpResponse<byte[]> r = get(f.http(), p);
+					assertThat(r.statusCode()).as(broken + " " + p).isEqualTo(200);
+					assertThat(doc(r).select("link[rel~=icon]")).as(broken + " " + p).isEmpty();
+				}
+			}
+		}
+		finally {
+			f.sql("DELETE FROM settings WHERE key = 'site.favicon'");
+		}
+	}
+
+	/**
+	 * 로고: 홈 JSON-LD Organization 의 logo 가 site-url 기준 절대 주소다(FR-719). Organization 은 상호가 있을 때만이라(PD-10) 상호가 없으면 로고도 싣지 않는다.
+	 * 로고가 없거나 사진 행이 없으면 logo 칸 자체가 없다. WebSite 에는 없다.
+	 */
+	@Test
+	void P6I_3_로고는_홈_Organization_의_절대_주소_logo_다() throws Exception {
+		UUID photo = UUID.randomUUID();
+		shop.sql("INSERT INTO media (id, stored_path, mime_type, width, height, byte_size) VALUES (?, ?, 'image/png', 1, 1, 1)", photo,
+				"media/2026/12/" + photo);
+		shop.sql("INSERT INTO settings (key, value) VALUES ('business.name', '상호 표지') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value");
+		UUID cmsPhoto = media();
+		try {
+			assertThat(ld(get(shop.http(), "/")).get(1).has("logo")).isFalse();
+			seo(shop, "site.logo", photo.toString());
+			HttpResponse<byte[]> r = get(shop.http(), "/");
+			JsonNode ld = ld(r);
+			assertThat(ld.get(0).get("@type").asString()).isEqualTo("WebSite");
+			assertThat(ld.get(0).has("logo")).isFalse();
+			assertThat(ld.get(1).get("@type").asString()).isEqualTo("Organization");
+			assertThat(ld.get(1).get("name").asString()).isEqualTo("상호 표지");
+			assertThat(ld.get(1).path("logo").asString()).isEqualTo("https://ex.test:8443/api/media/" + photo);
+			assertThat(body(get(shop.http(), "/shop"))).doesNotContain(photo.toString());
+			// 상호가 없는 사이트(cms 픽스처)는 Organization 이 없어 로고도 없다
+			seo(f, "site.logo", cmsPhoto.toString());
+			assertThat(ld(get(f.http(), "/"))).hasSize(1);
+			assertThat(body(get(f.http(), "/"))).doesNotContain(cmsPhoto.toString());
+			shop.sql("DELETE FROM media WHERE id = ?", photo);
+			assertThat(ld(get(shop.http(), "/")).get(1).has("logo")).isFalse();
+		}
+		finally {
+			for (AuthFixture x : List.of(f, shop)) {
+				x.sql("DELETE FROM settings WHERE key = 'site.logo'");
+			}
+		}
+	}
 }
