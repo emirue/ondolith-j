@@ -43,6 +43,11 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security</artifactId>
 		</dependency>
+		<!-- 소셜 로그인의 부품(등록·인가 요청·토큰 교환·사용자 정보)만 쓴다. 판은 Spring Boot 가 정한다. 스타터가 아니라 자동 구성·oauth2Login 필터가 없다 -->
+		<dependency>
+			<groupId>org.springframework.security</groupId>
+			<artifactId>spring-security-oauth2-client</artifactId>
+		</dependency>
 		<!-- 세션을 DB 에 둔다(FR-202, Phase 1-A 스펙 1절). 표는 Flyway V2 가 만든다 -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

@@ -74,7 +74,7 @@ class MigrationTest {
 		f.clean();
 		assertThatThrownBy(f::migrate).isInstanceOf(FlywayException.class);
 		assertThat(rows("SELECT table_name FROM information_schema.tables WHERE table_name = 'half_done'")).isEmpty();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35");
 	}
 
 	@Test
@@ -272,7 +272,7 @@ class MigrationTest {
 		exec("INSERT INTO themes (key, definition) VALUES ('dark', '{}'::jsonb)");
 		flyway("classpath:db/migration").migrate();
 		assertThat(rows("SELECT key FROM themes")).containsExactly("dark");
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("35");
 		assertThatThrownBy(() -> exec("INSERT INTO themes (key, definition) VALUES ('default', '{}'::jsonb)"))
 			.isInstanceOf(SQLException.class);
 	}
@@ -1315,7 +1315,7 @@ class MigrationTest {
 		Flyway f = flyway("classpath:db/migration");
 		f.clean();
 		f.migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("35");
 		assertThat(rows("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'refunds'"))
 			.containsExactlyInAnyOrder("id", "order_id", "payment_id", "kind", "status", "requester", "amount", "reason", "reject_reason",
 					"request_key", "attempt", "sent_at", "pg_code", "pg_response", "done_via", "done_at", "created_at", "updated_at", "return_id");
@@ -1476,7 +1476,7 @@ class MigrationTest {
 		Flyway f = flyway("classpath:db/migration");
 		f.clean();
 		f.migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("35");
 		assertThat(rows("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'returns'"))
 			.containsExactlyInAnyOrder("id", "order_id", "kind", "status", "reason", "reject_reason", "fault", "fee_policy", "fee_amount",
 					"created_at", "updated_at", "new_variant_id", "new_option_label", "price_difference");
@@ -1587,7 +1587,7 @@ class MigrationTest {
 		Flyway f = flyway("classpath:db/migration");
 		f.clean();
 		f.migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("35");
 		UUID o = orderId("MIG-EXC1");
 		exec(PAY, with(pay(o, "k-exc1"), 2, "approved", 7, "2026-12-13 00:00:00+00"));
 		UUID p = UUID.fromString(rows("SELECT id FROM payments WHERE payment_key = 'k-exc1'").get(0));
@@ -1671,7 +1671,7 @@ class MigrationTest {
 		assertThat(dataBefore).hasSize(6);
 
 		flyway("classpath:db/migration").migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("35");
 		assertThat(rows(nodes)).isEqualTo(nodesBefore);
 		assertThat(rows(data)).isEqualTo(dataBefore);
 		assertThat(rows("SELECT count(*) FROM returns WHERE new_variant_id IS NULL AND new_option_label IS NULL AND price_difference IS NULL"))
@@ -1726,7 +1726,7 @@ class MigrationTest {
 		Flyway f = flyway("classpath:db/migration");
 		f.clean();
 		f.migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("35");
 		assertThat(rows("SELECT indexdef FROM pg_indexes WHERE indexname = 'payments_exchange_live_key'")).containsExactly(
 				"CREATE UNIQUE INDEX payments_exchange_live_key ON public.payments USING btree (return_id) "
 						+ "WHERE ((kind = 'exchange_diff'::text) AND (status <> 'failed'::text))");
@@ -1788,7 +1788,7 @@ class MigrationTest {
 		assertThat(dataBefore).hasSize(2);
 
 		flyway("classpath:db/migration").migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("35");
 		assertThat(rows(node)).isEqualTo(nodeBefore);
 		assertThat(rows(data)).isEqualTo(dataBefore);
 		assertThat(rows("SELECT count(*) FROM payments WHERE return_id IS NULL")).containsExactly("2");
@@ -1823,7 +1823,7 @@ class MigrationTest {
 		exec(ri, item, 0, 2000, key(2));
 
 		flyway("classpath:db/migration").migrate();
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("35");
 		assertThat(rows("SELECT table_name || '|' || column_default || '|' || is_nullable || '|' || data_type FROM information_schema.columns "
 				+ "WHERE table_schema = 'public' AND column_name = 'exchanged_quantity' ORDER BY table_name"))
 			.containsExactly("refund_items|0|NO|integer", "return_items|0|NO|integer");
@@ -1936,7 +1936,7 @@ class MigrationTest {
 		List<String> before = rows(others);
 		flyway("classpath:db/migration").migrate();
 		assertThat(rows(others)).isEqualTo(before);
-		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("34");
+		assertThat(rows("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank").getLast()).isEqualTo("35");
 		assertThat(rows("SELECT r.key || ' ' || coalesce(rp.theme_key, '-') || ' ' || coalesce(rp.theme_screen, '-') FROM role_permissions rp "
 				+ "JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id WHERE p.key = 'theme.edit_content' ORDER BY 1"))
 			.containsExactly("editor - -", "operator - -");
@@ -1959,5 +1959,26 @@ class MigrationTest {
 		violates("23505", "role_permissions_uniq", grant, role, perm, null, null, null);
 		assertThat(rows("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'role_permissions_uniq'"))
 			.containsExactly("UNIQUE NULLS NOT DISTINCT (role_id, permission_id, board_id, theme_key, theme_screen)");
+	}
+
+	/** 소셜 로그인 스펙: 소셜 계정 하나는 한 사용자에게만, 사용자는 프로바이더마다 하나, 사용자를 지우면 함께 지운다. */
+	@Test
+	void V35_소셜_연결은_양쪽으로_하나씩이고_사용자와_함께_지워진다() throws SQLException {
+		Flyway f = flyway("classpath:db/migration");
+		f.clean();
+		f.migrate();
+		String a = rows("INSERT INTO users (email, password_hash) VALUES ('mig-sa@ondolith.test', '') RETURNING id").get(0);
+		String b = rows("INSERT INTO users (email, password_hash) VALUES ('mig-sb@ondolith.test', '') RETURNING id").get(0);
+		String link = "INSERT INTO social_accounts (user_id, provider, provider_uid) VALUES (?::uuid, ?, ?)";
+		exec(link, a, "google", "g-1");
+		exec(link, a, "kakao", "g-1");
+		violates("23505", "social_accounts_uid_uniq", link, b, "google", "g-1");
+		violates("23505", "social_accounts_user_provider_uniq", link, a, "google", "g-2");
+		violates("23514", null, link, b, "github", "x");
+		violates("23514", null, link, b, "naver", "");
+		violates("23514", null, link, b, "naver", "x".repeat(256));
+		exec(link, b, "naver", "x".repeat(255));
+		exec("DELETE FROM users WHERE id = ?::uuid", a);
+		assertThat(rows("SELECT provider FROM social_accounts ORDER BY provider")).containsExactly("naver");
 	}
 }
