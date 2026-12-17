@@ -39,8 +39,13 @@ public final class AuthFixture implements AutoCloseable {
 	public static final String PASSWORD = "login-pass-4b2e";
 
 	// 기본 계정·비밀번호 test 는 시험 이메일(…@ondolith.test)에 들어 있어 「DB 계정·비밀번호 없음」 단언이 거짓 실패한다
-	public final PostgreSQLContainer pg = new TestPostgres("postgres:18-alpine").withUsername("fixture_owner")
-		.withPassword("pg-pass-2b7e");
+	public final PostgreSQLContainer pg;
+
+	/** 같은 컨테이너 안의 다른 database(사이트 시험 — SiteFixture). null 이면 컨테이너 기본 database 이고 close 가 컨테이너를 멈춘다. */
+	private final String database;
+
+	/** 사이트 모듈(사이트 확장 스펙 2.4). null 이면 코어만 — start 전에 정한다. */
+	public Class<?> site;
 
 	public ConfigurableApplicationContext ctx;
 
@@ -51,6 +56,20 @@ public final class AuthFixture implements AutoCloseable {
 	public Path uploads;
 
 	private final BCryptPasswordEncoder bcrypt = new BCryptPasswordEncoder();
+
+	public AuthFixture() {
+		this(new TestPostgres("postgres:18-alpine").withUsername("fixture_owner").withPassword("pg-pass-2b7e"), null);
+	}
+
+	public AuthFixture(PostgreSQLContainer pg, String database) {
+		this.pg = pg;
+		this.database = database;
+	}
+
+	/** 이 고정물의 database 주소. */
+	public String jdbcUrl() {
+		return database == null ? pg.getJdbcUrl() : pg.getJdbcUrl().replaceFirst("/[^/?]+(\\?|$)", "/" + database + "$1");
+	}
 
 	/** 횟수 제한을 보지 않는 시험용: 한도를 크게 준다(같은 계정으로 1분에 여러 번 로그인한다). extra 는 그 뒤에 붙인다. */
 	public AuthFixture start(boolean secureCookies, String... extra) throws Exception {
@@ -70,7 +89,7 @@ public final class AuthFixture implements AutoCloseable {
 	/** shop 사이트로 띄운다(3-A1 스펙 A1-15): DB 를 먼저 마이그레이션하고 site.type=shop 을 넣은 뒤 start 와 같다. */
 	public AuthFixture startShop(boolean secureCookies, String... extra) throws Exception {
 		pg.start();
-		TestShop.mark(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
+		TestShop.mark(jdbcUrl(), pg.getUsername(), pg.getPassword());
 		return start(secureCookies, extra);
 	}
 
@@ -79,12 +98,12 @@ public final class AuthFixture implements AutoCloseable {
 		pg.start();
 		Path dir = Files.createTempDirectory("auth");
 		uploads = dir.resolve("u");
-		config = new ConfigFile(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword(),
+		config = new ConfigFile(jdbcUrl(), pg.getUsername(), pg.getPassword(),
 				URI.create("http://site.ondolith.test"), secureCookies, ConfigFile.newSealKey(), uploads,
 				dir.resolve("b"), Instant.now());
 		List<String> all = new ArrayList<>(List.of("--server.port=0", "--server.address=127.0.0.1"));
 		all.addAll(List.of(args));
-		ctx = Launcher.startRunning(config, all.toArray(String[]::new));
+		ctx = Launcher.startRunning(config, site, all.toArray(String[]::new));
 		return this;
 	}
 
@@ -93,7 +112,7 @@ public final class AuthFixture implements AutoCloseable {
 	}
 
 	public Connection db() throws SQLException {
-		return DriverManager.getConnection(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
+		return DriverManager.getConnection(jdbcUrl(), pg.getUsername(), pg.getPassword());
 	}
 
 	/** 계정을 만들고 역할을 준다(역할 키). 인증 시각이 있다(1-E3 — 로그인 403 밖). NULL 이 필요한 시험은 SQL 한 줄로 비운다. */
@@ -208,6 +227,8 @@ public final class AuthFixture implements AutoCloseable {
 		if (ctx != null) {
 			ctx.close();
 		}
-		pg.stop();
+		if (database == null) {
+			pg.stop();
+		}
 	}
 }

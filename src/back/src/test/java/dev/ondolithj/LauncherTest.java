@@ -219,7 +219,7 @@ class LauncherTest {
 				URI.create("http://site.ondolith.test"), false, ConfigFile.newSealKey(), dir.resolve("u"), dir.resolve("b"),
 				Instant.now());
 		CompletableFuture<org.springframework.context.ConfigurableApplicationContext> self = new CompletableFuture<>();
-		Launcher.contextSwitch(self, new String[] { "--server.port=0",
+		Launcher.contextSwitch(self, null, new String[] { "--server.port=0",
 				"--spring.datasource.hikari.initialization-fail-timeout=1" }).requestRunning(unreachable);
 		var installCtx = Launcher.startInstall(dir.resolve("ondolith-j.properties"), cfg -> {
 		}, "--server.port=0");

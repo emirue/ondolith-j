@@ -165,7 +165,7 @@ class SwitchTest {
 				URI.create("http://site.ondolith.test"), false, ConfigFile.newSealKey(), dir.resolve("u"), dir.resolve("b"),
 				Instant.now());
 		var installCtx = Launcher.startInstall(dir.resolve("ondolith-j.properties"), "--server.port=0");
-		Launcher.switchToRunning(installCtx, bad, new String[] { "--server.port=0",
+		Launcher.switchToRunning(installCtx, bad, null, new String[] { "--server.port=0",
 				"--spring.datasource.hikari.initialization-fail-timeout=1" });
 		assertThat(code.get()).isEqualTo(1);
 		assertThat(installCtx.isActive()).isFalse();
