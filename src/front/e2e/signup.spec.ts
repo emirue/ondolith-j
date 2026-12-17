@@ -209,7 +209,7 @@ test("가입 닫기: A-201 화면에서 「회원가입 받지 않음」을 저�
 
   await page.goto("/admin/settings");
   await page.getByLabel("회원가입 받지 않음").check();
-  await page.getByRole("button", { name: "저장" }).click();
+  await page.getByRole("button", { name: "저장", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("사이트 설정을 저장했습니다");
 
   const after = await browser.newContext();
