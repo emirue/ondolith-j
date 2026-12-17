@@ -9897,7 +9897,7 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 - 「DB 에 `site.*` 가 남은 채 코어만으로 떠도 멈추지 않는다」는 둘로 나눴다: `checkDb` 단위 시험(`GuardCheckTest`), 공유 사이트 DB 에 등록되지 않은 `site.gone` 을 넣고 로그인·`/api/me`·역할 목록 200(`SiteAdminApiTest`).
 - `SiteAdminTools` 는 `@Component` 가 아니라 `SiteExtensionModule` 의 `@Bean` 이다 — 공개 패키지 `dev.ondolithj.site` 는 코어만의 기동에서도 스캔된다. 작업 로그는 `OperationLog.recordSite`(대상 종류 `site`)로 쓴다. 코어 코드는 여전히 enum `Action` 만 쓴다.
 - 기동 점검 `checkApp`: 사이트 처리기 경로는 `/api/app/…` 또는 `/api/admin/site/…` 다. 사이트 모듈 밖 처리기가 `/api/admin/site/` 를 쓰면 거부한다. 접두는 빗금까지 본다(코어의 `/api/admin/site-type` 과 따로).
-- A-602: 코어만이면 `site` 칸이 빠지는 것이 아니라 null 이다(스키마를 하나로). 화면에는 줄이 없다.
+- A-602: `site` 칸은 사이트 jar 에만 있다(null 이면 `@JsonInclude(NON_NULL)` 로 칸째 뺀다 — 코어만의 응답이 PR2 전과 같다, 스펙 2.8). 처음에는 null 로 냈다가 독립 검토(advisor) 뒤 고쳤다.
 - 프런트 `src/extension/api.ts` 의 `request` 는 openapi-fetch 의 `api.request` 를 타입 없이 부른다(코어 `paths` 에 사이트 경로가 없다). 경로는 템플릿 문자열 타입 `/api/admin/site/${string}` 으로 좁힌다.
 - 관리 화면 계약 시험(`adminContract.test.ts`)의 「관리 API 글자를 쓰는 파일」 예외 목록에 `extension/api.ts`·`extension/example/NotesPage.tsx` 를 이유와 함께 더했다 — 사이트 화면은 FR-725 표 밖이다(묻는지는 사이트가 정한다).
 - `examples/site` 백엔드에는 읽기 처리기 하나만 두었다. 쓰기(재확인·작업 로그)의 예는 코어 시험 고정물 `ExampleAdminController`·`src/extension/example/NotesPage.tsx` 를 가리킨다(`docs/deploy.md` 14절).
@@ -9905,14 +9905,15 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 
 ### 한계(고치지 않음)
 
-- 역할 목록의 「효력 없음」 표시는 R9 만 본다 — 코드에서 빠진 `site.*` 부여도 효력 있음으로 보인다(실제로는 `ActorQuery` 가 건너뛰어 효력이 없다).
+- 역할 목록의 「효력 없음」 표시는 R9 만 본다 — 코드에서 빠진 `site.*` 부여도 효력 있음으로 보인다(실제로는 `ActorQuery` 가 건너뛰어 권한으로는 효력이 없다).
+- 코드에서 빠진 `site.*` 가 든 역할은 A-405 R2·Q20 에서 최고 관리자만 덮는다(닫힌 쪽). 코어 jar 로 되돌린 설치에서 그 역할을 주거나 그 계정을 다시 여는 일은 최고 관리자 몫이다 — `docs/deploy.md` 14절·CHANGELOG 에 적었다.
 - 사이트 화면 복사본(`src/front/src/extension/site/`, gitignore)은 `mise run site-example` 뒤에 남는다. HTML 싱크 검사(`tests/html-sinks.test.sh`)는 복사본도 본다 — 그래서 예제는 React `createElement` 대신 JSX(`site.tsx`)를 쓴다. 관리 화면 계약 시험의 「관리 API 글자」 검사는 코어 소스만 보도록 그 폴더를 뺐다(남은 복사본 때문에 코어 `npm test` 가 깨지지 않게).
 
 ### 확인한 것
 
 - 보안 판정 변이(원본은 cp 로 두고 되돌린 뒤 cmp 로 같음을 확인): `ActorQuery` 의 등록 키 거르기, `checkDb` 의 `site.*` 건너뛰기, `SitePermission` 키 검사, `@SiteAdmin` 식의 `ADMIN_ACCESS`·사이트 키, `checkApp` 의 `@SiteAdmin` 요구·사이트 모듈만·빗금 접두, `checkSiteKeys`, `SiteAdminTools` 의 동작 이름 검사·재확인, A-404 R4·R9·게시판 범위, A-405 R2, Q20 — 모두 시험이 Red.
 - `mise run site-example`: `--version` 이 `ondolith-j 0.0.1-SNAPSHOT · 사이트 example-site 1.0.0`, `ONDOLITHJ_SITE=1` 번들에 사이트 화면(`/api/admin/site/hello`)이 있다. 복사본이 남은 채 기본 빌드(`ONDOLITHJ_SITE` 없음)에는 없다.
-- 백엔드 전체(`nice -n 19 mise exec -- ./mvnw -q -B test`, 로컬): 160 클래스 2636 시험, 실패·오류·건너뜀 0. 벽시계 935초, surefire 시간 합 930.3초.
+- 백엔드 전체(`nice -n 19 mise exec -- ./mvnw -q -B test`, 로컬, `ebaa1dd2` 시점): 160 클래스 2636 시험, 실패·오류·건너뜀 0. 벽시계 935초, surefire 시간 합 930.3초. 그 뒤 바꾼 A-602 칸 빼기는 `SystemApiTest`·`SiteAdminApiTest`·`OpenApiFileTest` 로 다시 봤다.
 
 ### 미실행
 

@@ -123,8 +123,8 @@ describe("사이트 칸(사이트 확장 스펙 PR2)", () => {
     expect(screen.getByText("사이트", { selector: "dt" }).nextElementSibling?.textContent).toBe("example-site 1.0.0");
   });
 
-  it("site 가 null 이면 사이트 줄이 없다", async () => {
-    renderSystem(() => json(200, { version: "0.0.1-test", shell: null, database: { server_version: "18.1" }, pending_count: 0, migrations: [], site: null }));
+  it("site 칸이 없으면(코어만) 사이트 줄이 없다", async () => {
+    renderSystem(() => json(200, { version: "0.0.1-test", shell: null, database: { server_version: "18.1" }, pending_count: 0, migrations: [] }));
     await screen.findByRole("table", { name: "마이그레이션" });
     expect(screen.queryByText("사이트", { selector: "dt" })).toBeNull();
   });

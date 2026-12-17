@@ -12464,7 +12464,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description jar 버전·가져온 프런트 껍데기의 판(shell — 못 가져왔으면 null)·적용된 마이그레이션·대기 수·DB 서버 판·사이트(site — 사이트 확장 실행 파일이 아니면 null) */
+            /** @description jar 버전·가져온 프런트 껍데기의 판(shell — 못 가져왔으면 null)·적용된 마이그레이션·대기 수·DB 서버 판·사이트(site — 사이트 확장 실행 파일에만 있다) */
             200: {
                 headers: {
                     [name: string]: unknown;

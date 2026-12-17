@@ -1,5 +1,6 @@
 package dev.ondolithj.admin;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import dev.ondolithj.auth.AdminPermission;
 import dev.ondolithj.auth.GuardCheck;
 import dev.ondolithj.auth.Permission;
@@ -42,9 +43,9 @@ class SystemController {
 	record SiteInfo(String name, String version) {
 	}
 
-	/** shell 은 껍데기를 한 번도 못 가져왔으면 null 이다. site 는 사이트 모듈이 없으면 null 이다. */
+	/** shell 은 껍데기를 한 번도 못 가져왔으면 null 이다. site 는 사이트 모듈이 없으면 칸째 없다 — 코어만이면 응답이 PR2 전과 같다(스펙 2.8). */
 	record SystemInfo(String version, FrontShell shell, List<MigrationRow> migrations, int pendingCount, Database database,
-			SiteInfo site) {
+			@JsonInclude(JsonInclude.Include.NON_NULL) SiteInfo site) {
 	}
 
 	private final Flyway flyway;
@@ -70,7 +71,7 @@ class SystemController {
 
 	@AdminPermission(Permission.SETTINGS_VIEW)
 	@GetMapping("/api/admin/system")
-	@ApiResponse(responseCode = "200", description = "jar 버전·가져온 프런트 껍데기의 판(shell — 못 가져왔으면 null)·적용된 마이그레이션·대기 수·DB 서버 판·사이트(site — 사이트 확장 실행 파일이 아니면 null)")
+	@ApiResponse(responseCode = "200", description = "jar 버전·가져온 프런트 껍데기의 판(shell — 못 가져왔으면 null)·적용된 마이그레이션·대기 수·DB 서버 판·사이트(site — 사이트 확장 실행 파일에만 있다)")
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "settings.view 권한 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))

@@ -501,4 +501,4 @@ nice -n 19 mise exec -- scripts/release.sh 1.0.0
   - `front/index.ts` 는 `SITE`(`src/extension/types.ts` 의 `SiteExtension`)를 내보낸다. 코어 부품은 `@/extension/api`(요청·`useSave`·`ConfirmButton`·`SaveAlert`)와 `@/extension/types` 만 쓴다 — 그 밖은 약속이 아니다.
   - 복사본은 `ONDOLITHJ_SITE` 가 없으면 번들에 들어가지 않는다. 지운 화면 파일은 복사로 사라지지 않으니 복사 전에 그 폴더를 비운다.
 - **관리자 화면과 권한**: `SiteExtension.permissions` 에 `site.한마디` 키와 이름(1~60자)을 적는다. 처리기는 `/api/admin/site/` 아래에 `@SiteAdmin("site.…")` 을 단다 — 등록하지 않은 키·다른 경로·표시 없음은 기동이 멈춘다. 쓰기는 `SiteAdminTools.requireReauth` 뒤에 하고 `SiteAdminTools.log(request, "site.…", 대상, 요약)` 으로 작업 로그를 남긴다. 예: 이 저장소의 `src/back/src/test/java/example/site/ExampleAdminController.java`, `src/front/src/extension/example/NotesPage.tsx`.
-- **사이트 jar 에서 코어 jar 로 되돌리면**: 권한 표의 `site.*` 행과 역할의 부여는 남고 효력이 없다. 코어만으로 뜨고, 그 역할의 사용자도 로그인한다. 남은 부여는 최고 관리자가 A-404 에서 뺄 수 있다.
+- **사이트 jar 에서 코어 jar 로 되돌리면**: 권한 표의 `site.*` 행과 역할의 부여는 남고 권한으로는 효력이 없다. 코어만으로 뜨고, 그 역할의 사용자도 로그인한다. 다만 남은 `site.*` 가 든 역할은 최고 관리자만 사용자에게 줄 수 있고(A-405), 그런 역할을 가진 비활성 계정은 최고 관리자만 다시 연다(A-402 활성화). 남은 부여는 최고 관리자가 A-404 에서 뺀다.

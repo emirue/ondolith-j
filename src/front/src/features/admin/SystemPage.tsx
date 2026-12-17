@@ -37,7 +37,7 @@ export function SystemPage() {
             <dd>{data.database?.server_version}</dd>
             <dt>대기 중인 마이그레이션</dt>
             <dd>{data.pending_count}</dd>
-            {/* 사이트 확장 실행 파일만(사이트 확장 스펙 PR2). 코어만이면 site 가 null 이다 */}
+            {/* 사이트 확장 실행 파일만(사이트 확장 스펙 PR2). 코어만이면 site 칸이 없다 */}
             {data.site && (
               <>
                 <dt>사이트</dt>
