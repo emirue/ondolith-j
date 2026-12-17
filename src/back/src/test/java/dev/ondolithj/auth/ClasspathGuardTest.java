@@ -57,4 +57,18 @@ class ClasspathGuardTest {
 				.contains(site.toString());
 		}
 	}
+
+	/** Boot 는 이 네 폴더를 /** 로 표시 점검 없이 공개한다. 코어는 쓰지 않는다. */
+	@Test
+	void 코어_밖의_정적_자원_폴더는_거부한다() throws Exception {
+		URL core = root("core", "application.properties", "db/migration/V1__init.sql");
+		URL site = root("site", "static/a.css", "public/b.html", "resources/c.js", "META-INF/resources/d.js");
+		try (URLClassLoader loader = new URLClassLoader(new URL[] { core, site }, null)) {
+			assertThat(GuardCheck.classpathProblems(loader, core)).hasSize(4)
+				.anySatisfy(p -> assertThat(p).startsWith("static ").contains(site.toString()))
+				.anySatisfy(p -> assertThat(p).startsWith("public "))
+				.anySatisfy(p -> assertThat(p).startsWith("resources "))
+				.anySatisfy(p -> assertThat(p).startsWith("META-INF/resources "));
+		}
+	}
 }

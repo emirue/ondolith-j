@@ -67,6 +67,9 @@ public final class Launcher {
 			System.out.println(CoreVersion.current().line());
 			return 0;
 		}
+		if (siteModule != null) {
+			checkSite(siteModule); // 첫 설치도 — 설치 컨텍스트의 코어 Flyway 가 사이트의 db/migration 을 돌리기 전에
+		}
 		Path config = configPath(args);
 		return switch (ConfigFile.load(config)) {
 			case ConfigLoad.Missing m -> {
@@ -128,20 +131,28 @@ public final class Launcher {
 	}
 
 	/**
+	 * 사이트 모듈 점검. 어느 컨텍스트든 띄우기 전이어야 한다 — 코어 Flyway 가 사이트의 db/migration 을 코어 마이그레이션으로 돌리지 않게(사이트 확장
+	 * 스펙 2.3). 로더는 Spring·Flyway 가 자원을 찾는 문맥 클래스 로더다(Boot 실행 jar 에서는 Launcher 의 로더와 같다).
+	 */
+	static void checkSite(Class<?> siteModule) {
+		if ((siteModule.getPackageName() + ".").startsWith("dev.ondolithj.")) {
+			throw new IllegalArgumentException("사이트 모듈은 dev.ondolithj 밖의 패키지여야 합니다: " + siteModule.getName());
+		}
+		ClassLoader loader = Thread.currentThread().getContextClassLoader();
+		List<String> problems = GuardCheck.classpathProblems(loader != null ? loader : Launcher.class.getClassLoader(),
+				Launcher.class.getProtectionDomain().getCodeSource().getLocation());
+		if (!problems.isEmpty()) {
+			throw new IllegalStateException("사이트 jar 의 classpath 점검 실패:\n- " + String.join("\n- ", problems));
+		}
+	}
+
+	/**
 	 * siteModule 이 있으면 코어 내부 SiteExtensionModule 과 그 모듈을 소스로 더한다(사이트 확장 스펙 2.4). 유형 재조립도 같은 모듈을 넘긴다.
 	 * 사이트 모듈은 dev.ondolithj 밖이어야 한다 — 기동 점검이 그 패키지를 사이트 몫으로 본다.
 	 */
 	public static ConfigurableApplicationContext startRunning(ConfigFile config, Class<?> siteModule, String... args) {
 		if (siteModule != null) {
-			if ((siteModule.getPackageName() + ".").startsWith("dev.ondolithj.")) {
-				throw new IllegalArgumentException("사이트 모듈은 dev.ondolithj 밖의 패키지여야 합니다: " + siteModule.getName());
-			}
-			// 코어 Flyway 가 돌기 전이어야 한다 — 사이트의 db/migration 을 코어 마이그레이션으로 돌리지 않게(사이트 확장 스펙 2.3)
-			List<String> problems = GuardCheck.classpathProblems(Launcher.class.getClassLoader(),
-					Launcher.class.getProtectionDomain().getCodeSource().getLocation());
-			if (!problems.isEmpty()) {
-				throw new IllegalStateException("사이트 jar 의 classpath 점검 실패:\n- " + String.join("\n- ", problems));
-			}
+			checkSite(siteModule);
 		}
 		SiteMode mode;
 		try (Connection c = DriverManager.getConnection(config.dbUrl(), config.dbUser(), config.dbPassword())) {

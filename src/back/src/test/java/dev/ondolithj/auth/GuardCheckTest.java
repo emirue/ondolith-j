@@ -586,4 +586,10 @@ class GuardCheckTest {
 		assertThatThrownBy(install(fixture.site.UnmarkedSite.class)::run).hasStackTraceContaining("Unmarked#open")
 			.hasStackTraceContaining("@AppApi");
 	}
+
+	@Test
+	void 사이트가_있으면_RouterFunction_빈과_URL_이름_빈은_기동이_멈춘다() {
+		assertThatThrownBy(install(fixture.site.RoutedSite.class)::run).hasStackTraceContaining("RouterFunction 빈 routedOpen")
+			.hasStackTraceContaining("/named-open");
+	}
 }

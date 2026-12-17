@@ -34,6 +34,8 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Component;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.function.RouterFunction;
+import org.springframework.web.servlet.handler.BeanNameUrlHandlerMapping;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
@@ -105,6 +107,9 @@ public class GuardCheck implements SmartInitializingSingleton {
 		problems.addAll(checkAdminPaths(mappings));
 		problems.addAll(checkApiRoot(mappings));
 		problems.addAll(checkApp(mappings, site));
+		if (site != null) {
+			problems.addAll(checkUrlHandlers(beans));
+		}
 		SiteMode mode = siteMode.getIfAvailable();
 		problems.addAll(checkCommerce(mappings, mode == SiteMode.CMS));
 		if (mode == SiteMode.CMS_ORDERS) {
@@ -311,20 +316,41 @@ public class GuardCheck implements SmartInitializingSingleton {
 
 	/**
 	 * 사이트 jar 의 classpath 자원(사이트 확장 스펙 2.3). 같은 이름의 자원은 먼저 잡힌 한 벌만 읽혀, 사이트가 application.properties 나 db/migration 을
-	 * 가지면 코어의 보안 설정이 사라지거나 코어 Flyway 가 사이트 SQL 을 돌린다. 둘이 코어(core — Launcher 의 코드 출처) 밖에서도 나오면 문제다.
-	 * 사이트 모듈이 있을 때만 Launcher 가 컨텍스트를 띄우기 전에 부른다 — 코어 Flyway 보다 먼저여야 한다.
+	 * 가지면 코어의 보안 설정이 사라지거나 코어 Flyway 가 사이트 SQL 을 돌린다. Boot 정적 자원 폴더 넷은 /** 로 표시 점검 없이 공개된다(코어는 쓰지 않는다).
+	 * 이것들이 코어(core — Launcher 의 코드 출처) 밖에서 나오면 문제다. 사이트 모듈이 있을 때만 Launcher 가 컨텍스트를 띄우기 전에 부른다 — 코어 Flyway
+	 * 보다 먼저여야 한다.
+	 * ponytail: 폴더는 jar 의 디렉터리 항목으로만 찾는다 — 항목 없이 파일만 든 jar 는 못 본다. 그런 사이트 jar 가 나오면 jar 를 직접 훑는다.
 	 */
 	public static List<String> classpathProblems(ClassLoader loader, URL core) {
 		List<String> problems = new ArrayList<>();
-		for (String name : List.of("application.properties", "db/migration")) {
+		for (String name : List.of("application.properties", "db/migration", "static", "public", "resources", "META-INF/resources")) {
+			String hint = switch (name) {
+				case "application.properties" -> "사이트 설정은 바깥 config/application.properties 에 둔다";
+				case "db/migration" -> "사이트 SQL 은 db/site 에 둔다";
+				default -> "Boot 가 이 폴더를 표시 점검 없이 공개한다 — 사이트 화면은 프런트(@site)에 둔다";
+			};
 			try {
 				Collections.list(loader.getResources(name)).stream().filter(u -> !u.toString().startsWith(core.toString()))
-					.forEach(u -> problems.add(name + " 이 코어 밖에도 있다: " + u + " — 사이트 설정은 바깥 config/application.properties, 사이트 SQL 은 db/site 에 둔다"));
+					.forEach(u -> problems.add(name + " 이 코어 밖에도 있다: " + u + " — " + hint));
 			}
 			catch (IOException e) {
 				throw new UncheckedIOException(e);
 			}
 		}
+		return problems;
+	}
+
+	/**
+	 * 사이트가 있을 때 @RequestMapping 밖의 URL 처리기(사이트 확장 스펙 2.4). RouterFunction 빈과 이름이 / 로 시작하는 빈(BeanNameUrlHandlerMapping)은
+	 * 표시 점검을 거치지 않고 공개된다. 코어도 Boot 도 이 둘을 만들지 않는다.
+	 * ponytail: SimpleUrlHandlerMapping 빈·addResourceHandlers·addViewControllers·Servlet/Filter 등록은 보지 않는다 — 사이트가 그 길을 쓰게 되면 더한다.
+	 */
+	static List<String> checkUrlHandlers(ListableBeanFactory beans) {
+		List<String> problems = new ArrayList<>();
+		beans.getBeansOfType(RouterFunction.class).keySet()
+			.forEach(n -> problems.add("RouterFunction 빈 " + n + " — 사이트 경로는 @AppApi 를 단 @RequestMapping 처리기로만 연다"));
+		beans.getBeansOfType(BeanNameUrlHandlerMapping.class).values().forEach(m -> m.getHandlerMap().keySet()
+			.forEach(p -> problems.add("URL 이름 빈 " + p + " — 사이트 경로는 @AppApi 를 단 @RequestMapping 처리기로만 연다")));
 		return problems;
 	}
 
