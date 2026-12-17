@@ -139,6 +139,18 @@ public final class TestHttp {
 				HttpResponse.BodyHandlers.ofString());
 	}
 
+	/** get 을 비동기로(잠금을 기다리는 요청 시험). 60초 시한. */
+	public CompletableFuture<HttpResponse<String>> getAsync(String path) {
+		return client.sendAsync(HttpRequest.newBuilder(URI.create(base + path)).timeout(Duration.ofSeconds(60)).build(),
+				HttpResponse.BodyHandlers.ofString());
+	}
+
+	/** 본문 없이 CSRF 헤더를 붙여 비동기로 보낸다(DELETE 동시 요청 시험). 60초 시한. */
+	public CompletableFuture<HttpResponse<String>> sendAsync(String method, String path) throws IOException, InterruptedException {
+		return client.sendAsync(raw(method, path, "application/json", HttpRequest.BodyPublishers.noBody(), true)
+			.timeout(Duration.ofSeconds(60)).build(), HttpResponse.BodyHandlers.ofString());
+	}
+
 	private HttpRequest.Builder raw(String method, String path, String contentType, HttpRequest.BodyPublisher p,
 			boolean csrf, String... headers) throws IOException, InterruptedException {
 		HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path)).version(HttpClient.Version.HTTP_1_1)

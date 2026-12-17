@@ -86,7 +86,7 @@ class WithdrawController {
 
 	@SignedIn
 	@PostMapping("/api/me/withdraw")
-	@ApiResponse(responseCode = "204", description = "탈퇴함(비활성화). 이 세션과 다른 기기의 로그인이 끝나고 재설정·확인 토큰이 지워진다. 주문·글은 남는다", content = @Content)
+	@ApiResponse(responseCode = "204", description = "탈퇴함(비활성화). 이 세션과 다른 기기의 로그인이 끝나고 재설정·확인 토큰과 소셜 연결이 지워진다. 주문·글은 남는다", content = @Content)
 	@ApiResponse(responseCode = "400", description = "본문을 읽을 수 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함·쓰는 사이 계정이 지워짐", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
@@ -126,6 +126,8 @@ class WithdrawController {
 			if (n == 1) {
 				reset.revoke(actor.id());
 				verification.revoke(actor.id());
+				// 소셜 연결도 지운다 — 다시 켜도 옛 연결로 들어오지 않게(소셜 로그인 스펙)
+				jdbc.sql("DELETE FROM social_accounts WHERE user_id = ?").param(actor.id()).update();
 			}
 			return n;
 		});
