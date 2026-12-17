@@ -119,6 +119,8 @@ test("DOMPurify 겹: 서버를 거치지 않은 오염 HTML 도 스크립트가 
     "/v-x3 script-src-attr inline": 1, "/v-x4 script-src-attr inline": 1, "/v-x5 script-src-attr inline": 1,
     "/v-x11 script-src-attr inline": 1, "/v-x14 script-src-attr inline": 1, "/v-x15 script-src-attr inline": 1,
     "/v-x9 base-uri https://evil.example/": 1,
+    // 6-H 지도 블록 변형(X14·X3 과 같은 꼴). 로컬에서 돌리지 않은 예상값이다
+    "/v-m3 script-src-attr inline": 1, "/v-m4 script-src-attr inline": 1,
   };
   const key = (v: CspViolation) => `${new URL(v.url).pathname} ${v.directive} ${v.blocked}`;
   guard.allow((v) => Object.hasOwn(parsed, key(v)));

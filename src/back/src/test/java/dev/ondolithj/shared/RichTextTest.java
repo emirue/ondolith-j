@@ -39,7 +39,18 @@ class RichTextTest {
 			Map.entry("strong", Set.of()), Map.entry("em", Set.of()), Map.entry("h2", Set.of()),
 			Map.entry("h3", Set.of()), Map.entry("ul", Set.of()), Map.entry("ol", Set.of("start")),
 			Map.entry("li", Set.of()), Map.entry("blockquote", Set.of()), Map.entry("a", Set.of("href")),
-			Map.entry("img", Set.of("src", "alt")));
+			Map.entry("img", Set.of("src", "alt")),
+			// 6-H 지도 블록(FR-716): 지도사·좌표·확대·이름만
+			Map.entry("div", Set.of("data-map", "data-lat", "data-lng", "data-zoom", "data-label")));
+
+	// 6-H 지도 블록 값 꼴. 구현의 정규식을 읽지 않고 따로 적는다
+	static final Pattern LAT = Pattern.compile("-?\\d{1,2}(\\.\\d{1,12})?");
+
+	static final Pattern LNG = Pattern.compile("-?\\d{1,3}(\\.\\d{1,12})?");
+
+	static final Pattern ZOOM = Pattern.compile("[1-9]|1[0-4]");
+
+	static final String BLOCK = "<div data-map=\"kakao\" data-lat=\"37.5665000\" data-lng=\"126.9780000\" data-zoom=\"3\"";
 
 	static final Pattern MEDIA = Pattern
 		.compile("/api/media/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
@@ -59,7 +70,7 @@ class RichTextTest {
 
 	@Test
 	void 벡터_표의_모든_줄이_server_와_바이트까지_같다() {
-		assertThat(VECTORS).hasSize(102);
+		assertThat(VECTORS).hasSize(118);
 		for (Vector v : VECTORS) {
 			assertThat(RichText.clean(v.input())).as(v.id()).isEqualTo(v.server());
 		}
@@ -74,7 +85,7 @@ class RichTextTest {
 
 	@Test
 	void 편집기_고정_파일의_editor_는_clean_해도_같다() {
-		assertThat(EDITOR_ROWS).hasSize(22);
+		assertThat(EDITOR_ROWS).hasSize(23);
 		for (EditorRow r : EDITOR_ROWS) {
 			assertThat(RichText.clean(r.editor())).as(r.id()).isEqualTo(r.editor());
 		}
@@ -110,6 +121,20 @@ class RichTextTest {
 			// 스펙 13.2 프런트 불변식의 href 꼴. 구현의 LinkCheck 를 부르지 않고 따로 적는다
 			if (e.hasAttr("href") && !HREF.matcher(e.attr("href")).find()) {
 				bad.add("a href " + e.attr("href"));
+			}
+			// 지도 블록은 빈 요소이고 지도사는 kakao, 좌표·확대는 꼴과 범위 안이다
+			if (e.tagName().equals("div")) {
+				String lat = e.attr("data-lat");
+				String lng = e.attr("data-lng");
+				if (!e.attr("data-map").equals("kakao") || !LAT.matcher(lat).matches() || Math.abs(Double.parseDouble(lat)) > 90
+						|| !LNG.matcher(lng).matches() || Math.abs(Double.parseDouble(lng)) > 180
+						|| !ZOOM.matcher(e.attr("data-zoom")).matches() || e.childNodeSize() > 0) {
+					bad.add("지도 블록 " + e.attributes());
+				}
+				String label = e.attr("data-label");
+				if (e.hasAttr("data-label") && (label.isEmpty() || label.length() > 100 || label.matches("(?s).*[<>\"\\p{Cc}\\u202A-\\u202E\\u2066-\\u2069].*"))) {
+					bad.add("지도 이름 " + label);
+				}
 			}
 		}
 		String lower = out.toLowerCase(java.util.Locale.ROOT);
@@ -152,6 +177,52 @@ class RichTextTest {
 			assertThat(RichText.clean(out)).as(in).isEqualTo(out);
 			assertThat(violations(out)).as(in).isEmpty();
 		}
+	}
+
+	/** 지도 블록에서 속성 하나를 바꾼 꼴. value 가 null 이면 그 속성을 뺀다. */
+	static String block(String attr, String value) {
+		String b = BLOCK + " data-label=\"시청\"></div>";
+		String cut = b.replaceFirst(" " + attr + "=\"[^\"]*\"", "");
+		return value == null ? cut : cut.replace("></div>", " " + attr + "=\"" + value + "\"></div>");
+	}
+
+	@Test
+	void 지도_블록의_범위_끝은_받고_꼴이나_범위가_틀리면_블록째_지운다() {
+		for (String[] ok : new String[][] { { "data-lat", "90" }, { "data-lat", "-90.000000000000" }, { "data-lat", "0" },
+				{ "data-lng", "180" }, { "data-lng", "-180" }, { "data-lng", "-0.5" }, { "data-zoom", "1" }, { "data-zoom", "14" } }) {
+			String in = block(ok[0], ok[1]);
+			assertThat(RichText.clean(in)).as(ok[0] + "=" + ok[1]).isEqualTo(in);
+		}
+		for (String[] bad : new String[][] { { "data-map", "naver" }, { "data-map", "KAKAO" }, { "data-map", "kakao " },
+				{ "data-map", null }, { "data-lat", "90.0000001" }, { "data-lat", "-91" }, { "data-lat", "+37" }, { "data-lat", " 37" },
+				{ "data-lat", "37." }, { "data-lat", ".5" }, { "data-lat", "NaN" }, { "data-lat", "" }, { "data-lat", "37.1234567890123" },
+				{ "data-lat", "３7" }, { "data-lng", "180.0000001" }, { "data-lng", "1000" }, { "data-lng", "1e2" },
+				{ "data-lng", "Infinity" }, { "data-lng", null }, { "data-zoom", "0" }, { "data-zoom", "15" }, { "data-zoom", "3.0" },
+				{ "data-zoom", "03" }, { "data-zoom", "-1" }, { "data-zoom", null } }) {
+			assertThat(RichText.clean("<p>a</p>" + block(bad[0], bad[1]))).as(bad[0] + "=" + bad[1]).isEqualTo("<p>a</p>");
+		}
+	}
+
+	@Test
+	void 지도_이름은_100자까지이고_꺾쇠_따옴표_제어_방향_문자가_있으면_이름만_지운다() {
+		String noLabel = BLOCK + "></div>";
+		String hundred = block("data-label", "가".repeat(100));
+		assertThat(RichText.clean(hundred)).isEqualTo(hundred);
+		for (String bad : new String[] { "가".repeat(101), "", "a&quot;b", "a&lt;b", "a&gt;b", "a\tb", "a&#10;b", "a\u0085b",
+				"a‪b", "a‮b", "a⁦b", "a⁩b" }) {
+			assertThat(RichText.clean(block("data-label", bad))).as(bad).isEqualTo(noLabel);
+		}
+		// &amp; 는 글자 & 이다 — 이름에 남는다
+		String amp = block("data-label", "A&amp;B");
+		assertThat(RichText.clean(amp)).isEqualTo(amp);
+	}
+
+	@Test
+	void forSave_지도_블록만_있는_본문은_Ok() {
+		String only = BLOCK + "></div>";
+		assertThat(RichText.forSave(only)).isEqualTo(new Ok(only));
+		assertThat(RichText.forSave("<div data-map=\"naver\" data-lat=\"1\" data-lng=\"2\" data-zoom=\"3\"></div>"))
+			.isEqualTo(new Bad("본문을 입력하세요"));
 	}
 
 	@Test

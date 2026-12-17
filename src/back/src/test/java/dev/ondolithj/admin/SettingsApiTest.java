@@ -700,4 +700,41 @@ class SettingsApiTest {
 			f.sql("DELETE FROM boards WHERE id = ?", board);
 		}
 	}
+
+	/**
+	 * 6-H 카카오맵 JavaScript 키(FR-716, 원문 19-screen-io A-201): 공백 제거 뒤 영문·숫자·_·- 100자 이하, 아니면 422 이고 아무것도 저장하지 않는다. 빈 값은
+	 * 끄기, 빠지면 그대로다. 페이지에 실리는 공개 값이라 봉인하지 않고 /api/site 가 낸다(없으면 null). 작업 로그는 키 이름 요약이다.
+	 */
+	@Test
+	void P6H_1_카카오맵_키는_꼴을_보고_공개_값으로_나오며_작업_로그에_키_이름이_남는다() throws Exception {
+		String email = email();
+		UUID id = f.user(email, "operator");
+		TestHttp http = f.loginAs(email);
+		String n = name();
+		// 이름을 먼저 맞춰 둔다 — 아래 요약에 site.name 이 섞이지 않게
+		assertThat(save(http, n).statusCode()).isEqualTo(204);
+		try {
+			for (String bad : List.of("a b", "키값", "a".repeat(101), "<script>", "a/b", "a.b", "a\u0000b")) {
+				HttpResponse<String> r = save(http, n, "kakao_map_key", bad);
+				assertThat(r.statusCode()).as(bad).isEqualTo(422);
+				assertThat(json.readTree(r.body()).at("/errors/kakao_map_key").asString()).as(bad)
+					.isEqualTo("영문·숫자·_·- 로 된 100자 이하의 JavaScript 키를 넣으세요");
+			}
+			assertThat(value("map.kakao_key")).isNull();
+			assertThat(site().get("kakao_map_key").isNull()).isTrue();
+			String key = "0123456789abcdef_ABC-" + "a".repeat(79);
+			assertThat(save(http, n, "kakao_map_key", " " + key + " ").statusCode()).isEqualTo(204);
+			assertThat(value("map.kakao_key")).isEqualTo(key);
+			assertThat(site().get("kakao_map_key").asString()).isEqualTo(key);
+			assertThat(summaries(id)).containsExactly("site.name", "map.kakao_key");
+			assertThat(save(http, n).statusCode()).isEqualTo(204);
+			assertThat(value("map.kakao_key")).isEqualTo(key);
+			assertThat(save(http, n, "kakao_map_key", "").statusCode()).isEqualTo(204);
+			assertThat(site().get("kakao_map_key").isNull()).isTrue();
+			assertThat(summaries(id)).containsExactly("site.name", "map.kakao_key", "map.kakao_key");
+		}
+		finally {
+			f.sql("DELETE FROM settings WHERE key = 'map.kakao_key'");
+		}
+	}
 }

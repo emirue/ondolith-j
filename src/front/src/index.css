@@ -141,6 +141,10 @@
 :is(.rich, .ProseMirror) img { max-width: 100%; height: auto; }
 /* 고른 사진(1-C3 스펙 8.5). --ring 은 흰 바탕에서 3:1 에 못 미쳐 글자색으로 */
 .ProseMirror .ProseMirror-selectednode { outline: 2px solid var(--foreground); outline-offset: 2px; }
+/* 지도 블록(6-H). 편집기 안에서는 빈 요소라 이름을 글자로 보인다. 본문에서는 MapBlock 이 그 안에 그린다 */
+.ProseMirror div[data-map] { border: 1px dashed var(--border); border-radius: var(--radius); padding: 0.75em; color: var(--muted-foreground); }
+.ProseMirror div[data-map]::before { content: "지도: " attr(data-label); }
+.ProseMirror div[data-map]:not([data-label])::before { content: "지도"; }
 
 /* 테마 열거형(1-D 스펙 6.2). <html> 에도 미리보기 상자에도 쓰이는 속성 선택자 하나다.
    레이어 밖이라 Tailwind 의 :root 값을 덮는다(--radius 는 위 :root 와 우선순위가 같아 뒤에 둔다). sans·normal·medium 은 기본이라 규칙이 없다 */

@@ -463,3 +463,10 @@ nice -n 19 mise exec -- scripts/release.sh 1.0.0
   1. 태그: `git tag -a v<판> -m "ondolith-j <판>"`, `git push origin v<판>`. push 는 승인 뒤에 한다.
   2. GitHub Release 는 U2 의 답이 나온 뒤에 만든다. 붙일 것은 jar·zip·`SHA256SUMS` 다.
   3. S3 올리기·CloudFront 무효화는 설치처가 한다(8절, `docs/aws-config.md` 6절).
+
+## 13. 지도(카카오맵)를 쓰려면(사람이 할 것, 6-H)
+
+- 카카오 개발자 콘솔에서 앱을 만들고 JavaScript 키를 받는다. 키를 A-201 「카카오맵 JavaScript 키」에 넣는다. 키는 페이지에 실리는 공개 값이라 봉인하지 않는다 — 막는 것은 아래 도메인 등록이다.
+- 콘솔의 [앱 설정] > [앱] > [플랫폼 키] 에서 그 JavaScript 키의 「JavaScript SDK 도메인」에 방문자 도메인(`https://www.example.com`)을 등록한다. 등록하지 않으면 지도가 그려지지 않고 이름과 카카오맵 링크만 남는다.
+- 앱 관리의 [카카오맵] > [사용 설정] 을 켠다.
+- 실제 키로 지도·장소 검색이 되는지(CSP 포함)는 사용자 몫이고 아직 미실행이다.

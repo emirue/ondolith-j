@@ -3,12 +3,14 @@ import { Link } from "@tiptap/extension-link";
 import { OrderedList } from "@tiptap/extension-list";
 import { GapCursor } from "@tiptap/pm/gapcursor";
 import { NodeSelection, Selection } from "@tiptap/pm/state";
-import { EditorContent, useEditor, useEditorState, type Attributes, type Editor, type Extensions } from "@tiptap/react";
+import { EditorContent, Node, useEditor, useEditorState, type Attributes, type Editor, type Extensions } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import { useLocation } from "react-router";
 import { SaveAlert, type SaveFailure } from "@/shared/api/useSave";
 import { linkHref } from "@/shared/lib/linkHref";
+import { LABEL_BAD, readBlock } from "@/shared/ui/KakaoMap";
+import { MapPicker } from "@/shared/ui/MapPicker";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
@@ -40,6 +42,40 @@ const MediaImage = Image.extend({
     return [];
   },
 }).configure({ inline: false, allowBase64: false, resize: false });
+
+/**
+ * 지도 블록(6-H, FR-716). 빈 원자 노드이고 값은 HTML 의 글자 그대로 둔다(좌표 "37.5665000" 이 숫자로 바뀌어 저장할 때마다 본문이 바뀌지 않게).
+ * 꼴·범위가 틀린 블록은 노드가 되지 않고(서버도 블록째 지운다), 이름만 틀리면 이름만 버린다. 속성 차례는 서버 출력과 같다(editor.json E23).
+ * 편집기 안에서는 빈 요소라 CSS(index.css)가 이름을 보인다
+ */
+const KakaoMap = Node.create({
+  name: "kakaoMap",
+  group: "block",
+  atom: true,
+  addAttributes() {
+    const data = (name: string, ok: (v: string) => boolean = () => true) => ({
+      default: null,
+      parseHTML: (el: HTMLElement) => {
+        const v = el.getAttribute(`data-${name}`);
+        return v !== null && ok(v) ? v : null;
+      },
+      renderHTML: (attrs: Record<string, unknown>) => ({ [`data-${name}`]: attrs[name] }),
+    });
+    return {
+      map: data("map"),
+      lat: data("lat"),
+      lng: data("lng"),
+      zoom: data("zoom"),
+      label: data("label", (v) => v.length >= 1 && v.length <= 100 && !LABEL_BAD.test(v)),
+    };
+  },
+  parseHTML() {
+    return [{ tag: "div[data-map]", getAttrs: (el: HTMLElement) => readBlock(el) !== null && null }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ["div", HTMLAttributes];
+  },
+});
 
 /**
  * 확장 = 서버 허용 목록과 같은 노드·마크·속성만(1-C2 스펙 3.1 대조표). 짝 시험이 같은 값을 가져다 쓴다.
@@ -83,6 +119,7 @@ export const EXTENSIONS: Extensions = [
     },
   }),
   MediaImage,
+  KakaoMap,
 ];
 
 // 올리기 편의 검사(1-C3 스펙 8.2) — 방어는 서버다. 문구는 서버 3.1 표와 같다
@@ -136,6 +173,8 @@ export function RichEditor({ editor, label, labelId, error, errorId, upload }: {
   const uploading = useRef(false);
   const [busy, setBusy] = useState(false);
   const [photoFailure, setPhotoFailure] = useState<SaveFailure | null>(null);
+  const mapButton = useRef<HTMLButtonElement>(null);
+  const [mapOpen, setMapOpen] = useState(false);
 
   // 편집 영역 속성(role="textbox" 는 Tiptap 이 늘 단다)
   useEffect(() => {
@@ -273,7 +312,20 @@ export function RichEditor({ editor, label, labelId, error, errorId, upload }: {
             {busy ? "올리는 중…" : "사진"}
           </Button>
         )}
+        <Button ref={mapButton} type="button" variant="outline" size="sm" aria-expanded={mapOpen} onClick={() => setMapOpen(!mapOpen)}>지도 넣기</Button>
       </div>
+      {mapOpen && (
+        <MapPicker
+          insert={(attrs) => {
+            setMapOpen(false);
+            editor.chain().focus().insertContent({ type: "kakaoMap", attrs }).run();
+          }}
+          onClose={() => {
+            setMapOpen(false);
+            mapButton.current?.focus();
+          }}
+        />
+      )}
       <div className="flex items-end gap-2">
         <div className="flex-1 space-y-1">
           <Label htmlFor={linkId}>링크 주소</Label>

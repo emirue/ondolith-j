@@ -34,6 +34,8 @@ const settingsSchema = z.object({
   // 로고·파비콘(6-I) 빼기. 고른 파일은 폼 밖 상태다(값은 저장할 때 올려 받은 사진 id)
   remove_logo: z.boolean(),
   remove_favicon: z.boolean(),
+  // 카카오맵 JavaScript 키(6-H). 꼴은 서버가 본다(422 errors.kakao_map_key)
+  kakao_map_key: z.string(),
 });
 
 type SettingsValues = z.infer<typeof settingsSchema>;
@@ -95,6 +97,7 @@ function SettingsForm({ site, canUpload }: { site: Site; canUpload: boolean }) {
       hidden_menus: site.hidden_menus ?? [],
       remove_logo: false,
       remove_favicon: false,
+      kakao_map_key: site.kakao_map_key ?? "",
     },
   });
   const savedMenus = site.hidden_menus ?? [];
@@ -104,7 +107,7 @@ function SettingsForm({ site, canUpload }: { site: Site; canUpload: boolean }) {
   const save = useSave({
     // business 가 빠지면 서버는 그 칸을 그대로 둔다 — 저장된 값과 다를 때만 싣는다(사업자는 한 칸이라도 다르면 열 칸). 기본 설명은 A-211(SeoPage)로 옮겼다
     // 로고·파비콘은 파일을 골랐으면 올린 id, 빼기면 "", 아니면 싣지 않는다
-    send: async ({ business, hidden_menus, remove_logo, remove_favicon, files, ...rest }: SettingsValues & { files: Record<Photo, File | null> }) => {
+    send: async ({ business, hidden_menus, remove_logo, remove_favicon, kakao_map_key, files, ...rest }: SettingsValues & { files: Record<Photo, File | null> }) => {
       const photos: Partial<Record<Photo, string>> = {};
       for (const [key, remove] of [["logo", remove_logo], ["favicon", remove_favicon]] as const) {
         const file = files[key];
@@ -122,6 +125,8 @@ function SettingsForm({ site, canUpload }: { site: Site; canUpload: boolean }) {
           ...rest,
           ...(BUSINESS.some((f) => business[f.key] !== (site.business?.[f.key] ?? "")) ? { business } : {}),
           ...(hidden_menus.length !== savedMenus.length || hidden_menus.some((k) => !savedMenus.includes(k)) ? { hidden_menus } : {}),
+          // 지도 키는 바꿨을 때만 — 실으면 작업 로그에 남는다
+          ...(kakao_map_key.trim() !== (site.kakao_map_key ?? "") ? { kakao_map_key } : {}),
           ...photos,
         },
       });
@@ -140,6 +145,7 @@ function SettingsForm({ site, canUpload }: { site: Site; canUpload: boolean }) {
   const error = form.formState.errors.name?.message ?? save.fieldErrors.name;
   const methodError = save.fieldErrors.signup_method;
   const menuError = save.fieldErrors.hidden_menus;
+  const mapKeyError = save.fieldErrors.kakao_map_key;
   const menuChoices = ADMIN_SCREENS.filter((s) => s.menu && site.menu_choices?.includes(s.path));
   const verifyNotes = [
     required
@@ -241,6 +247,20 @@ function SettingsForm({ site, canUpload }: { site: Site; canUpload: boolean }) {
           {menuError && <p id="menus-error" className="text-sm text-destructive">{menuError}</p>}
         </fieldset>
       )}
+      <div className="space-y-1">
+        <Label htmlFor="kakao_map_key">카카오맵 JavaScript 키</Label>
+        <Input
+          id="kakao_map_key"
+          autoComplete="off"
+          aria-invalid={mapKeyError ? true : undefined}
+          aria-describedby={mapKeyError ? "map-key-note map-key-error" : "map-key-note"}
+          {...form.register("kakao_map_key")}
+        />
+        <p id="map-key-note" className="text-sm text-muted-foreground">
+          글·페이지 본문의 「지도 넣기」와 지도에 씁니다. 페이지에 실리는 공개 값이라 감추지 않습니다 — 카카오 개발자 콘솔의 JavaScript SDK 도메인에 이 사이트 주소를 등록해야 지도가 나옵니다. 비우면 지도 자리에 이름과 카카오맵 링크만 나옵니다.
+        </p>
+        {mapKeyError && <p id="map-key-error" className="text-sm text-destructive">{mapKeyError}</p>}
+      </div>
       <ConfirmButton submit label="저장" title="사이트 설정을 저장할까요?" description="이메일 인증을 끄려면 비밀번호를 다시 확인합니다" save={save} />
     </form>
   );

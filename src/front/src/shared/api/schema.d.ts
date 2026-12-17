@@ -4247,6 +4247,7 @@ export interface components {
             email_verification_required?: boolean;
             favicon?: string;
             hidden_menus?: string[];
+            kakao_map_key?: string;
             logo?: string;
             name?: string;
             signup_closed?: boolean;
@@ -4287,6 +4288,7 @@ export interface components {
             favicon?: string | null;
             ga4_id?: string | null;
             hidden_menus?: string[];
+            kakao_map_key?: string | null;
             logo?: string | null;
             mail_available?: boolean;
             menu_choices?: string[];
@@ -7910,7 +7912,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.name·errors.signup_method·errors["business.<키>"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)·errors.logo·errors.favicon(올린 사진 id 가 아님) */
+            /** @description 입력 오류. errors.name·errors.signup_method·errors["business.<키>"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)·errors.logo·errors.favicon(올린 사진 id 가 아님)·errors.kakao_map_key(공백 제거 뒤 영문·숫자·_·- 100자 이하가 아님) */
             422: {
                 headers: {
                     [name: string]: unknown;
