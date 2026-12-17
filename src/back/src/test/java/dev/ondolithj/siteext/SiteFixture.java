@@ -18,7 +18,7 @@ public final class SiteFixture {
 	public static final String ORIGIN_SECRET = "not-a-real-origin-secret-site0000000";
 
 	// 기본 계정·비밀번호 test 는 시험 이메일에 들어 있어 쓰지 않는다(AuthFixture 와 같은 까닭)
-	static final PostgreSQLContainer PG = new TestPostgres("postgres:18-alpine").withUsername("fixture_owner")
+	public static final PostgreSQLContainer PG = new TestPostgres("postgres:18-alpine").withUsername("fixture_owner")
 		.withPassword("pg-pass-2b7e");
 
 	private static final AtomicInteger SEQ = new AtomicInteger();

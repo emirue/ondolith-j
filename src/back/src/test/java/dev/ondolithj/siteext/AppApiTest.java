@@ -49,7 +49,7 @@ class AppApiTest {
 		}
 	}
 
-	static AppKeys.Issued issue(String name) {
+	static AppKeys.IssuedAppKey issue(String name) {
 		return f.ctx.getBean(AppKeys.class).issue(name, null);
 	}
 
@@ -64,7 +64,7 @@ class AppApiTest {
 
 	@Test
 	void 끄면_키가_있어도_없어도_404() throws Exception {
-		AppKeys.Issued k = issue("off-app");
+		AppKeys.IssuedAppKey k = issue("off-app");
 		enabled(false);
 		problem(notes("203.0.113.1", k.key()), 404);
 		problem(notes("203.0.113.1", null), 404);
@@ -75,7 +75,7 @@ class AppApiTest {
 	@Test
 	void 키_없음_틀림_폐기는_401() throws Exception {
 		enabled(true);
-		AppKeys.Issued k = issue("revoke-app");
+		AppKeys.IssuedAppKey k = issue("revoke-app");
 		problem(notes("203.0.113.2", null), 401);
 		problem(notes("203.0.113.2", "not-a-real-key-" + "x".repeat(28)), 401);
 		assertThat(notes("203.0.113.2", k.key()).statusCode()).isEqualTo(200);
@@ -86,7 +86,7 @@ class AppApiTest {
 	@Test
 	void 발급한_키로_200_이고_처리기는_키_이름을_안다() throws Exception {
 		enabled(true);
-		AppKeys.Issued k = issue("flutter-android");
+		AppKeys.IssuedAppKey k = issue("flutter-android");
 		HttpResponse<String> r = notes("203.0.113.3", k.key());
 		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
 		assertThat(r.body()).contains("\"app\":\"flutter-android\"").contains("첫 메모");
@@ -109,7 +109,7 @@ class AppApiTest {
 		assertThat(lastUsed(k)).isNotEqualTo(before);
 	}
 
-	static String lastUsed(AppKeys.Issued k) throws Exception {
+	static String lastUsed(AppKeys.IssuedAppKey k) throws Exception {
 		try (var c = f.db(); var s = c.prepareStatement("SELECT last_used_at::text FROM api_keys WHERE id = ?")) {
 			s.setObject(1, k.id());
 			try (var rs = s.executeQuery()) {
@@ -124,7 +124,7 @@ class AppApiTest {
 	void IP_601번째는_DB_를_읽기_전에_429() throws Exception {
 		IpLimit.withinOneWindow(ip -> {
 			enabled(true);
-			AppKeys.Issued k = issue("ip-app");
+			AppKeys.IssuedAppKey k = issue("ip-app");
 			TestHttp http = f.http();
 			for (int i = 0; i < 600; i++) {
 				// 키 없는 요청도 센다(틀린 키로 두드리는 경우)
@@ -143,7 +143,7 @@ class AppApiTest {
 	void 키_IP_121번째는_429_이고_다른_IP_는_통과() throws Exception {
 		IpLimit.withinOneWindow(ip -> {
 			enabled(true);
-			AppKeys.Issued k = issue("key-ip-app");
+			AppKeys.IssuedAppKey k = issue("key-ip-app");
 			TestHttp http = f.http();
 			for (int i = 0; i < 120; i++) {
 				assertThat(http.get("/api/app/v1/notes", from(ip, k.key())).statusCode()).as("%d", i).isEqualTo(200);
@@ -156,7 +156,7 @@ class AppApiTest {
 	@Test
 	void 본문이_1_MiB_를_넘으면_413() throws Exception {
 		enabled(true);
-		AppKeys.Issued k = issue("big-app");
+		AppKeys.IssuedAppKey k = issue("big-app");
 		byte[] body = ("{\"body\":\"" + "가".repeat(400_000) + "\"}").getBytes(StandardCharsets.UTF_8);
 		problem(f.http().send("POST", "/api/app/v1/notes", "application/json", body, false, false,
 				lines(from("203.0.113.6", k.key()))), 413);
@@ -165,7 +165,7 @@ class AppApiTest {
 	@Test
 	void 처리기_예외는_500_Problem() throws Exception {
 		enabled(true);
-		AppKeys.Issued k = issue("boom-app");
+		AppKeys.IssuedAppKey k = issue("boom-app");
 		HttpResponse<String> r = f.http().get("/api/app/v1/boom", from("203.0.113.7", k.key()));
 		problem(r, 500);
 		assertThat(r.body()).doesNotContain("사이트 처리기 예외");
@@ -182,7 +182,7 @@ class AppApiTest {
 		String session = admin.cookie("SESSION");
 		long rows = f.sessions();
 		problem(admin.get("/api/app/v1/notes", from("203.0.113.8")), 401);
-		AppKeys.Issued k = issue("admin-cookie-app");
+		AppKeys.IssuedAppKey k = issue("admin-cookie-app");
 		assertThat(admin.get("/api/app/v1/notes", from("203.0.113.8", k.key())).statusCode()).isEqualTo(200);
 		assertThat(admin.cookie("SESSION")).isEqualTo(session);
 		assertThat(f.sessions()).isEqualTo(rows);
@@ -193,7 +193,7 @@ class AppApiTest {
 	@Test
 	void Origin_없는_POST_가_XSRF_없이_지나고_세션을_만들지_않는다() throws Exception {
 		enabled(true);
-		AppKeys.Issued k = issue("post-app");
+		AppKeys.IssuedAppKey k = issue("post-app");
 		long rows = f.sessions();
 		TestHttp http = f.http();
 		HttpResponse<String> r = http.send("POST", "/api/app/v1/notes", "application/json",
@@ -211,7 +211,7 @@ class AppApiTest {
 	@Test
 	void 출력에_키_원문이_없다(CapturedOutput output) throws Exception {
 		enabled(true);
-		AppKeys.Issued k = issue("log-app");
+		AppKeys.IssuedAppKey k = issue("log-app");
 		notes("203.0.113.10", k.key());
 		notes("203.0.113.10", k.key() + "x");
 		f.http().get("/api/app/v1/boom", from("203.0.113.10", k.key()));

@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
 @Component
 class AppKeys {
 
-	record Issued(UUID id, String name, String key) {
+	record IssuedAppKey(UUID id, String name, String key) {
 	}
 
 	private static final SecureRandom RANDOM = new SecureRandom();
@@ -35,7 +35,7 @@ class AppKeys {
 	}
 
 	/** 원문은 돌려줄 뿐 저장하지 않는다 — 발급 응답에서 한 번만 보인다. */
-	Issued issue(String name, UUID by) {
+	IssuedAppKey issue(String name, UUID by) {
 		byte[] raw = new byte[32];
 		RANDOM.nextBytes(raw);
 		String key = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
@@ -43,7 +43,7 @@ class AppKeys {
 			.params(name, hash(key), by)
 			.query(UUID.class)
 			.single();
-		return new Issued(id, name, key);
+		return new IssuedAppKey(id, name, key);
 	}
 
 	static byte[] hash(String key) {

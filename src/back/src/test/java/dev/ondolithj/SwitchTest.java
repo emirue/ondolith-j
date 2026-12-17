@@ -155,6 +155,9 @@ class SwitchTest {
 		TestHttp http = TestHttp.of(Launcher.current());
 		assertThat(http.get("/api/site").body()).contains("\"name\":\"전환 사이트\"");
 		assertThat(http.get("/api/health").body()).contains("\"state\":\"running\"");
+		// 사이트 모듈 없이 뜨면 앱 API·A-213 이 없다(사이트 확장 스펙 4절 PR1 — 확장이 없으면 404)
+		assertThat(http.get("/api/app/v1/notes").statusCode()).isEqualTo(404);
+		assertThat(http.get("/api/admin/app-api").statusCode()).isEqualTo(404);
 	}
 
 	@Test
