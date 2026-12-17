@@ -175,7 +175,7 @@ class BackupsTest {
 		assertThat(await(b).state()).isEqualTo("done");
 		String args = Files.readString(Path.of(out + ".args"));
 		assertThat(args.lines()).containsExactly("--format=custom", "--no-password", "--exclude-table-data=spring_session",
-				"--exclude-table-data=spring_session_attributes");
+				"--exclude-table-data=spring_session_attributes", "--exclude-table-data=app_login_codes");
 		assertThat(args).doesNotContain(PASSWORD).doesNotContain("fake").doesNotContain("127.0.0.1").doesNotContain("ondolithj");
 		List<String> env = Files.readString(Path.of(out + ".env")).lines().toList();
 		assertThat(env).contains("PGHOST=127.0.0.1", "PGPORT=5432", "PGDATABASE=ondolithj", "PGUSER=fixture_owner",

@@ -48,7 +48,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 백업 묶음 만들기(6-D, FR-713, 개요 U2·U3·R1). 요청 안에서 만들지 않는다 — 이 실행기(스레드 하나)가 뒤에서 만들고, 한 번에 하나다(두 번째 start 는 빈 값).
- * 묶음은 zip 하나: db.dump(pg_dump --format=custom, 세션 두 표의 데이터 뺌 — 살아 있는 세션 ID 가 평문이다)와 uploads/(업로드 폴더 전부, 링크는 따라가지
+ * 묶음은 zip 하나: db.dump(pg_dump --format=custom, 세션 두 표와 인증번호 표의 데이터 뺌 — 살아 있는 세션 ID 가 평문이고, 인증번호는 5분짜리다)와 uploads/(업로드 폴더 전부, 링크는 따라가지
  * 않는다). 설정 파일·seal.key 는 넣지 않는다. 압축하지 않는다 — 덤프는 이미 압축돼 있고 사진은 JPEG·PNG 다(원문과 같다).
  * pg_dump 는 셸 없이 인자 배열로 부른다. 접속 값은 libpq 환경 변수로, 비밀번호는 0600 비밀번호 파일(PGPASSFILE)로 넘긴다 — 인자는 ps 에 보이고,
  * PGPASSWORD 는 libpq 문서가 권하지 않는다(일부 OS 는 남의 환경 변수를 ps 로 보인다). 실행 경로는 설정(ondolithj.backup.pg-dump)으로만 바꾼다.
@@ -420,7 +420,7 @@ class Backups implements DisposableBean {
 		// .pgpass 꼴: 모든 호스트·포트·DB·계정에 이 비밀번호. : 와 \ 는 \ 로 이스케이프한다(libpq 문서)
 		Files.writeString(pass, "*:*:*:*:" + password.replace("\\", "\\\\").replace(":", "\\:"));
 		ProcessBuilder pb = new ProcessBuilder(pgDump, "--format=custom", "--no-password", "--exclude-table-data=spring_session",
-				"--exclude-table-data=spring_session_attributes")
+				"--exclude-table-data=spring_session_attributes", "--exclude-table-data=app_login_codes")
 			.redirectOutput(dump.toFile())
 			.redirectError(err.toFile());
 		libpq(pb.environment(), env, pass);
