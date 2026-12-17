@@ -363,9 +363,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_6"];
+        get: operations["view_7"];
         put?: never;
-        post: operations["save_7"];
+        post: operations["save_8"];
         delete?: never;
         options?: never;
         head?: never;
@@ -651,9 +651,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_5"];
+        get: operations["view_6"];
         put?: never;
-        post: operations["save_6"];
+        post: operations["save_7"];
         delete?: never;
         options?: never;
         head?: never;
@@ -669,7 +669,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["save_5"];
+        post: operations["save_6"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1083,9 +1083,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_4"];
+        get: operations["view_5"];
         put?: never;
-        post: operations["save_4"];
+        post: operations["save_5"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1147,9 +1147,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_3"];
+        get: operations["view_4"];
         put?: never;
-        post: operations["save_3"];
+        post: operations["save_4"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1371,9 +1371,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_2"];
+        get: operations["view_3"];
         put?: never;
-        post: operations["save_2"];
+        post: operations["save_3"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1387,9 +1387,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_1"];
+        get: operations["view_2"];
         put?: never;
-        post: operations["save_1"];
+        post: operations["save_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1534,6 +1534,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["deleteTheme"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/turnstile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["view_1"];
+        put?: never;
+        post: operations["save_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2251,7 +2267,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_9"];
+        get: operations["view_10"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2347,7 +2363,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_8"];
+        get: operations["view_9"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2635,7 +2651,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_7"];
+        get: operations["view_8"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3069,6 +3085,8 @@ export interface components {
         };
         CommentInput: {
             body?: string;
+            /** @description Turnstile 위젯 토큰(켜져 있을 때만 본다) */
+            "cf-turnstile-response"?: string;
             /** Format: uuid */
             parent_id?: string | null;
             /** @description 숨은 칸 — 사람은 비워 둔다. 채우면 422 */
@@ -3251,6 +3269,8 @@ export interface components {
             items?: components["schemas"]["FieldItem"][];
         };
         ForgotInput: {
+            /** @description Turnstile 위젯 토큰(켜져 있을 때만 본다) */
+            "cf-turnstile-response"?: string;
             email?: string;
             /** @description 숨은 칸 — 사람은 비워 둔다. 채우면 메일·토큰 없이 정상과 같은 204 */
             "website-url"?: string;
@@ -3764,6 +3784,8 @@ export interface components {
         };
         PostInput: {
             body_html?: string;
+            /** @description Turnstile 위젯 토큰(켜져 있을 때 작성만 본다) */
+            "cf-turnstile-response"?: string;
             custom_fields?: {
                 [key: string]: unknown;
             };
@@ -4202,6 +4224,7 @@ export interface components {
         SeoRequest: {
             bing_verification?: string;
             description?: string;
+            ga4_id?: string;
             google_verification?: string;
             naver_verification?: string;
             noindex?: boolean;
@@ -4211,6 +4234,7 @@ export interface components {
         SeoView: {
             bing_verification?: string;
             description?: string;
+            ga4_id?: string;
             google_verification?: string;
             naver_verification?: string;
             noindex?: boolean;
@@ -4245,6 +4269,8 @@ export interface components {
             tracking_no?: string;
         };
         SignupInput: {
+            /** @description Turnstile 위젯 토큰(켜져 있을 때만 본다) */
+            "cf-turnstile-response"?: string;
             custom_fields?: {
                 [key: string]: unknown;
             };
@@ -4259,6 +4285,7 @@ export interface components {
             description?: string;
             email_verification_required?: boolean;
             favicon?: string | null;
+            ga4_id?: string | null;
             hidden_menus?: string[];
             logo?: string | null;
             mail_available?: boolean;
@@ -4269,6 +4296,7 @@ export interface components {
             signup_method?: string;
             signup_open?: boolean;
             theme?: components["schemas"]["SiteTheme"];
+            turnstile_site_key?: string | null;
             type?: string;
         };
         SiteTheme: {
@@ -4434,6 +4462,16 @@ export interface components {
         TransitionInput: {
             from?: string;
             to?: string;
+        };
+        TurnstileInput: {
+            secret_key?: string;
+            site_key?: string;
+        };
+        TurnstileView: {
+            can_manage?: boolean;
+            secret_set?: boolean;
+            secret_unreadable?: boolean;
+            site_key?: string;
         };
         Uploaded: {
             key?: string;
@@ -4688,7 +4726,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.email */
+            /** @description 입력 오류. errors.email·Turnstile 토큰 없음·거부(detail 만, errors 없음 — 계정 유무와 무관한 같은 답) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4699,6 +4737,15 @@ export interface operations {
             };
             /** @description 요청이 너무 많음(IP 시간당). Retry-After */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Turnstile 을 확인할 수 없음(Cloudflare 불통·비밀 키 오류) — 저장하지 않는다 */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4786,7 +4833,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.email·errors.display_name·errors.password(비밀번호·끔 갈래)·errors.custom_fields(객체가 아님·16,384바이트 초과)·errors['custom_fields.<키>'](회원 항목 필수·형 — 정의에 없는 키는 조용히 버린다) */
+            /** @description 입력 오류. errors.email·errors.display_name·errors.password(비밀번호·끔 갈래)·errors.custom_fields(객체가 아님·16,384바이트 초과)·errors['custom_fields.<키>'](회원 항목 필수·형 — 정의에 없는 키는 조용히 버린다)·Turnstile 토큰 없음·거부(detail 만, errors 없음 — 칸 검사 뒤) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4797,6 +4844,15 @@ export interface operations {
             };
             /** @description 요청이 너무 많음(IP 시간당). Retry-After */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Turnstile 을 확인할 수 없음(Cloudflare 불통·비밀 키 오류) — 저장하지 않는다 */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6199,7 +6255,7 @@ export interface operations {
             };
         };
     };
-    view_6: {
+    view_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -6246,7 +6302,7 @@ export interface operations {
             };
         };
     };
-    save_7: {
+    save_8: {
         parameters: {
             query?: never;
             header?: never;
@@ -7693,7 +7749,7 @@ export interface operations {
             };
         };
     };
-    view_5: {
+    view_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -7731,7 +7787,7 @@ export interface operations {
             };
         };
     };
-    save_6: {
+    save_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -7778,7 +7834,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.description(300자 초과·제어 문자)·errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)·errors.google_verification·naver_verification·bing_verification(값 모양이 아님·다른 콘솔의 태그)·errors.og_image(올린 사진 id 가 아님) */
+            /** @description 입력 오류. errors.description(300자 초과·제어 문자)·errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)·errors.google_verification·naver_verification·bing_verification(값 모양이 아님·다른 콘솔의 태그)·errors.og_image(올린 사진 id 가 아님)·errors.ga4_id(공백 제거·대문자화 뒤 G- + 영숫자 1~30자가 아님) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7798,7 +7854,7 @@ export interface operations {
             };
         };
     };
-    save_5: {
+    save_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -10037,7 +10093,7 @@ export interface operations {
             };
         };
     };
-    view_4: {
+    view_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -10084,7 +10140,7 @@ export interface operations {
             };
         };
     };
-    save_4: {
+    save_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -10362,7 +10418,7 @@ export interface operations {
             };
         };
     };
-    view_3: {
+    view_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -10409,7 +10465,7 @@ export interface operations {
             };
         };
     };
-    save_3: {
+    save_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -11676,7 +11732,7 @@ export interface operations {
             };
         };
     };
-    view_2: {
+    view_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -11723,7 +11779,7 @@ export interface operations {
             };
         };
     };
-    save_2: {
+    save_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -11790,7 +11846,7 @@ export interface operations {
             };
         };
     };
-    view_1: {
+    view_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -11837,7 +11893,7 @@ export interface operations {
             };
         };
     };
-    save_1: {
+    save_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -12628,6 +12684,120 @@ export interface operations {
             };
             /** @description 활성 테마는 지울 수 없음 */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    view_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 사이트 키(공개 값)와 비밀 키 있음·열 수 없음. 비밀 키는 내보내지 않는다. can_manage 는 저장할 수 있는가(최고 관리자) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["TurnstileView"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description settings.update 권한 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    save_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TurnstileInput"];
+            };
+        };
+        responses: {
+            /** @description 저장됨(값이 같아도). 바뀐 키가 있으면 같은 트랜잭션에서 settings.update 기록(요약은 키 이름뿐) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description settings.update 권한 없음·재인증 필요·최고 관리자 아님·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.site_key·errors.secret_key(영문·숫자·-·_ 200자 이하가 아님) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14132,7 +14302,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.title·errors.body_html·errors.secret·errors.custom_fields(객체가 아님·키 꼴이 아님·16,384바이트 초과)·errors['custom_fields.<키>'](모르는 키·값 형식·필수)·숨은 칸을 채움(detail 만, errors 없음 — 칸 검사 뒤) */
+            /** @description 입력 오류. errors.title·errors.body_html·errors.secret·errors.custom_fields(객체가 아님·키 꼴이 아님·16,384바이트 초과)·errors['custom_fields.<키>'](모르는 키·값 형식·필수)·숨은 칸을 채움·Turnstile 토큰 없음·거부(detail 만, errors 없음 — 칸 검사 뒤) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -14143,6 +14313,15 @@ export interface operations {
             };
             /** @description IP 의 분당 글 작성 한도(계정과 무관, 입력 검사보다 앞이라 422 도 센다). Retry-After */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Turnstile 을 확인할 수 없음(Cloudflare 불통·비밀 키 오류) — 저장하지 않는다 */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14468,8 +14647,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.body(빈 값·쓸 수 없는 문자·2,000자 초과)·errors.parent_id(같은 글의 살아 있는 최상위 댓글이 아님)·숨은 칸을 채움(detail 만, errors 없음 — 본문 검사 뒤) */
+            /** @description 입력 오류. errors.body(빈 값·쓸 수 없는 문자·2,000자 초과)·errors.parent_id(같은 글의 살아 있는 최상위 댓글이 아님)·숨은 칸을 채움·Turnstile 토큰 없음·거부(detail 만, errors 없음 — 본문 검사 뒤) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Turnstile 을 확인할 수 없음(Cloudflare 불통·비밀 키 오류) — 저장하지 않는다 */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15395,7 +15583,7 @@ export interface operations {
             };
         };
     };
-    view_9: {
+    view_10: {
         parameters: {
             query?: never;
             header?: never;
@@ -15627,7 +15815,7 @@ export interface operations {
             };
         };
     };
-    view_8: {
+    view_9: {
         parameters: {
             query?: never;
             header?: never;
@@ -16693,7 +16881,7 @@ export interface operations {
             };
         };
     };
-    view_7: {
+    view_8: {
         parameters: {
             query?: never;
             header?: never;

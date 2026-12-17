@@ -57,7 +57,15 @@ class SeoController {
 
 	private static final String IMAGE = "seo.og_image";
 
-	private static final List<String> KEYS = List.of(DESCRIPTION, NOINDEX, ROBOTS, GOOGLE, NAVER, BING, IMAGE);
+	/** GA4 측정 ID(6-G, FR-714). 공개 /api/site 가 같은 키로 낸다(SiteController). */
+	private static final String GA4 = "seo.ga4_id";
+
+	private static final List<String> KEYS = List.of(DESCRIPTION, NOINDEX, ROBOTS, GOOGLE, NAVER, BING, IMAGE, GA4);
+
+	/** 원문 19-screen-io A-211: 공백 제거·대문자화 뒤 이 꼴이다. */
+	private static final Pattern GA4_ID = Pattern.compile("G-[A-Z0-9]{1,30}");
+
+	static final String BAD_GA4 = "G- 로 시작하는 측정 ID 를 넣으세요 (영문·숫자 30자 이하)";
 
 	private static final Pattern UUID_FORMAT = Pattern
 		.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
@@ -88,14 +96,14 @@ class SeoController {
 
 	static final String BAD_ROBOTS = "User-agent(영문·-·_ 이름 또는 *)·Disallow·Crawl-delay·Sitemap(이 사이트 주소) 줄과 # 주석만 적을 수 있습니다 (%d번째 줄)";
 
-	/** ogImage 는 사진(media) id, 없으면 빈 글자. */
+	/** ogImage 는 사진(media) id, 없으면 빈 글자. ga4Id 도 없으면 빈 글자. */
 	record SeoView(String description, boolean noindex, String robotsExtra, String googleVerification, String naverVerification, String bingVerification,
-			String ogImage) {
+			String ogImage, String ga4Id) {
 	}
 
 	/** 고정 레코드(D86 2.5). 빠지거나 null 인 칸은 그대로다. */
 	record SeoRequest(String description, Boolean noindex, String robotsExtra, String googleVerification, String naverVerification, String bingVerification,
-			String ogImage) {
+			String ogImage, String ga4Id) {
 	}
 
 	private final JdbcClient jdbc;
@@ -124,7 +132,7 @@ class SeoController {
 			v.put(rs.getString(1), rs.getString(2));
 		});
 		return new SeoView(v.getOrDefault(DESCRIPTION, ""), "true".equals(v.get(NOINDEX)), v.getOrDefault(ROBOTS, ""), v.getOrDefault(GOOGLE, ""), v.getOrDefault(NAVER, ""),
-				v.getOrDefault(BING, ""), v.getOrDefault(IMAGE, ""));
+				v.getOrDefault(BING, ""), v.getOrDefault(IMAGE, ""), v.getOrDefault(GA4, ""));
 	}
 
 	@AdminPermission(Permission.SETTINGS_UPDATE)
@@ -133,7 +141,7 @@ class SeoController {
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님·noindex 가 참거짓이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.description(300자 초과·제어 문자)·errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)·errors.google_verification·naver_verification·bing_verification(값 모양이 아님·다른 콘솔의 태그)·errors.og_image(올린 사진 id 가 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.description(300자 초과·제어 문자)·errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)·errors.google_verification·naver_verification·bing_verification(값 모양이 아님·다른 콘솔의 태그)·errors.og_image(올린 사진 id 가 아님)·errors.ga4_id(공백 제거·대문자화 뒤 G- + 영숫자 1~30자가 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> save(@RequestBody SeoRequest req, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		// 화면(SeoPage)의 칸 차례로 검사한다 — 화면은 첫 오류 칸에 초점을 준다
@@ -168,19 +176,41 @@ class SeoController {
 				errors.put("og_image", BAD_IMAGE);
 			}
 		}
+		String ga4 = req.ga4Id() == null ? null : req.ga4Id().strip().toUpperCase(Locale.ROOT);
+		if (ga4 != null && !ga4.isEmpty() && !GA4_ID.matcher(ga4).matches()) {
+			errors.put("ga4_id", BAD_GA4);
+		}
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
 		}
+		// GA4 의 이전 값은 같은 트랜잭션에서 잠가 읽는다 — 기록에 이전 → 새 값을 남긴다(메뉴 숨김과 같은 꼴)
+		String[] analytics = new String[2];
 		List<String> changed = tx.execute(s -> {
 			List<String> keys = new ArrayList<>();
 			values.forEach((k, v) -> jdbc.sql(SettingsController.UPSERT).params(k, v).query(String.class).optional().ifPresent(keys::add));
+			if (ga4 != null) {
+				String before = jdbc.sql("SELECT value FROM settings WHERE key = ? FOR UPDATE").param(GA4).query(String.class).optional().orElse("");
+				if (jdbc.sql(SettingsController.UPSERT).params(GA4, ga4).query(String.class).optional().isPresent() && !before.equals(ga4)) {
+					analytics[0] = before;
+					analytics[1] = ga4;
+				}
+			}
 			return keys;
 		});
 		// 기록기는 커밋 뒤 트랜잭션 밖이다 — 기록 실패가 저장을 되돌리지 않게. 요약은 키 이름뿐이다(원문 A-211)
 		if (!changed.isEmpty()) {
 			operationLog.record(actor, OperationLog.Action.SETTINGS_UPDATE, null, String.join(",", changed), ClientIp.of(request));
 		}
+		// GA4 는 값까지 남긴다 — 방문 기록의 행선지다(원문 19-screen-io A-211). 키 이름 요약과 섞이지 않게 따로 한 행
+		if (analytics[1] != null) {
+			operationLog.record(actor, OperationLog.Action.SETTINGS_UPDATE, null,
+					GA4 + ": " + shown(analytics[0]) + " → " + shown(analytics[1]), ClientIp.of(request));
+		}
 		return ResponseEntity.noContent().build();
+	}
+
+	private static String shown(String id) {
+		return id.isEmpty() ? "(없음)" : id;
 	}
 
 	/**

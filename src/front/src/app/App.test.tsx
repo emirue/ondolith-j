@@ -21,6 +21,19 @@ describe("첫 진입 분기", () => {
     expect(await screen.findByRole("heading", { name: "내 사이트" })).toBeInTheDocument();
   });
 
+  // 6-G: 운영 상태의 공개 화면에 GA4 가 붙어 있다(막는 화면·경로만 보내기는 useAnalytics.test). 설치 화면은 Running 밖이다
+  it("운영_상태의_공개_화면에_GA4_측정_ID_가_있으면_gtag_js_를_싣는다", async () => {
+    onTestFinished(() => {
+      document.head.querySelectorAll("script").forEach((s) => s.remove());
+      for (const k of ["dataLayer", "gtag", "ga-disable-G-APP1"]) Reflect.deleteProperty(window, k);
+    });
+    mockApi((req) =>
+      req.url.endsWith("/api/site") ? json(200, { name: "내 사이트", type: "cms", ga4_id: "G-APP1" }) : json(200, { state: "running", version: "t" }),
+    );
+    renderWithQuery(<App />);
+    await waitFor(() => expect(document.head.querySelector('script[src="https://www.googletagmanager.com/gtag/js?id=G-APP1"]')).not.toBeNull());
+  });
+
   it("홈의_문서_제목이_사이트_이름", async () => {
     onTestFinished(() => document.head.querySelectorAll("title").forEach((t) => t.remove()));
     mockApi((req) =>

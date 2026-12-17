@@ -12,6 +12,7 @@ import { PageView } from "@/features/page/PageView";
 import { PublicErrorBoundary } from "@/features/site/PublicErrorBoundary";
 import { PublicShell } from "@/features/site/PublicShell";
 import { ShopRoute } from "@/features/site/ShopRoute";
+import { useAnalytics } from "@/features/site/useAnalytics";
 import { LoadFailed } from "@/shared/ui/LoadFailed";
 import { NoticeProvider } from "@/shared/ui/notice";
 import { NotFound } from "@/shared/ui/NotFound";
@@ -84,6 +85,8 @@ export function App() {
 
 /** 운영 상태의 화면. 주소로 고른다(1-A 스펙 7절). 저장 알림 칸은 머리글보다 위(FR-724). 공개 화면만 사이트 메뉴·바닥글 셸 안이다(1-C4 스펙 7.1). */
 function Running() {
+  // GA4(6-G): 측정 ID 가 있고 공개 화면일 때만 싣는다. 관리자·내 정보·계정 토큰 화면은 훅이 거른다
+  useAnalytics();
   return (
     <NoticeProvider>
       <Routes>

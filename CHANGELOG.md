@@ -44,9 +44,14 @@
   - 백업 폴더 `backup.dir`. 설정 파일에 없으면 설정 파일 옆 `backups` 다. 앱이 처음 만들 때 0700 이고, 이미 있던 폴더는 권한을 바꾸지 않는다. 기본 배치(`/opt/ondolith-j`)면 systemd `ReadWritePaths` 를 바꾸지 않아도 된다.
 - **새 의존성**: AWS SDK for Java 2.61.1(`s3`·`apache5-client`, Netty 전송은 뺐다). 업로드 저장소를 S3 로 바꿀 때만 클라이언트를 만든다(A-210).
 - **새 의존성**: `spring-security-oauth2-client`(판은 Spring Boot 가 관리, 지금 7.1.2). 따라 들어오는 것: `spring-security-oauth2-core` 7.1.2, `com.nimbusds:oauth2-oidc-sdk` 11.38.2, `nimbus-jose-jwt` 10.9.1, `content-type` 2.3, `lang-tag` 1.7, `jcip-annotations` 1.0-1, 시험 범위에서 실행 범위로 옮긴 `json-smart`·`accessors-smart` 2.6.0, `asm` 9.7.1. OSV(2026-12-17) 알려진 취약점 0건. 소셜 로그인(구글·카카오·네이버)의 토큰 교환·사용자 정보 부품만 쓰고 `oauth2Login` 필터는 쓰지 않는다.
+- **Turnstile·GA4(6-G)**: 키·측정 ID 를 넣기 전에는 바깥 요청도 스크립트도 없다.
+  - A-201 「자동 입력 방지」에 사이트 키와 비밀 키를 둘 다 넣으면 가입·비밀번호 찾기·새 글·댓글이 Cloudflare Turnstile 확인을 요구한다. 서버가 `challenges.cloudflare.com` 으로 HTTPS 를 나가야 한다. 확인할 수 없으면(불통·비밀 키 오류·저장된 비밀 키를 열 수 없음) 그 폼은 502 로 거절된다.
+  - A-211 에 GA4 측정 ID 를 넣으면 공개 화면에 gtag.js 가 실린다. GA4 속성의 향상된 측정에서 「브라우저 기록 기반 페이지 변경」을 꺼야 한다 — 켜 두면 화면을 옮길 때마다 질의까지 든 전체 주소가 간다.
 - **소셜 로그인**: 관리자 「소셜 로그인」(A-206)에서 켜기 전에는 꺼져 있다. 켜려면 프로바이더 콘솔에 화면의 콜백 주소(`<사이트 주소>/api/auth/social/<프로바이더>/callback`)를 등록한다. 서버가 프로바이더(`accounts.google.com`·`oauth2.googleapis.com`·`openidconnect.googleapis.com`·`kauth.kakao.com`·`kapi.kakao.com`·`nid.naver.com`·`openapi.naver.com`)로 HTTPS 를 나가야 한다.
 - **동작 변화**
   - 메일(SMTP) 호스트가 IPv6 링크 로컬(`fe80::/10`)이나 `fd00:ec2::254` 로 풀려도 `blocked` 다. 전에는 IPv4 169.254/16 만 막았다. S3 와 같은 판정을 쓴다.
   - A-402 강제 재설정과 탈퇴가 그 계정의 소셜 연결을 함께 지운다.
-  - 새 설정 키(없으면 기본값): `ondolithj.rate-limit.social-ip`(소셜 로그인 시작·콜백, IP 분당 20), `ondolithj.social.connect-timeout`(5s)·`ondolithj.social.read-timeout`(10s).
+  - 새 설정 키(없으면 기본값): `ondolithj.rate-limit.social-ip`(소셜 로그인 시작·콜백, IP 분당 20), `ondolithj.social.connect-timeout`(5s)·`ondolithj.social.read-timeout`(10s), `ondolithj.turnstile.connect-timeout`(5s)·`ondolithj.turnstile.read-timeout`(10s).
+  - CSP(빌드 `<meta>`·껍데기 헤더)를 넓혔다. 키가 없는 설치에도 같다: `script-src` 에 `https://challenges.cloudflare.com`·`https://www.googletagmanager.com`, `frame-src` 는 `'none'` 에서 `https://challenges.cloudflare.com`, `img-src` 에 `https://www.googletagmanager.com`·`https://*.google-analytics.com`, `connect-src` 에 그 둘과 `https://*.google.com`. 결제 문서(`pay.html`)의 CSP 는 그대로다.
+  - `/api/site` 에 `turnstile_site_key`·`ga4_id` 칸이 생겼다(꺼져 있으면 null).
   - NFR-103 을 고쳤다. 백업 만들기 동안에만 `pg_dump` 자식 프로세스가 돌고, 상주 프로세스는 없다. 자동 백업(6-E, 기본 꺼짐)은 같은 JVM 의 스케줄러가 1분마다 본다.

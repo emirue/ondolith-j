@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { json, LocationProbe, mockApi, renderWithQuery } from "@/test-api";
+import { fakeTurnstile, json, LocationProbe, mockApi, renderWithQuery } from "@/test-api";
 import { PostEditPage } from "./PostEditPage";
 
 // jsdom 의 Range 에는 레이아웃 API 가 없다. focus 명령의 scrollIntoView 가 prosemirror-view coordsAtPos 로 부른다(RichEditor.test 와 같다)
@@ -51,6 +51,7 @@ function renderEdit(route: string, {
   reply = (path: string): Response => (path.endsWith("/posts") ? json(201, { id: U }) : new Response(null, { status: 204 })),
   photo = (): Response => json(201, { id: M, url: `/api/media/${M}` }),
   attach = (_name: string): Response | Promise<Response> => json(201, { id: A1, name: "x", size: 3 }),
+  site = { name: "사이트", type: "cms" } as Record<string, unknown>,
 } = {}) {
   const sent: Sent[] = [];
   const photos: Photo[] = [];
@@ -84,7 +85,7 @@ function renderEdit(route: string, {
       return reply(pathname);
     }
     if (pathname === "/api/me") return json(200, me);
-    if (pathname === "/api/site") return json(200, { name: "사이트", type: "cms" });
+    if (pathname === "/api/site") return json(200, site);
     if (pathname === "/api/boards/free") return b instanceof Response ? b.clone() : json(200, b);
     if (pathname === `/api/boards/free/posts/${U}`) return p instanceof Response ? p.clone() : json(200, p);
     return json(404, { status: 404, detail: "x" });
@@ -153,6 +154,32 @@ describe("글쓰기", () => {
     expect(sent).toEqual([{ path: "/api/boards/free/posts", body: { title: "새 글", body_html: "<p>본문</p>", secret: false, "website-url": "http://spam.example/" } }]);
     // 글쓰기 화면에 머문다(옮겼다면 * 경로의 위치 표시가 그려진다)
     expect(screen.queryByTestId("location")).toBeNull();
+  });
+
+  // 6-G(FR-216): 새 글만 묻는다(원문 P-205) — 수정 화면에는 위젯이 없다. 보낸 뒤마다 새로 고친다
+  it("Turnstile_이_켜지면_새_글에만_위젯이_있고_토큰을_실으며_보낸_뒤_새로_고친다", async () => {
+    const { widget, pass } = fakeTurnstile();
+    const REJECTED = "자동 입력 방지 확인을 통과하지 못했습니다. 다시 시도하세요.";
+    const site = { name: "사이트", type: "cms", turnstile_site_key: "0x-fake-site" };
+    const { sent } = renderEdit("/board/free/write", { b: board({ allow_secret: false }), site, reply: () => json(422, { status: 422, detail: REJECTED }) });
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText("제목"), "새 글");
+    const editor = await editorReady();
+    act(() => {
+      editor.commands.insertContent("본문");
+    });
+    await waitFor(() => expect(widget.render).toHaveBeenCalledTimes(1));
+    pass(0, "tok-1");
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByText(REJECTED)).toBeInTheDocument();
+    expect(sent).toEqual([{ path: "/api/boards/free/posts", body: { title: "새 글", body_html: "<p>본문</p>", secret: false, "cf-turnstile-response": "tok-1" } }]);
+    expect(widget.reset).toHaveBeenCalledWith("w1");
+    cleanup();
+    widget.render.mockClear();
+    renderEdit(`/board/free/${U}/edit`, { site });
+    await editorReady();
+    await settle();
+    expect(widget.render).not.toHaveBeenCalled();
   });
 
   it("allow_secret_이_거짓이면_비밀글_칸이_없고_secret_false_를_보낸다", async () => {

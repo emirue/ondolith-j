@@ -942,6 +942,10 @@
           "body" : {
             "type" : "string"
           },
+          "cf-turnstile-response" : {
+            "description" : "Turnstile 위젯 토큰(켜져 있을 때만 본다)",
+            "type" : "string"
+          },
           "parent_id" : {
             "format" : "uuid",
             "type" : [ "string", "null" ]
@@ -1419,6 +1423,10 @@
       },
       "ForgotInput" : {
         "properties" : {
+          "cf-turnstile-response" : {
+            "description" : "Turnstile 위젯 토큰(켜져 있을 때만 본다)",
+            "type" : "string"
+          },
           "email" : {
             "type" : "string"
           },
@@ -2779,6 +2787,10 @@
           "body_html" : {
             "type" : "string"
           },
+          "cf-turnstile-response" : {
+            "description" : "Turnstile 위젯 토큰(켜져 있을 때 작성만 본다)",
+            "type" : "string"
+          },
           "custom_fields" : {
             "additionalProperties" : { },
             "type" : "object"
@@ -3963,6 +3975,9 @@
           "description" : {
             "type" : "string"
           },
+          "ga4_id" : {
+            "type" : "string"
+          },
           "google_verification" : {
             "type" : "string"
           },
@@ -3987,6 +4002,9 @@
             "type" : "string"
           },
           "description" : {
+            "type" : "string"
+          },
+          "ga4_id" : {
             "type" : "string"
           },
           "google_verification" : {
@@ -4086,6 +4104,10 @@
       },
       "SignupInput" : {
         "properties" : {
+          "cf-turnstile-response" : {
+            "description" : "Turnstile 위젯 토큰(켜져 있을 때만 본다)",
+            "type" : "string"
+          },
           "custom_fields" : {
             "additionalProperties" : { },
             "type" : "object"
@@ -4118,6 +4140,9 @@
             "type" : "boolean"
           },
           "favicon" : {
+            "type" : [ "string", "null" ]
+          },
+          "ga4_id" : {
             "type" : [ "string", "null" ]
           },
           "hidden_menus" : {
@@ -4155,6 +4180,9 @@
           },
           "theme" : {
             "$ref" : "#/components/schemas/SiteTheme"
+          },
+          "turnstile_site_key" : {
+            "type" : [ "string", "null" ]
           },
           "type" : {
             "type" : "string"
@@ -4605,6 +4633,34 @@
             "type" : "string"
           },
           "to" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TurnstileInput" : {
+        "properties" : {
+          "secret_key" : {
+            "type" : "string"
+          },
+          "site_key" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TurnstileView" : {
+        "properties" : {
+          "can_manage" : {
+            "type" : "boolean"
+          },
+          "secret_set" : {
+            "type" : "boolean"
+          },
+          "secret_unreadable" : {
+            "type" : "boolean"
+          },
+          "site_key" : {
             "type" : "string"
           }
         },
@@ -5125,7 +5181,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.email"
+            "description" : "입력 오류. errors.email·Turnstile 토큰 없음·거부(detail 만, errors 없음 — 계정 유무와 무관한 같은 답)"
           },
           "429" : {
             "content" : {
@@ -5136,6 +5192,16 @@
               }
             },
             "description" : "요청이 너무 많음(IP 시간당). Retry-After"
+          },
+          "502" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Turnstile 을 확인할 수 없음(Cloudflare 불통·비밀 키 오류) — 저장하지 않는다"
           }
         },
         "tags" : [ "password-reset-controller" ]
@@ -5227,7 +5293,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.email·errors.display_name·errors.password(비밀번호·끔 갈래)·errors.custom_fields(객체가 아님·16,384바이트 초과)·errors['custom_fields.<키>'](회원 항목 필수·형 — 정의에 없는 키는 조용히 버린다)"
+            "description" : "입력 오류. errors.email·errors.display_name·errors.password(비밀번호·끔 갈래)·errors.custom_fields(객체가 아님·16,384바이트 초과)·errors['custom_fields.<키>'](회원 항목 필수·형 — 정의에 없는 키는 조용히 버린다)·Turnstile 토큰 없음·거부(detail 만, errors 없음 — 칸 검사 뒤)"
           },
           "429" : {
             "content" : {
@@ -5238,6 +5304,16 @@
               }
             },
             "description" : "요청이 너무 많음(IP 시간당). Retry-After"
+          },
+          "502" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Turnstile 을 확인할 수 없음(Cloudflare 불통·비밀 키 오류) — 저장하지 않는다"
           }
         },
         "tags" : [ "signup-controller" ]
@@ -6802,7 +6878,7 @@
     },
     "/api/admin/mail" : {
       "get" : {
-        "operationId" : "view_6",
+        "operationId" : "view_7",
         "responses" : {
           "200" : {
             "content" : {
@@ -6848,7 +6924,7 @@
         "tags" : [ "mail-controller" ]
       },
       "post" : {
-        "operationId" : "save_7",
+        "operationId" : "save_8",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -8482,7 +8558,7 @@
     },
     "/api/admin/seo" : {
       "get" : {
-        "operationId" : "view_5",
+        "operationId" : "view_6",
         "responses" : {
           "200" : {
             "content" : {
@@ -8518,7 +8594,7 @@
         "tags" : [ "seo-controller" ]
       },
       "post" : {
-        "operationId" : "save_6",
+        "operationId" : "save_7",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -8571,7 +8647,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.description(300자 초과·제어 문자)·errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)·errors.google_verification·naver_verification·bing_verification(값 모양이 아님·다른 콘솔의 태그)·errors.og_image(올린 사진 id 가 아님)"
+            "description" : "입력 오류. errors.description(300자 초과·제어 문자)·errors.robots_extra(2000자 초과·받지 않는 줄 — 몇째 줄인지)·errors.google_verification·naver_verification·bing_verification(값 모양이 아님·다른 콘솔의 태그)·errors.og_image(올린 사진 id 가 아님)·errors.ga4_id(공백 제거·대문자화 뒤 G- + 영숫자 1~30자가 아님)"
           },
           "429" : {
             "content" : {
@@ -8589,7 +8665,7 @@
     },
     "/api/admin/settings" : {
       "post" : {
-        "operationId" : "save_5",
+        "operationId" : "save_6",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -11248,7 +11324,7 @@
     },
     "/api/admin/shop/payment" : {
       "get" : {
-        "operationId" : "view_4",
+        "operationId" : "view_5",
         "responses" : {
           "200" : {
             "content" : {
@@ -11294,7 +11370,7 @@
         "tags" : [ "payment-settings-controller" ]
       },
       "post" : {
-        "operationId" : "save_4",
+        "operationId" : "save_5",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -11617,7 +11693,7 @@
     },
     "/api/admin/shop/policy" : {
       "get" : {
-        "operationId" : "view_3",
+        "operationId" : "view_4",
         "responses" : {
           "200" : {
             "content" : {
@@ -11663,7 +11739,7 @@
         "tags" : [ "policy-controller" ]
       },
       "post" : {
-        "operationId" : "save_3",
+        "operationId" : "save_4",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -13129,7 +13205,7 @@
     },
     "/api/admin/social" : {
       "get" : {
-        "operationId" : "view_2",
+        "operationId" : "view_3",
         "responses" : {
           "200" : {
             "content" : {
@@ -13175,7 +13251,7 @@
         "tags" : [ "social-settings-controller" ]
       },
       "post" : {
-        "operationId" : "save_2",
+        "operationId" : "save_3",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -13246,7 +13322,7 @@
     },
     "/api/admin/storage" : {
       "get" : {
-        "operationId" : "view_1",
+        "operationId" : "view_2",
         "responses" : {
           "200" : {
             "content" : {
@@ -13292,7 +13368,7 @@
         "tags" : [ "storage-controller" ]
       },
       "post" : {
-        "operationId" : "save_1",
+        "operationId" : "save_2",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -14159,6 +14235,123 @@
           }
         },
         "tags" : [ "themes-controller" ]
+      }
+    },
+    "/api/admin/turnstile" : {
+      "get" : {
+        "operationId" : "view_1",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TurnstileView"
+                }
+              }
+            },
+            "description" : "사이트 키(공개 값)와 비밀 키 있음·열 수 없음. 비밀 키는 내보내지 않는다. can_manage 는 저장할 수 있는가(최고 관리자)"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "settings.update 권한 없음"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "turnstile-settings-controller" ]
+      },
+      "post" : {
+        "operationId" : "save_1",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TurnstileInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "저장됨(값이 같아도). 바뀐 키가 있으면 같은 트랜잭션에서 settings.update 기록(요약은 키 이름뿐)"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "본문이 JSON 이 아님"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "로그인이 필요함"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "settings.update 권한 없음·재인증 필요·최고 관리자 아님·CSRF 토큰 없음"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.site_key·errors.secret_key(영문·숫자·-·_ 200자 이하가 아님)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "관리자 경로 요청이 너무 많음. Retry-After"
+          }
+        },
+        "tags" : [ "turnstile-settings-controller" ]
       }
     },
     "/api/admin/user-fields" : {
@@ -15860,7 +16053,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.title·errors.body_html·errors.secret·errors.custom_fields(객체가 아님·키 꼴이 아님·16,384바이트 초과)·errors['custom_fields.<키>'](모르는 키·값 형식·필수)·숨은 칸을 채움(detail 만, errors 없음 — 칸 검사 뒤)"
+            "description" : "입력 오류. errors.title·errors.body_html·errors.secret·errors.custom_fields(객체가 아님·키 꼴이 아님·16,384바이트 초과)·errors['custom_fields.<키>'](모르는 키·값 형식·필수)·숨은 칸을 채움·Turnstile 토큰 없음·거부(detail 만, errors 없음 — 칸 검사 뒤)"
           },
           "429" : {
             "content" : {
@@ -15871,6 +16064,16 @@
               }
             },
             "description" : "IP 의 분당 글 작성 한도(계정과 무관, 입력 검사보다 앞이라 422 도 센다). Retry-After"
+          },
+          "502" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Turnstile 을 확인할 수 없음(Cloudflare 불통·비밀 키 오류) — 저장하지 않는다"
           }
         },
         "tags" : [ "posts-controller" ]
@@ -16289,7 +16492,17 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.body(빈 값·쓸 수 없는 문자·2,000자 초과)·errors.parent_id(같은 글의 살아 있는 최상위 댓글이 아님)·숨은 칸을 채움(detail 만, errors 없음 — 본문 검사 뒤)"
+            "description" : "입력 오류. errors.body(빈 값·쓸 수 없는 문자·2,000자 초과)·errors.parent_id(같은 글의 살아 있는 최상위 댓글이 아님)·숨은 칸을 채움·Turnstile 토큰 없음·거부(detail 만, errors 없음 — 본문 검사 뒤)"
+          },
+          "502" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Turnstile 을 확인할 수 없음(Cloudflare 불통·비밀 키 오류) — 저장하지 않는다"
           }
         },
         "tags" : [ "comments-controller" ]
@@ -17298,7 +17511,7 @@
     },
     "/api/shop/cart" : {
       "get" : {
-        "operationId" : "view_9",
+        "operationId" : "view_10",
         "responses" : {
           "200" : {
             "content" : {
@@ -17539,7 +17752,7 @@
     },
     "/api/shop/checkout" : {
       "get" : {
-        "operationId" : "view_8",
+        "operationId" : "view_9",
         "responses" : {
           "200" : {
             "content" : {
@@ -18810,7 +19023,7 @@
     },
     "/api/shop/terms/{id}" : {
       "get" : {
-        "operationId" : "view_7",
+        "operationId" : "view_8",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",

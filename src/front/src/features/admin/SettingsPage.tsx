@@ -18,6 +18,7 @@ import { Label } from "@/shared/ui/label";
 // 순환 import 다(AdminLayout 이 이 화면을 표에 넣는다). 표는 그릴 때만 읽어 모듈 평가 차례와 상관없다
 import { ADMIN_SCREENS } from "./AdminLayout";
 import { PhotoField } from "./PhotoField";
+import { TurnstileSettings } from "./TurnstileSettings";
 
 type Site = components["schemas"]["Site"];
 
@@ -62,6 +63,7 @@ export function SettingsPage() {
         <>
           <SettingsForm site={site.data} canUpload={me.data?.can?.["page.update"] === true} />
           <SiteTypeCard type={site.data.type === "shop" ? "shop" : "cms"} />
+          <TurnstileSettings />
         </>
       ) : (
         site.isError && <p role="alert">사이트 설정을 불러오지 못했습니다</p>

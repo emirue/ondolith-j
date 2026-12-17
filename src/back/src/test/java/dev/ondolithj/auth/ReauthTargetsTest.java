@@ -71,7 +71,9 @@ class ReauthTargetsTest {
 			// 6-F3: 옮기기도 같은 문이다(원문 A-210 「동작별 권한」 — 이미 있는 파일까지 버킷으로 보낸다)
 			"POST /api/admin/storage/migrate",
 			// 소셜 로그인 A-206 저장은 superuser + 재인증이다(소셜 로그인 스펙 「주소」 표)
-			"POST /api/admin/social");
+			"POST /api/admin/social",
+			// 6-G: A-201 의 Turnstile 키 저장은 지시대로 superuser + 재인증이다 — 원문 A-201 은 settings.update 로 충분하다고 본다(사용자 확인)
+			"POST /api/admin/turnstile");
 
 	/**
 	 * 페이지 저장·발행과 메뉴 저장·삭제는 일상 편집이고, 테마 켜기는 되돌릴 수 있고 테마 삭제는 다시 올릴 수 있다. 테마 올리기는 대상이다
@@ -340,6 +342,8 @@ class ReauthTargetsTest {
 			// A-206 저장. 시크릿 봉인 값이 늘 바뀌어 재인증 줄이 빠지면 설정이 바뀐다. 키는 누가 봐도 가짜다
 			case "POST /api/admin/social" -> new Call("/api/admin/social",
 					"{\"provider\":\"google\",\"client_id\":\"fake-client\",\"client_secret\":\"fake-secret\",\"enabled\":false}");
+			// A-201 Turnstile 키 저장. 비밀 키 봉인 값이 늘 바뀌어 재인증 줄이 빠지면 설정이 바뀐다. 키는 누가 봐도 가짜다
+			case "POST /api/admin/turnstile" -> new Call("/api/admin/turnstile", "{\"site_key\":\"0x-fake-site\",\"secret_key\":\"fake-secret\"}");
 			// 연결 확인은 대상 아님(3-D 스펙 PD-10 — 저장된 설정으로 조회만, 본문 없음)
 			case "POST /api/admin/shop/payment/verify" -> new Call("/api/admin/shop/payment/verify", "");
 			// PG 결과로 반영은 대상 아님(3-E R-11 — 결과를 PG 가 정한다). 결과 불명 결제를 매번 새로 심고 그 키에만 조회가 DONE 을 답한다

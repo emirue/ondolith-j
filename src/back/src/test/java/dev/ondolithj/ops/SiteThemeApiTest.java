@@ -115,7 +115,7 @@ class SiteThemeApiTest {
 		JsonNode site = json.readTree(r.body());
 		assertThat(names(site)).containsExactly("name", "type", "theme", "mail_available", "signup_open",
 				"email_verification_required", "signup_method", "signup_closed", "business", "order_view", "description",
-				"hidden_menus", "menu_choices", "logo", "favicon");
+				"hidden_menus", "menu_choices", "logo", "favicon", "turnstile_site_key", "ga4_id");
 		assertThat(site.get("theme")).isEqualTo(json.readTree(DEFAULT_THEME));
 		// 키 순서가 고정이고 colors 는 빠지지 않고 null 로 나간다
 		assertThat(names(site.get("theme"))).containsExactly("key", "base", "colors", "font", "density", "radius", "layout");

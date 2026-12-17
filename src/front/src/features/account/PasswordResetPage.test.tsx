@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { json, mockApi, renderWithQuery } from "@/test-api";
+import { fakeTurnstile, json, mockApi, renderWithQuery } from "@/test-api";
 import { PasswordResetPage } from "./PasswordResetPage";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -128,6 +128,28 @@ describe("/password/reset 화면", () => {
     expect(input).toHaveAttribute("aria-invalid", "true");
     expect(input.getAttribute("aria-describedby")).toContain(error.id);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // 6-G(FR-216): 칸 없는 422(확인 실패)·502(확인 불가)는 서버 문구를 알림으로. 보낸 뒤마다 위젯을 새로 고친다
+  it("Turnstile_이_켜지면_토큰을_싣고_칸_없는_422_502_는_서버_문구_알림", async () => {
+    const { widget, pass } = fakeTurnstile();
+    const REJECTED = "자동 입력 방지 확인을 통과하지 못했습니다. 다시 시도하세요.";
+    const UNAVAILABLE = "지금 확인할 수 없습니다. 잠시 뒤 다시 시도하세요.";
+    let n = 0;
+    const f = renderReset(() => (n++ === 0 ? problem(422, { status: 422, detail: REJECTED }) : problem(502, { status: 502, detail: UNAVAILABLE })),
+      () => json(200, { mail_available: true, turnstile_site_key: "0x-fake-site" }));
+    await fill();
+    await waitFor(() => expect(widget.render).toHaveBeenCalledTimes(1));
+    pass(0, "tok-1");
+    const u = userEvent.setup();
+    await u.click(submit());
+    expect(await screen.findByRole("alert")).toHaveTextContent(REJECTED);
+    expect(await email()).not.toHaveAttribute("aria-invalid");
+    expect(widget.reset).toHaveBeenCalledWith("w1");
+    await u.click(submit());
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(UNAVAILABLE));
+    expect(widget.reset).toHaveBeenCalledTimes(2);
+    expect(await Promise.all(posts(f).map(([r]) => r.json()))).toEqual([{ email: ADDRESS, "cf-turnstile-response": "tok-1" }, { email: ADDRESS }]);
   });
 
   it("형식이_틀리면_요청_0_칸_오류", async () => {

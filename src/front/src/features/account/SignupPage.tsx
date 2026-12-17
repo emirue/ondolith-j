@@ -14,6 +14,7 @@ import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { Button } from "@/shared/ui/button";
 import { CustomFieldsForm } from "@/shared/ui/CustomFieldsForm";
 import { Honeypot, trapped } from "@/shared/ui/Honeypot";
+import { Turnstile, verified, type Human } from "@/shared/ui/Turnstile";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 
@@ -112,6 +113,7 @@ function SignupForm({ defs, required, method, onSent }: { defs: FieldDef[]; requ
   const alertRef = useRef<HTMLParagraphElement>(null);
   const lock = useRef(false);
   const trap = useRef<HTMLInputElement>(null);
+  const human = useRef<Human>(null);
   const [pending, setPending] = useState(false);
   // 같은 문구가 다시 와도 초점을 다시 받게 새 객체로 둔다
   const [alert, setAlert] = useState<{ text: string } | null>(null);
@@ -160,7 +162,8 @@ function SignupForm({ defs, required, method, onSent }: { defs: FieldDef[]; requ
     const fields = toPayload(cf.defs, values, cf.initial);
     const custom = Object.keys(fields).length ? { custom_fields: fields } : {};
     api
-      .POST("/api/account/signup", { body: linkShape ? { email, display_name, ...custom, ...trapped(trap) } : { email, display_name, password, ...custom, ...trapped(trap) } })
+      .POST("/api/account/signup", { body: linkShape ? { email, display_name, ...custom, ...trapped(trap), ...verified(human) } : { email, display_name, password, ...custom, ...trapped(trap), ...verified(human) } })
+      .finally(() => human.current?.reset())
       .then(({ response, error }) => {
         const status = response.status;
         const problem = error as { detail?: unknown; errors?: Record<string, string> } | undefined;
@@ -168,12 +171,13 @@ function SignupForm({ defs, required, method, onSent }: { defs: FieldDef[]; requ
         if (status === 422) {
           const errors = problem?.errors ?? {};
           if (errors.password && linkShape) return fail(RACE);
-          if (Object.keys(errors).length === 0) return fail(GENERIC);
+          // 칸 없는 422 는 자동 입력 방지 확인 실패다(6-G) — 서버 문구
+          if (Object.keys(errors).length === 0) return fail(typeof problem?.detail === "string" ? problem.detail : GENERIC);
           setServerErrors(errors);
           lock.current = false;
           setPending(false);
         } else if (status === 429) fail("요청이 너무 많습니다. 시간을 두고 다시 시도하세요(길면 한 시간).");
-        else if (status === 403 && typeof problem?.detail === "string") fail(problem.detail);
+        else if ((status === 403 || status === 502) && typeof problem?.detail === "string") fail(problem.detail);
         else fail(GENERIC);
       })
       .catch(() => fail("서버에 연결하지 못했습니다"));
@@ -207,6 +211,7 @@ function SignupForm({ defs, required, method, onSent }: { defs: FieldDef[]; requ
         {!linkShape && field("password_confirm", "비밀번호 확인", { type: "password", autoComplete: "new-password" })}
         <CustomFieldsForm defs={cf.defs} form={form} errors={serverErrors} changed={FIELDS_CHANGED} />
         <Honeypot inputRef={trap} />
+        <Turnstile handle={human} />
         <Button type="submit" aria-disabled={pending || undefined} className="aria-disabled:opacity-50">
           {pending ? "처리 중…" : "가입"}
         </Button>

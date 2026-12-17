@@ -118,6 +118,8 @@ const PLAIN = new Set([
   "/api/admin/theme-screens/{key}",
   "/api/admin/themes",
   "/api/admin/themes/active",
+  // 6-G A-201 의 Turnstile 키 저장 — 설정이라 FR-725 목록 밖이다. 묻는 몫은 서버의 재인증이다(superuser + 재인증)
+  "/api/admin/turnstile",
   "/api/admin/user-fields",
   "/api/admin/user-fields/{id}",
   "/api/admin/users",

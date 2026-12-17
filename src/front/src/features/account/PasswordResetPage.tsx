@@ -9,6 +9,7 @@ import { emailSchema } from "@/shared/lib/email";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { Button } from "@/shared/ui/button";
 import { Honeypot, trapped } from "@/shared/ui/Honeypot";
+import { Turnstile, verified, type Human } from "@/shared/ui/Turnstile";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 
@@ -48,6 +49,7 @@ function Ask({ onSent }: { onSent: () => void }) {
   const alertRef = useRef<HTMLParagraphElement>(null);
   const lock = useRef(false);
   const trap = useRef<HTMLInputElement>(null);
+  const human = useRef<Human>(null);
   const site = useSite();
   const [pending, setPending] = useState(false);
   // 같은 문구가 다시 와도 초점을 다시 받게 새 객체로 둔다
@@ -70,11 +72,15 @@ function Ask({ onSent }: { onSent: () => void }) {
     setAlert(null);
     setServerError(null);
     api
-      .POST("/api/account/password/forgot", { body: { email, ...trapped(trap) } })
+      .POST("/api/account/password/forgot", { body: { email, ...trapped(trap), ...verified(human) } })
+      .finally(() => human.current?.reset())
       .then(({ response, error }) => {
         const status = response.status;
+        const problem = error as { detail?: unknown; errors?: Record<string, string> } | undefined;
         if (status === 204) return onSent();
-        if (status === 422) setServerError((error as { errors?: Record<string, string> } | undefined)?.errors?.email ?? "이메일 형식이 아닙니다");
+        // 칸 없는 422 는 자동 입력 방지 확인 실패, 502 는 확인 불가다(6-G) — 서버 문구를 알림으로
+        if ((status === 422 && !problem?.errors?.email || status === 502) && typeof problem?.detail === "string") setAlert({ text: problem.detail });
+        else if (status === 422) setServerError(problem?.errors?.email ?? "이메일 형식이 아닙니다");
         else if (status === 409) setAlert({ text: NO_MAIL });
         else if (status === 429) setAlert({ text: "요청이 너무 많습니다. 시간을 두고 다시 시도하세요(길면 한 시간)." });
         else setAlert({ text: "요청을 처리하지 못했습니다. 새로 고침한 뒤 다시 시도하세요" });
@@ -109,6 +115,7 @@ function Ask({ onSent }: { onSent: () => void }) {
               {error && <p id="email-error" className="text-sm text-destructive">{error}</p>}
             </div>
             <Honeypot inputRef={trap} />
+            <Turnstile handle={human} />
             <Button type="submit" aria-disabled={pending || undefined} className="aria-disabled:opacity-50">
               {pending ? "처리 중…" : "링크 받기"}
             </Button>

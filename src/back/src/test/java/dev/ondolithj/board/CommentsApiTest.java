@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.shared.Seal;
+import fixture.turnstile.FakeTurnstile;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -732,6 +734,45 @@ class CommentsApiTest {
 			assertThat(count(p)).isZero();
 		}
 		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/**
+	 * 6-G(FR-216): Turnstile 이 켜지면 최상위·답글 모두 토큰이 있어야 한다 — 없으면 422(errors 없음)이고 행이 없다. 본문 검사가 먼저라 본문이 비면 바깥 호출 없이
+	 * 본문의 422 다(원문 P-208). 통과한 토큰이면 저장된다.
+	 */
+	@Test
+	void Turnstile_이_켜지면_최상위_답글_모두_토큰을_묻고_본문_검사가_먼저다() throws Exception {
+		UUID b = board("cm-human");
+		f.sql("INSERT INTO settings (key, value) VALUES ('turnstile.site_key', '0x-fake-site-key'), ('turnstile.secret_key', ?)",
+				f.ctx.getBean(Seal.class).seal("turnstile.secret_key", "fake-turnstile-secret-31c"));
+		try {
+			Login w = login();
+			UUID p = post(b, w.id());
+			UUID top = comment(p, null, w.id(), "먼저 단 댓글", 1);
+			for (UUID parent : java.util.Arrays.asList(null, top)) {
+				ObjectNode r = refused(write(w.http(), "cm-human", p, input("토큰 없음", parent)), 422,
+						"자동 입력 방지 확인을 통과하지 못했습니다. 다시 시도하세요.");
+				assertThat(r.has("errors")).as("%s", r).isFalse();
+			}
+			Map<String, Object> m = new LinkedHashMap<>();
+			m.put("body", "   ");
+			m.put("cf-turnstile-response", "pass-comment");
+			fieldError(write(w.http(), "cm-human", p, json.writeValueAsString(m)), "body", "필수입니다");
+			assertThat(FakeTurnstile.REQUESTS).isEmpty();
+			assertThat(count(p)).isEqualTo(1);
+			for (UUID parent : java.util.Arrays.asList(null, top)) {
+				m.put("body", "사람의 댓글");
+				m.put("parent_id", parent);
+				created(write(w.http(), "cm-human", p, json.writeValueAsString(m)));
+			}
+			assertThat(count(p)).isEqualTo(3);
+			assertThat(FakeTurnstile.REQUESTS).hasSize(2);
+		}
+		finally {
+			f.sql("DELETE FROM settings WHERE key LIKE 'turnstile.%'");
+			FakeTurnstile.REQUESTS.clear();
 			f.sql("DELETE FROM boards WHERE id = ?", b);
 		}
 	}

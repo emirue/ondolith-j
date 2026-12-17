@@ -2,9 +2,11 @@ import type { Page } from "@playwright/test";
 import { ALLOWED_TAGS, frontInvariant, vectors } from "../src/test-vectors";
 import { type CspViolation, expect, installSite, loginAdmin, offline, test, watch } from "./stack";
 
-// 1-C1 스펙 8.3 문자열 그대로 적는다 — vite.config.ts 의 상수를 읽으면 스스로와 비교하게 된다
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; "
-  + "object-src 'none'; base-uri 'none'; form-action 'self'; frame-src 'none'; style-src-attr 'none'";
+// 1-C1 스펙 8.3 문자열 그대로 적는다 — vite.config.ts 의 상수를 읽으면 스스로와 비교하게 된다. 6-G 가 Turnstile·GA4 출처를 더했다
+const CSP = "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; "
+  + "img-src 'self' https://www.googletagmanager.com https://*.google-analytics.com; font-src 'self'; "
+  + "connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com; "
+  + "object-src 'none'; base-uri 'none'; form-action 'self'; frame-src https://challenges.cloudflare.com; style-src-attr 'none'";
 
 // 계획 「다르게 정한 것」 5: 대화상자 대신 표시를 남긴다. vectors.json 은 스펙 표 그대로 둔다
 const xss = (input: string) => input.replaceAll("alert(1)", "window.__xss=1");
