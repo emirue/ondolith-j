@@ -182,6 +182,7 @@
 - 저장: `settings` 표에 `sms.sens.access_key`·`sms.sens.secret_key`·`sms.sens.service_id`·`sms.sens.from` 을 둔다. 시크릿은 코어 `Seal`(AES-256-GCM, AAD = 키 이름, 메일 SMTP 비밀번호와 같다)로 봉인한다.
   응답에는 시크릿이 없고 `secret_set` 만 있다. 빈 시크릿은 「그대로」다.
 - 저장·시험 발송은 superuser + 재확인이다(메일 A-205 와 같은 모양). 시험 발송은 계정당 시간 5번.
+  - **decisions 의 결정으로 바뀜**: 시험 발송은 재확인을 묻지 않는다(원문 A-215 권한 표·메일 시험 발송과 같음). `docs/decisions.md` 「사이트 확장 PR3 구현 결과」.
 - 보내기: `POST https://sens.apigw.ntruss.com/sms/v2/services/{serviceId}/messages`, 본문 `type·from·content·messages[{to}]`.
   머리글은 `x-ncp-apigw-timestamp`(밀리초)·`x-ncp-iam-access-key`·`x-ncp-apigw-signature-v2` = Base64(HmacSHA256(시크릿, `"POST {경로}\n{timestamp}\n{accessKey}"`)) 다.
   응답 `statusCode` 가 `"202"` 면 접수다(확인: NCP API 문서 「sens-sms-send」·「common-ncpapi」).
@@ -253,6 +254,7 @@ TDD 로 한다: 시험이 옳은 이유로 실패하는지 먼저 본다. 아래
   - `AppLoginController`(`POST /api/app/auth/code|verify|logout`), `AppLoginCodes`, `AppSessionStore`(`AppSessions` 구현), `SmsQueue`(실행기), `SensSms`.
   - `SmsSettingsController`(A-215: `GET·POST /api/admin/sms`, `POST /api/admin/sms/test`), `AppSecurity` 에 토큰 단계.
 - 그 밖: `db/migration/V37__app_login.sql`, `OperationLog`(`sms.save`·`sms.test`·`sms.failed`).
+  - **decisions 의 결정으로 바뀜**: 저장은 기존 `settings.update`, 시험 발송은 로그 없음, 새 동작은 `sms.failed` 하나다. `docs/decisions.md` 「사이트 확장 PR3 구현 결과」.
 - 고정물: `ExampleSite` 에 Lookup(시험 표의 번호)과 붙잡는 발송 함수(마지막 문자를 보관)를 두고, `GET /api/app/v1/me`(`PERSON`)를 더한다.
 - 프런트: `features/admin/SmsPage.tsx` 와 메뉴.
 - 시험:

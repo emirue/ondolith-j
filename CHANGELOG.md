@@ -64,6 +64,7 @@
   - 사이트 jar 에서 사이트가 `SiteExtension.phone`(PhoneLookup)을 주면 `POST /api/app/auth/code|verify|logout` 이 열린다. 없으면 앱 키를 확인한 뒤 404 다. `@AppApi(PERSON)` 처리기는 `X-Ondolith-Session` 의 앱 토큰(유휴 180일)이 유효할 때만 열리고, 아니면 401 「로그인이 필요합니다」다.
   - 인증번호 문자는 사이트의 `SiteExtension.sms`(SmsSender)로, 없으면 관리자 「문자(SMS)」(A-215)의 네이버 클라우드 SENS 설정으로 보낸다. SENS 를 쓰면 서버가 `sens.apigw.ntruss.com` 으로 HTTPS 를 나가야 한다. 설정이 비어 있으면 인증번호 요청은 202 인데 문자가 나가지 않는다 — 기동 로그 WARN 한 줄과 A-215 경고로만 알 수 있다.
   - 문자 상한은 코드 상수다: 요청 IP 시간 20통, 번호 10분 3통·하루 10통, 확인 IP 10분 30번. 메모리라 재시작하면 풀린다. 보내지 못한 인증번호 문자는 작업 로그 `sms.failed`(가린 번호)로 남는다.
+  - 관리자 백업(A-604)의 덤프에서 인증번호 표(`app_login_codes`)의 데이터는 뺀다. 앱 토큰 표는 들어가므로, 백업 뒤에 끊은 앱 토큰은 복원하면 되살아난다(`docs/deploy.md` 9절).
   - 사이트가 기댈 수 있는 약속에 더했다: `Auth.PERSON`, `PhoneLookup`·`SmsSender`·`AppSessions`·`Phones`, `SiteExtension(permissions, phone, sms)`(한 인자 생성자는 그대로). `AppCaller.subject()` 는 이제 토큰이 유효할 때 대상을 담는다. 만드는 법은 `docs/deploy.md` 14절.
 - **동작 변화**
   - 메일(SMTP) 호스트가 IPv6 링크 로컬(`fe80::/10`)이나 `fd00:ec2::254` 로 풀려도 `blocked` 다. 전에는 IPv4 169.254/16 만 막았다. S3 와 같은 판정을 쓴다.
