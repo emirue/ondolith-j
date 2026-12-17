@@ -14,6 +14,7 @@ import dev.ondolithj.shared.Honeypot;
 import dev.ondolithj.shared.OperationLog;
 import dev.ondolithj.shared.Password;
 import dev.ondolithj.shared.Refused;
+import dev.ondolithj.shared.Turnstile;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -54,9 +55,10 @@ class PasswordResetController {
 
 	static final String COMPLETE = "/api/account/password/complete";
 
-	/** websiteUrl 은 숨은 칸이다(6-C). */
+	/** websiteUrl 은 숨은 칸이다(6-C). turnstile 은 위젯 토큰이다(6-G). */
 	record ForgotInput(String email,
-			@JsonProperty(Honeypot.FIELD) @Schema(description = "숨은 칸 — 사람은 비워 둔다. 채우면 메일·토큰 없이 정상과 같은 204") String websiteUrl) {
+			@JsonProperty(Honeypot.FIELD) @Schema(description = "숨은 칸 — 사람은 비워 둔다. 채우면 메일·토큰 없이 정상과 같은 204") String websiteUrl,
+			@JsonProperty(Turnstile.FIELD) @Schema(description = "Turnstile 위젯 토큰(켜져 있을 때만 본다)") String turnstile) {
 	}
 
 	record TokenInput(String token) {
@@ -94,9 +96,12 @@ class PasswordResetController {
 
 	private final boolean secureCookie;
 
+	private final Turnstile turnstile;
+
 	PasswordResetController(MailSettings settings, MailQueue queue, PasswordReset reset, EmailCheck emails,
 			@Qualifier("hourlyLimiter") RateLimiter hourly, RateLimitProperties limits, PasswordEncoder encoder,
-			OperationLog operationLog, @Value("${server.servlet.session.cookie.secure:false}") boolean secureCookie) {
+			OperationLog operationLog, @Value("${server.servlet.session.cookie.secure:false}") boolean secureCookie,
+			Turnstile turnstile) {
 		this.settings = settings;
 		this.queue = queue;
 		this.reset = reset;
@@ -106,6 +111,7 @@ class PasswordResetController {
 		this.encoder = encoder;
 		this.operationLog = operationLog;
 		this.secureCookie = secureCookie;
+		this.turnstile = turnstile;
 	}
 
 	/** 차례는 16절 N-8: 메일 설정 → 버킷 → 입력 검사 → 정규화 → 큐. 계정 조회·발급은 발송 스레드가 한다(6.3). */
@@ -115,7 +121,8 @@ class PasswordResetController {
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "409", description = "메일 설정 없음(어느 주소에나 같다)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.email", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.email·Turnstile 토큰 없음·거부(detail 만, errors 없음 — 계정 유무와 무관한 같은 답)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "502", description = "Turnstile 을 확인할 수 없음(Cloudflare 불통·비밀 키 오류) — 저장하지 않는다", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "요청이 너무 많음(IP 시간당). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<?> forgot(@RequestBody ForgotInput in, HttpServletRequest request) {
 		if (!settings.configured()) {
@@ -135,6 +142,8 @@ class PasswordResetController {
 			log.info("재설정 요청 — 숨은 칸이 채워져 보내지 않음");
 			return ResponseEntity.noContent().build();
 		}
+		// Turnstile(6-G): 숨은 칸 뒤, 큐 앞이다. 계정을 보지 않으니 어느 주소에나 같은 답이다
+		turnstile.check(in.turnstile());
 		String email = EmailCheck.normalize(in.email());
 		queue.enqueue(MailQueue.Kind.PASSWORD_RESET, null, site -> reset.issueFor(email)
 			.map(i -> reset.letter(MailQueue.Kind.PASSWORD_RESET, i.userId(), i.email(), i.token(), site)));

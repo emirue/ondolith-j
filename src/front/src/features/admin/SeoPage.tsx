@@ -24,6 +24,7 @@ const seoSchema = z.object({
   naver_verification: z.string(),
   bing_verification: z.string(),
   robots_extra: z.string(),
+  ga4_id: z.string(),
   remove_image: z.boolean(),
 });
 
@@ -35,7 +36,7 @@ const VERIFY = [
   { key: "bing_verification", label: "빙 소유 확인" },
 ] as const;
 
-/** /admin/seo — 검색 노출(A-211, 6-B). 값은 모두 공개 문서·robots.txt 에 실리는 공개 값이다. 권한이 없으면 폼 대신 안내, 막는 것은 서버다. */
+/** /admin/seo — 검색 노출(A-211, 6-B·6-G). 값은 모두 공개 문서·robots.txt·gtag.js 에 실리는 공개 값이다. 권한이 없으면 폼 대신 안내, 막는 것은 서버다. */
 export function SeoPage() {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   const me = useMe();
@@ -75,6 +76,7 @@ const valuesOf = (seo: Seo): SeoValues => ({
   naver_verification: seo.naver_verification ?? "",
   bing_verification: seo.bing_verification ?? "",
   robots_extra: seo.robots_extra ?? "",
+  ga4_id: seo.ga4_id ?? "",
   remove_image: false,
 });
 
@@ -162,6 +164,15 @@ function SeoForm({ seo, canUpload }: { seo: Seo; canUpload: boolean }) {
         onFile={setFile}
         error={err.og_image}
       />
+      <div className="space-y-1">
+        <Label htmlFor="ga4_id">GA4 측정 ID</Label>
+        <Input id="ga4_id" autoComplete="off" spellCheck={false} aria-invalid={err.ga4_id ? true : undefined} aria-describedby={described("ga4_id", "ga4-note")} {...form.register("ga4_id")} />
+        <p id="ga4-note" className="text-sm text-muted-foreground">
+          G- 로 시작하는 구글 애널리틱스 4 측정 ID 입니다. 넣으면 공개 화면에만 실리고(관리자·내 정보·주문·설치 화면 제외), 주소는 질의 없이 경로만 보냅니다.
+          GA4 의 향상된 측정에서 「브라우저 기록 기반 페이지 변경」을 끄세요 — 켜 두면 화면을 옮길 때마다 전체 주소가 한 번 더 갑니다. 비우면 뺍니다.
+        </p>
+        {message("ga4_id")}
+      </div>
       <Button type="submit" aria-disabled={save.pending || undefined} className="aria-disabled:opacity-50">
         {save.pending ? "처리 중…" : "저장"}
       </Button>

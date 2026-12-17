@@ -9,7 +9,7 @@ test("관리자 셸 흐름: 메뉴 열 → 이름 저장 → 알림 → 홈 → 
 
   await menu.getByRole("link", { name: "사이트 설정" }).click();
   await page.getByLabel("사이트 이름").fill("바뀐 이름");
-  await page.getByRole("button", { name: "저장" }).click();
+  await page.getByRole("button", { name: "저장", exact: true }).click();
   // 알림은 화면을 옮기면 지워진다 — 옮기기 전에 본다
   await expect(page.getByRole("status")).toHaveText("사이트 설정을 저장했습니다");
 
@@ -41,7 +41,7 @@ test("저장 단추를 두 번 눌러도 POST 는 하나", async ({ page, stack 
   });
   await page.goto("/admin/settings");
   await page.getByLabel("사이트 이름").fill("두 번 누른 이름");
-  await page.getByRole("button", { name: "저장" }).dblclick();
+  await page.getByRole("button", { name: "저장", exact: true }).dblclick();
   await expect(page.getByRole("status")).toHaveText("사이트 설정을 저장했습니다");
   // 늦게 나간 둘째 요청을 놓치지 않게 조금 더 기다린 뒤 센다
   await page.waitForTimeout(1500);

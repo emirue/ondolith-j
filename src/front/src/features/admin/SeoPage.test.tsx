@@ -66,11 +66,28 @@ describe("검색 노출(A-211)", () => {
       naver_verification: '<meta name="naver-site-verification" content="n-1" />',
       bing_verification: "",
       robots_extra: "Disallow: /tmp",
+      ga4_id: "",
     });
     // 사진을 고르지 않았으면 올리지 않고 og_image 를 보내지 않는다(그대로)
     expect(calls(f, "/api/admin/pages/media")).toHaveLength(0);
     // 성공 뒤 다시 읽는다
     await waitFor(() => expect(calls(f, "/api/admin/seo", "GET")).toHaveLength(2));
+  });
+
+  // 6-G(FR-714): 측정 ID 는 공개 화면의 gtag.js 에 실린다. 형식은 서버가 본다(공백 제거·대문자화 뒤 G- + 영숫자). 향상된 측정 안내가 칸에 이어진다
+  it("GA4_측정_ID_는_처음_값을_채우고_보내며_안내가_이어지고_오류는_칸_옆", async () => {
+    const f = renderSeo({ seo: { ...SAVED, ga4_id: "G-OLD1" }, save: () => json(422, { status: 422, errors: { ga4_id: "G- 로 시작하는 측정 ID 를 넣으세요 (영문·숫자 30자 이하)" } }) });
+    const u = userEvent.setup();
+    const ga4 = await screen.findByLabelText("GA4 측정 ID");
+    expect(ga4).toHaveValue("G-OLD1");
+    expect(ga4).toHaveAccessibleDescription(/브라우저 기록 기반 페이지 변경/);
+    await u.clear(ga4);
+    await u.type(ga4, "ua-123");
+    await u.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByText("G- 로 시작하는 측정 ID 를 넣으세요 (영문·숫자 30자 이하)")).toHaveAttribute("id", "ga4_id-error");
+    expect(ga4).toHaveAttribute("aria-invalid", "true");
+    expect((await calls(f, "/api/admin/seo")[0]![0].json()).ga4_id).toBe("ua-123");
+    await waitFor(() => expect(ga4).toHaveFocus());
   });
 
   it("저장_뒤에는_서버가_정리한_값으로_칸을_다시_채운다", async () => {

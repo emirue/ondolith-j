@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { json, mockApi, renderWithQuery } from "@/test-api";
+import { fakeTurnstile, json, mockApi, renderWithQuery } from "@/test-api";
 import { SignupPage } from "./SignupPage";
 
 afterEach(() => {
@@ -162,6 +162,32 @@ describe("/signup 보내기·결과", () => {
     await userEvent.setup().click(submit());
     await screen.findByRole("heading", { level: 1, name: "메일을 확인하세요" });
     expect(await posts(f)[0]![0].json()).toEqual({ email: ADDRESS, display_name: NAME, "website-url": "http://spam.example/" });
+  });
+
+  // 6-G(FR-216): 사이트 키가 있으면 위젯의 토큰을 싣는다. 토큰은 1회용이라 보낸 뒤마다 위젯을 새로 고친다. 칸 없는 422·502 는 서버 문구다
+  it("Turnstile_이_켜지면_토큰을_싣고_보낸_뒤_새로_고치며_422_502_는_서버_문구를_보인다", async () => {
+    const { widget, pass } = fakeTurnstile();
+    const REJECTED = "자동 입력 방지 확인을 통과하지 못했습니다. 다시 시도하세요.";
+    const UNAVAILABLE = "지금 확인할 수 없습니다. 잠시 뒤 다시 시도하세요.";
+    let n = 0;
+    const f = renderSignup({ ...LINK, turnstile_site_key: "0x-fake-site" }, () =>
+      n++ === 0 ? problem(422, { status: 422, detail: REJECTED }) : problem(502, { status: 502, detail: UNAVAILABLE }));
+    await fill({ withPassword: false });
+    await waitFor(() => expect(widget.render).toHaveBeenCalledTimes(1));
+    expect(widget.render.mock.calls[0]![1].sitekey).toBe("0x-fake-site");
+    pass(0, "tok-1");
+    const u = userEvent.setup();
+    await u.click(submit());
+    expect(await screen.findByRole("alert")).toHaveTextContent(REJECTED);
+    expect(widget.reset).toHaveBeenCalledWith("w1");
+    pass(0, "tok-2");
+    await u.click(submit());
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(UNAVAILABLE));
+    expect(widget.reset).toHaveBeenCalledTimes(2);
+    expect(await Promise.all(posts(f).map(([r]) => r.json()))).toEqual([
+      { email: ADDRESS, display_name: NAME, "cf-turnstile-response": "tok-1" },
+      { email: ADDRESS, display_name: NAME, "cf-turnstile-response": "tok-2" },
+    ]);
   });
 
   it("비밀번호_모양이면_확인_칸은_빼고_password_를_보낸다", async () => {

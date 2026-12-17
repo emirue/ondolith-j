@@ -17,6 +17,7 @@ import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.EmailCheck;
 import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.Seal;
+import dev.ondolithj.shared.Turnstile;
 import jakarta.mail.Multipart;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
@@ -217,12 +218,12 @@ class SignupApiTest {
 		return new SignupController(f.ctx.getBean(JdbcClient.class), f.ctx.getBean(Seal.class),
 				f.ctx.getBean(MailQueue.class), f.ctx.getBean(MailLinks.class), f.ctx.getBean(PasswordReset.class),
 				f.ctx.getBean(EmailVerification.class), f.ctx.getBean(EmailCheck.class),
-				f.ctx.getBean("hourlyLimiter", RateLimiter.class), f.ctx.getBean(RateLimitProperties.class), encoder);
+				f.ctx.getBean("hourlyLimiter", RateLimiter.class), f.ctx.getBean(RateLimitProperties.class), encoder, f.ctx.getBean(Turnstile.class));
 	}
 
 	/** 원격 주소 127.0.0.1(MockHttpServletRequest 기본값)에서 보낸 것과 같다. */
 	static ResponseEntity<?> direct(SignupController c, String email) {
-		return c.signup(new SignupController.SignupInput(email, NAME, PASS, null, null), new MockHttpServletRequest());
+		return c.signup(new SignupController.SignupInput(email, NAME, PASS, null, null, null), new MockHttpServletRequest());
 	}
 
 	/** 발송 스레드를 래치로 멈춘다(설정을 읽은 뒤 편지 함수에서 기다린다). 돌려준 래치를 내리면 풀린다. */
@@ -726,10 +727,10 @@ class SignupApiTest {
 		SignupController c = new SignupController(f.ctx.getBean(JdbcClient.class), f.ctx.getBean(Seal.class),
 				f.ctx.getBean(MailQueue.class), f.ctx.getBean(MailLinks.class), f.ctx.getBean(PasswordReset.class),
 				f.ctx.getBean(EmailVerification.class), f.ctx.getBean(EmailCheck.class), hourly,
-				f.ctx.getBean(RateLimitProperties.class), encoder);
+				f.ctx.getBean(RateLimitProperties.class), encoder, f.ctx.getBean(Turnstile.class));
 		long before = users();
 		MockHttpServletRequest request = new MockHttpServletRequest();
-		ResponseEntity<?> r = c.signup(new SignupController.SignupInput(email(), NAME, PASS, null, " "), request);
+		ResponseEntity<?> r = c.signup(new SignupController.SignupInput(email(), NAME, PASS, null, " ", null), request);
 		assertThat(r.getStatusCode().value()).isEqualTo(204);
 		assertThat(r.getBody()).isNull();
 		assertThat(encoder.encodes()).isZero();
@@ -743,7 +744,7 @@ class SignupApiTest {
 	/** T23: 가입 요청 INFO 한 줄. 주소·비밀번호가 없다. */
 	@Test
 	void 요청_레코드의_toString_은_비밀번호를_가리고_앱_로그에_주소와_비밀번호가_없다(CapturedOutput out) throws Exception {
-		assertThat(new SignupController.SignupInput("x@ondolith.test", NAME, PASS, null, null).toString()).isEqualTo("SignupInput[]");
+		assertThat(new SignupController.SignupInput("x@ondolith.test", NAME, PASS, null, null, null).toString()).isEqualTo("SignupInput[]");
 		String a = email();
 		String b = email();
 		branch(Branch.OFF);

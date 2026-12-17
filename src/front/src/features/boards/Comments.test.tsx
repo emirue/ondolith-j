@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { json, mockApi, renderWithQuery } from "@/test-api";
+import { fakeTurnstile, json, mockApi, renderWithQuery } from "@/test-api";
 import { Comments } from "./Comments";
 import { usePosts } from "./queries";
 
@@ -48,11 +48,13 @@ function renderComments({
   board = BOARD as unknown,
   me = ME as unknown,
   post = (_path: string): Response => NO_CONTENT(),
+  site = null as Record<string, unknown> | null,
 } = {}) {
   const sent: Sent[] = [];
   const f = mockApi(async (req) => {
     const { pathname } = new URL(req.url);
     if (pathname === "/api/me") return json(200, me);
+    if (pathname === "/api/site" && site) return json(200, site);
     if (req.method === "GET" && pathname === LIST) return list();
     if (req.method === "GET" && pathname === "/api/boards/free/posts") return json(200, { items: [], total: 0, page: 1, last_page: 1 });
     if (req.method === "POST") {
@@ -154,6 +156,40 @@ describe("댓글(P-208~210)", () => {
 
   // 6-C(FR-216): 작성·답글(둘 다 작성 API)에만 숨은 칸이 있고 채우면 실린다. 수정 API 는 받지 않아 수정 폼에는 없다.
   // 서버의 422(errors 없음)는 useSave 가 detail 을 그린다
+  // 6-G(FR-216): 최상위 댓글과 답글은 위젯의 토큰을 싣고, 보낸 뒤마다 그 위젯을 새로 고친다. 수정 폼에는 위젯이 없다
+  it("Turnstile_이_켜지면_작성과_답글에만_위젯이_있고_토큰을_실으며_보낸_뒤_새로_고친다", async () => {
+    const { widget, pass } = fakeTurnstile();
+    const REJECTED = "자동 입력 방지 확인을 통과하지 못했습니다. 다시 시도하세요.";
+    const { sent } = renderComments({ site: { name: "사이트", turnstile_site_key: "0x-fake-site" }, post: () => json(422, { status: 422, detail: REJECTED }) });
+    const box = await screen.findByRole("textbox", { name: "댓글" });
+    const u = userEvent.setup();
+    await waitFor(() => expect(widget.render).toHaveBeenCalledTimes(1));
+    expect(box.closest("form")!.contains(widget.render.mock.calls[0]![0])).toBe(true);
+    pass(0, "tok-1");
+    await u.type(box, "첫 댓글");
+    await u.click(within(box.closest("form")!).getByRole("button", { name: "등록" }));
+    expect(await screen.findByText(REJECTED)).toBeInTheDocument();
+    expect(widget.reset).toHaveBeenLastCalledWith("w1");
+    await u.click(within(li(C1)).getByRole("button", { name: "답글" }));
+    const reply = within(li(C1)).getByRole("textbox", { name: "답글" }).closest("form")!;
+    await waitFor(() => expect(widget.render).toHaveBeenCalledTimes(2));
+    expect(reply.contains(widget.render.mock.calls[1]![0])).toBe(true);
+    pass(1, "tok-2");
+    await u.type(within(reply).getByRole("textbox"), "답글");
+    await u.click(within(reply).getByRole("button", { name: "등록" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    await waitFor(() => expect(widget.reset).toHaveBeenLastCalledWith("w2"));
+    expect(sent.map((s) => JSON.parse(s.body))).toEqual([
+      { body: "첫 댓글", "cf-turnstile-response": "tok-1" },
+      { body: "답글", parent_id: C1, "cf-turnstile-response": "tok-2" },
+    ]);
+    await u.click(within(reply).getByRole("button", { name: "취소" }));
+    expect(widget.remove).toHaveBeenCalledWith("w2");
+    await u.click(within(li(C1)).getByRole("button", { name: "수정" }));
+    await settle();
+    expect(widget.render).toHaveBeenCalledTimes(2);
+  });
+
   it("숨은_칸은_작성과_답글에만_있고_채우면_website_url_로_실리며_422_는_서버_문구를_보인다", async () => {
     const REJECTED = "자동 입력 방지 확인을 통과하지 못했습니다. 다시 시도하세요.";
     const { sent } = renderComments({ post: () => json(422, { status: 422, detail: REJECTED }) });

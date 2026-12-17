@@ -16,6 +16,7 @@ function renderSettings(save: () => Response | Promise<Response>, canUpdate = tr
     }
     if (req.url.endsWith("/api/site")) return json(200, site);
     if (req.url.endsWith("/api/admin/reauth")) return new Response(null, { status: 204 });
+    if (req.method === "GET" && req.url.endsWith("/api/admin/turnstile")) return json(200, { site_key: "", secret_set: false, secret_unreadable: false, can_manage: true });
     return save();
   });
   renderWithQuery(
@@ -43,6 +44,12 @@ describe("사이트 설정", () => {
   it("처음 값은 /api/site 의 이름", async () => {
     renderSettings(() => new Response(null, { status: 204 }));
     expect(await screen.findByLabelText("사이트 이름")).toHaveValue("옛 이름");
+  });
+
+  // 6-G: Turnstile 키는 같은 화면의 따로 저장하는 구역이다(TurnstileSettings.test 가 구역을 본다)
+  it("Turnstile_구역이_사이트_설정_화면에_있다", async () => {
+    renderSettings(() => new Response(null, { status: 204 }));
+    expect(await screen.findByRole("region", { name: "자동 입력 방지(Cloudflare Turnstile)" })).toBeInTheDocument();
   });
 
   it("204 → 알림 칸에 「사이트 설정을 저장했습니다」, 보낸 값은 앞뒤를 뺀 값", async () => {
@@ -350,6 +357,7 @@ describe("사이트 설정", () => {
         if (req.url.endsWith("/api/site")) return json(200, site);
         if (req.url.endsWith("/api/admin/reauth")) return new Response(null, { status: 204 });
         if (req.url.endsWith("/api/admin/pages/media")) return upload ? upload(req) : json(201, { id: NEW[n], url: `/api/media/${NEW[n++]}` });
+        if (req.method === "GET" && req.url.endsWith("/api/admin/turnstile")) return json(200, { site_key: "", secret_set: false, secret_unreadable: false, can_manage: true });
         return save ? save() : new Response(null, { status: 204 });
       });
       renderWithQuery(
@@ -505,6 +513,7 @@ describe("사이트 설정", () => {
         if (req.url.endsWith("/api/me")) return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can: { "settings.update": true } });
         if (req.url.endsWith("/api/site")) return site();
         if (req.url.endsWith("/api/admin/reauth")) return new Response(null, { status: 204 });
+        if (req.method === "GET" && req.url.endsWith("/api/admin/turnstile")) return json(200, { site_key: "", secret_set: false, secret_unreadable: false, can_manage: true });
         return post();
       });
       renderWithQuery(<Routes><Route path="/admin/settings" element={<SettingsPage />} /></Routes>, "/admin/settings", { notice: true });

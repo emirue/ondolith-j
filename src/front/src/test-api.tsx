@@ -35,3 +35,11 @@ export function LocationProbe() {
   const location = useLocation();
   return <output data-testid="location">{location.pathname + location.search}</output>;
 }
+
+/** 가짜 Turnstile 위젯(6-G). 렌더 전에 부르면 스크립트를 싣지 않고 이것을 쓴다. pass(i, 토큰) 은 i 번째 위젯이 토큰을 받은 것처럼 한다. */
+export function fakeTurnstile() {
+  const widget = { render: vi.fn((_el: HTMLElement, _o: Record<string, unknown>) => `w${widget.render.mock.calls.length}`), reset: vi.fn(), remove: vi.fn() };
+  vi.stubGlobal("turnstile", widget);
+  const pass = (i: number, token: string) => (widget.render.mock.calls[i]![1].callback as (t: string) => void)(token);
+  return { widget, pass };
+}

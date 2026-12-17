@@ -1251,6 +1251,74 @@ class ShellApiTest {
 		}
 	}
 
+	/** CSP 지시어 이름 → 값(출처 목록 글자 그대로). */
+	static Map<String, String> directives(String csp) {
+		Map<String, String> out = new java.util.LinkedHashMap<>();
+		for (String d : csp.split(";")) {
+			String[] kv = d.strip().split(" ", 2);
+			out.put(kv[0], kv.length > 1 ? kv[1] : "");
+		}
+		return out;
+	}
+
+	/**
+	 * 6-G(U7 (가)): 껍데기 CSP 는 Turnstile·GA4 의 출처만 좁게 더한다 — script-src 에 둘(script-src-elem 을 따로 두지 않는다 — 두면 'self' 를 다시 적어야 한다),
+	 * frame-src 는 Turnstile 하나, img·connect 는 구글 CSP 안내의 「Ads 기능 없음」 목록이다. script-src 에 unsafe-inline·unsafe-eval 이 없다. 빌드 meta 와의 짝은
+	 * P4D_1 이 본다. 결제 문서(pay.html)의 CSP 에는 어느 출처도 더하지 않는다.
+	 */
+	@Test
+	void P6G_1_CSP_는_Turnstile_과_GA4_의_출처만_더한다() throws Exception {
+		String csp = get(f.http(), "/login").headers().firstValue("Content-Security-Policy").orElseThrow();
+		Map<String, String> d = directives(csp);
+		assertThat(d.get("script-src")).isEqualTo("'self' https://challenges.cloudflare.com https://www.googletagmanager.com");
+		assertThat(d.get("frame-src")).isEqualTo("https://challenges.cloudflare.com");
+		assertThat(d.get("img-src")).isEqualTo("'self' https://www.googletagmanager.com https://*.google-analytics.com");
+		assertThat(d.get("connect-src")).isEqualTo("'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com");
+		assertThat(d).doesNotContainKeys("script-src-elem", "script-src-attr", "worker-src");
+		assertThat(csp).doesNotContain("unsafe-eval");
+		assertThat(d.get("script-src")).doesNotContain("unsafe-inline");
+		String src = Files.readString(Path.of("../front/vite.config.ts"));
+		int at = src.indexOf("const PAY_CSP =");
+		String pay = src.substring(at, src.indexOf(";\n", at));
+		assertThat(pay).contains("script-src 'self' https://js.tosspayments.com;").contains("frame-src 'none'")
+			.doesNotContain("cloudflare").doesNotContain("google");
+	}
+
+	/**
+	 * 6-G GA4 측정 ID(FR-714, 원문 19-screen-io A-211): 공백 제거·대문자화 뒤 G- + 영숫자 1~30자, 아니면 422 이고 아무것도 저장하지 않는다. 빈 값은 끄기다. 공개
+	 * /api/site 가 낸다(없으면 null). 바뀌면 작업 로그에 이전 → 새 값을 따로 한 행 남긴다(원문 2417행 「방문 기록의 행선지다」) — 키 이름 요약에는 섞지 않는다.
+	 * 오류는 화면의 칸 차례로 대표 이미지 다음이다.
+	 */
+	@Test
+	void P6G_2_GA4_측정_ID_는_형식을_보고_이전과_새_값을_기록한다() throws Exception {
+		Seo op = seoAdmin();
+		try {
+			for (String bad : List.of("UA-123", "G-", "G-ABC DEF", "G-" + "A".repeat(31), "G-ABC<b>", "GT-ABC", "G-ÄBC")) {
+				unprocessable(op.save(Map.of("ga4_id", bad, "noindex", true)), "ga4_id");
+				assertThat(setting("seo.ga4_id")).as(bad).isNull();
+				assertThat(setting("seo.noindex")).as(bad).isNull();
+			}
+			assertThat(JSON.readTree(f.http().get("/api/site").body()).get("ga4_id").isNull()).isTrue();
+			assertThat(op.save(Map.of("ga4_id", " g-abc123 ")).statusCode()).isEqualTo(204);
+			assertThat(setting("seo.ga4_id")).isEqualTo("G-ABC123");
+			assertThat(op.view().get("ga4_id").asString()).isEqualTo("G-ABC123");
+			assertThat(JSON.readTree(f.http().get("/api/site").body()).get("ga4_id").asString()).isEqualTo("G-ABC123");
+			String longest = "G-" + "Z9".repeat(15);
+			assertThat(op.save(Map.of("ga4_id", longest, "noindex", true)).statusCode()).isEqualTo(204);
+			assertThat(op.save(Map.of("ga4_id", longest)).statusCode()).isEqualTo(204);
+			assertThat(op.save(Map.of("ga4_id", "")).statusCode()).isEqualTo(204);
+			assertThat(setting("seo.ga4_id")).isEmpty();
+			assertThat(JSON.readTree(f.http().get("/api/site").body()).get("ga4_id").isNull()).isTrue();
+			assertThat(op.logs()).containsExactly("seo.ga4_id: (없음) → G-ABC123", "seo.noindex", "seo.ga4_id: G-ABC123 → " + longest,
+					"seo.ga4_id: " + longest + " → (없음)");
+			HttpResponse<String> r = op.save(Map.of("ga4_id", "x", "og_image", "x"));
+			assertThat(JSON.readTree(r.body()).get("errors").propertyNames()).containsExactly("og_image", "ga4_id");
+		}
+		finally {
+			noSeo();
+		}
+	}
+
 	/** A-211 을 저장하는 운영자(작업 로그를 계정마다 센다 — operation_logs 는 비울 수 없다). */
 	record Seo(String email, TestHttp http) {
 

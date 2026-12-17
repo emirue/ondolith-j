@@ -17,6 +17,8 @@ EXCEPTIONS=(
   "features/storefront/OrderDetail.tsx|href={|1|서버 Carrier 상수 틀 + 인코딩한 송장번호를 linkHref 가 한 번 더 통과시킨 배송 조회 주소만(3-F PF-12)"
   "features/site/applyTheme.ts|setProperty|1|색 일곱 키를 도는 for 안 한 줄, 값은 ^#[0-9a-f]{6}\$ 만(1-D 스펙 8.3)"
   "pay/main.ts|createElement(|1|결제 준비 GET 200 뒤 상수 주소 https://js.tosspayments.com/v2/standard 스크립트 하나만(3-D PD-3)"
+  "shared/ui/Turnstile.tsx|createElement(|1|사이트 키가 있을 때만 상수 주소 https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit 스크립트 하나만(6-G)"
+  "features/site/useAnalytics.ts|createElement(|1|측정 ID 가 있고 공개 화면일 때만 상수 주소 https://www.googletagmanager.com/gtag/js?id= + 인코딩한 ID 스크립트 하나만(6-G)"
 )
 
 RICH=shared/ui/RichHtml.tsx

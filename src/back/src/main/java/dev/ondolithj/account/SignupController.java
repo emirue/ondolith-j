@@ -19,6 +19,7 @@ import dev.ondolithj.shared.Password;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.Seal;
 import dev.ondolithj.shared.SiteName;
+import dev.ondolithj.shared.Turnstile;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -66,11 +67,12 @@ class SignupController {
 
 	/**
 	 * 고정 레코드 — 역할·is_active·인증 시각·id 는 받지 않는다(T19). customFields 는 회원 항목 값이다(Phase 2 스펙 8.3). websiteUrl 은 숨은
-	 * 칸이다(6-C). {@code toString} 은 비밀번호를 가린다.
+	 * 칸이다(6-C). turnstile 은 위젯 토큰이다(6-G). {@code toString} 은 비밀번호를 가린다.
 	 */
 	record SignupInput(String email, String displayName, String password,
 			@Schema(implementation = Map.class) JsonNode customFields,
-			@JsonProperty(Honeypot.FIELD) @Schema(description = "숨은 칸 — 사람은 비워 둔다. 채우면 저장하지 않고 정상과 같은 204") String websiteUrl) {
+			@JsonProperty(Honeypot.FIELD) @Schema(description = "숨은 칸 — 사람은 비워 둔다. 채우면 저장하지 않고 정상과 같은 204") String websiteUrl,
+			@JsonProperty(Turnstile.FIELD) @Schema(description = "Turnstile 위젯 토큰(켜져 있을 때만 본다)") String turnstile) {
 
 		@Override
 		public String toString() {
@@ -101,9 +103,11 @@ class SignupController {
 
 	private final PasswordEncoder encoder;
 
+	private final Turnstile turnstile;
+
 	SignupController(JdbcClient jdbc, Seal seal, MailQueue queue, MailLinks links, PasswordReset reset,
 			EmailVerification verification, EmailCheck emails, @Qualifier("hourlyLimiter") RateLimiter hourly,
-			RateLimitProperties limits, PasswordEncoder encoder) {
+			RateLimitProperties limits, PasswordEncoder encoder, Turnstile turnstile) {
 		this.jdbc = jdbc;
 		this.seal = seal;
 		this.queue = queue;
@@ -114,6 +118,7 @@ class SignupController {
 		this.hourly = hourly;
 		this.limits = limits;
 		this.encoder = encoder;
+		this.turnstile = turnstile;
 	}
 
 	/** 차례는 16절 N-8: 설정 한 번 → 가입 가능(403) → 버킷(429) → 칸 검사(422, 회원 항목 포함) → 갈래별 일 → 204. */
@@ -122,7 +127,8 @@ class SignupController {
 	@ApiResponse(responseCode = "204", description = "받았음(갈래마다 새 주소·중복이 같다)", content = @Content)
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "가입 불가(닫힘·메일 없음)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.email·errors.display_name·errors.password(비밀번호·끔 갈래)·errors.custom_fields(객체가 아님·16,384바이트 초과)·errors['custom_fields.<키>'](회원 항목 필수·형 — 정의에 없는 키는 조용히 버린다)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.email·errors.display_name·errors.password(비밀번호·끔 갈래)·errors.custom_fields(객체가 아님·16,384바이트 초과)·errors['custom_fields.<키>'](회원 항목 필수·형 — 정의에 없는 키는 조용히 버린다)·Turnstile 토큰 없음·거부(detail 만, errors 없음 — 칸 검사 뒤)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "502", description = "Turnstile 을 확인할 수 없음(Cloudflare 불통·비밀 키 오류) — 저장하지 않는다", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "요청이 너무 많음(IP 시간당). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<?> signup(@RequestBody SignupInput in, HttpServletRequest request) {
 		// 한 값으로 가입 가능·갈래를 정한다(N-25) — 두 번 읽으면 그 사이 바뀐 설정으로 갈래가 엇갈린다
@@ -162,6 +168,8 @@ class SignupController {
 			log.info("가입 요청 — 숨은 칸이 채워져 저장하지 않음");
 			return ResponseEntity.noContent().build();
 		}
+		// Turnstile(6-G): 숨은 칸 뒤라 봇의 제출에 바깥 호출을 쓰지 않고, BCrypt 앞이다(원문 「해시 전에」). 숨은 칸과 달리 422·502 를 알린다 — 사람이 다시 푼다
+		turnstile.check(in.turnstile(), values);
 		String email = EmailCheck.normalize(in.email());
 		// 비밀번호·끔 갈래는 새 주소·중복 모두 BCrypt 한 번(T2). 트랜잭션 밖에서 먼저 한다
 		String hash = branch == AuthSettings.Branch.LINK ? "" : encoder.encode(in.password());
@@ -195,6 +203,7 @@ class SignupController {
 	private Map<String, String> settings() {
 		List<String> keys = new ArrayList<>(MailSettings.KEYS);
 		keys.addAll(AuthSettings.KEYS);
+		keys.addAll(Turnstile.KEYS);
 		Map<String, String> values = new HashMap<>();
 		jdbc.sql("SELECT key, value FROM settings WHERE key IN (:keys)").param("keys", keys).query(rs -> {
 			values.put(rs.getString(1), rs.getString(2));

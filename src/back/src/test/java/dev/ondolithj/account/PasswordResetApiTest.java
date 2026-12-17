@@ -14,6 +14,9 @@ import dev.ondolithj.mail.MailSettings;
 import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.EmailCheck;
 import dev.ondolithj.shared.OperationLog;
+import dev.ondolithj.shared.Seal;
+import dev.ondolithj.shared.Turnstile;
+import fixture.turnstile.FakeTurnstile;
 import jakarta.mail.Multipart;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
@@ -253,6 +256,39 @@ class PasswordResetApiTest {
 		assertThat(tokens(id)).isZero();
 	}
 
+	/**
+	 * 6-G(FR-216): Turnstile 이 켜지면 토큰 없는 요청은 있는 주소·없는 주소 모두 같은 422(원문 P-104 「계정 유무와 무관한 같은 답」)이고 토큰·메일이 없다.
+	 * 숨은 칸과 달리 204 로 숨기지 않는다 — 사람이 위젯을 다시 풀 수 있게. 통과한 토큰이면 메일이 간다.
+	 */
+	@Test
+	void Turnstile_이_켜지면_토큰_없는_요청은_같은_422_이고_통과하면_메일이_간다() throws Exception {
+		String active = email();
+		UUID id = f.user(active);
+		f.sql("INSERT INTO settings (key, value) VALUES ('turnstile.site_key', '0x-fake-site-key'), ('turnstile.secret_key', ?)",
+				f.ctx.getBean(Seal.class).seal("turnstile.secret_key", "fake-turnstile-secret-31c"));
+		try {
+			HttpResponse<String> a = forgot(active);
+			HttpResponse<String> b = forgot(email());
+			for (HttpResponse<String> r : List.of(a, b)) {
+				assertThat(r.statusCode()).as("%s", r.body()).isEqualTo(422);
+				assertThat(JSON.readTree(r.body()).get("detail").asString()).isEqualTo("자동 입력 방지 확인을 통과하지 못했습니다. 다시 시도하세요.");
+				assertThat(JSON.readTree(r.body()).has("errors")).isFalse();
+			}
+			assertThat(a.body()).isEqualTo(b.body());
+			f.drainMail();
+			assertThat(tokens(id)).isZero();
+			assertThat(f.http().post(PATH, JSON.writeValueAsString(Map.of("email", active, "cf-turnstile-response", "pass-reset")))
+				.statusCode()).isEqualTo(204);
+			f.drainMail();
+			assertThat(smtp.await(active, WAIT).rcpts()).containsExactly(active);
+			assertThat(tokens(id)).isEqualTo(1);
+		}
+		finally {
+			f.sql("DELETE FROM settings WHERE key LIKE 'turnstile.%'");
+			FakeTurnstile.REQUESTS.clear();
+		}
+	}
+
 	/** 6-C: 숨은 칸은 이메일 검사 뒤다(원문 차례) — 주소가 틀리면 채워 있어도 errors.email 의 422 다. */
 	@Test
 	void 숨은_칸을_채워도_주소가_틀리면_주소의_422_다() throws Exception {
@@ -268,12 +304,12 @@ class PasswordResetApiTest {
 		RateLimiter hourly = new RateLimiter(Clock.fixed(Instant.now(), ZoneOffset.UTC), Duration.ofHours(1), 10);
 		PasswordResetController c = new PasswordResetController(f.ctx.getBean(MailSettings.class), f.ctx.getBean(MailQueue.class),
 				f.ctx.getBean(PasswordReset.class), f.ctx.getBean(EmailCheck.class), hourly, f.ctx.getBean(RateLimitProperties.class),
-				f.ctx.getBean(PasswordEncoder.class), f.ctx.getBean(OperationLog.class), false);
+				f.ctx.getBean(PasswordEncoder.class), f.ctx.getBean(OperationLog.class), false, f.ctx.getBean(Turnstile.class));
 		MockHttpServletRequest request = new MockHttpServletRequest();
 		String active = email();
 		UUID id = f.user(active);
 		for (int i = 0; i < 2; i++) {
-			assertThat(c.forgot(new PasswordResetController.ForgotInput(active, "http://spam.example/"), request).getStatusCode().value())
+			assertThat(c.forgot(new PasswordResetController.ForgotInput(active, "http://spam.example/", null), request).getStatusCode().value())
 				.isEqualTo(204);
 		}
 		// 둘을 이미 썼으면 한도 2 인 셋째 요청(정상)은 막힌다

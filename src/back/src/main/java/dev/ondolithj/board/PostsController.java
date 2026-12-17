@@ -18,6 +18,7 @@ import dev.ondolithj.shared.PhotoStore;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.RichText;
 import dev.ondolithj.shared.SiteName;
+import dev.ondolithj.shared.Turnstile;
 import dev.ondolithj.shared.Unverified;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -229,11 +230,12 @@ class PostsController {
 	/**
 	 * 작성·수정 본문 — 받을 칸만(스펙 1.7). board_id·author_id·status·is_pinned·view_count 는 보내도 읽지 않는다. secret 의 null 은 작성에서 거짓, 수정에서는 기존 값 그대로다(2-B 최종 검토 — 빠뜨린 요청이 비밀글을 말없이 공개하지 않게).
 	 * customFields 도 같다: 빠지거나 null 이면 빈 입력이다 — 작성은 {}, 수정은 그대로(2-C 계획 해석 3). 보낸 키만 덮고 보내지 않은 키는 남는다(BQ18).
-	 * websiteUrl 은 숨은 칸이다(6-C). 원문(P-205)대로 작성만 보고 수정은 읽지 않는다.
+	 * websiteUrl 은 숨은 칸(6-C), turnstile 은 위젯 토큰(6-G)이다. 원문(P-205)대로 둘 다 작성만 보고 수정은 읽지 않는다.
 	 */
 	record PostInput(String title, String bodyHtml, Boolean secret,
 			@Schema(implementation = Map.class) JsonNode customFields,
-			@JsonProperty(Honeypot.FIELD) @Schema(description = "숨은 칸 — 사람은 비워 둔다. 작성에서 채우면 422(수정은 읽지 않는다)") String websiteUrl) {
+			@JsonProperty(Honeypot.FIELD) @Schema(description = "숨은 칸 — 사람은 비워 둔다. 작성에서 채우면 422(수정은 읽지 않는다)") String websiteUrl,
+			@JsonProperty(Turnstile.FIELD) @Schema(description = "Turnstile 위젯 토큰(켜져 있을 때 작성만 본다)") String turnstile) {
 	}
 
 	record PostCreated(UUID id) {
@@ -273,10 +275,13 @@ class PostsController {
 
 	private final AttachmentFiles files;
 
+	private final Turnstile turnstile;
+
 	PostsController(JdbcClient jdbc, Views views, JsonMapper json, PhotoStore photos,
 			@Qualifier("uploadLimiter") RateLimiter uploads, @Qualifier("uploadIpLimiter") RateLimiter uploadIps, RateLimiter limiter, RateLimitProperties limits,
-			TransactionTemplate tx, AttachmentFiles files) {
+			TransactionTemplate tx, AttachmentFiles files, Turnstile turnstile) {
 		this.jdbc = jdbc;
+		this.turnstile = turnstile;
 		this.tx = tx;
 		this.files = files;
 		this.views = views;
@@ -432,7 +437,8 @@ class PostsController {
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "이메일 인증 전 계정(인증 필수 켬)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "없는 게시판·읽거나 쓸 수 없는 게시판·형식이 틀린 슬러그(모두 같은 몸, 관문·입력 검사보다 앞)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.title·errors.body_html·errors.secret·errors.custom_fields(객체가 아님·키 꼴이 아님·16,384바이트 초과)·errors['custom_fields.<키>'](모르는 키·값 형식·필수)·숨은 칸을 채움(detail 만, errors 없음 — 칸 검사 뒤)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.title·errors.body_html·errors.secret·errors.custom_fields(객체가 아님·키 꼴이 아님·16,384바이트 초과)·errors['custom_fields.<키>'](모르는 키·값 형식·필수)·숨은 칸을 채움·Turnstile 토큰 없음·거부(detail 만, errors 없음 — 칸 검사 뒤)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "502", description = "Turnstile 을 확인할 수 없음(Cloudflare 불통·비밀 키 오류) — 저장하지 않는다", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "IP 의 분당 글 작성 한도(계정과 무관, 입력 검사보다 앞이라 422 도 센다). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<PostCreated> create(@PathVariable String slug, @RequestBody PostInput in,
 			@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
@@ -453,6 +459,8 @@ class PostsController {
 		if (Honeypot.filled(in.websiteUrl())) {
 			throw new Refused(HttpStatus.UNPROCESSABLE_ENTITY, Honeypot.REJECTED);
 		}
+		// Turnstile(6-G): 숨은 칸 뒤, INSERT 앞 — 바깥 호출과 1회용 토큰을 어차피 거부될 제출에 쓰지 않는다(원문 60-security)
+		turnstile.check(in.turnstile());
 		try {
 			UUID id = jdbc.sql("INSERT INTO posts (board_id, author_id, title, body, body_html, is_secret, custom_fields, cover_media_id) "
 					+ "VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), " + COVER + ") RETURNING id")

@@ -7,6 +7,8 @@ import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.auth.BoardAccess;
 import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.RateLimiter;
+import dev.ondolithj.shared.Seal;
+import fixture.turnstile.FakeTurnstile;
 import java.io.InputStream;
 import java.net.URLEncoder;
 import java.net.http.HttpResponse;
@@ -1324,6 +1326,39 @@ class PostsApiTest {
 			assertThat(postCount(b)).isZero();
 		}
 		finally {
+			f.sql("DELETE FROM boards WHERE id = ?", b);
+		}
+	}
+
+	/**
+	 * 6-G(FR-216): Turnstile 이 켜지면 새 글은 토큰이 있어야 한다 — 없으면 422 「자동 입력 방지…」(errors 없음)이고 행이 없다. 칸 검사가 먼저라 제목이 비면
+	 * 바깥 호출 없이 제목의 422 다(원문 P-205 「다른 검증을 다 지난 뒤」). 통과한 토큰이면 저장된다. 수정은 토큰을 묻지 않는다.
+	 */
+	@Test
+	void Turnstile_이_켜지면_새_글만_토큰을_묻고_칸_검사가_먼저다() throws Exception {
+		UUID b = board("ps-human", PUBLIC);
+		f.sql("INSERT INTO settings (key, value) VALUES ('turnstile.site_key', '0x-fake-site-key'), ('turnstile.secret_key', ?)",
+				f.ctx.getBean(Seal.class).seal("turnstile.secret_key", "fake-turnstile-secret-31c"));
+		try {
+			Login w = login();
+			HttpResponse<String> r = write(w.http(), "ps-human", input("토큰 없는 글"));
+			refused(r, 422, "자동 입력 방지 확인을 통과하지 못했습니다. 다시 시도하세요.");
+			assertThat(json.readTree(r.body()).has("errors")).as("%s", r.body()).isFalse();
+			Map<String, Object> m = new LinkedHashMap<>(Map.of("title", "", "body_html", "<p>a</p>", "secret", false,
+					"cf-turnstile-response", "pass-post"));
+			fieldError(write(w.http(), "ps-human", json.writeValueAsString(m)), "title", "필수입니다");
+			assertThat(FakeTurnstile.REQUESTS).isEmpty();
+			assertThat(postCount(b)).isZero();
+			m.put("title", "사람의 글");
+			UUID id = created(write(w.http(), "ps-human", json.writeValueAsString(m)));
+			assertThat(FakeTurnstile.REQUESTS).hasSize(1);
+			noContent(edit(w.http(), "ps-human", id, input("고친 글")));
+			assertThat(one("SELECT title FROM posts WHERE id = ?", id)).isEqualTo("고친 글");
+			assertThat(FakeTurnstile.REQUESTS).hasSize(1);
+		}
+		finally {
+			f.sql("DELETE FROM settings WHERE key LIKE 'turnstile.%'");
+			FakeTurnstile.REQUESTS.clear();
 			f.sql("DELETE FROM boards WHERE id = ?", b);
 		}
 	}
