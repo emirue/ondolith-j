@@ -6,8 +6,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.info.BuildProperties;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -65,10 +63,9 @@ public class Themes {
 
 	private final String coreVersion;
 
-	Themes(JdbcClient jdbc, ObjectProvider<BuildProperties> build) {
+	Themes(JdbcClient jdbc) {
 		this.jdbc = jdbc;
-		BuildProperties b = build.getIfAvailable();
-		this.coreVersion = b == null ? "dev" : b.getVersion();
+		this.coreVersion = CoreVersion.current().core();
 	}
 
 	/** 활성 키로 내보낼 테마. 내장이면 질의가 없고, 아니면 행 하나를 읽는다. 읽을 수 없거나 깨졌으면 기본. */

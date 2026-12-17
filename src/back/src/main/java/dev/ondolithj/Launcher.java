@@ -7,18 +7,15 @@ import dev.ondolithj.config.ConfigLoad;
 import dev.ondolithj.install.ContextSwitch;
 import dev.ondolithj.install.InstallApplication;
 import dev.ondolithj.install.InstallTarget;
+import dev.ondolithj.shared.CoreVersion;
 import dev.ondolithj.shared.Restart;
 import dev.ondolithj.shared.SiteMode;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.IntConsumer;
 import org.slf4j.Logger;
@@ -54,7 +51,7 @@ public final class Launcher {
 	/** 분기하고 기동한다. 정상 기동 0, 깨진 설정 1(FR-110). */
 	static int run(String[] args) {
 		if (List.of(args).contains("--version")) {
-			System.out.println("ondolith-j " + version());
+			System.out.println(CoreVersion.current().line());
 			return 0;
 		}
 		Path config = configPath(args);
@@ -166,20 +163,6 @@ public final class Launcher {
 			log.error("사이트 유형을 바꿔 다시 띄우지 못했습니다. settings 의 site.type 을 되돌린 뒤 다시 시작하세요", t);
 			exitHandler.accept(1);
 		}
-	}
-
-	/** jar 의 판(build-info). 컨텍스트 없이 읽는다. 없으면 헬스와 같은 「dev」(IDE 실행). */
-	private static String version() {
-		Properties build = new Properties();
-		try (InputStream in = Launcher.class.getResourceAsStream("/META-INF/build-info.properties")) {
-			if (in != null) {
-				build.load(in);
-			}
-		}
-		catch (IOException e) {
-			throw new UncheckedIOException(e);
-		}
-		return build.getProperty("build.version", "dev");
 	}
 
 	static Path configPath(String[] args) {

@@ -3,6 +3,7 @@ package dev.ondolithj.admin;
 import dev.ondolithj.auth.AdminPermission;
 import dev.ondolithj.auth.Permission;
 import dev.ondolithj.ops.ShellSource;
+import dev.ondolithj.shared.CoreVersion;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -11,8 +12,6 @@ import java.util.Arrays;
 import java.util.List;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfoService;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.info.BuildProperties;
 import org.springframework.http.ProblemDetail;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -49,12 +48,11 @@ class SystemController {
 
 	private final ShellSource shells;
 
-	SystemController(Flyway flyway, JdbcClient jdbc, ObjectProvider<BuildProperties> build, ShellSource shells) {
+	SystemController(Flyway flyway, JdbcClient jdbc, ShellSource shells) {
 		this.flyway = flyway;
 		this.jdbc = jdbc;
 		this.shells = shells;
-		BuildProperties b = build.getIfAvailable();
-		this.version = b == null ? "dev" : b.getVersion();
+		this.version = CoreVersion.current().core();
 	}
 
 	@AdminPermission(Permission.SETTINGS_VIEW)

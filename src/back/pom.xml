@@ -233,6 +233,26 @@
 					</execution>
 				</executions>
 			</plugin>
+			<!-- 사이트 저장소가 의존하는 클래스만 든 jar(사이트 확장 스펙 2.1). 실행 jar 의 이름·경로는 그대로다.
+			     build-info 는 뺀다 — 사이트 jar 에서는 사이트의 것이 판이다(2.6). 코어 판은 이 jar 의 pom.properties 가 낸다 -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-jar-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>plain</id>
+						<goals>
+							<goal>jar</goal>
+						</goals>
+						<configuration>
+							<classifier>plain</classifier>
+							<excludes>
+								<exclude>META-INF/build-info.properties</exclude>
+							</excludes>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-surefire-plugin</artifactId>
