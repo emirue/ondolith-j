@@ -1,0 +1,15 @@
+setup: 옛 jar 기동, health {"state":"install","version":"0.0.1-SNAPSHOT"}
+install: 202, health {"state":"running","version":"0.0.1-SNAPSHOT"}
+login: 204
+reauth: 204
+theme upload: 201
+theme activate: 204
+photo: 201
+앞 해시: files-앞.txt db-앞.txt
+stop: 종료 코드 143
+백업 끝: 2026-12-17-115538 (dump 134350 B, uploads.tgz 374456 B)
+upgrade: health {"state":"running"}, 로그 줄 3
+files: 앞뒤 같음
+db: 앞뒤 같음
+--version: 옛 ondolith-j 0.0.1-SNAPSHOT / 새 ondolith-j 0.0.0-p6-new
+뒤 확인: 사진 GET 200, 받은 바이트 sha256 이 파일과 같음, /api/site 의 "theme":{"key":"ocean"
