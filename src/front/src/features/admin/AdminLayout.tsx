@@ -26,6 +26,7 @@ import { PostsModPage } from "./PostsModPage";
 import { RolesPage } from "./RolesPage";
 import { SeoPage } from "./SeoPage";
 import { SettingsPage } from "./SettingsPage";
+import { SmsPage } from "./SmsPage";
 import { SocialPage } from "./SocialPage";
 import { StoragePage } from "./StoragePage";
 import { SystemPage } from "./SystemPage";
@@ -46,7 +47,7 @@ const ShopScreen = lazy(() => import("./shop").catch(() => ({ default: () => <Lo
  * site 항목(A-213)은 사이트 확장으로 빌드했을 때(@site 의 SITE 가 있을 때)만 라우트·메뉴가 있다(사이트 확장 스펙 2.7).
  */
 export const ADMIN_SCREENS: {
-  path: "settings" | "app-api" | "seo" | "mail" | "oplog" | "system" | "backup" | "storage" | "social" | "users" | "user-fields" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "posts" | "comments" | "attachments" | "menus" | "themes" | "theme-screens/:key" | "shop/products" | "shop/categories" | "shop/products/new" | "shop/products/:id" | "shop/terms" | "shop/policy" | "shop/payment" | "shop/payments" | "shop/webhooks" | "shop/orders" | "shop/orders/:orderNo" | "shop/stock" | "shop/products/:id/labels" | "shop/orders/:orderNo/pick";
+  path: "settings" | "app-api" | "sms" | "seo" | "mail" | "oplog" | "system" | "backup" | "storage" | "social" | "users" | "user-fields" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "posts" | "comments" | "attachments" | "menus" | "themes" | "theme-screens/:key" | "shop/products" | "shop/categories" | "shop/products/new" | "shop/products/:id" | "shop/terms" | "shop/policy" | "shop/payment" | "shop/payments" | "shop/webhooks" | "shop/orders" | "shop/orders/:orderNo" | "shop/stock" | "shop/products/:id/labels" | "shop/orders/:orderNo/pick";
   name: string;
   perm: "settings.update" | "log.view" | "settings.view" | "user.view" | "role.view" | "user.create" | "user.update" | "page.view" | "page.create" | "board.view" | "board.manage" | "comment.moderate" | "post.moderate" | "menu.manage" | "theme.view" | "theme.edit_content" | "product.view" | "product.manage" | "payment.view" | "order.view" | "order.update";
   menu: boolean;
@@ -64,6 +65,7 @@ export const ADMIN_SCREENS: {
   { path: "storage", name: "파일 저장소", perm: "settings.update", menu: true, element: <StoragePage /> },
   { path: "social", name: "소셜 로그인", perm: "settings.update", menu: true, element: <SocialPage /> },
   { path: "app-api", name: "커스텀 API", perm: "settings.update", menu: true, site: true, element: <AppApiPage /> },
+  { path: "sms", name: "문자(SMS)", perm: "settings.update", menu: true, site: true, element: <SmsPage /> },
   { path: "users", name: "사용자", perm: "user.view", menu: true, element: <UsersPage /> },
   { path: "user-fields", name: "회원 항목", perm: "user.update", menu: true, element: <UserFieldsPage /> },
   { path: "roles", name: "역할", perm: "role.view", menu: true, element: <RolesPage /> },
