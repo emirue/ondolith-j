@@ -249,7 +249,7 @@ public class ShellController {
 
 	/** 앱 경로(PD-4 ②): 제목은 사이트 이름, noindex. 설명·canonical·내용 OG 는 싣지 않는다. 테마는 싣는다(PD-15). */
 	@PublicApi
-	@GetMapping({ "/login", "/password/reset", "/password/new", "/signup", "/verify", "/me", "/me/password", "/me/delete",
+	@GetMapping({ "/login", "/password/reset", "/password/new", "/signup", "/verify", "/me", "/me/password", "/me/delete", "/me/connections",
 			"/board/{slug}/write", "/board/{slug}/{id}/edit", "/search", "/cart", "/checkout", "/checkout/success",
 			"/checkout/fail", "/exchange/success", "/exchange/fail", "/shop/terms/{id}", "/orders", "/orders/guest",
 			"/orders/{orderNo}", "/orders/{orderNo}/receipt" })

@@ -73,7 +73,9 @@ describe("소셜 연결 화면", () => {
     expect(f.mock.calls.some(([r]) => path(r) === "/api/admin/reauth")).toBe(false);
   });
 
-  it("해제는_묻고_DELETE_를_보낸_뒤_목록을_다시_읽는다", async () => {
+  it("해제는_묻고_CSRF_헤더를_단_DELETE_를_보낸_뒤_목록을_다시_읽는다", async () => {
+    // 저장소의 첫 DELETE 다 — 클라이언트가 POST 처럼 X-XSRF-TOKEN 을 다는지 묶어 둔다
+    document.cookie = "XSRF-TOKEN=t-del";
     let gone = false;
     const f = renderPage((req) => {
       if (path(req) === "/api/me/connections/naver" && req.method === "DELETE") {
@@ -88,7 +90,9 @@ describe("소셜 연결 화면", () => {
     await u.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "확인" }));
     expect(await screen.findByTestId("notice")).toHaveTextContent("네이버 연결을 해제했습니다");
     await waitFor(() => expect(screen.queryByRole("button", { name: "네이버 연결 해제" })).toBeNull());
-    expect(f.mock.calls.filter(([r]) => r.method === "DELETE")).toHaveLength(1);
+    const deletes = f.mock.calls.filter(([r]) => r.method === "DELETE");
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0][0].headers.get("X-XSRF-TOKEN")).toBe("t-del");
   });
 
   it("비밀번호_없는_계정에는_마지막_연결을_풀_수_없다고_알리고_서버_422_문구를_보인다", async () => {
