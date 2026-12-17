@@ -64,6 +64,23 @@ class ReauthController {
 	@ApiResponse(responseCode = "429", description = "시도가 너무 많음(계정당·관리자 경로). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<?> reauth(@Valid @RequestBody ReauthRequest req, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
+		return check(req, actor, request);
+	}
+
+	/** 회원의 재인증(소셜 로그인 스펙 — 연결·해제). 관리자 재인증과 같은 대조·창·계정당 셈이다. */
+	@SignedIn
+	@PostMapping("/api/me/reauth")
+	@ApiResponse(responseCode = "204", description = "재인증됨. 15분 동안 재인증 대상 동작(소셜 연결·해제)이 열린다", content = @Content)
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "비밀번호가 맞지 않음(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.password", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "시도가 너무 많음(관리자 재인증과 같은 계정당 셈). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	ResponseEntity<?> member(@Valid @RequestBody ReauthRequest req, @AuthenticationPrincipal Actor actor,
+			HttpServletRequest request) {
+		return check(req, actor, request);
+	}
+
+	private ResponseEntity<?> check(ReauthRequest req, Actor actor, HttpServletRequest request) {
 		// 비밀번호를 대조하기 전에 거른다
 		RateLimiter.Decision d = limiter.hit("reauth:" + actor.id(), limits.reauth());
 		if (!d.allowed()) {
