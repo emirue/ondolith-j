@@ -1,14 +1,19 @@
 package dev.ondolithj.auth;
 
 import dev.ondolithj.shared.SiteMode;
+import dev.ondolithj.site.AppApi;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.net.URL;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -43,7 +48,23 @@ public class GuardCheck implements SmartInitializingSingleton {
 	public record Allowed(String packagePrefix) {
 	}
 
+	/**
+	 * 사이트 모듈의 패키지(사이트 확장 스펙 2.4). 이 아래의 처리기만 dev.ondolithj 밖에서 받는다. Launcher 가 코드로 등록하고 설정 속성으로는 열 수 없다
+	 * (Allowed 와 같은 원칙).
+	 */
+	public record SitePackage(String name) {
+
+		boolean contains(String pkg) {
+			return pkg.equals(name) || pkg.startsWith(name + ".");
+		}
+	}
+
 	private static final Logger log = LoggerFactory.getLogger(GuardCheck.class);
+
+	private static final String SITEEXT = "dev.ondolithj.siteext";
+
+	/** 사이트 앱 경로: /api/app/ 바로 다음 마디가 글자이고 코어 몫(auth)이 아니다 — 변수·와일드카드로 코어의 /api/app/auth 를 받지 못하게. */
+	private static final Pattern SITE_APP = Pattern.compile("^/api/app/(?!auth(?:/|$))[A-Za-z0-9._~-]+(?:/.*)?$");
 
 	/** Boot 의 오류 처리기(/error). 우리 코드가 아니지만 늘 있다. */
 	private static final String BOOT_ERROR = "org.springframework.boot.webmvc.autoconfigure.error";
@@ -61,12 +82,15 @@ public class GuardCheck implements SmartInitializingSingleton {
 
 	private final ObjectProvider<SiteMode> siteMode;
 
+	private final ObjectProvider<SitePackage> sitePackage;
+
 	GuardCheck(ListableBeanFactory beans, ObjectProvider<DataSource> dataSource, ObjectProvider<Allowed> allowed,
-			ObjectProvider<SiteMode> siteMode) {
+			ObjectProvider<SiteMode> siteMode, ObjectProvider<SitePackage> sitePackage) {
 		this.beans = beans;
 		this.dataSource = dataSource;
 		this.allowed = allowed;
 		this.siteMode = siteMode;
+		this.sitePackage = sitePackage;
 	}
 
 	@Override
@@ -76,9 +100,11 @@ public class GuardCheck implements SmartInitializingSingleton {
 		List<HandlerMethod> handlers = List.copyOf(mappings.values());
 		Set<String> prefixes = Stream.concat(Stream.of(BOOT_ERROR), allowed.stream().map(Allowed::packagePrefix))
 			.collect(Collectors.toSet());
-		List<String> problems = new ArrayList<>(check(handlers, prefixes));
+		SitePackage site = sitePackage.getIfAvailable();
+		List<String> problems = new ArrayList<>(check(handlers, prefixes, site));
 		problems.addAll(checkAdminPaths(mappings));
 		problems.addAll(checkApiRoot(mappings));
+		problems.addAll(checkApp(mappings, site));
 		SiteMode mode = siteMode.getIfAvailable();
 		problems.addAll(checkCommerce(mappings, mode == SiteMode.CMS));
 		if (mode == SiteMode.CMS_ORDERS) {
@@ -104,30 +130,36 @@ public class GuardCheck implements SmartInitializingSingleton {
 		}
 	}
 
-	/** 처리기마다 문제를 모은다. dev.ondolithj 밖은 허용 접두사에 없으면 문제다. */
-	static List<String> check(Collection<HandlerMethod> handlers, Set<String> allowedPrefixes) {
+	/**
+	 * 처리기마다 문제를 모은다. dev.ondolithj 밖은 허용 접두사에 있으면 넘기고, 사이트 모듈 패키지 아래면 코어와 같은 표시 규칙을 받고(어느 표시인지는
+	 * checkApp 이 @AppApi 로 좁힌다), 둘 다 아니면 문제다.
+	 */
+	static List<String> check(Collection<HandlerMethod> handlers, Set<String> allowedPrefixes, SitePackage site) {
 		List<String> problems = new ArrayList<>();
 		for (HandlerMethod h : handlers) {
 			Class<?> type = h.getBeanType();
 			Method m = h.getMethod();
 			String name = type.getName() + "#" + m.getName();
 			if (!type.getPackageName().startsWith("dev.ondolithj")) {
-				if (allowedPrefixes.stream().noneMatch(type.getPackageName()::startsWith)) {
-					problems.add(name + ": dev.ondolithj 밖의 처리기다(허용 목록에 없다)");
+				if (allowedPrefixes.stream().anyMatch(type.getPackageName()::startsWith)) {
+					continue;
 				}
-				continue;
+				if (site == null || !site.contains(type.getPackageName())) {
+					problems.add(name + ": dev.ondolithj 밖의 처리기다(허용 목록에 없다)");
+					continue;
+				}
 			}
 			if (m.isAnnotationPresent(PreAuthorize.class) || type.isAnnotationPresent(PreAuthorize.class)) {
-				problems.add(name + ": @PreAuthorize 를 직접 쓰지 않는다(@RequiresPermission·@AdminPermission·@PublicApi·@SignedIn)");
+				problems.add(name + ": @PreAuthorize 를 직접 쓰지 않는다(@RequiresPermission·@AdminPermission·@PublicApi·@SignedIn·@AppApi)");
 				continue;
 			}
 			// 메타 애너테이션까지 센다 — 누가 만든 합성 애너테이션의 @PreAuthorize 가 클래스의 표시를 덮을 수 있다
-			long marks = Stream.of(RequiresPermission.class, AdminPermission.class, PublicApi.class, SignedIn.class)
+			long marks = Stream.of(RequiresPermission.class, AdminPermission.class, PublicApi.class, SignedIn.class, AppApi.class)
 				.mapToLong(a -> Stream.of(m, type).filter(e -> AnnotatedElementUtils.hasAnnotation(e, a)).count()).sum();
 			long rules = Stream.of(m, type)
 				.mapToLong(e -> AnnotatedElementUtils.findAllMergedAnnotations(e, PreAuthorize.class).size()).sum();
 			if (marks == 0) {
-				problems.add(name + ": 권한 표시가 없다(@RequiresPermission·@AdminPermission·@PublicApi·@SignedIn)");
+				problems.add(name + ": 권한 표시가 없다(@RequiresPermission·@AdminPermission·@PublicApi·@SignedIn·@AppApi)");
 			}
 			else if (marks > 1 || rules > 1) {
 				problems.add(name + ": 권한 표시가 둘 이상이다(메서드·클래스 합쳐 하나)");
@@ -234,6 +266,65 @@ public class GuardCheck implements SmartInitializingSingleton {
 						+ ": cms + 주문 있음에서는 commerce.orderview 의 GET 처리기만 둔다");
 			}
 		});
+		return problems;
+	}
+
+	/**
+	 * 앱 API(사이트 확장 스펙 2.4). /api/app/ 은 사이트 모듈(코어 몫 auth 밖)과 siteext(앱 로그인 auth)만 쓰고, 그 처리기는 모두 @AppApi 를 단다.
+	 * 사이트 처리기는 그 밖의 경로에 둘 수 없고, siteext 는 앱 로그인·A-213·A-215 접두에만 둔다. @AppApi 는 /api/app/ 밖에 달 수 없다.
+	 */
+	static List<String> checkApp(Map<RequestMappingInfo, HandlerMethod> mappings, SitePackage site) {
+		List<String> problems = new ArrayList<>();
+		mappings.forEach((info, h) -> {
+			String pkg = h.getBeanType().getPackageName();
+			String name = h.getBeanType().getName() + "#" + h.getMethod().getName();
+			Set<String> paths = info.getPatternValues();
+			boolean app = Stream.of(h.getMethod(), h.getBeanType()).anyMatch(e -> AnnotatedElementUtils.hasAnnotation(e, AppApi.class));
+			boolean appPath = paths.stream().anyMatch(p -> p.startsWith("/api/app/"));
+			boolean inSite = site != null && site.contains(pkg);
+			boolean inSiteext = pkg.equals(SITEEXT) || pkg.startsWith(SITEEXT + ".");
+			if (inSite) {
+				paths.stream().filter(p -> !SITE_APP.matcher(p).matches())
+					.forEach(p -> problems.add(name + ": 사이트 처리기는 /api/app/ 아래(코어 몫 auth 밖, 다음 마디는 글자)에만 둔다: " + p));
+			}
+			else if (inSiteext) {
+				paths.stream().filter(p -> !siteextPath(p))
+					.forEach(p -> problems.add(name + ": siteext 처리기는 /api/app/auth·/api/admin/app-api·/api/admin/sms 아래에만 둔다: " + p));
+			}
+			else if (appPath) {
+				problems.add(name + ": /api/app 경로는 사이트 모듈과 siteext 만 쓴다");
+			}
+			if ((inSite || (inSiteext && appPath)) && !app) {
+				problems.add(name + ": /api/app 처리기와 사이트 처리기에는 @AppApi 를 단다");
+			}
+			if (app && !paths.stream().allMatch(p -> p.startsWith("/api/app/"))) {
+				problems.add(name + ": @AppApi 는 /api/app/ 아래에만 단다");
+			}
+		});
+		return problems;
+	}
+
+	private static boolean siteextPath(String p) {
+		return p.startsWith("/api/app/auth/")
+				|| Stream.of("/api/admin/app-api", "/api/admin/sms").anyMatch(x -> p.equals(x) || p.startsWith(x + "/"));
+	}
+
+	/**
+	 * 사이트 jar 의 classpath 자원(사이트 확장 스펙 2.3). 같은 이름의 자원은 먼저 잡힌 한 벌만 읽혀, 사이트가 application.properties 나 db/migration 을
+	 * 가지면 코어의 보안 설정이 사라지거나 코어 Flyway 가 사이트 SQL 을 돌린다. 둘이 코어(core — Launcher 의 코드 출처) 밖에서도 나오면 문제다.
+	 * 사이트 모듈이 있을 때만 Launcher 가 컨텍스트를 띄우기 전에 부른다 — 코어 Flyway 보다 먼저여야 한다.
+	 */
+	public static List<String> classpathProblems(ClassLoader loader, URL core) {
+		List<String> problems = new ArrayList<>();
+		for (String name : List.of("application.properties", "db/migration")) {
+			try {
+				Collections.list(loader.getResources(name)).stream().filter(u -> !u.toString().startsWith(core.toString()))
+					.forEach(u -> problems.add(name + " 이 코어 밖에도 있다: " + u + " — 사이트 설정은 바깥 config/application.properties, 사이트 SQL 은 db/site 에 둔다"));
+			}
+			catch (IOException e) {
+				throw new UncheckedIOException(e);
+			}
+		}
 		return problems;
 	}
 

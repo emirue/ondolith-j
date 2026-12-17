@@ -11,13 +11,18 @@ import dev.ondolithj.install.InstallTarget;
 import dev.ondolithj.commerce.PlainProbe;
 import dev.ondolithj.commerce.orderview.ViewProbe;
 import dev.ondolithj.commerce.orderview.x.SubProbe;
+import dev.ondolithj.site.AppApi;
+import dev.ondolithj.site.Auth;
+import dev.ondolithj.siteext.SiteextProbe;
 import fixture.guard.OutsideConfig;
+import fixture.site.SiteProbes;
 import java.lang.reflect.Method;
 import java.net.URI;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -189,7 +194,7 @@ class GuardCheckTest {
 	static List<String> problems(Class<?> type) throws Exception {
 		Method m = Arrays.stream(type.getDeclaredMethods()).filter(x -> x.getName().equals("m")).findFirst().orElseThrow();
 		Object bean = type.getDeclaredConstructor().newInstance();
-		return GuardCheck.check(List.of(new HandlerMethod(bean, m)), Set.of());
+		return GuardCheck.check(List.of(new HandlerMethod(bean, m)), Set.of(), null);
 	}
 
 	@Test
@@ -509,5 +514,76 @@ class GuardCheckTest {
 		finally {
 			other.close();
 		}
+	}
+
+	// --- 사이트 확장(사이트 확장 스펙 2.4): 사이트 처리기는 모듈 패키지 아래 /api/app + @AppApi 만, siteext 는 세 접두만 ---
+
+	static final GuardCheck.SitePackage SITE = new GuardCheck.SitePackage("fixture.site");
+
+	/** dev.ondolithj 의 처리기에 단 @AppApi(코어가 /api/app 밖에 달면 안 된다). */
+	static class CoreApp {
+		@AppApi(Auth.APP)
+		public String m() {
+			return "";
+		}
+	}
+
+	static Map<RequestMappingInfo, HandlerMethod> at(String path, Class<?> type) throws Exception {
+		return Map.of(RequestMappingInfo.paths(path).build(), handler(type));
+	}
+
+	static List<String> siteProblems(String path, Class<?> type, GuardCheck.SitePackage site) throws Exception {
+		List<String> p = new ArrayList<>(GuardCheck.check(List.of(handler(type)), Set.of(), site));
+		p.addAll(GuardCheck.checkApp(at(path, type), site));
+		return p;
+	}
+
+	@Test
+	void 밖_패키지_처리기는_사이트_모듈_패키지_아래만_된다() throws Exception {
+		assertThat(siteProblems("/api/app/v1/x", SiteProbes.App.class, SITE)).isEmpty();
+		assertThat(siteProblems("/api/app/v1/x", SiteProbes.App.class, null)).anySatisfy(s -> assertThat(s).contains("허용 목록에 없다"));
+		// 접두만 닮은 패키지는 사이트가 아니다
+		assertThat(siteProblems("/api/app/v1/x", SiteProbes.App.class, new GuardCheck.SitePackage("fixture.si")))
+			.anySatisfy(s -> assertThat(s).contains("허용 목록에 없다"));
+	}
+
+	@Test
+	void 사이트_처리기는_AppApi_하나만_단다() throws Exception {
+		assertThat(siteProblems("/api/app/v1/x", SiteProbes.None.class, SITE)).anySatisfy(s -> assertThat(s).contains("표시가 없다"));
+		assertThat(siteProblems("/api/app/v1/x", SiteProbes.Public.class, SITE)).anySatisfy(s -> assertThat(s).contains("@AppApi"));
+		assertThat(siteProblems("/api/app/v1/x", SiteProbes.AppAndPermission.class, SITE)).anySatisfy(s -> assertThat(s).contains("둘 이상"));
+	}
+
+	@Test
+	void 사이트_처리기는_api_app_아래_코어_몫이_아닌_곳에만_둔다() throws Exception {
+		for (String p : List.of("/api/app/auth/code", "/api/app/auth", "/api/admin/x", "/api/admin/app-api", "/api/other", "/api/app",
+				"/api/app/{v}/x", "/api/app/**", "/api/app/v?/x", "/x")) {
+			assertThat(siteProblems(p, SiteProbes.App.class, SITE)).as(p).isNotEmpty();
+		}
+		assertThat(siteProblems("/api/app/v1/{id}", SiteProbes.App.class, SITE)).isEmpty();
+	}
+
+	@Test
+	void 코어_처리기는_api_app_에_둘_수_없고_AppApi_는_api_app_밖에_달_수_없다() throws Exception {
+		assertThat(GuardCheck.checkApp(at("/api/app/v1/x", ClassLevel.class), SITE)).singleElement().asString().contains("/api/app");
+		assertThat(GuardCheck.checkApp(at("/api/x", CoreApp.class), SITE)).singleElement().asString().contains("@AppApi");
+	}
+
+	@Test
+	void siteext_처리기는_앱_로그인_A_213_A_215_경로에만_둔다() throws Exception {
+		for (String p : List.of("/api/admin/app-api", "/api/admin/app-api/keys/{id}/revoke", "/api/admin/sms", "/api/admin/sms/test")) {
+			assertThat(GuardCheck.checkApp(at(p, SiteextProbe.class), SITE)).as(p).isEmpty();
+		}
+		for (String p : List.of("/api/admin/settings", "/api/app/v1/x", "/api/admin/app-apix", "/api/site")) {
+			assertThat(GuardCheck.checkApp(at(p, SiteextProbe.class), SITE)).as(p).isNotEmpty();
+		}
+		// 앱 로그인 경로라도 @AppApi 는 단다
+		assertThat(GuardCheck.checkApp(at("/api/app/auth/code", SiteextProbe.class), SITE)).singleElement().asString().contains("@AppApi");
+	}
+
+	@Test
+	void AppApi_없는_사이트_처리기가_있으면_기동이_멈춘다() {
+		assertThatThrownBy(install(fixture.site.UnmarkedSite.class)::run).hasStackTraceContaining("Unmarked#open")
+			.hasStackTraceContaining("@AppApi");
 	}
 }

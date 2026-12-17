@@ -1,5 +1,6 @@
 package dev.ondolithj;
 
+import dev.ondolithj.auth.GuardCheck;
 import dev.ondolithj.commerce.CommerceModule;
 import dev.ondolithj.commerce.orderview.OrderViewModule;
 import dev.ondolithj.config.ConfigFile;
@@ -131,8 +132,16 @@ public final class Launcher {
 	 * 사이트 모듈은 dev.ondolithj 밖이어야 한다 — 기동 점검이 그 패키지를 사이트 몫으로 본다.
 	 */
 	public static ConfigurableApplicationContext startRunning(ConfigFile config, Class<?> siteModule, String... args) {
-		if (siteModule != null && (siteModule.getPackageName() + ".").startsWith("dev.ondolithj.")) {
-			throw new IllegalArgumentException("사이트 모듈은 dev.ondolithj 밖의 패키지여야 합니다: " + siteModule.getName());
+		if (siteModule != null) {
+			if ((siteModule.getPackageName() + ".").startsWith("dev.ondolithj.")) {
+				throw new IllegalArgumentException("사이트 모듈은 dev.ondolithj 밖의 패키지여야 합니다: " + siteModule.getName());
+			}
+			// 코어 Flyway 가 돌기 전이어야 한다 — 사이트의 db/migration 을 코어 마이그레이션으로 돌리지 않게(사이트 확장 스펙 2.3)
+			List<String> problems = GuardCheck.classpathProblems(Launcher.class.getClassLoader(),
+					Launcher.class.getProtectionDomain().getCodeSource().getLocation());
+			if (!problems.isEmpty()) {
+				throw new IllegalStateException("사이트 jar 의 classpath 점검 실패:\n- " + String.join("\n- ", problems));
+			}
 		}
 		SiteMode mode;
 		try (Connection c = DriverManager.getConnection(config.dbUrl(), config.dbUser(), config.dbPassword())) {
@@ -152,6 +161,9 @@ public final class Launcher {
 		}
 		current = new SpringApplicationBuilder(sources).initializers(c -> {
 			c.getBeanFactory().registerSingleton("siteMode", mode);
+			if (siteModule != null) {
+				c.getBeanFactory().registerSingleton("sitePackage", new GuardCheck.SitePackage(siteModule.getPackageName()));
+			}
 			c.getBeanFactory().registerSingleton("restart", new Restart(() -> restartRunning(c, config, siteModule, args)));
 		}).properties(Map.of("spring.datasource.url", config.dbUrl(), "spring.datasource.username", config.dbUser(),
 					"spring.datasource.password", config.dbPassword(),
