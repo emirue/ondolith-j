@@ -1,5 +1,6 @@
 package dev.ondolithj.ops;
 
+import dev.ondolithj.shared.CoreVersion;
 import java.io.ByteArrayOutputStream;
 import java.net.InetAddress;
 import java.net.URI;
@@ -19,11 +20,9 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.boot.info.BuildProperties;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
@@ -95,8 +94,8 @@ public class ShellSource {
 	private long nextWarn = System.nanoTime();
 
 	@Autowired
-	ShellSource(@Value("${ondolithj.shell-url}") String url, ObjectProvider<BuildProperties> build) {
-		this(url, build.getIfAvailable() == null ? "dev" : build.getIfAvailable().getVersion(), Duration.ofSeconds(60),
+	ShellSource(@Value("${ondolithj.shell-url}") String url) {
+		this(url, CoreVersion.current().core(), Duration.ofSeconds(60),
 				Duration.ofSeconds(5));
 	}
 

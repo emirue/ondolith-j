@@ -219,7 +219,7 @@ class LauncherTest {
 				URI.create("http://site.ondolith.test"), false, ConfigFile.newSealKey(), dir.resolve("u"), dir.resolve("b"),
 				Instant.now());
 		CompletableFuture<org.springframework.context.ConfigurableApplicationContext> self = new CompletableFuture<>();
-		Launcher.contextSwitch(self, new String[] { "--server.port=0",
+		Launcher.contextSwitch(self, null, new String[] { "--server.port=0",
 				"--spring.datasource.hikari.initialization-fail-timeout=1" }).requestRunning(unreachable);
 		var installCtx = Launcher.startInstall(dir.resolve("ondolith-j.properties"), cfg -> {
 		}, "--server.port=0");
@@ -267,5 +267,34 @@ class LauncherTest {
 		StringWriter stack = new StringWriter();
 		thrown.printStackTrace(new PrintWriter(stack));
 		assertThat(out.getAll() + stack).doesNotContain("p3a1-secret-pw").doesNotContain(url);
+	}
+
+	/**
+	 * 사이트 확장 스펙 2.3: 설정 파일이 없는 첫 설치에서도 classpath 점검이 설치 컨텍스트보다 먼저다 — 설치 컨텍스트의 코어 Flyway 가 사이트 jar 의
+	 * db/migration 을 돌리지 않게. 점검은 Spring·Flyway 가 자원을 찾는 문맥 클래스 로더를 본다.
+	 */
+	@Test
+	void 사이트_jar_에_db_migration_이_있으면_첫_설치도_설치_컨텍스트를_띄우기_전에_멈춘다() throws Exception {
+		Path site = dir.resolve("site");
+		Files.createDirectories(site.resolve("db/migration"));
+		Files.writeString(site.resolve("db/migration/V99__site.sql"), "SELECT 1;");
+		Path config = dir.resolve("ondolith-j.properties");
+		Thread thread = Thread.currentThread();
+		ClassLoader original = thread.getContextClassLoader();
+		var before = Launcher.current();
+		Throwable thrown;
+		try (var loader = new java.net.URLClassLoader(new java.net.URL[] { site.toUri().toURL() }, original)) {
+			thread.setContextClassLoader(loader);
+			thrown = catchThrowable(() -> Launcher.run(new String[] { "--config=" + config, "--server.port=0",
+					"--server.address=127.0.0.1" }, example.site.ExampleSite.class));
+		} finally {
+			thread.setContextClassLoader(original);
+			if (Launcher.current() != before) {
+				Launcher.current().close();
+			}
+		}
+		assertThat(thrown).hasMessageContaining("classpath 점검 실패").hasMessageContaining("db/migration");
+		assertThat(Launcher.current()).isSameAs(before);
+		assertThat(config).doesNotExist();
 	}
 }

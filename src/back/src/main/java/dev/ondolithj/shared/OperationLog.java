@@ -58,7 +58,8 @@ public class OperationLog {
 		ORDER_CANCEL("order.cancel", "order"), ORDER_REFUND("order.refund", "order"), ORDER_RETURN("order.return", "order"),
 		ORDER_PICK("order.pick", "order"),
 		BACKUP_CREATE("backup.create", "backup"), BACKUP_DOWNLOAD("backup.download", "backup"),
-		BACKUP_AUTO("backup.auto", "backup"), BACKUP_SETTINGS("backup.settings", "backup");
+		BACKUP_AUTO("backup.auto", "backup"), BACKUP_SETTINGS("backup.settings", "backup"),
+		API_TOGGLE("api.toggle", "settings"), API_KEY_CREATE("api.key_create", "api_key"), API_KEY_REVOKE("api.key_revoke", "api_key");
 
 		private final String key;
 

@@ -57,7 +57,13 @@ export default defineConfig({
       },
     },
   ],
-  resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
+  // @site: 사이트 확장(스펙 2.7). ONDOLITHJ_SITE=1 일 때만 사이트가 복사해 넣은 화면이다 — 남은 복사본이 있어도 기본 빌드에는 들어가지 않는다
+  resolve: {
+    alias: {
+      "@site": path.resolve(import.meta.dirname, process.env.ONDOLITHJ_SITE === "1" ? "./src/extension/site/index.ts" : "./src/extension/none.ts"),
+      "@": path.resolve(import.meta.dirname, "./src"),
+    },
+  },
   // 입구 둘: SPA 와 결제 문서(3-D PD-3). 빌드에만 — 개발 서버는 파일을 그대로 낸다.
   // U9 (가): 소스맵을 올리지 않는다(쓸 오류 수집 도구가 없다). 기본값도 false 지만 기대지 않는다
   build: {

@@ -23,3 +23,10 @@ run = [
   "cd src/back && nice -n 19 ./mvnw -q -B -DskipTests package",
   "cd src/front && nice -n 19 npx playwright test",
 ]
+
+[tasks.site-example]
+description = "사이트 저장소 모양의 예제(examples/site)를 기본 판으로 빌드해 plain jar 소비와 --version 의 사이트 줄을 대조한다(CI 밖, 로컬)"
+run = [
+  "cd src/back && nice -n 19 ./mvnw -q -B -f ../../examples/site/pom.xml -DskipTests package",
+  "v=\"$(java -jar examples/site/app/target/example-site-1.0.0.jar --version)\" && echo \"$v\" && test \"$v\" = 'ondolith-j 0.0.1-SNAPSHOT · 사이트 example-site 1.0.0'",
+]

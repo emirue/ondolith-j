@@ -76,7 +76,7 @@ public class SecurityConfig {
 		return http.build();
 	}
 
-	static void problem(HttpServletResponse res, JsonMapper json, HttpStatus status, String detail) throws IOException {
+	public static void problem(HttpServletResponse res, JsonMapper json, HttpStatus status, String detail) throws IOException {
 		Map<String, Object> body = new LinkedHashMap<>();
 		body.put("type", "about:blank");
 		body.put("title", status.getReasonPhrase());

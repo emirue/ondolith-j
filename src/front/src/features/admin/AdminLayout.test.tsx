@@ -7,6 +7,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ADMIN_SCREENS, AdminLayout, adminRoutes } from "./AdminLayout";
 
+// 사이트 확장(@site). 기본은 코어만의 빌드와 같은 null — 시험 하나가 잠깐 바꾼다
+const site = vi.hoisted(() => ({ SITE: null as null | { screens: [] } }));
+vi.mock("@site", () => site);
+
 afterEach(() => vi.unstubAllGlobals());
 
 function renderLayout(can: Record<string, boolean>, route = "/admin") {
@@ -35,7 +39,8 @@ describe("메뉴 숨김 키(FR-720, 6-A 독립 검토 M-5)", () => {
     const core = list("CORE");
     const commerce = list("COMMERCE");
     // 숨길 수 없는 메뉴(대시보드는 표 밖)
-    const fixed = ["settings", "roles", "shop/payment", "shop/terms"];
+    // 커스텀 API(A-213)는 사이트 확장이 있을 때만 있는 메뉴라 숨김 목록 밖이다
+    const fixed = ["settings", "roles", "shop/payment", "shop/terms", "app-api"];
     const menu = ADMIN_SCREENS.filter((s) => s.menu).map((s) => s.path as string);
     expect(core.length).toBeGreaterThan(5);
     expect(commerce.every((p) => p.startsWith("shop/")) && !core.some((p) => p.startsWith("shop/"))).toBe(true);
@@ -497,5 +502,30 @@ describe("테마 설정 메뉴(A-212, 6-J2)", () => {
     await userEvent.setup().click(within(row).getByRole("button", { name: "켜기" }));
     expect(await within(await screen.findByRole("list", { name: "테마 설정" })).findByRole("link", { name: "메인 배너" })).toBeInTheDocument();
     expect(listCalls(f)).toHaveLength(2);
+  });
+});
+
+describe("커스텀 API 메뉴(A-213, 사이트 확장 스펙 2.7)", () => {
+  it("SITE_가_없으면_settings_update_여도_메뉴와_라우트가_없다", async () => {
+    renderLayout({ "admin.access": true, "settings.update": true });
+    const nav = await screen.findByRole("navigation", { name: "관리자 메뉴" });
+    expect(await within(nav).findByRole("link", { name: "사이트 설정" })).toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "커스텀 API" })).toBeNull();
+    // 라우트도 없다 — 이 시험 라우터에는 「찾을 수 없음」이 없어 셸째 그려지지 않는다
+    cleanup();
+    renderLayout({ "admin.access": true, "settings.update": true }, "/admin/app-api");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("heading", { name: "관리자" })).toBeNull();
+  });
+
+  it("SITE_가_있으면_settings_update_에게_메뉴가_보인다", async () => {
+    site.SITE = { screens: [] };
+    try {
+      renderLayout({ "admin.access": true, "settings.update": true });
+      const nav = await screen.findByRole("navigation", { name: "관리자 메뉴" });
+      expect(await within(nav).findByRole("link", { name: "커스텀 API" })).toHaveAttribute("href", "/admin/app-api");
+    } finally {
+      site.SITE = null;
+    }
   });
 });

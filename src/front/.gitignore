@@ -3,3 +3,5 @@ dist/
 test-results/
 playwright-report/
 *.local
+# 사이트 빌드가 자기 front/ 를 복사해 넣는 자리(사이트 확장 스펙 2.7)
+src/extension/site/

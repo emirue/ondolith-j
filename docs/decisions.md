@@ -9826,3 +9826,54 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 - 실제 카카오 요청(지시로 금지): SDK 로드, 지도·핀 그리기, 장소 검색, 도메인 등록 검사. 시험은 가짜 `window.kakao` 와 가짜 스크립트 요소다.
 - 브라우저 시험(E2E): 지도용 새 E2E 는 만들지 않았다. 고친 기존 E2E(CSP 리터럴, 벡터 118줄의 위반 보고 M3·M4)와 한글 IME 시험은 로컬에서 돌리지 않았다 — M3·M4 의 기대값은 같은 꼴의 X14·X3 를 보고 정했다(추정).
 - 320px 에서 지도 상자가 넘치지 않는지는 클래스(`h-72 w-full max-w-full`)로만 정했다. 브라우저로 보지 않았다.
+
+## 사이트 확장(FR-728~730) — 구조 결정 (2026-12-17)
+
+「2026-12-17 사용자 지시」(전체 범위, 추천안대로)에 따라 스펙 `docs/superpowers/specs/2026-12-17-site-extension.md` 를 썼다. 원문과 다른 것은 그 스펙 5절 표가 기준이다. 요점:
+
+- 백엔드는 한 모듈을 유지하고 클래스만 든 `plain` 분류자 jar 를 더 낸다(다중 모듈 안은 jar 경로·시험을 옮겨야 해서 버림). 사이트 저장소는 코어를 git submodule(태그)로 두고 Maven reactor 로 묶는다 — install·원격 저장소·flatten 없음.
+- 사이트 마이그레이션은 두 번째 Flyway(`site_flyway_schema_history`, `classpath:db/site`, `baselineVersion 0`).
+- 앱 API 는 `/api/app/`(기존 `GET /api/site` 와 겹침), 앱 키는 `X-Ondolith-App-Key`(CloudFront 가 GET 의 `Authorization` 을 지움). 앱 체인은 무상태 Spring Security 체인이고 CSRF 예외는 이 체인 하나.
+- 확장이 없는 코어 jar 에는 앱 API·A-213·A-215 가 없다. `.github/` 필수 수정 없음(선택 1건은 사용자 승인 뒤).
+
+## 사이트 확장 PR1 구현 결과 — 사이트 모듈·사이트 Flyway·앱 체인·A-213 (2026-12-17)
+
+스펙 4절 PR1 을 「2026-12-17 사용자 지시」(시험 DB 격리·컨텍스트 최소·classpath 검사 범위·GuardCheck 는 더하기만)대로 만들었다.
+
+### 사용자 확인 항목
+
+- **발급·폐기의 차례는 재확인 → 최고 관리자**다(Turnstile·소셜 설정과 같다). 원문 오류 표는 최고 관리자 줄이 먼저라, 최고 관리자가 아니고 재확인 창도 닫힌 사람은 「비밀번호를 다시 입력하세요」를 먼저 본다.
+- **켜기·끄기 작업 로그는 값이 같아도 남긴다**(원문 「성공 — 남김」). 원문의 303·알림은 JSON 204 로 옮겼다.
+- **401 문구는 키 없음·틀림·폐기가 같다**(「앱 키가 없거나 맞지 않습니다」) — 어느 갈래인지 드러내지 않는다.
+- **앱 상한 600·120 은 코드 상수**다(설정 키 없음, `ponytail:` 주석).
+- **A-213 메뉴는 메뉴 숨김(FR-720) 밖**이다 — 사이트 확장으로 빌드했을 때만 있는 메뉴라 숨김 목록에 넣지 않았다.
+
+### 스펙과 다르게 한 것
+
+- classpath 자원 검사는 GuardCheck(컨텍스트가 뜬 뒤) 대신 **Launcher 가 컨텍스트(설치·운영)를 만들기 전**에 부른다 — 사이트의 `db/migration` 을 코어 Flyway 가 먼저 돌리지 않게. 함수는 `GuardCheck.classpathProblems` 이고, 로더는 문맥 클래스 로더다.
+- `AppGate` 클래스가 없다 — 0·1·3 단계 필터는 `AppSecurity` 안의 람다다(빈이 아니다). 키 검사는 `AuthenticationProvider` 빈이 아니라 `AuthenticationFilter` 에 넘기는 람다(`AppKeys::authenticate`)다 — 그 빈이 하나뿐이면 Spring Security 가 전역 인증 관리자에 넣는다.
+- 사이트 처리기 경로에 「`/api/app/` 바로 다음 마디는 글자」를 더했다(`/api/app/{x}/…`·`/api/app/**` 가 코어 몫 `auth` 를 받지 못하게).
+- 「확장이 없으면 404」는 `SiteLaunchTest` 가 아니라 `SwitchTest` 의 운영 기동 시험에 더했다(새 컨텍스트를 만들지 않으려고). 「사이트 API 가 없습니다」(라우트 0개)는 목록 함수 단위 시험과 `OpenApiFileTest`(EmptySite, 문서에 `/api/app` 경로 없음)로 본다.
+- 사이트 시험은 사이트 전용 컨테이너(`SiteFixture`)의 database 마다 돈다. `AppApiTest`·`AppApiSettingsTest` 는 컨텍스트 하나를 같이 쓴다(지시).
+- OpenAPI 스키마 이름을 `AppRoute`·`AppKeyInput`·`AppApiToggle`·`IssuedAppKey` 로, 처리기 메서드 이름을 고유하게 했다 — `view` 로 두면 기존 operationId(`view_8~10`)가 밀린다.
+- 스펙 2.2 의 추정 「분류자 산출물은 `package` 뒤에야 붙는다」는 판정하지 못했다 — `compile` 만 돌려도 깨지지 않았지만, 분류자 jar 가 붙어서인지 reactor 가 `target/classes` 로 대신해서인지 가리지 못했다. 실행 jar 때문에 사이트 빌드는 어차피 `package` 다.
+
+### 독립 검토 뒤 고친 것
+
+- 설정 파일이 없는 첫 설치도 classpath 점검이 설치 컨텍스트보다 먼저다(`Launcher.run`). 전에는 운영 기동에서만 봐서 설치 컨텍스트의 코어 Flyway 가 사이트의 `db/migration` 을 돌릴 수 있었다.
+- 사이트가 있으면 `RouterFunction` 빈과 이름이 `/` 로 시작하는 빈은 기동을 멈춘다. Boot 가 `/**` 로 공개하는 `static`·`public`·`resources`·`META-INF/resources` 가 사이트 jar 에 있으면 classpath 점검이 거부한다. `SimpleUrlHandlerMapping` 빈·`addResourceHandlers`·Servlet/Filter 등록은 보지 않는다(`ponytail:`).
+- `site_` 검사는 문자열(E 문자열 포함)·달러 인용·주석을 한 번에 훑어 비운 뒤 본다. 달러 인용 본문은 DO·함수일 수 있어 따로 한 번 더 본다. 따옴표 없는 이름은 소문자로 접는다. 인덱스·트리거·TRUNCATE·DML 은 여전히 보지 않는다.
+- 앱 상한 두 개와 켜짐 확인은 REQUEST 디스패치에서만 한다 — 비동기 처리기는 한 요청을 두 번 세어 61번째에 429 였다(시험으로 재현). ASYNC 재디스패치에서도 인가는 다시 돈다(ASYNC 를 막는 변이가 첫 요청부터 403).
+- 켜기·끄기 본문에 `enabled` 가 없거나 null 이면 422 다(전에는 끄기로 읽었다).
+
+### 확인한 것(스펙의 추정)
+
+- 2.6: maven-archiver 가 pom.properties 에 `-Drevision` 값을 찍고, 코어 실행 jar 에서도 루트의 그 파일이 읽힌다.
+- 2.2: `mise run site-example` 이 로컬 저장소에 코어를 설치하지 않고 reactor 안에서 `plain` jar 를 쓴다. `--version` 은 `ondolith-j 0.0.1-SNAPSHOT · 사이트 example-site 1.0.0`, 코어 `target/` 에 새 jar 이름이 생기지 않는다.
+- 2.3: 그 사이트 jar 를 일회용 PostgreSQL 에 설치 → 운영으로 띄우면 nested jar 의 `db/site` 가 돌고(코어 기록표에 사이트 행 0), 앱 API 가 꺼짐 404·키 200·틀린 키 401 이다. 사본의 `BOOT-INF/classes` 에 `application.properties` 를 넣으면 `jar:nested:…` 주소로 「코어 밖에도 있다」며 뜨지 않는다.
+
+### 미실행
+
+- `mise run e2e`(지시로 제외). `ONDOLITHJ_SITE=1` 프런트 빌드는 돌리지 않았다(사이트 프런트는 PR2). 기본 빌드(`npm run build`)는 돌렸다.
+- CI 에 `site-example` 단계 더하기(선택, 사용자 승인 필요) — 하지 않았다.
+- 메모리 재측정 — 사이트 확장이 끝난 뒤 한 번(CLAUDE.md).

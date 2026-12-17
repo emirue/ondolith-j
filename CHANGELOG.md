@@ -7,10 +7,11 @@
 - 마이그레이션은 앞으로만 간다(NFR-303). 업그레이드한 뒤 옛 판으로 돌아가는 길은 업그레이드 전 백업의 복원뿐이다(`docs/deploy.md` 9절).
 - **[되돌릴 수 없음]** 실행하면 원래 데이터가 사라져 반대 SQL 로 되살릴 수 없는 마이그레이션.
 - **[트랜잭션 밖]** Flyway 가 트랜잭션 없이 돌리는 문장(`CREATE INDEX CONCURRENTLY`, 트랜잭션을 끈 스크립트 설정 등)이 든 마이그레이션. 중간에 실패하면 일부만 적용된 채로 남는다.
+- **[파괴적 변경: 사이트]** 사이트 저장소가 기댈 수 있는 약속 — 백엔드 패키지 `dev.ondolithj.site` 와 프런트 `src/extension/api.ts` — 을 호환되지 않게 바꾼 변경. 사이트 저장소는 코어 태그를 올리기 전에 이 표시를 본다(사이트 확장 스펙 2.3).
 
 ## 미출시
 
-마이그레이션 V1~V35(`src/back/src/main/resources/db/migration`).
+마이그레이션 V1~V36(`src/back/src/main/resources/db/migration`).
 
 ### [되돌릴 수 없음]
 
@@ -21,7 +22,7 @@
 ### [트랜잭션 밖]
 
 - 없다. 모든 마이그레이션이 Flyway 기본값대로 마이그레이션마다 트랜잭션 하나로 돈다.
-- 근거(2026-12-17 grep, V1~V35 35파일):
+- 근거(2026-12-17 grep, V1~V36 36파일):
   - `CONCURRENTLY`·`ADD VALUE`·`VACUUM`·`executeInTransaction` 이 든 파일이 0개다.
   - 마이그레이션 폴더에 `.sql` 말고 다른 파일(스크립트 설정 `*.sql.conf`)이 없다.
   - `application.properties` 와 Java 코드에 `spring.flyway.*` 설정이 없다. 설치는 `Flyway.configure()` 에 데이터 소스와 위치만 주어 돌린다(`InstallService`).
@@ -32,6 +33,7 @@
 - V33 은 테마 선언 크기 상한을 4,096 → 131,072 B 로 넓히고, 표 `theme_screen_values` 와 권한 `theme.edit_content`(operator 에 전역), `role_permissions.theme_screen` 칸을 더한다. 지우는 행은 없다.
 - V26 은 권한 `order.update` 의 설명 문구만 바꾼다.
 - V35 는 표 `social_accounts`(소셜 연결, 사용자 삭제에 CASCADE)를 더한다. 지우는 행은 없다.
+- V36 은 빈 표 `api_keys`(사이트 확장의 앱 키, 발급자 삭제에 SET NULL)를 더한다. 코어만 쓰는 설치에도 생긴다. 지우는 행은 없다.
 - V10 의 `themes_not_builtin` 제약은 `NOT VALID` 다. 이미 있던 행은 검사하지 않는다.
 - **V31 은 기존 교환 행을 옮기지 않는다.**
   - V30 까지의 판에서 「교환한 품목에 환불」을 이미 만든 DB 가 V31 로 올라가면, 그 품목의 남은 수량 반품 요청이 영구히 422 다(`docs/decisions.md` M-1).
@@ -51,6 +53,8 @@
   - A-201 에 카카오맵 JavaScript 키를 넣어야 편집기에서 지도를 고르고 글 화면에 지도가 그려진다. 키는 페이지에 실리는 공개 값이다(`/api/site` 의 `kakao_map_key`). 카카오 개발자 콘솔에 사이트 도메인을 등록하는 것은 운영자 몫이다(`docs/deploy.md`).
   - 키가 없거나 SDK 를 받지 못하면 지도 자리에 이름과 카카오맵 링크만 나온다. 키가 있어도 지도 블록이 없는 화면에서는 SDK 를 싣지 않는다.
 - **소셜 로그인**: 관리자 「소셜 로그인」(A-206)에서 켜기 전에는 꺼져 있다. 켜려면 프로바이더 콘솔에 화면의 콜백 주소(`<사이트 주소>/api/auth/social/<프로바이더>/callback`)를 등록한다. 서버가 프로바이더(`accounts.google.com`·`oauth2.googleapis.com`·`openidconnect.googleapis.com`·`kauth.kakao.com`·`kapi.kakao.com`·`nid.naver.com`·`openapi.naver.com`)로 HTTPS 를 나가야 한다.
+- **사이트 확장(PR1)**: 코어만 쓰는 설치는 동작이 같다 — 빈 표 `api_keys` 만 생긴다. 사이트 저장소가 `dev.ondolithj.site.SiteLauncher` 로 만든 실행 jar 에서만 앱 API(`/api/app/**`, 머리글 `X-Ondolith-App-Key`, 기본 꺼짐)와 관리자 「커스텀 API」(A-213)가 있다.
+  - 백엔드 빌드가 `target/ondolith-j-<판>-plain.jar`(클래스만 든 보통 jar)를 하나 더 낸다. 릴리즈·배포는 지금처럼 실행 jar 하나다.
 - **동작 변화**
   - 메일(SMTP) 호스트가 IPv6 링크 로컬(`fe80::/10`)이나 `fd00:ec2::254` 로 풀려도 `blocked` 다. 전에는 IPv4 169.254/16 만 막았다. S3 와 같은 판정을 쓴다.
   - A-402 강제 재설정과 탈퇴가 그 계정의 소셜 연결을 함께 지운다.
