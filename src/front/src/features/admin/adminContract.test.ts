@@ -110,6 +110,8 @@ const PLAIN = new Set([
   "/api/admin/site-type",
   // 6-F2 A-210 파일 저장소 저장·연결 확인 — 설정이라 FR-725 목록 밖이다. 묻는 몫은 서버의 재인증이다(superuser + 재인증)
   "/api/admin/storage",
+  // 6-F3 A-210 옮기기 — 원문 FR-725 목록 밖. 화면은 묻고(서버의 사본을 지운다), 서버는 superuser + 재인증이다
+  "/api/admin/storage/migrate",
   "/api/admin/storage/verify",
   // 6-J1 A-212 테마 화면 값 저장 — 설정 저장과 같은 일상 편집이다. 부르는 화면은 ThemeScreenPage(6-J2, useSave 안)
   "/api/admin/theme-screens/{key}",

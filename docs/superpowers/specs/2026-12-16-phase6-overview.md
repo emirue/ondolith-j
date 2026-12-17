@@ -135,6 +135,7 @@
   - 사용자 확인 전: U4·U5·U6, R2·R4.
   - F1 결과(2026-12-16): 경계 `shared/Storage`(`put`·`get`→`Optional<Resource>`·`delete`, 키는 stored_path)와 로컬 구현 `LocalStorage` 하나를 두고 `PhotoStore`·`AttachmentFiles`·`AttachmentsController` 의 두기·내주기·지우기를 그리로 돌렸다. 검증·임시 파일·디스크 여유·`Backups` 는 경계 밖이다. 옮기기 전에 Range 206 두 곳과 사진 삭제 실패 특성 시험을 더했다. 자세한 것은 `docs/decisions.md` 「Phase 6-F1 구현 결과」.
   - F2 결과(2026-12-17): F2a·F2b 를 함께 만들었다. AWS SDK 2.61.1 `s3` + `apache5-client`(Netty 뺌), 메타데이터 대역 판정은 Apache 이름 해석기 안이고 IP 리터럴도 그곳을 지난다(시험으로 확인) — SMTP 와 같은 `shared/MetadataAddress` 이고 IPv6 링크 로컬·`fd00:ec2::254` 구멍을 함께 막았다. `FileStorage` 가 요청마다 설정을 읽어 두기는 한쪽·읽기는 로컬 먼저·지우기는 양쪽이다. A-210 은 `/api/admin/storage`(+`/verify`)·`/admin/storage`. 옮기기·S3 자동 백업은 F3·F4. 자세한 것은 `docs/decisions.md` 「Phase 6-F2 구현 결과」.
+  - F3·F4 결과(2026-12-17): 옮기기 `POST /api/admin/storage/migrate`(superuser + 재인증)는 서버가 업로드 폴더를 걸어 앱 키 꼴의 정규 파일만 넷씩 올리고 받은 뒤에만 로컬을 지운다(40초 + 15초, 시한은 남음, 겹치면 409, 옮기는 사이 지워진 파일은 버킷 사본도 지운다). 읽기도 키 꼴만 연다. 삭제 거부는 원문대로 WARN + 보통 성공(화면 경고 없음), 되돌리기는 F2 시험이 지킨다. S3 면 자동 묶음은 버킷 `backups/` 로 가고 서버에 남지 않는다(거부면 서버에 남기고 실패). 검토 반영으로 로컬을 지우기 전에 HEAD 크기를 대조하고, A-604 에 마지막 자동 백업 위치와 이틀 경고를 더했다. 자세한 것은 `docs/decisions.md` 「Phase 6-F3·F4 구현 결과」.
 - **6-G 외부 스크립트 — Turnstile·GA4** (U7 뒤. 크면 둘로)
   - 무엇을: CSP 두 곳(빌드 `<meta>`·껍데기 헤더)을 U7 답대로 고친다.
   - Turnstile: 키가 있을 때만 위젯을 싣고 서버가 `siteverify` 로 확인한다. 시크릿은 봉인하고 바깥 주소는 코드 상수다(request-core.md:314). 비공개 칸을 받으려면 관리자용 설정 읽기 API 가 새로 필요하다(`admin/SettingsController.java:37` 주석이 예고 — 지금 설정 읽기는 공개 `/api/site` 뿐).

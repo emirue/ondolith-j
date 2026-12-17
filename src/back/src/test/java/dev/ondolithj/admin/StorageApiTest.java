@@ -1,18 +1,23 @@
 package dev.ondolithj.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.ondolithj.TestHttp;
 import dev.ondolithj.auth.AuthFixture;
 import dev.ondolithj.commerce.catalog.ProductsApiTest;
 import dev.ondolithj.mail.TestResolver;
 import dev.ondolithj.shared.FakeBucket;
+import dev.ondolithj.shared.FileStorage;
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -25,10 +30,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -77,8 +87,9 @@ class StorageApiTest {
 
 	@BeforeAll
 	static void start() throws Exception {
-		// 지우기 묶음 시한(운영 30초)을 줄인다 — 가짜 버킷의 보통 지우기는 몇 밀리초다
-		f = new AuthFixture().startShop(false, "--ondolithj.storage.remove-budget=2s");
+		// 지우기 묶음 시한(운영 30초)·옮기기 시한(운영 40초 + 15초)을 줄인다 — 가짜 버킷의 보통 호출은 몇 밀리초다
+		f = new AuthFixture().startShop(false, "--ondolithj.storage.remove-budget=2s", "--ondolithj.storage.migrate-budget=3s",
+				"--ondolithj.storage.migrate-grace=2s");
 		bucket = new FakeBucket(BUCKET, KEY_ID, REGION);
 		admin = login("admin");
 	}
@@ -104,6 +115,8 @@ class StorageApiTest {
 		bucket.missingDenied = false;
 		bucket.redirectTo = null;
 		bucket.hold = null;
+		bucket.truncate = false;
+		bucket.busy.set(0);
 	}
 
 	/** from 번째 뒤로 버킷이 받은 이 메서드의 요청 수. */
@@ -599,11 +612,11 @@ class StorageApiTest {
 	}
 
 	@Test
-	void superuser_가_아니면_저장도_연결_확인도_403_이고_기록하지_않는다() throws Exception {
+	void superuser_가_아니면_저장도_연결_확인도_옮기기도_403_이고_기록하지_않는다() throws Exception {
 		TestHttp operator = login("operator");
 		long logs = count("SELECT count(*) FROM operation_logs");
 		int seen = bucket.seen.size();
-		for (HttpResponse<String> r : List.of(save(operator, s3()), verify(operator, s3()))) {
+		for (HttpResponse<String> r : List.of(save(operator, s3()), verify(operator, s3()), migrate(operator))) {
 			MediaApiTest.refused(r, 403, SUPERUSER_ONLY);
 		}
 		assertThat(settings()).isEmpty();
@@ -612,11 +625,11 @@ class StorageApiTest {
 	}
 
 	@Test
-	void 재인증_창이_닫혔으면_저장도_연결_확인도_403_이고_버킷에_가지_않는다() throws Exception {
+	void 재인증_창이_닫혔으면_저장도_연결_확인도_옮기기도_403_이고_버킷에_가지_않는다() throws Exception {
 		TestHttp http = login("admin");
 		f.reauthAt(http, null);
 		int seen = bucket.seen.size();
-		for (HttpResponse<String> r : List.of(save(http, s3()), verify(http, s3()))) {
+		for (HttpResponse<String> r : List.of(save(http, s3()), verify(http, s3()), migrate(http))) {
 			assertThat(r.statusCode()).isEqualTo(403);
 			assertThat(body(r).get("type").asString()).isEqualTo("urn:ondolithj:problem:reauth-required");
 		}
@@ -742,5 +755,380 @@ class StorageApiTest {
 		saved(save(admin, pathOff));
 		assertThat(settings()).doesNotContainKey("storage.s3.path_style");
 		assertThat(new HashMap<>(settings())).doesNotContainValue(SECRET);
+	}
+
+	// --- 옮기기(6-F3) — 업로드 폴더는 시험끼리 나눠 쓴다. 옮기기는 폴더 전체를 걸으므로 세는 시험은 appFiles() 로 그때의 앱 파일을 본다 ---
+
+	/** 앱이 쓰는 저장 키 꼴(stored_path CHECK V6·V18·V21, 사진의 -thumb). */
+	static final Pattern APP_KEY = Pattern
+		.compile("(?:media|products)/[0-9]{4}/[0-9]{2}/[0-9a-f-]{36}(?:-thumb)?|attachments/[0-9]{4}/[0-9]{2}/[0-9a-f-]{36}");
+
+	static HttpResponse<String> migrate(TestHttp http) throws Exception {
+		return http.post(API + "/migrate", "");
+	}
+
+	static HttpResponse<String> migrateUnchecked() {
+		try {
+			return migrate(admin);
+		}
+		catch (Exception e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	/** 업로드 폴더에 있는 앱 키 꼴의 정규 파일(링크 아님). 폴더는 첫 올리기가 만든다. */
+	static Set<String> appFiles() throws IOException {
+		if (Files.notExists(f.uploads)) {
+			return new TreeSet<>();
+		}
+		try (Stream<Path> s = Files.walk(f.uploads)) {
+			return s.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)).map(p -> f.uploads.relativize(p).toString())
+				.filter(k -> APP_KEY.matcher(k).matches()).collect(Collectors.toCollection(TreeSet::new));
+		}
+	}
+
+	/** 다른 시험이 남긴 로컬 파일을 버킷으로 비우고 저장 위치를 로컬로 돌린다(버킷 칸은 남는다). */
+	static void flush() throws Exception {
+		useBucket();
+		HttpResponse<String> r = migrate(admin);
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+		assertThat(appFiles()).isEmpty();
+		f.sql("DELETE FROM settings WHERE key = 'storage.backend'");
+	}
+
+	@Test
+	void 옮기기는_저장_위치가_S3_가_아니면_422_이고_기록하지_않는다() throws Exception {
+		media();
+		int seen = bucket.seen.size();
+		MediaApiTest.refused(migrate(admin), 422, "먼저 S3 로 저장하세요 — 옮길 곳이 없습니다.");
+		assertThat(logs()).isEmpty();
+		assertThat(bucket.seen).hasSize(seen);
+	}
+
+	/** 서버가 업로드 폴더를 걷는다 — 앱 키 꼴의 정규 파일만. 설정 파일·seal.key·임시 파일·백업 폴더·링크는 그 자리에 남고 버킷에 가지 않는다. */
+	@Test
+	void 옮기기는_앱_키_꼴의_파일만_버킷에_올리고_올린_뒤에_로컬을_지운다() throws Exception {
+		UUID photo = media();
+		TestHttp member = login("member");
+		String[] post = post(member, PUBLIC);
+		UUID att = attachment(member, post, text("옮길 첨부"));
+		String secret = "seal-key-6f3-must-not-leave-" + SEQ.incrementAndGet();
+		Path outside = Files.createTempFile("outside-6f3", ".txt");
+		Files.writeString(outside, secret);
+		Path month = f.uploads.resolve(mediaKey(photo)).getParent();
+		List<Path> junk = List.of(f.uploads.resolve("seal.key"), f.uploads.resolve("ondolith-j.properties"), month.resolve(".up-6f3.tmp"),
+				month.resolve("not-a-uuid"), f.uploads.resolve("backups/ondolith-j-backup-20261217-030000-000-auto.zip"),
+				month.resolve(UUID.randomUUID() + ".bak"));
+		for (Path p : junk) {
+			Files.createDirectories(p.getParent());
+			Files.writeString(p, secret);
+		}
+		// 키 꼴 이름의 링크(서버의 다른 파일을 가리킨다)
+		Path link = month.resolve(UUID.randomUUID().toString());
+		Files.createSymbolicLink(link, outside);
+		Set<String> app = appFiles();
+		assertThat(app).contains(mediaKey(photo), mediaKey(photo) + "-thumb", attachmentKey(att));
+		Map<String, byte[]> original = new TreeMap<>();
+		for (String key : app) {
+			original.put(key, Files.readAllBytes(f.uploads.resolve(key)));
+		}
+		Set<String> before = bucket.keys();
+		useBucket();
+
+		HttpResponse<String> r = migrate(admin);
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+		assertThat(body(r).get("moved").asInt()).isEqualTo(app.size());
+		assertThat(body(r).get("left").asInt()).isZero();
+		Set<String> added = new TreeSet<>(bucket.keys());
+		added.removeAll(before);
+		assertThat(added).isEqualTo(app);
+		for (String key : bucket.keys()) {
+			assertThat(new String(bucket.object(key).orElseThrow(), StandardCharsets.UTF_8)).as(key).doesNotContain(secret);
+		}
+		// 버킷의 바이트는 옮기기 전 로컬 바이트 그대로다(썸네일 포함)
+		for (String key : app) {
+			assertThat(bucket.object(key).orElseThrow()).as(key).isEqualTo(original.get(key));
+		}
+		assertThat(appFiles()).isEmpty();
+		for (Path p : junk) {
+			assertThat(p).as("남아야 한다").exists();
+		}
+		assertThat(Files.isSymbolicLink(link)).isTrue();
+		// 같은 주소로 그대로 보인다(버킷에서)
+		assertThat(f.http().bytes("GET", "/api/media/" + photo).body()).isEqualTo(original.get(mediaKey(photo)));
+		assertThat(member.bytes("GET", "/api/attachments/" + att).body()).isEqualTo(text("옮길 첨부"));
+		assertThat(logs()).last().isEqualTo("파일 저장소 옮기기: " + app.size() + "개 옮김, 0개 실패, 0개 남음");
+
+		JsonNode again = body(migrate(admin));
+		assertThat(again.get("moved").asInt()).isZero();
+		assertThat(again.get("left").asInt()).isZero();
+		for (Path p : junk) {
+			Files.delete(p);
+		}
+		Files.delete(link);
+		Files.delete(outside);
+	}
+
+	/** 버킷에 올라간 것을 확인한 뒤에만 로컬을 지운다 — 거부된 파일은 로컬에 남아 그대로 보인다. */
+	@Test
+	void 버킷이_올리기를_거부하면_로컬을_지우지_않고_502_이다() throws Exception {
+		UUID photo = media();
+		Set<String> app = appFiles();
+		useBucket();
+		bucket.rejectCode = "AccessDenied";
+		bucket.rejectOnly = "PUT";
+		HttpResponse<String> r = migrate(admin);
+		MediaApiTest.refused(r, 502, "0개를 옮겼고 " + app.size() + "개는 옮기지 못했습니다 — 옮기지 못한 파일은 로컬에 남아 그대로 보입니다. 잠시 후 다시 누르세요.");
+		clean(r);
+		assertThat(appFiles()).isEqualTo(app);
+		assertThat(f.http().get("/api/media/" + photo).statusCode()).isEqualTo(200);
+		assertThat(logs()).last().isEqualTo("파일 저장소 옮기기: 0개 옮김, " + app.size() + "개 실패, 0개 남음");
+	}
+
+	/** 버킷이 2xx 로 답해도 둔 크기(HEAD)가 로컬과 다르면 옮기지 않은 것이다 — 로컬을 지우지 않고 실패로 센다(6-F3 검토 I-1). */
+	@Test
+	void 버킷이_짧게_저장하면_로컬을_지우지_않고_실패다() throws Exception {
+		flush();
+		TestHttp member = login("member");
+		UUID att = attachment(member, post(member, PUBLIC), text("짧게 저장될 첨부"));
+		String key = attachmentKey(att);
+		useBucket();
+		bucket.truncate = true;
+		HttpResponse<String> r = migrate(admin);
+		MediaApiTest.refused(r, 502, "0개를 옮겼고 1개는 옮기지 못했습니다 — 옮기지 못한 파일은 로컬에 남아 그대로 보입니다. 잠시 후 다시 누르세요.");
+		assertThat(local(key)).isTrue();
+		assertThat(member.bytes("GET", "/api/attachments/" + att).body()).isEqualTo(text("짧게 저장될 첨부"));
+		assertThat(logs()).last().isEqualTo("파일 저장소 옮기기: 0개 옮김, 1개 실패, 0개 남음");
+		bucket.truncate = false;
+		assertThat(body(migrate(admin)).get("moved").asInt()).isEqualTo(1);
+		assertThat(bucket.object(key).orElseThrow()).isEqualTo(text("짧게 저장될 첨부"));
+	}
+
+	/**
+	 * 버킷이 한 번 503 이면 SDK 가 다시 보내려 하지만 몸은 되감을 수 없는 스트림이다(SDK 2.61.1: 「Content input stream does not support mark/reset, and was
+	 * already read once」) — 다시 보내지 않고 실패로 끝나며 로컬은 그대로다. 다시 누르면 옮기고, 버킷의 바이트는 로컬 그대로다(6-F3 검토 I-1).
+	 */
+	@Test
+	void 버킷이_한_번_503_이면_큰_파일은_로컬에_남고_다시_누르면_그대로_옮긴다() throws Exception {
+		flush();
+		TestHttp member = login("member");
+		byte[] big = text("0123456789abcdef".repeat(300 * 1024 / 16));
+		UUID att = attachment(member, post(member, PUBLIC), big);
+		String key = attachmentKey(att);
+		useBucket();
+		int from = bucket.seen.size();
+		bucket.busy.set(1);
+		HttpResponse<String> r = migrate(admin);
+		MediaApiTest.refused(r, 502, "0개를 옮겼고 1개는 옮기지 못했습니다 — 옮기지 못한 파일은 로컬에 남아 그대로 보입니다. 잠시 후 다시 누르세요.");
+		assertThat(requests(from, "PUT")).as("되감지 못해 다시 보내지 않는다").isEqualTo(1);
+		assertThat(local(key)).isTrue();
+		assertThat(member.bytes("GET", "/api/attachments/" + att).body()).isEqualTo(big);
+		assertThat(body(migrate(admin)).get("moved").asInt()).isEqualTo(1);
+		assertThat(local(key)).isFalse();
+		assertThat(bucket.object(key).orElseThrow()).isEqualTo(big);
+	}
+
+	/** 네 개씩 함께 보낸다. 시한(이 시험은 3초 + 보내는 중 2초)에 걸린 파일은 실패가 아니라 남은 것이고 로컬에 그대로다 — 다시 누르면 옮긴다. */
+	@Test
+	void 네_개씩_보내고_시한에_걸린_파일은_실패가_아니라_남은_것이다() throws Exception {
+		for (int i = 0; i < 5; i++) {
+			media();
+		}
+		Set<String> app = appFiles();
+		assertThat(app.size()).isGreaterThan(4);
+		useBucket();
+		int from = bucket.seen.size();
+		bucket.hold = "PUT";
+		HttpResponse<String> r;
+		try {
+			CompletableFuture<HttpResponse<String>> moving = CompletableFuture.supplyAsync(StorageApiTest::migrateUnchecked);
+			until(() -> requests(from, "PUT") == 4, "넷이 함께 버킷에 닿는다");
+			Thread.sleep(300);
+			assertThat(requests(from, "PUT")).as("다섯째는 자리가 날 때까지 기다린다").isEqualTo(4);
+			r = moving.get();
+		}
+		finally {
+			bucket.hold = null;
+		}
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+		assertThat(body(r).get("moved").asInt()).isZero();
+		assertThat(body(r).get("left").asInt()).isEqualTo(app.size());
+		assertThat(appFiles()).isEqualTo(app);
+		assertThat(logs()).last().isEqualTo("파일 저장소 옮기기: 0개 옮김, 0개 실패, " + app.size() + "개 남음");
+
+		JsonNode again = body(migrate(admin));
+		assertThat(again.get("moved").asInt()).isEqualTo(app.size());
+		assertThat(appFiles()).isEmpty();
+	}
+
+	/**
+	 * 옮기는 동안의 두 번째 옮기기는 409 다. 옮기는 사이 지운 첨부(지우기는 로컬 → 버킷 차례)는 버킷에 되살아나지 않는다 — 올린 뒤 로컬이 이미 없으면 올린 사본을
+	 * 지운다.
+	 */
+	@Test
+	void 옮기는_동안_두_번째는_409_이고_그_사이_지운_첨부는_버킷에_되살아나지_않는다() throws Exception {
+		flush();
+		TestHttp member = login("member");
+		String[] post = post(member, PUBLIC);
+		UUID att = attachment(member, post, text("지울 첨부"));
+		String key = attachmentKey(att);
+		assertThat(local(key)).isTrue();
+		useBucket();
+		int from = bucket.seen.size();
+		int logged = logs().size();
+		bucket.hold = "PUT";
+		CompletableFuture<HttpResponse<String>> moving;
+		try {
+			moving = CompletableFuture.supplyAsync(StorageApiTest::migrateUnchecked);
+			until(() -> requests(from, "PUT") == 1, "첨부가 버킷에 닿는다");
+			MediaApiTest.refused(migrate(admin), 409, "다른 옮기기가 진행 중입니다. 끝난 뒤 다시 누르세요.");
+			assertThat(member.post("/api/attachments/" + att + "/delete", "").statusCode()).isEqualTo(204);
+		}
+		finally {
+			bucket.hold = null;
+		}
+		HttpResponse<String> r = moving.get();
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+		assertThat(body(r).get("moved").asInt()).isZero();
+		assertThat(requests(from, "PUT")).isEqualTo(1);
+		assertThat(bucket.object(key)).isEmpty();
+		assertThat(local(key)).isFalse();
+		// 409 는 기록하지 않는다
+		assertThat(logs().subList(logged, logs().size())).containsExactly("파일 저장소 옮기기: 0개 옮김, 0개 실패, 0개 남음");
+	}
+
+	/**
+	 * 옮기는 사이 지워진 파일의 버킷 사본 지우기도 옮기기의 남은 시한 안이다(6-F3 검토 m-5) — 버킷이 DELETE 에 답하지 않아도 응답은 시한(이 시험은 3초 + 2초) 뒤에
+	 * 온다. 그때 버킷 사본은 남고 WARN 이다.
+	 */
+	@Test
+	void 지워진_파일의_버킷_사본_지우기도_시한_안이다(CapturedOutput out) throws Exception {
+		flush();
+		TestHttp member = login("member");
+		String[] post = post(member, PUBLIC);
+		UUID att = attachment(member, post, text("지울 첨부 m-5"));
+		String key = attachmentKey(att);
+		useBucket();
+		int from = bucket.seen.size();
+		bucket.hold = "PUT";
+		long start = System.nanoTime();
+		CompletableFuture<HttpResponse<String>> moving = CompletableFuture.supplyAsync(StorageApiTest::migrateUnchecked);
+		HttpResponse<String> r;
+		try {
+			until(() -> requests(from, "PUT") == 1, "첨부가 버킷에 닿는다");
+			assertThat(member.post("/api/attachments/" + att + "/delete", "").statusCode()).isEqualTo(204);
+			// 잡아 둔 PUT 을 놓고, 옮기기가 보낼 DELETE 를 잡는다
+			bucket.hold = "DELETE";
+			r = moving.get(10, TimeUnit.SECONDS);
+		}
+		finally {
+			bucket.hold = null;
+		}
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+		assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(8));
+		assertThat(warns(out, "옮기는 사이 지워진 파일을 버킷에서 지우지 못했습니다")).anyMatch(l -> l.contains(key));
+	}
+
+	/** 업로드 폴더·설정을 읽다 런타임 예외가 나도(깨진 엔드포인트 행) 「중단됨」 500 이고 작업 로그에 남는다(6-F3 검토 m-3). */
+	@Test
+	void 설정을_읽다_런타임_예외가_나도_중단됨이다() throws Exception {
+		// 쓰던 클라이언트를 만들어 둔다
+		flush();
+		useBucket();
+		f.sql("UPDATE settings SET value = 'http://bad host' WHERE key = 'storage.s3.endpoint'");
+		MediaApiTest.refused(migrate(admin), 500, "업로드 폴더나 저장소 설정을 읽지 못해 옮기지 못했습니다. 서버 로그를 확인하세요.");
+		assertThat(logs()).last().isEqualTo("파일 저장소 옮기기: 0개 옮김, 0개 실패, 0개 남음 — 중단됨");
+		// 만들지 못한 새 클라이언트 때문에 쓰던 클라이언트가 닫히지 않는다 — 같은 설정으로 되돌리면 그대로 버킷에 올린다
+		useBucket();
+		UUID photo = media();
+		assertThat(bucket.object(mediaKey(photo))).isPresent();
+	}
+
+	/** 「0개 실패」로 끝내지 않는다: 읽지 못한 폴더가 있으면 500 과 그 수, 설정을 읽지 못하면 500 「중단됨」. */
+	@Test
+	void 읽지_못한_폴더가_있으면_500_이고_버킷_설정을_쓸_수_없으면_중단됨이다() throws Exception {
+		flush();
+		media();
+		Path locked = f.uploads.resolve("media/2099/01");
+		Files.createDirectories(locked);
+		Files.writeString(locked.resolve(UUID.randomUUID().toString()), "잠긴 폴더의 사진");
+		useBucket();
+		Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("---------"));
+		try {
+			MediaApiTest.refused(migrate(admin), 500,
+					"2개를 옮겼지만 업로드 폴더 중 1곳을 읽지 못해 그 안의 파일은 옮기지 않았습니다. 서버 로그에서 폴더를 확인해 권한을 고친 뒤 다시 누르세요.");
+		}
+		finally {
+			Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("rwx------"));
+		}
+		assertThat(logs()).last().isEqualTo("파일 저장소 옮기기: 2개 옮김, 0개 실패, 0개 남음, 읽지 못한 폴더 1곳 — 끝나지 않았다");
+
+		f.sql("UPDATE settings SET value = 'v1.AAAA' WHERE key = 'storage.s3.secret_key'");
+		int seen = bucket.seen.size();
+		MediaApiTest.refused(migrate(admin), 500, "업로드 폴더나 저장소 설정을 읽지 못해 옮기지 못했습니다. 서버 로그를 확인하세요.");
+		assertThat(logs()).last().isEqualTo("파일 저장소 옮기기: 0개 옮김, 0개 실패, 0개 남음 — 중단됨");
+		assertThat(appFiles()).hasSize(1);
+		assertThat(bucket.seen).hasSize(seen);
+	}
+
+	/**
+	 * 버킷의 백업 객체(6-F4, backups/…)는 서빙으로 나올 길이 없다 — 서빙은 행의 stored_path 로만 키를 만들고 CHECK 가 그 꼴을 막는다. 키로 직접 읽어도
+	 * 앱 키 꼴이 아니면 버킷에 묻지 않는다(겹 방어).
+	 */
+	@Test
+	void 백업_객체_키는_서빙_행에_들어가지_못하고_버킷에_묻지도_않는다() throws Exception {
+		String key = "backups/ondolith-j-backup-20261217-030000-000-auto.zip";
+		UUID photo = media();
+		TestHttp member = login("member");
+		UUID att = attachment(member, post(member, PUBLIC), text("첨부"));
+		UUID product = ProductsApiTest.product(f, "st-prod-" + SEQ.incrementAndGet(), 1000, true);
+		HttpResponse<String> up = admin.send("POST", "/api/admin/shop/products/" + product + "/images", "image/png",
+				MediaApiTest.png(40, 30), false, true);
+		assertThat(up.statusCode()).as(up.body()).isEqualTo(201);
+		UUID image = UUID.fromString(body(up).get("id").asString());
+		for (Object[] row : new Object[][] { { "media", photo }, { "attachments", att }, { "product_images", image } }) {
+			assertThatThrownBy(() -> f.sql("UPDATE " + row[0] + " SET stored_path = ? WHERE id = ?", key, row[1])).as((String) row[0])
+				.isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23514"));
+		}
+
+		useBucket();
+		bucket.put(key, text("DB 덤프"));
+		FileStorage files = f.ctx.getBean(FileStorage.class);
+		int seen = bucket.seen.size();
+		for (String k : List.of(key, "ondolith-j-check/x", "media/2026/12/" + UUID.randomUUID() + "/../../../../" + key)) {
+			assertThat(files.get(k)).as(k).isEmpty();
+		}
+		assertThat(bucket.seen).hasSize(seen);
+	}
+
+	/** 버킷이 지우기를 거부해도 행은 지우고 성공이며 경고는 서버 WARN 이다(원문 A-309·W6-18 — 화면은 보통의 성공). */
+	@Test
+	void 버킷이_지우기를_거부해도_글_게시판_상품_삭제는_204_이고_WARN_이다(CapturedOutput out) throws Exception {
+		useBucket();
+		TestHttp member = login("member");
+		String[] post = post(member, PUBLIC);
+		String postKey = attachmentKey(attachment(member, post, text("글 첨부")));
+		String[] board = post(member, PUBLIC);
+		String boardKey = attachmentKey(attachment(member, board, text("게시판 첨부")));
+		UUID product = ProductsApiTest.product(f, "st-prod-" + SEQ.incrementAndGet(), 1000, true);
+		HttpResponse<String> up = admin.send("POST", "/api/admin/shop/products/" + product + "/images", "image/png",
+				MediaApiTest.png(40, 30), false, true);
+		assertThat(up.statusCode()).as(up.body()).isEqualTo(201);
+		String imageKey = one("SELECT stored_path FROM product_images WHERE id = ?", UUID.fromString(body(up).get("id").asString()));
+		UUID boardId = UUID.fromString(one("SELECT id FROM boards WHERE slug = ?", board[0]));
+		bucket.rejectCode = "AccessDenied";
+		bucket.rejectOnly = "DELETE";
+
+		assertThat(member.post("/api/boards/" + post[0] + "/posts/" + post[1] + "/delete", "").statusCode()).isEqualTo(204);
+		assertThat(admin.post("/api/admin/boards/" + boardId + "/delete", "").statusCode()).isEqualTo(204);
+		assertThat(admin.post("/api/admin/shop/products/" + product + "/delete", "").statusCode()).isEqualTo(204);
+		assertThat(count("SELECT count(*) FROM attachments WHERE stored_path IN ('" + postKey + "', '" + boardKey + "')")).isZero();
+		assertThat(count("SELECT count(*) FROM product_images WHERE stored_path = '" + imageKey + "'")).isZero();
+		assertThat(bucket.keys()).contains(postKey, boardKey, imageKey);
+		List<String> warns = warns(out, "지우지 못했습니다");
+		for (String key : List.of(postKey, boardKey)) {
+			assertThat(warns).as(key).anyMatch(l -> l.contains(key));
+		}
+		assertThat(warns(out, "사진 파일을 지우지 못했습니다")).isNotEmpty();
 	}
 }

@@ -31,6 +31,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -55,6 +57,14 @@ class StorageController {
 	static final String SUPERUSER_ONLY = "파일 저장소 설정은 최고 관리자만 바꿀 수 있습니다";
 
 	static final String UNREACHABLE = "저장소에 닿지 못했습니다. 엔드포인트 주소와 네트워크를 확인하세요. 저장하지 않았습니다.";
+
+	static final String NOT_S3 = "먼저 S3 로 저장하세요 — 옮길 곳이 없습니다.";
+
+	static final String MIGRATING = "다른 옮기기가 진행 중입니다. 끝난 뒤 다시 누르세요.";
+
+	static final String ABORTED = "업로드 폴더나 저장소 설정을 읽지 못해 옮기지 못했습니다. 서버 로그를 확인하세요.";
+
+	private static final Logger log = LoggerFactory.getLogger(StorageController.class);
 
 	private static final Pattern REGION_FORMAT = Pattern.compile("[a-z0-9-]{1,40}");
 
@@ -144,6 +154,57 @@ class StorageController {
 	@ApiResponse(responseCode = "502", description = "저장소에 닿지 못함(메타데이터 대역 포함)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<?> verify(@RequestBody StorageInput in, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		return handle(in, actor, request, true);
+	}
+
+	/** 옮기기 성공(200). left 는 시한에 걸려 다음 번으로 남은 수다. */
+	record MigrateResult(int moved, int left) {
+	}
+
+	@AdminPermission(Permission.SETTINGS_UPDATE)
+	@PostMapping("/api/admin/storage/migrate")
+	@ApiResponse(responseCode = "200", description = "업로드 폴더의 파일을 버킷으로 옮겼다(시한 40초). left 가 있으면 다시 누른다. 작업 로그에 옮김·실패·남음 수")
+	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음·superuser 아님·재인증 필요·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "409", description = "다른 옮기기가 진행 중", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "저장 위치가 S3 가 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "500", description = "읽지 못한 업로드 폴더가 있음(옮긴 수·폴더 수), 또는 업로드 폴더·버킷 설정을 읽지 못해 중단됨", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "502", description = "일부 파일을 버킷에 올리지 못함(옮긴 수·실패 수). 그 파일은 로컬에 남는다", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	MigrateResult migrate(@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
+		if (!actor.superuser()) {
+			throw new Refused(HttpStatus.FORBIDDEN, SUPERUSER_ONLY);
+		}
+		reauth.require(request);
+		if (!"s3".equals(files.read().get(BACKEND))) {
+			throw new Refused(HttpStatus.UNPROCESSABLE_CONTENT, NOT_S3);
+		}
+		String ip = ClientIp.of(request);
+		Optional<FileStorage.Migrated> ran;
+		try {
+			ran = files.migrate();
+		}
+		// 런타임 예외도(깨진 설정 행 등) 「중단됨」 — 작업 로그 없이 일반 500 으로 끝내지 않는다
+		catch (IOException | RuntimeException e) {
+			log.warn("파일 저장소 옮기기 중단", e);
+			operationLog.record(actor, Action.SETTINGS_UPDATE, "storage", "파일 저장소 옮기기: 0개 옮김, 0개 실패, 0개 남음 — 중단됨", ip);
+			throw new Refused(HttpStatus.INTERNAL_SERVER_ERROR, ABORTED);
+		}
+		FileStorage.Migrated m = ran.orElseThrow(() -> new Refused(HttpStatus.CONFLICT, MIGRATING));
+		String summary = "파일 저장소 옮기기: " + m.moved() + "개 옮김, " + m.failed() + "개 실패, " + m.left() + "개 남음";
+		if (m.unreadable() > 0) {
+			summary += ", 읽지 못한 폴더 " + m.unreadable() + "곳 — 끝나지 않았다";
+		}
+		operationLog.record(actor, Action.SETTINGS_UPDATE, "storage", summary, ip);
+		// 「0개 실패」로 끝내면 운영자는 다 옮긴 줄 알고 업로드 폴더를 정리한다
+		if (m.unreadable() > 0) {
+			throw new Refused(HttpStatus.INTERNAL_SERVER_ERROR, m.moved() + "개를 옮겼지만 업로드 폴더 중 " + m.unreadable()
+					+ "곳을 읽지 못해 그 안의 파일은 옮기지 않았습니다. 서버 로그에서 폴더를 확인해 권한을 고친 뒤 다시 누르세요.");
+		}
+		if (m.failed() > 0) {
+			throw new Refused(HttpStatus.BAD_GATEWAY, m.moved() + "개를 옮겼고 " + m.failed()
+					+ "개는 옮기지 못했습니다 — 옮기지 못한 파일은 로컬에 남아 그대로 보입니다. 잠시 후 다시 누르세요.");
+		}
+		return new MigrateResult(m.moved(), m.left());
 	}
 
 	private ResponseEntity<?> handle(StorageInput in, Actor actor, HttpServletRequest request, boolean verifyOnly) {

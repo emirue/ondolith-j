@@ -68,6 +68,10 @@ describe("백업 내려받기(A-604)", () => {
     // 6-F2: 버킷에 둔 업로드는 묶음 밖이다(U3 (ㄱ) — 덤프 + 버킷 버전 관리)
     expect(warning).toHaveTextContent("버킷에 둔 파일은 백업 파일에 들어가지 않습니다");
     expect(warning).toHaveTextContent("버전 관리");
+    // 6-F4: S3 면 자동 백업은 버킷의 backups/ 로 가고 앱이 지우지 않는다(FR-722) — 수명 주기 규칙은 그 접두사에만
+    expect(warning).toHaveTextContent("자동 백업은 그 버킷의 backups/ 에 올라가고 이 서버에는 남지 않습니다");
+    expect(warning).toHaveTextContent("버킷의 백업은 앱이 지우지 않습니다");
+    expect(warning).toHaveTextContent("backups/ 접두사에만 수명 주기 규칙");
   });
 
   it("만들기는_POST_뒤_알리고_만드는_중에만_다시_읽다가_끝나면_멈춘다", async () => {
@@ -142,9 +146,11 @@ const AUTO = {
   keep: 7,
   zone: "Asia/Seoul",
   last_at: "2026-12-15T18:00:00Z",
+  last_where: "버킷 backups/ondolith-j-backup-20261216-030000-000-auto.zip",
   next_at: "2026-12-16T18:00:00Z",
   failed_at: null,
   failure: null,
+  stale: false,
 };
 const AUTO_FILE = { id: "20261216-030000-000-auto", size: 2 * 1024 * 1024, created_at: "2026-12-15T18:00:05Z", auto: true };
 const WITH_AUTO = { state: "idle", error: null, files: [AUTO_FILE, { ...FILE, auto: false }], auto: AUTO };
@@ -158,7 +164,8 @@ describe("자동 백업(A-604, 6-E)", () => {
     expect(within(auto).getByRole("combobox", { name: /시각/ })).toHaveValue("3");
     expect(within(auto).getByRole("combobox", { name: /시각/ })).toHaveAccessibleName(expect.stringContaining("Asia/Seoul"));
     expect(within(auto).getByRole("spinbutton", { name: "보관 개수" })).toHaveValue(7);
-    expect(auto).toHaveTextContent(`마지막 자동 백업: ${seoul(AUTO.last_at)}`);
+    // FR-722: 마지막 묶음이 간 곳(서버 또는 버킷)
+    expect(auto).toHaveTextContent(`마지막 자동 백업: ${seoul(AUTO.last_at)} · ${AUTO.last_where}`);
     expect(auto).toHaveTextContent(`다음 예정: ${seoul(AUTO.next_at)}`);
     // 같은 디스크라 디스크 고장에는 소용없다 — 보관 개수는 자동 묶음만 센다
     expect(auto).toHaveTextContent("같은 디스크");
@@ -183,6 +190,11 @@ describe("자동 백업(A-604, 6-E)", () => {
     const failure = "pg_dump 가 실패했습니다(종료 3). 자세한 내용은 서버 로그를 보세요";
     renderBackup({ lists: [{ ...WITH_AUTO, auto: { ...AUTO, failed_at: "2026-12-16T18:00:00Z", failure } }] });
     expect(await screen.findByRole("alert")).toHaveTextContent(`마지막 자동 백업이 실패했습니다(${seoul("2026-12-16T18:00:00Z")}): ${failure}`);
+  });
+
+  it("켜_두었는데_이틀_넘게_자동_백업이_없으면_알린다", async () => {
+    renderBackup({ lists: [{ ...WITH_AUTO, auto: { ...AUTO, stale: true } }] });
+    expect(await screen.findByRole("alert")).toHaveTextContent("자동 백업을 켜 두었는데 이틀 넘게 만든 백업이 없습니다. 작업 로그에서 「자동 백업」 실패를 확인하세요.");
   });
 
   it("저장은_켜기_시각_보관_개수를_숫자로_보내고_알린_뒤_다시_읽는다", async () => {

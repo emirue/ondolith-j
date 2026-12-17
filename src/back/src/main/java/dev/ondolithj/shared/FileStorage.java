@@ -2,14 +2,29 @@ package dev.ondolithj.shared;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.channels.Channels;
+import java.nio.channels.FileChannel;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
@@ -17,6 +32,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 
 /**
  * 업로드 저장소(6-F2, A-210·FR-717): 업로드 폴더와, 설정이 있으면 버킷 하나. 설정은 요청마다 읽는다 — A-210 이 바꾸면 다음 요청부터다.
@@ -51,6 +67,22 @@ public final class FileStorage implements Storage, DisposableBean {
 
 	private static final String UNUSABLE = "저장 위치가 S3 인데 버킷 설정을 쓸 수 없습니다(빈 칸·열리지 않는 시크릿 키) — A-210 에서 다시 저장하세요";
 
+	/**
+	 * 앱이 쓰는 저장 키 꼴 — stored_path CHECK(V6·V18·V21)와 사진의 -thumb. 옮기기는 이 꼴의 파일만 보내고, 읽기는 이 꼴이 아니면 열지 않는다(겹 방어 — 버킷에는
+	 * 자동 백업·연결 확인 객체도 있다).
+	 */
+	static final Pattern KEY = Pattern
+		.compile("(?:media|products)/[0-9]{4}/[0-9]{2}/[0-9a-f-]{36}(?:-thumb)?|attachments/[0-9]{4}/[0-9]{2}/[0-9a-f-]{36}");
+
+	/** 옮기기가 한꺼번에 보내는 수(원문 migrateWorkers). 더 늘리면 작은 서버의 업로드 대역과 파일 핸들을 다툰다. */
+	private static final int WORKERS = 4;
+
+	/** 옮기기 한 번의 결과. unreadable 은 읽지 못한 폴더 수 — 그 안의 파일은 세지 않았다. */
+	public record Migrated(int moved, int failed, int left, int unreadable) {
+	}
+
+	private final Path root;
+
 	private final LocalStorage local;
 
 	private final JdbcClient jdbc;
@@ -59,16 +91,27 @@ public final class FileStorage implements Storage, DisposableBean {
 
 	private final Duration removeBudget;
 
+	private final Duration migrateBudget;
+
+	private final Duration migrateGrace;
+
+	private final AtomicBoolean migrating = new AtomicBoolean();
+
 	private S3Storage.Config config;
 
 	private S3Storage bucket;
 
 	FileStorage(@Value("${ondolithj.upload-dir}") Path root, JdbcClient jdbc, Seal seal,
-			@Value("${ondolithj.storage.remove-budget:30s}") Duration removeBudget) {
+			@Value("${ondolithj.storage.remove-budget:30s}") Duration removeBudget,
+			@Value("${ondolithj.storage.migrate-budget:40s}") Duration migrateBudget,
+			@Value("${ondolithj.storage.migrate-grace:15s}") Duration migrateGrace) {
+		this.root = root;
 		this.local = new LocalStorage(root);
 		this.jdbc = jdbc;
 		this.seal = seal;
 		this.removeBudget = removeBudget;
+		this.migrateBudget = migrateBudget;
+		this.migrateGrace = migrateGrace;
 	}
 
 	/** storage.* 행(없는 키는 지도에 없다). A-210 조회·저장도 이것으로 읽는다. */
@@ -92,6 +135,9 @@ public final class FileStorage implements Storage, DisposableBean {
 
 	@Override
 	public Optional<Resource> get(String key) {
+		if (!KEY.matcher(key).matches()) {
+			return Optional.empty();
+		}
 		Optional<Resource> file = local.get(key);
 		if (file.isPresent()) {
 			return file;
@@ -140,6 +186,142 @@ public final class FileStorage implements Storage, DisposableBean {
 		return left;
 	}
 
+	/**
+	 * 옮기기(A-210 「옮기기」, 원문 Files.Migrate). 서버가 업로드 폴더를 걷는다 — 요청의 경로를 받지 않는다. 앱 키 꼴({@link #KEY})의 정규 파일(링크 아님, 열 때도
+	 * 링크를 따라가지 않는다)만 버킷에 넷씩 올리고, 올라간 뒤에만 로컬을 지운다 — 실패한 파일은 로컬에 남아 그대로 보인다.
+	 * 새 파일은 migrate-budget(40초)까지만 시작하고, 보내는 중인 것은 migrate-grace(15초)를 더 기다린다 — 합이 CloudFront 응답 시한(60초) 안이다.
+	 * 시한이 끊은 파일은 실패가 아니라 남은 것이다(다시 누르면 보낸다).
+	 * 한 번에 하나다(이미 도는 중이면 빈 값). 올린 뒤 로컬이 이미 없으면 그 사이 글이 지워진 것이다(지우기는 로컬 다음 버킷 차례) — 올린 사본을 지워 되살리지 않는다.
+	 * 이 판정은 옮기기가 하나일 때만 맞다: 둘이면 남이 옮기고 지운 로컬을 「지워졌다」로 읽어 버킷 원본을 지운다.
+	 * 저장 위치가 S3 가 아니거나 버킷 설정을 쓸 수 없거나 업로드 폴더를 열지 못하면 IOException 이다.
+	 * ponytail: 프로세스 하나 기준이다(Backups 와 같다). 원문의 「1분 안에 쓰인 파일은 미룬다」는 없다 — 최종 이름은 다 쓴 임시 파일의 원자 이동으로만 생긴다.
+	 */
+	public Optional<Migrated> migrate() throws IOException {
+		if (!migrating.compareAndSet(false, true)) {
+			return Optional.empty();
+		}
+		try {
+			return Optional.of(migrateOnce());
+		}
+		finally {
+			migrating.set(false);
+		}
+	}
+
+	private Migrated migrateOnce() throws IOException {
+		long until = System.nanoTime() + migrateBudget.toNanos();
+		long end = until + migrateGrace.toNanos();
+		Map<String, String> v = read();
+		if (!s3(v)) {
+			throw new IOException("저장 위치가 S3 가 아닙니다");
+		}
+		S3Storage b = bucket(v).orElseThrow(() -> new IOException(UNUSABLE));
+		// 업로드 폴더는 첫 올리기가 만든다 — 아직 없으면 옮길 것이 없다(읽지 못한 것과 다르다)
+		if (Files.notExists(root)) {
+			return new Migrated(0, 0, 0, 0);
+		}
+		// 실제 경로에서 걷는다 — 업로드 폴더 자체가 링크면 링크를 따라가지 않는 걷기가 그것을 파일 하나로 본다
+		Path top = root.toRealPath();
+		List<String> keys = new ArrayList<>();
+		AtomicInteger unreadable = new AtomicInteger();
+		Files.walkFileTree(top, new SimpleFileVisitor<>() {
+
+			@Override
+			public FileVisitResult visitFile(Path f, BasicFileAttributes a) {
+				String key = top.relativize(f).toString();
+				if (a.isRegularFile() && KEY.matcher(key).matches()) {
+					keys.add(key);
+				}
+				return FileVisitResult.CONTINUE;
+			}
+
+			@Override
+			public FileVisitResult visitFileFailed(Path f, IOException e) throws IOException {
+				if (f.equals(top)) {
+					throw e;
+				}
+				// 걷는 사이 지워진 것은 건너뛴다. 읽지 못한 폴더는 세고 나머지를 계속 옮긴다
+				if (!(e instanceof NoSuchFileException)) {
+					unreadable.incrementAndGet();
+					log.warn("업로드 폴더를 읽지 못해 그 안을 옮기지 않았습니다: {} ({})", top.relativize(f), e.getClass().getSimpleName());
+				}
+				return FileVisitResult.CONTINUE;
+			}
+		});
+		AtomicInteger moved = new AtomicInteger();
+		AtomicInteger failed = new AtomicInteger();
+		AtomicInteger left = new AtomicInteger();
+		// close 가 보내는 중인 것까지 기다린다 — 끝나기 전에 잠금을 풀지 않는다
+		try (ExecutorService pool = Executors.newFixedThreadPool(WORKERS)) {
+			for (String key : keys) {
+				pool.execute(() -> {
+					if (System.nanoTime() - until >= 0) {
+						left.incrementAndGet();
+						return;
+					}
+					Path file = top.resolve(key);
+					try (FileChannel ch = FileChannel.open(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+						b.put(key, Channels.newInputStream(ch), ch.size(), Duration.ofNanos(Math.max(1, end - System.nanoTime())));
+					}
+					catch (NoSuchFileException e) {
+						return;
+					}
+					catch (IOException | RuntimeException e) {
+						if (e.getCause() instanceof ApiCallTimeoutException) {
+							left.incrementAndGet();
+						}
+						else {
+							failed.incrementAndGet();
+							log.warn("버킷으로 옮기지 못했습니다: {} ({})", key, S3Storage.causes(e));
+						}
+						return;
+					}
+					try {
+						if (Files.deleteIfExists(file)) {
+							moved.incrementAndGet();
+							return;
+						}
+					}
+					catch (IOException e) {
+						// 버킷에도 있고 로컬에도 남았다 — 읽기는 로컬을 먼저 보므로 그대로 보이고, 다음 번에 다시 보낸다
+						failed.incrementAndGet();
+						log.warn("버킷에 올린 뒤 로컬 파일을 지우지 못했습니다: {} ({})", key, e.getClass().getSimpleName());
+						return;
+					}
+					try {
+						b.delete(key, Duration.ofNanos(Math.max(1, end - System.nanoTime())));
+					}
+					catch (IOException | RuntimeException e) {
+						log.warn("옮기는 사이 지워진 파일을 버킷에서 지우지 못했습니다: {} ({})", key, S3Storage.causes(e));
+					}
+				});
+			}
+		}
+		return new Migrated(moved.get(), failed.get(), left.get(), unreadable.get());
+	}
+
+	/**
+	 * 자동 백업 묶음을 버킷의 backups/ 아래에 둔다(6-F4, 원문 FR-722). 저장 위치가 로컬이면 빈 값 — 서버에 남긴다. 키는 backups/ + 묶음 파일 이름이라 앱 키 꼴이
+	 * 아니다 — 서빙({@link #get})으로 나올 길이 없다. 앱은 이 객체를 지우지 않는다(버킷 수명 주기 규칙이 지운다).
+	 * 시한은 백업 만들기와 같은 60분이다.
+	 * ponytail: 한 번의 PutObject 라 5 GiB 까지다(멀티파트 없음) — 넘으면 실패로 서버에 남는다. 넘는 설치가 나오면 멀티파트로 올린다.
+	 */
+	public Optional<String> putBackup(Path zip) throws IOException {
+		Map<String, String> v = read();
+		if (!s3(v)) {
+			return Optional.empty();
+		}
+		S3Storage b = bucket(v).orElseThrow(() -> new IOException(UNUSABLE));
+		try (FileChannel ch = FileChannel.open(zip, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+			if (ch.size() > 5L << 30) {
+				throw new IOException("한 번에 올릴 수 있는 5 GiB 를 넘습니다(" + ch.size() + " 바이트)");
+			}
+			String key = "backups/" + zip.getFileName();
+			b.put(key, Channels.newInputStream(ch), ch.size(), Duration.ofMinutes(60));
+			return Optional.of(key);
+		}
+	}
+
 	private void delete(String key, Duration timeout) throws IOException {
 		IOException failed = null;
 		try {
@@ -185,10 +367,12 @@ public final class FileStorage implements Storage, DisposableBean {
 
 	private synchronized S3Storage client(S3Storage.Config c) {
 		if (!c.equals(config)) {
+			// 새것을 먼저 만든다 — 만들지 못하면(깨진 엔드포인트 행) 쓰던 것을 닫지 않고 그대로 둔다
+			S3Storage next = new S3Storage(c);
 			if (bucket != null) {
 				bucket.close();
 			}
-			bucket = new S3Storage(c);
+			bucket = next;
 			config = c;
 		}
 		return bucket;

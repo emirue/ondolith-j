@@ -51,6 +51,7 @@ export function BackupPage({ intervalMs = 5000 }: { intervalMs?: number }) {
         <p>설정 파일(ondolith-j.properties — seal.key·DB 비밀번호·origin.secret)은 넣지 않습니다. 설정 파일을 따로 보관하지 않으면 복원해도 봉인된 값이 열리지 않습니다. 백업 파일과 설정 파일은 같은 곳에 두지 마세요.</p>
         <p>로그인 세션은 넣지 않습니다 — 복원한 사이트에서는 모두 다시 로그인합니다. 복원 절차는 docs/deploy.md 9절에 있습니다.</p>
         <p>파일 저장소가 S3 면 버킷에 둔 파일은 백업 파일에 들어가지 않습니다(업로드 폴더에 남은 파일만 담습니다) — 버킷의 버전 관리를 켜 두세요.</p>
+        <p>파일 저장소가 S3 면 자동 백업은 그 버킷의 backups/ 에 올라가고 이 서버에는 남지 않습니다. 버킷의 백업은 앱이 지우지 않습니다 — 보관 기간은 backups/ 접두사에만 수명 주기 규칙을 걸어 정하세요(버킷 전체에 걸면 사진·첨부도 지워집니다). 보관 개수는 버킷에 올리지 못해 이 서버에 남긴 백업에만 적용되고, 그런 날은 작업 로그에 실패로 적습니다.</p>
       </div>
       {backups.isError && <LoadFailure error={backups.error} failed="백업 목록을 불러오지 못했습니다" />}
       {data && (
@@ -138,7 +139,12 @@ function AutoBackupForm({ auto }: { auto: AutoView }) {
       <fieldset className="my-4 max-w-lg space-y-3 rounded-md border p-3">
         <legend className="px-1 font-medium">자동 백업</legend>
         <SaveAlert failure={save.failure} />
-        <p>마지막 자동 백업: {auto.last_at ? serverTime(auto.last_at, zone) : "아직 없습니다"}</p>
+        <p>마지막 자동 백업: {auto.last_at ? serverTime(auto.last_at, zone) + (auto.last_where ? ` · ${auto.last_where}` : "") : "아직 없습니다"}</p>
+        {auto.stale && (
+          <p role="alert" className="text-destructive">
+            자동 백업을 켜 두었는데 이틀 넘게 만든 백업이 없습니다. 작업 로그에서 「자동 백업」 실패를 확인하세요.
+          </p>
+        )}
         <p>{auto.enabled && auto.next_at ? `다음 예정: ${serverTime(auto.next_at, zone)}` : "자동 백업이 꺼져 있습니다"}</p>
         {auto.failed_at && (
           <p role="alert" className="text-destructive">

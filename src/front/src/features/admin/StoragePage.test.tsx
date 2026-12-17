@@ -40,7 +40,8 @@ function renderStorage(view: Record<string, unknown> = VIEW, replies: (() => Res
       gets++;
       return json(200, view);
     }
-    posts.push({ path, body: await req.json() });
+    const text = await req.text();
+    posts.push({ path, body: text ? JSON.parse(text) : undefined });
     return (replies.shift() ?? NO_CONTENT)();
   });
   renderWithQuery(
@@ -57,6 +58,7 @@ const heading = () => screen.findByRole("heading", { level: 2, name: "파일 저
 const field = (label: string) => screen.getByLabelText(label);
 const save = () => screen.getByRole("button", { name: "저장" });
 const verify = () => screen.getByRole("button", { name: "연결 확인" });
+const migrate = () => screen.getByRole("button", { name: "버킷으로 옮기기" });
 const settle = () => act(() => new Promise((r) => setTimeout(r, 30)));
 const pairs = (dl: HTMLElement) => [...dl.querySelectorAll("dt")].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
 const paste = async (u: ReturnType<typeof userEvent.setup>, label: string, value: string) => {
@@ -204,6 +206,47 @@ describe("파일 저장소 화면", () => {
     await u.type(within(dialog).getByLabelText("관리자 비밀번호 재확인"), `${REAUTH_PASSWORD}{Enter}`);
     await waitFor(() => expect(posts.map((p) => p.path)).toEqual(["/api/admin/storage/verify", "/api/admin/reauth", "/api/admin/storage/verify"]));
     await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent(VERIFIED));
+  });
+
+  it("옮기기는_묻고_본문_없이_보내며_옮긴_수와_남은_수를_알림", async () => {
+    const { posts, gets } = renderStorage(VIEW, [
+      () => json(200, { moved: 3, left: 2 }),
+      () => json(200, { moved: 2, left: 0 }),
+      () => json(200, { moved: 0, left: 0 }),
+    ]);
+    await screen.findByLabelText("버킷");
+    expect(screen.getByText(/옮기기를 누르면 버킷으로 보낸 뒤 서버의 사본을 지웁니다/)).toBeInTheDocument();
+    // 6-F3 검토 m-8: 옮기는 동안 설정을 바꾸면 쓰던 클라이언트가 닫힌다
+    expect(screen.getByText(/옮기는 중에는 버킷 설정을 바꾸지 마세요/)).toBeInTheDocument();
+    const u = userEvent.setup();
+    const run = async (notice: string) => {
+      await u.click(migrate());
+      const dialog = await screen.findByRole("alertdialog", { name: "서버의 파일을 버킷으로 보내고 서버의 사본을 지울까요?" });
+      await u.click(within(dialog).getByRole("button", { name: "확인" }));
+      await waitFor(() => expect(screen.getByTestId("notice")).toHaveTextContent(notice));
+    };
+    await run("3개를 버킷으로 옮겼습니다. 2개가 남았습니다 — 한 번에 40초까지 옮깁니다. 다시 누르세요.");
+    await run("2개를 버킷으로 옮겼습니다.");
+    await run("옮길 로컬 파일이 없습니다.");
+    expect(posts).toEqual([1, 2, 3].map(() => ({ path: "/api/admin/storage/migrate", body: undefined })));
+    expect(gets()).toBe(1);
+  });
+
+  it("옮기기_거부_422_409_502_와_읽지_못한_폴더_500_은_서버_문구_알림", async () => {
+    const details = [
+      [422, "먼저 S3 로 저장하세요 — 옮길 곳이 없습니다."],
+      [409, "다른 옮기기가 진행 중입니다. 끝난 뒤 다시 누르세요."],
+      [502, "3개를 옮겼고 1개는 옮기지 못했습니다 — 옮기지 못한 파일은 로컬에 남아 그대로 보입니다. 잠시 후 다시 누르세요."],
+      [500, "2개를 옮겼지만 업로드 폴더 중 1곳을 읽지 못해 그 안의 파일은 옮기지 않았습니다. 서버 로그에서 폴더를 확인해 권한을 고친 뒤 다시 누르세요."],
+    ] as const;
+    renderStorage(VIEW, details.map(([status, detail]) => () => problem(status, { status, detail })));
+    await screen.findByLabelText("버킷");
+    const u = userEvent.setup();
+    for (const [, detail] of details) {
+      await u.click(migrate());
+      await u.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "확인" }));
+      await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(detail));
+    }
   });
 
   it("로컬은_S3_칸이_비어도_보내고_경로_방식을_끄면_false", async () => {

@@ -42,7 +42,10 @@ const isReauth = (status: number, problem: Problem) => status === 403 && problem
  */
 export function useSave<V, R = unknown>(o: {
   send: (values: V) => Promise<{ response: Response; data?: R; error?: unknown }>;
-  success: string;
+  /** 응답 값으로 만들 수도 있다(A-210 옮기기의 옮긴·남은 수) */
+  success: string | ((data: R | undefined) => string);
+  /** 이 훅만 서버 detail 을 더 보이는 상태. 500 은 보통 보이지 않는다 — A-210 옮기기의 500 은 서버가 만든 개수·할 일 문구다 */
+  detailed?: number[];
   onSuccess?: (data: R | undefined) => void;
   noticePath?: (data: R | undefined) => string;
   focus?: (field: string) => void;
@@ -74,7 +77,7 @@ export function useSave<V, R = unknown>(o: {
       // 자동으로 옮기지 않는다 — 입력이 남는다
       setFailure({ message: "로그인이 끝났습니다", login: `/login?next=${encodeURIComponent(location.pathname + location.search)}` });
     } else {
-      const detail = DETAILED.includes(status) && typeof problem?.detail === "string" ? problem.detail : null;
+      const detail = (DETAILED.includes(status) || o.detailed?.includes(status)) && typeof problem?.detail === "string" ? problem.detail : null;
       setFailure({ message: detail || FAILURES[status] || offline || "저장하지 못했습니다" });
     }
   };
@@ -94,7 +97,7 @@ export function useSave<V, R = unknown>(o: {
           kept.current = null;
           setReauthNeeded(false);
           setDone(true);
-          notice.show(o.success, o.noticePath?.(data));
+          notice.show(typeof o.success === "string" ? o.success : o.success(data), o.noticePath?.(data));
           o.onSuccess?.(data);
         } else if (response.status === 422 && problem?.errors) {
           kept.current = null;

@@ -160,6 +160,27 @@ public final class S3Storage implements Storage, AutoCloseable {
 		}
 	}
 
+	/**
+	 * 연 스트림을 시한을 정해 올리고, 버킷이 둔 크기(HEAD)가 length 와 같을 때만 돌아온다 — 부르는 쪽은 그 뒤에 로컬을 지운다(옮기기·자동 백업, 6-F3 검토 I-1).
+	 * 2xx 만 믿지 않는다. 부르는 쪽이 링크를 따라가지 않고 연다.
+	 * ponytail: 스트림이 mark/reset 을 못 해 SDK 가 다시 보내지 못한다(503 등 다시 보낼 만한 오류도 IllegalStateException 으로 끝난다, StorageApiTest) — 실패는
+	 * 로컬에 남아 다음 번에 다시 보낸다. 재시도가 필요해지면 파일 경로로 올린다(링크를 따라가지 않게 연 채널을 넘길 방법을 찾은 뒤).
+	 */
+	void put(String key, InputStream body, long length, Duration timeout) throws IOException {
+		long stored;
+		try {
+			s3.putObject(b -> b.bucket(bucket).key(key).overrideConfiguration(o -> o.apiCallTimeout(timeout)),
+					RequestBody.fromInputStream(body, length));
+			stored = s3.headObject(b -> b.bucket(bucket).key(key).overrideConfiguration(o -> o.apiCallTimeout(timeout))).contentLength();
+		}
+		catch (SdkException e) {
+			throw new IOException("버킷에 두지 못했습니다: " + key, e);
+		}
+		if (stored != length) {
+			throw new IOException("버킷에 둔 크기가 다릅니다: " + key + " (" + stored + " / " + length + " 바이트)");
+		}
+	}
+
 	/** HEAD 로 있는지·길이·수정 시각만 본다. 몸은 getInputStream 이 연다 — 열어 둔 채 읽지 않은 응답이 연결 풀을 붙잡지 않게. */
 	@Override
 	public Optional<Resource> get(String key) {

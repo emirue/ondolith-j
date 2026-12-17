@@ -12,6 +12,7 @@ import { Label } from "@/shared/ui/label";
 
 type StorageView = components["schemas"]["StorageView"];
 type StorageValues = components["schemas"]["StorageInput"] & { backend: "local" | "s3"; secret_key: string; path_style: boolean };
+type MigrateResult = components["schemas"]["MigrateResult"];
 
 const KEY = ["admin", "storage"];
 const BACKENDS: Record<string, string> = { local: "로컬(서버의 업로드 폴더)", s3: "S3 호환 버킷" };
@@ -21,6 +22,7 @@ const MANAGER_ONLY = "파일 저장소 설정은 최고 관리자만 바꿀 수 
 /**
  * /admin/storage — 파일 저장소(A-210, 6-F2). 저장·연결 확인은 superuser 만(can_manage), 메뉴는 settings.update 면 보인다.
  * 연결 확인은 지금 칸의 값으로(빈 시크릿 칸은 저장된 값) 시험 파일을 쓰고 읽고 지운다. S3 로 저장하면 서버가 그 확인을 지난 뒤에만 저장한다.
+ * 옮기기(6-F3)는 서버가 업로드 폴더를 걸어 버킷으로 보낸다 — 화면은 아무 값도 보내지 않는다.
  */
 export function StoragePage() {
   const heading = useFocusOnMount<HTMLHeadingElement>();
@@ -47,7 +49,14 @@ export function StoragePage() {
       {view && (
         <div className="max-w-lg min-w-0 space-y-4">
           {view.secret_key_unreadable && <p id="storage-state">{UNREADABLE}</p>}
-          {view.can_manage ? <StorageForm view={view} /> : <StorageReadOnly view={view} />}
+          {view.can_manage ? (
+            <>
+              <StorageForm view={view} />
+              <StorageMigrate />
+            </>
+          ) : (
+            <StorageReadOnly view={view} />
+          )}
         </div>
       )}
     </>
@@ -175,5 +184,29 @@ function StorageForm({ view }: { view: StorageView }) {
         <ConfirmButton submit label="저장" title="파일 저장소 설정을 저장할까요?" description="관리자 비밀번호를 다시 확인한 뒤 저장합니다" save={save} />
       </div>
     </form>
+  );
+}
+
+function StorageMigrate() {
+  const migrate = useSave<void, MigrateResult>({
+    send: () => api.POST("/api/admin/storage/migrate"),
+    success: (r) => {
+      const moved = r?.moved ?? 0;
+      const left = r?.left ?? 0;
+      if (moved === 0 && left === 0) return "옮길 로컬 파일이 없습니다.";
+      return `${moved}개를 버킷으로 옮겼습니다.` + (left > 0 ? ` ${left}개가 남았습니다 — 한 번에 40초까지 옮깁니다. 다시 누르세요.` : "");
+    },
+    // 읽지 못한 폴더 500 은 옮긴 수와 고칠 일을 싣는다 — 「저장하지 못했습니다」로 덮으면 다 옮긴 줄 안다
+    detailed: [500],
+    offline: "서버에 연결하지 못했습니다",
+  });
+  return (
+    <section aria-labelledby="migrate-heading" className="min-w-0 space-y-2 border-t pt-4">
+      <h3 id="migrate-heading" className="font-semibold">로컬 파일 옮기기</h3>
+      <p className="text-sm text-muted-foreground">
+        S3 로 바꾸기 전에 올린 파일은 서버 디스크에 남아 있고, 그대로 보입니다. 옮기기를 누르면 버킷으로 보낸 뒤 서버의 사본을 지웁니다. 한 번에 40초씩 옮기고, 남으면 남은 개수를 알려 드립니다. 옮기는 중에는 버킷 설정을 바꾸지 마세요.
+      </p>
+      <ConfirmButton ask label="버킷으로 옮기기" title="서버의 파일을 버킷으로 보내고 서버의 사본을 지울까요?" description="관리자 비밀번호를 다시 확인한 뒤 옮깁니다. 1분 가까이 걸릴 수 있습니다" save={migrate} values={undefined} />
+    </section>
   );
 }
