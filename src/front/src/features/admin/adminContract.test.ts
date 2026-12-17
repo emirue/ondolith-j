@@ -29,6 +29,9 @@ const ADMIN_API_ELSEWHERE: Record<string, string> = {
 
 /** FR-725 의 대상(원문 10-requirements FR-725 의 낱말). */
 const ASK: Record<string, string> = {
+  // 사이트 확장 PR1 — 원문 A-213 「끄기·폐기는 확인 창(C12)」
+  "/api/admin/app-api": "커스텀 API 끄기(켜기는 묻지 않음 — SHARED_SAVE)",
+  "/api/admin/app-api/keys/{id}/revoke": "앱 키 폐기",
   "/api/admin/attachments/{id}/delete": "삭제",
   "/api/admin/boards/{id}/delete": "삭제",
   "/api/admin/boards/{id}/fields/{fieldId}/delete": "삭제",
@@ -61,6 +64,8 @@ const ASK: Record<string, string> = {
 
 /** 묻지 않아도 되는 관리 POST. 묻는 것은 막지 않는다(유형 바꾸기·옵션 저장 등은 묻는다). */
 const PLAIN = new Set([
+  // 사이트 확장 PR1 A-213 앱 키 발급 — 원문은 묻지 않는다. 묻는 몫은 서버의 재인증이다(superuser + 재인증)
+  "/api/admin/app-api/keys",
   // 6-D A-604 백업 만들기·내려받기 허락 — FR-725 목록 밖. 묻는 몫은 서버의 재인증이다(superuser + 재인증)
   "/api/admin/backups",
   // 6-E 자동 백업 설정 저장 — 설정이라 FR-725 목록 밖이다. 묻는 몫은 서버의 재인증이다(지시 — 원문 FR-726 은 묻지 않는다)
@@ -138,6 +143,10 @@ const OUTSIDE_SAVE: Record<string, string> = {
 
 /** 묻는 경로를 보내는 useSave 가 묻지 않는 단추에도 묶인 곳. 단추가 동작 값으로 갈린다. buttons 는 묶인 단추의 「label | ask·destructive 속성」을 소스 차례로 고정한다. */
 const SHARED_SAVE: Record<string, { why: string; buttons: string[] }> = {
+  "AppApiPage.tsx /api/admin/app-api": {
+    why: "Toggle 의 useSave 하나가 켜짐 상태로 끄기(destructive)와 켜기(묻지 않음)를 보낸다 — 원문 A-213 은 끄기만 확인 창이다",
+    buttons: ["끄기 | destructive", "켜기 |"],
+  },
   "UserDetailPage.tsx /api/admin/users/{id}/deactivate": {
     why: "한 useSave 가 활성 상태로 비활성화(destructive)와 활성화(묻지 않음)를 보낸다",
     buttons: ["비활성화 | destructive", "활성화 |"],

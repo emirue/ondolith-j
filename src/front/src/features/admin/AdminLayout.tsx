@@ -8,6 +8,8 @@ import { LoadError } from "@/shared/api/load";
 import { useFocusOnMount } from "@/shared/lib/useFocusOnMount";
 import { Button } from "@/shared/ui/button";
 import { LoadFailed } from "@/shared/ui/LoadFailed";
+import { SITE } from "@site";
+import { AppApiPage } from "./AppApiPage";
 import { AttachmentsModPage } from "./AttachmentsModPage";
 import { BackupPage } from "./BackupPage";
 import { BoardEditPage } from "./BoardEditPage";
@@ -41,14 +43,16 @@ const ShopScreen = lazy(() => import("./shop").catch(() => ({ default: () => <Lo
  * 관리자 화면 표(1-B1 스펙 6절, 1-B2 스펙 9절). 라우트와 메뉴를 둘 다 여기서 만든다(D81). menu 가 false 면 라우트만.
  * 관리자 쿼리 키는 모두 ["admin", …] 아래 — 로그인·로그아웃이 지운다(adminCache.test). shop 항목은 사이트 유형이 쇼핑몰일 때만 라우트·메뉴가 있다(3-A1 A1-14).
  * orders 항목(A-504·A-505)은 /api/site 의 order_view 일 때 — shop 과 「cms + 주문 있음」(3-F PF-27). 그 화면도 커머스 chunk 안이다(3-F Ruling 1).
+ * site 항목(A-213)은 사이트 확장으로 빌드했을 때(@site 의 SITE 가 있을 때)만 라우트·메뉴가 있다(사이트 확장 스펙 2.7).
  */
 export const ADMIN_SCREENS: {
-  path: "settings" | "seo" | "mail" | "oplog" | "system" | "backup" | "storage" | "social" | "users" | "user-fields" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "posts" | "comments" | "attachments" | "menus" | "themes" | "theme-screens/:key" | "shop/products" | "shop/categories" | "shop/products/new" | "shop/products/:id" | "shop/terms" | "shop/policy" | "shop/payment" | "shop/payments" | "shop/webhooks" | "shop/orders" | "shop/orders/:orderNo" | "shop/stock" | "shop/products/:id/labels" | "shop/orders/:orderNo/pick";
+  path: "settings" | "app-api" | "seo" | "mail" | "oplog" | "system" | "backup" | "storage" | "social" | "users" | "user-fields" | "roles" | "users/new" | "users/:id" | "pages" | "pages/new" | "pages/:id" | "boards" | "boards/new" | "boards/:id" | "boards/:id/fields" | "posts" | "comments" | "attachments" | "menus" | "themes" | "theme-screens/:key" | "shop/products" | "shop/categories" | "shop/products/new" | "shop/products/:id" | "shop/terms" | "shop/policy" | "shop/payment" | "shop/payments" | "shop/webhooks" | "shop/orders" | "shop/orders/:orderNo" | "shop/stock" | "shop/products/:id/labels" | "shop/orders/:orderNo/pick";
   name: string;
   perm: "settings.update" | "log.view" | "settings.view" | "user.view" | "role.view" | "user.create" | "user.update" | "page.view" | "page.create" | "board.view" | "board.manage" | "comment.moderate" | "post.moderate" | "menu.manage" | "theme.view" | "theme.edit_content" | "product.view" | "product.manage" | "payment.view" | "order.view" | "order.update";
   menu: boolean;
   shop?: true;
   orders?: true;
+  site?: true;
   element: ReactElement;
 }[] = [
   { path: "settings", name: "사이트 설정", perm: "settings.update", menu: true, element: <SettingsPage /> },
@@ -59,6 +63,7 @@ export const ADMIN_SCREENS: {
   { path: "backup", name: "백업", perm: "settings.update", menu: true, element: <BackupPage /> },
   { path: "storage", name: "파일 저장소", perm: "settings.update", menu: true, element: <StoragePage /> },
   { path: "social", name: "소셜 로그인", perm: "settings.update", menu: true, element: <SocialPage /> },
+  { path: "app-api", name: "커스텀 API", perm: "settings.update", menu: true, site: true, element: <AppApiPage /> },
   { path: "users", name: "사용자", perm: "user.view", menu: true, element: <UsersPage /> },
   { path: "user-fields", name: "회원 항목", perm: "user.update", menu: true, element: <UserFieldsPage /> },
   { path: "roles", name: "역할", perm: "role.view", menu: true, element: <RolesPage /> },
@@ -98,7 +103,7 @@ export const ADMIN_SCREENS: {
 /** 사이트 응답에서 관리 화면 표지 둘. 읽기 실패·읽는 중은 둘 다 거짓이다. 라우트(AdminGate)와 메뉴(AdminLayout)가 같은 판정을 쓴다. */
 export type AdminSite = { shop: boolean; orderView: boolean };
 export const adminSite = (site?: { type?: string; order_view?: boolean }): AdminSite => ({ shop: site?.type === "shop", orderView: site?.order_view === true });
-const opens = (s: (typeof ADMIN_SCREENS)[number], site: AdminSite) => (s.shop ? site.shop : s.orders ? site.orderView : true);
+const opens = (s: (typeof ADMIN_SCREENS)[number], site: AdminSite) => (s.site ? SITE !== null : s.shop ? site.shop : s.orders ? site.orderView : true);
 
 /**
  * `/admin` 의 자식 라우트. 권한과 관계없이 모두 둔다 — 숨김은 메뉴만, 막는 것은 서버다. `/admin` 자체는 대시보드(A-101, 3-J PJ-8). 주문 위젯은 커머스 chunk 의 화면이다(PJ-6).
