@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Editor } from "@tiptap/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -131,5 +131,58 @@ describe("지도 넣기(6-H H2)", () => {
     await waitFor(() => expect((script = document.querySelector('script[src^="https://dapi.kakao.com/"]'))).not.toBeNull());
     script!.dispatchEvent(new Event("error"));
     expect(await screen.findByRole("alert")).toHaveTextContent("카카오맵을 불러오지 못했습니다");
+  });
+});
+
+describe("지도 넣기 — SDK 시간 제한(10초)", () => {
+  const sdk = () => [...document.head.querySelectorAll<HTMLScriptElement>('script[src^="https://dapi.kakao.com/"]')];
+
+  afterEach(() => {
+    vi.useRealTimers();
+    for (const s of sdk()) s.remove();
+  });
+
+  function open() {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mockApi(() => json(200, { name: "s", type: "cms", kakao_map_key: KEY }));
+    renderWithQuery(<Harness />, "/admin/pages/new");
+    return { user: userEvent.setup({ advanceTimers: vi.advanceTimersByTime }) };
+  }
+
+  it("SDK_를_받았는데_준비가_오지_않으면_안내하고_닫았다_다시_열면_다시_싣는다", async () => {
+    const { user } = open();
+    await user.click(screen.getByRole("button", { name: "지도 넣기" }));
+    await waitFor(() => expect(sdk()).toHaveLength(1));
+    // 받았지만 kakao.maps.load 콜백이 오지 않는다
+    vi.stubGlobal("kakao", { maps: { load: vi.fn() } });
+    sdk()[0]!.dispatchEvent(new Event("load"));
+    act(() => vi.advanceTimersByTime(9_000));
+    expect(screen.queryByRole("alert")).toBeNull();
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(await screen.findByRole("alert")).toHaveTextContent("카카오맵을 불러오지 못했습니다");
+    expect(sdk()).toHaveLength(0);
+    vi.stubGlobal("kakao", undefined);
+    await user.click(screen.getByRole("button", { name: "지도 닫기" }));
+    await user.click(screen.getByRole("button", { name: "지도 넣기" }));
+    await waitFor(() => expect(sdk()).toHaveLength(1));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("이미_끝난_SDK_스크립트만_있고_window_kakao_가_없으면_안내하고_요소를_지워_다시_열면_새로_싣는다", async () => {
+    const old = document.createElement("script");
+    old.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${KEY}&libraries=services&autoload=false`;
+    document.head.append(old);
+    const { user } = open();
+    await user.click(screen.getByRole("button", { name: "지도 넣기" }));
+    await screen.findByLabelText("장소 검색");
+    // 요소가 이미 있으니 새로 싣지 않고, 그 요소의 load·error 는 다시 오지 않는다
+    expect(sdk()).toEqual([old]);
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(await screen.findByRole("alert")).toHaveTextContent("카카오맵을 불러오지 못했습니다");
+    expect(old.isConnected).toBe(false);
+    await user.click(screen.getByRole("button", { name: "지도 닫기" }));
+    await user.click(screen.getByRole("button", { name: "지도 넣기" }));
+    await waitFor(() => expect(sdk()).toHaveLength(1));
+    expect(sdk()[0]).not.toBe(old);
   });
 });

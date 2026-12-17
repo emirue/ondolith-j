@@ -209,7 +209,7 @@ class RichTextTest {
 		String hundred = block("data-label", "가".repeat(100));
 		assertThat(RichText.clean(hundred)).isEqualTo(hundred);
 		for (String bad : new String[] { "가".repeat(101), "", "a&quot;b", "a&lt;b", "a&gt;b", "a\tb", "a&#10;b", "a\u0085b",
-				"a‪b", "a‮b", "a⁦b", "a⁩b" }) {
+				"a\u202ab", "a\u202eb", "a\u2066b", "a\u2069b" }) {
 			assertThat(RichText.clean(block("data-label", bad))).as(bad).isEqualTo(noLabel);
 		}
 		// &amp; 는 글자 & 이다 — 이름에 남는다

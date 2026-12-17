@@ -29,35 +29,42 @@ declare global {
 
 /**
  * SDK 는 한 벌만 싣는다. 상태는 문서(script 요소)와 window.kakao 에만 둔다(Turnstile 과 같은 꼴). 못 받으면 요소를 지워 다음 부름이 다시 받는다.
+ * 10초 안에 준비(kakao.maps.load 콜백)가 오지 않아도 실패다 — 받았는데 콜백이 없거나, 이미 끝난 요소만 있고 window.kakao 가 없을 때 기다리지 않는다.
  * ponytail: 키를 바꿔도 이미 실은 SDK 는 이전 키 그대로다 — 문서를 다시 읽어야 새 키로 싣는다. 키를 자주 바꾸게 되면 그때 다시 싣는다
  */
 export function loadKakao(key: string): Promise<KakaoMaps> {
   return new Promise((resolve, reject) => {
+    let s: HTMLScriptElement | null = null;
+    const fail = () => {
+      clearTimeout(timer);
+      s?.remove();
+      reject(new Error("kakao"));
+    };
+    const timer = setTimeout(fail, 10_000);
     const ready = () => {
       const maps = window.kakao?.maps;
-      if (maps) maps.load(() => resolve(maps));
-      else reject(new Error("kakao"));
+      if (!maps) return fail();
+      maps.load(() => {
+        clearTimeout(timer);
+        resolve(maps);
+      });
     };
     if (window.kakao?.maps) return ready();
-    if (!KEY.test(key)) return reject(new Error("kakao key"));
-    let s = document.querySelector<HTMLScriptElement>(`script[src^="${SDK}?"]`);
+    if (!KEY.test(key)) return fail();
+    s = document.querySelector<HTMLScriptElement>(`script[src^="${SDK}?"]`);
     if (!s) {
       s = document.createElement("script");
       s.src = `${SDK}?appkey=${key}&libraries=services&autoload=false`;
       s.async = true;
       document.head.append(s);
     }
-    const el = s;
-    el.addEventListener("load", ready, { once: true });
-    el.addEventListener("error", () => {
-      el.remove();
-      reject(new Error("kakao"));
-    }, { once: true });
+    s.addEventListener("load", ready, { once: true });
+    s.addEventListener("error", fail, { once: true });
   });
 }
 
 /** 서버 RichText 가 지도 이름을 지우는 글자(꺾쇠·따옴표·제어 문자·방향 덮어쓰기·격리). 편집기는 그런 이름을 버리고, 「지도 넣기」는 빼고 넣는다 */
-export const LABEL_BAD = /[<>"\p{Cc}‪-‮⁦-⁩]/u;
+export const LABEL_BAD = /[<>"\p{Cc}\u202a-\u202e\u2066-\u2069]/u;
 
 /** 지도 블록 값. 확대는 카카오 level(1~14, 작을수록 가깝다) */
 export type Block = { lat: number; lng: number; zoom: number; label: string };
