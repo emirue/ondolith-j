@@ -11,7 +11,7 @@
 
 ## 미출시
 
-마이그레이션 V1~V35(`src/back/src/main/resources/db/migration`).
+마이그레이션 V1~V36(`src/back/src/main/resources/db/migration`).
 
 ### [되돌릴 수 없음]
 
@@ -22,7 +22,7 @@
 ### [트랜잭션 밖]
 
 - 없다. 모든 마이그레이션이 Flyway 기본값대로 마이그레이션마다 트랜잭션 하나로 돈다.
-- 근거(2026-12-17 grep, V1~V35 35파일):
+- 근거(2026-12-17 grep, V1~V36 36파일):
   - `CONCURRENTLY`·`ADD VALUE`·`VACUUM`·`executeInTransaction` 이 든 파일이 0개다.
   - 마이그레이션 폴더에 `.sql` 말고 다른 파일(스크립트 설정 `*.sql.conf`)이 없다.
   - `application.properties` 와 Java 코드에 `spring.flyway.*` 설정이 없다. 설치는 `Flyway.configure()` 에 데이터 소스와 위치만 주어 돌린다(`InstallService`).
@@ -33,6 +33,7 @@
 - V33 은 테마 선언 크기 상한을 4,096 → 131,072 B 로 넓히고, 표 `theme_screen_values` 와 권한 `theme.edit_content`(operator 에 전역), `role_permissions.theme_screen` 칸을 더한다. 지우는 행은 없다.
 - V26 은 권한 `order.update` 의 설명 문구만 바꾼다.
 - V35 는 표 `social_accounts`(소셜 연결, 사용자 삭제에 CASCADE)를 더한다. 지우는 행은 없다.
+- V36 은 빈 표 `api_keys`(사이트 확장의 앱 키, 발급자 삭제에 SET NULL)를 더한다. 코어만 쓰는 설치에도 생긴다. 지우는 행은 없다.
 - V10 의 `themes_not_builtin` 제약은 `NOT VALID` 다. 이미 있던 행은 검사하지 않는다.
 - **V31 은 기존 교환 행을 옮기지 않는다.**
   - V30 까지의 판에서 「교환한 품목에 환불」을 이미 만든 DB 가 V31 로 올라가면, 그 품목의 남은 수량 반품 요청이 영구히 422 다(`docs/decisions.md` M-1).
