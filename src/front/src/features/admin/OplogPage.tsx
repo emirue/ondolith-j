@@ -19,6 +19,7 @@ const ACTIONS: Record<string, string> = {
   "api.toggle": "커스텀 API 켜기·끄기",
   "api.key_create": "앱 키 발급",
   "api.key_revoke": "앱 키 폐기",
+  "sms.failed": "인증번호 문자 발송 실패",
   "user.create": "사용자 생성",
   "user.deactivate": "사용자 비활성화",
   "user.activate": "사용자 활성화",

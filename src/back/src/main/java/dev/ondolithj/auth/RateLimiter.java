@@ -44,7 +44,7 @@ public final class RateLimiter {
 	}
 
 	/** openWhenFull: 키가 상한에 닿으면 새 키를 막지 않고 세지 않은 채 통과시킨다. 다른 한도를 이미 지난 요청에 덧대는 제한기만 쓴다. */
-	RateLimiter(Clock clock, Duration window, int maxKeys, boolean openWhenFull) {
+	public RateLimiter(Clock clock, Duration window, int maxKeys, boolean openWhenFull) {
 		this.openWhenFull = openWhenFull;
 		this.clock = clock;
 		this.windowMs = window.toMillis();

@@ -63,7 +63,53 @@ class SiteLaunchTest {
 		}
 		assertThat(Launcher.current()).isNotSameAs(first);
 		assertSiteModule(http, db);
+		roundTrip(http, port);
 		assertThat(code.get()).isEqualTo(-1);
+	}
+
+	/**
+	 * 원문 §13 한 바퀴(사이트 확장 스펙 PR3 SiteRoundTripTest) — 새 컨텍스트를 띄우지 않으려고 이 시험의 설치·재기동 끝에 붙인다(decisions PR3). 관리자 사이트 API →
+	 * A-213 켜기·키 → code(붙잡은 문자에서 번호를 읽음) → verify → PERSON API → 토큰 끊기 401·키 폐기 401·끄기 404. 앱 요청은 Flutter 앱과 같은 모양이다(JSON,
+	 * 머리글 둘, Origin·쿠키 없음).
+	 */
+	static void roundTrip(TestHttp admin, int port) throws Exception {
+		JsonMapper json = JsonMapper.builder().build();
+		assertThat(admin.get("/api/admin/site/notes").statusCode()).isEqualTo(200);
+		assertThat(admin.post("/api/admin/app-api", "{\"enabled\":true}").statusCode()).isEqualTo(204);
+		HttpResponse<String> issued = admin.post("/api/admin/app-api/keys", "{\"name\":\"round-trip\"}");
+		assertThat(issued.statusCode()).as(issued.body()).isEqualTo(200);
+		var key = json.readTree(issued.body());
+		example.site.ExamplePhones phones = Launcher.current().getBean(example.site.ExamplePhones.class);
+		phones.subjects.put("01000007777", "member-round-trip");
+		TestHttp app = new TestHttp("http://127.0.0.1:" + port);
+		String[] lines = { "X-Ondolith-App-Key: " + key.get("key").asString() };
+		java.util.function.BiFunction<String, String, HttpResponse<String>> send = (path, body) -> {
+			try {
+				return app.send("POST", path, "application/json", body.getBytes(java.nio.charset.StandardCharsets.UTF_8), false, false, lines);
+			}
+			catch (Exception e) {
+				throw new IllegalStateException(e);
+			}
+		};
+		assertThat(send.apply("/api/app/auth/code", "{\"phone\":\"010-0000-7777\"}").statusCode()).isEqualTo(202);
+		String text = phones.next("01000007777", 10);
+		assertThat(text).startsWith("[사이트 확장] 인증번호 ");
+		String code = text.replaceAll(".*인증번호 (\\d{6}).*", "$1");
+		HttpResponse<String> verified = send.apply("/api/app/auth/verify", "{\"phone\":\"01000007777\",\"code\":\"" + code + "\"}");
+		assertThat(verified.statusCode()).as(verified.body()).isEqualTo(200);
+		String token = json.readTree(verified.body()).get("token").asString();
+		Map<String, String> person = Map.of("X-Ondolith-App-Key", key.get("key").asString(), "X-Ondolith-Session", token);
+		HttpResponse<String> me = app.get("/api/app/v1/me", person);
+		assertThat(me.statusCode()).as(me.body()).isEqualTo(200);
+		assertThat(me.body()).contains("\"subject\":\"member-round-trip\"");
+		assertThat(Launcher.current().getBean(dev.ondolithj.site.AppSessions.class).endAll("member-round-trip")).isEqualTo(1);
+		assertThat(app.get("/api/app/v1/me", person).statusCode()).isEqualTo(401);
+		assertThat(admin.post("/api/admin/app-api/keys/" + key.get("id").asString() + "/revoke", "{}").statusCode()).isEqualTo(204);
+		HttpResponse<String> revoked = app.get("/api/app/v1/notes", person);
+		assertThat(revoked.statusCode()).isEqualTo(401);
+		assertThat(revoked.body()).contains("앱 키가 없거나 맞지 않습니다");
+		assertThat(admin.post("/api/admin/app-api", "{\"enabled\":false}").statusCode()).isEqualTo(204);
+		assertThat(app.get("/api/app/v1/notes", person).statusCode()).isEqualTo(404);
 	}
 
 	/** A-213 이 사이트 API 를 보이고(siteext 와 사이트 처리기가 다 있다), 사이트 마이그레이션이 한 번 돌았다. */

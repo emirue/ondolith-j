@@ -116,6 +116,9 @@ const PLAIN = new Set([
   "/api/admin/shop/stock/receive",
   "/api/admin/shop/terms",
   "/api/admin/site-type",
+  // 사이트 확장 PR3 A-215 문자 설정 저장 — 설정이라 FR-725 목록 밖이다. 묻는 몫은 서버의 재인증이다(superuser + 재인증). 시험 발송은 상태를 바꾸지 않는다
+  "/api/admin/sms",
+  "/api/admin/sms/test",
   "/api/admin/social",
   // 6-F2 A-210 파일 저장소 저장·연결 확인 — 설정이라 FR-725 목록 밖이다. 묻는 몫은 서버의 재인증이다(superuser + 재인증)
   "/api/admin/storage",
@@ -140,6 +143,7 @@ const PLAIN = new Set([
 const OUTSIDE_SAVE: Record<string, string> = {
   "PageEditPage.tsx /api/admin/pages/media": "편집기 안 사진 넣기 — 결과는 본문에 들어간 사진이다. 문서는 아직 저장 전이라 「저장」 알림이 맞지 않는다",
   "MailPage.tsx /api/admin/mail/test": "시험 발송은 상태를 바꾸지 않고 실패도 200 이다 — 결과를 구역의 status 에 그린다(MailPage.test)",
+  "SmsPage.tsx /api/admin/sms/test": "시험 발송은 상태를 바꾸지 않고 실패도 200 이다 — 결과를 구역의 status·경고에 그린다(SmsPage.test)",
   "shop/PaymentPage.tsx /api/admin/shop/payment/verify": "결제 키 연결 확인은 상태를 바꾸지 않고 실패도 200 이다 — 결과를 구역의 status 에 그린다(PaymentPage.test)",
   "shop/ProductImages.tsx /api/admin/shop/products/{id}/images": "여러 장을 차례로 올린다 — 올린 장 수를 직접 알린다(ProductImages.test 「올린_장_수를_알린다」)",
 };

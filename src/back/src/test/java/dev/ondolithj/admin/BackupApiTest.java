@@ -196,16 +196,18 @@ class BackupApiTest {
 		String raw = new String(d.body(), StandardCharsets.ISO_8859_1);
 		assertThat(raw).doesNotContain(f.config.sealKey()).doesNotContain(f.pg.getPassword());
 
-		// 덤프는 DB 컨테이너 안의 pg_restore 가 읽는다. 세션 두 표는 구조만 있고 데이터 항목이 없다
+		// 덤프는 DB 컨테이너 안의 pg_restore 가 읽는다. 세션 두 표와 인증번호 표는 구조만 있고 데이터 항목이 없다
 		Path local = work.resolve(id + ".dump");
 		Files.write(local, dump);
 		f.pg.copyFileToContainer(MountableFile.forHostPath(local), "/tmp/" + id + ".dump");
 		ExecResult toc = f.pg.execInContainer("pg_restore", "--list", "/tmp/" + id + ".dump");
 		assertThat(toc.getExitCode()).as(toc.getStderr()).isZero();
 		assertThat(toc.getStdout()).contains("TABLE public spring_session ", "TABLE public spring_session_attributes ",
-				"TABLE DATA public users ")
+				"TABLE public app_login_codes ", "TABLE DATA public users ")
 			.doesNotContain("TABLE DATA public spring_session ")
-			.doesNotContain("TABLE DATA public spring_session_attributes ");
+			.doesNotContain("TABLE DATA public spring_session_attributes ")
+			// 앱 문자 로그인의 인증번호(5분짜리)도 구조만 있다. 앱 토큰(app_sessions)은 남는다 — 복원하면 백업 뒤에 끊은 토큰이 되살아난다(deploy 9절)
+			.doesNotContain("TABLE DATA public app_login_codes ");
 		// 새 DB 로 되살리면 세션은 0행, 계정은 그대로다
 		ExecResult restored = f.pg.execInContainer("sh", "-c", "createdb -U " + f.pg.getUsername() + " restored && pg_restore -U "
 				+ f.pg.getUsername() + " --no-owner --exit-on-error -d restored /tmp/" + id + ".dump && psql -U " + f.pg.getUsername()

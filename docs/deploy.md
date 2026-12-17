@@ -280,7 +280,7 @@ echo "백업 끝: $T")
   - 매일 뜨고 최근 7개만 남는다.
   - **인스턴스를 지우면 자동 스냅숏도 지워진다.** 남길 것은 수동 스냅숏으로 복사한다.
 - **관리자 화면 「백업」(A-604)으로도 받는다.** 「관리자」 역할(superuser)만 쓰고, 만들기·내려받기 때 재인증 창(15분)이 지났으면 비밀번호를 다시 묻는다.
-  - 묶음은 zip 하나다: `db.dump`(`pg_dump -Fc`, 로그인 세션 두 표의 데이터는 뺀다) + `uploads/`. **설정 파일·jar 는 넣지 않는다** — 위 명령으로 설정 파일을 따로 뜬다. 설정 파일 없이는 복원해도 봉인 값이 열리지 않는다.
+  - 묶음은 zip 하나다: `db.dump`(`pg_dump -Fc`, 로그인 세션 두 표와 앱 문자 로그인 인증번호 표의 데이터는 뺀다) + `uploads/`. **설정 파일·jar 는 넣지 않는다** — 위 명령으로 설정 파일을 따로 뜬다. 설정 파일 없이는 복원해도 봉인 값이 열리지 않는다.
   - 암호화하지 않는다. 덤프에 비밀번호 해시·봉인된 비밀이 있으니 위 `/backup` 과 같게 다룬다.
   - 앱이 `pg_dump` 를 자식 프로세스로 부른다(만들 때만 돈다). 서버에 DB 와 같은 판 이상의 클라이언트가 있어야 한다: `sudo apt-get install -y postgresql-client-18`(PGDG 저장소, 명령은 확인 안 함 — 같은 서버에 PostgreSQL 18 서버를 깔았으면 이미 있을 수 있다). PATH 밖이면 `config/application.properties` 에 `ondolithj.backup.pg-dump=<절대 경로>` 를 둔다.
   - 접속은 설정 파일의 `db.url`·`db.user`·`db.password` 다. `db.url` 의 매개변수는 `sslmode` 만 받는다. 비밀번호는 0600 임시 비밀번호 파일로 넘기고 끝나면 지운다(명령줄·로그에 남지 않는다). DB 비밀번호에 줄바꿈이 있으면 만들지 않는다.
@@ -350,6 +350,7 @@ echo "복원 끝")
 - 설정 파일을 잃었으면 백업의 `ondolith-j-<시각>.properties`·`application-<시각>.properties` 를 되돌려 놓는다. `seal.key` 가 DB 와 맞지 않으면 SMTP 비밀번호(A-205), PG 키와 웹훅 보안 키(A-209)를 다시 넣는다(`저장된 SMTP 비밀번호를 열 수 없습니다…` WARN).
 - 다른 서버로 옮길 때는 1·2절의 계정·폴더·DB(`createuser` 포함)와 인증서를 먼저 만들고 위 순서를 밟는다. `upload.dir` 이 옛 절대 경로면 고친다.
 - 백업 뒤에 폐기한 앱 키는 복원하면 되살아난다. 복원한 뒤 A-213(커스텀 API) 키 목록을 보고 다시 폐기한다. 관리자 백업 묶음으로 복원할 때도 같다.
+- 백업 뒤에 끊은 앱 토큰(앱 로그아웃·사이트의 `AppSessions.endAll`)도 복원하면 되살아난다. 앱 토큰 표(`app_sessions`)는 덤프에 들어간다. 인증번호 표의 데이터는 덤프에 없다.
 
 **관리자 백업 묶음(A-604)으로 복원할 때.** 위 순서에서 덤프와 업로드만 묶음에서 꺼낸다. jar 와 설정 파일은 묶음에 없으니 7절 명령으로 뜬 것을 쓴다.
 
@@ -503,3 +504,10 @@ nice -n 19 mise exec -- scripts/release.sh 1.0.0
 - **관리자 화면과 권한**: `SiteExtension.permissions` 에 `site.한마디` 키와 이름(1~60자)을 적는다. 처리기는 `/api/admin/site/` 아래에 `@SiteAdmin("site.…")` 을 단다 — 등록하지 않은 키·다른 경로·표시 없음은 기동이 멈춘다. 쓰기는 `SiteAdminTools.requireReauth` 뒤에 하고 `SiteAdminTools.log(request, "site.…", 대상, 요약)` 으로 작업 로그를 남긴다. 대상은 255자, 요약은 2000자에서 자르고 NUL 은 뺀다. `log` 는 부른 쪽 트랜잭션 안이면 그 트랜잭션에 들어 함께 되돌려진다. 그 안에서 기록이 실패하면(DB 오류) 예외는 나오지 않지만 PostgreSQL 이 그 트랜잭션을 중단해 뒤의 문장이 실패한다(`SiteAdminApiTest` 로 확인). 예: 이 저장소의 `src/back/src/test/java/example/site/ExampleAdminController.java`, `src/front/src/extension/example/NotesPage.tsx`.
 - **사이트 jar 에서 코어 jar 로 되돌리면**: 권한 표의 `site.*` 행과 역할의 부여는 남고 권한으로는 효력이 없다. 코어만으로 뜨고, 그 역할의 사용자도 로그인한다. 다만 남은 `site.*` 가 든 역할은 최고 관리자만 사용자에게 주거나 뺄 수 있고(A-405), 그런 역할을 가진 비활성 계정은 최고 관리자만 다시 연다(A-402 활성화). 남은 부여는 최고 관리자가 A-404 에서 뺀다.
 - **사이트 권한 키를 코드에서 뺄 때**: 권한 표의 행과 역할의 부여는 지우지 않는다(기동 로그에 WARN 한 줄). 같은 키를 다시 등록하면 남은 부여가 그대로 살아나므로, 뺄 때는 역할의 부여도 A-404 에서 뺀다.
+- **앱 문자 로그인(P-909)**: `new SiteExtension(permissions, phone, sms)` 의 `phone`(PhoneLookup)을 주면 `POST /api/app/auth/code|verify|logout` 이 열린다(앱 키 필요).
+  - `phone.subject(번호)` 는 정규화한 번호(`01…` 숫자 10~11자)를 받아 그 사람의 대상(1~200자, 사이트가 정한 값 — 회원 ID 등)이나 빈 값을 돌려준다. 문자 발송 스레드에서 한 번, 확인(verify) 때 한 번 더 불린다 — 요청 문맥(SecurityContext)이 없다. 던지면 그 문자는 `sms.failed` 로 남고 확인은 500 이다.
+  - `@AppApi(Auth.PERSON)` 처리기는 앱이 `X-Ondolith-Session` 에 토큰을 실어야 열린다. 대상은 `@AuthenticationPrincipal AppCaller` 의 `subject()` 다. `phone` 없이 PERSON 처리기를 두면 기동이 멈춘다.
+  - 계정을 정지·탈퇴시키면 사이트가 `AppSessions.endAll(대상)` 을 부른다(그 사람의 앱 토큰을 모두 끊는다). 토큰은 쓰는 동안 180일씩 늘어나고 절대 상한이 없다.
+  - `sms`(SmsSender)를 주면 인증번호를 그것으로 보낸다. 없으면 A-215 의 SENS 설정으로 보낸다. 예: 이 저장소의 `src/back/src/test/java/example/site/ExamplePhones.java`(시험용 — 메모리 표와 붙잡는 발송).
+- **문자(SMS) 설정(A-215, 운영자)**: 사이트 jar 에만 관리자 「문자(SMS)」가 있다. 네이버 클라우드 SENS 콘솔에서 프로젝트(서비스 ID `ncp:sms:kr:…:…`)와 발신번호를 등록하고, API 인증키(액세스 키·시크릿 키)를 만들어 최고 관리자가 넣는다(재확인). 시크릿 키는 봉인 키로 봉인해 두므로 봉인 키를 바꾸면 다시 넣는다. 서버가 `sens.apigw.ntruss.com` 으로 HTTPS 를 나가야 한다. 저장한 뒤 「시험 문자 보내기」로 확인한다(계정당 시간 5번).
+  - 문자 내용은 「[사이트 이름] 인증번호 123456 (5분)」이고 SMS 90바이트(EUC-KR) 안에 들도록 사이트 이름을 줄인다. 사이트 이름에 EUC-KR 에 없는 글자(이모지 등)가 있으면 SENS 가 발송을 거절할 수 있다.

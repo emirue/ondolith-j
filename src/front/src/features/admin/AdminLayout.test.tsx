@@ -41,8 +41,8 @@ describe("메뉴 숨김 키(FR-720, 6-A 독립 검토 M-5)", () => {
     const core = list("CORE");
     const commerce = list("COMMERCE");
     // 숨길 수 없는 메뉴(대시보드는 표 밖)
-    // 커스텀 API(A-213)는 사이트 확장이 있을 때만 있는 메뉴라 숨김 목록 밖이다
-    const fixed = ["settings", "roles", "shop/payment", "shop/terms", "app-api"];
+    // 커스텀 API(A-213)·문자(A-215)는 사이트 확장이 있을 때만 있는 메뉴라 숨김 목록 밖이다
+    const fixed = ["settings", "roles", "shop/payment", "shop/terms", "app-api", "sms"];
     const menu = ADMIN_SCREENS.filter((s) => s.menu).map((s) => s.path as string);
     expect(core.length).toBeGreaterThan(5);
     expect(commerce.every((p) => p.startsWith("shop/")) && !core.some((p) => p.startsWith("shop/"))).toBe(true);
