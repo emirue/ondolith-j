@@ -135,6 +135,13 @@ class AppApiSettingsTest {
 		assertThat(rows("SELECT value FROM settings WHERE key = 'api.enabled'")).containsExactly(List.of("false"));
 		assertThat(logs(admin.id())).containsExactly(List.of("api.toggle", "settings", "api.enabled", "켜짐"),
 				List.of("api.toggle", "settings", "api.enabled", "꺼짐"));
+		// enabled 가 없으면 끄기로 읽지 않는다
+		for (String bad : List.of("{}", "{\"enabled\":null}")) {
+			HttpResponse<String> r = admin.post("/api/admin/app-api", bad);
+			assertThat(r.statusCode()).as(bad).isEqualTo(422);
+			assertThat(r.body()).contains("\"enabled\"");
+		}
+		assertThat(logs(admin.id())).hasSize(2);
 	}
 
 	@Test

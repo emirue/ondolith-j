@@ -5617,6 +5617,16 @@
             },
             "description" : "settings.update 권한 없음·최고 관리자 아님·CSRF 토큰 없음"
           },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "입력 오류. errors.enabled(없음·null)"
+          },
           "429" : {
             "content" : {
               "application/problem+json" : {

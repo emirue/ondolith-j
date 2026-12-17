@@ -68,6 +68,29 @@ class SiteMigrationsTest {
 		assertThat(SiteMigrations.problems("V1__x.sql", "CREATE TABLE \"Site_X\" (id int);")).hasSize(1);
 	}
 
+	/** 문자열 안의 -- 와 /* 는 주석이 아니다 — 주석으로 지우면 뒤 문장이 검사에서 사라진다. */
+	@Test
+	void 문자열_속_주석_기호로_뒤_문장을_숨기지_못한다() {
+		for (String sql : List.of("INSERT INTO site_a VALUES ('a--b'); DROP TABLE users;",
+				"INSERT INTO site_a VALUES ('/*'); DROP TABLE users; SELECT '*/';",
+				"INSERT INTO site_a VALUES (E'a\\'--'); DROP TABLE users;",
+				"INSERT INTO site_a VALUES ('it''s --'); DROP TABLE users;",
+				"INSERT INTO site_a VALUES ($$a--b$$); DROP TABLE users;",
+				"INSERT INTO site_a VALUES ($q$it's$q$); DROP TABLE users; SELECT 'x';",
+				"DO $body$ BEGIN DROP TABLE users; END $body$;")) {
+			assertThat(SiteMigrations.problems("V1__x.sql", sql)).as(sql).singleElement().asString().contains("users");
+		}
+		assertThat(SiteMigrations.problems("V1__ok.sql", "INSERT INTO site_a VALUES ('DROP TABLE users'), (\"x--y\");")).isEmpty();
+	}
+
+	/** 따옴표 없는 이름은 PostgreSQL 이 소문자로 접는다. 글자가 아닌 이름도 놓치지 않는다. */
+	@Test
+	void 따옴표_없는_표_이름은_대소문자를_가리지_않는다() {
+		assertThat(SiteMigrations.problems("V1__ok.sql", "CREATE TABLE SITE_X (id int); ALTER TABLE PUBLIC.Site_Y ADD c int;")).isEmpty();
+		assertThat(SiteMigrations.problems("V1__x.sql", "CREATE TABLE \"public\".\"Site_Z\" (id int);")).hasSize(1);
+		assertThat(SiteMigrations.problems("V1__x.sql", "CREATE TABLE 사용자 (id int);")).hasSize(1);
+	}
+
 	@Test
 	void 코어_표가_있는_DB_에서_사이트_V1_이_돌고_코어_기록표에는_사이트_행이_없다() throws Exception {
 		String db = SiteFixture.newDatabase();

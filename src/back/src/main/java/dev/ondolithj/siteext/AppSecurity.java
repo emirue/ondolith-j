@@ -5,6 +5,7 @@ import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.SecurityConfig;
 import dev.ondolithj.shared.Sessionless;
 import dev.ondolithj.site.Auth;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -56,7 +57,12 @@ class AppSecurity {
 		key.setSuccessHandler((req, res, a) -> {
 		});
 		key.setFailureHandler((req, res, e) -> SecurityConfig.problem(res, json, HttpStatus.UNAUTHORIZED, "앱 키가 없거나 맞지 않습니다"));
+		// 비동기 처리기의 ASYNC 재디스패치는 세지 않는다 — 요청 하나를 두 번 세지 않게. 인증은 첫 디스패치의 문맥(요청 속성)을 쓰고 인가는 다시 돈다
 		Filter gate = (req, res, chain) -> {
+			if (req.getDispatcherType() != DispatcherType.REQUEST) {
+				chain.doFilter(req, res);
+				return;
+			}
 			HttpServletResponse out = (HttpServletResponse) res;
 			if (tooMany(out, json, limiter.hit("app-ip:" + ClientIp.key((HttpServletRequest) req), IP_PER_MINUTE))) {
 				return;
@@ -69,7 +75,7 @@ class AppSecurity {
 		};
 		Filter perKey = (req, res, chain) -> {
 			Authentication a = SecurityContextHolder.getContext().getAuthentication();
-			if (a != null && a.getDetails() instanceof UUID id && tooMany((HttpServletResponse) res, json,
+			if (req.getDispatcherType() == DispatcherType.REQUEST && a != null && a.getDetails() instanceof UUID id && tooMany((HttpServletResponse) res, json,
 					limiter.hit("app-key:" + id + "|" + ClientIp.key((HttpServletRequest) req), KEY_IP_PER_MINUTE))) {
 				return;
 			}

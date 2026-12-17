@@ -7,6 +7,7 @@ import dev.ondolithj.auth.AuthFixture;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -153,6 +154,26 @@ class AppApiTest {
 		});
 	}
 
+	/**
+	 * 비동기 처리기는 ASYNC 디스패치로 체인을 한 번 더 지난다 — 두 상한 모두 요청 하나를 한 번만 센다. 같은 IP 에서 키 셋으로 301번: 첫 키가 키·IP
+	 * 상한(120)을 채우고 IP 상한(600)의 절반을 넘긴다. 두 번 세면 61번째나 301번째가 429 다.
+	 */
+	@Test
+	void 비동기_처리기도_상한을_한_번만_센다() throws Exception {
+		IpLimit.withinOneWindow(ip -> {
+			enabled(true);
+			List<AppKeys.IssuedAppKey> keys = List.of(issue("async-app"), issue("async-app-2"), issue("async-app-3"));
+			TestHttp http = f.http();
+			for (int i = 0; i < 301; i++) {
+				HttpResponse<String> r = http.get("/api/app/v1/later", from(ip, keys.get(i / 120).key()));
+				assertThat(r.statusCode()).as("%d", i).isEqualTo(200);
+				assertThat(r.body()).contains("async-app");
+			}
+			problem(http.get("/api/app/v1/later", from(ip, keys.get(0).key())), 429);
+			problem(http.get("/api/app/v1/later", from(IpLimit.next())), 401);
+		});
+	}
+
 	@Test
 	void 본문이_1_MiB_를_넘으면_413() throws Exception {
 		enabled(true);
@@ -180,13 +201,22 @@ class AppApiTest {
 		assertThat(admin.post("/api/auth/login", AuthFixture.loginBody("app-admin@ondolith.test", AuthFixture.PASSWORD),
 				from("203.0.113.8")).statusCode()).isEqualTo(204);
 		String session = admin.cookie("SESSION");
-		long rows = f.sessions();
-		problem(admin.get("/api/app/v1/notes", from("203.0.113.8")), 401);
 		AppKeys.IssuedAppKey k = issue("admin-cookie-app");
+		long[] before = sessionTable();
+		Thread.sleep(10); // last_access_time 은 밀리초다 — 읽으면 값이 바뀌게 시각을 띄운다
+		problem(admin.get("/api/app/v1/notes", from("203.0.113.8")), 401);
 		assertThat(admin.get("/api/app/v1/notes", from("203.0.113.8", k.key())).statusCode()).isEqualTo(200);
+		assertThat(sessionTable()).as("세션 표(행 수·last_access_time·expiry_time)").containsExactly(before);
 		assertThat(admin.cookie("SESSION")).isEqualTo(session);
-		assertThat(f.sessions()).isEqualTo(rows);
 		assertThat(admin.get("/api/admin", from("203.0.113.8")).statusCode()).isEqualTo(200);
+	}
+
+	static long[] sessionTable() throws Exception {
+		try (var c = f.db(); var r = c.createStatement()
+			.executeQuery("SELECT count(*), coalesce(sum(last_access_time), 0), coalesce(sum(expiry_time), 0) FROM spring_session")) {
+			r.next();
+			return new long[] { r.getLong(1), r.getLong(2), r.getLong(3) };
+		}
 	}
 
 	/** CSRF 예외는 앱 체인 하나다(3.2): Origin·XSRF 없는 POST 가 지나고, 세션 행을 만들지 않는다(1-A 스펙 3.3). */

@@ -49,6 +49,8 @@ class AppApiController {
 
 	static final String NAME_ERROR = "키 이름은 1~60자로 넣으세요";
 
+	static final String ENABLED_ERROR = "켜기(true)나 끄기(false)를 넣으세요";
+
 	static final String NO_KEY = "그 키가 없거나 이미 폐기됐습니다";
 
 	private static final String ENABLED = "api.enabled";
@@ -63,7 +65,7 @@ class AppApiController {
 	record AppApiView(boolean enabled, List<AppRoute> routes, List<AppKey> keys, boolean canManage) {
 	}
 
-	record AppApiToggle(boolean enabled) {
+	record AppApiToggle(Boolean enabled) {
 	}
 
 	record AppKeyInput(String name) {
@@ -125,9 +127,13 @@ class AppApiController {
 	@ApiResponse(responseCode = "400", description = "본문이 JSON 이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음·최고 관리자 아님·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.enabled(없음·null)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> toggleAppApi(@RequestBody AppApiToggle in, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		superuser(actor);
+		if (in.enabled() == null) {
+			throw new FieldErrors(Map.of("enabled", ENABLED_ERROR));
+		}
 		String ip = ClientIp.of(request);
 		tx.executeWithoutResult(status -> {
 			jdbc.sql("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()")

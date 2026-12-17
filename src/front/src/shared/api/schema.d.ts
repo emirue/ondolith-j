@@ -5146,6 +5146,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
+            /** @description 입력 오류. errors.enabled(없음·null) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
             /** @description 관리자 경로 요청이 너무 많음. Retry-After */
             429: {
                 headers: {

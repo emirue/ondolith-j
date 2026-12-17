@@ -4,6 +4,7 @@ import dev.ondolithj.site.AppApi;
 import dev.ondolithj.site.AppCaller;
 import dev.ondolithj.site.Auth;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,6 +33,13 @@ public class ExampleAppController {
 	public Map<String, Object> add(@RequestBody Map<String, String> in) {
 		jdbc.sql("INSERT INTO site_notes (body) VALUES (?)").param(in.get("body")).update();
 		return Map.of("ok", true);
+	}
+
+	/** 비동기 처리기 — 응답은 ASYNC 디스패치로 한 번 더 체인을 지난다. */
+	@AppApi(Auth.APP)
+	@GetMapping("/api/app/v1/later")
+	public Callable<Map<String, Object>> later(@AuthenticationPrincipal AppCaller caller) {
+		return () -> Map.of("app", caller.app());
 	}
 
 	@AppApi(Auth.APP)
