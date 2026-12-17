@@ -65,9 +65,9 @@
 | `Phones.normalize(String) : Optional<String>` | 원문 규칙: 숫자와 ` -+().` 만 받는다. `82` 로 시작하면 `0` 으로 바꾸고 `^01[0-9]{8,9}$` 이어야 한다 | 3 |
 | `AppSessions` 빈: `endAll(String subject)` | 그 대상의 앱 토큰을 모두 끊는다 | 3 |
 
-- 사이트 jar 는 classpath 루트의 `application.properties` 와 `db/migration` 을 갖지 않는다. 같은 이름의 classpath 자원은 먼저 잡힌 한 벌만 읽혀,
+- 사이트 jar 는 classpath 루트의 `application.properties` 와 `db/migration`, Boot 가 `/**` 로 공개하는 정적 자원 폴더(`static`·`public`·`resources`·`META-INF/resources`)를 갖지 않는다. 같은 이름의 classpath 자원은 먼저 잡힌 한 벌만 읽혀,
   코어의 보안 설정(`forward-headers-strategy=none`, multipart 끔, `max-swallow-size=0`, 본문 로거 INFO 등)이 소리 없이 사라질 수 있다
-  (추정 — Spring Boot 「Externalized Configuration」은 `classpath:` 위치에 와일드카드를 쓸 수 없다고만 한다). 기동 점검이 두 자원이 코어(`Launcher` 의 코드 출처) 밖에서도 나오면 거부한다(PR1 확인: 사이트 실행 jar 의 `BOOT-INF/classes` 에 넣으면 `jar:nested:` 주소로 잡혀 뜨지 않는다. 「한 벌만 읽힌다」는 직접 보지 않았다).
+  (추정 — Spring Boot 「Externalized Configuration」은 `classpath:` 위치에 와일드카드를 쓸 수 없다고만 한다). 기동 점검이 이 자원들이 코어(`Launcher` 의 코드 출처) 밖에서도 나오면 거부한다(PR1 확인: 사이트 실행 jar 의 `BOOT-INF/classes` 에 넣으면 `jar:nested:` 주소로 잡혀 뜨지 않는다. 「한 벌만 읽힌다」는 직접 보지 않았다).
   사이트 설정은 바깥 `config/application.properties`(`docs/deploy.md` 2절)에 둔다 — 키 단위로 덮는다.
 - DB 는 Spring `JdbcClient` 를 주입받아 쓴다. 사이트 표에 JPA 엔티티를 두지 않는다(엔티티 스캔은 `dev.ondolithj` 아래다 — 추정).
 - 오류는 Spring 예외(`ResponseStatusException` 등)로 던진다. 코어 `ApiErrors` 가 Problem Details 로 바꾼다.

@@ -9850,13 +9850,21 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 
 ### 스펙과 다르게 한 것
 
-- classpath 자원 검사는 GuardCheck(컨텍스트가 뜬 뒤) 대신 **Launcher 가 운영 컨텍스트를 만들기 전**에 부른다 — 사이트의 `db/migration` 을 코어 Flyway 가 먼저 돌리지 않게. 함수는 `GuardCheck.classpathProblems` 다.
+- classpath 자원 검사는 GuardCheck(컨텍스트가 뜬 뒤) 대신 **Launcher 가 컨텍스트(설치·운영)를 만들기 전**에 부른다 — 사이트의 `db/migration` 을 코어 Flyway 가 먼저 돌리지 않게. 함수는 `GuardCheck.classpathProblems` 이고, 로더는 문맥 클래스 로더다.
 - `AppGate` 클래스가 없다 — 0·1·3 단계 필터는 `AppSecurity` 안의 람다다(빈이 아니다). 키 검사는 `AuthenticationProvider` 빈이 아니라 `AuthenticationFilter` 에 넘기는 람다(`AppKeys::authenticate`)다 — 그 빈이 하나뿐이면 Spring Security 가 전역 인증 관리자에 넣는다.
 - 사이트 처리기 경로에 「`/api/app/` 바로 다음 마디는 글자」를 더했다(`/api/app/{x}/…`·`/api/app/**` 가 코어 몫 `auth` 를 받지 못하게).
 - 「확장이 없으면 404」는 `SiteLaunchTest` 가 아니라 `SwitchTest` 의 운영 기동 시험에 더했다(새 컨텍스트를 만들지 않으려고). 「사이트 API 가 없습니다」(라우트 0개)는 목록 함수 단위 시험과 `OpenApiFileTest`(EmptySite, 문서에 `/api/app` 경로 없음)로 본다.
 - 사이트 시험은 사이트 전용 컨테이너(`SiteFixture`)의 database 마다 돈다. `AppApiTest`·`AppApiSettingsTest` 는 컨텍스트 하나를 같이 쓴다(지시).
 - OpenAPI 스키마 이름을 `AppRoute`·`AppKeyInput`·`AppApiToggle`·`IssuedAppKey` 로, 처리기 메서드 이름을 고유하게 했다 — `view` 로 두면 기존 operationId(`view_8~10`)가 밀린다.
 - 스펙 2.2 의 추정 「분류자 산출물은 `package` 뒤에야 붙는다」는 판정하지 못했다 — `compile` 만 돌려도 깨지지 않았지만, 분류자 jar 가 붙어서인지 reactor 가 `target/classes` 로 대신해서인지 가리지 못했다. 실행 jar 때문에 사이트 빌드는 어차피 `package` 다.
+
+### 독립 검토 뒤 고친 것
+
+- 설정 파일이 없는 첫 설치도 classpath 점검이 설치 컨텍스트보다 먼저다(`Launcher.run`). 전에는 운영 기동에서만 봐서 설치 컨텍스트의 코어 Flyway 가 사이트의 `db/migration` 을 돌릴 수 있었다.
+- 사이트가 있으면 `RouterFunction` 빈과 이름이 `/` 로 시작하는 빈은 기동을 멈춘다. Boot 가 `/**` 로 공개하는 `static`·`public`·`resources`·`META-INF/resources` 가 사이트 jar 에 있으면 classpath 점검이 거부한다. `SimpleUrlHandlerMapping` 빈·`addResourceHandlers`·Servlet/Filter 등록은 보지 않는다(`ponytail:`).
+- `site_` 검사는 문자열(E 문자열 포함)·달러 인용·주석을 한 번에 훑어 비운 뒤 본다. 달러 인용 본문은 DO·함수일 수 있어 따로 한 번 더 본다. 따옴표 없는 이름은 소문자로 접는다. 인덱스·트리거·TRUNCATE·DML 은 여전히 보지 않는다.
+- 앱 상한 두 개는 ASYNC 재디스패치를 세지 않는다 — 비동기 처리기는 한 요청을 두 번 세어 61번째에 429 였다(시험으로 재현).
+- 켜기·끄기 본문에 `enabled` 가 없거나 null 이면 422 다(전에는 끄기로 읽었다).
 
 ### 확인한 것(스펙의 추정)
 
