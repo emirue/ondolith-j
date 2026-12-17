@@ -64,6 +64,8 @@ class SystemApiTest {
 		assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36");
 		assertThat(s.get("pending_count").asInt()).isZero();
 		assertThat(s.at("/database/server_version").asString()).isNotBlank();
+		// 사이트 확장이 없는 실행 파일이라 사이트 칸이 없다 — 응답이 PR2 전과 같다(사이트 확장 스펙 2.8)
+		assertThat(s.has("site")).isFalse();
 	}
 
 	@Test

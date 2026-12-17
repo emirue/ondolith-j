@@ -313,7 +313,9 @@ class UsersController {
 		refuse(id, actor, Action.USER_ACTIVATE, SELF, request);
 		// R2(Q20): 요청자가 대상의 유효 권한을 모두 덮어야 다시 연다. 비활성 계정이라 활성 여부를 보지 않고 읽는다.
 		// 이 판정 뒤 대상이 역할을 받는 경쟁은 「활성화 먼저, 부여 나중」과 끝 상태가 같아 WHERE 에 넣지 않는다
-		if (!actor.covers(actorQuery.permissions(id).orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND)))) {
+		// 사이트 키도 센다(사이트 확장 스펙 PR2) — 사이트 관리자 권한을 가진 계정을 그 키가 없는 관리자가 다시 열지 못한다
+		if (!actor.covers(actorQuery.permissions(id).orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND)))
+				|| !actor.coversSite(actorQuery.sitePermissions(id).orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, NOT_FOUND)))) {
 			deny(actor, Action.USER_ACTIVATE, id, "r2", DENIED, request);
 		}
 		// R6 을 쓰기 문장 안에서 다시 본다 — 위의 판정 뒤에 대상이 보유자가 되는 틈을 닫는다(잠금이 없는 쪽)

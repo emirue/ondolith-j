@@ -25,6 +25,9 @@ const SRC = path.resolve(import.meta.dirname, "../..");
 const ADMIN_API_ELSEWHERE: Record<string, string> = {
   "features/auth/AdminGate.tsx": "관리 화면 문지기 — 읽기만 한다",
   "shared/api/useSave.tsx": "재인증 /api/admin/reauth(PLAIN) — 모든 useSave 가 쓴다",
+  // 사이트 관리자 API(/api/admin/site/…)는 코어 schema 밖이라 아래 표의 대상이 아니다 — 묻는지는 사이트가 정한다(사이트 확장 스펙 2.7)
+  "extension/api.ts": "사이트 관리자 API 경로 꼴(SitePath)",
+  "extension/example/NotesPage.tsx": "시험용 사이트 화면(ExampleAdminController)",
 };
 
 /** FR-725 의 대상(원문 10-requirements FR-725 의 낱말). */
@@ -345,8 +348,17 @@ describe("관리 화면 계약(FR-724·725)", () => {
     const elsewhere = files(SRC)
       .map((f) => path.relative(SRC, f))
       .filter((f) => !f.startsWith(`features${path.sep}admin${path.sep}`) && f !== path.join("shared", "api", "schema.d.ts"))
+      // 사이트 빌드가 복사해 넣는 사이트 화면(gitignore, 사이트 확장 스펙 2.7)은 코어 소스가 아니다 — mise run site-example 뒤에도 이 시험이 돌게
+      .filter((f) => !f.startsWith(`extension${path.sep}site${path.sep}`))
       .filter((f) => readFileSync(path.join(SRC, f), "utf8").includes("/api/admin"));
     expect(elsewhere.sort()).toEqual(Object.keys(ADMIN_API_ELSEWHERE).sort());
+  });
+
+  it("관리_화면은_사이트_부품(extension/api)을_가져오지_않는다(그_요청은_아래_표가_보지_못한다)", () => {
+    const offenders = files(ADMIN)
+      .filter((f) => /["']@\/extension\/api["']/.test(readFileSync(f, "utf8")))
+      .map((f) => path.relative(SRC, f));
+    expect(offenders).toEqual([]);
   });
 
   it("FR-724_관리_변경_요청은_useSave_안에서_나간다(성공하면_알림)", () => {

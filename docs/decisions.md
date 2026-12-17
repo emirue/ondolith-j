@@ -9877,3 +9877,56 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 - `mise run e2e`(지시로 제외). `ONDOLITHJ_SITE=1` 프런트 빌드는 돌리지 않았다(사이트 프런트는 PR2). 기본 빌드(`npm run build`)는 돌렸다.
 - CI 에 `site-example` 단계 더하기(선택, 사용자 승인 필요) — 하지 않았다.
 - 메모리 재측정 — 사이트 확장이 끝난 뒤 한 번(CLAUDE.md).
+
+## 사이트 확장 PR2 구현 결과 — 사이트 권한·사이트 관리자 화면·A-602 (2026-12-17)
+
+스펙 4절 PR2 를 「2026-12-17 사용자 지시」(새 컨텍스트 최소·공유 `SiteFixture`·변이로 Red 확인)대로 만들었다.
+
+### 사용자 확인 항목
+
+- **사이트 묶음 자리**: 관리자 메뉴에 대시보드 링크가 없다(대시보드는 `/admin` 자체). 그래서 「대시보드 바로 아래」를 **메뉴의 첫 묶음**으로 읽었다.
+- **역할 편집기(A-404)는 권한 표에 있는 `site.*` 를 주고 뺀다** — 등록 여부는 보지 않는다. 등록되지 않은 키는 최고 관리자만 덮으므로(R4) 코드에서 빠진 키의 부여는 최고 관리자가 뺀다. 최고 관리자는 등록되지 않은 키도 줄 수 있지만 효력이 없다.
+- **A-405 R2 와 Q20 활성화도 사이트 키를 센다**(스펙에 없음). 사이트 키가 든 역할을 그 키가 없는 관리자가 주지 못하고, 사이트 키를 가진 비활성 계정을 다시 열지 못한다. Q20 은 등록되지 않은 키도 센다(닫힌 쪽).
+- **`SiteAdminTools.log` 의 동작 이름이 `site.한마디` 가 아니면 남기지 않는다** — 오류 로그 한 줄만 남기고 요청은 그대로다(「기록 실패는 요청을 망치지 않는다」). 사이트가 코어 동작 이름(`role.grant_permission` 등)으로 남기지 못하게.
+- **A-602 사이트 칸**: 이름은 사이트 jar 의 artifactId(없으면 사이트 모듈 패키지 이름), 판은 그 jar 의 판(없으면 `dev`).
+
+### 스펙과 다르게 한 것
+
+- 시험 배치: `MeApiTest`·`RolesApiTest`·`SystemApiTest` 의 사이트 쪽 단언은 `SiteAdminApiTest`(예제 사이트 공유 컨텍스트)에 모았다 — 새 Spring 컨텍스트 0. 「확장이 없으면 같다」는 기존 `MeTest.can_의_키가_권한_열이다`(can 키 = enum 키)와 `SystemApiTest`(site null 단언 하나 더)가 본다.
+- 「등록 안 된 `@SiteAdmin` 키는 기동 거부」는 HTTP 시험이 아니라 `GuardCheckTest` 단위 시험(`checkSiteKeys`)이다. 「키 꼴이 틀리면 기동 거부」는 `SitePermission` 생성자가 던지는 단위 시험이다(사이트 모듈의 `@Bean` 이 만들 때 던져 기동이 멈춘다).
+- 「DB 에 `site.*` 가 남은 채 코어만으로 떠도 멈추지 않는다」는 둘로 나눴다: `checkDb` 단위 시험(`GuardCheckTest`), 공유 사이트 DB 에 등록되지 않은 `site.gone` 을 넣고 로그인·`/api/me`·역할 목록 200(`SiteAdminApiTest`).
+- `SiteAdminTools` 는 `@Component` 가 아니라 `SiteExtensionModule` 의 `@Bean` 이다 — 공개 패키지 `dev.ondolithj.site` 는 코어만의 기동에서도 스캔된다. 작업 로그는 `OperationLog.recordSite`(대상 종류 `site`)로 쓴다. 코어 코드는 여전히 enum `Action` 만 쓴다.
+- 기동 점검 `checkApp`: 사이트 처리기 경로는 `/api/app/…` 또는 `/api/admin/site/…` 다. 사이트 모듈 밖 처리기가 `/api/admin/site/` 를 쓰면 거부한다. 접두는 빗금까지 본다(코어의 `/api/admin/site-type` 과 따로).
+- A-602: `site` 칸은 사이트 jar 에만 있다(null 이면 `@JsonInclude(NON_NULL)` 로 칸째 뺀다 — 코어만의 응답이 PR2 전과 같다, 스펙 2.8). 처음에는 null 로 냈다가 독립 검토(advisor) 뒤 고쳤다.
+- 프런트 `src/extension/api.ts` 의 `request` 는 openapi-fetch 의 `api.request` 를 타입 없이 부른다(코어 `paths` 에 사이트 경로가 없다). 경로는 템플릿 문자열 타입 `/api/admin/site/${string}` 으로 좁힌다.
+- 관리 화면 계약 시험(`adminContract.test.ts`)의 「관리 API 글자를 쓰는 파일」 예외 목록에 `extension/api.ts`·`extension/example/NotesPage.tsx` 를 이유와 함께 더했다 — 사이트 화면은 FR-725 표 밖이다(묻는지는 사이트가 정한다).
+- `examples/site` 백엔드에는 읽기 처리기 하나만 두었다. 쓰기(재확인·작업 로그)의 예는 코어 시험 고정물 `ExampleAdminController`·`src/extension/example/NotesPage.tsx` 를 가리킨다(`docs/deploy.md` 14절).
+- `mise run site-example` 은 `examples/site/front/` 를 `src/front/src/extension/site/`(gitignore)에 `cp -R` 로 덮어쓴다 — 앞 복사본을 지우지 않는다. 번들은 `examples/site/app/target/front` 에 낸다.
+
+### 한계(고치지 않음)
+
+- 역할 목록의 「효력 없음」 표시는 R9 만 본다 — 코드에서 빠진 `site.*` 부여도 효력 있음으로 보인다(실제로는 `ActorQuery` 가 건너뛰어 권한으로는 효력이 없다).
+- 코드에서 빠진 `site.*` 가 든 역할은 A-405 R2·Q20 에서 최고 관리자만 덮는다(닫힌 쪽). 코어 jar 로 되돌린 설치에서 그 역할을 주거나 그 계정을 다시 여는 일은 최고 관리자 몫이다 — `docs/deploy.md` 14절·CHANGELOG 에 적었다.
+- 사이트 화면 복사본(`src/front/src/extension/site/`, gitignore)은 `mise run site-example` 뒤에 남는다. HTML 싱크 검사(`tests/html-sinks.test.sh`)는 복사본도 본다 — 그래서 예제는 React `createElement` 대신 JSX(`site.tsx`)를 쓴다. 관리 화면 계약 시험의 「관리 API 글자」 검사는 코어 소스만 보도록 그 폴더를 뺐다(남은 복사본 때문에 코어 `npm test` 가 깨지지 않게).
+
+### 확인한 것
+
+- 보안 판정 변이(원본은 cp 로 두고 되돌린 뒤 cmp 로 같음을 확인): `ActorQuery` 의 등록 키 거르기, `checkDb` 의 `site.*` 건너뛰기, `SitePermission` 키 검사, `@SiteAdmin` 식의 `ADMIN_ACCESS`·사이트 키, `checkApp` 의 `@SiteAdmin` 요구·사이트 모듈만·빗금 접두, `checkSiteKeys`, `SiteAdminTools` 의 동작 이름 검사·재확인, A-404 R4·R9·게시판 범위, A-405 R2, Q20 — 모두 시험이 Red.
+- `mise run site-example`: `--version` 이 `ondolith-j 0.0.1-SNAPSHOT · 사이트 example-site 1.0.0`, `ONDOLITHJ_SITE=1` 번들에 사이트 화면(`/api/admin/site/hello`)이 있다. 복사본이 남은 채 기본 빌드(`ONDOLITHJ_SITE` 없음)에는 없다.
+- 백엔드 전체(`nice -n 19 mise exec -- ./mvnw -q -B test`, 로컬, `ebaa1dd2` 시점): 160 클래스 2636 시험, 실패·오류·건너뜀 0. 벽시계 935초, surefire 시간 합 930.3초. 그 뒤 바꾼 A-602 칸 빼기는 `SystemApiTest`·`SiteAdminApiTest`·`OpenApiFileTest` 로 다시 봤다.
+
+### 미실행
+
+- `mise run e2e`(지시로 제외). 사이트 묶음을 브라우저로 보는 것은 컴포넌트 시험으로 대신했다.
+- 사이트 jar(`examples/site`)를 일회용 PostgreSQL 에 띄워 권한 동기화·기동 점검이 실제 jar 에서 도는지 — 하지 않았다. 같은 길은 예제 사이트 컨텍스트(`SiteFixture.app()`)가 본다.
+- CI 에 `site-example` 단계 더하기(선택, 사용자 승인 필요) — 하지 않았다.
+- 메모리 재측정 — 사이트 확장이 끝난 뒤 한 번(CLAUDE.md).
+
+### 독립 검토 뒤 고친 것
+
+- I-1: `SiteAdminTools.log` 가 대상 255자 초과·요약 null·2000자 초과·NUL 이면 `OperationLog` 가 기록 실패(SQLState 23514·23502·22021)를 삼켜 쓰기는 끝났는데 로그가 없었다. 요약 null 은 빈 글자로 보내고, 둘 다 코드포인트 기준으로 자르며(서로게이트 쌍을 가르지 않음) NUL 을 뺀다. 트랜잭션 안에서 부를 때의 동작(함께 되돌려짐, 기록 실패 시 뒤 문장 실패)은 시험으로 확인한 만큼만 `docs/deploy.md` 14절에 적었다.
+- M-1: 「코어 키는 `SitePermission.KEY` 꼴에 맞지 않는다」를 `CoversTest` 에 단언했다 — `permissionsOf`·`ActorQuery`·`checkDb` 가 꼴로 사이트 키를 가른다.
+- M-2: 코드에서 빠진 키의 WARN 과 deploy 14절에 「같은 키를 다시 등록하면 남은 부여가 살아난다 — 뺄 때 부여도 뺀다」.
+- M-3: 남은 `site.*` 가 든 역할은 최고 관리자만 「주거나 뺄」 수 있다(A-405 R2 는 주기·빼기 공통, 빼기 시험 더함).
+- M-4: 관리 화면 계약 시험에 「`features/admin` 은 `@/extension/api` 를 가져오지 않는다」 — 그 요청은 FR-725 표가 보지 못한다.
+- M-5: 사이트 키 + 테마 화면 범위 요청의 422(`errors.theme_screen`) 시험.

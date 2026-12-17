@@ -1,5 +1,7 @@
 package dev.ondolithj.auth;
 
+import dev.ondolithj.site.SiteExtension;
+import dev.ondolithj.site.SitePermission;
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -11,6 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -57,8 +60,12 @@ public class ActorQuery {
 
 	private final JdbcClient jdbc;
 
-	ActorQuery(JdbcClient jdbc) {
+	/** 이 실행 파일에 등록된 사이트 키(사이트 확장 스펙 PR2). 코어만이면 비었다 — DB 에 남은 site.* 는 건너뛴다. */
+	private final Set<String> siteKeys;
+
+	ActorQuery(JdbcClient jdbc, ObjectProvider<SiteExtension> site) {
 		this.jdbc = jdbc;
+		this.siteKeys = site.stream().flatMap(e -> e.permissions().stream()).map(SitePermission::key).collect(Collectors.toUnmodifiableSet());
 	}
 
 	/** 없음·비활성·기준 시각 이전 로그인(authAt < sessions_valid_from)이면 빈 값. 같으면 유효하다. */
@@ -72,7 +79,7 @@ public class ActorQuery {
 				return null;
 			}
 			return new Actor(id, rs.getString("email"), rs.getString("display_name"), authAt, rs.getBoolean("superuser"),
-					permissions(rs, "perms"), permissions(rs, "any_board"));
+					permissions(rs, "perms"), permissions(rs, "any_board"), sitePermissions(rs));
 		}).optional();
 	}
 
@@ -86,6 +93,17 @@ public class ActorQuery {
 		return jdbc.sql(SQL).param(id).query((rs, n) -> permissions(rs, "held")).optional();
 	}
 
+	/**
+	 * permissions(id) 의 사이트 키 쪽(Q20 활성화 R2, 사이트 확장 스펙 PR2). held 의 site.* 를 등록 여부와 관계없이 센다 — 닫힌 쪽이다(등록되지 않은 키는
+	 * superuser 만 덮는다). superuser 면 등록된 키 전부.
+	 */
+	public Optional<Set<String>> sitePermissions(UUID id) {
+		return jdbc.sql(SQL).param(id).query((rs, n) -> rs.getBoolean("superuser") ? siteKeys
+				: Arrays.stream((Object[]) rs.getArray("held").getArray()).map(String.class::cast)
+					.filter(k -> SitePermission.KEY.matcher(k).matches()).collect(Collectors.toUnmodifiableSet()))
+			.optional();
+	}
+
 	/** 집계 칸 하나의 권한. superuser 면 코드의 권한 전부. */
 	private static Set<Permission> permissions(ResultSet rs, String column) throws SQLException {
 		if (rs.getBoolean("superuser")) {
@@ -97,5 +115,14 @@ public class ActorQuery {
 			Permission.ofKey((String) k).ifPresent(perms::add);
 		}
 		return Set.copyOf(perms);
+	}
+
+	/** 전역 부여(perms) 가운데 등록된 사이트 키. superuser 면 등록된 키 전부 — 코어 권한과 같은 분기다. 사이트 키는 범위로 줄 수 없어 전역만 본다. */
+	private Set<String> sitePermissions(ResultSet rs) throws SQLException {
+		if (rs.getBoolean("superuser")) {
+			return siteKeys;
+		}
+		return Arrays.stream((Object[]) rs.getArray("perms").getArray()).map(String.class::cast).filter(siteKeys::contains)
+			.collect(Collectors.toUnmodifiableSet());
 	}
 }

@@ -538,3 +538,19 @@ describe("역할", () => {
     expect(screen.queryByRole("region")).toBeNull();
   });
 });
+
+describe("사이트 권한(사이트 확장 스펙 PR2)", () => {
+  it("사이트 키는 키 옆에 이름이 보인다 — 부여 줄과 고르기 둘 다, 코어 키는 그대로", async () => {
+    const SITE_PERMS = [...PERMISSIONS, { key: "site.notes_view", description: "메모 보기" }, { key: "site.notes_edit", description: "메모 쓰기" }];
+    renderRoles({ get: (s) => json(200, { roles: s.roles, permissions: SITE_PERMS }), list: withGrants(R_OPERATOR, [{ key: "site.notes_view", effective: true }]) });
+    const op = await role("운영자");
+    expect(within(within(op).getByRole("list", { name: "권한" })).getAllByRole("listitem").map((li) => li.firstChild?.textContent)).toEqual([
+      "admin.access",
+      "log.view",
+      "site.notes_view (메모 보기)",
+    ]);
+    expect(options(within(op).getByLabelText("줄 권한"))).toEqual(["user.view", "site.notes_edit (메모 쓰기)"]);
+    // 보내는 값은 키다
+    expect(within(within(op).getByLabelText("줄 권한")).getByRole("option", { name: "site.notes_edit (메모 쓰기)" })).toHaveValue("site.notes_edit");
+  });
+});

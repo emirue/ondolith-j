@@ -25,8 +25,12 @@ run = [
 ]
 
 [tasks.site-example]
-description = "사이트 저장소 모양의 예제(examples/site)를 기본 판으로 빌드해 plain jar 소비와 --version 의 사이트 줄을 대조한다(CI 밖, 로컬)"
+description = "사이트 저장소 모양의 예제(examples/site)를 기본 판으로 빌드해 plain jar 소비와 --version 의 사이트 줄을 대조하고, 사이트 화면을 넣은 프런트(ONDOLITHJ_SITE=1)까지 빌드한다(CI 밖, 로컬)"
 run = [
   "cd src/back && nice -n 19 ./mvnw -q -B -f ../../examples/site/pom.xml -DskipTests package",
   "v=\"$(java -jar examples/site/app/target/example-site-1.0.0.jar --version)\" && echo \"$v\" && test \"$v\" = 'ondolith-j 0.0.1-SNAPSHOT · 사이트 example-site 1.0.0'",
+  # 사이트 화면은 코어 프런트 안(src/extension/site, gitignore)에 복사해 빌드한다(스펙 2.7). 앞 복사본은 지우지 않는다 — 덮어쓴다
+  "mkdir -p src/front/src/extension/site && cp -R examples/site/front/. src/front/src/extension/site/",
+  "cd src/front && ONDOLITHJ_SITE=1 nice -n 19 npm run -s build -- --outDir ../../examples/site/app/target/front --emptyOutDir",
+  "grep -rlq '/api/admin/site/hello' examples/site/app/target/front/assets && echo '사이트 화면이 번들에 있다'",
 ]

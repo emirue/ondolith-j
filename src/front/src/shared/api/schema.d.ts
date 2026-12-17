@@ -4382,6 +4382,10 @@ export interface components {
             turnstile_site_key?: string | null;
             type?: string;
         };
+        SiteInfo: {
+            name?: string;
+            version?: string;
+        };
         SiteTheme: {
             base?: string;
             colors?: components["schemas"]["Colors"] | null;
@@ -4460,6 +4464,7 @@ export interface components {
             /** Format: int32 */
             pending_count?: number;
             shell?: components["schemas"]["FrontShell"];
+            site?: components["schemas"]["SiteInfo"];
             version?: string;
         };
         TermsChoice: {
@@ -12459,7 +12464,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description jar 버전·가져온 프런트 껍데기의 판(shell — 못 가져왔으면 null)·적용된 마이그레이션·대기 수·DB 서버 판 */
+            /** @description jar 버전·가져온 프런트 껍데기의 판(shell — 못 가져왔으면 null)·적용된 마이그레이션·대기 수·DB 서버 판·사이트(site — 사이트 확장 실행 파일에만 있다) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15258,7 +15263,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 로그인 상태와 화면 표시용 can(익명은 모두 false). 게시판 범위 가능 키(post.*·comment.*)는 전역 또는 어느 게시판에서든 가졌으면 true 다. 공개 화면의 단추는 이 값이 아니라 게시판 응답의 can(그 게시판에서)을 쓴다 */
+            /** @description 로그인 상태와 화면 표시용 can(익명은 모두 false). 게시판 범위 가능 키(post.*·comment.*)는 전역 또는 어느 게시판에서든 가졌으면 true 다. 공개 화면의 단추는 이 값이 아니라 게시판 응답의 can(그 게시판에서)을 쓴다. 사이트 확장 실행 파일이면 등록된 사이트 키(site.*)도 있다 */
             200: {
                 headers: {
                     [name: string]: unknown;

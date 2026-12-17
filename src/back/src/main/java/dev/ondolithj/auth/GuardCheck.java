@@ -2,6 +2,9 @@ package dev.ondolithj.auth;
 
 import dev.ondolithj.shared.SiteMode;
 import dev.ondolithj.site.AppApi;
+import dev.ondolithj.site.SiteAdmin;
+import dev.ondolithj.site.SiteExtension;
+import dev.ondolithj.site.SitePermission;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
@@ -86,13 +89,16 @@ public class GuardCheck implements SmartInitializingSingleton {
 
 	private final ObjectProvider<SitePackage> sitePackage;
 
+	private final ObjectProvider<SiteExtension> siteExtension;
+
 	GuardCheck(ListableBeanFactory beans, ObjectProvider<DataSource> dataSource, ObjectProvider<Allowed> allowed,
-			ObjectProvider<SiteMode> siteMode, ObjectProvider<SitePackage> sitePackage) {
+			ObjectProvider<SiteMode> siteMode, ObjectProvider<SitePackage> sitePackage, ObjectProvider<SiteExtension> siteExtension) {
 		this.beans = beans;
 		this.dataSource = dataSource;
 		this.allowed = allowed;
 		this.siteMode = siteMode;
 		this.sitePackage = sitePackage;
+		this.siteExtension = siteExtension;
 	}
 
 	@Override
@@ -103,10 +109,14 @@ public class GuardCheck implements SmartInitializingSingleton {
 		Set<String> prefixes = Stream.concat(Stream.of(BOOT_ERROR), allowed.stream().map(Allowed::packagePrefix))
 			.collect(Collectors.toSet());
 		SitePackage site = sitePackage.getIfAvailable();
+		// 등록된 사이트 키(사이트 확장 스펙 2.4). 사이트 모듈이 없으면 비었다
+		Set<String> siteKeys = siteExtension.stream().flatMap(e -> e.permissions().stream()).map(SitePermission::key)
+			.collect(Collectors.toSet());
 		List<String> problems = new ArrayList<>(check(handlers, prefixes, site));
 		problems.addAll(checkAdminPaths(mappings));
 		problems.addAll(checkApiRoot(mappings));
 		problems.addAll(checkApp(mappings, site));
+		problems.addAll(checkSiteKeys(mappings, siteKeys));
 		if (site != null) {
 			problems.addAll(checkUrlHandlers(beans));
 		}
@@ -118,7 +128,7 @@ public class GuardCheck implements SmartInitializingSingleton {
 		Set<Permission> used = used(handlers);
 		DataSource ds = dataSource.getIfAvailable();
 		if (ds != null) {
-			problems.addAll(checkDb(ds));
+			problems.addAll(checkDb(ds, siteKeys));
 			EnumSet<Permission> unused = EnumSet.allOf(Permission.class);
 			unused.removeAll(used);
 			// cms 에 없는 쇼핑몰 전용 키는 경고가 아니라 INFO 한 줄이다(3-A1 스펙 A1-5). 운영 컨텍스트에는 siteMode 빈이 늘 있다.
@@ -137,7 +147,7 @@ public class GuardCheck implements SmartInitializingSingleton {
 
 	/**
 	 * 처리기마다 문제를 모은다. dev.ondolithj 밖은 허용 접두사에 있으면 넘기고, 사이트 모듈 패키지 아래면 코어와 같은 표시 규칙을 받고(어느 표시인지는
-	 * checkApp 이 @AppApi 로 좁힌다), 둘 다 아니면 문제다.
+	 * checkApp 이 @AppApi·@SiteAdmin 으로 좁힌다), 둘 다 아니면 문제다.
 	 */
 	static List<String> check(Collection<HandlerMethod> handlers, Set<String> allowedPrefixes, SitePackage site) {
 		List<String> problems = new ArrayList<>();
@@ -155,16 +165,17 @@ public class GuardCheck implements SmartInitializingSingleton {
 				}
 			}
 			if (m.isAnnotationPresent(PreAuthorize.class) || type.isAnnotationPresent(PreAuthorize.class)) {
-				problems.add(name + ": @PreAuthorize 를 직접 쓰지 않는다(@RequiresPermission·@AdminPermission·@PublicApi·@SignedIn·@AppApi)");
+				problems.add(name + ": @PreAuthorize 를 직접 쓰지 않는다(@RequiresPermission·@AdminPermission·@PublicApi·@SignedIn·@AppApi·@SiteAdmin)");
 				continue;
 			}
 			// 메타 애너테이션까지 센다 — 누가 만든 합성 애너테이션의 @PreAuthorize 가 클래스의 표시를 덮을 수 있다
-			long marks = Stream.of(RequiresPermission.class, AdminPermission.class, PublicApi.class, SignedIn.class, AppApi.class)
+			long marks = Stream.of(RequiresPermission.class, AdminPermission.class, PublicApi.class, SignedIn.class, AppApi.class,
+					SiteAdmin.class)
 				.mapToLong(a -> Stream.of(m, type).filter(e -> AnnotatedElementUtils.hasAnnotation(e, a)).count()).sum();
 			long rules = Stream.of(m, type)
 				.mapToLong(e -> AnnotatedElementUtils.findAllMergedAnnotations(e, PreAuthorize.class).size()).sum();
 			if (marks == 0) {
-				problems.add(name + ": 권한 표시가 없다(@RequiresPermission·@AdminPermission·@PublicApi·@SignedIn·@AppApi)");
+				problems.add(name + ": 권한 표시가 없다(@RequiresPermission·@AdminPermission·@PublicApi·@SignedIn·@AppApi·@SiteAdmin)");
 			}
 			else if (marks > 1 || rules > 1) {
 				problems.add(name + ": 권한 표시가 둘 이상이다(메서드·클래스 합쳐 하나)");
@@ -275,8 +286,9 @@ public class GuardCheck implements SmartInitializingSingleton {
 	}
 
 	/**
-	 * 앱 API(사이트 확장 스펙 2.4). /api/app/ 은 사이트 모듈(코어 몫 auth 밖)과 siteext(앱 로그인 auth)만 쓰고, 그 처리기는 모두 @AppApi 를 단다.
-	 * 사이트 처리기는 그 밖의 경로에 둘 수 없고, siteext 는 앱 로그인·A-213·A-215 접두에만 둔다. @AppApi 는 /api/app/ 밖에 달 수 없다.
+	 * 앱 API·사이트 관리자 API(사이트 확장 스펙 2.4). /api/app/ 은 사이트 모듈(코어 몫 auth 밖)과 siteext(앱 로그인 auth)만 쓰고, 그 처리기는 모두
+	 * @AppApi 를 단다. /api/admin/site/ 는 사이트 모듈만 쓰고 @SiteAdmin 을 단다. 사이트 처리기는 이 둘 밖의 경로에 둘 수 없고, siteext 는 앱 로그인·
+	 * A-213·A-215 접두에만 둔다. @AppApi 는 /api/app/ 밖에, @SiteAdmin 은 /api/admin/site/ 밖에 달 수 없다.
 	 */
 	static List<String> checkApp(Map<RequestMappingInfo, HandlerMethod> mappings, SitePackage site) {
 		List<String> problems = new ArrayList<>();
@@ -285,12 +297,14 @@ public class GuardCheck implements SmartInitializingSingleton {
 			String name = h.getBeanType().getName() + "#" + h.getMethod().getName();
 			Set<String> paths = info.getPatternValues();
 			boolean app = Stream.of(h.getMethod(), h.getBeanType()).anyMatch(e -> AnnotatedElementUtils.hasAnnotation(e, AppApi.class));
+			boolean admin = Stream.of(h.getMethod(), h.getBeanType()).anyMatch(e -> AnnotatedElementUtils.hasAnnotation(e, SiteAdmin.class));
 			boolean appPath = paths.stream().anyMatch(p -> p.startsWith("/api/app/"));
+			boolean adminPath = paths.stream().anyMatch(GuardCheck::siteAdminPath);
 			boolean inSite = site != null && site.contains(pkg);
 			boolean inSiteext = pkg.equals(SITEEXT) || pkg.startsWith(SITEEXT + ".");
 			if (inSite) {
-				paths.stream().filter(p -> !SITE_APP.matcher(p).matches())
-					.forEach(p -> problems.add(name + ": 사이트 처리기는 /api/app/ 아래(코어 몫 auth 밖, 다음 마디는 글자)에만 둔다: " + p));
+				paths.stream().filter(p -> !SITE_APP.matcher(p).matches() && !siteAdminPath(p))
+					.forEach(p -> problems.add(name + ": 사이트 처리기는 /api/app/ 아래(코어 몫 auth 밖, 다음 마디는 글자)나 /api/admin/site/ 아래에만 둔다: " + p));
 			}
 			else if (inSiteext) {
 				paths.stream().filter(p -> !siteextPath(p))
@@ -299,11 +313,44 @@ public class GuardCheck implements SmartInitializingSingleton {
 			else if (appPath) {
 				problems.add(name + ": /api/app 경로는 사이트 모듈과 siteext 만 쓴다");
 			}
-			if ((inSite || (inSiteext && appPath)) && !app) {
-				problems.add(name + ": /api/app 처리기와 사이트 처리기에는 @AppApi 를 단다");
+			if (adminPath && !inSite) {
+				problems.add(name + ": /api/admin/site 경로는 사이트 모듈만 쓴다");
+			}
+			if ((inSite || inSiteext) && appPath && !app) {
+				problems.add(name + ": /api/app 처리기에는 @AppApi 를 단다");
+			}
+			if (inSite && adminPath && !admin) {
+				problems.add(name + ": /api/admin/site 처리기에는 @SiteAdmin 을 단다");
 			}
 			if (app && !paths.stream().allMatch(p -> p.startsWith("/api/app/"))) {
 				problems.add(name + ": @AppApi 는 /api/app/ 아래에만 단다");
+			}
+			if (admin && !paths.stream().allMatch(GuardCheck::siteAdminPath)) {
+				problems.add(name + ": @SiteAdmin 은 /api/admin/site/ 아래에만 단다");
+			}
+		});
+		return problems;
+	}
+
+	/** 사이트 관리자 경로. 빗금까지 본다 — 코어의 /api/admin/site-type 은 아니다. */
+	private static boolean siteAdminPath(String p) {
+		return p.startsWith("/api/admin/site/");
+	}
+
+	/**
+	 * @SiteAdmin 의 키는 등록된 사이트 키(SiteExtension.permissions)여야 한다(사이트 확장 스펙 2.4). 등록되지 않은 키는 권한 표에도 역할 편집기에도 없어
+	 * superuser 밖에는 아무도 열 수 없다 — 오타를 기동에서 잡는다.
+	 */
+	static List<String> checkSiteKeys(Map<RequestMappingInfo, HandlerMethod> mappings, Set<String> siteKeys) {
+		List<String> problems = new ArrayList<>();
+		mappings.values().forEach(h -> {
+			SiteAdmin a = AnnotatedElementUtils.findMergedAnnotation(h.getMethod(), SiteAdmin.class);
+			if (a == null) {
+				a = AnnotatedElementUtils.findMergedAnnotation(h.getBeanType(), SiteAdmin.class);
+			}
+			if (a != null && !siteKeys.contains(a.value())) {
+				problems.add(h.getBeanType().getName() + "#" + h.getMethod().getName() + ": @SiteAdmin 의 키 " + a.value()
+						+ " 는 등록된 사이트 권한이 아니다(SiteExtension.permissions 에 적는다)");
 			}
 		});
 		return problems;
@@ -390,8 +437,11 @@ public class GuardCheck implements SmartInitializingSingleton {
 		return r != null ? r : AnnotatedElementUtils.findMergedAnnotation(h.getBeanType(), RequiresPermission.class);
 	}
 
-	/** DB 의 권한 키 집합이 코드의 권한 목록과 같아야 한다(D15 P1: 코드가 정하고 마이그레이션이 심는다). */
-	private static List<String> checkDb(DataSource ds) {
+	/**
+	 * DB 의 권한 키 집합이 코드의 권한 목록과 같아야 한다(D15 P1: 코드가 정하고 마이그레이션이 심는다). 코드 = enum ∪ 등록된 사이트 키(사이트 확장 스펙 2.4).
+	 * DB 의 site.* 는 등록되지 않았어도 문제가 아니다 — 사이트 jar 에서 코어 jar 로 돌아가도 뜨게. 효력은 없다(ActorQuery 가 건너뛴다).
+	 */
+	static List<String> checkDb(DataSource ds, Set<String> siteKeys) {
 		Set<String> db = new HashSet<>();
 		try (Connection c = ds.getConnection(); ResultSet r = c.createStatement().executeQuery("SELECT key FROM permissions")) {
 			while (r.next()) {
@@ -401,9 +451,10 @@ public class GuardCheck implements SmartInitializingSingleton {
 		catch (SQLException e) {
 			return List.of("permissions 표를 읽지 못했다: " + e.getMessage());
 		}
-		Set<String> code = Arrays.stream(Permission.values()).map(Permission::key).collect(Collectors.toSet());
+		Set<String> code = Stream.concat(Arrays.stream(Permission.values()).map(Permission::key), siteKeys.stream())
+			.collect(Collectors.toSet());
 		List<String> problems = new ArrayList<>();
-		db.stream().filter(k -> !code.contains(k)).sorted()
+		db.stream().filter(k -> !code.contains(k) && !SitePermission.KEY.matcher(k).matches()).sorted()
 			.forEach(k -> problems.add("DB 에만 있는 권한: " + k + "(코드의 Permission 에 없다)"));
 		code.stream().filter(k -> !db.contains(k)).sorted()
 			.forEach(k -> problems.add("코드에만 있는 권한: " + k + "(마이그레이션이 심지 않았다)"));

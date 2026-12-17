@@ -13,6 +13,7 @@ import dev.ondolithj.shared.OperationLog.Action;
 import dev.ondolithj.shared.Refused;
 import dev.ondolithj.shared.ThemeSpec;
 import dev.ondolithj.shared.Themes;
+import dev.ondolithj.site.SitePermission;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -130,11 +131,11 @@ class RolesController {
 	 * 검사를 지난 A-404 요청. boardId 는 DB 에서 읽은 값이거나 null(전역 부여, 또는 빼기 — 빼기는 게시판을 읽지 않는다)이다. themeKey·themeScreen 은
 	 * 켜진 테마의 키와 그 선언에서 찾은 키이거나(부여) DB 에서 돌려받은 값이다(빼기).
 	 */
-	private record Asked(Permission permission, UUID boardId, String themeKey, String themeScreen) {
+	private record Asked(String key, UUID boardId, String themeKey, String themeScreen) {
 
 		/** 작업 로그 summary: 키, 범위면 게시판 id 또는 테마·화면 키를 붙인다. */
 		String summary() {
-			return permission.key() + (boardId == null ? "" : " board=" + boardId)
+			return key + (boardId == null ? "" : " board=" + boardId)
 					+ (themeScreen == null ? "" : " theme=" + themeKey + " screen=" + themeScreen);
 		}
 	}
@@ -163,6 +164,7 @@ class RolesController {
 	/**
 	 * 역할이 주는 권한. superuser 역할은 role_permissions 행이 없어도 코드의 권한 전부다 — 빈 집합으로 보면 R2 를 지나간다.
 	 * 코드에 없는 키는 버리지 않고 던진다(버리면 필요한 집합이 줄어 열린 쪽으로 실패한다. 기동 점검이 막으므로 나지 않는다).
+	 * 사이트 키(site.*)는 여기서 세지 않는다 — R2 가 Actor.coversSite 로 따로 센다(사이트 확장 스펙 PR2).
 	 */
 	static Set<Permission> permissionsOf(boolean superuserRole, Collection<String> keys) {
 		if (superuserRole) {
@@ -170,6 +172,9 @@ class RolesController {
 		}
 		Set<Permission> out = EnumSet.noneOf(Permission.class);
 		for (String k : keys) {
+			if (SitePermission.KEY.matcher(k).matches()) {
+				continue;
+			}
 			out.add(Permission.ofKey(k).orElseThrow(() -> new IllegalStateException("코드에 없는 권한 키")));
 		}
 		return out;
@@ -221,7 +226,7 @@ class RolesController {
 		try {
 			jdbc.sql("INSERT INTO role_permissions (role_id, permission_id, board_id, theme_key, theme_screen) SELECT ?, id, ?::uuid, ?::text, ?::text "
 					+ "FROM permissions WHERE key = ? ON CONFLICT DO NOTHING")
-				.params(id, a.boardId(), a.themeKey(), a.themeScreen(), a.permission().key())
+				.params(id, a.boardId(), a.themeKey(), a.themeScreen(), a.key())
 				.update();
 		}
 		catch (DataIntegrityViolationException e) {
@@ -247,7 +252,7 @@ class RolesController {
 	ResponseEntity<Void> revokePermission(@PathVariable UUID id, @RequestBody PermissionRequest req,
 			@AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		reauth.require(request);
-		Permission p = permission(id, req, actor, Action.ROLE_REVOKE_PERMISSION, request).permission();
+		String key = permission(id, req, actor, Action.ROLE_REVOKE_PERMISSION, request).key();
 		// 꼴이 틀린 테마·화면 키의 부여는 있을 수 없다 — DB 에 보내지 않는다(NUL 이 든 글자는 500 이었다, 6-J3 독립 검토 M-1)
 		if ((req.themeKey() != null && !ThemeSpec.validKey(req.themeKey()))
 				|| (req.themeScreen() != null && !CustomFields.KEY.matcher(req.themeScreen()).matches())) {
@@ -258,8 +263,8 @@ class RolesController {
 		String summary = jdbc.sql("DELETE FROM role_permissions WHERE role_id = ? "
 				+ "AND permission_id = (SELECT id FROM permissions WHERE key = ?) AND board_id IS NOT DISTINCT FROM ?::uuid "
 				+ "AND theme_key IS NOT DISTINCT FROM ?::text AND theme_screen IS NOT DISTINCT FROM ?::text RETURNING board_id, theme_key, theme_screen")
-			.params(id, p.key(), req.boardId(), req.themeKey(), req.themeScreen())
-			.query((rs, n) -> new Asked(p, rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3)).summary()).optional()
+			.params(id, key, req.boardId(), req.themeKey(), req.themeScreen())
+			.query((rs, n) -> new Asked(key, rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3)).summary()).optional()
 			.orElseThrow(() -> new Refused(HttpStatus.NOT_FOUND, "그런 부여가 없습니다"));
 		operationLog.record(actor, Action.ROLE_REVOKE_PERMISSION, id.toString(), summary, ClientIp.of(request));
 		return ResponseEntity.noContent().build();
@@ -270,25 +275,33 @@ class RolesController {
 	 * 남김). 모르는 키 거절 행에 그 키를 넣지 않는다 — 요청 본문 문자열이다. 그 뒤 부여만, boardId 가 있으면 없는 게시판 422 → 범위
 	 * 불가 키 422(둘 다 남김, Phase 2 스펙 1.4). 빼기는 게시판을 보지 않는다 — 잘못 들어간 행·지운 게시판의 낡은 줄도 빼는 길이고, 없으면
 	 * DELETE 0행 404 다(2-A1 최종 검토 Minor 1, R9 와 같은 방향). 요청의 UUID 는 남기지 않는다.
+	 * 사이트 키(사이트 확장 스펙 PR2)는 권한 표에 있는 site.* 다 — 등록 여부는 보지 않는다(코드에서 빠진 키의 부여도 빼는 길이다. 등록되지 않은 키는
+	 * superuser 만 덮는다). 방문자 권한도 범위 키도 아니다.
 	 */
 	private Asked permission(UUID id, PermissionRequest req, Actor actor, Action action, HttpServletRequest request) {
 		if (req.permission() == null) {
 			throw new FieldErrors(Map.of("permission", REQUIRED));
 		}
 		Role role = role(id);
-		Permission p = Permission.ofKey(req.permission()).orElseThrow(() -> deny(actor, Action.ROLE_DENIED, id,
-				action.key() + " unknown_permission", request, new FieldErrors(Map.of("permission", "알 수 없는 권한입니다"))));
-		String tried = action.key() + " " + p.key();
+		Permission p = Permission.ofKey(req.permission()).orElse(null);
+		boolean site = p == null && SitePermission.KEY.matcher(req.permission()).matches()
+				&& jdbc.sql("SELECT EXISTS (SELECT 1 FROM permissions WHERE key = ?)").param(req.permission()).query(Boolean.class).single();
+		if (p == null && !site) {
+			throw deny(actor, Action.ROLE_DENIED, id, action.key() + " unknown_permission", request,
+					new FieldErrors(Map.of("permission", "알 수 없는 권한입니다")));
+		}
+		String key = req.permission();
+		String tried = action.key() + " " + key;
 		if (role.superuser()) {
 			throw deny(actor, Action.ROLE_DENIED, id, tried + " r5", request,
 					new Refused(HttpStatus.FORBIDDEN, "이 역할의 권한은 변경할 수 없습니다"));
 		}
 		// 빼기에는 걸지 않는다 — 잘못 들어간 것을 빼는 길이다(D13)
-		if (action == Action.ROLE_GRANT_PERMISSION && EVERYONE.contains(role.key()) && !p.visitor()) {
+		if (action == Action.ROLE_GRANT_PERMISSION && EVERYONE.contains(role.key()) && (site || !p.visitor())) {
 			throw deny(actor, Action.ROLE_DENIED, id, tried + " r9", request,
 					new FieldErrors(Map.of("permission", "모두가 갖는 역할에는 방문자 권한만 줄 수 있습니다")));
 		}
-		if (!actor.covers(EnumSet.of(p))) {
+		if (site ? !actor.coversSite(Set.of(key)) : !actor.covers(EnumSet.of(p))) {
 			throw deny(actor, Action.ROLE_DENIED, id, tried + " r4", request, new Refused(HttpStatus.FORBIDDEN,
 					action == Action.ROLE_GRANT_PERMISSION ? "보유하지 않은 권한은 부여할 수 없습니다" : "보유하지 않은 권한은 뺄 수 없습니다"));
 		}
@@ -311,19 +324,19 @@ class RolesController {
 			String screen = active.screens().stream().map(ThemeSpec.Screen::key).filter(k -> k.equals(req.themeScreen()))
 				.findFirst().orElseThrow(() -> deny(actor, Action.ROLE_DENIED, id, tried + " screen_missing", request,
 						new FieldErrors(Map.of("theme_screen", "활성 테마가 선언한 화면이 아닙니다"))));
-			return new Asked(p, null, active.key(), screen);
+			return new Asked(key, null, active.key(), screen);
 		}
 		if (req.boardId() == null || action != Action.ROLE_GRANT_PERMISSION) {
-			return new Asked(p, null, null, null);
+			return new Asked(key, null, null, null);
 		}
 		UUID board = jdbc.sql("SELECT id FROM boards WHERE id = ?").param(req.boardId()).query(UUID.class).optional()
 			.orElseThrow(() -> deny(actor, Action.ROLE_DENIED, id, tried + " board_missing", request,
 					new FieldErrors(Map.of("board_id", "없는 게시판입니다"))));
-		if (!p.scoped()) {
+		if (site || !p.scoped()) {
 			throw deny(actor, Action.ROLE_DENIED, id, tried + " not_scoped", request,
 					new FieldErrors(Map.of("board_id", "게시판 범위로 줄 수 없는 권한입니다")));
 		}
-		return new Asked(p, board, null, null);
+		return new Asked(key, board, null, null);
 	}
 
 	@AdminPermission(Permission.ROLE_ASSIGN)
@@ -408,7 +421,8 @@ class RolesController {
 			throw deny(actor, Action.USER_DENIED, id, tried + " r3", request,
 					new Refused(HttpStatus.FORBIDDEN, "이 역할은 관리자만 부여할 수 있습니다"));
 		}
-		if (!actor.covers(permissionsOf(role.superuser(), role.perms()))) {
+		if (!actor.covers(permissionsOf(role.superuser(), role.perms()))
+				|| !actor.coversSite(role.perms().stream().filter(k -> SitePermission.KEY.matcher(k).matches()).toList())) {
 			throw deny(actor, Action.USER_DENIED, id, tried + " r2", request,
 					new Refused(HttpStatus.FORBIDDEN, "보유하지 않은 권한이 포함된 역할입니다"));
 		}

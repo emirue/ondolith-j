@@ -119,12 +119,25 @@ public class OperationLog {
 
 	/** 세션 없는 주체(1-E 스펙 3.6): P-105 는 토큰의 계정 id·이메일 스냅샷으로 남긴다. */
 	public void record(UUID actorId, String actorEmail, Action action, String targetId, String summary, String ip) {
+		insert(actorId, actorEmail, action.key(), action.targetType(), targetId, summary, ip);
+	}
+
+	/**
+	 * 사이트 관리자 처리기의 한 줄(사이트 확장 스펙 2.3 SiteAdminTools.log). 대상 종류는 site 다. 동작 이름(site.한마디)은 부르는 SiteAdminTools 가
+	 * 본다 — 코어 코드는 Action 을 쓴다.
+	 */
+	public void recordSite(Actor actor, String siteAction, String targetId, String summary, String ip) {
+		insert(actor.id(), actor.email(), siteAction, "site", targetId, summary, ip);
+	}
+
+	private void insert(UUID actorId, String actorEmail, String action, String targetType, String targetId, String summary,
+			String ip) {
 		try {
-			jdbc.sql(SQL).params(ip, actorId, actorEmail, action.key(), action.targetType(), targetId, summary).update();
+			jdbc.sql(SQL).params(ip, actorId, actorEmail, action, targetType, targetId, summary).update();
 		}
 		// 예외 메시지에는 「Failing row contains (…)」처럼 이메일·IP 가 들어간다 — 동작 이름과 SQLState 만 남긴다
 		catch (DataAccessException e) {
-			log.error("작업 로그를 남기지 못했습니다: 동작={} SQLState={}", action.key(), sqlState(e));
+			log.error("작업 로그를 남기지 못했습니다: 동작={} SQLState={}", action, sqlState(e));
 		}
 	}
 
