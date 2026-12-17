@@ -72,12 +72,12 @@ class SmsSettingsController {
 			boolean customSender, @Schema(nullable = true) String warning, boolean canManage) {
 	}
 
-	/** 빈 시크릿은 「그대로 둔다」. */
+	/** 빈 시크릿은 「그대로 둔다」. 두 키는 로그로 가지 않게 toString 에서 뺀다. */
 	record SmsInput(String accessKey, String secretKey, String serviceId, String from) {
 
 		@Override
 		public String toString() {
-			return "SmsInput[accessKey=" + accessKey + ", serviceId=" + serviceId + ", from=" + from + "]";
+			return "SmsInput[serviceId=" + serviceId + ", from=" + from + "]";
 		}
 	}
 

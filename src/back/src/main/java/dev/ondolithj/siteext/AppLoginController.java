@@ -14,6 +14,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.time.Duration;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -32,6 +34,8 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 class AppLoginController {
+
+	private static final Logger log = LoggerFactory.getLogger(AppLoginController.class);
 
 	private static final String PROBLEM = "application/problem+json";
 
@@ -83,6 +87,10 @@ class AppLoginController {
 
 	volatile RateLimiter hourly;
 
+	/**
+	 * ponytail: 키 상한 10,000 에 닿으면 새 번호는 그날 UTC 0시까지 429 다(닫힌 쪽). 등록되지 않은 번호 요청은 문자를 쓰지 않으므로 IP 시간 20통 아래에서도 스무 남짓한
+	 * IP 로 하루에 채울 수 있다 — 막히면 문자 로그인 전체가 멈춘다. 그런 일이 보이면 하루 상한을 DB 로 세거나(원문 §8) 키 상한을 올린다.
+	 */
 	volatile RateLimiter daily;
 
 	AppLoginController(ObjectProvider<SiteExtension> site, SmsQueue queue, AppLoginCodes codes, AppSessionStore sessions) {
@@ -136,8 +144,17 @@ class AppLoginController {
 				.header("Retry-After", Long.toString(d.retryAfterSeconds()))
 				.body(ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, "잠시 뒤 다시 시도하세요"));
 		}
-		// 인증번호를 보낸 뒤 그만뒀을 수 있다 — 대상도 이때 받는다
-		String subject = codes.verify(phone, in.code()) ? lookup.subject(phone).orElse(null) : null;
+		String subject;
+		try {
+			// 인증번호를 보낸 뒤 그만뒀을 수 있다 — 대상도 이때 받는다
+			subject = codes.verify(phone, in.code()) ? lookup.subject(phone).orElse(null) : null;
+		}
+		catch (RuntimeException e) {
+			// 사이트 Lookup 의 오류 문구에 번호가 들 수 있다 — ApiErrors 의 기본 로그(문구 그대로) 대신 가려서 남긴다(SmsQueue 와 같다)
+			log.error("앱 로그인 확인에서 대상을 찾지 못했습니다: 받는 번호 {} — {}", Phones.mask(phone), SmsQueue.cut(SmsQueue.scrub(e, phone, null), 300));
+			return ResponseEntity.internalServerError()
+				.body(ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 났습니다. 서버 로그를 확인하세요"));
+		}
 		if (subject == null) {
 			throw new Refused(HttpStatus.UNAUTHORIZED, WRONG_CODE);
 		}

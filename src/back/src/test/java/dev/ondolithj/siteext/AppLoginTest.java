@@ -419,6 +419,20 @@ class AppLoginTest {
 		assertThat(bodies).hasSize(9).containsOnly(bodies.get(0));
 	}
 
+	/** 사이트 Lookup 의 오류 문구에 번호가 들어도 서버 로그에는 가린 번호만 간다(스펙 3.5·원문 scrubbed). 응답 본문에도 번호가 없다. */
+	@Test
+	void verify_때_Lookup_이_던지면_500_이고_번호는_로그에_없다(CapturedOutput output) throws Exception {
+		String p = registered("w-verify-throw");
+		assertThat(code(p, ip()).statusCode()).isEqualTo(202);
+		String c = received(p);
+		phones.lookupFails.add(p);
+		HttpResponse<String> r = verify(p, c, ip());
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(500);
+		assertThat(r.body()).doesNotContain(p);
+		assertThat(output.getAll()).doesNotContain(p).contains(Phones.mask(p));
+		assertThat(rows("SELECT count(*) FROM app_sessions WHERE subject = 'w-verify-throw'")).containsExactly(List.of("0"));
+	}
+
 	@Test
 	void 동시에_보낸_추측도_다섯_번에서_멈춘다() throws Exception {
 		String p = registered("w-race-guess");
