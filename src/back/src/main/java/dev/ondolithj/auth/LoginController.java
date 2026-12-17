@@ -1,9 +1,7 @@
 package dev.ondolithj.auth;
 
-import dev.ondolithj.account.EmailVerification;
 import dev.ondolithj.shared.ApiErrors;
 import dev.ondolithj.shared.ClientIp;
-import dev.ondolithj.shared.OperationLog;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -22,7 +20,6 @@ import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -33,12 +30,7 @@ import org.springframework.security.authentication.InternalAuthenticationService
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
-import org.springframework.security.core.context.SecurityContext;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
-import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
-import org.springframework.security.web.context.SecurityContextRepository;
-import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -58,23 +50,11 @@ class LoginController {
 
 	private final AuthenticationManager authentication;
 
-	private final SessionAuthenticationStrategy sessionStrategy;
-
-	private final SecurityContextRepository contexts;
-
-	private final ActorQuery actors;
-
 	private final RateLimiter limiter;
 
 	private final RateLimitProperties limits;
 
-	private final OperationLog operationLog;
-
-	private final Reauth reauth;
-
-	private final EmailVerification verification;
-
-	private final ApplicationEventPublisher events;
+	private final SignIn signIn;
 
 	private final boolean secureCookie;
 
@@ -91,20 +71,12 @@ class LoginController {
 
 	private static final URI EMAIL_UNVERIFIED = URI.create("urn:ondolithj:problem:email-unverified");
 
-	LoginController(AuthenticationManager authentication, SessionAuthenticationStrategy sessionStrategy,
-			SecurityContextRepository contexts, ActorQuery actors, RateLimiter limiter, RateLimitProperties limits,
-			OperationLog operationLog, Reauth reauth, EmailVerification verification, ApplicationEventPublisher events,
+	LoginController(AuthenticationManager authentication, RateLimiter limiter, RateLimitProperties limits, SignIn signIn,
 			@Value("${server.servlet.session.cookie.secure:false}") boolean secureCookie) {
 		this.authentication = authentication;
-		this.sessionStrategy = sessionStrategy;
-		this.contexts = contexts;
-		this.actors = actors;
 		this.limiter = limiter;
 		this.limits = limits;
-		this.operationLog = operationLog;
-		this.reauth = reauth;
-		this.verification = verification;
-		this.events = events;
+		this.signIn = signIn;
 		this.secureCookie = secureCookie;
 	}
 
@@ -140,38 +112,18 @@ class LoginController {
 			return failed();
 		}
 		LoginUser user = (LoginUser) result.getPrincipal();
-		// 대조가 맞은 뒤·세션 앞이다(1-E 스펙 7.3). 공유 관리자에 넣지 않는다 — 확인 API·재인증·P-109 가 같은 관리자로 대조한다
-		if (!user.verified() && verification.loginBlocked(user.id())) {
-			log.info("이메일 확인 전 로그인");
-			ProblemDetail p = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, UNVERIFIED);
-			p.setType(EMAIL_UNVERIFIED);
-			return ResponseEntity.status(HttpStatus.FORBIDDEN).body(p);
-		}
-		// authAt 은 비밀번호 해시와 같은 질의에서 읽은 sessions_valid_from 이다(앱 시계가 아니다, D15 5.4)
-		Optional<Actor> actor = actors.load(user.id(), user.validFrom());
-		if (actor.isEmpty()) {
-			log.info("로그인 실패");
-			return failed();
-		}
-		Authentication token = SessionContextRepository.token(actor.get());
-		sessionStrategy.onAuthentication(token, request, response);
-		SecurityContext context = SecurityContextHolder.createEmptyContext();
-		context.setAuthentication(token);
-		SecurityContextHolder.setContext(context);
-		contexts.saveContext(context, request, response);
-		// 재인증 창을 연다(1-B2 스펙 3.1)
-		reauth.stamp(request);
-		events.publishEvent(new LoginSucceeded(user.id(), request.getSession(false)));
-		// 새 CSRF 토큰을 이 응답의 쿠키로 바로 낸다(다음 요청이 옛 토큰을 쓰지 않게)
-		if (request.getAttribute(CsrfToken.class.getName()) instanceof CsrfToken csrf) {
-			csrf.getToken();
-		}
-		log.info("로그인 성공: 사용자 {}", user.id());
-		// 세션 저장 뒤 따로 남긴다 — 기록 실패는 로그인을 되돌리지 않는다(실패 경로는 남기지 않는다, 1-B1 스펙 4.2).
-		// admin.access 보유자만(superuser 포함) 남긴다 — 회원 로그인은 지울 수 없는 표를 회원 수만큼 불린다(1-E 스펙 7.7).
-		// ponytail: 회원 로그인 시각·IP 는 남지 않는다 — 회원이 글·주문을 갖는 Phase 2·3 에서 다시 본다
-		if (actor.get().permissions().contains(Permission.ADMIN_ACCESS)) {
-			operationLog.record(actor.get(), OperationLog.Action.AUTH_LOGIN, actor.get().id().toString(), "", ClientIp.of(request));
+		// validFrom 은 비밀번호 해시와 같은 질의에서 읽은 sessions_valid_from 이다(D15 5.4)
+		switch (signIn.complete(user.id(), user.validFrom(), user.verified(), true, request, response)) {
+			case UNVERIFIED -> {
+				ProblemDetail p = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, UNVERIFIED);
+				p.setType(EMAIL_UNVERIFIED);
+				return ResponseEntity.status(HttpStatus.FORBIDDEN).body(p);
+			}
+			case FAILED -> {
+				return failed();
+			}
+			case DONE -> {
+			}
 		}
 		boolean remember = Boolean.TRUE.equals(req.remember());
 		String value = remember ? Base64.getUrlEncoder().withoutPadding().encodeToString(email.getBytes(StandardCharsets.UTF_8)) : "";
