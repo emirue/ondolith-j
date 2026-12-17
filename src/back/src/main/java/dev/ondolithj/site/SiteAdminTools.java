@@ -40,8 +40,9 @@ public final class SiteAdminTools {
 	}
 
 	/**
-	 * 작업 로그(A-601)에 한 줄. 주체는 지금 로그인한 관리자, 대상 종류는 site 다. action 은 site.한마디여야 한다. 기록 실패(틀린 action·관리자 요청 밖·
-	 * DB 오류)는 요청을 망치지 않고 오류 로그만 남긴다 — 일은 이미 끝났다.
+	 * 작업 로그(A-601)에 한 줄. 주체는 지금 로그인한 관리자, 대상 종류는 site 다. action 은 site.한마디여야 한다. targetId 는 255자, summary 는
+	 * 2000자(코드포인트)에서 자르고 NUL 은 뺀다. summary 가 null 이면 빈 글자다. 기록 실패(틀린 action·관리자 요청 밖·DB 오류)는 요청을 망치지 않고
+	 * 오류 로그만 남긴다 — 일은 이미 끝났다. 부른 쪽 트랜잭션 안이면 그 트랜잭션에 든다(docs/deploy.md 14절).
 	 */
 	public void log(HttpServletRequest request, String action, String targetId, String summary) {
 		if (action == null || !ACTION.matcher(action).matches()) {
@@ -53,6 +54,16 @@ public final class SiteAdminTools {
 			log.error("사이트 작업 로그를 남기지 않았습니다: 관리자 요청 밖에서 불렀습니다(동작={})", action);
 			return;
 		}
-		operationLog.recordSite(actor, action, targetId, summary, ClientIp.of(request));
+		operationLog.recordSite(actor, action, targetId == null ? null : fit(targetId, 255), summary == null ? "" : fit(summary, 2000),
+				ClientIp.of(request));
+	}
+
+	/**
+	 * 작업 로그 표의 CHECK(대상 255자·요약 2000자)와 PostgreSQL 의 NUL 거부에 맞춘다 — 어기면 기록 실패를 삼켜 로그가 없다. 글자 수는 PostgreSQL length 와
+	 * 같은 코드포인트로 세고, 서로게이트 쌍을 가르지 않게 자른다.
+	 */
+	private static String fit(String s, int max) {
+		String t = s.replace("\0", "");
+		return t.codePointCount(0, t.length()) <= max ? t : t.substring(0, t.offsetByCodePoints(0, max));
 	}
 }

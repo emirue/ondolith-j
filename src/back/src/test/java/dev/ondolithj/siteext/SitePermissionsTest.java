@@ -49,7 +49,8 @@ class SitePermissionsTest {
 		SitePermissionsSync.sync(ds, List.of(new SitePermission("site.gone", "옛 권한"), new SitePermission("site.kept", "남는 권한")));
 		SitePermissionsSync.sync(ds, List.of(new SitePermission("site.kept", "남는 권한")));
 		assertThat(siteRows(ds)).containsExactly("site.gone=옛 권한", "site.kept=남는 권한");
-		assertThat(out.getAll().lines().filter(l -> l.contains("WARN") && l.contains("site.gone"))).hasSize(1);
+		assertThat(out.getAll().lines().filter(l -> l.contains("WARN") && l.contains("site.gone"))).singleElement().asString()
+			.contains("같은 키를 다시 등록하면 남은 부여가 살아난다");
 		assertThat(out.getAll().lines().filter(l -> l.contains("WARN") && l.contains("site.kept"))).isEmpty();
 	}
 

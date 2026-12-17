@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.ondolithj.auth.Actor;
 import dev.ondolithj.auth.Permission;
+import dev.ondolithj.site.SitePermission;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
@@ -51,6 +52,8 @@ class CoversTest {
 	/** 사이트 키(사이트 확장 스펙 PR2)는 enum 집합에 넣지 않고 coversSite 가 따로 센다. 꼴이 site.한마디가 아닌 키는 그대로 던진다. */
 	@Test
 	void 사이트_키는_coversSite_가_센다() {
+		// 코어 키는 사이트 키 꼴에 맞지 않는다 — permissionsOf·ActorQuery·checkDb 가 꼴로 사이트 키를 가른다
+		assertThat(EnumSet.allOf(Permission.class)).noneMatch(p -> SitePermission.KEY.matcher(p.key()).matches());
 		assertThat(RolesController.permissionsOf(false, List.of("admin.access", "site.notes_view"))).containsExactly(Permission.ADMIN_ACCESS);
 		assertThatThrownBy(() -> RolesController.permissionsOf(false, List.of("site.a.b"))).isInstanceOf(IllegalStateException.class);
 		Actor a = new Actor(UUID.randomUUID(), "covers@ondolith.test", "", Instant.EPOCH, false, Set.of(), Set.of(), Set.of("site.a"));

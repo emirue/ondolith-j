@@ -30,6 +30,7 @@ final class SitePermissionsSync {
 		Set<String> code = permissions.stream().map(SitePermission::key).collect(Collectors.toSet());
 		jdbc.sql("SELECT key FROM permissions WHERE key LIKE 'site.%' ORDER BY key").query(String.class).list().stream()
 			.filter(k -> !code.contains(k))
-			.forEach(k -> log.warn("코드에서 빠진 사이트 권한 {} — 지우지 않는다(준 역할이 있을 수 있다). 효력은 없다", k));
+			.forEach(k -> log.warn("코드에서 빠진 사이트 권한 {} — 지우지 않는다(준 역할이 있을 수 있다). 효력은 없지만 같은 키를 다시 등록하면 남은 부여가 살아난다. "
+					+ "뺄 때는 역할의 부여도 A-404 에서 뺀다", k));
 	}
 }

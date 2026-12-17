@@ -1,10 +1,13 @@
 package dev.ondolithj.siteext;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.ondolithj.TestHttp;
+import dev.ondolithj.auth.Actor;
 import dev.ondolithj.auth.ActorQuery;
 import dev.ondolithj.auth.AuthFixture;
+import dev.ondolithj.shared.OperationLog;
 import dev.ondolithj.site.SiteAdminTools;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -15,11 +18,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -247,6 +255,10 @@ class SiteAdminApiTest {
 		HttpResponse<String> scoped = admin.post(grants(role), "{\"permission\": \"site.notes_view\", \"board_id\": \"" + board + "\"}");
 		assertThat(scoped.statusCode()).as(scoped.body()).isEqualTo(422);
 		assertThat(json.readTree(scoped.body()).path("errors").has("board_id")).isTrue();
+		// 테마 화면 범위도 theme.edit_content 만이다 — 켜진 테마인지 보기 전에 거절한다
+		HttpResponse<String> themed = admin.post(grants(role), "{\"permission\": \"site.notes_view\", \"theme_key\": \"nope\", \"theme_screen\": \"hero\"}");
+		assertThat(themed.statusCode()).as(themed.body()).isEqualTo(422);
+		assertThat(json.readTree(themed.body()).path("errors").has("theme_screen")).isTrue();
 		HttpResponse<String> unknown = admin.post(grants(role), perm("site.nope"));
 		assertThat(unknown.statusCode()).as(unknown.body()).isEqualTo(422);
 		assertThat(grantsOf(role)).isEmpty();
@@ -304,30 +316,78 @@ class SiteAdminApiTest {
 		// 그 키를 가진 역할을 사용자에게 주는 R2 도 500 이 아니다 — 등록되지 않은 키는 superuser 만 덮는다
 		String r2 = role("site_stale_assign", "site.gone");
 		UUID user = f.user("site-stale-target" + SEQ.incrementAndGet() + "@ondolith.test");
-		HttpResponse<String> a = as(role("site_stale_assigner", "admin.access", "role.assign")).post("/api/admin/users/" + user + "/roles",
-				"{\"role_id\": \"" + roleId(r2) + "\"}");
+		Who assigner = as(role("site_stale_assigner", "admin.access", "role.assign"));
+		String body = "{\"role_id\": \"" + roleId(r2) + "\"}";
+		HttpResponse<String> a = assigner.post("/api/admin/users/" + user + "/roles", body);
 		assertThat(a.statusCode()).as(a.body()).isEqualTo(403);
+		// 빼기도 같다(A-405 R2 는 주기·빼기 공통)
+		UUID holder = f.user("site-stale-holder" + SEQ.incrementAndGet() + "@ondolith.test", r2);
+		HttpResponse<String> take = assigner.post("/api/admin/users/" + holder + "/roles/revoke", body);
+		assertThat(take.statusCode()).as(take.body()).isEqualTo(403);
+	}
+
+	/** SiteAdminTools 를 관리자 요청 안처럼 부른다(SecurityContext 에 그 관리자의 Actor). */
+	static void inRequest(Who who, BiConsumer<SiteAdminTools, MockHttpServletRequest> body) {
+		Actor actor = f.ctx.getBean(ActorQuery.class).load(who.id(), Instant.now()).orElseThrow();
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		request.setRemoteAddr("203.0.113.250");
+		SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(actor, null, List.of()));
+		try {
+			body.accept(f.ctx.getBean(SiteAdminTools.class), request);
+		}
+		finally {
+			SecurityContextHolder.clearContext();
+		}
 	}
 
 	/** 작업 로그 동작은 site.한마디만 받는다 — 사이트가 코어 동작(role.grant_permission 등)으로 남기지 못하게. 틀리면 남기지 않고 요청은 그대로다. */
 	@Test
 	void SiteAdminTools_log_는_site_한_마디_동작만_남긴다() throws Exception {
 		Who admin = as("admin");
-		var actor = f.ctx.getBean(ActorQuery.class).load(admin.id(), Instant.now()).orElseThrow();
-		MockHttpServletRequest request = new MockHttpServletRequest();
-		request.setRemoteAddr("203.0.113.250");
-		SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(actor, null, List.of()));
-		try {
-			SiteAdminTools tools = f.ctx.getBean(SiteAdminTools.class);
+		inRequest(admin, (tools, request) -> {
 			for (String bad : List.of("role.grant_permission", "site", "site.A", "site.a.b", "sitex.a", "site.a\n")) {
 				tools.log(request, bad, "t0", "틀린 동작");
 			}
 			tools.log(request, "site.ok_action", "t1", "요약");
-		}
-		finally {
-			SecurityContextHolder.clearContext();
-		}
+		});
 		assertThat(rows("SELECT action, target_type, target_id, summary FROM operation_logs WHERE actor_user_id = ? "
 				+ "AND action <> 'auth.login' ORDER BY created_at, id", admin.id())).containsExactly(List.of("site.ok_action", "site", "t1", "요약"));
+	}
+
+	/**
+	 * 작업 로그 표의 CHECK(대상 255자·요약 2000자·요약 NOT NULL)와 PostgreSQL 의 NUL 거부에 걸리면 기록 실패를 삼켜, 쓰기는 끝났는데 로그가 없었다.
+	 * 글자 수는 코드포인트로 센다(PostgreSQL length) — 서로게이트 쌍을 가르지 않고 자른다.
+	 */
+	@Test
+	void SiteAdminTools_log_는_긴_값을_코드포인트로_자르고_null_요약과_NUL_도_남긴다() throws Exception {
+		Who admin = as("admin");
+		String face = "\uD83D\uDE00";
+		inRequest(admin, (tools, request) -> {
+			tools.log(request, "site.long_one", "t".repeat(254) + face + "x", "가".repeat(1999) + face + "끝");
+			tools.log(request, "site.null_one", "t2", null);
+			tools.log(request, "site.nul_one", "t\u00003", "a\u0000b");
+		});
+		assertThat(rows("SELECT action, target_id, summary FROM operation_logs WHERE actor_user_id = ? AND action LIKE 'site.%' ORDER BY created_at, id",
+				admin.id())).containsExactly(List.of("site.long_one", "t".repeat(254) + face, "가".repeat(1999) + face), List.of("site.null_one", "t2", ""),
+						List.of("site.nul_one", "t3", "ab"));
+	}
+
+	/** deploy 14절의 주의가 사실인지: 부른 쪽 트랜잭션에 들고, 그 안에서 기록이 실패하면 예외 없이 트랜잭션이 중단돼 다음 문장이 실패한다. */
+	@Test
+	void 트랜잭션_안의_작업_로그는_그_트랜잭션을_따르고_실패하면_다음_문장이_실패한다() throws Exception {
+		Who admin = as("admin");
+		TransactionTemplate tx = new TransactionTemplate(f.ctx.getBean(PlatformTransactionManager.class));
+		inRequest(admin, (tools, request) -> tx.executeWithoutResult(s -> {
+			tools.log(request, "site.rolled_back", "t", "");
+			s.setRollbackOnly();
+		}));
+		assertThat(logs(admin.id())).isEmpty();
+		// SiteAdminTools 는 값을 맞춰 보내므로 CHECK 위반은 OperationLog 를 바로 불러 낸다(DB 오류의 대역)
+		Actor actor = f.ctx.getBean(ActorQuery.class).load(admin.id(), Instant.now()).orElseThrow();
+		assertThatThrownBy(() -> tx.executeWithoutResult(s -> {
+			f.ctx.getBean(OperationLog.class).recordSite(actor, "Bad", "t", "", "203.0.113.250");
+			f.ctx.getBean(JdbcClient.class).sql("SELECT 1").query(Integer.class).single();
+		})).isInstanceOf(DataAccessException.class);
+		assertThat(logs(admin.id())).isEmpty();
 	}
 }

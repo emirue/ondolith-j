@@ -9921,3 +9921,12 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 - 사이트 jar(`examples/site`)를 일회용 PostgreSQL 에 띄워 권한 동기화·기동 점검이 실제 jar 에서 도는지 — 하지 않았다. 같은 길은 예제 사이트 컨텍스트(`SiteFixture.app()`)가 본다.
 - CI 에 `site-example` 단계 더하기(선택, 사용자 승인 필요) — 하지 않았다.
 - 메모리 재측정 — 사이트 확장이 끝난 뒤 한 번(CLAUDE.md).
+
+### 독립 검토 뒤 고친 것
+
+- I-1: `SiteAdminTools.log` 가 대상 255자 초과·요약 null·2000자 초과·NUL 이면 `OperationLog` 가 기록 실패(SQLState 23514·23502·22021)를 삼켜 쓰기는 끝났는데 로그가 없었다. 요약 null 은 빈 글자로 보내고, 둘 다 코드포인트 기준으로 자르며(서로게이트 쌍을 가르지 않음) NUL 을 뺀다. 트랜잭션 안에서 부를 때의 동작(함께 되돌려짐, 기록 실패 시 뒤 문장 실패)은 시험으로 확인한 만큼만 `docs/deploy.md` 14절에 적었다.
+- M-1: 「코어 키는 `SitePermission.KEY` 꼴에 맞지 않는다」를 `CoversTest` 에 단언했다 — `permissionsOf`·`ActorQuery`·`checkDb` 가 꼴로 사이트 키를 가른다.
+- M-2: 코드에서 빠진 키의 WARN 과 deploy 14절에 「같은 키를 다시 등록하면 남은 부여가 살아난다 — 뺄 때 부여도 뺀다」.
+- M-3: 남은 `site.*` 가 든 역할은 최고 관리자만 「주거나 뺄」 수 있다(A-405 R2 는 주기·빼기 공통, 빼기 시험 더함).
+- M-4: 관리 화면 계약 시험에 「`features/admin` 은 `@/extension/api` 를 가져오지 않는다」 — 그 요청은 FR-725 표가 보지 못한다.
+- M-5: 사이트 키 + 테마 화면 범위 요청의 422(`errors.theme_screen`) 시험.

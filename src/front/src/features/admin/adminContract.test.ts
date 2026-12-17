@@ -354,6 +354,13 @@ describe("관리 화면 계약(FR-724·725)", () => {
     expect(elsewhere.sort()).toEqual(Object.keys(ADMIN_API_ELSEWHERE).sort());
   });
 
+  it("관리_화면은_사이트_부품(extension/api)을_가져오지_않는다(그_요청은_아래_표가_보지_못한다)", () => {
+    const offenders = files(ADMIN)
+      .filter((f) => /["']@\/extension\/api["']/.test(readFileSync(f, "utf8")))
+      .map((f) => path.relative(SRC, f));
+    expect(offenders).toEqual([]);
+  });
+
   it("FR-724_관리_변경_요청은_useSave_안에서_나간다(성공하면_알림)", () => {
     expect(all.length).toBeGreaterThan(50);
     const outside = [...new Set(all.filter((c) => !c.saves.length).map((c) => `${c.file} ${c.path}`))];
