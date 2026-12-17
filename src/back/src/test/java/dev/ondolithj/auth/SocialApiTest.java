@@ -15,6 +15,8 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -31,6 +33,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.session.Session;
 import org.springframework.session.SessionRepository;
+import org.springframework.test.util.AopTestUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -217,6 +220,55 @@ class SocialApiTest {
 		// 회수가 듣는다 — 세션의 authAt 은 연결과 함께 읽은 sessions_valid_from 이다
 		f.sql("UPDATE users SET sessions_valid_from = now() + interval '1 second' WHERE id = ?", id);
 		assertThat(me(http)).isNull();
+	}
+
+	@Test
+	void 대기_state_는_10분이_지나면_쓸_수_없다() throws Exception {
+		UUID id = f.user(email());
+		String uid = uid();
+		link(id, "google", uid);
+		SocialController c = AopTestUtils.getUltimateTargetObject(f.ctx.getBean(SocialController.class));
+		try {
+			TestHttp http = f.http();
+			String state = query(begin(http, "google")).get("state");
+			c.clock = Clock.offset(Clock.systemUTC(), Duration.ofMinutes(9));
+			assertThat(location(callback(http, "google", "uid-" + uid, state))).isEqualTo("/");
+			c.clock = Clock.systemUTC();
+			http = f.http();
+			state = query(begin(http, "google")).get("state");
+			c.clock = Clock.offset(Clock.systemUTC(), Duration.ofMinutes(10).plusSeconds(1));
+			assertThat(location(callback(http, "google", "uid-" + uid, state))).isEqualTo("/login?social=failed");
+			assertThat(me(http)).isNull();
+			// 연결 대기도 같다
+			c.clock = Clock.systemUTC();
+			TestHttp member = f.loginAs(email(f.user(email())));
+			f.reauthAt(member, Instant.now());
+			state = query(connect(member, "kakao")).get("state");
+			c.clock = Clock.offset(Clock.systemUTC(), Duration.ofMinutes(10).plusSeconds(1));
+			assertThat(location(callback(member, "kakao", "uid-" + uid(), state))).isEqualTo("/me/connections?social=failed");
+		}
+		finally {
+			c.clock = Clock.systemUTC();
+		}
+	}
+
+	@Test
+	void 같은_세션의_앞_계정이_연_재인증_창은_소셜로_들어온_다른_계정에게_남지_않는다() throws Exception {
+		String x = email();
+		f.user(x);
+		UUID v = f.user(email());
+		String uid = uid();
+		link(v, "google", uid);
+		TestHttp http = f.http();
+		assertThat(http.post("/api/auth/login", AuthFixture.loginBody(x, AuthFixture.PASSWORD)).statusCode()).isEqualTo(204);
+		assertThat((Object) session(http).getAttribute(Reauth.AT)).isInstanceOf(Instant.class);
+		String state = query(begin(http, "google")).get("state");
+		assertThat(location(callback(http, "google", "uid-" + uid, state))).isEqualTo("/");
+		assertThat(me(http)).isNotEqualTo(x).isNotNull();
+		assertThat((Object) session(http).getAttribute(Reauth.AT)).isNull();
+		HttpResponse<String> r = http.post("/api/me/connections/kakao", "{}");
+		assertThat(r.statusCode()).isEqualTo(403);
+		assertThat(JSON.readTree(r.body()).get("type").asString()).isEqualTo("urn:ondolithj:problem:reauth-required");
 	}
 
 	@Test

@@ -13,6 +13,9 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Base64;
@@ -50,7 +53,7 @@ class SocialController {
 
 	private static final String PROBLEM = "application/problem+json";
 
-	/** 대기 중인 시작 하나: 「login 프로바이더 state」 또는 「connect 프로바이더 state 사용자id」(세션에는 JDK 타입만 둔다). */
+	/** 대기 중인 시작 하나: 「login 프로바이더 state 만든초」 또는 「connect 프로바이더 state 만든초 사용자id」(세션에는 JDK 타입만 둔다). */
 	static final String PENDING = "ondolithj.social";
 
 	static final String NOT_FOUND = "지원하지 않거나 꺼진 프로바이더입니다";
@@ -60,6 +63,12 @@ class SocialController {
 	static final String LAST = "비밀번호를 먼저 설정한 뒤 해제할 수 있습니다";
 
 	private static final SecureRandom RANDOM = new SecureRandom();
+
+	/** 대기 state 의 수명. 인가 화면에서 머무는 시간이다. */
+	static final Duration PENDING_TTL = Duration.ofMinutes(10);
+
+	/** 대기 state 의 나이를 재는 시계. 시험이 바꿔 끼운다. */
+	volatile Clock clock = Clock.systemUTC();
 
 	record Providers(List<String> providers) {
 	}
@@ -134,7 +143,7 @@ class SocialController {
 			return ApiErrors.tooMany(d.retryAfterSeconds());
 		}
 		Started s = start(provider);
-		request.getSession(true).setAttribute(PENDING, "login " + s.provider().key() + " " + s.state());
+		request.getSession(true).setAttribute(PENDING, "login " + s.provider().key() + " " + s.state() + " " + clock.instant().getEpochSecond());
 		return ResponseEntity.ok(new Authorize(s.url()));
 	}
 
@@ -147,7 +156,8 @@ class SocialController {
 	Authorize connect(@PathVariable String provider, @AuthenticationPrincipal Actor actor, HttpServletRequest request) {
 		reauth.require(request);
 		Started s = start(provider);
-		request.getSession(false).setAttribute(PENDING, "connect " + s.provider().key() + " " + s.state() + " " + actor.id());
+		request.getSession(false).setAttribute(PENDING,
+				"connect " + s.provider().key() + " " + s.state() + " " + clock.instant().getEpochSecond() + " " + actor.id());
 		return new Authorize(s.url());
 	}
 
@@ -180,12 +190,16 @@ class SocialController {
 			session.removeAttribute(PENDING);
 		}
 		String[] p = pending == null ? new String[0] : pending.split(" ");
-		boolean connecting = p.length == 4 && p[0].equals("connect");
+		boolean connecting = p.length == 5 && p[0].equals("connect");
 		String fail = connecting ? "/me/connections?social=failed" : "/login?social=failed";
-		boolean shaped = p.length == 3 && p[0].equals("login") || connecting;
+		boolean shaped = p.length == 4 && p[0].equals("login") || connecting;
 		if (!shaped || !p[1].equals(provider) || state == null
 				|| !MessageDigest.isEqual(p[2].getBytes(StandardCharsets.UTF_8), state.getBytes(StandardCharsets.UTF_8))) {
 			log.info("소셜 콜백 state 불일치");
+			return to(fail);
+		}
+		if (!clock.instant().isBefore(Instant.ofEpochSecond(Long.parseLong(p[3])).plus(PENDING_TTL))) {
+			log.info("소셜 콜백 state 만료");
 			return to(fail);
 		}
 		SocialProvider sp = SocialProvider.of(provider).orElseThrow();
@@ -198,7 +212,7 @@ class SocialController {
 		if (uid.isEmpty()) {
 			return to(fail);
 		}
-		return connecting ? link(sp, uid.get(), UUID.fromString(p[3])) : login(sp, uid.get(), request, response);
+		return connecting ? link(sp, uid.get(), UUID.fromString(p[4])) : login(sp, uid.get(), request, response);
 	}
 
 	private ResponseEntity<Void> login(SocialProvider p, String uid, HttpServletRequest request, HttpServletResponse response) {

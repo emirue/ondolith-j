@@ -79,9 +79,12 @@ class SignIn {
 		context.setAuthentication(token);
 		SecurityContextHolder.setContext(context);
 		contexts.saveContext(context, request, response);
-		// 재인증 창을 연다(1-B2 스펙 3.1)
+		// 재인증 창을 연다(1-B2 스펙 3.1). 열지 않으면 닫는다 — 세션 ID 를 바꿔도 속성은 옮겨 가 같은 세션의 앞 계정이 연 창이 남는다
 		if (openReauth) {
 			reauth.stamp(request);
+		}
+		else {
+			request.getSession(false).removeAttribute(Reauth.AT);
 		}
 		events.publishEvent(new LoginSucceeded(id, request.getSession(false)));
 		// 새 CSRF 토큰을 이 응답의 쿠키로 바로 낸다(다음 요청이 옛 토큰을 쓰지 않게)
