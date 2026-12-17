@@ -9856,7 +9856,7 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 - 「확장이 없으면 404」는 `SiteLaunchTest` 가 아니라 `SwitchTest` 의 운영 기동 시험에 더했다(새 컨텍스트를 만들지 않으려고). 「사이트 API 가 없습니다」(라우트 0개)는 목록 함수 단위 시험과 `OpenApiFileTest`(EmptySite, 문서에 `/api/app` 경로 없음)로 본다.
 - 사이트 시험은 사이트 전용 컨테이너(`SiteFixture`)의 database 마다 돈다. `AppApiTest`·`AppApiSettingsTest` 는 컨텍스트 하나를 같이 쓴다(지시).
 - OpenAPI 스키마 이름을 `AppRoute`·`AppKeyInput`·`AppApiToggle`·`IssuedAppKey` 로, 처리기 메서드 이름을 고유하게 했다 — `view` 로 두면 기존 operationId(`view_8~10`)가 밀린다.
-- 스펙 2.2 의 추정 「분류자 산출물은 `package` 뒤에야 붙는다」는 틀렸다 — `compile` 만 돌려도 깨지지 않았다(까닭은 보지 않았다). 실행 jar 때문에 사이트 빌드는 어차피 `package` 다.
+- 스펙 2.2 의 추정 「분류자 산출물은 `package` 뒤에야 붙는다」는 판정하지 못했다 — `compile` 만 돌려도 깨지지 않았지만, 분류자 jar 가 붙어서인지 reactor 가 `target/classes` 로 대신해서인지 가리지 못했다. 실행 jar 때문에 사이트 빌드는 어차피 `package` 다.
 
 ### 확인한 것(스펙의 추정)
 
@@ -9866,6 +9866,6 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 
 ### 미실행
 
-- `mise run e2e`(지시로 제외). 프런트 기본 빌드(`npm run build`)와 `ONDOLITHJ_SITE=1` 빌드는 돌리지 않았다 — 별칭은 vitest·tsc 가 같은 설정으로 쓴다. 사이트 프런트 빌드는 PR2 다.
+- `mise run e2e`(지시로 제외). `ONDOLITHJ_SITE=1` 프런트 빌드는 돌리지 않았다(사이트 프런트는 PR2). 기본 빌드(`npm run build`)는 돌렸다.
 - CI 에 `site-example` 단계 더하기(선택, 사용자 승인 필요) — 하지 않았다.
 - 메모리 재측정 — 사이트 확장이 끝난 뒤 한 번(CLAUDE.md).

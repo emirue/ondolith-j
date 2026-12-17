@@ -44,10 +44,11 @@ public final class SiteFixture {
 
 	/**
 	 * 예제 사이트로 띄운 운영 컨텍스트 하나(AppApiTest·AppApiSettingsTest 가 함께 쓴다 — 새 컨텍스트를 줄인다). 설정이 같아야 하므로 인자는 여기서만 정한다.
-	 * 시험끼리 상태를 나누므로 각 시험은 켜기·키·IP 를 스스로 정한다.
+	 * 시험끼리 상태를 나누므로 각 시험은 켜기·키·IP 를 스스로 정한다. 닫혀 있으면 새로 띄운다 — startRunning 이 Launcher.current 를 이것으로 바꾸므로,
+	 * 다음 클래스의 @AfterEach 가 자기 컨텍스트를 못 띄운 채 Launcher.current().close() 를 부르면 닫힌다(SwitchTest 「마이그레이션이 실패하면」).
 	 */
 	public static synchronized AuthFixture app() throws Exception {
-		if (app == null) {
+		if (app == null || !app.ctx.isActive()) {
 			AuthFixture f = new AuthFixture(PG, newDatabase());
 			f.site = example.site.ExampleSite.class;
 			app = f.start(false, "--ondolithj.origin-secret=" + ORIGIN_SECRET);

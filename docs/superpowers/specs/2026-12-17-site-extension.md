@@ -42,7 +42,7 @@
   `app` 은 `dev.ondolithj:ondolith-j:<코어 판>` 의 분류자 `plain` 에 의존하고, 자기 `spring-boot-maven-plugin` 으로 실행 jar 를 만든다. 빌드는 `-Drevision=<코어 판> package` 로 한다.
 - install 도 원격 저장소도 쓰지 않는다. 이 pom 은 `${revision}` 을 쓰는데, flatten 플러그인 없이 install·deploy 한 pom 은 Maven 이 소비하지 못한다
   (확인: Maven 「CI Friendly Versions — Install / Deploy」). reactor 안에서는 그 문제가 없다(확인: PR1 `mise run site-example` — 로컬 저장소에 `dev/ondolithj` 가 없는 채로 빌드되고 사이트 jar 가 뜬다).
-- 사이트 빌드는 `package` 이상으로 돌린다 — 실행 jar 가 그 단계에서 생긴다. (PR1 확인: 「분류자 산출물은 `package` 뒤에야 붙는다」는 추정은 틀렸다. `compile` 만 돌려도 깨지지 않았다. 까닭은 보지 않았다)
+- 사이트 빌드는 `package` 이상으로 돌린다 — 실행 jar 가 그 단계에서 생긴다. (PR1: 「분류자 산출물은 `package` 뒤에야 붙는다」는 판정하지 못했다. `compile` 만 돌려도 깨지지 않았지만, 분류자 jar 가 붙어서인지 reactor 가 `target/classes` 로 대신해서인지는 가리지 못했다)
 - `CORE_VERSION` 대조(원문 §12)는 사이트 저장소의 몫이다. `git -C core describe --tags --exact-match` 가 그 파일과 다르면 빌드를 멈춘다. `docs/deploy.md` 새 절에 한 줄로 적는다.
 
 ### 2.3 확장 지점 — 공개 패키지 `dev.ondolithj.site`(약속)
@@ -67,7 +67,7 @@
 
 - 사이트 jar 는 classpath 루트의 `application.properties` 와 `db/migration` 을 갖지 않는다. 같은 이름의 classpath 자원은 먼저 잡힌 한 벌만 읽혀,
   코어의 보안 설정(`forward-headers-strategy=none`, multipart 끔, `max-swallow-size=0`, 본문 로거 INFO 등)이 소리 없이 사라질 수 있다
-  (추정 — Spring Boot 「Externalized Configuration」은 `classpath:` 위치에 와일드카드를 쓸 수 없다고만 한다). 기동 점검이 두 자원이 코어(`Launcher` 의 코드 출처) 밖에서도 나오면 거부한다.
+  (추정 — Spring Boot 「Externalized Configuration」은 `classpath:` 위치에 와일드카드를 쓸 수 없다고만 한다). 기동 점검이 두 자원이 코어(`Launcher` 의 코드 출처) 밖에서도 나오면 거부한다(PR1 확인: 사이트 실행 jar 의 `BOOT-INF/classes` 에 넣으면 `jar:nested:` 주소로 잡혀 뜨지 않는다. 「한 벌만 읽힌다」는 직접 보지 않았다).
   사이트 설정은 바깥 `config/application.properties`(`docs/deploy.md` 2절)에 둔다 — 키 단위로 덮는다.
 - DB 는 Spring `JdbcClient` 를 주입받아 쓴다. 사이트 표에 JPA 엔티티를 두지 않는다(엔티티 스캔은 `dev.ondolithj` 아래다 — 추정).
 - 오류는 Spring 예외(`ResponseStatusException` 등)로 던진다. 코어 `ApiErrors` 가 Problem Details 로 바꾼다.
