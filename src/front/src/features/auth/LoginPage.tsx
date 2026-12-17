@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -11,6 +11,15 @@ import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { safeNext } from "./safeNext";
+import { socialLabel } from "./social";
+
+/** 소셜 콜백이 돌려준 짧은 코드(서버가 고른 상수 넷). 그 밖의 값은 보이지 않는다. */
+const SOCIAL_RESULTS = new Map([
+  ["none", "연결된 계정이 없습니다. 로그인한 뒤 연결하세요"],
+  ["failed", "소셜 로그인에 실패했습니다. 다시 시도하세요"],
+  ["limited", "잠시 뒤 다시 시도하세요"],
+  ["unverified", "이메일 확인이 끝나지 않았습니다. 받은 확인 메일의 링크를 여세요. 메일이 오지 않으면 비밀번호 찾기를 쓰거나 사이트 관리자에게 문의하세요."],
+]);
 
 const loginSchema = z.object({
   email: z.string().trim().min(1, "필수입니다").max(254, "254자 이하"),
@@ -27,8 +36,17 @@ type LoginValues = z.infer<typeof loginSchema>;
 export function LoginPage() {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   const alertRef = useRef<HTMLParagraphElement>(null);
-  const [error, setError] = useState<string | null>(null);
   const [params] = useSearchParams();
+  const [error, setError] = useState<string | null>(() => SOCIAL_RESULTS.get(params.get("social") ?? "") ?? null);
+  // 실패는 조용히 — 단추가 없을 뿐이다
+  const providers = useQuery({
+    queryKey: ["auth", "social"],
+    queryFn: async () => {
+      const { data, response } = await api.GET("/api/auth/social/providers");
+      if (!response.ok || !data) throw new Error(`social providers ${response.status}`);
+      return data.providers ?? [];
+    },
+  }).data ?? [];
   const navigate = useNavigate();
   const queries = useQueryClient();
   const signupOpen = useSite().data?.signup_open === true; // 링크는 정확히 true 일 때만 — 값을 모르면 늘 실패할 수 있는 링크를 내놓지 않는다
@@ -69,6 +87,18 @@ export function LoginPage() {
     }
   });
 
+  // 인가 주소로 문서째 옮긴다 — 돌아오는 곳은 서버가 정한 고정 주소다(next 를 실어 보내지 않는다)
+  const startSocial = async (provider: string) => {
+    setError(null);
+    try {
+      const { data, response } = await api.POST("/api/auth/social/{provider}", { params: { path: { provider } } });
+      if (response.ok && data?.authorize_url) return window.location.assign(data.authorize_url);
+      setError(response.status === 429 ? "잠시 뒤 다시 시도하세요" : "소셜 로그인을 시작하지 못했습니다");
+    } catch {
+      setError("서버에 연결하지 못했습니다");
+    }
+  };
+
   return (
     <main className="mx-auto max-w-sm p-6">
       <h1 ref={heading} tabIndex={-1} className="mb-4 text-2xl font-semibold outline-none">로그인</h1>
@@ -94,6 +124,13 @@ export function LoginPage() {
         </div>
         <Button type="submit" disabled={isSubmitting}>로그인</Button>
       </form>
+      {providers.length > 0 && (
+        <div className="mt-4 flex flex-col gap-2">
+          {providers.map((p) => (
+            <Button key={p} type="button" variant="outline" onClick={() => void startSocial(p)}>{socialLabel(p)}로 로그인</Button>
+          ))}
+        </div>
+      )}
       <p className="mt-4 text-sm">
         {signupOpen && <><Link to="/signup" className="underline">회원가입</Link> · </>}
         <Link to="/password/reset" className="underline">비밀번호 찾기</Link>

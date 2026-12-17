@@ -363,9 +363,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_5"];
+        get: operations["view_6"];
         put?: never;
-        post: operations["save_6"];
+        post: operations["save_7"];
         delete?: never;
         options?: never;
         head?: never;
@@ -651,9 +651,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_4"];
+        get: operations["view_5"];
         put?: never;
-        post: operations["save_5"];
+        post: operations["save_6"];
         delete?: never;
         options?: never;
         head?: never;
@@ -669,7 +669,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["save_4"];
+        post: operations["save_5"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1083,9 +1083,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_3"];
+        get: operations["view_4"];
         put?: never;
-        post: operations["save_3"];
+        post: operations["save_4"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1147,9 +1147,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_2"];
+        get: operations["view_3"];
         put?: never;
-        post: operations["save_2"];
+        post: operations["save_3"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1358,6 +1358,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/social": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["view_2"];
+        put?: never;
+        post: operations["save_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1796,6 +1812,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/social/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["providers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/social/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["begin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/social/{provider}/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["callback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/boards/{slug}": {
         parameters: {
             query?: never;
@@ -1988,6 +2052,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["connections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/connections/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["connect"];
+        delete: operations["unlink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/display-name": {
         parameters: {
             query?: never;
@@ -2030,6 +2126,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/reauth": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["member"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2139,7 +2251,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_8"];
+        get: operations["view_9"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2235,7 +2347,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_7"];
+        get: operations["view_8"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2523,7 +2635,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["view_6"];
+        get: operations["view_7"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2733,6 +2845,9 @@ export interface components {
             items?: components["schemas"]["AttachmentModItem"][];
             /** Format: uuid */
             next?: string | null;
+        };
+        Authorize: {
+            authorize_url?: string;
         };
         AutoRequest: {
             enabled?: boolean;
@@ -2989,6 +3104,15 @@ export interface components {
             status?: string;
             /** Format: int64 */
             total_amount?: number;
+        };
+        Connection: {
+            /** Format: date-time */
+            connected_at?: string;
+            provider?: string;
+        };
+        Connections: {
+            connections?: components["schemas"]["Connection"][];
+            has_password?: boolean;
         };
         CountInput: {
             /** Format: int32 */
@@ -3803,6 +3927,18 @@ export interface components {
         ProfileFieldList: {
             items?: components["schemas"]["ProfileField"][];
         };
+        ProviderView: {
+            callback_url?: string;
+            client_id?: string;
+            enabled?: boolean;
+            label?: string;
+            provider?: string;
+            secret_set?: boolean;
+            state?: string;
+        };
+        Providers: {
+            providers?: string[];
+        };
         PublicBoard: {
             allow_attachments?: boolean;
             allow_comments?: boolean;
@@ -4146,6 +4282,16 @@ export interface components {
         };
         SiteTypeInput: {
             type?: string;
+        };
+        SocialInput: {
+            client_id?: string;
+            client_secret?: string;
+            enabled?: boolean;
+            provider?: string;
+        };
+        SocialView: {
+            can_manage?: boolean;
+            providers?: components["schemas"]["ProviderView"][];
         };
         StockList: {
             exact?: boolean;
@@ -6053,7 +6199,7 @@ export interface operations {
             };
         };
     };
-    view_5: {
+    view_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -6100,7 +6246,7 @@ export interface operations {
             };
         };
     };
-    save_6: {
+    save_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -7547,7 +7693,7 @@ export interface operations {
             };
         };
     };
-    view_4: {
+    view_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -7585,7 +7731,7 @@ export interface operations {
             };
         };
     };
-    save_5: {
+    save_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -7652,7 +7798,7 @@ export interface operations {
             };
         };
     };
-    save_4: {
+    save_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -9891,7 +10037,7 @@ export interface operations {
             };
         };
     };
-    view_3: {
+    view_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -9938,7 +10084,7 @@ export interface operations {
             };
         };
     };
-    save_3: {
+    save_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -10216,7 +10362,7 @@ export interface operations {
             };
         };
     };
-    view_2: {
+    view_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -10263,7 +10409,7 @@ export interface operations {
             };
         };
     };
-    save_2: {
+    save_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -11511,6 +11657,120 @@ export interface operations {
                 };
             };
             /** @description errors.type(cms 또는 shop) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    view_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 프로바이더별 클라이언트 ID·상태·콜백 주소(설정의 사이트 주소로 만든 표시용). 시크릿은 secret_set 뿐. can_manage 는 저장할 수 있는가(최고 관리자) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SocialView"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description settings.update 권한 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 관리자 경로 요청이 너무 많음. Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    save_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SocialInput"];
+            };
+        };
+        responses: {
+            /** @description 저장됨(값이 같아도). 바뀐 키가 있으면 같은 트랜잭션에서 settings.update 기록(요약은 키 이름뿐) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 JSON 이 아님 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description settings.update 권한 없음·재인증 필요·최고 관리자 아님·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.provider·errors.client_id·errors.client_secret(꼴·켤 때 키 없음·열 수 없는 저장된 시크릿) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -13133,7 +13393,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 비밀번호를 비우고 그 계정의 세션을 모두 끝냄. 활성이면 재설정 메일을 저장된 주소로 보낸다 */
+            /** @description 비밀번호를 비우고 그 계정의 세션과 소셜 연결을 모두 끝냄. 활성이면 재설정 메일을 저장된 주소로 보낸다 */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -13532,6 +13792,99 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["Remembered"];
                 };
+            };
+        };
+    };
+    providers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 로그인 단추를 낼 프로바이더(켜져 있고 키가 있는 것, google·kakao·naver 차례) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Providers"];
+                };
+            };
+        };
+    };
+    begin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 로그인 시작. state 를 세션에 두고(없으면 만든다) 인가 주소를 준다. 본문은 읽지 않는다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Authorize"];
+                };
+            };
+            /** @description CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 모르거나 꺼졌거나 키가 없는 프로바이더 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 시도가 너무 많음(IP 당, 콜백과 함께 센다). Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    callback: {
+        parameters: {
+            query?: {
+                code?: string;
+                state?: string;
+                error?: string;
+            };
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 늘 302. 로그인 성공은 /, 실패는 /login?social=failed·none(연결된 계정 없음)·unverified·limited, 연결은 /me/connections?social=connected·taken·failed */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -14406,6 +14759,140 @@ export interface operations {
             };
         };
     };
+    connections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 본인의 연결(프로바이더·연결 시각). has_password 가 거짓이면 마지막 연결은 해제할 수 없다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Connections"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    connect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 연결 시작. state 와 시작한 사용자를 세션에 두고 인가 주소를 준다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Authorize"];
+                };
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 모르거나 꺼졌거나 키가 없는 프로바이더 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    unlink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 해제함 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 재인증 필요(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 그 프로바이더의 연결이 없음 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 비밀번호 없는 계정의 마지막 연결(마지막 로그인 수단) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     displayName: {
         parameters: {
             query?: never;
@@ -14618,6 +15105,64 @@ export interface operations {
             };
         };
     };
+    member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReauthRequest"];
+            };
+        };
+        responses: {
+            /** @description 재인증됨. 15분 동안 재인증 대상 동작(소셜 연결·해제)이 열린다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인이 필요함 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 비밀번호가 맞지 않음(type urn:ondolithj:problem:reauth-required)·CSRF 토큰 없음 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 입력 오류. errors.password */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description 시도가 너무 많음(관리자 재인증과 같은 계정당 셈). Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     withdraw: {
         parameters: {
             query?: never;
@@ -14631,7 +15176,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 탈퇴함(비활성화). 이 세션과 다른 기기의 로그인이 끝나고 재설정·확인 토큰이 지워진다. 주문·글은 남는다 */
+            /** @description 탈퇴함(비활성화). 이 세션과 다른 기기의 로그인이 끝나고 재설정·확인 토큰과 소셜 연결이 지워진다. 주문·글은 남는다 */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -14850,7 +15395,7 @@ export interface operations {
             };
         };
     };
-    view_8: {
+    view_9: {
         parameters: {
             query?: never;
             header?: never;
@@ -15082,7 +15627,7 @@ export interface operations {
             };
         };
     };
-    view_7: {
+    view_8: {
         parameters: {
             query?: never;
             header?: never;
@@ -16148,7 +16693,7 @@ export interface operations {
             };
         };
     };
-    view_6: {
+    view_7: {
         parameters: {
             query?: never;
             header?: never;

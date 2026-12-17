@@ -74,6 +74,7 @@ function MeForm({ email, displayName }: { email: string; displayName: string }) 
       </form>
       <ProfileFields />
       <p className="mt-6 text-sm"><Link to="/me/password" className="underline">비밀번호 변경</Link></p>
+      <p className="mt-2 text-sm"><Link to="/me/connections" className="underline">소셜 연결</Link></p>
       <p className="mt-2 text-sm"><Link to="/me/delete" className="underline">회원 탈퇴</Link></p>
     </>
   );

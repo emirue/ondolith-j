@@ -15465,7 +15465,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "type" : "object"
+                  "$ref" : "#/components/schemas/Authorize"
                 }
               }
             },

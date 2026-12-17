@@ -123,7 +123,7 @@ class SocialController {
 
 	@PublicApi
 	@PostMapping("/api/auth/social/{provider}")
-	@ApiResponse(responseCode = "200", description = "로그인 시작. state 를 세션에 두고(없으면 만든다) 인가 주소를 준다. 본문은 읽지 않는다")
+	@ApiResponse(responseCode = "200", description = "로그인 시작. state 를 세션에 두고(없으면 만든다) 인가 주소를 준다. 본문은 읽지 않는다", content = @Content(schema = @Schema(implementation = Authorize.class)))
 	@ApiResponse(responseCode = "403", description = "CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "모르거나 꺼졌거나 키가 없는 프로바이더", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "시도가 너무 많음(IP 당, 콜백과 함께 센다). Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
