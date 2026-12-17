@@ -113,3 +113,19 @@ describe("시스템 정보", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 });
+
+describe("사이트 칸(사이트 확장 스펙 PR2)", () => {
+  it("사이트 확장 실행 파일이면 사이트 이름과 판", async () => {
+    renderSystem(() =>
+      json(200, { version: "0.0.1-test", shell: null, database: { server_version: "18.1" }, pending_count: 0, migrations: [], site: { name: "example-site", version: "1.0.0" } }),
+    );
+    await screen.findByRole("table", { name: "마이그레이션" });
+    expect(screen.getByText("사이트", { selector: "dt" }).nextElementSibling?.textContent).toBe("example-site 1.0.0");
+  });
+
+  it("site 가 null 이면 사이트 줄이 없다", async () => {
+    renderSystem(() => json(200, { version: "0.0.1-test", shell: null, database: { server_version: "18.1" }, pending_count: 0, migrations: [], site: null }));
+    await screen.findByRole("table", { name: "마이그레이션" });
+    expect(screen.queryByText("사이트", { selector: "dt" })).toBeNull();
+  });
+});

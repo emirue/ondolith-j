@@ -108,17 +108,22 @@ const opens = (s: (typeof ADMIN_SCREENS)[number], site: AdminSite) => (s.site ? 
 /**
  * `/admin` 의 자식 라우트. 권한과 관계없이 모두 둔다 — 숨김은 메뉴만, 막는 것은 서버다. `/admin` 자체는 대시보드(A-101, 3-J PJ-8). 주문 위젯은 커머스 chunk 의 화면이다(PJ-6).
  * shop 이 아니면 shop 항목의 라우트가 없다 — 다른 없는 주소처럼 「찾을 수 없습니다」이고 커머스 chunk 를 받지 않는다(3-A1 스펙 5.3). orders 항목은 orderView 일 때.
+ * 사이트 화면(@site 의 SITE)은 /admin/site/ 아래에 모두 둔다(사이트 확장 스펙 2.7).
  */
 export function adminRoutes(site: AdminSite): ReactElement {
   return (
     <>
       <Route index element={<DashboardPage site={site} orders={<ShopScreen screen="dashboardOrders" />} />} />
       {ADMIN_SCREENS.filter((s) => opens(s, site)).map((s) => <Route key={s.path} path={s.path} element={s.element} />)}
+      {SITE?.screens.map((s) => <Route key={`site/${s.path}`} path={`site/${s.path}`} element={s.element} />)}
     </>
   );
 }
 
-/** 관리자 셸: 제목, 메뉴(`/api/me` 의 can 이 true 이고 A-201 에서 숨기지 않은 항목만 — 숨긴 화면도 라우트는 있다, FR-720), 로그아웃, 하위 화면. */
+/**
+ * 관리자 셸: 제목, 메뉴(`/api/me` 의 can 이 true 이고 A-201 에서 숨기지 않은 항목만 — 숨긴 화면도 라우트는 있다, FR-720), 로그아웃, 하위 화면.
+ * 사이트 화면은 메뉴 맨 앞(대시보드 바로 아래)의 「사이트」 묶음이다 — 메뉴 숨김은 코어 화면에만 걸린다(사이트 확장 스펙 2.7).
+ */
 export function AdminLayout() {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   const logout = useLogout();
@@ -127,6 +132,7 @@ export function AdminLayout() {
   // site 읽기에 실패하면 쇼핑몰이 아니고 주문도 없고 숨긴 메뉴도 없는 것으로 본다
   const site = adminSite(siteData);
   const hidden = siteData?.hidden_menus ?? [];
+  const siteMenu = SITE?.screens.filter((s) => s.menu && can?.[s.perm] === true) ?? [];
   // 테마 화면(6-J2): can 은 부를지만 정한다 — 화면 범위만 있어도 참이라(J1 검토 M-6) 그리는 항목은 서버가 화면마다 판정한 목록뿐이다.
   // 키가 ["admin", "themes"] 아래라 테마 켜기·올리기·지우기(ThemesPage 의 무효화)가 이 목록도 다시 읽게 한다. 읽기 실패는 메뉴가 없는 것으로 본다
   const themeScreens = useQuery({
@@ -158,6 +164,18 @@ export function AdminLayout() {
       {/* 인쇄(QR 라벨)에는 화면만 찍는다 — 셸을 숨긴다 */}
       <Button type="button" variant="outline" className="print:hidden" onClick={logout}>로그아웃</Button>
       <nav aria-label="관리자 메뉴" className="my-4 print:hidden">
+        {siteMenu.length > 0 && (
+          <div className="mb-1 flex flex-wrap gap-x-4 gap-y-1">
+            <span id="site-screens-menu" className="font-medium">사이트</span>
+            <ul aria-labelledby="site-screens-menu" className="flex flex-wrap gap-x-4 gap-y-1">
+              {siteMenu.map((s) => (
+                <li key={s.path}>
+                  <NavLink to={`/admin/site/${s.path}`} className="underline aria-[current=page]:font-semibold">{s.name}</NavLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <ul className="flex flex-wrap gap-x-4 gap-y-1">
           {ADMIN_SCREENS.filter((s) => s.menu && can?.[s.perm] === true && opens(s, site) && !hidden.includes(s.path)).map((s) => (
             <li key={s.path}>

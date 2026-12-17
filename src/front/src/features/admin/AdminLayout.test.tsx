@@ -5,10 +5,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, mockApi, renderWithQuery } from "@/test-api";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { SITE as EXAMPLE } from "@/extension/example";
+import type { SiteExtension, SiteScreen } from "@/extension/types";
 import { ADMIN_SCREENS, AdminLayout, adminRoutes } from "./AdminLayout";
 
 // 사이트 확장(@site). 기본은 코어만의 빌드와 같은 null — 시험 하나가 잠깐 바꾼다
-const site = vi.hoisted(() => ({ SITE: null as null | { screens: [] } }));
+const site = vi.hoisted(() => ({ SITE: null as SiteExtension | null }));
 vi.mock("@site", () => site);
 
 afterEach(() => vi.unstubAllGlobals());
@@ -527,5 +529,96 @@ describe("커스텀 API 메뉴(A-213, 사이트 확장 스펙 2.7)", () => {
     } finally {
       site.SITE = null;
     }
+  });
+});
+
+describe("사이트 묶음(사이트 확장 스펙 2.7·PR2)", () => {
+  const SCREENS: SiteScreen[] = [
+    { path: "notes", name: "메모", perm: "site.notes_view", menu: true, element: <h2>메모 화면</h2> },
+    { path: "secret", name: "비밀", perm: "site.secret", menu: true, element: <h2>비밀 화면</h2> },
+    { path: "notes/:id", name: "메모 상세", perm: "site.notes_view", menu: false, element: <h2>메모 상세 화면</h2> },
+  ];
+
+  it("대시보드 바로 아래(메뉴의 첫 묶음)에 「사이트」 묶음 — 권한 있는 화면만, menu false 는 없다", async () => {
+    site.SITE = { screens: SCREENS };
+    try {
+      renderLayout({ "admin.access": true, "settings.update": true, "site.notes_view": true, "site.secret": false });
+      const nav = await screen.findByRole("navigation", { name: "관리자 메뉴" });
+      const group = await within(nav).findByRole("list", { name: "사이트" });
+      expect(within(group).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["메모", "/admin/site/notes"]]);
+      await within(nav).findByRole("link", { name: "사이트 설정" });
+      expect(within(nav).getAllByRole("link")[0]).toHaveTextContent("메모");
+    } finally {
+      site.SITE = null;
+    }
+  });
+
+  it("라우트는 권한과 관계없이 모두 있다 — menu false 는 주소로만 열리고, 막는 것은 서버다", async () => {
+    site.SITE = { screens: SCREENS };
+    try {
+      renderLayout({ "admin.access": true, "site.notes_view": true }, "/admin/site/notes/7");
+      expect(await screen.findByRole("heading", { name: "메모 상세 화면" })).toBeInTheDocument();
+      cleanup();
+      renderLayout({ "admin.access": true }, "/admin/site/secret");
+      expect(await screen.findByRole("heading", { name: "비밀 화면" })).toBeInTheDocument();
+      expect(within(screen.getByRole("navigation", { name: "관리자 메뉴" })).queryByRole("list", { name: "사이트" })).toBeNull();
+    } finally {
+      site.SITE = null;
+    }
+  });
+
+  it("숨김 목록(hidden_menus)은 사이트 화면에 걸리지 않는다", async () => {
+    site.SITE = { screens: SCREENS };
+    try {
+      mockApi((req) =>
+        new URL(req.url).pathname === "/api/site"
+          ? json(200, { name: "t", type: "cms", hidden_menus: ["notes", "site/notes", "settings"] })
+          : json(200, { user: { id: "u1", email: "op@ondolith.test", role: "admin" }, can: { "admin.access": true, "settings.update": true, "site.notes_view": true } }),
+      );
+      renderWithQuery(
+        <Routes>
+          <Route path="/admin" element={<AdminLayout />}>{adminRoutes({ shop: false, orderView: false })}</Route>
+        </Routes>,
+        "/admin",
+        { notice: true },
+      );
+      const nav = await screen.findByRole("navigation", { name: "관리자 메뉴" });
+      // /api/me 를 읽은 뒤(묶음이 있다), /api/site 를 읽은 뒤(코어 화면은 숨었다)
+      await within(nav).findByRole("list", { name: "사이트" });
+      await vi.waitFor(() => expect(within(nav).queryByRole("link", { name: "사이트 설정" })).toBeNull());
+      expect(within(within(nav).getByRole("list", { name: "사이트" })).getByRole("link", { name: "메모" })).toBeInTheDocument();
+    } finally {
+      site.SITE = null;
+    }
+  });
+
+  it("예제 사이트(src/extension/example)의 메모 화면이 사이드바에 보이고 누르면 열린다", async () => {
+    site.SITE = EXAMPLE;
+    try {
+      mockApi((req) =>
+        new URL(req.url).pathname === "/api/admin/site/notes"
+          ? json(200, { notes: [{ id: 1, body: "첫 메모" }] })
+          : json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can: { "admin.access": true, "site.notes_view": true } }),
+      );
+      renderWithQuery(
+        <Routes>
+          <Route path="/admin" element={<AdminLayout />}>{adminRoutes({ shop: false, orderView: false })}</Route>
+        </Routes>,
+        "/admin",
+        { notice: true },
+      );
+      const group = await screen.findByRole("list", { name: "사이트" });
+      await userEvent.setup().click(within(group).getByRole("link", { name: "메모" }));
+      expect(await screen.findByText("첫 메모")).toBeInTheDocument();
+    } finally {
+      site.SITE = null;
+    }
+  });
+
+  it("SITE 가 없으면 사이트 키를 가져도 묶음이 없다", async () => {
+    renderLayout({ "admin.access": true, "settings.update": true, "site.notes_view": true });
+    const nav = await screen.findByRole("navigation", { name: "관리자 메뉴" });
+    await within(nav).findByRole("link", { name: "사이트 설정" });
+    expect(within(nav).queryByRole("list", { name: "사이트" })).toBeNull();
   });
 });

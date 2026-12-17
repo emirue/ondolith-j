@@ -25,6 +25,9 @@ const SRC = path.resolve(import.meta.dirname, "../..");
 const ADMIN_API_ELSEWHERE: Record<string, string> = {
   "features/auth/AdminGate.tsx": "관리 화면 문지기 — 읽기만 한다",
   "shared/api/useSave.tsx": "재인증 /api/admin/reauth(PLAIN) — 모든 useSave 가 쓴다",
+  // 사이트 관리자 API(/api/admin/site/…)는 코어 schema 밖이라 아래 표의 대상이 아니다 — 묻는지는 사이트가 정한다(사이트 확장 스펙 2.7)
+  "extension/api.ts": "사이트 관리자 API 경로 꼴(SitePath)",
+  "extension/example/NotesPage.tsx": "시험용 사이트 화면(ExampleAdminController)",
 };
 
 /** FR-725 의 대상(원문 10-requirements FR-725 의 낱말). */

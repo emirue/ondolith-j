@@ -14,6 +14,8 @@ type BoardRef = components["schemas"]["BoardRef"];
 type ActiveTheme = components["schemas"]["ActiveTheme"];
 /** 성공했다. gone 이면 연 단추가 다시 읽은 화면에서 사라진다. */
 type Done = (gone: boolean) => void;
+/** 권한 키의 보이는 글자 */
+type KeyText = (key: string) => string;
 
 /**
  * /admin/roles — 역할과 권한(A-403·A-404). superuser 역할은 편집할 수 없다(R5).
@@ -21,6 +23,7 @@ type Done = (gone: boolean) => void;
  * 범위 가능 권한(scoped)은 게시판을 골라 줄 수 있다. theme.edit_content 는 켜진 테마의 화면 하나로 줄 수 있다(화면 목록·테마 키는 서버가 준다, 6-J3).
  * 부여 줄은 (키, 게시판, 테마 키, 테마 화면)이고, 빼기는 그 줄의 board_id·theme_key·theme_screen 만 보낸다(전역 줄은 보내지 않는다).
  * 단추마다 부품과 useSave 를 따로 둔다(ConfirmButton 하나에 useSave 하나). /api/me 가 실패하면 단추만 숨긴다(사용자 목록과 같다).
+ * 사이트 키(site.*)는 키 옆에 사이트가 붙인 이름을 보인다(사이트 확장 스펙 PR2) — 코어 키는 키 그대로다.
  */
 export function RolesPage() {
   const heading = useFocusOnMount<HTMLHeadingElement>();
@@ -56,16 +59,18 @@ export function RolesPage() {
   const scoped = new Set(perms.filter((p) => p.scoped === true).map((p) => p.key ?? ""));
   const boards = roles.data?.boards ?? [];
   const theme = roles.data?.theme;
+  const siteNames = new Map(perms.filter((p) => p.key?.startsWith("site.")).map((p) => [p.key, p.description]));
+  const label: KeyText = (k) => (siteNames.has(k) ? `${k} (${siteNames.get(k)})` : k);
   return (
     <>
       <h2 ref={heading} tabIndex={-1} className="mb-4 text-xl font-semibold outline-none">역할</h2>
       {roles.isError && <LoadFailure error={roles.error} failed="역할을 불러오지 못했습니다" />}
-      {roles.data?.roles?.map((r) => <RoleSection key={r.id} role={r} all={r.visitor_only ? visitor : all} scoped={scoped} boards={boards} theme={theme} manage={manage} done={done} />)}
+      {roles.data?.roles?.map((r) => <RoleSection key={r.id} role={r} all={r.visitor_only ? visitor : all} scoped={scoped} boards={boards} theme={theme} manage={manage} done={done} label={label} />)}
     </>
   );
 }
 
-function RoleSection({ role, all, scoped, boards, theme, manage, done }: { role: RoleView; all: string[]; scoped: Set<string>; boards: BoardRef[]; theme?: ActiveTheme; manage: boolean; done: Done }) {
+function RoleSection({ role, all, scoped, boards, theme, manage, done, label }: { role: RoleView; all: string[]; scoped: Set<string>; boards: BoardRef[]; theme?: ActiveTheme; manage: boolean; done: Done; label: KeyText }) {
   const title = useId();
   const id = role.id ?? "";
   const grants = role.permissions ?? [];
@@ -83,7 +88,7 @@ function RoleSection({ role, all, scoped, boards, theme, manage, done }: { role:
           <ul aria-label="권한" className="space-y-1 text-sm">
             {grants.map((g) => (
               <li key={`${g.key}|${g.board_id ?? ""}|${g.theme_key ?? ""}|${g.theme_screen ?? ""}`} className="flex items-center gap-2">
-                <span>{g.key}</span>
+                <span>{label(g.key ?? "")}</span>
                 {g.board_id != null && <span>(게시판: {g.board_name})</span>}
                 {g.theme_screen != null && <span>(테마 화면: {g.theme_key}/{g.theme_screen})</span>}
                 {/* 6-J3: 다른 테마에서 준 화면 범위는 남되 효력이 없다 — R9 의 「빼세요」와 다르다 */}
@@ -96,7 +101,7 @@ function RoleSection({ role, all, scoped, boards, theme, manage, done }: { role:
               </li>
             ))}
           </ul>
-          {manage && options.length > 0 && <GrantPermission id={id} options={options} scoped={scoped} boards={boards} theme={theme} done={done} />}
+          {manage && options.length > 0 && <GrantPermission id={id} options={options} scoped={scoped} boards={boards} theme={theme} done={done} label={label} />}
         </>
       )}
     </section>
@@ -114,7 +119,7 @@ function RevokePermission({ id, permission, boardId, boardName, themeKey, themeS
   return <ConfirmButton label="빼기" title="권한을 뺄까요?" description={`이 역할에서 ${permission}${where} 권한을 뺍니다`} destructive save={save} values={{ permission, board_id: boardId ?? undefined, theme_key: themeKey ?? undefined, theme_screen: themeScreen ?? undefined }} />;
 }
 
-function GrantPermission({ id, options, scoped, boards, theme, done }: { id: string; options: string[]; scoped: Set<string>; boards: BoardRef[]; theme?: ActiveTheme; done: Done }) {
+function GrantPermission({ id, options, scoped, boards, theme, done, label }: { id: string; options: string[]; scoped: Set<string>; boards: BoardRef[]; theme?: ActiveTheme; done: Done; label: KeyText }) {
   const field = useId();
   const boardField = useId();
   const screenField = useId();
@@ -164,7 +169,7 @@ function GrantPermission({ id, options, scoped, boards, theme, done }: { id: str
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${field}-error` : undefined}
         >
-          {options.map((k) => <option key={k} value={k}>{k}</option>)}
+          {options.map((k) => <option key={k} value={k}>{label(k)}</option>)}
         </select>
         {error && <p id={`${field}-error`} className="text-sm text-destructive">{error}</p>}
       </div>
