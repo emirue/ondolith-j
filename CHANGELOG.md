@@ -11,7 +11,7 @@
 
 ## 미출시
 
-마이그레이션 V1~V36(`src/back/src/main/resources/db/migration`).
+마이그레이션 V1~V37(`src/back/src/main/resources/db/migration`).
 
 ### [되돌릴 수 없음]
 
@@ -22,7 +22,7 @@
 ### [트랜잭션 밖]
 
 - 없다. 모든 마이그레이션이 Flyway 기본값대로 마이그레이션마다 트랜잭션 하나로 돈다.
-- 근거(2026-12-17 grep, V1~V36 36파일):
+- 근거(2026-12-18 grep, V1~V37 37파일):
   - `CONCURRENTLY`·`ADD VALUE`·`VACUUM`·`executeInTransaction` 이 든 파일이 0개다.
   - 마이그레이션 폴더에 `.sql` 말고 다른 파일(스크립트 설정 `*.sql.conf`)이 없다.
   - `application.properties` 와 Java 코드에 `spring.flyway.*` 설정이 없다. 설치는 `Flyway.configure()` 에 데이터 소스와 위치만 주어 돌린다(`InstallService`).
@@ -34,6 +34,7 @@
 - V26 은 권한 `order.update` 의 설명 문구만 바꾼다.
 - V35 는 표 `social_accounts`(소셜 연결, 사용자 삭제에 CASCADE)를 더한다. 지우는 행은 없다.
 - V36 은 빈 표 `api_keys`(사이트 확장의 앱 키, 발급자 삭제에 SET NULL)를 더한다. 코어만 쓰는 설치에도 생긴다. 지우는 행은 없다.
+- V37 은 빈 표 `app_login_codes`(앱 문자 로그인의 인증번호 해시)·`app_sessions`(앱 토큰 해시)를 더한다. 코어만 쓰는 설치에도 생긴다. 지우는 행은 없다.
 - V10 의 `themes_not_builtin` 제약은 `NOT VALID` 다. 이미 있던 행은 검사하지 않는다.
 - **V31 은 기존 교환 행을 옮기지 않는다.**
   - V30 까지의 판에서 「교환한 품목에 환불」을 이미 만든 DB 가 V31 로 올라가면, 그 품목의 남은 수량 반품 요청이 영구히 422 다(`docs/decisions.md` M-1).
@@ -59,6 +60,11 @@
   - 사이트 jar 에서만: 사이트가 등록한 권한(`site.한마디`)이 기동 때 권한 표에 들어간다(이름만 고치고 지우지 않는다). 역할 편집기(A-404)가 키 옆 이름과 함께 주고 빼며, 모두가 갖는 역할(member·anonymous)과 게시판 범위로는 줄 수 없다. 관리자 메뉴 맨 앞에 「사이트」 묶음이 생긴다.
   - 사이트 jar 에서 코어 jar 로 되돌려도 뜬다. 권한 표의 `site.*` 행과 그 부여는 남고 권한으로는 효력이 없다. 다만 남은 `site.*` 가 든 역할은 최고 관리자만 사용자에게 주거나 뺄 수 있고, 그런 역할을 가진 비활성 계정은 최고 관리자만 다시 열 수 있다. 남은 부여는 최고 관리자가 A-404 에서 뺀다. 같은 키를 다시 등록하면 남은 부여가 살아나므로, 키를 뺄 때는 역할의 부여도 뺀다.
   - 사이트가 기댈 수 있는 약속에 더했다: `SitePermission`·`SiteExtension(permissions)`·`@SiteAdmin`·`SiteAdminTools`, 프런트 `src/extension/api.ts`. 만드는 법은 `docs/deploy.md` 14절.
+- **사이트 확장(PR3) — 앱 문자 로그인·문자(SMS) 설정**: 코어만 쓰는 설치는 동작이 같다 — 빈 표 둘(V37)만 생긴다.
+  - 사이트 jar 에서 사이트가 `SiteExtension.phone`(PhoneLookup)을 주면 `POST /api/app/auth/code|verify|logout` 이 열린다. 없으면 앱 키를 확인한 뒤 404 다. `@AppApi(PERSON)` 처리기는 `X-Ondolith-Session` 의 앱 토큰(유휴 180일)이 유효할 때만 열리고, 아니면 401 「로그인이 필요합니다」다.
+  - 인증번호 문자는 사이트의 `SiteExtension.sms`(SmsSender)로, 없으면 관리자 「문자(SMS)」(A-215)의 네이버 클라우드 SENS 설정으로 보낸다. SENS 를 쓰면 서버가 `sens.apigw.ntruss.com` 으로 HTTPS 를 나가야 한다. 설정이 비어 있으면 인증번호 요청은 202 인데 문자가 나가지 않는다 — 기동 로그 WARN 한 줄과 A-215 경고로만 알 수 있다.
+  - 문자 상한은 코드 상수다: 요청 IP 시간 20통, 번호 10분 3통·하루 10통, 확인 IP 10분 30번. 메모리라 재시작하면 풀린다. 보내지 못한 인증번호 문자는 작업 로그 `sms.failed`(가린 번호)로 남는다.
+  - 사이트가 기댈 수 있는 약속에 더했다: `Auth.PERSON`, `PhoneLookup`·`SmsSender`·`AppSessions`·`Phones`, `SiteExtension(permissions, phone, sms)`(한 인자 생성자는 그대로). `AppCaller.subject()` 는 이제 토큰이 유효할 때 대상을 담는다. 만드는 법은 `docs/deploy.md` 14절.
 - **동작 변화**
   - 메일(SMTP) 호스트가 IPv6 링크 로컬(`fe80::/10`)이나 `fd00:ec2::254` 로 풀려도 `blocked` 다. 전에는 IPv4 169.254/16 만 막았다. S3 와 같은 판정을 쓴다.
   - A-402 강제 재설정과 탈퇴가 그 계정의 소셜 연결을 함께 지운다.
