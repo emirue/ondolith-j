@@ -10,25 +10,38 @@
 
 ## 미출시
 
-마이그레이션 V1~V32(`src/back/src/main/resources/db/migration`).
+마이그레이션 V1~V34(`src/back/src/main/resources/db/migration`).
 
 ### [되돌릴 수 없음]
 
 - **V12 `signup`**: `UPDATE users SET email_verified_at = now() WHERE email_verified_at IS NULL`. 이메일 인증 이전의 계정(설치 관리자 포함)이 잠기지 않게 인증 시각을 채운다. 어느 계정이 원래 비어 있었는지는 남지 않는다.
+- **V34 `grant_theme_key`**: `DELETE FROM role_permissions WHERE theme_screen IS NOT NULL`. V33 의 테마 화면 범위 부여(테마 키 없음)를 지운다. 어느 테마에서 준 부여였는지 행에도 작업 로그에도 없어서 채우지 않고 지운다. 권한은 줄기만 하고(fail-closed), 필요하면 A-403 에서 다시 준다.
+  - V32 이하에서 바로 올라가는 설치에는 그런 행이 없다. V33 을 돌린 DB 에만 해당한다.
 
 ### [트랜잭션 밖]
 
 - 없다. 모든 마이그레이션이 Flyway 기본값대로 마이그레이션마다 트랜잭션 하나로 돈다.
-- 근거(2026-12-15 grep):
+- 근거(2026-12-17 grep, V1~V34 34파일):
   - `CONCURRENTLY`·`ADD VALUE`·`VACUUM`·`executeInTransaction` 이 든 파일이 0개다.
   - 마이그레이션 폴더에 `.sql` 말고 다른 파일(스크립트 설정 `*.sql.conf`)이 없다.
   - `application.properties` 와 Java 코드에 `spring.flyway.*` 설정이 없다. 설치는 `Flyway.configure()` 에 데이터 소스와 위치만 주어 돌린다(`InstallService`).
 
 ### 참고 — 데이터 손실이 아닌 것
 
-- V13·V28·V29·V30 의 `DROP CONSTRAINT`·`DROP TRIGGER` 는 같은 파일에서 바뀐 제약·트리거를 다시 만든다. 스키마만 바뀐다.
+- V13·V28·V29·V30·V33·V34 의 `DROP CONSTRAINT`·`DROP TRIGGER` 는 같은 파일에서 바뀐 제약·트리거를 다시 만든다. 스키마만 바뀐다.
+- V33 은 테마 선언 크기 상한을 4,096 → 131,072 B 로 넓히고, 표 `theme_screen_values` 와 권한 `theme.edit_content`(operator 에 전역), `role_permissions.theme_screen` 칸을 더한다. 지우는 행은 없다.
 - V26 은 권한 `order.update` 의 설명 문구만 바꾼다.
 - V10 의 `themes_not_builtin` 제약은 `NOT VALID` 다. 이미 있던 행은 검사하지 않는다.
 - **V31 은 기존 교환 행을 옮기지 않는다.**
   - V30 까지의 판에서 「교환한 품목에 환불」을 이미 만든 DB 가 V31 로 올라가면, 그 품목의 남은 수량 반품 요청이 영구히 422 다(`docs/decisions.md` M-1).
   - 그래서 첫 릴리즈는 V31 까지 함께 낸다. 3-H3 이 3-H2 보다 늦게 나가면 안 된다.
+
+### 업그레이드 때 알아야 할 것
+
+- **새 서버 전제**
+  - 관리자 백업(A-604)이 `pg_dump` 를 부른다. 서버에 `postgresql-client-18`(DB 와 같은 판 이상)이 있어야 한다. 없으면 백업 만들기만 실패하고 앱은 뜬다(`docs/deploy.md` 7절).
+  - 백업 폴더 `backup.dir`. 설정 파일에 없으면 설정 파일 옆 `backups` 다. 앱이 처음 만들 때 0700 이고, 이미 있던 폴더는 권한을 바꾸지 않는다. 기본 배치(`/opt/ondolith-j`)면 systemd `ReadWritePaths` 를 바꾸지 않아도 된다.
+- **새 의존성**: AWS SDK for Java 2.61.1(`s3`·`apache5-client`, Netty 전송은 뺐다). 업로드 저장소를 S3 로 바꿀 때만 클라이언트를 만든다(A-210).
+- **동작 변화**
+  - 메일(SMTP) 호스트가 IPv6 링크 로컬(`fe80::/10`)이나 `fd00:ec2::254` 로 풀려도 `blocked` 다. 전에는 IPv4 169.254/16 만 막았다. S3 와 같은 판정을 쓴다.
+  - NFR-103 을 고쳤다. 백업 만들기 동안에만 `pg_dump` 자식 프로세스가 돌고, 상주 프로세스는 없다. 자동 백업(6-E, 기본 꺼짐)은 같은 JVM 의 스케줄러가 1분마다 본다.
