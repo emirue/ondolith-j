@@ -1,0 +1,6 @@
+시나리오=백업(S6 자원) 회차=1 판정=PASS
+기동(s)=7.549 백업시간(s)=1(1초 단위, 폴링 포함)
+표본(0.1초)=13 pg_dump보인표본=5 pg_dump최고RSS(VmHWM,MiB)=11.8
+백업중cgroup현재최고(MiB)=180.0 백업중swap현재최고(MiB)=176.0 swap최고앞(MiB)=167.8 swap최고뒤(MiB)=176.0
+백업중표본최고 앱(MiB)=173.3 DB(MiB)=86.3
+swap허용(MiB)=900 VMSwapFree시작(MiB)=908

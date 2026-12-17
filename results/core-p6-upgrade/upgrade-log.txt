@@ -1,0 +1,3 @@
+2026-12-17T02:55:42.464Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 34 migrations (execution time 00:00.014s)
+2026-12-17T02:55:42.562Z  INFO 1 --- [ondolith-j] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 2 migrations to schema "public", now at version v34 (execution time 00:00.011s)
+2026-12-17T02:55:45.273Z  INFO 1 --- [ondolith-j] [           main] dev.ondolithj.Launcher                   : Started Launcher in 5.93 seconds (process running for 6.712)

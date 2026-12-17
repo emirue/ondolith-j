@@ -1,0 +1,53 @@
+This is ApacheBench, Version 2.3 <$Revision$>
+Copyright 1996 Adam Twiss, Zeus Technology Ltd, http://www.zeustech.net/
+Licensed to The Apache Software Foundation, http://www.apache.org/
+
+Benchmarking bench-app (be patient)
+Completed 500 requests
+Completed 1000 requests
+Completed 1500 requests
+Completed 2000 requests
+Completed 2500 requests
+Completed 3000 requests
+Completed 3500 requests
+Completed 4000 requests
+Completed 4500 requests
+Completed 5000 requests
+Finished 5000 requests
+
+
+Server Software:        
+Server Hostname:        bench-app
+Server Port:            8080
+
+Document Path:          /api/menus
+Document Length:        6591 bytes
+
+Concurrency Level:      20
+Time taken for tests:   12.161 seconds
+Complete requests:      5000
+Failed requests:        0
+Total transferred:      35380000 bytes
+HTML transferred:       32955000 bytes
+Requests per second:    411.14 [#/sec] (mean)
+Time per request:       48.645 [ms] (mean)
+Time per request:       2.432 [ms] (mean, across all concurrent requests)
+Transfer rate:          2841.03 [Kbytes/sec] received
+
+Connection Times (ms)
+              min  mean[+/-sd] median   max
+Connect:        0    0   0.1      0       2
+Processing:     2   48  51.2      9     305
+Waiting:        2   47  50.7      9     304
+Total:          2   48  51.2      9     305
+
+Percentage of the requests served within a certain time (ms)
+  50%      9
+  66%     88
+  75%     93
+  80%     96
+  90%    101
+  95%    109
+  98%    190
+  99%    199
+ 100%    305 (longest request)
