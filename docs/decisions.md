@@ -9863,7 +9863,7 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 - 설정 파일이 없는 첫 설치도 classpath 점검이 설치 컨텍스트보다 먼저다(`Launcher.run`). 전에는 운영 기동에서만 봐서 설치 컨텍스트의 코어 Flyway 가 사이트의 `db/migration` 을 돌릴 수 있었다.
 - 사이트가 있으면 `RouterFunction` 빈과 이름이 `/` 로 시작하는 빈은 기동을 멈춘다. Boot 가 `/**` 로 공개하는 `static`·`public`·`resources`·`META-INF/resources` 가 사이트 jar 에 있으면 classpath 점검이 거부한다. `SimpleUrlHandlerMapping` 빈·`addResourceHandlers`·Servlet/Filter 등록은 보지 않는다(`ponytail:`).
 - `site_` 검사는 문자열(E 문자열 포함)·달러 인용·주석을 한 번에 훑어 비운 뒤 본다. 달러 인용 본문은 DO·함수일 수 있어 따로 한 번 더 본다. 따옴표 없는 이름은 소문자로 접는다. 인덱스·트리거·TRUNCATE·DML 은 여전히 보지 않는다.
-- 앱 상한 두 개는 ASYNC 재디스패치를 세지 않는다 — 비동기 처리기는 한 요청을 두 번 세어 61번째에 429 였다(시험으로 재현).
+- 앱 상한 두 개와 켜짐 확인은 REQUEST 디스패치에서만 한다 — 비동기 처리기는 한 요청을 두 번 세어 61번째에 429 였다(시험으로 재현). ASYNC 재디스패치에서도 인가는 다시 돈다(ASYNC 를 막는 변이가 첫 요청부터 403).
 - 켜기·끄기 본문에 `enabled` 가 없거나 null 이면 422 다(전에는 끄기로 읽었다).
 
 ### 확인한 것(스펙의 추정)
