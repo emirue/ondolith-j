@@ -1,5 +1,6 @@
 package dev.ondolithj.siteext;
 
+import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.shared.OperationLog;
 import dev.ondolithj.shared.OperationLog.Action;
 import dev.ondolithj.shared.Seal;
@@ -7,6 +8,8 @@ import dev.ondolithj.site.Phones;
 import dev.ondolithj.site.SiteExtension;
 import dev.ondolithj.site.SmsSender;
 import jakarta.annotation.PreDestroy;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
@@ -48,6 +51,12 @@ class SmsQueue {
 
 	private final OperationLog operationLog;
 
+	/**
+	 * 번호별 하루 문자 수(원문 §8 의 하루 10통). Lookup 이 대상을 돌려준 번호만 센다 — 응답 앞의 하루 상한기는 미등록 번호로 공짜로 채울 수 있어 가득 차면 열리고,
+	 * 여기는 문자를 실제로 보낼 번호만 들어오므로 가득 차면 닫는다(그 날 새 등록 번호의 문자는 버린다).
+	 */
+	volatile RateLimiter daily;
+
 	private final ThreadPoolExecutor pool = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(CAPACITY), r -> {
 		Thread t = new Thread(r, "sms-queue");
 		t.setDaemon(true);
@@ -61,6 +70,12 @@ class SmsQueue {
 		this.seal = seal;
 		this.sens = sens;
 		this.operationLog = operationLog;
+		clock(Clock.systemUTC());
+	}
+
+	/** 시험이 시계를 바꿔 끼운다. */
+	void clock(Clock clock) {
+		daily = new RateLimiter(clock, Duration.ofDays(1), 10_000);
 	}
 
 	/** 응답과 떨어져 돈다. 대기열이 차면 버리고 로그만 남긴다 — 응답은 같은 202 다. phone 은 정규화한 꼴이고 SiteExtension.phone 이 있다. */
@@ -77,6 +92,10 @@ class SmsQueue {
 		String code = null;
 		try {
 			if (ext.phone().subject(phone).isEmpty()) {
+				return;
+			}
+			if (!daily.hit(phone, AppLoginController.CODES_PER_PHONE_DAY).allowed()) {
+				log.warn("번호별 하루 {}통을 넘어 인증번호 문자를 보내지 않았습니다: 받는 번호 {}", AppLoginController.CODES_PER_PHONE_DAY, Phones.mask(phone));
 				return;
 			}
 			code = codes.issue(phone);

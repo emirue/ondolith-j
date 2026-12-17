@@ -66,6 +66,8 @@ class AppLoginTest {
 
 	static AppLoginController login;
 
+	static SmsQueue queue;
+
 	static TestHttp http;
 
 	static String key;
@@ -74,7 +76,9 @@ class AppLoginTest {
 	static void up() throws Exception {
 		f = SiteFixture.app();
 		phones = f.ctx.getBean(ExamplePhones.class);
-		login = f.ctx.getBean(AppLoginController.class);
+		// 메서드 보안의 프록시 말고 실제 처리기 — 시험이 상한기 필드를 직접 채운다
+		login = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(f.ctx.getBean(AppLoginController.class));
+		queue = f.ctx.getBean(SmsQueue.class);
 		http = f.http();
 		key = f.ctx.getBean(AppKeys.class).issue("login-app", null).key();
 	}
@@ -315,6 +319,57 @@ class AppLoginTest {
 			assertThat(phones.lookups.get(worker)).hasValue(3);
 			assertThat(phones.lookups.get(stranger)).hasValue(3);
 			assertThat(phones.lookups.get(day)).hasValue(10);
+		}
+		finally {
+			login.clock(Clock.systemUTC());
+		}
+	}
+
+	/**
+	 * 응답 앞의 하루 상한기는 키로 가득 차면 열린다 — 미등록 번호 요청은 문자를 쓰지 않아 공짜로 채울 수 있고, 닫히면 문자 로그인 전체가 멈춘다. 번호별 하루 10통은
+	 * 발송 쪽이 Lookup 이 대상을 돌려준 번호만 센다(닫힌 쪽). 응답은 등록 여부와 관계없이 같다.
+	 */
+	@Test
+	void 하루_상한기가_가득_차도_등록_번호에_문자가_가고_10통에서_멈춘다(CapturedOutput output) throws Exception {
+		Movable clock = new Movable(Instant.parse("2026-12-02T01:00:00Z"));
+		login.clock(clock);
+		queue.clock(clock);
+		try {
+			for (int i = 0; i < 10_000; i++) {
+				login.daily.hit("filler:" + i, AppLoginController.CODES_PER_PHONE_DAY);
+			}
+			String p = registered("w-full-day");
+			for (int round = 0; round < 4; round++) {
+				for (int i = 0; i < AppLoginController.CODES_PER_PHONE_10M; i++) {
+					HttpResponse<String> r = code(p, ip());
+					assertThat(r.statusCode()).as("%d-%d %s", round, i, r.body()).isEqualTo(202);
+				}
+				clock.plus(Duration.ofMinutes(10));
+			}
+			drain();
+			int got = 0;
+			while (phones.next(p, 0) != null) {
+				got++;
+			}
+			assertThat(got).isEqualTo(10);
+			assertThat(phones.lookups.get(p)).hasValue(12);
+			assertThat(output.getAll()).contains("하루 " + AppLoginController.CODES_PER_PHONE_DAY + "통").contains(Phones.mask(p)).doesNotContain(p);
+		}
+		finally {
+			login.clock(Clock.systemUTC());
+			queue.clock(Clock.systemUTC());
+		}
+	}
+
+	/** 확인(verify)의 IP 상한기는 문자 요청 상한기와 따로다 — 미등록 번호로 가득 찬 문자 쪽이 확인을 막지 않는다. */
+	@Test
+	void 문자_상한기가_가득_차도_확인은_막히지_않는다() throws Exception {
+		login.clock(new Movable(Instant.parse("2026-12-03T01:00:00Z")));
+		try {
+			for (int i = 0; i < 10_000; i++) {
+				login.tenMinutes.hit("filler:" + i, AppLoginController.CODES_PER_PHONE_10M);
+			}
+			unauthorized(verify(phone(), "123456", ip()), WRONG);
 		}
 		finally {
 			login.clock(Clock.systemUTC());

@@ -88,10 +88,13 @@ class AppLoginController {
 	volatile RateLimiter hourly;
 
 	/**
-	 * ponytail: 키 상한 10,000 에 닿으면 새 번호는 그날 UTC 0시까지 429 다(닫힌 쪽). 등록되지 않은 번호 요청은 문자를 쓰지 않으므로 IP 시간 20통 아래에서도 스무 남짓한
-	 * IP 로 하루에 채울 수 있다 — 막히면 문자 로그인 전체가 멈춘다. 그런 일이 보이면 하루 상한을 DB 로 세거나(원문 §8) 키 상한을 올린다.
+	 * 키 상한 10,000 에 닿으면 열린다(세지 않고 통과). 미등록 번호 요청은 문자를 쓰지 않아 공짜로 채울 수 있고, 닫히면 문자 로그인 전체가 그날 UTC 0시까지 멈춘다.
+	 * 가득 찬 동안에도 번호별 하루 10통은 SmsQueue 가 Lookup 이 대상을 돌려준 번호만 세어 지킨다(그때는 11번째도 202 이고 문자만 나가지 않는다).
 	 */
 	volatile RateLimiter daily;
+
+	/** 확인의 IP 상한. 문자 요청 상한기와 따로 둔다 — 미등록 번호로 가득 찬 쪽이 확인을 막지 않게. */
+	volatile RateLimiter verifies;
 
 	AppLoginController(ObjectProvider<SiteExtension> site, SmsQueue queue, AppLoginCodes codes, AppSessionStore sessions) {
 		SiteExtension ext = site.getIfAvailable();
@@ -105,7 +108,8 @@ class AppLoginController {
 	void clock(Clock clock) {
 		tenMinutes = new RateLimiter(clock, Duration.ofMinutes(10), 10_000);
 		hourly = new RateLimiter(clock, Duration.ofHours(1), 10_000);
-		daily = new RateLimiter(clock, Duration.ofDays(1), 10_000);
+		daily = new RateLimiter(clock, Duration.ofDays(1), 10_000, true);
+		verifies = new RateLimiter(clock, Duration.ofMinutes(10), 10_000);
 	}
 
 	@AppApi(Auth.APP)
@@ -138,7 +142,7 @@ class AppLoginController {
 	@ApiResponse(responseCode = "429", description = "같은 IP 에서 10분 30번 넘게 확인. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<?> verifyLoginCode(@RequestBody LoginCodeInput in, HttpServletRequest request) {
 		String phone = phone(in.phone());
-		RateLimiter.Decision d = tenMinutes.hit("verify-ip:" + ClientIp.key(request), VERIFY_PER_IP_10M);
+		RateLimiter.Decision d = verifies.hit("verify-ip:" + ClientIp.key(request), VERIFY_PER_IP_10M);
 		if (!d.allowed()) {
 			return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
 				.header("Retry-After", Long.toString(d.retryAfterSeconds()))
