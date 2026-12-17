@@ -1,0 +1,50 @@
+== 시작 12-18 00:44
+load: 1.93 2.85 3.10
+SwapTotal:       1048572 kB
+SwapFree:         934328 kB
+다른 컨테이너 수: 8
+== S6·S7 코어 끝 12-18 00:48
+load: 4.07 3.55 3.34
+SwapTotal:       1048572 kB
+SwapFree:         933956 kB
+다른 컨테이너 수: 8
+== M7 끝 12-18 00:51
+load: 3.39 3.32 3.27
+SwapTotal:       1048572 kB
+SwapFree:         934356 kB
+다른 컨테이너 수: 8
+== 공개 l S6·S7 끝 12-18 01:38
+load: 1.51 2.45 2.92
+SwapTotal:       1048572 kB
+SwapFree:         934300 kB
+다른 컨테이너 수: 8
+== 측정 앱 S6·S7 끝 12-18 01:44
+load: 2.64 3.00 3.04
+SwapTotal:       1048572 kB
+SwapFree:         933608 kB
+다른 컨테이너 수: 8
+== 짝 끝 12-18 01:48
+load: 3.79 3.13 3.06
+SwapTotal:       1048572 kB
+SwapFree:         933608 kB
+다른 컨테이너 수: 8
+== 공개 끝 12-18 02:07
+load: 3.11 2.69 2.81
+SwapTotal:       1048572 kB
+SwapFree:         933608 kB
+다른 컨테이너 수: 8
+== 게시판 끝 12-18 02:32
+load: 3.21 3.54 3.40
+SwapTotal:       1048572 kB
+SwapFree:         933608 kB
+다른 컨테이너 수: 8
+== 쇼핑몰 끝 12-18 02:48
+load: 4.00 3.84 3.59
+SwapTotal:       1048572 kB
+SwapFree:         933608 kB
+다른 컨테이너 수: 8
+== 끝 12-18 02:51
+load: 5.51 4.23 3.78
+SwapTotal:       1048572 kB
+SwapFree:         933608 kB
+다른 컨테이너 수: 8
