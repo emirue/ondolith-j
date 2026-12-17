@@ -9735,3 +9735,24 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 
 - `./measure.sh clean` 으로 `bench-*` 컨테이너·네트워크를 지웠다(백업·업그레이드의 `bench-db`·`bench-app`·`bench-client`·`bench-net` 포함). 설치용으로 잠깐 띄운 `bench-pgclient-build` 는 `docker commit` 뒤 지웠다. 다른 컨테이너 8개는 건드리지 않았고 prune 은 하지 않았다.
 - 남긴 것: 이미지 `bench-jre-pg18:p6`, 빌드 산출물(gitignore) `src/back/target/ondolith-j-0.0.0-p6-new.jar`. 스크립트·업그레이드 작업 폴더·로그는 세션 scratchpad 에만 있다.
+
+## 소셜 로그인 구현 결과 — 구글·카카오·네이버 (2026-12-17)
+
+스펙 `docs/superpowers/specs/2026-12-17-social-login.md`. 스펙의 「원문과 다른 것」 표는 그대로다. 아래는 구현하며 새로 정한 것이다.
+
+### 사용자 확인 항목
+
+- **회원 재인증 길을 새로 냈다**: `POST /api/me/reauth`(로그인만). 관리자 재인증과 같은 셈(`reauth:`+사용자)·같은 15분 창이다. 비밀번호 없는 계정은 이 길로 재인증할 수 없다 — 소셜 로그인이 연 창이 닫히면 소셜로 다시 로그인해야 한다.
+- **해제는 `DELETE /api/me/connections/{provider}`** 로 스펙 글자를 따랐다. 이 저장소의 첫 `DELETE` 매핑이다(관례는 `POST …/delete`). CloudFront `/api/*` 는 DELETE 를 허용한다(`docs/aws-config.md` 3절 표).
+- **관리자 조회는 `settings.update`, 저장만 최고 관리자 + 재인증**: 결제·저장소 설정 관례다. 스펙 표의 「superuser + 재인증(저장)」을 저장에만 걸었다. 메뉴 「소셜 로그인」은 숨김 메뉴 후보(`HiddenMenus.CORE`)에 넣었다.
+- **꺼진 프로바이더**: 로그인·연결 시작은 404, 해제는 된다.
+- **프로바이더 요청**: 구글은 `openid profile`, 카카오·네이버는 범위를 보내지 않는다(콘솔의 동의 항목이 간다). 식별자만 읽는다. 시크릿은 본문으로 보내고 PKCE 는 쓰지 않는다. 네이버 토큰 요청에는 `state` 를 싣는다(네이버 문서 예).
+- **비활성이면서 미인증인 계정**의 소셜 로그인은 `failed` 다 — 비활성 판정이 먼저라 확인 메일을 보내지 않는다.
+- **IP 한도**는 시작과 콜백을 한 셈으로 분당 20(`ondolithj.rate-limit.social-ip`)이다. 로그인 한 번이 2를 쓴다.
+- **context7 을 쓰지 못했다**(월 할당량 초과). `spring-security-oauth2-client` 7.1.2 의 소스 jar 와 프로바이더 공식 문서로 확인했다.
+
+### 미실행
+
+- 실제 프로바이더 왕복(구글·카카오·네이버). 시험은 127.0.0.1 의 가짜 인가 서버로만 했다.
+- E2E(브라우저): 로그인 단추·`/me/connections`·관리자 화면, 320px 가로 넘침. 메뉴 목록 E2E(`admin.spec.ts`·`users.spec.ts`)는 고치기만 했다.
+- 의존성을 더한 뒤의 메모리 재측정.
