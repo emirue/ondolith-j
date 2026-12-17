@@ -186,6 +186,16 @@ class SiteAdminApiTest {
 		assertThat(logs(editor.id())).isEmpty();
 	}
 
+	@Test
+	void A_602_에_사이트_칸이_있다() throws Exception {
+		HttpResponse<String> r = as("admin").get("/api/admin/system");
+		assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+		// 시험 classpath 에는 사이트 jar 의 pom.properties 가 없다 — 이름은 사이트 모듈 패키지, 판은 dev 다
+		JsonNode site = json.readTree(r.body()).get("site");
+		assertThat(site.get("name").asString()).isEqualTo("example.site");
+		assertThat(site.get("version").asString()).isEqualTo("dev");
+	}
+
 	// --- 역할 편집기(A-404·A-405)와 Q20 활성화: 사이트 키도 R2·R4·R9 를 받는다 ---
 
 	static UUID roleId(String key) throws Exception {

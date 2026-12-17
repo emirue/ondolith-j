@@ -1,6 +1,7 @@
 package dev.ondolithj.admin;
 
 import dev.ondolithj.auth.AdminPermission;
+import dev.ondolithj.auth.GuardCheck;
 import dev.ondolithj.auth.Permission;
 import dev.ondolithj.ops.ShellSource;
 import dev.ondolithj.shared.CoreVersion;
@@ -12,6 +13,7 @@ import java.util.Arrays;
 import java.util.List;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfoService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.ProblemDetail;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -36,8 +38,13 @@ class SystemController {
 	record FrontShell(String version, Instant fetchedAt) {
 	}
 
-	/** shell 은 껍데기를 한 번도 못 가져왔으면 null 이다. */
-	record SystemInfo(String version, FrontShell shell, List<MigrationRow> migrations, int pendingCount, Database database) {
+	/** 사이트 확장 실행 파일의 사이트(사이트 확장 스펙 PR2). name 은 사이트 jar 의 artifactId(없으면 사이트 모듈 패키지), version 은 그 판(없으면 dev). */
+	record SiteInfo(String name, String version) {
+	}
+
+	/** shell 은 껍데기를 한 번도 못 가져왔으면 null 이다. site 는 사이트 모듈이 없으면 null 이다. */
+	record SystemInfo(String version, FrontShell shell, List<MigrationRow> migrations, int pendingCount, Database database,
+			SiteInfo site) {
 	}
 
 	private final Flyway flyway;
@@ -48,16 +55,22 @@ class SystemController {
 
 	private final ShellSource shells;
 
-	SystemController(Flyway flyway, JdbcClient jdbc, ShellSource shells) {
+	private final SiteInfo site;
+
+	SystemController(Flyway flyway, JdbcClient jdbc, ShellSource shells, ObjectProvider<GuardCheck.SitePackage> sitePackage) {
 		this.flyway = flyway;
 		this.jdbc = jdbc;
 		this.shells = shells;
-		this.version = CoreVersion.current().core();
+		CoreVersion v = CoreVersion.current();
+		this.version = v.core();
+		GuardCheck.SitePackage pkg = sitePackage.getIfAvailable();
+		this.site = pkg == null ? null
+				: new SiteInfo(v.siteName() != null ? v.siteName() : pkg.name(), v.siteVersion() != null ? v.siteVersion() : "dev");
 	}
 
 	@AdminPermission(Permission.SETTINGS_VIEW)
 	@GetMapping("/api/admin/system")
-	@ApiResponse(responseCode = "200", description = "jar 버전·가져온 프런트 껍데기의 판(shell — 못 가져왔으면 null)·적용된 마이그레이션·대기 수·DB 서버 판")
+	@ApiResponse(responseCode = "200", description = "jar 버전·가져온 프런트 껍데기의 판(shell — 못 가져왔으면 null)·적용된 마이그레이션·대기 수·DB 서버 판·사이트(site — 사이트 확장 실행 파일이 아니면 null)")
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "settings.view 권한 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
@@ -70,6 +83,6 @@ class SystemController {
 			.toList();
 		String server = jdbc.sql("SHOW server_version").query(String.class).single();
 		FrontShell shell = shells.last().map(s -> new FrontShell(s.version(), s.fetchedAt())).orElse(null);
-		return new SystemInfo(version, shell, rows, info.pending().length, new Database(server));
+		return new SystemInfo(version, shell, rows, info.pending().length, new Database(server), site);
 	}
 }
