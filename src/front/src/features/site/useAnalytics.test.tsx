@@ -1,6 +1,6 @@
 import { act, waitFor } from "@testing-library/react";
 import { useNavigate } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { json, mockApi, renderWithQuery } from "@/test-api";
 import { useAnalytics } from "./useAnalytics";
 
@@ -54,10 +54,10 @@ describe("GA4(6-G, FR-714)", () => {
     expect(first[2]).toEqual(["set", { page_location: at("/board/free") }]);
     expect(views()).toEqual([at("/board/free")]);
     expect(Reflect.get(window, OFF)).toBe(false);
-    act(() => go("/checkout/success?paymentKey=fake-key&orderId=1"));
-    await waitFor(() => expect(views()).toEqual([at("/board/free"), at("/checkout/success")]));
+    act(() => go("/shop/p/fake?ref=secret2#frag2"));
+    await waitFor(() => expect(views()).toEqual([at("/board/free"), at("/shop/p/fake")]));
     expect(scripts()).toHaveLength(1);
-    expect(JSON.stringify(layer())).not.toMatch(/secret|frag|paymentKey|fake-key/);
+    expect(JSON.stringify(layer())).not.toMatch(/secret|frag/);
   });
 
   it("관리자_내_정보_계정_토큰_화면이면_싣지_않고_이미_실렸으면_끈다", async () => {
@@ -69,7 +69,8 @@ describe("GA4(6-G, FR-714)", () => {
     await waitFor(() => expect(views()).toEqual([at("/meetup")]));
     expect(Reflect.get(window, OFF)).toBe(false);
     // 라우터는 대소문자를 가리지 않고 퍼센트 부호를 풀어 맞춘다 — 같은 화면이면 같이 막는다
-    for (const blocked of ["/admin", "/admin/settings", "/Admin/users", "/me/password", "/m%65/connections", "/password/new", "/verify", "/verify/"]) {
+    for (const blocked of ["/admin", "/admin/settings", "/Admin/users", "/me/password", "/m%65/connections", "/password/new", "/verify", "/verify/",
+      "/orders", "/orders/guest", "/orders/20261217-0001", "/orders/20261217-0001/receipt"]) {
       act(() => go(blocked));
       await waitFor(() => expect(Reflect.get(window, OFF)).toBe(true));
     }
@@ -77,5 +78,37 @@ describe("GA4(6-G, FR-714)", () => {
     act(() => go("/password/reset"));
     await waitFor(() => expect(views()).toEqual([at("/meetup"), at("/password/reset")]));
     expect(Reflect.get(window, OFF)).toBe(false);
+  });
+
+  // 토스가 돌려보낸 주소(?paymentKey=…)는 결제 결과 화면이 곧바로 ?order=<번호> 로 바꾼다(replace). 그 전에는 싣지도 보내지도 않는다
+  it("결제_키가_주소에_있는_동안은_싣지도_보내지도_않고_주소를_바꾼_뒤에_보낸다", async () => {
+    renderAt("/checkout/success?paymentKey=fake-key&orderId=1&amount=1000", { name: "사이트", ga4_id: ID });
+    await waitFor(() => expect(Reflect.get(window, OFF)).toBe(true));
+    await settle();
+    expect(scripts()).toHaveLength(0);
+    expect(Reflect.get(window, "dataLayer")).toBeUndefined();
+    act(() => go("/checkout/success?order=1"));
+    await waitFor(() => expect(views()).toEqual([at("/checkout/success")]));
+    expect(scripts()).toHaveLength(1);
+    // 이미 실린 뒤에 다시 와도 그 동안은 끈다
+    act(() => go("/checkout/success?paymentKey=fake-key2&orderId=2&amount=1000"));
+    await waitFor(() => expect(Reflect.get(window, OFF)).toBe(true));
+    act(() => go("/checkout/success?order=2"));
+    await waitFor(() => expect(views()).toEqual([at("/checkout/success"), at("/checkout/success")]));
+    expect(JSON.stringify(layer())).not.toMatch(/paymentKey|fake-key/);
+  });
+
+  it("같은_출처_referrer_는_질의와_조각을_빼고_set_에_싣고_다른_출처는_GA_기본값에_맡긴다", async () => {
+    const referrer = (value: string) => Object.defineProperty(document, "referrer", { value, configurable: true });
+    onTestFinished(() => void Reflect.deleteProperty(document, "referrer"));
+    referrer(`${location.origin}/search?q=secret#frag`);
+    renderAt("/board/free", { name: "사이트", ga4_id: ID });
+    await waitFor(() => expect(views()).toHaveLength(1));
+    expect(layer().filter((a) => a[0] === "set")).toEqual([["set", { page_location: at("/board/free"), page_referrer: at("/search") }]]);
+    expect(JSON.stringify(layer())).not.toMatch(/secret|frag/);
+    referrer("https://other.example/path?x=1");
+    act(() => go("/board/qna"));
+    await waitFor(() => expect(views()).toHaveLength(2));
+    expect(layer().filter((a) => a[0] === "set").at(-1)).toEqual(["set", { page_location: at("/board/qna") }]);
   });
 });

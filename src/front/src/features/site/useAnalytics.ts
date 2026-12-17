@@ -9,14 +9,24 @@ declare global {
   }
 }
 
-/** 싣지 않는 화면: 관리자·내 정보 아래, 계정 토큰 화면(확인·재설정). 라우터처럼 대소문자를 가리지 않는다. 설치·대기 화면은 Running 밖이라 닿지 않는다. */
-const PRIVATE = /^\/(admin|me)(\/|$)|^\/(password\/new|verify)\/?$/i;
+/** 싣지 않는 화면: 관리자·내 정보·주문 아래, 계정 토큰 화면(확인·재설정). 라우터처럼 대소문자를 가리지 않는다. 설치·대기 화면은 Running 밖이라 닿지 않는다. */
+const PRIVATE = /^\/(admin|me|orders)(\/|$)|^\/(password\/new|verify)\/?$/i;
 
 const decoded = (path: string) => {
   try {
     return decodeURI(path);
   } catch {
     return path;
+  }
+};
+
+/** 같은 출처의 주소면 URL, 아니면(빈 값·다른 출처) null. */
+const sameOrigin = (url: string) => {
+  try {
+    const u = new URL(url);
+    return u.origin === location.origin ? u : null;
+  } catch {
+    return null;
   }
 };
 
@@ -28,8 +38,9 @@ const decoded = (path: string) => {
  */
 export function useAnalytics() {
   const id = useSite({ retryOnMount: false }).data?.ga4_id;
-  const { pathname } = useLocation();
-  const blocked = PRIVATE.test(decoded(pathname));
+  const { pathname, search } = useLocation();
+  // 토스가 돌려보낸 결제 키가 주소에 있는 동안도 막는다 — 결제 결과 화면이 곧바로 ?order=<번호> 로 바꾼 뒤에 보낸다
+  const blocked = PRIVATE.test(decoded(pathname)) || new URLSearchParams(search).has("paymentKey");
 
   // 그리기 전에 끈다 — 막는 화면에서 자동 이벤트가 나가지 않게
   useLayoutEffect(() => {
@@ -53,8 +64,11 @@ export function useAnalytics() {
       document.head.append(s);
     }
     const page_location = location.origin + pathname;
+    // 같은 출처에서 온 문서면 그 주소도 경로만. 다른 출처는 브라우저 기본 정책(출처만)과 GA 기본값에 맡긴다
+    const from = sameOrigin(document.referrer);
+    const referrer = from ? { page_referrer: from.origin + from.pathname } : {};
     // set 은 뒤따르는 모든 이벤트(자동 이벤트 포함)의 주소를 경로만으로 덮는다
-    window.gtag("set", { page_location });
+    window.gtag("set", { page_location, ...referrer });
     window.gtag("event", "page_view", { page_location });
     return disable;
   }, [id, pathname, blocked]);
