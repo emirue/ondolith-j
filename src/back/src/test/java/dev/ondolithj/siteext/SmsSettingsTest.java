@@ -109,6 +109,26 @@ class SmsSettingsTest {
 		assertThat(output.getAll()).doesNotContain(SECRET);
 	}
 
+	/** 쿠키 세션의 관리자 체인이다 — CSRF 토큰 없는 저장·시험 발송은 403 이고 아무것도 바뀌거나 나가지 않는다. */
+	@Test
+	void CSRF_토큰이_없으면_저장도_시험_발송도_403() throws Exception {
+		Who admin = as("a215-csrf@ondolith.test", "admin", "198.51.100.39");
+		f.reauthAt(admin.http(), Instant.now());
+		String[] lines = { "X-Origin-Verify: " + SiteFixture.ORIGIN_SECRET, "X-Forwarded-For: 198.51.100.39" };
+		HttpResponse<String> save = admin.http().send("POST", "/api/admin/sms", "application/json",
+				body("CSRFACCESSKEY", "", "", "").getBytes(java.nio.charset.StandardCharsets.UTF_8), false, false, lines);
+		assertThat(save.statusCode()).as(save.body()).isEqualTo(403);
+		HttpResponse<String> test = admin.http().send("POST", "/api/admin/sms/test", "application/json",
+				"{\"phone\":\"01000009004\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8), false, false, lines);
+		assertThat(test.statusCode()).as(test.body()).isEqualTo(403);
+		assertThat(rows("SELECT key FROM settings WHERE value = 'CSRFACCESSKEY'")).isEmpty();
+		assertThat(f.ctx.getBean(ExamplePhones.class).waiting("01000009004")).isZero();
+		// 같은 요청에 CSRF 토큰만 더하면 통한다 — 403 의 까닭이 CSRF 다
+		assertThat(admin.http().send("POST", "/api/admin/sms/test", "application/json",
+				"{\"phone\":\"01000009004\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8), false, true, lines).statusCode()).isEqualTo(200);
+		assertThat(f.ctx.getBean(ExamplePhones.class).next("01000009004", 5)).isEqualTo(SmsSettingsController.TEST_TEXT);
+	}
+
 	@Test
 	void 칸_검사는_422() throws Exception {
 		Who admin = as("a215-fields@ondolith.test", "admin", "198.51.100.37");
