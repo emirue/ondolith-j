@@ -65,6 +65,10 @@
 | `Phones.normalize(String) : Optional<String>` | 원문 규칙: 숫자와 ` -+().` 만 받는다. `82` 로 시작하면 `0` 으로 바꾸고 `^01[0-9]{8,9}$` 이어야 한다 | 3 |
 | `AppSessions` 빈: `endAll(String subject)` | 그 대상의 앱 토큰을 모두 끊는다 | 3 |
 
+- 사이트 jar 는 classpath 루트의 `application.properties` 와 `db/migration` 을 갖지 않는다. 같은 이름의 classpath 자원은 먼저 잡힌 한 벌만 읽혀,
+  코어의 보안 설정(`forward-headers-strategy=none`, multipart 끔, `max-swallow-size=0`, 본문 로거 INFO 등)이 소리 없이 사라질 수 있다
+  (추정 — Spring Boot 「Externalized Configuration」은 `classpath:` 위치에 와일드카드를 쓸 수 없다고만 한다). 기동 점검이 두 자원이 코어(`Launcher` 의 코드 출처) 밖에서도 나오면 거부한다.
+  사이트 설정은 바깥 `config/application.properties`(`docs/deploy.md` 2절)에 둔다 — 키 단위로 덮는다.
 - DB 는 Spring `JdbcClient` 를 주입받아 쓴다. 사이트 표에 JPA 엔티티를 두지 않는다(엔티티 스캔은 `dev.ondolithj` 아래다 — 추정).
 - 오류는 Spring 예외(`ResponseStatusException` 등)로 던진다. 코어 `ApiErrors` 가 Problem Details 로 바꾼다.
 
@@ -138,7 +142,7 @@
 - 이 체인은 무상태다. 세션을 만들지도 읽지도 않으니 관리자 세션 쿠키로는 열리지 않는다.
 - 인증은 Spring Security 의 `AuthenticationFilter` + `AuthenticationConverter`(머리글 둘을 읽음) + `AuthenticationProvider`(해시로 표를 찾음)로 한다
   (확인: spring-security-web 7.1.2 jar 에 두 클래스가 있다). 키·토큰은 JDK `SecureRandom` 32바이트(base64url)로 만들고 SHA-256 으로 저장한다. 직접 만드는 것은 표 조회뿐이다.
-- 권한: 유효한 키면 `APP`, 유효한 토큰까지 있으면 `APP_PERSON` 이다. `@AppApi` 는 이 권한을 요구하는 `@PreAuthorize` 메타 애너테이션이라, 체인이 잘못 걸려도 메서드에서 한 번 더 막힌다.
+- 권한 이름은 enum 값 그대로다: 유효한 키면 `APP`, 토큰까지 유효하면 `APP`·`PERSON` 둘 다. `@AppApi(X)` 는 `hasAuthority('{value}')` 템플릿의 `@PreAuthorize` 메타 애너테이션이라, 체인이 잘못 걸려도 메서드에서 한 번 더 막힌다.
 - 머리글은 앱 키 `X-Ondolith-App-Key`, 토큰 `X-Ondolith-Session` 이다. `Authorization` 을 쓰지 않는 이유: CloudFront 는 GET·HEAD 요청의 `Authorization` 을 원본에 넘기기 전에 지운다.
   캐시 키에 넣어야 넘어가는데 `/api/*` 는 `CachingDisabled` 다. 사용자 정의 머리글은 `AllViewerExceptHostHeader` 가 넘긴다
   (확인: CloudFront 개발자 안내 「Request and response behavior for custom origins」 Authorization 행, 「Use managed origin request policies」). CloudFront 설정은 바꾸지 않는다.
@@ -201,7 +205,7 @@ TDD 로 한다: 시험이 옳은 이유로 실패하는지 먼저 본다. 아래
   - `SiteExtensionModule`, `SiteMigrations`(전략 빈과 `site_` 검사).
   - `AppSecurity`(체인), `AppGate`(0·1·3 단계 필터), `AppKeys`.
   - `AppApiController`(A-213): `GET /api/admin/app-api`, `POST /api/admin/app-api`(켜기·끄기), `POST /api/admin/app-api/keys`(발급, 재확인), `POST /api/admin/app-api/keys/{id}/revoke`(재확인).
-- 그 밖: `shared/CoreVersion` 과 네 곳, `Launcher`(2.4), `auth/GuardCheck`(2.4 중 `@AppApi` 규칙), `db/migration/V36__api_keys.sql`, `OperationLog` 동작(`api.toggle`·`api.key_create`·`api.key_revoke`).
+- 그 밖: `shared/CoreVersion` 과 네 곳, `Launcher`(2.4), `auth/GuardCheck`(2.4 중 `@AppApi` 규칙과 2.3 의 classpath 자원 검사), `db/migration/V36__api_keys.sql`, `OperationLog` 동작(`api.toggle`·`api.key_create`·`api.key_revoke`).
 - 시험 고정물(패키지 `example.site`, `dev.ondolithj` 밖):
   - `src/back/src/test/java/example/site/ExampleSite`(모듈), `ExampleAppController`(`GET /api/app/v1/notes`, `APP`), `src/back/src/test/resources/db/site/V1__site_notes.sql`.
   - `EmptySite`(처리기 없는 모듈).
@@ -211,7 +215,8 @@ TDD 로 한다: 시험이 옳은 이유로 실패하는지 먼저 본다. 아래
   - `CoreVersionTest` — pom 판이 있으면 그것이다 / pom 이 없고 build-info 가 코어면 그 판이다 / build-info 가 사이트면 코어는 `dev`, 사이트는 (이름, 판)이다.
   - `SiteMigrationsTest` — 코어 표가 있는 DB 에서 사이트 `V1` 이 실제로 돈다(`baselineVersion` 을 지우면 red) / `site_` 밖 표는 마이그레이션 전에 거부한다 / 사이트 실패면 컨텍스트가 뜨지 않는다 / `flyway_schema_history` 에 사이트 행이 없다.
   - `GuardCheckTest` — 밖 패키지 처리기는 사이트 모듈 아래만 된다 / `@AppApi` 없으면 거부한다 / 사이트 처리기가 `/api/app/auth/**`·`/api/admin/**`(site 밖)에 있으면 거부한다.
-  - `AppApiTest`(예제 모듈) — 끄면 404 / 키 없음·틀림·폐기는 401 / 발급한 키로 200 과 `AppCaller.app` / IP 601번째는 DB 조회 없이 429 / (키, IP) 121번째 429, 다른 IP 는 통과 / 1 MiB 넘으면 413 / 처리기 예외는 500 Problem / 관리자 세션 쿠키만으로는 401 / `Origin` 없는 POST 가 XSRF 없이 통과 / 출력 캡처에 키 원문이 없다.
+  - `AppApiTest`(예제 모듈) — 끄면 404 / 키 없음·틀림·폐기는 401 / 발급한 키로 200 과 `AppCaller.app` / IP 601번째는 DB 조회 없이 429 / (키, IP) 121번째 429, 다른 IP 는 통과 / 1 MiB 넘으면 413 / 처리기 예외는 500 Problem / 관리자 세션 쿠키만으로는 401 / `Origin` 없는 POST 가 XSRF 없이 통과 / 앱 요청은 `spring_session` 행을 만들지 않는다(1-A 스펙 3.3) / 출력 캡처에 키 원문이 없다.
+  - `ClasspathGuardTest` — `application.properties` 두 벌을 가진 클래스 로더면 거부한다 / 코어 밖의 `db/migration` 자원은 거부한다.
   - `AppApiSettingsTest`(A-213) — superuser 가 아니면 403 / 발급·폐기는 재확인 / 키는 발급 응답에만 있고 목록에는 없다 / 표에는 SHA-256 해시뿐이다 / 작업 로그가 남는다 / 「이 실행 파일에는 사이트 API 가 없습니다」(등록 라우트 0개).
   - `SiteLaunchTest` — 확장이 없으면 `/api/app/v1/notes`·`/api/admin/app-api` 가 404 / 사이트 유형을 바꿔 다시 떠도 사이트 라우트가 남는다 / 설치 → 운영 전환에도 붙는다.
   - `OpenApiFileTest` — `EmptySite` 를 붙여 띄운다. `/api/admin/app-api…` 가 문서에 있고 예제 경로는 없다.
@@ -233,7 +238,7 @@ TDD 로 한다: 시험이 옳은 이유로 실패하는지 먼저 본다. 아래
   `examples/site/front/` 를 두고 `site-example` 이 `ONDOLITHJ_SITE=1` 빌드까지 한다.
 - 문서: `docs/deploy.md` 「14. 사이트 저장소」 — submodule·reactor·`-Drevision`·`CORE_VERSION` 대조·프런트 복사 빌드. 배포는 지금 절차 그대로다.
 - 시험:
-  - `SitePermissionsTest` — 기동 때 넣고 이름만 고친다 / 코드에서 빠진 키는 지우지 않고 WARN / 키 꼴이 틀리면 기동을 거부한다 / DB 에 `site.*` 가 남은 채 코어만으로 떠도 멈추지 않는다.
+  - `SitePermissionsTest` — 기동 때 넣고 이름만 고친다 / 코드에서 빠진 키는 지우지 않고 WARN / 키 꼴이 틀리면 기동을 거부한다 / DB 에 `site.*` 가 남은 채 코어만으로 떠도 멈추지 않고, 그 키를 가진 역할의 사용자가 로그인하며 `/api/me`·역할 목록이 200 이다(`ActorQuery` 가 등록되지 않은 `site.*` 를 건너뛴다).
   - `SiteAdminApiTest` — 권한 없는 관리자는 403 / 사이트 키만 있고 `admin.access` 가 없으면 403 / superuser 는 통과 / CSRF 없는 POST 는 403 / 재확인 창이 닫혀 있으면 재인증 403 / 작업 로그 action 이 `site.` 로 시작 / 등록 안 된 `@SiteAdmin` 키는 기동 거부.
   - `MeApiTest` — `can` 에 가진 사이트 키가 있다 / 확장이 없으면 `can` 키 집합이 지금과 같다.
   - `RolesApiTest` — 사이트 키를 주고 뺀다 / member 에는 줄 수 없다.
