@@ -55,6 +55,10 @@
 - **소셜 로그인**: 관리자 「소셜 로그인」(A-206)에서 켜기 전에는 꺼져 있다. 켜려면 프로바이더 콘솔에 화면의 콜백 주소(`<사이트 주소>/api/auth/social/<프로바이더>/callback`)를 등록한다. 서버가 프로바이더(`accounts.google.com`·`oauth2.googleapis.com`·`openidconnect.googleapis.com`·`kauth.kakao.com`·`kapi.kakao.com`·`nid.naver.com`·`openapi.naver.com`)로 HTTPS 를 나가야 한다.
 - **사이트 확장(PR1)**: 코어만 쓰는 설치는 동작이 같다 — 빈 표 `api_keys` 만 생긴다. 사이트 저장소가 `dev.ondolithj.site.SiteLauncher` 로 만든 실행 jar 에서만 앱 API(`/api/app/**`, 머리글 `X-Ondolith-App-Key`, 기본 꺼짐)와 관리자 「커스텀 API」(A-213)가 있다.
   - 백엔드 빌드가 `target/ondolith-j-<판>-plain.jar`(클래스만 든 보통 jar)를 하나 더 낸다. 릴리즈·배포는 지금처럼 실행 jar 하나다.
+- **사이트 확장(PR2) — 사이트 관리자 화면·권한**: 코어만 쓰는 설치는 동작이 같다. `/api/admin/system`(A-602)에 `site` 칸이 생겼고 코어만이면 null 이다.
+  - 사이트 jar 에서만: 사이트가 등록한 권한(`site.한마디`)이 기동 때 권한 표에 들어간다(이름만 고치고 지우지 않는다). 역할 편집기(A-404)가 키 옆 이름과 함께 주고 빼며, 모두가 갖는 역할(member·anonymous)과 게시판 범위로는 줄 수 없다. 관리자 메뉴 맨 앞에 「사이트」 묶음이 생긴다.
+  - 사이트 jar 에서 코어 jar 로 되돌려도 뜬다. 권한 표의 `site.*` 행과 그 부여는 남고 효력이 없다.
+  - 사이트가 기댈 수 있는 약속에 더했다: `SitePermission`·`SiteExtension(permissions)`·`@SiteAdmin`·`SiteAdminTools`, 프런트 `src/extension/api.ts`. 만드는 법은 `docs/deploy.md` 14절.
 - **동작 변화**
   - 메일(SMTP) 호스트가 IPv6 링크 로컬(`fe80::/10`)이나 `fd00:ec2::254` 로 풀려도 `blocked` 다. 전에는 IPv4 169.254/16 만 막았다. S3 와 같은 판정을 쓴다.
   - A-402 강제 재설정과 탈퇴가 그 계정의 소셜 연결을 함께 지운다.

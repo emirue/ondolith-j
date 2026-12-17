@@ -348,6 +348,8 @@ describe("관리 화면 계약(FR-724·725)", () => {
     const elsewhere = files(SRC)
       .map((f) => path.relative(SRC, f))
       .filter((f) => !f.startsWith(`features${path.sep}admin${path.sep}`) && f !== path.join("shared", "api", "schema.d.ts"))
+      // 사이트 빌드가 복사해 넣는 사이트 화면(gitignore, 사이트 확장 스펙 2.7)은 코어 소스가 아니다 — mise run site-example 뒤에도 이 시험이 돌게
+      .filter((f) => !f.startsWith(`extension${path.sep}site${path.sep}`))
       .filter((f) => readFileSync(path.join(SRC, f), "utf8").includes("/api/admin"));
     expect(elsewhere.sort()).toEqual(Object.keys(ADMIN_API_ELSEWHERE).sort());
   });

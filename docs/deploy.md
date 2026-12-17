@@ -473,3 +473,32 @@ nice -n 19 mise exec -- scripts/release.sh 1.0.0
 - 콘솔의 [앱 설정] > [앱] > [플랫폼 키] 에서 그 JavaScript 키의 「JavaScript SDK 도메인」에 방문자 도메인(`https://www.example.com`)을 등록한다. 등록하지 않으면 지도가 그려지지 않고 이름과 카카오맵 링크만 남는다.
 - 앱 관리의 [카카오맵] > [사용 설정] 을 켠다.
 - 실제 키로 지도·장소 검색이 되는지(CSP 포함)는 사용자 몫이고 아직 미실행이다.
+
+## 14. 사이트 저장소(사이트 확장, 만드는 사람용)
+
+사이트 확장 실행 파일은 사이트 저장소가 만든다. 모양은 `examples/site` 다(`mise run site-example` 이 그대로 빌드한다). 배포는 이 문서의 절차 그대로다 — 코어 jar 자리에 사이트 jar 를, 코어 프런트 zip 자리에 사이트 프런트를 놓는다.
+
+- **코어 고정**: 이 저장소를 git submodule `core/` 로 **코어 태그에** 고정한다. 저장소 맨 위의 `CORE_VERSION` 파일에 같은 판을 적고, 빌드 첫 줄에서 대조한다 — 다르면 멈춘다.
+
+  ```bash
+  test "$(git -C core describe --tags --exact-match)" = "v$(cat CORE_VERSION)"
+  ```
+
+- **백엔드(Maven reactor)**: 집합 pom 이 `core/src/back` 과 자기 `app` 모듈을 함께 묶는다. `app` 은 `dev.ondolithj:ondolith-j:${revision}` 의 분류자 `plain` 에 기대고 자기 `spring-boot-maven-plugin` 으로 실행 jar 를 만든다. install·원격 저장소는 쓰지 않는다.
+
+  ```bash
+  (cd core/src/back && ./mvnw -B -f ../../../pom.xml -Drevision="$(cat ../../../CORE_VERSION)" -DskipTests package)   # package 이상 — 실행 jar 가 그 단계에서 생긴다
+  java -jar app/target/<사이트>-<판>.jar --version   # ondolith-j <코어 판> · 사이트 <artifactId> <판>
+  ```
+
+- **프런트(복사 빌드)**: 사이트의 `front/` 를 코어 프런트의 `src/extension/site/`(gitignore)에 복사한 뒤 `ONDOLITHJ_SITE=1` 로 빌드한다. 판은 jar 와 같은 코어 판을 넣는다(12절 — 껍데기 경로가 판이다).
+
+  ```bash
+  mkdir -p core/src/front/src/extension/site && cp -R front/. core/src/front/src/extension/site/
+  cd core/src/front && npm ci && ONDOLITHJ_SITE=1 ONDOLITHJ_VERSION="$(cat ../../../CORE_VERSION)" npm run build
+  ```
+
+  - `front/index.ts` 는 `SITE`(`src/extension/types.ts` 의 `SiteExtension`)를 내보낸다. 코어 부품은 `@/extension/api`(요청·`useSave`·`ConfirmButton`·`SaveAlert`)와 `@/extension/types` 만 쓴다 — 그 밖은 약속이 아니다.
+  - 복사본은 `ONDOLITHJ_SITE` 가 없으면 번들에 들어가지 않는다. 지운 화면 파일은 복사로 사라지지 않으니 복사 전에 그 폴더를 비운다.
+- **관리자 화면과 권한**: `SiteExtension.permissions` 에 `site.한마디` 키와 이름(1~60자)을 적는다. 처리기는 `/api/admin/site/` 아래에 `@SiteAdmin("site.…")` 을 단다 — 등록하지 않은 키·다른 경로·표시 없음은 기동이 멈춘다. 쓰기는 `SiteAdminTools.requireReauth` 뒤에 하고 `SiteAdminTools.log(request, "site.…", 대상, 요약)` 으로 작업 로그를 남긴다. 예: 이 저장소의 `src/back/src/test/java/example/site/ExampleAdminController.java`, `src/front/src/extension/example/NotesPage.tsx`.
+- **사이트 jar 에서 코어 jar 로 되돌리면**: 권한 표의 `site.*` 행과 역할의 부여는 남고 효력이 없다. 코어만으로 뜨고, 그 역할의 사용자도 로그인한다. 남은 부여는 최고 관리자가 A-404 에서 뺄 수 있다.
