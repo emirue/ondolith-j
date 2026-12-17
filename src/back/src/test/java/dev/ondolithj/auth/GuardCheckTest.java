@@ -581,6 +581,54 @@ class GuardCheckTest {
 		assertThat(GuardCheck.checkApp(at("/api/app/auth/code", SiteextProbe.class), SITE)).singleElement().asString().contains("@AppApi");
 	}
 
+	// --- 사이트 관리자(사이트 확장 스펙 PR2): /api/admin/site/ 는 사이트 모듈 + @SiteAdmin(등록된 키)만 ---
+
+	/** dev.ondolithj 의 처리기에 단 @SiteAdmin(코어가 /api/admin/site 를 쓰면 안 된다). */
+	static class CoreSiteAdmin {
+		@dev.ondolithj.site.SiteAdmin("site.notes_view")
+		public String m() {
+			return "";
+		}
+	}
+
+	@Test
+	void 사이트_처리기는_api_admin_site_아래에_SiteAdmin_으로도_둔다() throws Exception {
+		for (String p : List.of("/api/admin/site/notes", "/api/admin/site/notes/{id}", "/api/admin/site/a/b")) {
+			assertThat(siteProblems(p, SiteProbes.Admin.class, SITE)).as(p).isEmpty();
+		}
+		// 표시가 @SiteAdmin 이 아니면 거부한다
+		assertThat(siteProblems("/api/admin/site/x", SiteProbes.App.class, SITE)).anySatisfy(s -> assertThat(s).contains("@SiteAdmin"));
+		assertThat(siteProblems("/api/admin/site/x", SiteProbes.Public.class, SITE)).anySatisfy(s -> assertThat(s).contains("@SiteAdmin"));
+		assertThat(siteProblems("/api/admin/site/x", SiteProbes.None.class, SITE)).anySatisfy(s -> assertThat(s).contains("표시가 없다"));
+	}
+
+	@Test
+	void SiteAdmin_은_api_admin_site_아래에만_단다() throws Exception {
+		// 접두는 빗금까지 본다 — 코어의 /api/admin/site-type 과 겹치지 않게
+		for (String p : List.of("/api/app/v1/x", "/api/admin/site-type", "/api/admin/site", "/api/admin/sitex/a", "/api/admin/x")) {
+			assertThat(siteProblems(p, SiteProbes.Admin.class, SITE)).as(p).anySatisfy(s -> assertThat(s).contains("@SiteAdmin"));
+		}
+	}
+
+	@Test
+	void api_admin_site_는_사이트_모듈만_쓴다() throws Exception {
+		assertThat(GuardCheck.checkApp(at("/api/admin/site/x", CoreSiteAdmin.class), SITE)).isNotEmpty()
+			.anySatisfy(s -> assertThat(s).contains("사이트 모듈"));
+		assertThat(GuardCheck.checkApp(at("/api/admin/site/x", SiteextProbe.class), SITE)).isNotEmpty();
+		// 사이트가 없는 실행 파일에서도 같다
+		assertThat(GuardCheck.checkApp(at("/api/admin/site/x", CoreSiteAdmin.class), null)).isNotEmpty();
+	}
+
+	@Test
+	void SiteAdmin_의_키는_등록된_사이트_키여야_한다() throws Exception {
+		assertThat(GuardCheck.checkSiteKeys(at("/api/admin/site/x", SiteProbes.Admin.class), Set.of("site.notes_view"))).isEmpty();
+		assertThat(GuardCheck.checkSiteKeys(at("/api/admin/site/x", SiteProbes.AdminUnknown.class), Set.of("site.notes_view")))
+			.singleElement().asString().contains("site.nope");
+		// 확장 목록이 없으면 어느 키도 등록되지 않았다
+		assertThat(GuardCheck.checkSiteKeys(at("/api/admin/site/x", SiteProbes.Admin.class), Set.of())).hasSize(1);
+		assertThat(GuardCheck.checkSiteKeys(at("/api/app/v1/x", SiteProbes.App.class), Set.of())).isEmpty();
+	}
+
 	@Test
 	void AppApi_없는_사이트_처리기가_있으면_기동이_멈춘다() {
 		assertThatThrownBy(install(fixture.site.UnmarkedSite.class)::run).hasStackTraceContaining("Unmarked#open")

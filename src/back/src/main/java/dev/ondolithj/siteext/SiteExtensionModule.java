@@ -1,5 +1,8 @@
 package dev.ondolithj.siteext;
 
+import dev.ondolithj.auth.Reauth;
+import dev.ondolithj.shared.OperationLog;
+import dev.ondolithj.site.SiteAdminTools;
 import dev.ondolithj.site.SiteExtension;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
@@ -27,5 +30,11 @@ public class SiteExtensionModule {
 			SiteExtension ext = site.getIfAvailable();
 			SitePermissionsSync.sync(core.getConfiguration().getDataSource(), ext == null ? List.of() : ext.permissions());
 		};
+	}
+
+	/** 사이트 관리자 처리기의 재확인·작업 로그(2.3). 공개 패키지 dev.ondolithj.site 는 스캔하지 않으므로 여기서 만든다 — 코어만이면 없다. */
+	@Bean
+	SiteAdminTools siteAdminTools(Reauth reauth, OperationLog operationLog) {
+		return new SiteAdminTools(reauth, operationLog);
 	}
 }
