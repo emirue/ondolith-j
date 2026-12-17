@@ -17,7 +17,7 @@ class CoversTest {
 
 	static Actor actor(boolean superuser, Permission... perms) {
 		Set<Permission> set = perms.length == 0 ? Set.of() : EnumSet.of(perms[0], perms);
-		return new Actor(UUID.randomUUID(), "covers@ondolith.test", "", Instant.EPOCH, superuser, set, set);
+		return new Actor(UUID.randomUUID(), "covers@ondolith.test", "", Instant.EPOCH, superuser, set, set, Set.of());
 	}
 
 	@Test

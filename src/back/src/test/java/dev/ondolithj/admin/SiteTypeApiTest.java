@@ -167,7 +167,7 @@ class SiteTypeApiTest {
 	void P3A1_6_응답을_보내다_연결이_끊겨도_재기동을_요청한다() throws Exception {
 		String email = "sitetype" + SEQ.incrementAndGet() + "@ondolith.test";
 		UUID id = f.user(email, "admin");
-		Actor actor = new Actor(id, email, "관리자", Instant.now(), true, Set.of(), Set.of());
+		Actor actor = new Actor(id, email, "관리자", Instant.now(), true, Set.of(), Set.of(), Set.of());
 		CountDownLatch restarted = new CountDownLatch(1);
 		SiteTypeController c = new SiteTypeController(f.ctx.getBean(JdbcClient.class), f.ctx.getBean(TransactionTemplate.class),
 				f.ctx.getBean(OperationLog.class),

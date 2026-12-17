@@ -592,4 +592,30 @@ class GuardCheckTest {
 		assertThatThrownBy(install(fixture.site.RoutedSite.class)::run).hasStackTraceContaining("RouterFunction 빈 routedOpen")
 			.hasStackTraceContaining("/named-open");
 	}
+
+	/**
+	 * 권한 표 대조(사이트 확장 스펙 2.4): 코드 = enum ∪ 등록된 사이트 키. DB 에 남은 site.* 는 등록되지 않았어도 문제가 아니다 — 사이트 jar 에서 코어 jar 로
+	 * 돌아가도 뜬다. 컨텍스트 없이 사이트 시험 컨테이너의 새 database 에 코어 Flyway 만 돌려 부른다.
+	 */
+	@Test
+	void checkDb_는_등록된_사이트_키를_코드로_세고_남은_site_키는_문제로_세지_않는다() throws Exception {
+		String db = dev.ondolithj.siteext.SiteFixture.newDatabase();
+		String url = dev.ondolithj.siteext.SiteFixture.url(db);
+		var user = dev.ondolithj.siteext.SiteFixture.PG.getUsername();
+		var pass = dev.ondolithj.siteext.SiteFixture.PG.getPassword();
+		Flyway.configure().dataSource(url, user, pass).locations("classpath:db/migration").load().migrate();
+		var ds = new org.springframework.jdbc.datasource.DriverManagerDataSource(url, user, pass);
+		assertThat(GuardCheck.checkDb(ds, Set.of())).isEmpty();
+		try (Connection c = DriverManager.getConnection(url, user, pass)) {
+			c.createStatement().execute("INSERT INTO permissions (key) VALUES ('site.gone'), ('site.kept')");
+		}
+		assertThat(GuardCheck.checkDb(ds, Set.of())).isEmpty();
+		assertThat(GuardCheck.checkDb(ds, Set.of("site.kept"))).isEmpty();
+		assertThat(GuardCheck.checkDb(ds, Set.of("site.missing"))).singleElement().asString().contains("코드에만").contains("site.missing");
+		// site 가 아닌 낯선 키는 그대로 문제다
+		try (Connection c = DriverManager.getConnection(url, user, pass)) {
+			c.createStatement().execute("INSERT INTO permissions (key) VALUES ('ghost.key')");
+		}
+		assertThat(GuardCheck.checkDb(ds, Set.of())).singleElement().asString().contains("DB 에만").contains("ghost.key");
+	}
 }

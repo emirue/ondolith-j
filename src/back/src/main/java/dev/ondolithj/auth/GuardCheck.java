@@ -2,6 +2,8 @@ package dev.ondolithj.auth;
 
 import dev.ondolithj.shared.SiteMode;
 import dev.ondolithj.site.AppApi;
+import dev.ondolithj.site.SiteExtension;
+import dev.ondolithj.site.SitePermission;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
@@ -86,13 +88,16 @@ public class GuardCheck implements SmartInitializingSingleton {
 
 	private final ObjectProvider<SitePackage> sitePackage;
 
+	private final ObjectProvider<SiteExtension> siteExtension;
+
 	GuardCheck(ListableBeanFactory beans, ObjectProvider<DataSource> dataSource, ObjectProvider<Allowed> allowed,
-			ObjectProvider<SiteMode> siteMode, ObjectProvider<SitePackage> sitePackage) {
+			ObjectProvider<SiteMode> siteMode, ObjectProvider<SitePackage> sitePackage, ObjectProvider<SiteExtension> siteExtension) {
 		this.beans = beans;
 		this.dataSource = dataSource;
 		this.allowed = allowed;
 		this.siteMode = siteMode;
 		this.sitePackage = sitePackage;
+		this.siteExtension = siteExtension;
 	}
 
 	@Override
@@ -103,6 +108,9 @@ public class GuardCheck implements SmartInitializingSingleton {
 		Set<String> prefixes = Stream.concat(Stream.of(BOOT_ERROR), allowed.stream().map(Allowed::packagePrefix))
 			.collect(Collectors.toSet());
 		SitePackage site = sitePackage.getIfAvailable();
+		// 등록된 사이트 키(사이트 확장 스펙 2.4). 사이트 모듈이 없으면 비었다
+		Set<String> siteKeys = siteExtension.stream().flatMap(e -> e.permissions().stream()).map(SitePermission::key)
+			.collect(Collectors.toSet());
 		List<String> problems = new ArrayList<>(check(handlers, prefixes, site));
 		problems.addAll(checkAdminPaths(mappings));
 		problems.addAll(checkApiRoot(mappings));
@@ -118,7 +126,7 @@ public class GuardCheck implements SmartInitializingSingleton {
 		Set<Permission> used = used(handlers);
 		DataSource ds = dataSource.getIfAvailable();
 		if (ds != null) {
-			problems.addAll(checkDb(ds));
+			problems.addAll(checkDb(ds, siteKeys));
 			EnumSet<Permission> unused = EnumSet.allOf(Permission.class);
 			unused.removeAll(used);
 			// cms 에 없는 쇼핑몰 전용 키는 경고가 아니라 INFO 한 줄이다(3-A1 스펙 A1-5). 운영 컨텍스트에는 siteMode 빈이 늘 있다.
@@ -390,8 +398,11 @@ public class GuardCheck implements SmartInitializingSingleton {
 		return r != null ? r : AnnotatedElementUtils.findMergedAnnotation(h.getBeanType(), RequiresPermission.class);
 	}
 
-	/** DB 의 권한 키 집합이 코드의 권한 목록과 같아야 한다(D15 P1: 코드가 정하고 마이그레이션이 심는다). */
-	private static List<String> checkDb(DataSource ds) {
+	/**
+	 * DB 의 권한 키 집합이 코드의 권한 목록과 같아야 한다(D15 P1: 코드가 정하고 마이그레이션이 심는다). 코드 = enum ∪ 등록된 사이트 키(사이트 확장 스펙 2.4).
+	 * DB 의 site.* 는 등록되지 않았어도 문제가 아니다 — 사이트 jar 에서 코어 jar 로 돌아가도 뜨게. 효력은 없다(ActorQuery 가 건너뛴다).
+	 */
+	static List<String> checkDb(DataSource ds, Set<String> siteKeys) {
 		Set<String> db = new HashSet<>();
 		try (Connection c = ds.getConnection(); ResultSet r = c.createStatement().executeQuery("SELECT key FROM permissions")) {
 			while (r.next()) {
@@ -401,9 +412,10 @@ public class GuardCheck implements SmartInitializingSingleton {
 		catch (SQLException e) {
 			return List.of("permissions 표를 읽지 못했다: " + e.getMessage());
 		}
-		Set<String> code = Arrays.stream(Permission.values()).map(Permission::key).collect(Collectors.toSet());
+		Set<String> code = Stream.concat(Arrays.stream(Permission.values()).map(Permission::key), siteKeys.stream())
+			.collect(Collectors.toSet());
 		List<String> problems = new ArrayList<>();
-		db.stream().filter(k -> !code.contains(k)).sorted()
+		db.stream().filter(k -> !code.contains(k) && !SitePermission.KEY.matcher(k).matches()).sorted()
 			.forEach(k -> problems.add("DB 에만 있는 권한: " + k + "(코드의 Permission 에 없다)"));
 		code.stream().filter(k -> !db.contains(k)).sorted()
 			.forEach(k -> problems.add("코드에만 있는 권한: " + k + "(마이그레이션이 심지 않았다)"));

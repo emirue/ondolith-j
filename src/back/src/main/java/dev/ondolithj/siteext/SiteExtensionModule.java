@@ -1,5 +1,8 @@
 package dev.ondolithj.siteext;
 
+import dev.ondolithj.site.SiteExtension;
+import java.util.List;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
@@ -13,9 +16,16 @@ import org.springframework.context.annotation.Configuration;
 @ComponentScan("dev.ondolithj.siteext")
 public class SiteExtensionModule {
 
-	/** 코어 Flyway 다음에 사이트 Flyway(2.5). 이 빈이 없으면(코어만) Boot 가 코어 Flyway 만 그대로 돌린다. */
+	/**
+	 * 코어 Flyway → 사이트 Flyway(2.5) → 사이트 권한 넣기(2.4 3번). 이 빈이 없으면(코어만) Boot 가 코어 Flyway 만 그대로 돌린다.
+	 * SiteExtension 빈이 둘이면 getIfAvailable 이 던져 기동이 멈춘다(0개 또는 1개).
+	 */
 	@Bean
-	FlywayMigrationStrategy siteMigrations() {
-		return core -> SiteMigrations.migrate(core, SiteMigrations.LOCATION);
+	FlywayMigrationStrategy siteMigrations(ObjectProvider<SiteExtension> site) {
+		return core -> {
+			SiteMigrations.migrate(core, SiteMigrations.LOCATION);
+			SiteExtension ext = site.getIfAvailable();
+			SitePermissionsSync.sync(core.getConfiguration().getDataSource(), ext == null ? List.of() : ext.permissions());
+		};
 	}
 }

@@ -5,6 +5,8 @@ import dev.ondolithj.shared.FieldErrors;
 import dev.ondolithj.shared.OperationLog;
 import dev.ondolithj.shared.Password;
 import dev.ondolithj.shared.SiteName;
+import dev.ondolithj.site.SiteExtension;
+import dev.ondolithj.site.SitePermission;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -14,10 +16,12 @@ import jakarta.servlet.http.HttpSession;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -88,9 +92,12 @@ class MeController {
 
 	private final PasswordEncoder encoder;
 
+	/** 이 실행 파일에 등록된 사이트 키(사이트 확장 스펙 PR2). can 에 더한다 — 코어만이면 비어 can 이 지금과 같다. */
+	private final List<String> siteKeys;
+
 	MeController(JdbcClient jdbc, AuthenticationManager authentication, SessionAuthenticationStrategy sessionStrategy,
 			SecurityContextRepository contexts, RateLimiter limiter, RateLimitProperties limits, OperationLog operationLog,
-			PasswordChange passwordChange, PasswordEncoder encoder) {
+			PasswordChange passwordChange, PasswordEncoder encoder, ObjectProvider<SiteExtension> site) {
 		this.jdbc = jdbc;
 		this.authentication = authentication;
 		this.sessionStrategy = sessionStrategy;
@@ -100,16 +107,18 @@ class MeController {
 		this.operationLog = operationLog;
 		this.passwordChange = passwordChange;
 		this.encoder = encoder;
+		this.siteKeys = site.stream().flatMap(e -> e.permissions().stream()).map(SitePermission::key).toList();
 	}
 
 	@PublicApi
 	@GetMapping("/api/me")
-	@ApiResponse(responseCode = "200", description = "로그인 상태와 화면 표시용 can(익명은 모두 false). 게시판 범위 가능 키(post.*·comment.*)는 전역 또는 어느 게시판에서든 가졌으면 true 다. 공개 화면의 단추는 이 값이 아니라 게시판 응답의 can(그 게시판에서)을 쓴다")
+	@ApiResponse(responseCode = "200", description = "로그인 상태와 화면 표시용 can(익명은 모두 false). 게시판 범위 가능 키(post.*·comment.*)는 전역 또는 어느 게시판에서든 가졌으면 true 다. 공개 화면의 단추는 이 값이 아니라 게시판 응답의 can(그 게시판에서)을 쓴다. 사이트 확장 실행 파일이면 등록된 사이트 키(site.*)도 있다")
 	Me me() {
 		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
 		Actor actor = auth != null && auth.getPrincipal() instanceof Actor a ? a : null;
 		Map<String, Boolean> can = new LinkedHashMap<>();
 		Arrays.stream(Permission.values()).forEach(p -> can.put(p.key(), actor != null && actor.anyBoard().contains(p)));
+		siteKeys.forEach(k -> can.put(k, actor != null && actor.sitePermissions().contains(k)));
 		return new Me(actor == null ? null : new User(actor.email(), actor.displayName()), can);
 	}
 
@@ -193,7 +202,7 @@ class MeController {
 		}
 		// 아래는 LoginController 와 같은 순서다. authAt 은 쓰기가 돌려준 기준 시각이다 — 앱 시계로 찍으면 시계 차이로 이 세션이 다음 요청에서 끊긴다
 		Actor renewed = new Actor(actor.id(), actor.email(), actor.displayName(), validFrom.get(), actor.superuser(),
-				actor.permissions(), actor.anyBoard());
+				actor.permissions(), actor.anyBoard(), actor.sitePermissions());
 		Authentication token = SessionContextRepository.token(renewed);
 		sessionStrategy.onAuthentication(token, request, response);
 		SecurityContext context = SecurityContextHolder.createEmptyContext();

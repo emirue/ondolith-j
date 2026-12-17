@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpSession;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -90,9 +91,11 @@ class SessionContextRepository implements SecurityContextRepository {
 		return actor.map(SessionContextRepository::token);
 	}
 
+	/** authority 는 코어 권한의 enum 이름(ADMIN_ACCESS)과 사이트 키 그대로(site.notes — @SiteAdmin 이 본다)다. 꼴이 달라 겹치지 않는다. */
 	static Authentication token(Actor a) {
 		return UsernamePasswordAuthenticationToken.authenticated(a, null,
-				a.permissions().stream().map(p -> new SimpleGrantedAuthority(p.name())).toList());
+				Stream.concat(a.permissions().stream().map(Permission::name), a.sitePermissions().stream()).map(SimpleGrantedAuthority::new)
+					.toList());
 	}
 
 	@Override
