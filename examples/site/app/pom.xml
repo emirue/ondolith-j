@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+	<!-- 코어와 같은 Spring Boot 판(src/back/pom.xml 의 parent) -->
+	<parent>
+		<groupId>org.springframework.boot</groupId>
+		<artifactId>spring-boot-starter-parent</artifactId>
+		<version>4.1.2</version>
+		<relativePath/>
+	</parent>
+	<groupId>example.outside</groupId>
+	<artifactId>example-site</artifactId>
+	<version>1.0.0</version>
+	<properties>
+		<java.version>25</java.version>
+		<!-- 코어 판. 코어 pom 의 기본값과 같다 — 사이트 저장소는 -Drevision=<코어 태그 판> 으로 둘을 함께 정한다 -->
+		<revision>0.0.1-SNAPSHOT</revision>
+	</properties>
+	<dependencies>
+		<!-- 코어의 보통 jar(분류자 plain). 실행 jar 는 이 모듈이 만든다 -->
+		<dependency>
+			<groupId>dev.ondolithj</groupId>
+			<artifactId>ondolith-j</artifactId>
+			<version>${revision}</version>
+			<classifier>plain</classifier>
+		</dependency>
+	</dependencies>
+	<build>
+		<plugins>
+			<plugin>
+				<groupId>org.springframework.boot</groupId>
+				<artifactId>spring-boot-maven-plugin</artifactId>
+				<executions>
+					<!-- 판 표시(version 인자)의 사이트 줄(이름·판)은 사이트 jar 의 build-info 에서 읽는다(스펙 2.6) -->
+					<execution>
+						<goals>
+							<goal>build-info</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
+		</plugins>
+	</build>
+</project>

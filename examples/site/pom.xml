@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  사이트 저장소 모양의 예제(사이트 확장 스펙 2.2). 실제 사이트 저장소는 이 저장소를 git submodule core/ 로 코어 태그에 고정하고
+  core/src/back 을 모듈로 묶는다. 여기서는 같은 저장소의 ../../src/back 을 묶는다. install·원격 저장소 없이 reactor 안에서 plain jar 를 쓴다.
+  빌드: mise run site-example (package 이상 — 분류자 산출물은 package 뒤에 붙는다)
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+	<groupId>example.outside</groupId>
+	<artifactId>site-example-build</artifactId>
+	<version>0</version>
+	<packaging>pom</packaging>
+	<modules>
+		<module>../../src/back</module>
+		<module>app</module>
+	</modules>
+</project>

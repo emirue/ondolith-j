@@ -41,8 +41,8 @@
 - 사이트 저장소는 이 저장소를 git submodule `core/` 로 **코어 태그에** 고정한다. 자기 집합 pom 이 `core/src/back` 과 자기 `app` 모듈을 함께 묶는다(Maven reactor).
   `app` 은 `dev.ondolithj:ondolith-j:<코어 판>` 의 분류자 `plain` 에 의존하고, 자기 `spring-boot-maven-plugin` 으로 실행 jar 를 만든다. 빌드는 `-Drevision=<코어 판> package` 로 한다.
 - install 도 원격 저장소도 쓰지 않는다. 이 pom 은 `${revision}` 을 쓰는데, flatten 플러그인 없이 install·deploy 한 pom 은 Maven 이 소비하지 못한다
-  (확인: Maven 「CI Friendly Versions — Install / Deploy」). reactor 안에서는 그 문제가 없다(추정 — PR1 의 `examples/site` 빌드가 확인한다).
-- reactor 에서 분류자 산출물은 `package` 단계 뒤에야 붙는다. 그래서 사이트 빌드는 늘 `package` 이상으로 돌린다(추정, 같은 빌드가 확인한다).
+  (확인: Maven 「CI Friendly Versions — Install / Deploy」). reactor 안에서는 그 문제가 없다(확인: PR1 `mise run site-example` — 로컬 저장소에 `dev/ondolithj` 가 없는 채로 빌드되고 사이트 jar 가 뜬다).
+- 사이트 빌드는 `package` 이상으로 돌린다 — 실행 jar 가 그 단계에서 생긴다. (PR1 확인: 「분류자 산출물은 `package` 뒤에야 붙는다」는 추정은 틀렸다. `compile` 만 돌려도 깨지지 않았다. 까닭은 보지 않았다)
 - `CORE_VERSION` 대조(원문 §12)는 사이트 저장소의 몫이다. `git -C core describe --tags --exact-match` 가 그 파일과 다르면 빌드를 멈춘다. `docs/deploy.md` 새 절에 한 줄로 적는다.
 
 ### 2.3 확장 지점 — 공개 패키지 `dev.ondolithj.site`(약속)
@@ -108,7 +108,7 @@
 - 결정은 순수 함수 하나로 한다. 입력은 (코어 jar 의 `META-INF/maven/dev.ondolithj/ondolith-j/pom.properties`, build-info) 다.
   - 코어 판: pom.properties 의 `version`. 없으면 build-info 의 artifact 가 `ondolith-j` 일 때 그 판, 아니면 `dev`.
   - 사이트: build-info 의 artifact 가 `ondolith-j` 가 아니면 (이름, 판).
-  - 추정: maven-archiver 가 pom.properties 를 `-Drevision` 값으로 찍는지, 코어 실행 jar 에서도 그 파일이 읽히는지는 PR1 에서 jar 를 열어 본다. 못 읽어도 코어 실행 jar 는 둘째 갈래로 지금과 같은 값을 낸다.
+  - 확인(PR1): maven-archiver 가 pom.properties 를 `-Drevision` 값으로 찍는다(옛 `-Drevision` 빌드의 `target/maven-archiver/pom.properties`). 코어 실행 jar 에서도 루트의 그 파일이 읽힌다(build-info 를 지운 사본의 `--version` 이 같은 판). 못 읽어도 코어 실행 jar 는 둘째 갈래로 지금과 같은 값을 낸다.
 - `--version`: 코어 jar 는 지금처럼 `ondolith-j <판>` 그대로다(`release.sh` 가 정확히 대조한다). 사이트 jar 는 `ondolith-j <코어 판> · 사이트 <이름> <판>` 이다.
 - 사이트 프런트는 `ONDOLITHJ_VERSION=<코어 판>` 으로 빌드한다. 껍데기의 `ondolith-version` 은 코어 판이다.
 

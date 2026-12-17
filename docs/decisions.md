@@ -9835,3 +9835,37 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 - 사이트 마이그레이션은 두 번째 Flyway(`site_flyway_schema_history`, `classpath:db/site`, `baselineVersion 0`).
 - 앱 API 는 `/api/app/`(기존 `GET /api/site` 와 겹침), 앱 키는 `X-Ondolith-App-Key`(CloudFront 가 GET 의 `Authorization` 을 지움). 앱 체인은 무상태 Spring Security 체인이고 CSRF 예외는 이 체인 하나.
 - 확장이 없는 코어 jar 에는 앱 API·A-213·A-215 가 없다. `.github/` 필수 수정 없음(선택 1건은 사용자 승인 뒤).
+
+## 사이트 확장 PR1 구현 결과 — 사이트 모듈·사이트 Flyway·앱 체인·A-213 (2026-12-17)
+
+스펙 4절 PR1 을 「2026-12-17 사용자 지시」(시험 DB 격리·컨텍스트 최소·classpath 검사 범위·GuardCheck 는 더하기만)대로 만들었다.
+
+### 사용자 확인 항목
+
+- **발급·폐기의 차례는 재확인 → 최고 관리자**다(Turnstile·소셜 설정과 같다). 원문 오류 표는 최고 관리자 줄이 먼저라, 최고 관리자가 아니고 재확인 창도 닫힌 사람은 「비밀번호를 다시 입력하세요」를 먼저 본다.
+- **켜기·끄기 작업 로그는 값이 같아도 남긴다**(원문 「성공 — 남김」). 원문의 303·알림은 JSON 204 로 옮겼다.
+- **401 문구는 키 없음·틀림·폐기가 같다**(「앱 키가 없거나 맞지 않습니다」) — 어느 갈래인지 드러내지 않는다.
+- **앱 상한 600·120 은 코드 상수**다(설정 키 없음, `ponytail:` 주석).
+- **A-213 메뉴는 메뉴 숨김(FR-720) 밖**이다 — 사이트 확장으로 빌드했을 때만 있는 메뉴라 숨김 목록에 넣지 않았다.
+
+### 스펙과 다르게 한 것
+
+- classpath 자원 검사는 GuardCheck(컨텍스트가 뜬 뒤) 대신 **Launcher 가 운영 컨텍스트를 만들기 전**에 부른다 — 사이트의 `db/migration` 을 코어 Flyway 가 먼저 돌리지 않게. 함수는 `GuardCheck.classpathProblems` 다.
+- `AppGate` 클래스가 없다 — 0·1·3 단계 필터는 `AppSecurity` 안의 람다다(빈이 아니다). 키 검사는 `AuthenticationProvider` 빈이 아니라 `AuthenticationFilter` 에 넘기는 람다(`AppKeys::authenticate`)다 — 그 빈이 하나뿐이면 Spring Security 가 전역 인증 관리자에 넣는다.
+- 사이트 처리기 경로에 「`/api/app/` 바로 다음 마디는 글자」를 더했다(`/api/app/{x}/…`·`/api/app/**` 가 코어 몫 `auth` 를 받지 못하게).
+- 「확장이 없으면 404」는 `SiteLaunchTest` 가 아니라 `SwitchTest` 의 운영 기동 시험에 더했다(새 컨텍스트를 만들지 않으려고). 「사이트 API 가 없습니다」(라우트 0개)는 목록 함수 단위 시험과 `OpenApiFileTest`(EmptySite, 문서에 `/api/app` 경로 없음)로 본다.
+- 사이트 시험은 사이트 전용 컨테이너(`SiteFixture`)의 database 마다 돈다. `AppApiTest`·`AppApiSettingsTest` 는 컨텍스트 하나를 같이 쓴다(지시).
+- OpenAPI 스키마 이름을 `AppRoute`·`AppKeyInput`·`AppApiToggle`·`IssuedAppKey` 로, 처리기 메서드 이름을 고유하게 했다 — `view` 로 두면 기존 operationId(`view_8~10`)가 밀린다.
+- 스펙 2.2 의 추정 「분류자 산출물은 `package` 뒤에야 붙는다」는 틀렸다 — `compile` 만 돌려도 깨지지 않았다(까닭은 보지 않았다). 실행 jar 때문에 사이트 빌드는 어차피 `package` 다.
+
+### 확인한 것(스펙의 추정)
+
+- 2.6: maven-archiver 가 pom.properties 에 `-Drevision` 값을 찍고, 코어 실행 jar 에서도 루트의 그 파일이 읽힌다.
+- 2.2: `mise run site-example` 이 로컬 저장소에 코어를 설치하지 않고 reactor 안에서 `plain` jar 를 쓴다. `--version` 은 `ondolith-j 0.0.1-SNAPSHOT · 사이트 example-site 1.0.0`, 코어 `target/` 에 새 jar 이름이 생기지 않는다.
+- 2.3: 그 사이트 jar 를 일회용 PostgreSQL 에 설치 → 운영으로 띄우면 nested jar 의 `db/site` 가 돌고(코어 기록표에 사이트 행 0), 앱 API 가 꺼짐 404·키 200·틀린 키 401 이다. 사본의 `BOOT-INF/classes` 에 `application.properties` 를 넣으면 `jar:nested:…` 주소로 「코어 밖에도 있다」며 뜨지 않는다.
+
+### 미실행
+
+- `mise run e2e`(지시로 제외). 프런트 기본 빌드(`npm run build`)와 `ONDOLITHJ_SITE=1` 빌드는 돌리지 않았다 — 별칭은 vitest·tsc 가 같은 설정으로 쓴다. 사이트 프런트 빌드는 PR2 다.
+- CI 에 `site-example` 단계 더하기(선택, 사용자 승인 필요) — 하지 않았다.
+- 메모리 재측정 — 사이트 확장이 끝난 뒤 한 번(CLAUDE.md).
