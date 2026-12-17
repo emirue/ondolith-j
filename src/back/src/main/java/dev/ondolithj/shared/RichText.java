@@ -14,18 +14,30 @@ public final class RichText {
 
 	public static final int MAX = 200_000;
 
-	// 스펙 3.2. addProtocols·preserveRelativeLinks 를 쓰지 않는다 — 값은 아래 값 검사가 본다
+	// 스펙 3.2. addProtocols·preserveRelativeLinks 를 쓰지 않는다 — 값은 아래 값 검사가 본다.
+	// div 는 6-H 지도 블록 하나뿐이다(FR-716). 지도사·좌표·확대·이름만 남고 키·스크립트는 없다 — 그 밖의 div 는 껍데기만 벗긴다
 	private static final Safelist SAFELIST = new Safelist()
-		.addTags("p", "br", "strong", "em", "h2", "h3", "ul", "ol", "li", "blockquote", "a", "img")
+		.addTags("p", "br", "strong", "em", "h2", "h3", "ul", "ol", "li", "blockquote", "a", "img", "div")
 		.addAttributes("a", "href")
 		.addAttributes("img", "src", "alt")
-		.addAttributes("ol", "start");
+		.addAttributes("ol", "start")
+		.addAttributes("div", "data-map", "data-lat", "data-lng", "data-zoom", "data-label");
 
 	// 모두 matches()(전체 일치)로 본다. find() 의 $ 는 끝 개행 앞에서도 맞는다
 	private static final Pattern MEDIA = Pattern
 		.compile("/api/media/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
 	private static final Pattern START = Pattern.compile("[0-9]{1,6}");
+
+	// 지도 블록 값(원문 60-security 의 꼴 + 범위). 확대는 카카오 일반 지도 수준 1~14(Kakao 지도 Web API Docs setLevel)
+	private static final Pattern LAT = Pattern.compile("-?[0-9]{1,2}(\\.[0-9]{1,12})?");
+
+	private static final Pattern LNG = Pattern.compile("-?[0-9]{1,3}(\\.[0-9]{1,12})?");
+
+	private static final Pattern ZOOM = Pattern.compile("[1-9]|1[0-4]");
+
+	// 이름은 글자로만 그리지만 DOMPurify 가 값으로 태그를 끊을 꼴이면 속성째 지우므로(m-2) 꺾쇠·따옴표를 받지 않는다. 제어 문자는 개행·탭까지
+	private static final Pattern LABEL_BAD = Pattern.compile("[<>\"\\p{Cc}]");
 
 	private static final Pattern CONTROL = Pattern.compile("[\\p{Cc}&&[^\\n\\r\\t]]");
 
@@ -91,8 +103,35 @@ public final class RichText {
 				ol.removeAttr("start");
 			}
 		}
+		// 지도 블록: data-map 이 없으면 보통 div 라 껍데기만 벗기고, 있으면 값이 하나라도 틀리면 블록째, 이름만 틀리면 이름만 지운다. 블록은 빈 요소다
+		for (Element div : doc.select("div")) {
+			// 바깥 지도 블록이 이미 비우거나 지운 안쪽 div 다(목록은 처음 고른 그대로)
+			if (div.parentNode() == null) continue;
+			if (!div.hasAttr("data-map")) {
+				div.unwrap();
+			}
+			else if (!mapBlock(div)) {
+				div.remove();
+			}
+			else {
+				div.empty();
+				String label = div.attr("data-label");
+				if (div.hasAttr("data-label") && (label.isEmpty() || label.length() > 100 || LABEL_BAD.matcher(label).find()
+						|| ThemeSpec.BIDI.matcher(label).find())) {
+					div.removeAttr("data-label");
+				}
+			}
+		}
 		doc.outputSettings().prettyPrint(false).charset(StandardCharsets.UTF_8);
 		return doc.body().html();
+	}
+
+	private static boolean mapBlock(Element div) {
+		String lat = div.attr("data-lat");
+		String lng = div.attr("data-lng");
+		return div.attr("data-map").equals("kakao") && LAT.matcher(lat).matches() && Math.abs(Double.parseDouble(lat)) <= 90
+				&& LNG.matcher(lng).matches() && Math.abs(Double.parseDouble(lng)) <= 180
+				&& ZOOM.matcher(div.attr("data-zoom")).matches();
 	}
 
 	public static Result forSave(String raw) {
@@ -114,7 +153,8 @@ public final class RichText {
 			return new Bad("쓸 수 없는 문자가 있습니다");
 		}
 		Element body = Jsoup.parseBodyFragment(out).body();
-		if (INVISIBLE.matcher(body.text()).matches() && body.select("img").isEmpty()) {
+		// 지도 블록(정화를 지난 div 는 블록뿐)만 있는 본문도 받는다 — 사진만 있는 본문과 같다
+		if (INVISIBLE.matcher(body.text()).matches() && body.select("img, div").isEmpty()) {
 			return new Bad("본문을 입력하세요");
 		}
 		return new Ok(out);

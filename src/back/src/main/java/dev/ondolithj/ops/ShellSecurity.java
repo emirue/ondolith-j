@@ -29,11 +29,12 @@ class ShellSecurity {
 
 	/**
 	 * vite.config.ts 의 CSP 상수와 같은 글자 + frame-ancestors(헤더로만 걸린다). 헤더와 <meta> 는 둘 다 걸린다. ShellApiTest 가 그 파일과 대조한다.
-	 * 6-G: Turnstile(script·frame)과 GA4(script·img·connect)의 출처만 더했다 — 까닭은 그 파일의 주석.
+	 * 6-G: Turnstile(script·frame)과 GA4(script·img·connect)의 출처만 더했다. 6-H: 카카오맵(script·img·connect) — 까닭은 그 파일의 주석.
 	 */
-	static final String SHELL_CSP = "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://www.googletagmanager.com; "
-			+ "style-src 'self' 'unsafe-inline'; img-src 'self' https://www.googletagmanager.com https://*.google-analytics.com; font-src 'self'; "
-			+ "connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com; object-src 'none'; "
+	static final String SHELL_CSP = "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://www.googletagmanager.com "
+			+ "https://dapi.kakao.com https://*.kakaocdn.net; style-src 'self' 'unsafe-inline'; "
+			+ "img-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.kakaocdn.net; font-src 'self'; "
+			+ "connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com https://dapi.kakao.com; object-src 'none'; "
 			+ "base-uri 'none'; form-action 'self'; frame-src https://challenges.cloudflare.com; style-src-attr 'none'; frame-ancestors 'none'";
 
 	private static final RequestMatcher ERROR = PathPatternRequestMatcher.pathPattern("/error");

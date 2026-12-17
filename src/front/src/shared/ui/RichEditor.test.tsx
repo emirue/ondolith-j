@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/shared/api/client";
 import { linkHref } from "@/shared/lib/linkHref";
 import { RichHtml } from "@/shared/ui/RichHtml";
-import { json, mockApi } from "@/test-api";
+import { json, mockApi, renderWithQuery } from "@/test-api";
 import { ALLOWED_TAGS, editorInvariant, editorRows, links, vectors } from "@/test-vectors";
 import { EXTENSIONS, RichEditor, useRichEditor, type PhotoUpload } from "./RichEditor";
 
@@ -127,14 +127,18 @@ describe("RichEditor", () => {
   // ---- 편집기 ↔ 서버 짝(스펙 5절). 백엔드 RichTextTest 가 같은 editor.json 의 editor 열을 clean 한다 ----
 
   it("editor_json_의_모든_줄에서_편집기_출력이_editor_와_같다", () => {
-    expect(editorRows).toHaveLength(22);
+    expect(editorRows).toHaveLength(23);
     const diff = editorRows.filter((r) => load(r.input) !== r.editor).map((r) => `${r.id}: ${load(r.input)}`);
     expect(diff).toEqual([]);
   });
 
   it("편집기_출력은_DOMPurify_가_바꾸지_않는다", () => {
+    // 지도 블록(6-H)은 사이트 설정의 키를 읽고 블록 안에 이름·링크를 그린다 — 그 그림은 빼고 DOMPurify 가 넣은 그대로를 본다
+    mockApi(() => json(200, { name: "s", type: "cms" }));
     for (const r of editorRows) {
-      expect(render(<RichHtml html={r.editor} />).container.querySelector(".rich")!.innerHTML, r.id).toBe(r.editor);
+      const copy = renderWithQuery(<RichHtml html={r.editor} />).container.querySelector(".rich")!.cloneNode(true) as Element;
+      for (const block of copy.querySelectorAll("div[data-map]")) block.replaceChildren();
+      expect(copy.innerHTML, r.id).toBe(r.editor);
       cleanup();
     }
   });
@@ -154,7 +158,7 @@ describe("RichEditor", () => {
   });
 
   it("vectors_입력을_실은_편집기_출력의_불변식", () => {
-    expect(vectors).toHaveLength(102);
+    expect(vectors).toHaveLength(118);
     const bad = vectors.flatMap((v) => {
       const body = new DOMParser().parseFromString(load(v.input), "text/html").body;
       const hrefs = [...body.querySelectorAll("[href]")].map((a) => a.getAttribute("href")!);

@@ -71,8 +71,8 @@ public final class ThemeSpec {
 	private static final String SCREEN_KEY_RULE = "소문자로 시작하는 소문자·숫자·밑줄 32자 이하";
 
 	// 방향 덮어쓰기·묻기·격리(U+202A–202E·2066–2069)와 짝 없는 서로게이트. 제목·라벨은 관리 화면에, 값은 공개 값 API 로 그려진다(6-J2, J1 검토 M-3) —
-	// 그리는 곳마다 격리하지 않고 받지 않는다. 사이트 이름·맞춤 칸의 공용 규칙(SiteName·CustomFields)은 그대로 둔다
-	private static final Pattern BIDI = Pattern.compile("[\\u202A-\\u202E\\u2066-\\u2069\\p{Cs}]");
+	// 그리는 곳마다 격리하지 않고 받지 않는다. 사이트 이름·맞춤 칸의 공용 규칙(SiteName·CustomFields)은 그대로 둔다. 지도 블록 이름(RichText)도 쓴다
+	static final Pattern BIDI = Pattern.compile("[\\u202A-\\u202E\\u2066-\\u2069\\p{Cs}]");
 
 	private static final Pattern UUID_FORMAT = Pattern
 		.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");

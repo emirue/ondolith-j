@@ -10,9 +10,11 @@ import { defineConfig } from "vitest/config";
 // 6-G(U7 (가)): Turnstile·GA4 의 출처만 더한다 — 키가 없는 설치에서도 열려 있고 키가 없으면 싣지 않는다. Turnstile 은 Cloudflare CSP 안내(script-src·frame-src),
 // GA4 는 구글 태그 CSP 안내의 「Ads 기능 없음」 목록(2026-12-17 확인). script-src-elem 을 따로 두지 않는다(두면 'self' 를 다시 적어야 한다). 인라인·eval 은 열지 않는다 —
 // gtag 부트스트랩은 번들(useAnalytics)이 한다
-const CSP = "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; "
-  + "img-src 'self' https://www.googletagmanager.com https://*.google-analytics.com; font-src 'self'; "
-  + "connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com; "
+// 6-H 카카오맵: 로더 dapi.kakao.com(script — 장소 검색이 XHR 일 때를 위해 connect 도, 근거 약함)과 SDK 가 싣는 리소스 *.kakaocdn.net(script·img —
+// 카카오 CSP 공지 2026-10·11). unsafe-eval·worker·blob 은 공식 문서에 요구가 없어 열지 않는다. 판단과 미확인은 decisions.md 「Phase 6-H」
+const CSP = "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://www.googletagmanager.com https://dapi.kakao.com https://*.kakaocdn.net; "
+  + "style-src 'self' 'unsafe-inline'; img-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.kakaocdn.net; font-src 'self'; "
+  + "connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com https://dapi.kakao.com; "
   + "object-src 'none'; base-uri 'none'; form-action 'self'; frame-src https://challenges.cloudflare.com; style-src-attr 'none'";
 // 결제 문서(pay.html)만의 CSP(3-D PD-3·6.2). SPA CSP 에서 둘만 넓힌다: 토스 SDK 스크립트 하나, SDK 의 XHR·fetch 대상(apigw·apigw-sandbox·log·event — 9절 9 에서 SDK 소스로 확인).
 // form-action 은 넓히지 않는다 — SDK 가 form 을 만들지 않고 결제창은 location.href 이동이다(9절 9). frame-src 'none' 그대로(windowTarget self). 실제 결제창의 위반은 미실행(CQ2 (나))

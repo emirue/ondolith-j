@@ -2,10 +2,10 @@ import type { Page } from "@playwright/test";
 import { ALLOWED_TAGS, frontInvariant, vectors } from "../src/test-vectors";
 import { type CspViolation, expect, installSite, loginAdmin, offline, test, watch } from "./stack";
 
-// 1-C1 스펙 8.3 문자열 그대로 적는다 — vite.config.ts 의 상수를 읽으면 스스로와 비교하게 된다. 6-G 가 Turnstile·GA4 출처를 더했다
-const CSP = "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; "
-  + "img-src 'self' https://www.googletagmanager.com https://*.google-analytics.com; font-src 'self'; "
-  + "connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com; "
+// 1-C1 스펙 8.3 문자열 그대로 적는다 — vite.config.ts 의 상수를 읽으면 스스로와 비교하게 된다. 6-G 가 Turnstile·GA4 출처를, 6-H 가 카카오맵 출처를 더했다
+const CSP = "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://www.googletagmanager.com https://dapi.kakao.com https://*.kakaocdn.net; "
+  + "style-src 'self' 'unsafe-inline'; img-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.kakaocdn.net; font-src 'self'; "
+  + "connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com https://dapi.kakao.com; "
   + "object-src 'none'; base-uri 'none'; form-action 'self'; frame-src https://challenges.cloudflare.com; style-src-attr 'none'";
 
 // 계획 「다르게 정한 것」 5: 대화상자 대신 표시를 남긴다. vectors.json 은 스펙 표 그대로 둔다
@@ -119,6 +119,8 @@ test("DOMPurify 겹: 서버를 거치지 않은 오염 HTML 도 스크립트가 
     "/v-x3 script-src-attr inline": 1, "/v-x4 script-src-attr inline": 1, "/v-x5 script-src-attr inline": 1,
     "/v-x11 script-src-attr inline": 1, "/v-x14 script-src-attr inline": 1, "/v-x15 script-src-attr inline": 1,
     "/v-x9 base-uri https://evil.example/": 1,
+    // 6-H 지도 블록 변형(X14·X3 과 같은 꼴). 로컬에서 돌리지 않은 예상값이다
+    "/v-m3 script-src-attr inline": 1, "/v-m4 script-src-attr inline": 1,
   };
   const key = (v: CspViolation) => `${new URL(v.url).pathname} ${v.directive} ${v.blocked}`;
   guard.allow((v) => Object.hasOwn(parsed, key(v)));

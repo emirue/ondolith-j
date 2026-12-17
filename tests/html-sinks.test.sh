@@ -19,6 +19,8 @@ EXCEPTIONS=(
   "pay/main.ts|createElement(|1|결제 준비 GET 200 뒤 상수 주소 https://js.tosspayments.com/v2/standard 스크립트 하나만(3-D PD-3)"
   "shared/ui/Turnstile.tsx|createElement(|1|사이트 키가 있을 때만 상수 주소 https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit 스크립트 하나만(6-G)"
   "features/site/useAnalytics.ts|createElement(|1|측정 ID 가 있고 공개 화면일 때만 상수 주소 https://www.googletagmanager.com/gtag/js?id= + 인코딩한 ID 스크립트 하나만(6-G)"
+  "shared/ui/KakaoMap.tsx|createElement(|1|카카오맵 키가 있고 지도 블록·「지도 넣기」가 있을 때만 상수 주소 https://dapi.kakao.com/v2/maps/sdk.js + ^[A-Za-z0-9_-]{1,100}\$ 를 지난 키 스크립트 하나만(6-H)"
+  "shared/ui/KakaoMap.tsx|href={|1|상수 https://map.kakao.com/link/map/ + 인코딩한 이름 + readBlock 이 꼴·범위를 본 숫자 좌표만(6-H)"
 )
 
 RICH=shared/ui/RichHtml.tsx

@@ -206,6 +206,8 @@ const PASTE_REPORTS: Record<string, Report[]> = {
   // 위치가 readHTML 의 innerHTML 이다(2026-11-25 탐침, docs/decisions.md m-6)
   X14: [...ATTR, { directive: "style-src-attr", count: 1 }],
   X9: [{ directive: "base-uri", count: 1 }],
+  // 6-H 지도 블록 변형: M3 은 X14 와 같은 꼴(onclick·style), M4 는 블록 안의 X3 꼴(img onerror). 로컬에서 돌리지 않은 예상값이다
+  M3: [...ATTR, { directive: "style-src-attr", count: 1 }], M4: ATTR,
 };
 
 const summary = (vs: CspViolation[]): Report[] =>
@@ -214,7 +216,7 @@ const summary = (vs: CspViolation[]): Report[] =>
 test("붙여넣기: 오염 HTML 을 붙여도 스크립트가 돌지 않는다", async ({ page, guard }) => {
   test.setTimeout(300_000);
   const rows = vectors.map((v) => ({ id: v.id, html: xss(v.input) }));
-  expect(rows, "vectors 줄 수").toHaveLength(102);
+  expect(rows, "vectors 줄 수").toHaveLength(118);
   expect(rows.filter((r) => r.html.includes("alert")).map((r) => r.id), "바꾸지 못한 alert").toEqual([]);
   // 페이지 안 위반 셈 — guard 는 exposeFunction 을 거쳐 늦게 받는다. 이 수에 닿을 때까지 기다려 줄마다 가른다
   await page.addInitScript(() => {

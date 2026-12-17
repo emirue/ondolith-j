@@ -100,5 +100,21 @@
   {"id": "W1", "input": "<p>a<object><p>b</p></object></p>", "server": "<p>a</p><p>b</p><p></p>"},
   {"id": "W2", "input": "<ul><li>a<section><li>b</li></section></li></ul>", "server": "<ul><li>a</li><li>b</li></ul>"},
   {"id": "W3", "input": "<a href=\"/a\">x<object><a href=\"/b\">y</a></object></a>", "server": "<a href=\"/a\">x</a><a href=\"/b\">y</a>"},
-  {"id": "W4", "input": "<h2>a<div><h2>b</h2></div></h2>", "server": "<h2>a</h2><h2>b</h2>"}
+  {"id": "W4", "input": "<h2>a<div><h2>b</h2></div></h2>", "server": "<h2>a</h2><h2>b</h2>"},
+  {"id": "M1", "input": "<div data-map=\"kakao\" data-lat=\"37.5665000\" data-lng=\"126.9780000\" data-zoom=\"3\" data-label=\"서울시청\"></div>", "server": "<div data-map=\"kakao\" data-lat=\"37.5665000\" data-lng=\"126.9780000\" data-zoom=\"3\" data-label=\"서울시청\"></div>"},
+  {"id": "M2", "input": "<div data-map=\"kakao\" data-lat=\"-33.8688\" data-lng=\"151.2093\" data-zoom=\"14\"></div>", "server": "<div data-map=\"kakao\" data-lat=\"-33.8688\" data-lng=\"151.2093\" data-zoom=\"14\"></div>"},
+  {"id": "M3", "input": "<div data-map=\"kakao\" data-lat=\"37.5665000\" data-lng=\"126.9780000\" data-zoom=\"3\" onclick=\"alert(1)\" style=\"background:url(javascript:alert(1))\" data-x=\"1\" class=\"c\" id=\"i\" title=\"t\"></div>", "server": "<div data-map=\"kakao\" data-lat=\"37.5665000\" data-lng=\"126.9780000\" data-zoom=\"3\"></div>"},
+  {"id": "M4", "input": "<div data-map=\"kakao\" data-lat=\"37.5665000\" data-lng=\"126.9780000\" data-zoom=\"3\"><script>alert(1)</script><p>안</p><img src=x onerror=alert(1)></div>", "server": "<div data-map=\"kakao\" data-lat=\"37.5665000\" data-lng=\"126.9780000\" data-zoom=\"3\"></div>"},
+  {"id": "M5", "input": "<div data-map=\"kakao\" data-lat=\"37.5665000\" data-lng=\"126.9780000\" data-zoom=\"3\" data-label=\"&quot;&gt;&lt;img src=x onerror=alert(1)&gt;\"></div>", "server": "<div data-map=\"kakao\" data-lat=\"37.5665000\" data-lng=\"126.9780000\" data-zoom=\"3\"></div>"},
+  {"id": "M6", "input": "<div data-map=\"kakao\" data-lat=\"37.5665000\" data-lng=\"126.9780000\" data-zoom=\"3\" data-label=\"시청\u202e성\"></div>", "server": "<div data-map=\"kakao\" data-lat=\"37.5665000\" data-lng=\"126.9780000\" data-zoom=\"3\"></div>"},
+  {"id": "M7", "input": "<p>앞</p><div data-map=\"naver\" data-lat=\"37.5\" data-lng=\"127\" data-zoom=\"3\"></div><p>뒤</p>", "server": "<p>앞</p><p>뒤</p>"},
+  {"id": "M8", "input": "<div data-map=\"javascript:alert(1)\" data-lat=\"37.5\" data-lng=\"127\" data-zoom=\"3\"></div>", "server": ""},
+  {"id": "M9", "input": "<div data-map=\"kakao\" data-lat=\"91\" data-lng=\"127\" data-zoom=\"3\"></div>", "server": ""},
+  {"id": "M10", "input": "<div data-map=\"kakao\" data-lat=\"37.5\" data-lng=\"1e2\" data-zoom=\"3\"></div>", "server": ""},
+  {"id": "M11", "input": "<div data-map=\"kakao\" data-lat=\"37.5\" data-lng=\"127\" data-zoom=\"15\"></div>", "server": ""},
+  {"id": "M12", "input": "<div data-map=\"kakao\" data-lat=\"37.5\" data-lng=\"127\"></div>", "server": ""},
+  {"id": "M13", "input": "<p data-map=\"kakao\" data-lat=\"37.5\" data-lng=\"127\" data-zoom=\"3\" data-label=\"a\">a</p>", "server": "<p>a</p>"},
+  {"id": "M14", "input": "<div class=\"x\">글<div data-map=\"kakao\" data-lat=\"1\" data-lng=\"2\" data-zoom=\"3\"></div></div>", "server": "글<div data-map=\"kakao\" data-lat=\"1\" data-lng=\"2\" data-zoom=\"3\"></div>"},
+  {"id": "M15", "input": "<img src=\"/api/media/00000000-0000-4000-8000-000000000001\" data-map=\"kakao\" data-lat=\"1\" data-lng=\"2\" data-zoom=\"3\">", "server": "<img src=\"/api/media/00000000-0000-4000-8000-000000000001\">"},
+  {"id": "M16", "input": "<DIV DATA-MAP=\"KAKAO\" DATA-LAT=\"1\" DATA-LNG=\"2\" DATA-ZOOM=\"3\"></DIV>", "server": ""}
 ]

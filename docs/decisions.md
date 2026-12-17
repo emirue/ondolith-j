@@ -9789,3 +9789,40 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 
 - 실제 Cloudflare·Google 로의 요청(지시로 금지): 위젯 렌더, `siteverify` 실제 응답, gtag 전송. 시험은 127.0.0.1 가짜와 가짜 `window.turnstile` 이다.
 - `style-src-attr 'none'` 아래의 위젯 모양과 320px 가로 넘침(위젯 기본 폭 300px). 브라우저 시험(E2E)은 로컬에서 돌리지 않았다.
+
+## Phase 6-H 지도 — 그리는 방식: SPA CSP 에 카카오 출처만 좁게 (2026-12-17)
+
+「2026-12-17 사용자 지시」(지도는 카카오부터)대로 6-H 를 만들기 전에 정했다. context7 은 월 할당량 초과라 카카오 공식 문서·공지를 직접 읽었다.
+
+- **판단**: 6-G 와 같은 길이다. 빌드 `<meta>`(`vite.config.ts`)와 껍데기 헤더(`ops/ShellSecurity.java`)에 카카오 출처만 더한다. 개요 U7 추천의 sandbox iframe(별도 문서)은 쓰지 않는다 — 앱 키 없이는 sandbox 안에서 키의 도메인 검사가 통과하는지 확인할 수 없다(개요 U7).
+- **근거(확인)**
+  - 로더 주소: `https://dapi.kakao.com/v2/maps/sdk.js?appkey=…&libraries=services`(Kakao 지도 Web API 「Guide」). 문서 예시는 `//`·`http://` 지만 상수는 `https://` 로 둔다.
+  - SPA 에서 나중에 싣기: 주소에 `autoload=false` 를 주고 `kakao.maps.load(callback)` 로 준비를 받는다(「Docs」 Miscellaneous `load`).
+  - SDK 가 싣는 리소스는 `*.kakaocdn.net` 이다. 카카오 공지 「리소스 도메인 추가에 따른 CSP 설정 확인 및 추가 안내」(devtalk 150541, 2026-10-06 적용)와 「daumcdn.net 리소스 제공 종료」(devtalk 152465, 2026-11-30 종료)가 CSP 를 쓰는 서비스에 `*.kakaocdn.net` 와일드카드를 허용 목록에 넣으라고 한다. 호스트 허용 목록 CSP 를 쓰는 서비스를 전제로 한 안내다.
+  - 장소 검색 결과는 `place_name`·`x`(경도)·`y`(위도) 문자열(로컬 API 「키워드로 장소 검색」), 확대 수준은 일반 지도 1~14(「Docs」 `setLevel`), 클릭은 `kakao.maps.event.addListener(map, 'click', e => e.latLng)`.
+  - 공식 문서·공지 어디에도 `unsafe-eval`·`unsafe-inline`·`blob:` worker 요구가 없다.
+- **더한 출처**: `script-src` 에 `https://dapi.kakao.com`·`https://*.kakaocdn.net`, `img-src` 에 `https://*.kakaocdn.net`, `connect-src` 에 `https://dapi.kakao.com`. 결제 문서(`PAY_CSP`)에는 더하지 않는다.
+- **미확인(근거 약함)**
+  - SDK 내부 소스는 보지 못했다. 로더는 등록된 키가 없으면 401 JSON 이고(`wrong appKey format`·`does not exist` 를 받아 봄), 카카오가 내부 리소스 주소를 직접 부르는 것을 금한다(devtalk 152465). 그래서 eval·worker 가 정말 없는지는 문서에 없다는 것까지다.
+  - `connect-src https://dapi.kakao.com` 은 `services` 의 장소 검색이 XHR 일 때를 위한 것이다. JSONP 라면 `script-src` 로 충분하다. 어느 쪽인지 확인하지 못했다.
+  - **`style-src-attr 'none'`**: SDK 가 마크업으로 `style=` 속성을 쓰면(예: innerHTML) 막혀 지도 모양이 깨진다. CSSOM(`el.style`)만 쓰면 걸리지 않는다. 넓히지 않았다 — 실제 키로 확인할 일이다.
+
+## Phase 6-H 구현 결과 — 카카오맵 지도 블록 (2026-12-17)
+
+개요 6-H(H1·H2)를 「2026-12-17 사용자 지시」대로 카카오만 만들었다. 원문 FR-716·A-201 지도 키·본문 지도 블록(`internal/content/richtext.go`, `static/js/maps.js`)을 따랐다. 글·페이지(FR-513)의 편집기와 본문에 쓰인다.
+
+### 사용자 확인 항목
+
+- **블록 마크업이 원문과 다르다**: 원문은 `<img src="/static/img/map.svg" data-*>` 다. 여기서는 `img` 가 사진 꼴(MEDIA)만 남으므로 빈 `<div data-map="kakao" data-lat data-lng data-zoom [data-label]>` 이다. 속성 차례는 그대로 저장된다. 자리표시 그림은 없고, 키가 없거나 SDK 를 못 받으면 이름 + 카카오맵 링크(`https://map.kakao.com/link/map/…`)다.
+- **값 검사**: 지도사 `kakao` 만, 위도 `-?[0-9]{1,2}(\.[0-9]{1,12})?` 이고 ±90, 경도 `-?[0-9]{1,3}(\.[0-9]{1,12})?` 이고 ±180, 확대 정수 1~14(원문은 범위를 적지 않았다 — 카카오 일반 지도의 범위). 하나라도 틀리면 **블록째 지운다**. 이름이 틀리면(빈 값·100자 초과·꺾쇠·따옴표·제어·방향 문자) **이름만 지운다** — 원문은 `"<>` 를 빼고 100자로 자른다. 「지도 넣기」는 그런 글자를 빼고 넣는다.
+- **지도 블록만 있는 본문을 받는다**(빈 본문 판정에서 사진과 같이 본다).
+- **키 꼴**: 앞뒤 공백을 지운 뒤 영문·숫자·`_`·`-` 100자 이하(빈 값은 지우기). 원문 A-201 은 꼴을 적지 않았다. 작업 로그는 키 이름 요약(`map.kakao_key`)이고 바꿨을 때만 싣는다. 키는 `/api/site` 의 `kakao_map_key` 로 모두에게 나간다(공개 값).
+- **SDK 는 한 벌**이다. 키를 바꿔도 이미 실은 문서는 이전 키 그대로다(다시 읽으면 새 키).
+- **키보드로 고르기**: 지도 누르기는 마우스뿐이고, 키보드로는 장소 검색 결과 단추로 고른다. 확대는 1~14 고름 칸이다. 좌표는 소수 7자리로 넣는다.
+- CSP 는 위 「그리는 방식」 절의 미확인(`style-src-attr 'none'`, `connect-src` 근거 약함)을 그대로 안는다.
+
+### 미실행
+
+- 실제 카카오 요청(지시로 금지): SDK 로드, 지도·핀 그리기, 장소 검색, 도메인 등록 검사. 시험은 가짜 `window.kakao` 와 가짜 스크립트 요소다.
+- 브라우저 시험(E2E): 지도용 새 E2E 는 만들지 않았다. 고친 기존 E2E(CSP 리터럴, 벡터 118줄의 위반 보고 M3·M4)와 한글 IME 시험은 로컬에서 돌리지 않았다 — M3·M4 의 기대값은 같은 꼴의 X14·X3 를 보고 정했다(추정).
+- 320px 에서 지도 상자가 넘치지 않는지는 클래스(`h-72 w-full max-w-full`)로만 정했다. 브라우저로 보지 않았다.

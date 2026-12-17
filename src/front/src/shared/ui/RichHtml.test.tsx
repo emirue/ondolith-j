@@ -2,12 +2,25 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { render } from "@testing-library/react";
 import DOMPurify from "dompurify";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { json, mockApi, renderWithQuery } from "@/test-api";
 import { frontInvariant, vectors } from "@/test-vectors";
 import { RichHtml } from "./RichHtml";
 
+// 지도 블록(6-H)은 사이트 설정(/api/site)의 키를 읽는다 — 여기서는 키 없음
+beforeEach(() => {
+  mockApi(() => json(200, { name: "s", type: "cms" }));
+});
+
 function rich(html: string) {
-  return render(<RichHtml html={html} />).container.querySelector(".rich")!;
+  return renderWithQuery(<RichHtml html={html} />).container.querySelector(".rich")!;
+}
+
+// DOMPurify 가 넣은 그대로 — 지도 블록 안에 그려 넣은 이름·링크(MapBlock)는 뺀다. 서버 출력의 블록은 빈 요소다
+function purified(root: Element) {
+  const copy = root.cloneNode(true) as Element;
+  for (const block of copy.querySelectorAll("div[data-map]")) block.replaceChildren();
+  return copy.innerHTML;
 }
 
 describe("RichHtml", () => {
@@ -19,18 +32,24 @@ describe("RichHtml", () => {
   });
 
   it("모든_입력에서_프런트_불변식이_성립한다", () => {
-    expect(vectors.length).toBe(102);
+    expect(vectors.length).toBe(118);
     const bad = vectors.flatMap((v) => frontInvariant(rich(v.input)).map((b) => `${v.id}: ${b}`));
     expect(bad).toEqual([]);
   });
 
   it("서버_출력은_DOMPurify_가_바꾸지_않는다", () => {
-    const diff = vectors.filter((v) => rich(v.server).innerHTML !== v.server).map((v) => `${v.id}: ${rich(v.server).innerHTML}`);
+    const diff = vectors.filter((v) => purified(rich(v.server)) !== v.server).map((v) => `${v.id}: ${purified(rich(v.server))}`);
     expect(diff).toEqual([]);
   });
 
   it("서버_허용_목록_밖의_속성은_남지_않는다", () => {
     expect(rich('<p class="c" id="i" title="t" style="color:red" data-x="1" aria-label="l">a</p>').innerHTML).toBe("<p>a</p>");
+  });
+
+  it("지도_블록은_이름을_하나씩_허용한_다섯_속성만_남는다", () => {
+    const root = rich('<div data-map="kakao" data-lat="1" data-lng="2" data-zoom="3" data-label="a" data-x="1" data-map-key="k" onclick="x" class="c"></div>');
+    const block = root.querySelector("div[data-map]")!;
+    expect([...block.attributes].map((a) => a.name)).toEqual(["data-map", "data-lat", "data-lng", "data-zoom", "data-label"]);
   });
 
   it("같은_html_로_다시_그려도_sanitize_는_한_번", () => {

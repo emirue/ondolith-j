@@ -4045,6 +4045,9 @@
             },
             "type" : "array"
           },
+          "kakao_map_key" : {
+            "type" : "string"
+          },
           "logo" : {
             "type" : "string"
           },
@@ -4150,6 +4153,9 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "kakao_map_key" : {
+            "type" : [ "string", "null" ]
           },
           "logo" : {
             "type" : [ "string", "null" ]
@@ -8728,7 +8734,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)·errors.logo·errors.favicon(올린 사진 id 가 아님)"
+            "description" : "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)·errors.logo·errors.favicon(올린 사진 id 가 아님)·errors.kakao_map_key(공백 제거 뒤 영문·숫자·_·- 100자 이하가 아님)"
           },
           "429" : {
             "content" : {

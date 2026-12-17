@@ -342,6 +342,37 @@ describe("사이트 설정", () => {
     });
   });
 
+  describe("6-H 카카오맵 키(FR-716)", () => {
+    const NO_CONTENT = () => new Response(null, { status: 204 });
+    const KEY = "0123456789abcdef0123456789abcdef";
+
+    it("처음_값은_저장된_키이고_같으면_싣지_않으며_바꾸면_싣는다", async () => {
+      const f = renderSettings(NO_CONTENT, true, { name: "옛 이름", type: "cms", kakao_map_key: KEY });
+      const u = userEvent.setup();
+      const input = await screen.findByLabelText("카카오맵 JavaScript 키");
+      expect(input).toHaveValue(KEY);
+      expect(input).toHaveAccessibleDescription(/공개 값.*JavaScript SDK 도메인/);
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(saves(f)).toHaveLength(1));
+      expect(await saves(f)[0]![0].json()).not.toHaveProperty("kakao_map_key");
+      await u.clear(input);
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(saves(f)).toHaveLength(2));
+      expect((await saves(f)[1]![0].json()).kakao_map_key).toBe("");
+    });
+
+    it("422_errors_kakao_map_key_는_칸_옆이다", async () => {
+      renderSettings(() => json(422, { status: 422, detail: "입력이 올바르지 않습니다", errors: { kakao_map_key: "영문·숫자·_·- 로 된 100자 이하의 JavaScript 키를 넣으세요" } }));
+      const u = userEvent.setup();
+      const input = await screen.findByLabelText("카카오맵 JavaScript 키");
+      await u.type(input, "a b");
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      expect(await screen.findByText("영문·숫자·_·- 로 된 100자 이하의 JavaScript 키를 넣으세요")).toBeInTheDocument();
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(input).toHaveAccessibleDescription(/100자 이하의 JavaScript 키를 넣으세요/);
+    });
+  });
+
   describe("6-I 로고·파비콘(FR-310)", () => {
     const PHOTO = "11111111-2222-4333-8444-555555555555";
     const NEW = ["99999999-2222-4333-8444-555555555555", "88888888-2222-4333-8444-555555555555"];

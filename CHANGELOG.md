@@ -47,11 +47,14 @@
 - **Turnstile·GA4(6-G)**: 키·측정 ID 를 넣기 전에는 바깥 요청도 스크립트도 없다.
   - A-201 「자동 입력 방지」에 사이트 키와 비밀 키를 둘 다 넣으면 가입·비밀번호 찾기·새 글·댓글이 Cloudflare Turnstile 확인을 요구한다. 서버가 `challenges.cloudflare.com` 으로 HTTPS 를 나가야 한다. 확인할 수 없으면(불통·비밀 키 오류·저장된 비밀 키를 열 수 없음) 그 폼은 502 로 거절된다.
   - A-211 에 GA4 측정 ID 를 넣으면 공개 화면에 gtag.js 가 실린다. GA4 속성의 향상된 측정에서 「브라우저 기록 기반 페이지 변경」을 꺼야 한다 — 켜 두면 화면을 옮길 때마다 질의까지 든 전체 주소가 간다.
+- **카카오맵 지도 블록(6-H)**: 글·페이지 편집기에 「지도 넣기」가 생겼다. 본문에는 `<div data-map="kakao" data-lat data-lng data-zoom [data-label]>` 빈 블록만 남는다(스크립트·키 없음).
+  - A-201 에 카카오맵 JavaScript 키를 넣어야 편집기에서 지도를 고르고 글 화면에 지도가 그려진다. 키는 페이지에 실리는 공개 값이다(`/api/site` 의 `kakao_map_key`). 카카오 개발자 콘솔에 사이트 도메인을 등록하는 것은 운영자 몫이다(`docs/deploy.md`).
+  - 키가 없거나 SDK 를 받지 못하면 지도 자리에 이름과 카카오맵 링크만 나온다. 키가 있어도 지도 블록이 없는 화면에서는 SDK 를 싣지 않는다.
 - **소셜 로그인**: 관리자 「소셜 로그인」(A-206)에서 켜기 전에는 꺼져 있다. 켜려면 프로바이더 콘솔에 화면의 콜백 주소(`<사이트 주소>/api/auth/social/<프로바이더>/callback`)를 등록한다. 서버가 프로바이더(`accounts.google.com`·`oauth2.googleapis.com`·`openidconnect.googleapis.com`·`kauth.kakao.com`·`kapi.kakao.com`·`nid.naver.com`·`openapi.naver.com`)로 HTTPS 를 나가야 한다.
 - **동작 변화**
   - 메일(SMTP) 호스트가 IPv6 링크 로컬(`fe80::/10`)이나 `fd00:ec2::254` 로 풀려도 `blocked` 다. 전에는 IPv4 169.254/16 만 막았다. S3 와 같은 판정을 쓴다.
   - A-402 강제 재설정과 탈퇴가 그 계정의 소셜 연결을 함께 지운다.
   - 새 설정 키(없으면 기본값): `ondolithj.rate-limit.social-ip`(소셜 로그인 시작·콜백, IP 분당 20), `ondolithj.social.connect-timeout`(5s)·`ondolithj.social.read-timeout`(10s), `ondolithj.turnstile.connect-timeout`(5s)·`ondolithj.turnstile.read-timeout`(10s).
-  - CSP(빌드 `<meta>`·껍데기 헤더)를 넓혔다. 키가 없는 설치에도 같다: `script-src` 에 `https://challenges.cloudflare.com`·`https://www.googletagmanager.com`, `frame-src` 는 `'none'` 에서 `https://challenges.cloudflare.com`, `img-src` 에 `https://www.googletagmanager.com`·`https://*.google-analytics.com`, `connect-src` 에 그 둘과 `https://*.google.com`. 결제 문서(`pay.html`)의 CSP 는 그대로다.
+  - CSP(빌드 `<meta>`·껍데기 헤더)를 넓혔다. 키가 없는 설치에도 같다: `script-src` 에 `https://challenges.cloudflare.com`·`https://www.googletagmanager.com`, `frame-src` 는 `'none'` 에서 `https://challenges.cloudflare.com`, `img-src` 에 `https://www.googletagmanager.com`·`https://*.google-analytics.com`, `connect-src` 에 그 둘과 `https://*.google.com`. 6-H 는 `script-src` 에 `https://dapi.kakao.com`·`https://*.kakaocdn.net`, `img-src` 에 `https://*.kakaocdn.net`, `connect-src` 에 `https://dapi.kakao.com` 을 더했다. 결제 문서(`pay.html`)의 CSP 는 그대로다.
   - `/api/site` 에 `turnstile_site_key`·`ga4_id` 칸이 생겼다(꺼져 있으면 null).
   - NFR-103 을 고쳤다. 백업 만들기 동안에만 `pg_dump` 자식 프로세스가 돌고, 상주 프로세스는 없다. 자동 백업(6-E, 기본 꺼짐)은 같은 JVM 의 스케줄러가 1분마다 본다.

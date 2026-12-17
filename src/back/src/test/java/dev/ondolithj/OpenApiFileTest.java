@@ -500,10 +500,10 @@ class OpenApiFileTest {
 		// 공개 /api/site 의 테마(1-D 스펙 5.1). colors 는 null 일 수 있고, 색 키는 선언과 같은 하이픈 이름이다
 		assertThat(fieldNames(written.at("/paths/~1api~1site/get/responses"))).containsExactly("200");
 		assertThat(fieldNames(written.at("/components/schemas/Site/properties"))).containsExactly("business", "description",
-				"email_verification_required", "favicon", "ga4_id", "hidden_menus", "logo", "mail_available", "menu_choices", "name", "order_view",
+				"email_verification_required", "favicon", "ga4_id", "hidden_menus", "kakao_map_key", "logo", "mail_available", "menu_choices", "name", "order_view",
 				"signup_closed", "signup_method", "signup_open", "theme", "turnstile_site_key", "type");
-		// 6-I 로고·파비콘: 사진이 없으면 null. 6-G Turnstile 사이트 키·GA4 측정 ID: 꺼져 있으면 null
-		for (String k : java.util.List.of("logo", "favicon", "turnstile_site_key", "ga4_id")) {
+		// 6-I 로고·파비콘: 사진이 없으면 null. 6-G Turnstile 사이트 키·GA4 측정 ID, 6-H 카카오맵 키: 꺼져 있으면 null
+		for (String k : java.util.List.of("logo", "favicon", "turnstile_site_key", "ga4_id", "kakao_map_key")) {
 			assertThat(written.at("/components/schemas/Site/properties/" + k).toString()).as(k).contains("null");
 		}
 		assertThat(written.at("/components/schemas/Site/properties/theme/$ref").asString())
