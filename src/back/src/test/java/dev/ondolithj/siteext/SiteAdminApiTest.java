@@ -186,6 +186,119 @@ class SiteAdminApiTest {
 		assertThat(logs(editor.id())).isEmpty();
 	}
 
+	// --- 역할 편집기(A-404·A-405)와 Q20 활성화: 사이트 키도 R2·R4·R9 를 받는다 ---
+
+	static UUID roleId(String key) throws Exception {
+		return UUID.fromString(rows("SELECT id::text FROM roles WHERE key = ?", key).getFirst().getFirst());
+	}
+
+	static String grantsOf(String roleKey) throws Exception {
+		return rows("SELECT coalesce(string_agg(p.key, ',' ORDER BY p.key), '') FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
+				+ "JOIN roles r ON r.id = rp.role_id WHERE r.key = ?", roleKey).getFirst().getFirst();
+	}
+
+	/** A-404 의 부여 경로. 빼기는 뒤에 /revoke 를 붙인다. */
+	static String grants(String roleKey) throws Exception {
+		return "/api/admin/roles/" + roleId(roleKey) + "/permissions";
+	}
+
+	static String perm(String key) {
+		return "{\"permission\": \"" + key + "\"}";
+	}
+
+	@Test
+	void 역할_목록에_사이트_키가_이름과_함께_있고_superuser_가_주고_뺀다() throws Exception {
+		Who admin = as("admin");
+		JsonNode list = json.readTree(admin.get("/api/admin/roles").body()).get("permissions");
+		assertThat(list.valueStream().filter(p -> p.get("key").asString().equals("site.notes_view")).map(p -> p.get("description").asString()))
+			.containsExactly("메모 보기");
+		String r = role("site_grantee");
+		HttpResponse<String> g = admin.post(grants(r), perm("site.notes_view"));
+		assertThat(g.statusCode()).as(g.body()).isEqualTo(204);
+		assertThat(grantsOf(r)).isEqualTo("site.notes_view");
+		HttpResponse<String> v = admin.post(grants(r) + "/revoke", perm("site.notes_view"));
+		assertThat(v.statusCode()).as(v.body()).isEqualTo(204);
+		assertThat(grantsOf(r)).isEmpty();
+		assertThat(rows("SELECT action, summary FROM operation_logs WHERE actor_user_id = ? AND action LIKE 'role.%' ORDER BY created_at, id", admin.id()))
+			.containsExactly(List.of("role.grant_permission", "site.notes_view"), List.of("role.revoke_permission", "site.notes_view"));
+	}
+
+	@Test
+	void 사이트_키는_모두가_갖는_역할에_줄_수_없고_게시판_범위로도_못_주고_권한_표에_없으면_422() throws Exception {
+		Who admin = as("admin");
+		for (String everyone : List.of("member", "anonymous")) {
+			HttpResponse<String> r = admin.post(grants(everyone), perm("site.notes_view"));
+			assertThat(r.statusCode()).as(r.body()).isEqualTo(422);
+			assertThat(json.readTree(r.body()).path("errors").has("permission")).isTrue();
+		}
+		assertThat(grantsOf("member")).doesNotContain("site.");
+		String role = role("site_scoped");
+		UUID board = UUID.fromString(rows("INSERT INTO boards (slug, name) VALUES ('site-scope', '사이트') RETURNING id::text").getFirst().getFirst());
+		HttpResponse<String> scoped = admin.post(grants(role), "{\"permission\": \"site.notes_view\", \"board_id\": \"" + board + "\"}");
+		assertThat(scoped.statusCode()).as(scoped.body()).isEqualTo(422);
+		assertThat(json.readTree(scoped.body()).path("errors").has("board_id")).isTrue();
+		HttpResponse<String> unknown = admin.post(grants(role), perm("site.nope"));
+		assertThat(unknown.statusCode()).as(unknown.body()).isEqualTo(422);
+		assertThat(grantsOf(role)).isEmpty();
+	}
+
+	@Test
+	void 사이트_키를_갖지_않은_role_manage_관리자는_주지도_빼지도_못한다_R4() throws Exception {
+		Who manager = as(role("site_rm", "admin.access", "role.manage", "site.notes_view"));
+		String target = role("site_rm_target", "site.notes_edit");
+		HttpResponse<String> give = manager.post(grants(target), perm("site.notes_edit"));
+		assertThat(give.statusCode()).as(give.body()).isEqualTo(403);
+		HttpResponse<String> take = manager.post(grants(target) + "/revoke", perm("site.notes_edit"));
+		assertThat(take.statusCode()).as(take.body()).isEqualTo(403);
+		assertThat(grantsOf(target)).isEqualTo("site.notes_edit");
+		// 가진 사이트 키는 준다
+		HttpResponse<String> own = manager.post(grants(target), perm("site.notes_view"));
+		assertThat(own.statusCode()).as(own.body()).isEqualTo(204);
+	}
+
+	@Test
+	void 사이트_키가_든_역할은_그_키가_없는_관리자가_사용자에게_주지_못한다_R2() throws Exception {
+		String withSite = role("site_r2_role", "site.notes_edit");
+		UUID user = f.user("site-r2-target" + SEQ.incrementAndGet() + "@ondolith.test");
+		String body = "{\"role_id\": \"" + roleId(withSite) + "\"}";
+		HttpResponse<String> denied = as(role("site_r2_assigner", "admin.access", "role.assign")).post("/api/admin/users/" + user + "/roles", body);
+		assertThat(denied.statusCode()).as(denied.body()).isEqualTo(403);
+		HttpResponse<String> ok = as(role("site_r2_holder", "admin.access", "role.assign", "site.notes_edit")).post("/api/admin/users/" + user + "/roles", body);
+		assertThat(ok.statusCode()).as(ok.body()).isEqualTo(204);
+	}
+
+	@Test
+	void 사이트_키를_가진_비활성_계정은_그_키가_없는_관리자가_다시_열지_못한다_Q20() throws Exception {
+		UUID user = f.user("site-q20-target" + SEQ.incrementAndGet() + "@ondolith.test", role("site_q20_role", "site.notes_edit"));
+		f.sql("UPDATE users SET is_active = false WHERE id = ?", user);
+		HttpResponse<String> denied = as(role("site_q20_opener", "admin.access", "user.update")).post("/api/admin/users/" + user + "/activate", "");
+		assertThat(denied.statusCode()).as(denied.body()).isEqualTo(403);
+		// 등록되지 않은 키도 센다(닫힌 쪽)
+		f.sql("INSERT INTO permissions (key, description) VALUES ('site.gone', '옛 사이트 권한') ON CONFLICT DO NOTHING");
+		UUID stale = f.user("site-q20-stale" + SEQ.incrementAndGet() + "@ondolith.test", role("site_q20_stale", "site.gone"));
+		f.sql("UPDATE users SET is_active = false WHERE id = ?", stale);
+		Who opener = as(role("site_q20_full", "admin.access", "user.update", "site.notes_edit", "site.notes_view"));
+		assertThat(opener.post("/api/admin/users/" + stale + "/activate", "").statusCode()).isEqualTo(403);
+		HttpResponse<String> ok = opener.post("/api/admin/users/" + user + "/activate", "");
+		assertThat(ok.statusCode()).as(ok.body()).isEqualTo(204);
+	}
+
+	@Test
+	void 코드에서_빠진_사이트_키의_부여는_superuser_가_뺀다() throws Exception {
+		f.sql("INSERT INTO permissions (key, description) VALUES ('site.gone', '옛 사이트 권한') ON CONFLICT DO NOTHING");
+		String r = role("site_stale_grant", "site.gone");
+		Who admin = as("admin");
+		HttpResponse<String> v = admin.post(grants(r) + "/revoke", perm("site.gone"));
+		assertThat(v.statusCode()).as(v.body()).isEqualTo(204);
+		assertThat(grantsOf(r)).isEmpty();
+		// 그 키를 가진 역할을 사용자에게 주는 R2 도 500 이 아니다 — 등록되지 않은 키는 superuser 만 덮는다
+		String r2 = role("site_stale_assign", "site.gone");
+		UUID user = f.user("site-stale-target" + SEQ.incrementAndGet() + "@ondolith.test");
+		HttpResponse<String> a = as(role("site_stale_assigner", "admin.access", "role.assign")).post("/api/admin/users/" + user + "/roles",
+				"{\"role_id\": \"" + roleId(r2) + "\"}");
+		assertThat(a.statusCode()).as(a.body()).isEqualTo(403);
+	}
+
 	/** 작업 로그 동작은 site.한마디만 받는다 — 사이트가 코어 동작(role.grant_permission 등)으로 남기지 못하게. 틀리면 남기지 않고 요청은 그대로다. */
 	@Test
 	void SiteAdminTools_log_는_site_한_마디_동작만_남긴다() throws Exception {

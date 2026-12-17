@@ -1,6 +1,7 @@
 package dev.ondolithj.auth;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Set;
 import java.util.UUID;
 
@@ -17,5 +18,10 @@ public record Actor(UUID id, String email, String displayName, Instant authAt, b
 	/** R2·R4·Q20 활성화·프리셋 R4: 요청자가 needed 를 모두 갖는가. 요청자 쪽은 늘 전역 permissions 다(BQ13·BQ14). */
 	public boolean covers(Set<Permission> needed) {
 		return superuser || permissions.containsAll(needed);
+	}
+
+	/** covers 의 사이트 키 쪽(사이트 확장 스펙 PR2). 등록되지 않은 키는 superuser 만 덮는다. */
+	public boolean coversSite(Collection<String> needed) {
+		return superuser || sitePermissions.containsAll(needed);
 	}
 }

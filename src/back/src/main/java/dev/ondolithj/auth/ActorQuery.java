@@ -93,6 +93,17 @@ public class ActorQuery {
 		return jdbc.sql(SQL).param(id).query((rs, n) -> permissions(rs, "held")).optional();
 	}
 
+	/**
+	 * permissions(id) 의 사이트 키 쪽(Q20 활성화 R2, 사이트 확장 스펙 PR2). held 의 site.* 를 등록 여부와 관계없이 센다 — 닫힌 쪽이다(등록되지 않은 키는
+	 * superuser 만 덮는다). superuser 면 등록된 키 전부.
+	 */
+	public Optional<Set<String>> sitePermissions(UUID id) {
+		return jdbc.sql(SQL).param(id).query((rs, n) -> rs.getBoolean("superuser") ? siteKeys
+				: Arrays.stream((Object[]) rs.getArray("held").getArray()).map(String.class::cast)
+					.filter(k -> SitePermission.KEY.matcher(k).matches()).collect(Collectors.toUnmodifiableSet()))
+			.optional();
+	}
+
 	/** 집계 칸 하나의 권한. superuser 면 코드의 권한 전부. */
 	private static Set<Permission> permissions(ResultSet rs, String column) throws SQLException {
 		if (rs.getBoolean("superuser")) {

@@ -47,4 +47,17 @@ class CoversTest {
 		assertThatThrownBy(() -> RolesController.permissionsOf(false, List.of("ghost.key")))
 			.isInstanceOf(IllegalStateException.class);
 	}
+
+	/** 사이트 키(사이트 확장 스펙 PR2)는 enum 집합에 넣지 않고 coversSite 가 따로 센다. 꼴이 site.한마디가 아닌 키는 그대로 던진다. */
+	@Test
+	void 사이트_키는_coversSite_가_센다() {
+		assertThat(RolesController.permissionsOf(false, List.of("admin.access", "site.notes_view"))).containsExactly(Permission.ADMIN_ACCESS);
+		assertThatThrownBy(() -> RolesController.permissionsOf(false, List.of("site.a.b"))).isInstanceOf(IllegalStateException.class);
+		Actor a = new Actor(UUID.randomUUID(), "covers@ondolith.test", "", Instant.EPOCH, false, Set.of(), Set.of(), Set.of("site.a"));
+		assertThat(a.coversSite(Set.of())).isTrue();
+		assertThat(a.coversSite(Set.of("site.a"))).isTrue();
+		assertThat(a.coversSite(Set.of("site.a", "site.b"))).isFalse();
+		// superuser 는 등록되지 않은 키까지 덮는다 — 코어 covers 와 같은 분기
+		assertThat(actor(true).coversSite(Set.of("site.zzz"))).isTrue();
+	}
 }
