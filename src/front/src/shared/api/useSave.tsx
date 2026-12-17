@@ -51,6 +51,8 @@ export function useSave<V, R = unknown>(o: {
   focus?: (field: string) => void;
   /** 연결 실패(send 가 던짐) 문구. 없으면 「저장하지 못했습니다」 */
   offline?: string;
+  /** 회원 화면은 관리자 권한 없이 같은 창을 여는 회원 재인증을 쓴다 */
+  reauthPath?: "/api/admin/reauth" | "/api/me/reauth";
 }): Save<V> {
   const notice = useNotice();
   const location = useLocation();
@@ -137,7 +139,7 @@ export function useSave<V, R = unknown>(o: {
     run(() => {
       setReauthError(null);
       return api
-        .POST("/api/admin/reauth", { body: { password } })
+        .POST(o.reauthPath ?? "/api/admin/reauth", { body: { password } })
         .then(({ response, error }) => {
           const problem = error as Problem;
           // 사용자가 누를 때만 여기 온다 — 다시 보낸 요청이 또 재인증 403 이면 다시 묻고 멈춘다

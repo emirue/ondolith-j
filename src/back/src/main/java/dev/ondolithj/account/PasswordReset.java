@@ -182,6 +182,8 @@ public class PasswordReset {
 		return tx.execute(s -> jdbc.sql(FORCE).params(target, requesterSuperuser).query(Target.class).optional().map(t -> {
 			// 비활성 대상도 지운다 — 재활성화 뒤 옛 링크가 살아나지 않게(6.8)
 			revoke(target);
+			// 회수는 소셜 연결도 끊는다 — 남기면 탈취한 소셜 계정으로 다시 들어온다(소셜 로그인 스펙)
+			jdbc.sql("DELETE FROM social_accounts WHERE user_id = ?").param(target).update();
 			return new Forced(t.email(), t.isActive(), t.isActive() ? issue(target) : null);
 		}));
 	}

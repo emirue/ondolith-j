@@ -110,6 +110,27 @@ class ReauthApiTest {
 		});
 	}
 
+	/** 소셜 로그인 스펙 「연결 시작 폼에 비밀번호 → 이 저장소의 재인증」: 회원도 같은 대조·같은 창·같은 계정당 셈이다. */
+	@Test
+	void 회원_재인증은_관리자_권한_없이_같은_창을_열고_같은_셈을_쓴다() throws Exception {
+		RateLimitTest.withinOneWindow(() -> {
+			String email = email();
+			f.user(email);
+			TestHttp http = f.loginAs(email);
+			String body = JSON.writeValueAsString(Map.of("password", PASSWORD));
+			assertThat(http.post("/api/admin/reauth", body).statusCode()).isEqualTo(403);
+			f.reauthAt(http, null);
+			assertThat(http.post("/api/me/reauth", body).statusCode()).isEqualTo(204);
+			assertThat((Object) session(http).getAttribute(Reauth.AT)).isInstanceOf(Instant.class);
+			for (int i = 0; i < 4; i++) {
+				reauthRequired(http.post("/api/me/reauth", JSON.writeValueAsString(Map.of("password", "wrong-pass-0000"))));
+			}
+			RateLimitTest.problem429(http.post("/api/me/reauth", body));
+			assertThat(f.http().post("/api/me/reauth", body).statusCode()).isEqualTo(401);
+			assertThat(f.loginAs(email).postRaw("/api/me/reauth", body).statusCode()).isEqualTo(403);
+		});
+	}
+
 	@Test
 	void CSRF_없으면_403_익명은_401() throws Exception {
 		String email = email();

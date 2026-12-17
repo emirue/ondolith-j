@@ -238,4 +238,59 @@ describe("로그인 화면", () => {
       expect(screen.getByRole("checkbox", { name: "아이디 저장" })).not.toBeChecked();
     });
   });
+
+  describe("소셜 로그인", () => {
+    const social = (providers: string[] | "fail", start = json(200, { authorize_url: "https://idp.example.test/authorize?state=s" })) =>
+      mockApi((req) => {
+        const path = new URL(req.url).pathname;
+        if (path === "/api/auth/social/providers") return providers === "fail" ? json(500, { status: 500 }) : json(200, { providers });
+        if (path.startsWith("/api/auth/social/")) return start;
+        return json(200, { user: null, can: {} });
+      });
+
+    it("켜진_프로바이더만_단추가_있고_누르면_인가_주소로_문서_이동", async () => {
+      const fetch = social(["google", "naver"]);
+      const assign = vi.fn();
+      vi.stubGlobal("location", { ...window.location, assign });
+      renderLogin("/login");
+      await userEvent.setup().click(await screen.findByRole("button", { name: "구글로 로그인" }));
+      expect(screen.getByRole("button", { name: "네이버로 로그인" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "카카오로 로그인" })).toBeNull();
+      await waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith("https://idp.example.test/authorize?state=s"));
+      const req = fetch.mock.calls.map((c) => c[0] as Request).find((r) => new URL(r.url).pathname === "/api/auth/social/google")!;
+      expect(req.method).toBe("POST");
+    });
+
+    it("목록을_못_읽으면_단추가_없다", async () => {
+      social("fail");
+      renderLogin("/login");
+      await waitFor(() => expect(screen.getByRole("button", { name: "로그인" })).toBeInTheDocument());
+      expect(screen.queryByRole("button", { name: /로 로그인$/ })).toBeNull();
+    });
+
+    it("시작이_429_면_알림", async () => {
+      social(["kakao"], json(429, { status: 429 }));
+      renderLogin("/login");
+      await userEvent.setup().click(await screen.findByRole("button", { name: "카카오로 로그인" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("잠시 뒤 다시 시도하세요");
+    });
+
+    it("콜백이_돌려준_코드를_문구로_보인다", async () => {
+      for (const [code, text] of [
+        ["none", "연결된 계정이 없습니다. 로그인한 뒤 연결하세요"],
+        ["failed", "소셜 로그인에 실패했습니다. 다시 시도하세요"],
+        ["limited", "잠시 뒤 다시 시도하세요"],
+        ["unverified", "이메일 확인이 끝나지 않았습니다"],
+      ] as const) {
+        social([]);
+        const { unmount } = renderLogin(`/login?social=${code}`);
+        expect(await screen.findByRole("alert")).toHaveTextContent(text);
+        unmount();
+      }
+      social([]);
+      renderLogin("/login?social=<b>x</b>");
+      await waitFor(() => expect(screen.getByRole("button", { name: "로그인" })).toBeInTheDocument());
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+  });
 });

@@ -177,7 +177,7 @@ const settle = () => act(() => new Promise((r) => setTimeout(r, 50)));
 
 let client: QueryClient;
 
-function ReauthProbe(props: { send: (v: string) => Promise<Sent>; focus?: (field: string) => void; onSuccess?: (data: unknown) => void; noticePath?: (data: unknown) => string }) {
+function ReauthProbe(props: { send: (v: string) => Promise<Sent>; focus?: (field: string) => void; onSuccess?: (data: unknown) => void; noticePath?: (data: unknown) => string; reauthPath?: "/api/me/reauth" }) {
   client = useQueryClient();
   const s = useSave({ success: "저장했습니다", ...props });
   return (
@@ -214,6 +214,19 @@ describe("useSave 재인증", () => {
     expect(await req.json()).toEqual({ password: PASSWORD });
     expect(state()).toEqual({ reauthNeeded: false, reauthError: null, done: true });
     expect(screen.getByTestId("notice")).toHaveTextContent("저장했습니다");
+  });
+
+  it("회원_화면은_reauthPath_로_회원_재인증을_부른다", async () => {
+    const { send, finish } = pendingSend();
+    const { fetch, answer } = pendingReauth();
+    renderWithQuery(<ReauthProbe send={send} reauthPath="/api/me/reauth" />, "/", { notice: true });
+    click("저장");
+    await finish(403, REAUTH);
+    click("재인증");
+    await answer(new Response(null, { status: 204 }));
+    await finish(204);
+    expect(new URL((fetch.mock.calls[0][0] as Request).url).pathname).toBe("/api/me/reauth");
+    expect(state().done).toBe(true);
   });
 
   it("다시_보낸_원_요청이_또_재인증_403_이면_다시_묻고_저절로_되풀이하지_않는다", async () => {

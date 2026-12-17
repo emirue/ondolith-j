@@ -282,7 +282,7 @@
 
 - **CloudFront 표준 로그**를 켤지는 사용자 몫이다. 켜면 아래를 지킨다.
   - **Cookie logging 을 끈다.** 배포 전체 설정이고, 켜면 쿠키를 넘기지 않는 동작의 쿠키까지 남긴다(확인, `CF:DownloadDistValuesGeneral.html`). 재설정 쿠키 `ondolithj_reset` 의 값은 토큰 원문이고, 세션 쿠키도 남는다.
-  - CloudWatch 배달(v2)로 필드를 고르면 `cs(Cookie)`·`cs-uri-query`·`cs(Referer)` 를 뺀다(확인, `CF:standard-logging.html`). 토스가 `/checkout/success`·`/exchange/success` 로 돌려보낼 때 쿼리에 `paymentKey`·`orderId`·`amount` 를 싣기 때문이다(확인, `PaymentResult.tsx`). `/checkout/success?paymentKey=…` 문서가 뜰 때 나가는 `/assets/*` 요청의 `Referer` 에 쿼리 전체가 실리므로(같은 출처라 전체 주소가 간다) `cs(Referer)` 도 뺀다(`PaymentResult.tsx` 가 주소를 바꾸는 것은 마운트 뒤다). `paymentKey` 만으로 할 수 있는 일은 확인 안 함이다(토스 문서를 열지 않았다).
+  - CloudWatch 배달(v2)로 필드를 고르면 `cs(Cookie)`·`cs-uri-query`·`cs(Referer)` 를 뺀다(확인, `CF:standard-logging.html`). 토스가 `/checkout/success`·`/exchange/success` 로 돌려보낼 때 쿼리에 `paymentKey`·`orderId`·`amount` 를 싣기 때문이다(확인, `PaymentResult.tsx`). `/checkout/success?paymentKey=…` 문서가 뜰 때 나가는 `/assets/*` 요청의 `Referer` 에 쿼리 전체가 실리므로(같은 출처라 전체 주소가 간다) `cs(Referer)` 도 뺀다(`PaymentResult.tsx` 가 주소를 바꾸는 것은 마운트 뒤다). `paymentKey` 만으로 할 수 있는 일은 확인 안 함이다(토스 문서를 열지 않았다). 소셜 로그인 콜백 `/api/auth/social/<프로바이더>/callback` 의 쿼리에도 인가 코드와 `state` 가 실린다(한 번만 쓰인다).
   - 레거시 로그는 필드를 고를 수 없다. 로그 버킷의 읽기 권한을 좁힌다.
 - **실시간 로그**는 쓰지 않는다. 쓰게 되면 `cs-headers`(방문자 요청 헤더) 필드를 고르지 않는다(확인, `CF:real-time-logs.html`).
 - **WAF 로그와 샘플 요청**에는 방문자의 `cookie` 헤더 값이 실린다(확인, `WAF:data-protection-examples.html`). web ACL 의 데이터 보호로 `cookie`·`referer` 헤더(SINGLE_HEADER)와 쿼리 문자열(QUERY_STRING) 값을 치환한다 — 로그와 샘플 둘 다에 걸린다(WAF 로그의 `args` 필드와 `Referer` 에 `paymentKey` 가 실린다, `WAF:logging-fields.html`). 로깅의 RedactedFields 는 샘플에 영향이 없다(확인, `WAFAPI:API_LoggingConfiguration.html`).

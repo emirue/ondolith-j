@@ -88,7 +88,7 @@ describe("관리자 셸 메뉴", () => {
     expect(await screen.findByRole("heading", { name: "작업 로그" })).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     await within(nav).findByRole("link", { name: "시스템 정보" });
-    await vi.waitFor(() => expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "시스템 정보", "백업", "파일 저장소"]));
+    await vi.waitFor(() => expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "시스템 정보", "백업", "파일 저장소", "소셜 로그인"]));
   });
 
   it("can 이 true 인 항목만 메뉴에 그린다", async () => {
@@ -126,7 +126,7 @@ describe("관리자 셸 메뉴", () => {
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     expect(await within(nav).findByRole("link", { name: "사용자" })).toHaveAttribute("href", "/admin/users");
     expect(within(nav).getByRole("link", { name: "역할" })).toHaveAttribute("href", "/admin/roles");
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "작업 로그", "시스템 정보", "백업", "파일 저장소", "사용자", "역할"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "작업 로그", "시스템 정보", "백업", "파일 저장소", "소셜 로그인", "사용자", "역할"]);
   });
 
   it("can['user.view']·can['role.view'] 가 false 면 「사용자」·「역할」이 없다", async () => {
@@ -221,7 +221,7 @@ describe("관리자 셸 메뉴", () => {
     renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "page.view": true, "menu.manage": true, "theme.view": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     await within(nav).findByRole("link", { name: "테마" });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "작업 로그", "시스템 정보", "백업", "파일 저장소", "사용자", "역할", "페이지", "메뉴", "테마"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "작업 로그", "시스템 정보", "백업", "파일 저장소", "소셜 로그인", "사용자", "역할", "페이지", "메뉴", "테마"]);
   });
 
   // 항목이 열 개가 되자 Linux 글꼴의 320px 에서 8px 넘쳤다(2-A2 CI). 메뉴는 앞으로도 늘어나므로 줄바꿈으로 막는다
@@ -229,7 +229,7 @@ describe("관리자 셸 메뉴", () => {
     renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "page.view": true, "board.view": true, "comment.moderate": true, "menu.manage": true, "theme.view": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     await within(nav).findByRole("link", { name: "테마" });
-    expect(within(nav).getAllByRole("link")).toHaveLength(14);
+    expect(within(nav).getAllByRole("link")).toHaveLength(15);
     expect(within(nav).getByRole("list")).toHaveClass("flex", "flex-wrap");
   });
 
@@ -237,7 +237,7 @@ describe("관리자 셸 메뉴", () => {
     renderLayout({ "settings.update": true, "log.view": true, "settings.view": true, "user.view": true, "role.view": true, "user.create": true, "user.update": true });
     const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
     await within(nav).findByRole("link", { name: "역할" });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "작업 로그", "시스템 정보", "백업", "파일 저장소", "사용자", "회원 항목", "역할"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "작업 로그", "시스템 정보", "백업", "파일 저장소", "소셜 로그인", "사용자", "회원 항목", "역할"]);
   });
 
   it("can_user_update_면_회원_항목이_사용자_바로_뒤", async () => {
@@ -282,14 +282,14 @@ describe("관리자 셸 메뉴", () => {
     const nav = render("shop");
     expect(await within(nav).findByRole("link", { name: "약관" })).toHaveAttribute("href", "/admin/shop/terms");
     expect(within(nav).getByRole("link", { name: "커머스 정책" })).toHaveAttribute("href", "/admin/shop/policy");
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "백업", "파일 저장소", "결제 설정", "약관", "커머스 정책"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "백업", "파일 저장소", "소셜 로그인", "결제 설정", "약관", "커머스 정책"]);
     cleanup();
     vi.unstubAllGlobals();
     // cms 면 settings.update 가 있어도 메뉴가 없다(A1-14)
     const after = render("cms");
     await within(after).findByRole("link", { name: "메일 설정" });
     await new Promise((r) => setTimeout(r, 20));
-    expect(within(after).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "백업", "파일 저장소"]);
+    expect(within(after).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "백업", "파일 저장소", "소셜 로그인"]);
   });
 
   it("shop_사이트에서_settings_update_면_결제_설정_메뉴", async () => {
@@ -302,7 +302,7 @@ describe("관리자 셸 메뉴", () => {
     const nav = render("shop");
     // 자리는 약관 앞(3-C Ruling 28 — 상품·카테고리가 마지막 둘)
     expect(await within(nav).findByRole("link", { name: "결제 설정" })).toHaveAttribute("href", "/admin/shop/payment");
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent).indexOf("결제 설정")).toBe(5);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent).indexOf("결제 설정")).toBe(6);
     cleanup();
     vi.unstubAllGlobals();
     // cms 면 settings.update 가 있어도 메뉴가 없다(A1-14)
@@ -323,7 +323,7 @@ describe("관리자 셸 메뉴", () => {
     expect(await within(nav).findByRole("link", { name: "결제 목록" })).toHaveAttribute("href", "/admin/shop/payments");
     expect(within(nav).getByRole("link", { name: "웹훅 이력" })).toHaveAttribute("href", "/admin/shop/webhooks");
     // 자리는 결제 설정 바로 뒤(상품·카테고리가 마지막 둘 — 3-C Ruling 28)
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "백업", "파일 저장소", "결제 설정", "결제 목록", "웹훅 이력", "약관", "커머스 정책", "상품", "재고"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "백업", "파일 저장소", "소셜 로그인", "결제 설정", "결제 목록", "웹훅 이력", "약관", "커머스 정책", "상품", "재고"]);
     cleanup();
     vi.unstubAllGlobals();
     // payment.view 가 없으면 없다
@@ -339,7 +339,7 @@ describe("관리자 셸 메뉴", () => {
     const after = render("cms");
     await within(after).findByRole("link", { name: "메일 설정" });
     await new Promise((r) => setTimeout(r, 20));
-    expect(within(after).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "백업", "파일 저장소"]);
+    expect(within(after).getAllByRole("link").map((a) => a.textContent)).toEqual(["사이트 설정", "검색 노출", "메일 설정", "백업", "파일 저장소", "소셜 로그인"]);
   });
 
   it("P3F_18_주문_메뉴는_order_view_이고_order_view_권한일_때_테마_뒤", async () => {

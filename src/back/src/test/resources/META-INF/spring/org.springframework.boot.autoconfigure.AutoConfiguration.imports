@@ -1,2 +1,3 @@
 fixture.guard.TestOnlyAllowance
 fixture.payment.FakeGatewayConfig
+fixture.social.FakeSocialConfig

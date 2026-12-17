@@ -37,6 +37,7 @@ export function ConfirmButton<V>({
   values,
   describedBy,
   children,
+  passwordLabel = "관리자 비밀번호 재확인",
 }: {
   label: string;
   title: string;
@@ -46,6 +47,8 @@ export function ConfirmButton<V>({
   save: Save<V>;
   describedBy?: string;
   children?: ReactNode;
+  /** 회원 화면(회원 재인증)은 「비밀번호 재확인」 */
+  passwordLabel?: string;
 } & ({ submit: true; values?: never; ask?: never; destructive?: never } | { submit?: false; values: V })) {
   const id = useId();
   const [asked, setAsked] = useState(false);
@@ -146,7 +149,7 @@ export function ConfirmButton<V>({
             </AlertDialogHeader>
             {save.reauthNeeded && (
               <div className="space-y-1">
-                <Label htmlFor={id}>관리자 비밀번호 재확인</Label>
+                <Label htmlFor={id}>{passwordLabel}</Label>
                 <Input
                   ref={password}
                   id={id}

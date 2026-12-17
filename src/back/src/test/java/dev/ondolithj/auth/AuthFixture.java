@@ -61,7 +61,8 @@ public final class AuthFixture implements AutoCloseable {
 				"--ondolithj.rate-limit.payment-order=100000", "--ondolithj.rate-limit.payment-verify-per-hour=100000",
 				"--ondolithj.rate-limit.payment-reconcile=100000", "--ondolithj.rate-limit.guest-lookup-ip=100000",
 				"--ondolithj.rate-limit.guest-lookup-order-per-hour=100000", "--ondolithj.rate-limit.public-read-ip=100000",
-				"--ondolithj.rate-limit.post-ip=100000", "--ondolithj.rate-limit.upload-ip-per-hour=100000"));
+				"--ondolithj.rate-limit.post-ip=100000", "--ondolithj.rate-limit.upload-ip-per-hour=100000",
+				"--ondolithj.rate-limit.social-ip=100000"));
 		args.addAll(List.of(extra));
 		return startWith(secureCookies, args.toArray(String[]::new));
 	}

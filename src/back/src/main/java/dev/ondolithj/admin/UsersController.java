@@ -375,7 +375,7 @@ class UsersController {
 
 	@AdminPermission(Permission.USER_RESET_PASSWORD)
 	@PostMapping("/api/admin/users/{id}/reset-password")
-	@ApiResponse(responseCode = "204", description = "비밀번호를 비우고 그 계정의 세션을 모두 끝냄. 활성이면 재설정 메일을 저장된 주소로 보낸다", content = @Content)
+	@ApiResponse(responseCode = "204", description = "비밀번호를 비우고 그 계정의 세션과 소셜 연결을 모두 끝냄. 활성이면 재설정 메일을 저장된 주소로 보낸다", content = @Content)
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "권한 없음·재인증 필요·자기 계정·superuser 보유자(R6)·CSRF 토큰 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "없는 사용자·UUID 가 아닌 경로", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
