@@ -9826,3 +9826,12 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 - 실제 카카오 요청(지시로 금지): SDK 로드, 지도·핀 그리기, 장소 검색, 도메인 등록 검사. 시험은 가짜 `window.kakao` 와 가짜 스크립트 요소다.
 - 브라우저 시험(E2E): 지도용 새 E2E 는 만들지 않았다. 고친 기존 E2E(CSP 리터럴, 벡터 118줄의 위반 보고 M3·M4)와 한글 IME 시험은 로컬에서 돌리지 않았다 — M3·M4 의 기대값은 같은 꼴의 X14·X3 를 보고 정했다(추정).
 - 320px 에서 지도 상자가 넘치지 않는지는 클래스(`h-72 w-full max-w-full`)로만 정했다. 브라우저로 보지 않았다.
+
+## 사이트 확장(FR-728~730) — 구조 결정 (2026-12-17)
+
+「2026-12-17 사용자 지시」(전체 범위, 추천안대로)에 따라 스펙 `docs/superpowers/specs/2026-12-17-site-extension.md` 를 썼다. 원문과 다른 것은 그 스펙 5절 표가 기준이다. 요점:
+
+- 백엔드는 한 모듈을 유지하고 클래스만 든 `plain` 분류자 jar 를 더 낸다(다중 모듈 안은 jar 경로·시험을 옮겨야 해서 버림). 사이트 저장소는 코어를 git submodule(태그)로 두고 Maven reactor 로 묶는다 — install·원격 저장소·flatten 없음.
+- 사이트 마이그레이션은 두 번째 Flyway(`site_flyway_schema_history`, `classpath:db/site`, `baselineVersion 0`).
+- 앱 API 는 `/api/app/`(기존 `GET /api/site` 와 겹침), 앱 키는 `X-Ondolith-App-Key`(CloudFront 가 GET 의 `Authorization` 을 지움). 앱 체인은 무상태 Spring Security 체인이고 CSRF 예외는 이 체인 하나.
+- 확장이 없는 코어 jar 에는 앱 API·A-213·A-215 가 없다. `.github/` 필수 수정 없음(선택 1건은 사용자 승인 뒤).
