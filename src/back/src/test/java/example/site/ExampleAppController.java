@@ -28,6 +28,13 @@ public class ExampleAppController {
 		return Map.of("app", caller.app(), "notes", jdbc.sql("SELECT body FROM site_notes ORDER BY id").query(String.class).list());
 	}
 
+	/** 문자 로그인 토큰이 있어야 열린다(PR3). 대상은 PhoneLookup 이 돌려준 값이다. */
+	@AppApi(Auth.PERSON)
+	@GetMapping("/api/app/v1/me")
+	public Map<String, Object> me(@AuthenticationPrincipal AppCaller caller) {
+		return Map.of("app", caller.app(), "subject", caller.subject());
+	}
+
 	@AppApi(Auth.APP)
 	@PostMapping("/api/app/v1/notes")
 	public Map<String, Object> add(@RequestBody Map<String, String> in) {

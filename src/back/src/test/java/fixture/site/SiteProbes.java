@@ -20,6 +20,14 @@ public final class SiteProbes {
 		}
 	}
 
+	/** 문자 로그인 토큰이 있어야 하는 앱 처리기(PR3). */
+	public static class Person {
+		@AppApi(Auth.PERSON)
+		public String m() {
+			return "";
+		}
+	}
+
 	public static class Public {
 		@PublicApi
 		public String m() {

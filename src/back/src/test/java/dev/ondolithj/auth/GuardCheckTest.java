@@ -629,6 +629,16 @@ class GuardCheckTest {
 		assertThat(GuardCheck.checkSiteKeys(at("/api/app/v1/x", SiteProbes.App.class), Set.of())).isEmpty();
 	}
 
+	/** PERSON 처리기는 문자 로그인(SiteExtension.phone)이 있어야 한다(사이트 확장 스펙 4절 PR3) — 없으면 토큰을 받을 길이 없어 늘 401 인 라우트가 된다. */
+	@Test
+	void PERSON_처리기가_있는데_phone_이_없으면_거부한다() throws Exception {
+		assertThat(GuardCheck.checkPerson(at("/api/app/v1/me", SiteProbes.Person.class), false)).singleElement().asString()
+			.contains("SiteProbes$Person#m").contains("phone");
+		assertThat(GuardCheck.checkPerson(at("/api/app/v1/me", SiteProbes.Person.class), true)).isEmpty();
+		assertThat(GuardCheck.checkPerson(at("/api/app/v1/x", SiteProbes.App.class), false)).isEmpty();
+		assertThat(siteProblems("/api/app/v1/me", SiteProbes.Person.class, SITE)).isEmpty();
+	}
+
 	@Test
 	void AppApi_없는_사이트_처리기가_있으면_기동이_멈춘다() {
 		assertThatThrownBy(install(fixture.site.UnmarkedSite.class)::run).hasStackTraceContaining("Unmarked#open")

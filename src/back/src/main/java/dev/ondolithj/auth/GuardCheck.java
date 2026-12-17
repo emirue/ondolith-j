@@ -2,6 +2,7 @@ package dev.ondolithj.auth;
 
 import dev.ondolithj.shared.SiteMode;
 import dev.ondolithj.site.AppApi;
+import dev.ondolithj.site.Auth;
 import dev.ondolithj.site.SiteAdmin;
 import dev.ondolithj.site.SiteExtension;
 import dev.ondolithj.site.SitePermission;
@@ -117,6 +118,7 @@ public class GuardCheck implements SmartInitializingSingleton {
 		problems.addAll(checkApiRoot(mappings));
 		problems.addAll(checkApp(mappings, site));
 		problems.addAll(checkSiteKeys(mappings, siteKeys));
+		problems.addAll(checkPerson(mappings, siteExtension.stream().anyMatch(e -> e.phone() != null)));
 		if (site != null) {
 			problems.addAll(checkUrlHandlers(beans));
 		}
@@ -351,6 +353,22 @@ public class GuardCheck implements SmartInitializingSingleton {
 			if (a != null && !siteKeys.contains(a.value())) {
 				problems.add(h.getBeanType().getName() + "#" + h.getMethod().getName() + ": @SiteAdmin 의 키 " + a.value()
 						+ " 는 등록된 사이트 권한이 아니다(SiteExtension.permissions 에 적는다)");
+			}
+		});
+		return problems;
+	}
+
+	/** @AppApi(PERSON) 처리기는 문자 로그인(SiteExtension.phone)이 있어야 한다(사이트 확장 스펙 2.4) — 없으면 토큰을 받을 길이 없어 늘 401 인 라우트다. */
+	static List<String> checkPerson(Map<RequestMappingInfo, HandlerMethod> mappings, boolean phone) {
+		List<String> problems = new ArrayList<>();
+		mappings.values().forEach(h -> {
+			AppApi a = AnnotatedElementUtils.findMergedAnnotation(h.getMethod(), AppApi.class);
+			if (a == null) {
+				a = AnnotatedElementUtils.findMergedAnnotation(h.getBeanType(), AppApi.class);
+			}
+			if (!phone && a != null && a.value() == Auth.PERSON) {
+				problems.add(h.getBeanType().getName() + "#" + h.getMethod().getName()
+						+ ": @AppApi(PERSON) 처리기에는 문자 로그인(SiteExtension.phone)이 있어야 한다");
 			}
 		});
 		return problems;

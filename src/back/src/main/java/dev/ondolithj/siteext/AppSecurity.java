@@ -4,12 +4,14 @@ import dev.ondolithj.auth.RateLimiter;
 import dev.ondolithj.shared.ClientIp;
 import dev.ondolithj.shared.SecurityConfig;
 import dev.ondolithj.shared.Sessionless;
+import dev.ondolithj.site.AppCaller;
 import dev.ondolithj.site.Auth;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,6 +23,8 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AuthenticationFilter;
@@ -33,7 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 앱 API 체인(사이트 확장 스펙 3.1·3.2). /api/app/** 만 받고 셸 체인 다음, 기본 api 체인보다 먼저 본다. 무상태다 — 세션을 만들지도 읽지도 않아 관리자
- * 쿠키로는 열리지 않고, 쿠키 인증이 없으니 CSRF 를 끈다(CSRF 예외는 이 체인 하나). 차례: IP 상한(DB 전) → 켜짐 → 키 → (키, IP) 상한. 본문 1 MiB 는 맨 앞
+ * 쿠키로는 열리지 않고, 쿠키 인증이 없으니 CSRF 를 끈다(CSRF 예외는 이 체인 하나). 차례: IP 상한(DB 전) → 켜짐 → 키 → (키, IP) 상한 → 토큰(PERSON, 있을 때만). 본문 1 MiB 는 맨 앞
  * RequestSizeLimit 이 먼저 막는다. 필터는 빈으로 두지 않는다 — 서블릿 필터로도 등록되면 모든 요청에 걸린다.
  */
 @Configuration
@@ -48,7 +52,8 @@ class AppSecurity {
 
 	@Bean
 	@Order(Ordered.HIGHEST_PRECEDENCE + 1)
-	SecurityFilterChain app(HttpSecurity http, AppKeys keys, RateLimiter limiter, JdbcClient jdbc, JsonMapper json) throws Exception {
+	SecurityFilterChain app(HttpSecurity http, AppKeys keys, AppSessionStore sessions, RateLimiter limiter, JdbcClient jdbc, JsonMapper json)
+			throws Exception {
 		AuthenticationFilter key = new AuthenticationFilter(keys::authenticate, req -> {
 			String raw = req.getHeader(KEY_HEADER);
 			return raw == null ? null : UsernamePasswordAuthenticationToken.unauthenticated(null, raw);
@@ -81,19 +86,40 @@ class AppSecurity {
 			}
 			chain.doFilter(req, res);
 		};
+		RequestAttributeSecurityContextRepository contexts = new RequestAttributeSecurityContextRepository();
+		// 4단계: 토큰이 유효할 때만 PERSON 과 대상을 더한다. 거부하지 않는다 — APP 처리기는 토큰 머리글과 관계없이 그대로고, PERSON 처리기는 메서드 보안이
+		// 막아 아래 거부 처리기가 401 로 답한다. 비동기 재디스패치는 첫 디스패치가 저장한 문맥을 쓴다
+		Filter person = (req, res, chain) -> {
+			String token = ((HttpServletRequest) req).getHeader(AppLoginController.SESSION_HEADER);
+			Authentication a = SecurityContextHolder.getContext().getAuthentication();
+			if (req.getDispatcherType() == DispatcherType.REQUEST && token != null && a != null && a.getPrincipal() instanceof AppCaller c) {
+				sessions.subject(token).ifPresent(subject -> {
+					UsernamePasswordAuthenticationToken done = UsernamePasswordAuthenticationToken.authenticated(new AppCaller(c.app(), subject),
+							null, List.of(new SimpleGrantedAuthority(Auth.APP.name()), new SimpleGrantedAuthority(Auth.PERSON.name())));
+					done.setDetails(a.getDetails());
+					SecurityContext context = SecurityContextHolder.createEmptyContext();
+					context.setAuthentication(done);
+					SecurityContextHolder.setContext(context);
+					contexts.saveContext(context, (HttpServletRequest) req, (HttpServletResponse) res);
+				});
+			}
+			chain.doFilter(req, res);
+		};
 		http.securityMatcher(PathPatternRequestMatcher.pathPattern("/api/app/**"))
 			.addFilterBefore(Sessionless.FILTER, SecurityContextHolderFilter.class)
 			.addFilterBefore(gate, AuthenticationFilter.class)
 			.addFilterAt(key, AuthenticationFilter.class)
 			.addFilterAfter(perKey, AuthenticationFilter.class)
+			.addFilterAfter(person, perKey.getClass())
 			.csrf(c -> c.disable())
-			.securityContext(s -> s.securityContextRepository(new RequestAttributeSecurityContextRepository()))
+			.securityContext(s -> s.securityContextRepository(contexts))
 			.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 			.requestCache(r -> r.requestCache(new NullRequestCache()))
 			.logout(l -> l.disable())
 			.exceptionHandling(e -> e
 				.authenticationEntryPoint((req, res, ex) -> SecurityConfig.problem(res, json, HttpStatus.UNAUTHORIZED, "앱 키가 없거나 맞지 않습니다"))
-				.accessDeniedHandler((req, res, ex) -> SecurityConfig.problem(res, json, HttpStatus.FORBIDDEN, "권한이 없습니다")))
+				// 앱 키가 맞은 요청에서 권한이 모자란 경우는 PERSON 뿐이다 — 토큰이 없거나 끝났거나 끊겼다. 403 이 아니라 401 이다(스펙 3.1 4단계)
+				.accessDeniedHandler((req, res, ex) -> SecurityConfig.problem(res, json, HttpStatus.UNAUTHORIZED, "로그인이 필요합니다")))
 			.headers(h -> h.frameOptions(f -> f.deny())
 				.referrerPolicy(r -> r.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
 				.contentSecurityPolicy(csp -> csp.policyDirectives(SecurityConfig.API_CSP)))
