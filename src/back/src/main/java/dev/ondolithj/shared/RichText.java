@@ -105,6 +105,8 @@ public final class RichText {
 		}
 		// 지도 블록: data-map 이 없으면 보통 div 라 껍데기만 벗기고, 있으면 값이 하나라도 틀리면 블록째, 이름만 틀리면 이름만 지운다. 블록은 빈 요소다
 		for (Element div : doc.select("div")) {
+			// 바깥 지도 블록이 이미 비우거나 지운 안쪽 div 다(목록은 처음 고른 그대로)
+			if (div.parentNode() == null) continue;
 			if (!div.hasAttr("data-map")) {
 				div.unwrap();
 			}

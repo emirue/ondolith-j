@@ -226,6 +226,16 @@ class RichTextTest {
 	}
 
 	@Test
+	void 지도_블록_안의_div_는_블록과_함께_비워지거나_지워지고_던지지_않는다() {
+		// 바깥 블록을 비우거나 지운 뒤에도 안쪽 div 가 순회 목록에 남는다(떨어져 나간 노드)
+		String inner = "<div>x</div><div data-map=\"naver\"></div>" + BLOCK + "></div>";
+		String ok = BLOCK + ">" + inner + "</div>";
+		assertThat(RichText.clean(ok)).isEqualTo(BLOCK + "></div>");
+		assertThat(RichText.forSave(ok)).isEqualTo(new Ok(BLOCK + "></div>"));
+		assertThat(RichText.clean("<p>a</p><div data-map=\"naver\">" + inner + "</div>")).isEqualTo("<p>a</p>");
+	}
+
+	@Test
 	void null_과_빈_값은_빈_문자열이고_던지지_않는다() {
 		assertThat(RichText.clean(null)).isEmpty();
 		assertThat(RichText.clean("")).isEmpty();
