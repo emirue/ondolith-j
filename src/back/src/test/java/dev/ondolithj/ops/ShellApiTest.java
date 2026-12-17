@@ -1265,15 +1265,18 @@ class ShellApiTest {
 	 * 6-G(U7 (가)): 껍데기 CSP 는 Turnstile·GA4 의 출처만 좁게 더한다 — script-src 에 둘(script-src-elem 을 따로 두지 않는다 — 두면 'self' 를 다시 적어야 한다),
 	 * frame-src 는 Turnstile 하나, img·connect 는 구글 CSP 안내의 「Ads 기능 없음」 목록이다. script-src 에 unsafe-inline·unsafe-eval 이 없다. 빌드 meta 와의 짝은
 	 * P4D_1 이 본다. 결제 문서(pay.html)의 CSP 에는 어느 출처도 더하지 않는다.
+	 * 6-H: 카카오맵 SDK 로더(dapi.kakao.com — script, 장소 검색 connect)와 SDK 가 싣는 리소스(*.kakaocdn.net — script·img, 카카오 공지)만 더한다.
 	 */
 	@Test
-	void P6G_1_CSP_는_Turnstile_과_GA4_의_출처만_더한다() throws Exception {
+	void P6G_1_P6H_1_CSP_는_Turnstile_GA4_카카오맵의_출처만_더한다() throws Exception {
 		String csp = get(f.http(), "/login").headers().firstValue("Content-Security-Policy").orElseThrow();
 		Map<String, String> d = directives(csp);
-		assertThat(d.get("script-src")).isEqualTo("'self' https://challenges.cloudflare.com https://www.googletagmanager.com");
+		assertThat(d.get("script-src")).isEqualTo(
+				"'self' https://challenges.cloudflare.com https://www.googletagmanager.com https://dapi.kakao.com https://*.kakaocdn.net");
 		assertThat(d.get("frame-src")).isEqualTo("https://challenges.cloudflare.com");
-		assertThat(d.get("img-src")).isEqualTo("'self' https://www.googletagmanager.com https://*.google-analytics.com");
-		assertThat(d.get("connect-src")).isEqualTo("'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com");
+		assertThat(d.get("img-src")).isEqualTo("'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.kakaocdn.net");
+		assertThat(d.get("connect-src")).isEqualTo(
+				"'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com https://dapi.kakao.com");
 		assertThat(d).doesNotContainKeys("script-src-elem", "script-src-attr", "worker-src");
 		assertThat(csp).doesNotContain("unsafe-eval");
 		assertThat(d.get("script-src")).doesNotContain("unsafe-inline");
@@ -1281,7 +1284,7 @@ class ShellApiTest {
 		int at = src.indexOf("const PAY_CSP =");
 		String pay = src.substring(at, src.indexOf(";\n", at));
 		assertThat(pay).contains("script-src 'self' https://js.tosspayments.com;").contains("frame-src 'none'")
-			.doesNotContain("cloudflare").doesNotContain("google");
+			.doesNotContain("cloudflare").doesNotContain("google").doesNotContain("kakao");
 	}
 
 	/**

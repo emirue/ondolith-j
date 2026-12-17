@@ -9789,3 +9789,20 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 
 - 실제 Cloudflare·Google 로의 요청(지시로 금지): 위젯 렌더, `siteverify` 실제 응답, gtag 전송. 시험은 127.0.0.1 가짜와 가짜 `window.turnstile` 이다.
 - `style-src-attr 'none'` 아래의 위젯 모양과 320px 가로 넘침(위젯 기본 폭 300px). 브라우저 시험(E2E)은 로컬에서 돌리지 않았다.
+
+## Phase 6-H 지도 — 그리는 방식: SPA CSP 에 카카오 출처만 좁게 (2026-12-17)
+
+「2026-12-17 사용자 지시」(지도는 카카오부터)대로 6-H 를 만들기 전에 정했다. context7 은 월 할당량 초과라 카카오 공식 문서·공지를 직접 읽었다.
+
+- **판단**: 6-G 와 같은 길이다. 빌드 `<meta>`(`vite.config.ts`)와 껍데기 헤더(`ops/ShellSecurity.java`)에 카카오 출처만 더한다. 개요 U7 추천의 sandbox iframe(별도 문서)은 쓰지 않는다 — 앱 키 없이는 sandbox 안에서 키의 도메인 검사가 통과하는지 확인할 수 없다(개요 U7).
+- **근거(확인)**
+  - 로더 주소: `https://dapi.kakao.com/v2/maps/sdk.js?appkey=…&libraries=services`(Kakao 지도 Web API 「Guide」). 문서 예시는 `//`·`http://` 지만 상수는 `https://` 로 둔다.
+  - SPA 에서 나중에 싣기: 주소에 `autoload=false` 를 주고 `kakao.maps.load(callback)` 로 준비를 받는다(「Docs」 Miscellaneous `load`).
+  - SDK 가 싣는 리소스는 `*.kakaocdn.net` 이다. 카카오 공지 「리소스 도메인 추가에 따른 CSP 설정 확인 및 추가 안내」(devtalk 150541, 2026-10-06 적용)와 「daumcdn.net 리소스 제공 종료」(devtalk 152465, 2026-11-30 종료)가 CSP 를 쓰는 서비스에 `*.kakaocdn.net` 와일드카드를 허용 목록에 넣으라고 한다. 호스트 허용 목록 CSP 를 쓰는 서비스를 전제로 한 안내다.
+  - 장소 검색 결과는 `place_name`·`x`(경도)·`y`(위도) 문자열(로컬 API 「키워드로 장소 검색」), 확대 수준은 일반 지도 1~14(「Docs」 `setLevel`), 클릭은 `kakao.maps.event.addListener(map, 'click', e => e.latLng)`.
+  - 공식 문서·공지 어디에도 `unsafe-eval`·`unsafe-inline`·`blob:` worker 요구가 없다.
+- **더한 출처**: `script-src` 에 `https://dapi.kakao.com`·`https://*.kakaocdn.net`, `img-src` 에 `https://*.kakaocdn.net`, `connect-src` 에 `https://dapi.kakao.com`. 결제 문서(`PAY_CSP`)에는 더하지 않는다.
+- **미확인(근거 약함)**
+  - SDK 내부 소스는 보지 못했다. 로더는 등록된 키가 없으면 401 JSON 이고(`wrong appKey format`·`does not exist` 를 받아 봄), 카카오가 내부 리소스 주소를 직접 부르는 것을 금한다(devtalk 152465). 그래서 eval·worker 가 정말 없는지는 문서에 없다는 것까지다.
+  - `connect-src https://dapi.kakao.com` 은 `services` 의 장소 검색이 XHR 일 때를 위한 것이다. JSONP 라면 `script-src` 로 충분하다. 어느 쪽인지 확인하지 못했다.
+  - **`style-src-attr 'none'`**: SDK 가 마크업으로 `style=` 속성을 쓰면(예: innerHTML) 막혀 지도 모양이 깨진다. CSSOM(`el.style`)만 쓰면 걸리지 않는다. 넓히지 않았다 — 실제 키로 확인할 일이다.
