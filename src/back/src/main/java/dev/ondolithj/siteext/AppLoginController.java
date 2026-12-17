@@ -58,12 +58,12 @@ class AppLoginController {
 	record CodeAccepted(boolean accepted) {
 	}
 
-	/** 인증번호가 로그(DEBUG 의 요청 본문 등)에 새지 않게 가린다. */
-	record VerifyInput(String phone, String code) {
+	/** 인증번호가 로그(DEBUG 의 요청 본문 등)에 새지 않게 가린다. 이름은 OpenAPI 스키마에서 겹치지 않게 짓는다(VerifyInput 은 account.VerifyController 몫). */
+	record LoginCodeInput(String phone, String code) {
 
 		@Override
 		public String toString() {
-			return "VerifyInput[phone=" + (phone == null ? null : Phones.mask(phone)) + "]";
+			return "LoginCodeInput[phone=" + (phone == null ? null : Phones.mask(phone)) + "]";
 		}
 	}
 
@@ -102,7 +102,7 @@ class AppLoginController {
 
 	@AppApi(Auth.APP)
 	@PostMapping("/api/app/auth/code")
-	@ApiResponse(responseCode = "202", description = "{\"accepted\":true} — 등록·미등록·그만둔 번호 모두 같다. 등록된 번호에만 6자리 인증번호(5분)를 응답 밖에서 보낸다")
+	@ApiResponse(responseCode = "202", description = "{\"accepted\":true} — 등록·미등록·그만둔 번호 모두 같다. 등록된 번호에만 6자리 인증번호(5분)를 응답 밖에서 보낸다", content = @Content(schema = @Schema(implementation = CodeAccepted.class)))
 	@ApiResponse(responseCode = "400", description = "휴대폰 번호가 아님·JSON 이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "401", description = "앱 키가 없거나 맞지 않음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "커스텀 API 가 꺼짐·이 실행 파일에 문자 로그인이 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
@@ -123,12 +123,12 @@ class AppLoginController {
 
 	@AppApi(Auth.APP)
 	@PostMapping("/api/app/auth/verify")
-	@ApiResponse(responseCode = "200", description = "앱 토큰(32바이트, X-Ondolith-Session 으로 보낸다)과 첫 만료(180일). 쓰는 동안 늘어나므로 앱이 이 시각에 스스로 로그아웃하면 안 된다. no-store")
+	@ApiResponse(responseCode = "200", description = "앱 토큰(32바이트, X-Ondolith-Session 으로 보낸다)과 첫 만료(180일). 쓰는 동안 늘어나므로 앱이 이 시각에 스스로 로그아웃하면 안 된다. no-store", content = @Content(schema = @Schema(implementation = AppSessionStore.AppToken.class)))
 	@ApiResponse(responseCode = "400", description = "휴대폰 번호가 아님·JSON 이 아님", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "401", description = "틀림·지남·다섯 번·요청 없음·Lookup 거절(이유를 나누지 않는다)·앱 키가 없거나 맞지 않음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "404", description = "커스텀 API 가 꺼짐·이 실행 파일에 문자 로그인이 없음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "같은 IP 에서 10분 30번 넘게 확인. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	ResponseEntity<?> verifyLoginCode(@RequestBody VerifyInput in, HttpServletRequest request) {
+	ResponseEntity<?> verifyLoginCode(@RequestBody LoginCodeInput in, HttpServletRequest request) {
 		String phone = phone(in.phone());
 		RateLimiter.Decision d = tenMinutes.hit("verify-ip:" + ClientIp.key(request), VERIFY_PER_IP_10M);
 		if (!d.allowed()) {

@@ -473,7 +473,7 @@ class AppLoginTest {
 		AppLoginController bare = new AppLoginController(none.getBeanProvider(SiteExtension.class), null, null, null);
 		assertThatThrownBy(() -> bare.requestLoginCode(new AppLoginController.PhoneInput("01000000000"), null))
 			.isInstanceOfSatisfying(Refused.class, e -> assertThat(e.status()).isEqualTo(HttpStatus.NOT_FOUND));
-		assertThatThrownBy(() -> bare.verifyLoginCode(new AppLoginController.VerifyInput("01000000000", "123456"), null))
+		assertThatThrownBy(() -> bare.verifyLoginCode(new AppLoginController.LoginCodeInput("01000000000", "123456"), null))
 			.isInstanceOfSatisfying(Refused.class, e -> assertThat(e.status()).isEqualTo(HttpStatus.NOT_FOUND));
 		assertThatThrownBy(() -> bare.logoutAppSession(null))
 			.isInstanceOfSatisfying(Refused.class, e -> assertThat(e.status()).isEqualTo(HttpStatus.NOT_FOUND));
