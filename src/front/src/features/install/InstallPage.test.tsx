@@ -21,6 +21,16 @@ async function fillValid() {
 }
 
 describe("설치 화면", () => {
+  it("처음 설치하는 사람이 고르기 쉽게 칸 아래 도움말을 보인다", () => {
+    renderWithQuery(<InstallPage onSubmitted={() => {}} />);
+    expect(screen.getByLabelText("DB 이름")).toHaveAccessibleDescription(/비어 있는 DB/);
+    expect(screen.getByLabelText("SSL 모드")).toHaveAccessibleDescription(/같은 서버/);
+    expect(screen.getByLabelText("사이트 유형")).toHaveAccessibleDescription(/나중에 관리자 화면에서 바꿀 수 있습니다/);
+    expect(screen.getByLabelText("관리자 비밀번호")).toHaveAccessibleDescription(/10자 이상/);
+    expect(screen.getByRole("option", { name: /cms.*소개·게시판/ })).toHaveValue("cms");
+    expect(screen.getByRole("option", { name: /shop.*쇼핑몰/ })).toHaveValue("shop");
+  });
+
   it("사이트 주소를 현재 주소로 미리 채운다", () => {
     renderWithQuery(<InstallPage onSubmitted={() => {}} />);
     expect(screen.getByLabelText("사이트 주소")).toHaveValue(window.location.origin);

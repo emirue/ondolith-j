@@ -51,6 +51,8 @@ server.address=127.0.0.1
 server.port=8080
 ```
 
+(Docker 컨테이너 안에서 띄울 때는 `server.address` 줄을 빼고 컨테이너 포트를 `127.0.0.1:8080:8080` 처럼 호스트 루프백에만 연다. 컨테이너 안의 루프백은 호스트에서 닿지 않는다.)
+
 ```ini
 # /etc/systemd/system/ondolith-j.service
 [Unit]
@@ -108,7 +110,7 @@ rm -f /tmp/install.json /tmp/cj
 
 - `site_type` 은 `cms` 또는 `shop`, `db_sslmode` 는 `disable`·`require`·`verify-ca`·`verify-full` 이다. 같은 서버의 DB 라 루프백이면 `disable` 이다.
 - **`site_url` 은 방문자가 쓰는 https 주소로 준다.** 그러면 쿠키가 `Secure` 가 되고(`cookies.secure=true`), 메일 링크가 이 주소로 만들어진다.
-- 설치가 끝나면 설치 API 는 닫힌다(404). 설치는 `ondolith-j.properties` 를 0600 으로 만든다. 키는 아래와 같다.
+- 설치가 끝나면 설치 API 는 닫힌다(404). **관리자 화면은 `<site_url>/admin`** 이다. 만든 관리자 계정으로 로그인하면 공개 화면 머리글에도 「관리자」 링크가 보인다. 설치는 `ondolith-j.properties` 를 0600 으로 만든다. 키는 아래와 같다.
 
 | 키 | 뜻 |
 |---|---|

@@ -35,6 +35,7 @@ export function AdminGate() {
   if (admin.isPending) return null;
   if (admin.data === 401) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
   if (admin.data === 403) return <Message title="권한이 없습니다" />;
+  if (admin.data === 429) return <Message title="요청이 많습니다. 잠시 뒤 다시 시도하세요" />; // 같은 IP 의 관리자 API 분당 한도(deploy.md 6절)
   if (admin.data !== 200) return <Message title="관리자 화면을 불러오지 못했습니다" />;
   return <AdminLayout />;
 }

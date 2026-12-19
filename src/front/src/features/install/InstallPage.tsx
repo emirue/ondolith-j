@@ -40,9 +40,9 @@ export function InstallPage({ onSubmitted }: { onSubmitted: () => void }) {
     }
   });
 
-  const field = (name: FieldPath<InstallValues>, label: string, props: InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <Field name={name} label={label} error={errors[name]?.message}>
-      <Input id={name} aria-invalid={errors[name] ? true : undefined} aria-describedby={errors[name] ? `${name}-error` : undefined}
+  const field = (name: FieldPath<InstallValues>, label: string, props: InputHTMLAttributes<HTMLInputElement> = {}, hint?: string) => (
+    <Field name={name} label={label} error={errors[name]?.message} hint={hint}>
+      <Input id={name} aria-invalid={errors[name] ? true : undefined} aria-describedby={describedBy(name, hint, errors[name]?.message)}
         {...props} {...register(name, props.type === "number" ? { valueAsNumber: true } : {})} />
     </Field>
   );
@@ -58,10 +58,10 @@ export function InstallPage({ onSubmitted }: { onSubmitted: () => void }) {
           {field("db_port", "DB 포트", { type: "number" })}
           {field("db_user", "DB 사용자", { autoComplete: "off" })}
           {field("db_password", "DB 비밀번호", { type: "password", autoComplete: "new-password" })}
-          {field("db_name", "DB 이름", { autoComplete: "off" })}
-          <Field name="db_sslmode" label="SSL 모드" error={errors.db_sslmode?.message}>
+          {field("db_name", "DB 이름", { autoComplete: "off" }, "비어 있는 DB 여야 합니다. 계정과 DB 만드는 법은 docs/deploy.md 1절에 있습니다")}
+          <Field name="db_sslmode" label="SSL 모드" error={errors.db_sslmode?.message} hint={SSL_HINT}>
             <select id="db_sslmode" className="h-9 w-full rounded-md border px-2" aria-invalid={errors.db_sslmode ? true : undefined}
-              aria-describedby={errors.db_sslmode ? "db_sslmode-error" : undefined} {...register("db_sslmode")}>
+              aria-describedby={describedBy("db_sslmode", SSL_HINT, errors.db_sslmode?.message)} {...register("db_sslmode")}>
               <option value="">선택하세요</option>
               <option value="disable">disable</option>
               <option value="require">require</option>
@@ -73,10 +73,10 @@ export function InstallPage({ onSubmitted }: { onSubmitted: () => void }) {
         <fieldset className="space-y-3">
           <legend className="font-medium">사이트</legend>
           {field("site_name", "사이트 이름")}
-          <Field name="site_type" label="사이트 유형" error={errors.site_type?.message}>
-            <select id="site_type" className="h-9 w-full rounded-md border px-2" {...register("site_type")}>
-              <option value="cms">cms</option>
-              <option value="shop">shop</option>
+          <Field name="site_type" label="사이트 유형" error={errors.site_type?.message} hint={TYPE_HINT}>
+            <select id="site_type" className="h-9 w-full rounded-md border px-2" aria-describedby={describedBy("site_type", TYPE_HINT, errors.site_type?.message)} {...register("site_type")}>
+              <option value="cms">cms — 소개·게시판 사이트</option>
+              <option value="shop">shop — 쇼핑몰</option>
             </select>
           </Field>
           {field("site_url", "사이트 주소", { type: "url" })}
@@ -84,7 +84,7 @@ export function InstallPage({ onSubmitted }: { onSubmitted: () => void }) {
         <fieldset className="space-y-3">
           <legend className="font-medium">관리자</legend>
           {field("admin_email", "관리자 이메일", { type: "email", autoComplete: "username" })}
-          {field("admin_password", "관리자 비밀번호", { type: "password", autoComplete: "new-password" })}
+          {field("admin_password", "관리자 비밀번호", { type: "password", autoComplete: "new-password" }, "10자 이상, 72바이트 이하(한글은 약 24자)")}
           {field("admin_password_confirm", "비밀번호 확인", { type: "password", autoComplete: "new-password" })}
         </fieldset>
         <Button type="submit" disabled={isSubmitting}>설치</Button>
@@ -93,11 +93,20 @@ export function InstallPage({ onSubmitted }: { onSubmitted: () => void }) {
   );
 }
 
-function Field({ name, label, error, children }: { name: string; label: string; error?: string; children: ReactNode }) {
+const SSL_HINT = "DB 가 이 서버 안(같은 서버)에 있으면 disable, 다른 서버에 있으면 require 이상을 고르세요";
+const TYPE_HINT = "나중에 관리자 화면에서 바꿀 수 있습니다";
+
+/** 칸 설명(도움말)과 오류를 함께 가리킨다 — 도움말은 늘, 오류는 있을 때만. */
+function describedBy(name: string, hint?: string, error?: string) {
+  return [hint && `${name}-hint`, error && `${name}-error`].filter(Boolean).join(" ") || undefined;
+}
+
+function Field({ name, label, error, hint, children }: { name: string; label: string; error?: string; hint?: string; children: ReactNode }) {
   return (
     <div className="space-y-1">
       <Label htmlFor={name}>{label}</Label>
       {children}
+      {hint && <p id={`${name}-hint`} className="text-sm text-muted-foreground">{hint}</p>}
       {error && <p id={`${name}-error`} className="text-sm text-destructive">{error}</p>}
     </div>
   );

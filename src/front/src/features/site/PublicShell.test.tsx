@@ -77,6 +77,25 @@ describe("PublicShell", () => {
     expect(within(header).getByRole("button", { name: "로그아웃" })).toBeInTheDocument();
   });
 
+  it("관리자_접근_권한이_있으면_머리글에_관리자_링크가_보인다", async () => {
+    mockApi((req) =>
+      new URL(req.url).pathname === "/api/me" ? json(200, { user: { email: "a@ondolith.test", display_name: "관리" }, can: { "admin.access": true } }) : ok(req),
+    );
+    renderShell("/login");
+    const header = await screen.findByRole("banner");
+    expect(await within(header).findByRole("link", { name: "관리자" })).toHaveAttribute("href", "/admin");
+  });
+
+  it("관리자_접근_권한이_없는_회원과_익명에게는_관리자_링크가_없다", async () => {
+    mockApi((req) =>
+      new URL(req.url).pathname === "/api/me" ? json(200, { user: { email: "u@ondolith.test", display_name: "이름" }, can: { "admin.access": false } }) : ok(req),
+    );
+    renderShell("/login");
+    const header = await screen.findByRole("banner");
+    await within(header).findByRole("link", { name: "내 정보" });
+    expect(within(header).queryByRole("link", { name: "관리자" })).toBeNull();
+  });
+
   it("로그아웃하면_머리글_메뉴에서_앞_사람의_게시판_링크가_사라진다", async () => {
     // 해석 16·Review Focus 1: 공개 메뉴는 요청자마다 다르다(BQ7) — 같은 탭의 다음 방문자에게 앞 사람의 링크 제목이 남지 않는다
     let signedIn = true;
