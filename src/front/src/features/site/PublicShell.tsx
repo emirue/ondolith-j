@@ -57,7 +57,7 @@ export function PublicShell() {
         layout={theme?.layout?.header}
         menu={<SiteMenu layout={theme?.layout?.menu} />}
         search={<SiteSearch />}
-        user={<UserMenu signup={site.data?.signup_open === true} />}
+        user={<UserMenu signup={site.data?.signup_open === true} admin />}
       />
       <Outlet />
       <SiteFooter name={name} layout={theme?.layout?.header} business={site.data?.business} shop={site.data?.type === "shop"} />
