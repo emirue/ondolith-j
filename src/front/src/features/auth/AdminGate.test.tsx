@@ -50,6 +50,12 @@ describe("관리자 문", () => {
     expect(await screen.findByRole("heading", { name: "권한이 없습니다" })).toBeInTheDocument();
   });
 
+  it("요청이 너무 많으면(429) 불러오지 못했다가 아니라 잠시 뒤 다시 시도하라고 보인다", async () => {
+    mockApi(() => json(429, { status: 429, detail: "잠시 뒤 다시 시도하세요" }));
+    renderAdmin();
+    expect(await screen.findByRole("heading", { name: "요청이 많습니다. 잠시 뒤 다시 시도하세요" })).toBeInTheDocument();
+  });
+
   it("통과하면 관리자 셸과 로그아웃 단추, 로그아웃하면 홈으로", async () => {
     const api = mockApi((req) => (req.url.endsWith("/api/auth/logout") ? new Response(null, { status: 204 }) : json(200, {})));
     renderAdmin();
