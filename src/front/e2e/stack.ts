@@ -1,6 +1,6 @@
 import { expect as baseExpect, test as base, type BrowserContext, type CDPSession, type Page } from "@playwright/test";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { createConnection, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -17,7 +17,12 @@ const DB_PASS = "e2e-pass-not-real";
 
 function jarPath(): string {
   const dir = path.join(BACK, "target");
-  const jar = existsSync(dir) ? readdirSync(dir).find((f) => /^ondolith-j-.*\.jar$/.test(f) && !f.endsWith("-plain.jar")) : undefined;
+  // target/ 에 옛 jar 가 남아 있어도 방금 빌드한(가장 새) 것을 쓴다 — readdir 순서에 맡기면 옛 판으로 시험이 돈다
+  const jar = existsSync(dir)
+    ? readdirSync(dir)
+        .filter((f) => /^ondolith-j-.*\.jar$/.test(f) && !f.endsWith("-plain.jar"))
+        .sort((a, b) => statSync(path.join(dir, b)).mtimeMs - statSync(path.join(dir, a)).mtimeMs)[0]
+    : undefined;
   if (!jar) throw new Error(`jar 가 없다: ${dir}. 먼저 src/back 에서 ./mvnw -q -B -DskipTests package`);
   return path.join(dir, jar);
 }
