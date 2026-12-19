@@ -1,0 +1,16 @@
+== A5 회차 3 [core-p7-p2-attach] 대상 core: DB 512m/sb=256MB, 앱 512m(swap 0 MiB, VM SwapFree 911 MiB), JVM J1, 티어 1024MB, jar ondolith-j-0.0.1-SNAPSHOT.jar
+게시판 시드 (board|글|비밀|공지|댓글|본문최소|본문최대바이트|쪽하한|보기하한, search|q=게시|a|a~j|2026-1): board|2000|40|5|6000|1038|1965|720|1595 search|1883|1957|1937|486
+유휴 상태: true false | 앱 [316.7MiB / 512MiB] DB [72.14MiB / 512MiB]
+로그인 204, 첨부 파일 바이트: txt 6892 pdf 77 jpg 22
+첨부 warm(첨부 끔) 409 0.02
+스냅 첨부 앞: cgroup현재(MiB)=320.7 stats(MiB)=318.7 힙used(MiB)=32.0 메타used(MiB)=81.0 클래스=16022
+첨부 txt1 201 0.11
+스냅 첫 첨부 뒤: cgroup현재(MiB)=324.1 stats(MiB)=321.7 힙used(MiB)=33.7 메타used(MiB)=82.0 클래스=16214
+첨부 pdf1 201 0.01
+첨부 jpg1 201 0.01
+첨부 txt2 201 0.01
+첨부 pdf2 201 0.02
+첨부 jpg2 201 0.01
+스냅 첨부 두 바퀴 뒤: cgroup현재(MiB)=323.9 stats(MiB)=321.8 힙used(MiB)=33.7 메타used(MiB)=82.0 클래스=16214
+사진 p5m 201 1920 1440 0.36
+부하 뒤 상태: true false | OOM 0건 | cgroup 최고 [398.9] | 상태 warm=409 txt1=201 pdf1=201 jpg1=201 txt2=201 pdf2=201 jpg2=201 photo=201

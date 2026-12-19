@@ -1,0 +1,7 @@
+== S5 회차 2 [core-p7-shop-q] 대상 core: DB 512m/sb=256MB, 앱 512m(swap 0 MiB, VM SwapFree 911 MiB), JVM J1, 티어 1024MB, jar ondolith-j-0.0.1-SNAPSHOT.jar
+첫 기동(cms, 마이그레이션) 6.599s — site.type=shop 으로 앱을 새로 띄운다
+쇼핑몰 시드 (shop|상품|숨김|조합|판매중지|사진|설명바이트|쪽하한|상세하한, search|q=a~j|2026-1): shop|2000|40|24000|2000|6000|1038-1965|720|1589 search|1937|486
+점검 /api/shop/products?q=a%20b%20c%20d%20e%20f%20g%20h%20i%20j: 4167바이트 (하한 720 초과)
+점검 /api/shop/products?q=2026-1: 4170바이트 (하한 720 초과)
+유휴 상태: true false | 앱 [322.5MiB / 512MiB] DB [76.98MiB / 512MiB]
+부하 뒤 상태: true false | OOM 0건 | cgroup 최고 [391.2]
