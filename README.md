@@ -11,7 +11,15 @@
 
 ## 상태
 
-Phase 0(설치·뼈대·CI·보안 기본값) 구현 중. 결정은 [`docs/decisions.md`](docs/decisions.md), 스펙은 [`docs/superpowers/specs/`](docs/superpowers/specs/), 계획은 [`docs/superpowers/plans/`](docs/superpowers/plans/).
+기능(설치·계정·게시판·페이지·검색·쇼핑몰·결제·소셜 로그인·관리자 화면·사이트 확장)은 구현돼 있고, 백엔드·프런트·브라우저 시험을 통과한다. 만든 릴리즈는 아직 없어 소스에서 빌드한다. 바뀐 것은 [`CHANGELOG.md`](CHANGELOG.md), 결정은 [`docs/decisions.md`](docs/decisions.md), 스펙은 [`docs/superpowers/specs/`](docs/superpowers/specs/), 계획은 [`docs/superpowers/plans/`](docs/superpowers/plans/).
+
+## 처음 설치하기
+
+1. **DB 와 서버 준비** — PostgreSQL 에 계정(superuser 아님)과 빈 DB 를 만들고 서버에 Java 를 둔다. 명령은 [`docs/deploy.md`](docs/deploy.md) 1절.
+2. **jar 만들기** — `cd src/back && ./mvnw -q -B -DskipTests package` 로 `target/` 에 실행 jar 가 생긴다. 프런트는 `cd src/front && npm ci && npm run build` 의 `dist/`.
+3. **띄우기** — 설정 파일(`ondolith-j.properties`)이 없으면 **설치 모드**로 뜬다. systemd 로 띄우는 법은 `docs/deploy.md` 2절.
+4. **설치 화면** — 프런트 주소로 들어가 DB·사이트·관리자 계정을 적고 「설치」를 누른다. 몇 초 뒤 홈이 나온다. 서버 안에서 curl 로 하는 방법도 `docs/deploy.md` 2절에 있다.
+5. **관리자 화면** — 홈의 「로그인」으로 방금 만든 관리자 계정에 들어가면 머리글에 「관리자」 링크가 생긴다(주소는 `/admin`). 사이트 이름·메일·백업 같은 설정은 거기서 한다.
 
 ## 개발
 
