@@ -87,7 +87,7 @@ describe("지도 블록(6-H)", () => {
     const boxes = await screen.findAllByRole("img", { name: "지도: 서울 A&B 시청" });
     expect(boxes).toHaveLength(2);
     expect(maps.load).toHaveBeenCalled();
-    expect(maps.Map).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(maps.Map).toHaveBeenCalledTimes(2));
     const [el, options] = maps.Map.mock.calls[1]!;
     expect(el).toBe(boxes[1]);
     expect([options.center.getLat(), options.center.getLng(), options.level]).toEqual([35.1, 126.978, 3]);
@@ -102,6 +102,8 @@ describe("지도 블록(6-H)", () => {
     site(KEY);
     renderWithQuery(<RichHtml html={BLOCK} />);
     expect(await screen.findByRole("img", { name: "지도: 서울 A&B 시청" })).toBeInTheDocument();
+    // 상자는 렌더에서, Map 호출은 그 뒤 useEffect 에서 — 먼저 불린 것을 기다린 다음 정확히 한 번인지 본다
+    await waitFor(() => expect(maps.Map).toHaveBeenCalled());
     expect(maps.Map).toHaveBeenCalledTimes(1);
     expect(sdk()).toHaveLength(0);
   });
