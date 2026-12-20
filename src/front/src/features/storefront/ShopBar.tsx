@@ -63,7 +63,7 @@ export function ShopBar() {
           navigate(`/shop?${new URLSearchParams({ q: String(new FormData(e.currentTarget).get("q") ?? "") })}`);
         }}
       >
-        <Input type="search" name="q" aria-label="상품 검색" className="min-w-0" />
+        <Input type="search" name="q" aria-label="상품 검색" placeholder="상품 검색" className="min-w-0" />
         <Button type="submit" variant="outline">검색</Button>
       </form>
       <Link to="/cart" className="underline">{count === undefined ? "장바구니" : `장바구니 (${count})`}</Link>

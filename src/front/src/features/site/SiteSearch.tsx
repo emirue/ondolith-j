@@ -18,7 +18,7 @@ export function SiteSearch({ label = "사이트 검색", q = "" }: { label?: str
       }}
     >
       <label htmlFor={id} className="sr-only">검색어</label>
-      <Input id={id} type="search" name="q" defaultValue={q} className="min-w-0" />
+      <Input id={id} type="search" name="q" defaultValue={q} placeholder="글 검색" className="min-w-0" />
       <Button type="submit" variant="outline">검색</Button>
     </form>
   );
