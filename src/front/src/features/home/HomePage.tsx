@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link } from "react-router";
 import { useMe } from "@/features/auth/useMe";
 import { PAGE_TEMPLATES, templateOf } from "@/features/page/pageTemplates";
@@ -22,9 +22,11 @@ export function HomePage() {
   const home = useHome();
   const page = home.data?.page ?? null;
   const posts = home.data?.posts ?? [];
-  const products = home.data?.products ?? [];
+  // shop 의 신상품은 부품이 조회하고 개수만 알린다(쇼핑몰 주소가 cms 묶음에 들지 않게). 알리기 전에는 비어 있다고 말하지 않는다
+  const shop = site.data?.type === "shop";
+  const [shopCount, setShopCount] = useState<number>();
   const heading = useFocusOnMount<HTMLHeadingElement>(home.data);
-  const empty = home.data !== undefined && !page && posts.length === 0 && products.length === 0;
+  const empty = home.data !== undefined && site.data !== undefined && !page && posts.length === 0 && (!shop || shopCount === 0);
   return (
     <main className={PAGE_TEMPLATES[templateOf(page?.template)].main}>
       {site.data?.name && <title>{site.data.name}</title>}
@@ -48,12 +50,7 @@ export function HomePage() {
           </ul>
         </section>
       )}
-      {products.length > 0 && (
-        <section className="mt-8">
-          <h2 className="mb-2 text-xl font-semibold">신상품</h2>
-          <Suspense fallback={null}><HomeProducts items={products} /></Suspense>
-        </section>
-      )}
+      {shop && <Suspense fallback={null}><HomeProducts onCount={setShopCount} /></Suspense>}
       {empty && me.data?.can?.["admin.access"] === true && (
         <p className="mt-4 text-muted-foreground">
           홈이 비어 있습니다. <Link to="/admin/pages" className="underline">페이지 만들기</Link>로 소개를 쓰고{" "}

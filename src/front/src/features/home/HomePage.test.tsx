@@ -9,16 +9,17 @@ afterEach(() => {
   document.head.querySelectorAll("title").forEach((t) => t.remove());
 });
 
-type Home = { page: unknown; posts: unknown[]; products: unknown[] };
-const EMPTY: Home = { page: null, posts: [], products: [] };
+type Home = { page: unknown; posts: unknown[] };
+const EMPTY: Home = { page: null, posts: [] };
 const intro = { slug: "intro", title: "환영합니다", body_html: "<p><strong>우리 가게</strong></p>", template: "default" };
 const post = (n: number) => ({ board_slug: "news", board_name: "공지", id: `00000000-0000-4000-8000-00000000000${n}`, title: `글${n}`, created_at: "2026-12-20T01:02:03Z" });
 const product = { id: "11111111-1111-4111-8111-111111111111", slug: "mug", name: "머그컵", price: 12000, price_varies: false, sold_out: false, image_id: null };
 
-function renderHome(home: Home, can: Record<string, boolean> = {}, type = "cms") {
+function renderHome(home: Home, can: Record<string, boolean> = {}, type = "cms", products: unknown[] = []) {
   return mockApi((req) => {
     if (req.url.endsWith("/api/site")) return json(200, { name: "우리 사이트", type });
     if (req.url.endsWith("/api/home")) return json(200, home);
+    if (req.url.includes("/api/shop/products")) return json(200, { items: products, page: 1, has_next: false });
     if (req.url.endsWith("/api/me")) return json(200, { user: null, can });
     return json(404, {});
   });
@@ -48,11 +49,31 @@ describe("홈", () => {
   });
 
   it("신상품이_있으면_구역이_그려지고_상품_링크와_가격이_보인다", async () => {
-    renderHome({ ...EMPTY, products: [product] }, {}, "shop");
+    renderHome(EMPTY, {}, "shop", [product]);
     renderWithQuery(<HomePage />);
     expect(await screen.findByRole("heading", { level: 2, name: "신상품" })).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "머그컵" })).toHaveAttribute("href", "/shop/p/mug");
     expect(screen.getByText("12,000원")).toBeInTheDocument();
+  });
+
+  it("shop_이면_상품은_여섯_개까지만_그린다", async () => {
+    const many = Array.from({ length: 8 }, (_, i) => ({ ...product, id: `id${i}`, slug: `p${i}`, name: `상품${i}` }));
+    renderHome(EMPTY, {}, "shop", many);
+    renderWithQuery(<HomePage />);
+    expect(await screen.findAllByRole("link", { name: /^상품\d$/ })).toHaveLength(6);
+  });
+
+  it("cms_이면_상품_목록을_요청하지_않는다", async () => {
+    const f = renderHome({ ...EMPTY, posts: [post(1)] });
+    renderWithQuery(<HomePage />);
+    await screen.findByRole("heading", { level: 2, name: "최근 글" });
+    expect(f.mock.calls.some(([req]) => req.url.includes("/api/shop/products"))).toBe(false);
+  });
+
+  it("shop_이고_상품도_없으면_빈_홈_안내가_관리자에게_보인다", async () => {
+    renderHome(EMPTY, { "admin.access": true }, "shop", []);
+    renderWithQuery(<HomePage />);
+    expect(await screen.findByText(/홈이 비어 있습니다/)).toBeInTheDocument();
   });
 
   it("글도_상품도_없으면_구역_제목을_그리지_않는다", async () => {

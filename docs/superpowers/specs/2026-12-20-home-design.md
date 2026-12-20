@@ -22,11 +22,11 @@
 ## 3. 백엔드
 
 - `GET /api/home` (공개, 세션을 읽지 않는다 — 쿠키가 있든 없든 같은 응답). 새 테이블·마이그레이션 없음.
-  `{ page: {slug,title,body_html,template} | null, posts: [{board_slug,board_name,id,title,created_at}], products: [{id,slug,name,price,price_varies,sold_out,image_id}] }`.
-  `cms` 면 `products` 는 빈 배열, `shop` 이면 `posts` 는 빈 배열. 유형은 `SiteMode`(`/api/site` 의 type 과 같은 출처).
+  `{ page: {slug,title,body_html,template} | null, posts: [{board_slug,board_name,id,title,created_at}] }`.
+  `shop` 이면 `posts` 는 빈 배열. 유형은 `SiteMode`(`/api/site` 의 type 과 같은 출처).
 - **소개 페이지**: 설정 `site.home_page`(슬러그). 발행된 페이지일 때만 `page` 를 채운다. 초안이 되었거나 지워졌으면 null(홈이 깨지지 않는다). 본문은 `/api/pages/{slug}` 와 같이 `RichText.clean` 을 다시 거친다.
 - **노출 기준(유출 방지)**: 홈의 글은 **익명 요청자 기준**이다. `BoardAccess.binds(null, …)` 로 검색(`SearchController`)과 같은 읽기 가능 게시판 CTE·`postVisible` 을 쓴다 — 읽은 뒤 Java 에서 거르지 않는다. 숨긴 글·초안·비공개 게시판·익명이 못 읽는 비밀글은 나오지 않는다. 대가: 로그인한 회원도 홈에서는 비공개 게시판 글을 못 본다(게시판 화면에서는 본다).
-- **상품**: `StorefrontController` 의 `CARDS`(공개 술어: 보이는 상품·보이는 조합) 를 그대로 쓴다. 최신순 6개. 공개 클래스 `HomeProducts` 가 같은 패키지의 질의를 감싼다.
+- **상품(2026-12-20 수정)**: 코어는 commerce 를 import 하지 않는다(`GatingTest`) — 그래서 `/api/home` 에 상품이 없다. 프런트가 shop 일 때 기존 `GET /api/shop/products`(최신순) 앞 6개를 쓴다. 공개 술어는 그 API 그대로다.
 - **관리자 설정**: `POST /api/admin/settings` 의 `SettingsRequest` 에 `homePage`(문자열). 보내지 않으면(null) 그대로, 빈 글자는 지움, 값은 **발행된 페이지의 슬러그**여야 한다(아니면 422 `errors.home_page`). 저장 키 `site.home_page`. 현재 값은 설정 화면이 `/api/home` 의 `page.slug` 로 읽는다(지정한 페이지가 초안이 되면 빈 칸으로 보인다).
 - **한도**: 호출당 질의 셋이고 결과가 6개 이하라 `read-ip` 한도에 넣지 않는다.
   `ponytail:` 익명 대량 호출의 비용은 상수라 앞단 WAF 몫.

@@ -761,35 +761,6 @@
         },
         "type" : "object"
       },
-      "Card" : {
-        "properties" : {
-          "id" : {
-            "format" : "uuid",
-            "type" : "string"
-          },
-          "image_id" : {
-            "format" : "uuid",
-            "type" : "string"
-          },
-          "name" : {
-            "type" : "string"
-          },
-          "price" : {
-            "format" : "int64",
-            "type" : "integer"
-          },
-          "price_varies" : {
-            "type" : "boolean"
-          },
-          "slug" : {
-            "type" : "string"
-          },
-          "sold_out" : {
-            "type" : "boolean"
-          }
-        },
-        "type" : "object"
-      },
       "CarrierOption" : {
         "properties" : {
           "code" : {
@@ -1635,12 +1606,6 @@
           "posts" : {
             "items" : {
               "$ref" : "#/components/schemas/HomePost"
-            },
-            "type" : "array"
-          },
-          "products" : {
-            "items" : {
-              "$ref" : "#/components/schemas/Card"
             },
             "type" : "array"
           }
@@ -17653,7 +17618,7 @@
                 }
               }
             },
-            "description" : "홈 구성. page 는 지정한 발행 페이지(없으면 null), posts 는 cms 의 익명이 읽을 수 있는 최근 글, products 는 shop 의 신상품(각 6개 이하)"
+            "description" : "홈 구성. page 는 지정한 발행 페이지(없으면 null), posts 는 cms 의 익명이 읽을 수 있는 최근 글(6개 이하, shop 은 빈 배열)"
           }
         },
         "tags" : [ "home-controller" ]

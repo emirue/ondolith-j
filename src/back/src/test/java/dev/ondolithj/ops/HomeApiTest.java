@@ -106,7 +106,6 @@ class HomeApiTest {
 		JsonNode h = home(f.http());
 		assertThat(h.get("page").isNull()).isTrue();
 		assertThat(h.get("posts")).isEmpty();
-		assertThat(h.get("products")).isEmpty();
 	}
 
 	@Test
@@ -146,7 +145,6 @@ class HomeApiTest {
 		assertThat(first.get("board_name").asString()).isEqualTo("게시판 home-open");
 		assertThat(first.get("id").asString()).isNotBlank();
 		assertThat(first.get("created_at").asString()).isNotBlank();
-		assertThat(h.get("products")).isEmpty();
 	}
 
 	@Test

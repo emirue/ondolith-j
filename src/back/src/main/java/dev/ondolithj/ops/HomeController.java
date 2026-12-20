@@ -1,8 +1,9 @@
 package dev.ondolithj.ops;
 
 import dev.ondolithj.auth.BoardAccess;
+import dev.ondolithj.auth.BoardScope;
+import dev.ondolithj.auth.Permission;
 import dev.ondolithj.auth.PublicApi;
-import dev.ondolithj.commerce.catalog.HomeProducts;
 import dev.ondolithj.shared.PageTemplates;
 import dev.ondolithj.shared.RichText;
 import dev.ondolithj.shared.SiteMode;
@@ -17,7 +18,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * P-201 GET /api/home — 홈에 그릴 것(홈 스펙 3절): 관리자가 고른 소개 페이지, cms 면 최근 글, shop 이면 신상품 각 6개.
+ * P-201 GET /api/home — 홈에 그릴 것(홈 스펙 3절): 관리자가 고른 소개 페이지와, cms 면 최근 글 6개. shop 의 신상품은 코어가 commerce 를
+ * import 하지 않으므로(GatingTest) 프런트가 공개 상품 목록(/api/shop/products)의 앞쪽을 쓴다.
  * 세션·권한을 읽지 않는다 — 글은 익명 요청자 기준이라 로그인 쿠키가 있든 없든 응답이 같다. 못 읽는 게시판·숨긴 글·초안·읽을 수 없는 비밀글은
  * 검색(SearchController)과 같은 술어로 질의에서 거르므로 제목도 건수도 새지 않는다.
  * ponytail: 호출당 질의 셋이고 결과가 6개 이하라 읽기 한도에 넣지 않았다 — 대량 익명 호출은 앞단 WAF 몫.
@@ -35,7 +37,7 @@ class HomeController {
 	record HomePost(String boardSlug, String boardName, UUID id, String title, Instant createdAt) {
 	}
 
-	record Home(@Schema(nullable = true) Intro page, List<HomePost> posts, List<HomeProducts.Card> products) {
+	record Home(@Schema(nullable = true) Intro page, List<HomePost> posts) {
 	}
 
 	// 읽을 수 있는 게시판 가운데 익명 기준으로 공개 모드인 글(검색과 같은 조각). 바인드는 binds(null)
@@ -54,8 +56,9 @@ class HomeController {
 	}
 
 	@PublicApi
+	@BoardScope({ Permission.POST_READ, Permission.POST_READ_SECRET })
 	@GetMapping("/api/home")
-	@ApiResponse(responseCode = "200", description = "홈 구성. page 는 지정한 발행 페이지(없으면 null), posts 는 cms 의 익명이 읽을 수 있는 최근 글, products 는 shop 의 신상품(각 6개 이하)")
+	@ApiResponse(responseCode = "200", description = "홈 구성. page 는 지정한 발행 페이지(없으면 null), posts 는 cms 의 익명이 읽을 수 있는 최근 글(6개 이하, shop 은 빈 배열)")
 	Home home() {
 		Intro page = jdbc.sql("SELECT slug, title, body_html, template FROM pages WHERE status = 'published' "
 				+ "AND slug = (SELECT value FROM settings WHERE key = 'site.home_page')")
@@ -70,6 +73,6 @@ class HomeController {
 							rs.getObject("id", UUID.class), rs.getString("title"),
 							rs.getObject("created_at", OffsetDateTime.class).toInstant()))
 					.list();
-		return new Home(page, posts, shop ? HomeProducts.newest(jdbc, ITEMS) : List.of());
+		return new Home(page, posts);
 	}
 }

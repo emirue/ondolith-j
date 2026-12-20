@@ -81,7 +81,7 @@ class StorefrontController {
 
 	// 질의 하나(B-2, NFR-105): 안쪽이 공개 술어·판매 중 조합 요약·정렬·자르기를 하고, 바깥이 고른 21행에만 대표 사진을 붙인다.
 	// 단가는 bigint 로 더한다 — integer 끼리면 판매 중지 조합에서 넘칠 수 있다
-	static final String CARDS = "SELECT id, slug, name, price, price_varies, sold_out, "
+	private static final String CARDS = "SELECT id, slug, name, price, price_varies, sold_out, "
 			+ "(SELECT i.id FROM product_images i WHERE i.product_id = s.id ORDER BY i.created_at, i.id LIMIT 1) AS image_id "
 			+ "FROM (SELECT p.id, p.slug, p.name, p.created_at, x.price, x.price_varies, x.sold_out FROM products p "
 			+ "CROSS JOIN LATERAL (SELECT min(p.base_price::bigint + v.price_delta) AS price, "

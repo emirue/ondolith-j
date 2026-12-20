@@ -3158,18 +3158,6 @@ export interface components {
             refund?: components["schemas"]["RefundBrief"] | null;
             result?: string | null;
         };
-        Card: {
-            /** Format: uuid */
-            id?: string;
-            /** Format: uuid */
-            image_id?: string;
-            name?: string;
-            /** Format: int64 */
-            price?: number;
-            price_varies?: boolean;
-            slug?: string;
-            sold_out?: boolean;
-        };
         CarrierOption: {
             code?: string;
             name?: string;
@@ -3493,7 +3481,6 @@ export interface components {
         Home: {
             page?: components["schemas"]["Intro"] | null;
             posts?: components["schemas"]["HomePost"][];
-            products?: components["schemas"]["Card"][];
         };
         HomePost: {
             board_name?: string;
@@ -15694,7 +15681,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 홈 구성. page 는 지정한 발행 페이지(없으면 null), posts 는 cms 의 익명이 읽을 수 있는 최근 글, products 는 shop 의 신상품(각 6개 이하) */
+            /** @description 홈 구성. page 는 지정한 발행 페이지(없으면 null), posts 는 cms 의 익명이 읽을 수 있는 최근 글(6개 이하, shop 은 빈 배열) */
             200: {
                 headers: {
                     [name: string]: unknown;

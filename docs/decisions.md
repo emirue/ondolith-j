@@ -10057,4 +10057,4 @@ U2 (가)·U3·R1 을 사용자가 추천안대로 확정해 만들었다. 계획
 - **H-4 사이트 확장은 홈을 바꾸는 자리를 만들지 않는다**(지금 확장은 관리 화면만 더한다). 필요가 생기면 따로 정한다.
 - 비어 있고 `admin.access` 권한이 있으면 다음 할 일(페이지 만들기·사이트 설정)을 안내한다. 방문자에게는 아무것도 없다.
 - 설정 칸은 선택 목록이 아니라 주소 입력이다(`ponytail:` — 관리 페이지 목록이 쪽 나눔이라). 한도: 호출당 질의 셋·결과 6개 이하라 `read-ip` 한도에 넣지 않았다.
-- 새 테이블·마이그레이션 없음. 설정 키 `site.home_page` 하나. 신상품 질의는 상품 목록의 `StorefrontController.CARDS` 를 `HomeProducts` 로 감싸 그대로 쓴다.
+- 새 테이블·마이그레이션 없음. 설정 키 `site.home_page` 하나. 신상품은 `/api/home` 이 아니라 프런트가 기존 `GET /api/shop/products` 의 앞 6개로 그린다 — 코어(`ops`)가 `commerce` 를 import 하면 `GatingTest` 가 막는다. `/api/home` 은 `@BoardScope` 처리기라 `BoardReadMatrixTest` 표(`GET /api/home`)에 올렸다.
