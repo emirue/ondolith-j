@@ -15690,6 +15690,15 @@ export interface operations {
                     "*/*": components["schemas"]["Home"];
                 };
             };
+            /** @description IP 의 분당 공개 읽기 한도(검색·글 목록·상품 목록 합산, 처리기 맨 앞). Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Home"];
+                };
+            };
         };
     };
     install: {

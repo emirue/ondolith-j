@@ -152,6 +152,29 @@ class IpLimitTest {
 		});
 	}
 
+	/** 홈(/api/home)은 같은 「읽을 수 있는 공개 글」 질의를 돌리므로 검색·목록과 한 read-ip 키에 센다(처리기 맨 앞). */
+	@Test
+	void 홈은_검색과_한_read_ip_키에_센다() throws Exception {
+		withinOneWindow(() -> {
+			try (AuthFixture fx = new AuthFixture().startWith(false, "--ondolithj.origin-secret=" + SECRET,
+					"--ondolithj.rate-limit.public-read-ip=3")) {
+				TestHttp http = fx.http();
+				Map<String, String> a = via("203.0.113.40");
+				for (int i = 0; i < 3; i++) {
+					assertThat(http.get("/api/search?q=word", a).statusCode()).isEqualTo(200);
+				}
+				tooMany(http.get("/api/home", a));
+				Map<String, String> b = via("203.0.113.41");
+				for (int i = 0; i < 3; i++) {
+					assertThat(http.get("/api/home", b).statusCode()).isEqualTo(200);
+				}
+				tooMany(http.get("/api/home", b));
+				tooMany(http.get("/api/search?q=word", b));
+				assertThat(http.get("/api/home", via("203.0.113.42")).statusCode()).isEqualTo(200);
+			}
+		});
+	}
+
 	@Test
 	void P4B_4_글_작성은_IP_분당_한도이고_404_403_은_세지_않고_422_와_201_은_센다() throws Exception {
 		withinOneWindow(() -> {
