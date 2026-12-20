@@ -1,0 +1,4 @@
+bench-app 353.8MiB / 512MiB
+bench-db 63.39MiB / 512MiB
+bench-app 353.6MiB / 512MiB
+bench-db 64.63MiB / 512MiB
