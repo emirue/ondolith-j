@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "key": "cafe",
+  "name": "카페",
+  "author": "ondolith-j 예제",
+  "version": "1.0.0",
+  "base": "light",
+  "colors": {
+    "background": "#fbf7f2",
+    "foreground": "#3b2a20",
+    "muted": "#f1e8dd",
+    "muted-foreground": "#5e4a3b",
+    "primary": "#8a4b2a",
+    "primary-foreground": "#ffffff",
+    "border": "#e4d6c6"
+  },
+  "font": "serif",
+  "density": "relaxed",
+  "radius": "large",
+  "layout": { "header": "bar", "menu": "inline" }
+}
