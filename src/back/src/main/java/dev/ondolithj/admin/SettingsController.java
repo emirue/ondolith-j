@@ -57,6 +57,8 @@ class SettingsController {
 	/** 카카오맵 JavaScript 키(6-H, FR-716). 원문 19-screen-io A-201 의 지도 키 꼴. 프런트 KakaoMap 이 주소에 싣기 전에 같은 꼴을 다시 본다. */
 	private static final Pattern MAP_KEY = Pattern.compile("[A-Za-z0-9_-]{0,100}");
 
+	static final String BAD_HOME = "발행된 페이지의 주소를 고르세요";
+
 	static final String BAD_MAP_KEY = "영문·숫자·_·- 로 된 100자 이하의 JavaScript 키를 넣으세요";
 
 	// 값이 실제로 바뀌었을 때만 행을 돌려준다 — 문장 하나라 동시 저장에도 기록 수가 맞다. 유형 전환(SiteTypeController)도 쓴다
@@ -79,7 +81,7 @@ class SettingsController {
 	 * kakaoMapKey(6-H)도 같다 — 빈 글자는 끄기. 페이지에 실리는 공개 값이라 봉인하지 않는다(방어는 카카오 콘솔의 도메인 등록).
 	 */
 	record SettingsRequest(String name, Boolean emailVerificationRequired, String signupMethod, Boolean signupClosed,
-			Business business, String description, List<String> hiddenMenus, String logo, String favicon, String kakaoMapKey) {
+			Business business, String description, List<String> hiddenMenus, String logo, String favicon, String kakaoMapKey, String homePage) {
 	}
 
 	private final JdbcClient jdbc;
@@ -112,7 +114,7 @@ class SettingsController {
 	@ApiResponse(responseCode = "401", description = "로그인이 필요함", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "403", description = "settings.update 권한 없음·CSRF 토큰 없음·이메일 인증을 끄는데 재인증 필요(type urn:ondolithj:problem:reauth-required)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "409", description = "이메일 인증을 켜는데 요청자 본인의 이메일 확인이 끝나지 않음", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
-	@ApiResponse(responseCode = "422", description = "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)·errors.logo·errors.favicon(올린 사진 id 가 아님)·errors.kakao_map_key(공백 제거 뒤 영문·숫자·_·- 100자 이하가 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+	@ApiResponse(responseCode = "422", description = "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)·errors.logo·errors.favicon(올린 사진 id 가 아님)·errors.kakao_map_key(공백 제거 뒤 영문·숫자·_·- 100자 이하가 아님)·errors.home_page(발행된 페이지의 슬러그가 아님)", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	@ApiResponse(responseCode = "429", description = "관리자 경로 요청이 너무 많음. Retry-After", content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
 	ResponseEntity<Void> save(@RequestBody SettingsRequest req, @AuthenticationPrincipal Actor actor,
 			HttpServletRequest request) {
@@ -139,6 +141,12 @@ class SettingsController {
 		String mapKey = req.kakaoMapKey() == null ? null : req.kakaoMapKey().strip();
 		if (mapKey != null && !MAP_KEY.matcher(mapKey).matches()) {
 			errors.put("kakao_map_key", BAD_MAP_KEY);
+		}
+		// 홈 페이지(홈 스펙 3절): 빈 글자는 지움, 아니면 발행된 페이지의 슬러그. 보내지 않으면(null) 그대로
+		String homePage = req.homePage() == null ? null : req.homePage().strip();
+		if (homePage != null && !homePage.isEmpty() && !jdbc.sql("SELECT EXISTS (SELECT 1 FROM pages WHERE slug = ? AND status = 'published')")
+			.param(homePage).query(Boolean.class).single()) {
+			errors.put("home_page", BAD_HOME);
 		}
 		if (!errors.isEmpty()) {
 			throw new FieldErrors(errors);
@@ -182,6 +190,9 @@ class SettingsController {
 		}
 		if (mapKey != null) {
 			values.put("map.kakao_key", mapKey);
+		}
+		if (homePage != null) {
+			values.put("site.home_page", homePage);
 		}
 		// 메뉴 숨김의 이전 값은 같은 트랜잭션에서 읽는다 — 기록에 이전 → 새 값을 남기고 cms 저장이 커머스 키를 남긴다
 		String[] menus = new String[2];

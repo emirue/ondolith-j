@@ -2164,6 +2164,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["home"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/install": {
         parameters: {
             query?: never;
@@ -3142,6 +3158,18 @@ export interface components {
             refund?: components["schemas"]["RefundBrief"] | null;
             result?: string | null;
         };
+        Card: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            image_id?: string;
+            name?: string;
+            /** Format: int64 */
+            price?: number;
+            price_varies?: boolean;
+            slug?: string;
+            sold_out?: boolean;
+        };
         CarrierOption: {
             code?: string;
             name?: string;
@@ -3462,6 +3490,20 @@ export interface components {
         Health: {
             state?: string;
         };
+        Home: {
+            page?: components["schemas"]["Intro"] | null;
+            posts?: components["schemas"]["HomePost"][];
+            products?: components["schemas"]["Card"][];
+        };
+        HomePost: {
+            board_name?: string;
+            board_slug?: string;
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: uuid */
+            id?: string;
+            title?: string;
+        };
         ImageItem: {
             /** Format: int32 */
             height?: number;
@@ -3485,6 +3527,12 @@ export interface components {
             site_name: string;
             site_type?: string;
             site_url: string;
+        };
+        Intro: {
+            body_html?: string;
+            slug?: string;
+            template?: string;
+            title?: string;
         };
         IssuedAppKey: {
             /** Format: uuid */
@@ -4423,6 +4471,7 @@ export interface components {
             email_verification_required?: boolean;
             favicon?: string;
             hidden_menus?: string[];
+            home_page?: string;
             kakao_map_key?: string;
             logo?: string;
             name?: string;
@@ -8356,7 +8405,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description 입력 오류. errors.name·errors.signup_method·errors["business.<키>"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)·errors.logo·errors.favicon(올린 사진 id 가 아님)·errors.kakao_map_key(공백 제거 뒤 영문·숫자·_·- 100자 이하가 아님) */
+            /** @description 입력 오류. errors.name·errors.signup_method·errors["business.<키>"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)·errors.logo·errors.favicon(올린 사진 id 가 아님)·errors.kakao_map_key(공백 제거 뒤 영문·숫자·_·- 100자 이하가 아님)·errors.home_page(발행된 페이지의 슬러그가 아님) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -15632,6 +15681,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    home: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 홈 구성. page 는 지정한 발행 페이지(없으면 null), posts 는 cms 의 익명이 읽을 수 있는 최근 글, products 는 shop 의 신상품(각 6개 이하) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Home"];
                 };
             };
         };

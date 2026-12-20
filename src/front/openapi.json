@@ -761,6 +761,35 @@
         },
         "type" : "object"
       },
+      "Card" : {
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "image_id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "price" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "price_varies" : {
+            "type" : "boolean"
+          },
+          "slug" : {
+            "type" : "string"
+          },
+          "sold_out" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "CarrierOption" : {
         "properties" : {
           "code" : {
@@ -1594,6 +1623,52 @@
         },
         "type" : "object"
       },
+      "Home" : {
+        "properties" : {
+          "page" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/Intro"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "posts" : {
+            "items" : {
+              "$ref" : "#/components/schemas/HomePost"
+            },
+            "type" : "array"
+          },
+          "products" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Card"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "HomePost" : {
+        "properties" : {
+          "board_name" : {
+            "type" : "string"
+          },
+          "board_slug" : {
+            "type" : "string"
+          },
+          "created_at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ImageItem" : {
         "properties" : {
           "height" : {
@@ -1673,6 +1748,23 @@
           }
         },
         "required" : [ "admin_email", "admin_password", "admin_password_confirm", "db_host", "db_name", "db_sslmode", "db_user", "site_name", "site_url" ],
+        "type" : "object"
+      },
+      "Intro" : {
+        "properties" : {
+          "body_html" : {
+            "type" : "string"
+          },
+          "slug" : {
+            "type" : "string"
+          },
+          "template" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
         "type" : "object"
       },
       "IssuedAppKey" : {
@@ -4172,6 +4264,9 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "home_page" : {
+            "type" : "string"
           },
           "kakao_map_key" : {
             "type" : "string"
@@ -9199,7 +9294,7 @@
                 }
               }
             },
-            "description" : "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)·errors.logo·errors.favicon(올린 사진 id 가 아님)·errors.kakao_map_key(공백 제거 뒤 영문·숫자·_·- 100자 이하가 아님)"
+            "description" : "입력 오류. errors.name·errors.signup_method·errors[\"business.<키>\"](200자 초과·제어 문자)·errors.description(300자 초과·제어 문자)·errors.hidden_menus(이 모드에서 고를 수 없는 메뉴 — 고정 화면·모르는 키·cms 의 커머스 키·null)·errors.logo·errors.favicon(올린 사진 id 가 아님)·errors.kakao_map_key(공백 제거 뒤 영문·숫자·_·- 100자 이하가 아님)·errors.home_page(발행된 페이지의 슬러그가 아님)"
           },
           "429" : {
             "content" : {
@@ -17544,6 +17639,24 @@
           }
         },
         "tags" : [ "health-controller" ]
+      }
+    },
+    "/api/home" : {
+      "get" : {
+        "operationId" : "home",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Home"
+                }
+              }
+            },
+            "description" : "홈 구성. page 는 지정한 발행 페이지(없으면 null), posts 는 cms 의 익명이 읽을 수 있는 최근 글, products 는 shop 의 신상품(각 6개 이하)"
+          }
+        },
+        "tags" : [ "home-controller" ]
       }
     },
     "/api/install" : {
