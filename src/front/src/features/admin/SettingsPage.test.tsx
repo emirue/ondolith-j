@@ -8,9 +8,10 @@ import { SettingsPage, SiteTypeCard } from "./SettingsPage";
 
 afterEach(() => vi.unstubAllGlobals());
 
-/** /api/me·/api/site 는 고정, 저장 요청에는 save 가 답한다. */
-function renderSettings(save: () => Response | Promise<Response>, canUpdate = true, site: Record<string, unknown> = { name: "옛 이름", type: "cms" }) {
+/** /api/me·/api/site·/api/home 은 고정, 저장 요청에는 save 가 답한다. */
+function renderSettings(save: () => Response | Promise<Response>, canUpdate = true, site: Record<string, unknown> = { name: "옛 이름", type: "cms" }, home: Record<string, unknown> = { page: null, posts: [], products: [] }) {
   const f = mockApi((req) => {
+    if (req.url.endsWith("/api/home")) return json(200, home);
     if (req.url.endsWith("/api/me")) {
       return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can: { "admin.access": true, "settings.update": canUpdate } });
     }
@@ -65,6 +66,7 @@ describe("사이트 설정", () => {
     let siteCalls = 0;
     mockApi((req) => {
       if (req.url.endsWith("/api/me")) return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can: { "settings.update": true } });
+      if (req.url.endsWith("/api/home")) return json(200, { page: null, posts: [], products: [] });
       if (req.url.endsWith("/api/site")) return ++siteCalls === 1 ? json(200, { name: "옛 이름", type: "cms" }) : json(500, {});
       return new Response(null, { status: 204 });
     });
@@ -361,7 +363,40 @@ describe("사이트 설정", () => {
       expect((await saves(f)[1]![0].json()).kakao_map_key).toBe("");
     });
 
-    it("422_errors_kakao_map_key_는_칸_옆이다", async () => {
+    // 홈 스펙 4절: 홈 페이지 주소 칸. 처음 값은 /api/home 의 소개 페이지, 바꿨을 때만 싣는다(빈 글자는 지움)
+  describe("홈 페이지", () => {
+    const HOME = { page: { slug: "intro", title: "소개", body_html: "", template: "default" }, posts: [], products: [] };
+
+    it("처음_값은_지금_홈_소개_페이지의_주소이고_바꾸지_않으면_싣지_않는다", async () => {
+      const f = renderSettings(() => new Response(null, { status: 204 }), true, { name: "옛 이름", type: "cms" }, HOME);
+      expect(await screen.findByLabelText("홈 페이지 주소")).toHaveValue("intro");
+      await submit("옛 이름");
+      await waitFor(() => expect(saves(f)).toHaveLength(1));
+      expect(await saves(f)[0]![0].json()).not.toHaveProperty("home_page");
+    });
+
+    it("바꾸면_home_page_를_싣고_비우면_빈_글자다", async () => {
+      const f = renderSettings(() => new Response(null, { status: 204 }), true, { name: "옛 이름", type: "cms" }, HOME);
+      const u = userEvent.setup();
+      const input = await screen.findByLabelText("홈 페이지 주소");
+      await u.clear(input);
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(saves(f)).toHaveLength(1));
+      expect((await saves(f)[0]![0].json()).home_page).toBe("");
+    });
+
+    it("422_errors_home_page_는_칸_옆이다", async () => {
+      renderSettings(() => json(422, { status: 422, detail: "입력이 올바르지 않습니다", errors: { home_page: "발행된 페이지의 주소를 고르세요" } }), true, { name: "옛 이름", type: "cms" }, HOME);
+      const u = userEvent.setup();
+      const input = await screen.findByLabelText("홈 페이지 주소");
+      await u.clear(input);
+      await u.type(input, "nope");
+      await u.click(screen.getByRole("button", { name: "저장" }));
+      expect(await screen.findByText("발행된 페이지의 주소를 고르세요")).toBeInTheDocument();
+    });
+  });
+
+  it("422_errors_kakao_map_key_는_칸_옆이다", async () => {
       renderSettings(() => json(422, { status: 422, detail: "입력이 올바르지 않습니다", errors: { kakao_map_key: "영문·숫자·_·- 로 된 100자 이하의 JavaScript 키를 넣으세요" } }));
       const u = userEvent.setup();
       const input = await screen.findByLabelText("카카오맵 JavaScript 키");
@@ -385,6 +420,7 @@ describe("사이트 설정", () => {
       let n = 0;
       const f = mockApi((req) => {
         if (req.url.endsWith("/api/me")) return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can: { "admin.access": true, "settings.update": true, "page.update": pageUpdate } });
+        if (req.url.endsWith("/api/home")) return json(200, { page: null, posts: [], products: [] });
         if (req.url.endsWith("/api/site")) return json(200, site);
         if (req.url.endsWith("/api/admin/reauth")) return new Response(null, { status: 204 });
         if (req.url.endsWith("/api/admin/pages/media")) return upload ? upload(req) : json(201, { id: NEW[n], url: `/api/media/${NEW[n++]}` });
@@ -542,6 +578,7 @@ describe("사이트 설정", () => {
     function renderType(site: () => Response | Promise<Response>, post: () => Response) {
       const f = mockApi((req) => {
         if (req.url.endsWith("/api/me")) return json(200, { user: { id: "u1", email: "op@ondolith.test", role: "operator" }, can: { "settings.update": true } });
+        if (req.url.endsWith("/api/home")) return json(200, { page: null, posts: [], products: [] });
         if (req.url.endsWith("/api/site")) return site();
         if (req.url.endsWith("/api/admin/reauth")) return new Response(null, { status: 204 });
         if (req.method === "GET" && req.url.endsWith("/api/admin/turnstile")) return json(200, { site_key: "", secret_set: false, secret_unreadable: false, can_manage: true });
@@ -588,6 +625,7 @@ describe("사이트 설정", () => {
       const assign = stubAssign();
       let polls = 0;
       const f = mockApi((req) => {
+        if (req.url.endsWith("/api/home")) return json(200, { page: null, posts: [], products: [] });
         if (req.url.endsWith("/api/site")) {
           polls += 1;
           if (polls % 2) throw new TypeError("연결 실패");

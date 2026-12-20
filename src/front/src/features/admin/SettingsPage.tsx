@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { useMe } from "@/features/auth/useMe";
+import { useHome } from "@/features/home/useHome";
 import { useSite } from "@/features/home/useSite";
 import { api } from "@/shared/api/client";
 import type { components } from "@/shared/api/schema";
@@ -36,6 +37,8 @@ const settingsSchema = z.object({
   remove_favicon: z.boolean(),
   // 카카오맵 JavaScript 키(6-H). 꼴은 서버가 본다(422 errors.kakao_map_key)
   kakao_map_key: z.string(),
+  // 홈 소개 페이지의 주소(홈 스펙 3절). 꼴·발행 여부는 서버가 본다(422 errors.home_page)
+  home_page: z.string(),
 });
 
 type SettingsValues = z.infer<typeof settingsSchema>;
@@ -52,6 +55,7 @@ export function SettingsPage() {
   const heading = useFocusOnMount<HTMLHeadingElement>();
   const me = useMe();
   const site = useSite();
+  const home = useHome();
   return (
     <>
       <h2 ref={heading} tabIndex={-1} className="mb-4 text-xl font-semibold outline-none">사이트 설정</h2>
@@ -60,10 +64,10 @@ export function SettingsPage() {
         <p role="alert">사이트 설정을 불러오지 못했습니다</p>
       ) : me.data?.can?.["settings.update"] !== true ? (
         <p>권한이 없습니다</p>
-      ) : site.data ? (
+      ) : site.data && !home.isPending ? (
         // 처음 값이 온 뒤에 폼을 그린다(defaultValues 는 첫 그리기 값만 쓴다). 저장 뒤 다시 읽기가 실패해도 폼은 남는다
         <>
-          <SettingsForm site={site.data} canUpload={me.data?.can?.["page.update"] === true} />
+          <SettingsForm site={site.data} homeSlug={home.data?.page?.slug ?? ""} canUpload={me.data?.can?.["page.update"] === true} />
           <SiteTypeCard type={site.data.type === "shop" ? "shop" : "cms"} />
           <TurnstileSettings />
         </>
@@ -79,7 +83,7 @@ export function SettingsPage() {
  * 설명은 지금 폼 값을 저장된 값과 견줘 바뀐다(끌 때·켤 때 경고). 끄는 저장의 재인증은 서버가 물을 때만 대화상자로 열린다(ConfirmButton submit).
  * 로고·파비콘은 검색 노출(SeoPage)의 대표 이미지와 같다: A-310 사진 올리기(page.update)를 저장할 때 부르고 받은 id 를 같은 저장에 싣는다(알림은 저장 하나).
  */
-function SettingsForm({ site, canUpload }: { site: Site; canUpload: boolean }) {
+function SettingsForm({ site, homeSlug, canUpload }: { site: Site; homeSlug: string; canUpload: boolean }) {
   const queries = useQueryClient();
   const inputs = { logo: useRef<HTMLInputElement>(null), favicon: useRef<HTMLInputElement>(null) };
   const [files, setFiles] = useState<Record<Photo, File | null>>({ logo: null, favicon: null });
@@ -98,6 +102,7 @@ function SettingsForm({ site, canUpload }: { site: Site; canUpload: boolean }) {
       remove_logo: false,
       remove_favicon: false,
       kakao_map_key: site.kakao_map_key ?? "",
+      home_page: homeSlug,
     },
   });
   const savedMenus = site.hidden_menus ?? [];
@@ -107,7 +112,7 @@ function SettingsForm({ site, canUpload }: { site: Site; canUpload: boolean }) {
   const save = useSave({
     // business 가 빠지면 서버는 그 칸을 그대로 둔다 — 저장된 값과 다를 때만 싣는다(사업자는 한 칸이라도 다르면 열 칸). 기본 설명은 A-211(SeoPage)로 옮겼다
     // 로고·파비콘은 파일을 골랐으면 올린 id, 빼기면 "", 아니면 싣지 않는다
-    send: async ({ business, hidden_menus, remove_logo, remove_favicon, kakao_map_key, files, ...rest }: SettingsValues & { files: Record<Photo, File | null> }) => {
+    send: async ({ business, hidden_menus, remove_logo, remove_favicon, kakao_map_key, home_page, files, ...rest }: SettingsValues & { files: Record<Photo, File | null> }) => {
       const photos: Partial<Record<Photo, string>> = {};
       for (const [key, remove] of [["logo", remove_logo], ["favicon", remove_favicon]] as const) {
         const file = files[key];
@@ -127,6 +132,8 @@ function SettingsForm({ site, canUpload }: { site: Site; canUpload: boolean }) {
           ...(hidden_menus.length !== savedMenus.length || hidden_menus.some((k) => !savedMenus.includes(k)) ? { hidden_menus } : {}),
           // 지도 키는 바꿨을 때만 — 실으면 작업 로그에 남는다
           ...(kakao_map_key.trim() !== (site.kakao_map_key ?? "") ? { kakao_map_key } : {}),
+          // 홈 페이지는 바꿨을 때만 — 비우면 "" 로 지운다
+          ...(home_page.trim() !== homeSlug ? { home_page: home_page.trim() } : {}),
           ...photos,
         },
       });
@@ -140,12 +147,14 @@ function SettingsForm({ site, canUpload }: { site: Site; canUpload: boolean }) {
       form.resetField("remove_logo");
       form.resetField("remove_favicon");
       void queries.invalidateQueries({ queryKey: ["site"] });
+      void queries.invalidateQueries({ queryKey: ["home"] });
     },
   });
   const error = form.formState.errors.name?.message ?? save.fieldErrors.name;
   const methodError = save.fieldErrors.signup_method;
   const menuError = save.fieldErrors.hidden_menus;
   const mapKeyError = save.fieldErrors.kakao_map_key;
+  const homeError = save.fieldErrors.home_page;
   const menuChoices = ADMIN_SCREENS.filter((s) => s.menu && site.menu_choices?.includes(s.path));
   const verifyNotes = [
     required
@@ -247,6 +256,20 @@ function SettingsForm({ site, canUpload }: { site: Site; canUpload: boolean }) {
           {menuError && <p id="menus-error" className="text-sm text-destructive">{menuError}</p>}
         </fieldset>
       )}
+      <div className="space-y-1">
+        <Label htmlFor="home_page">홈 페이지 주소</Label>
+        <Input
+          id="home_page"
+          autoComplete="off"
+          aria-invalid={homeError ? true : undefined}
+          aria-describedby={homeError ? "home-page-note home-page-error" : "home-page-note"}
+          {...form.register("home_page")}
+        />
+        <p id="home-page-note" className="text-sm text-muted-foreground">
+          홈 맨 위에 보일 발행된 페이지의 주소(예: about)입니다. 비우면 소개 없이 사이트 이름만 나옵니다.
+        </p>
+        {homeError && <p id="home-page-error" className="text-sm text-destructive">{homeError}</p>}
+      </div>
       <div className="space-y-1">
         <Label htmlFor="kakao_map_key">카카오맵 JavaScript 키</Label>
         <Input

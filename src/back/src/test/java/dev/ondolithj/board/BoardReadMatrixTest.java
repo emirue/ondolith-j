@@ -64,7 +64,7 @@ class BoardReadMatrixTest {
 	static final Set<String> PATHS = Set.of("GET /api/boards/{slug}", "GET /api/menus", "GET /api/boards/{slug}/posts",
 			"GET /api/boards/{slug}/posts/{id}", "GET /api/boards/{slug}/posts/{id}/comments", "GET /api/admin/comments",
 			"POST /api/admin/comments/delete", "POST /api/admin/comments/{id}", "GET /api/attachments/{id}",
-			"GET /api/admin/attachments", "POST /api/admin/attachments/{id}/delete", "GET /api/search",
+			"GET /api/admin/attachments", "POST /api/admin/attachments/{id}/delete", "GET /api/search", "GET /api/home",
 			"GET /api/admin/posts", "POST /api/admin/posts/action", "GET /api/admin/dashboard", "GET /board/{slug}", "GET /board/{slug}/{id}",
 			"GET /sitemap.xml");
 
@@ -1623,6 +1623,6 @@ class BoardReadMatrixTest {
 			}
 		}
 		assertThat(access).isEqualTo(scoped).containsExactly("AdminController", "AttachmentsController", "AttachmentsModController", "BoardController", "CommentsController",
-				"CommentsModController", "MenuController", "PostsController", "PostsModController", "SearchController", "ShellController", "SitemapController");
+				"CommentsModController", "HomeController", "MenuController", "PostsController", "PostsModController", "SearchController", "ShellController", "SitemapController");
 	}
 }
